@@ -226,6 +226,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             string? memberFailedAt = null;
             if (applyToMembers)
             {
+                CallProgress.Item("apply the icon to members", 0, members.Count);
                 var apply = await ApplyAsync(owner, members, helpers, timeoutSeconds, steps, ct);
                 memberFailedAt = apply.FailedAt;
                 var reads = await ReadViIconsAsync(helpers[ReadViIconsHelper], members, memberPngs,
@@ -773,6 +774,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         {
             var count = Math.Min(ReadBatch, vis.Count - start);
             var batchVis = vis.Skip(start).Take(count).ToList();
+            CallProgress.Item("read icons back", start, vis.Count, batchVis[0]);
             var batchPngs = pngs.Skip(start).Take(count).ToList();
 
             var viList = WriteListFile("vi list", JoinForReadBack(batchVis));

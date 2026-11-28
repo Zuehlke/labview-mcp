@@ -278,6 +278,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var helpers = new HousekeepingHelpers(connection);
             if (relinkCallers && ledgerProject is { Length: > 0 } && File.Exists(ledgerProject))
             {
+                CallProgress.Stage("find callers in the project's files");
                 var scan = OutsideCallers(Path.GetFullPath(ledgerProject), items.Select(i => i.Path));
                 callers = scan.InProject;
                 callerReport = CallerReport(scan);
@@ -316,6 +317,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var memberSaveErrors = new JsonArray();
             foreach (var item in items)
             {
+                CallProgress.Item("add item", added.Count, items.Count, item.Name);
                 var inputs = HelperInputs(library, item.Name, item.Path, item.Type, folder, scopeCode);
 
                 var answer = await new RunTools(connection).RunViAndReadValuesAsync(
@@ -379,6 +381,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var callersNotSaved = new List<string>();
             if (callers.Count > 0 && saveHelperVi is not null)
             {
+                CallProgress.Item("save relinked callers", 0, callers.Count);
                 var (saved, saveError) = await helpers.RunAsync(saveHelperVi, new()
                 {
                     ["save listed"] = "true",

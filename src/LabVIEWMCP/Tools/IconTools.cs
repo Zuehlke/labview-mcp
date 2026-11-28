@@ -339,6 +339,7 @@ internal sealed class IconTools(LvaiConnection connection)
         var items = new List<(string, string)>(entries.Count);
         foreach (var entry in entries)
         {
+            CallProgress.Item("set icon", items.Count, entries.Count, entry.ViPath);
             string answer;
             try { answer = await (SingleOverride ?? one)(entry); }
             catch (Exception e) when (e is not OperationCanceledException)

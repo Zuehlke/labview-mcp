@@ -38,6 +38,10 @@ calls.json after it would run the work a second time once the first answer was c
 repeat is printed as "(stillRunning, collecting: repeat N)". After the last call the server may
 still finish jobs before it exits (it drains them up to 10 minutes), so the driver waits for it.
 
+An entry with "collectBy": "jobStatus" is collected through lvai_job_status with the jobId its
+first answer gave, instead of by repeating the call (issue #163); every repeat prints the late
+answer's `progress` on stderr either way.
+
 Exit code 0 when every call got an answer (an answer may still report ok: false); 1 when the
 server closed its output early.
 """
@@ -99,6 +103,12 @@ def main(argv):
         except (ValueError, AttributeError):
             return False
 
+    def late_field(msg, key):
+        try:
+            return json.loads(text_of(msg)).get(key)
+        except (ValueError, AttributeError):
+            return None
+
     def text_of(msg):
         if "error" in msg:
             return "RPC ERROR: " + json.dumps(msg["error"])
@@ -122,15 +132,20 @@ def main(argv):
         if answers is None:
             print("the server closed its output mid-run", file=sys.stderr)
             return 1
-        # a call that answered stillRunning is sent again, unchanged, until it answers
+        # a call that answered stillRunning is sent again, unchanged, until it answers - or, with
+        # "collectBy": "jobStatus" on the entry, collected through lvai_job_status by its jobId
         for repeat in range(1, 1000):
             late = [(c, i) for c, i in zip(batch, ids) if still_running(answers[i])]
             if not late:
                 break
-            for c, _ in late:
-                print("(stillRunning, collecting: repeat %d) %s" % (repeat, c.get("label", c["name"])),
+            for c, i in late:
+                print("(stillRunning, collecting: repeat %d) %s progress=%s" % (
+                    repeat, c.get("label", c["name"]), json.dumps(late_field(answers[i], "progress"))),
                       file=sys.stderr)
-            again = {i: request("tools/call", {"name": c["name"], "arguments": c.get("arguments", {})})
+            again = {i: (request("tools/call", {"name": "lvai_job_status",
+                                                "arguments": {"jobId": late_field(answers[i], "jobId")}})
+                         if c.get("collectBy") == "jobStatus"
+                         else request("tools/call", {"name": c["name"], "arguments": c.get("arguments", {})}))
                      for c, i in late}
             more = read_until(list(again.values()))
             if more is None:

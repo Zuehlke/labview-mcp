@@ -732,12 +732,18 @@ internal sealed class AixmlTools(LvaiConnection connection)
             """)]
         bool allowUnknownPropertyNames = false,
         [Description(AixmlBackend.ParameterDescription)] string? backend = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null)
     {
         // Resolved OUTSIDE the guard, so an answer the guard writes - LabVIEW not
         // reachable, say - still names the backend it was trying.
         if (!AixmlBackend.TryResolve(backend, "lvai_convert_aixml_to_vi", out var choice, out var badBackend))
             return AixmlBackend.Refusal(badBackend);
+        var (folders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
+        if (searchProblem is not null)
+            return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs, nothingWritten = true });
+        using var search = ComposerSearch.Use(folders);
         return WithBackend(await Rpc.GuardAsync(async () =>
         {
             // BEFORE THE RPC, because after it there may be no LabVIEW left to answer: the preCheck
@@ -753,8 +759,15 @@ internal sealed class AixmlTools(LvaiConnection connection)
                                   new { viPath = Path.GetFullPath(viPath) });
 
             if (choice.Name == AixmlBackend.PyLabview)
+            {
+                // only for the CLIENT's own convert: the server's tools that convert onto an
+                // existing VI do it inside their own close-and-reopen sequence (StaleInMemoryGuard)
+                if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" &&
+                    await new StaleInMemoryGuard(connection).RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
+                    return stale;
                 return await ConvertWithComposerAsync(aiXmlFilePath, viPath, openVI, timeoutSeconds,
                                                       checkExecutable, choice, ct);
+            }
 
             var existedBefore = File.Exists(viPath);
 

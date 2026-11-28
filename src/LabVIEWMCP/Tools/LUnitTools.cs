@@ -110,9 +110,18 @@ internal sealed class LUnitTools(LvaiConnection connection)
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("Lay out each verified test method's diagram (lvai_layout_diagram's engine) and save it; never gates `ok`.")]
-        bool cleanUpDiagram = true) =>
+        bool cleanUpDiagram = true,
+        [Description(ComposerSearch.SearchDirsDescription + " projectPath's folders are searched as well.")]
+        string? searchDirs = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_lunit_add_test_method", async () =>
         {
+            // THE PROJECT'S FOLDERS ARE SEARCHED FOR CALL TARGETS: a test method in tests\drv            // calling `drv.lvlib:Initialize.vi` from src\drv\ was refused for every method, "no
+            // drv.lvlib in the installation or near the caller", with the library loaded and
+            // listed in the open project (issue #163) - the composer resolves by file
+            var (searchFolders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
+            if (searchProblem is not null)
+                return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs });
+            using var search = ComposerSearch.Use(searchFolders);
             if (!File.Exists(classPath))
                 return Json.Error("badArguments", $"No file at classPath '{classPath}'.");
             if (!classPath.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase))
@@ -266,6 +275,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
 
             foreach (var method in methods)
             {
+                CallProgress.Item("add test method", methods.IndexOf(method), methods.Count, method.Vi);
                 var perMethod = new JsonArray();
                 var viPath = Path.GetFullPath(method.Vi);
                 perMethodSteps[viPath] = perMethod;
@@ -1032,6 +1042,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                 ["report path"] = report,
                 ["parallel"] = parallel ? "true" : "false",
             };
+            CallProgress.Stage("LUnit runs the suite (one LabVIEW call; no count inside it)");
             var run = await new RunTools(connection).RunViAndReadValuesAsync(
                 helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                 helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);

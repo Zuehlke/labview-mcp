@@ -47,6 +47,29 @@ public sealed class ParallelCallsTests
     }
 
     /// <summary>
+    /// Issue #163 live test, 2026-11-28: lvai_job_status collecting a late lvai_add_to_library
+    /// overlapped that job, and the project close right after was refused for 60 s. Collecting is
+    /// no new work - neither by the status tool nor by the same call sent again (NotEntered).
+    /// </summary>
+    [Fact]
+    public void Collecting_a_late_call_does_not_arm_the_window()
+    {
+        var clock = new Clock();
+        var calls = new ParallelCalls(() => clock.Now);
+
+        clock.At(14, 23);
+        var job = calls.Enter("lvai_add_to_library");          // late, still counted while it works
+        clock.At(14, 26);
+        using (calls.Enter("lvai_job_status")) { }
+        using (ParallelCalls.NotEntered) { }                    // the same call again, collecting
+        clock.At(14, 29);
+        job.Dispose();
+
+        using var close = calls.Enter("lvai_close_active_project");
+        Assert.Null(calls.ProjectChangeRefusal("lvai_close_active_project"));
+    }
+
+    /// <summary>
     /// Branch_Retest, 2026-11-12: an agent's two status calls side by side at its start cost it the
     /// 60 s window before its own project close. Status and knowledge calls are not counted.
     /// </summary>

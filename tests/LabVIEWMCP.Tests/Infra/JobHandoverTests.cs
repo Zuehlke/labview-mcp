@@ -197,7 +197,8 @@ public sealed class JobHandoverTests : IDisposable
         Assert.True((bool)second["ok"]!);
         Assert.True((bool)second["answeredFromEarlierCall"]!);
         Assert.Equal(1, runs);
-        Assert.True(hold.Disposed);
+        // released by a continuation of the work, which may run just after the answer is handed out
+        await WaitUntil(() => hold.Disposed);
     }
 
     [Fact]

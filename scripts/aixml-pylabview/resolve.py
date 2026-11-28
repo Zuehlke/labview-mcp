@@ -298,6 +298,12 @@ def llb_members(container):
     return members
 
 
+# WHAT "NEAR THE CALLER" COVERS, said in the refusal itself: issue #163 lost a day to callees in
+# src\drv\Private\ that callers four folders deeper could not reach, and the refusal named no limit.
+NEAR_SCOPE = (" (searched: the caller's folder 3 levels down, its parent 2, its grandparent 1, and "
+              "the same around every --search folder; pass the tool projectPath or searchDirs)")
+
+
 def materialize(path):
     """A path -> a real file holding it: itself, or the extracted member of an .llb container.
     None when neither exists."""
@@ -650,7 +656,7 @@ class Resolver:
             # walk the chain: Lib.lvlib -> Class.lvclass -> member, or just the last owner
             candidates = self._owner_files(owners[-1], caller_dirs)
             if not candidates:
-                return {"error": "no %s in the installation or near the caller" % owners[-1]}
+                return {"error": "no %s in the installation or near the caller%s" % (owners[-1], NEAR_SCOPE)}
             if all("\\resource\\channels\\" in os.path.normcase(c).replace("/", "\\") for c in candidates):
                 # a CHANNEL wire's endpoint, named by its TEMPLATE as NI's export names it
                 # (`Stream.lvlib:Read.vi`). LabVIEW generates a typed instance library per wire
@@ -727,4 +733,4 @@ class Resolver:
             if s:
                 return {"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
                         "kind": "bare name", "llb": True, "ambiguous": len(hits) > 1}
-        return {"error": "%r is neither near the caller nor in the installation" % target}
+        return {"error": "%r is neither near the caller nor in the installation%s" % (target, NEAR_SCOPE)}

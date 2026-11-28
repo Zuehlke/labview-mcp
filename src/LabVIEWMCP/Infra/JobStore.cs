@@ -23,7 +23,7 @@ namespace LabVIEWMcp.Infra;
 internal static class JobStore
 {
     internal sealed record Entry(string Key, string Family, int Pid, DateTimeOffset ProcessStart,
-        DateTimeOffset Started, string? Label, string? Answer, double RanForSeconds);
+        DateTimeOffset Started, string? Label, string? Answer, double RanForSeconds, string? Progress = null);
 
     /// <summary>The folder; tests point it elsewhere.</summary>
     internal static string Folder { get; set; } = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "jobs");
@@ -40,8 +40,34 @@ internal static class JobStore
     internal static bool IsOwn(Entry e) =>
         e.Pid == Self.Pid && Math.Abs((e.ProcessStart - Self.Start).TotalSeconds) < 2;
 
-    internal static void Running(string key, string family, DateTimeOffset started, string? label) =>
-        Write(new Entry(key, family, Self.Pid, Self.Start, started, label, null, 0));
+    internal static void Running(string key, string family, DateTimeOffset started, string? label,
+                                 string? progress = null) =>
+        Write(new Entry(key, family, Self.Pid, Self.Start, started, label, null, 0, progress));
+
+    /// <summary>
+    /// The short name of a job: its file name, a hash of its key. A late call hands it out as
+    /// `jobId`, and lvai_job_status takes it instead of the call's whole arguments again.
+    /// </summary>
+    internal static string IdOf(string key) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..32];
+
+    /// <summary>The entry of a job by its <see cref="IdOf"/>; null when there is none.</summary>
+    internal static Entry? ReadById(string id)
+    {
+        if (id.Length != 32 || !id.All(Uri.IsHexDigit)) return null;
+        try
+        {
+            var path = Path.Combine(Folder, id.ToUpperInvariant() + ".json");
+            if (!File.Exists(path)) return null;
+            var e = JsonSerializer.Deserialize<Entry>(File.ReadAllText(path));
+            return e is not null && IdOf(e.Key) == id.ToUpperInvariant() ? e : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
+                                      or NotSupportedException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     internal static void Finished(string key, string family, DateTimeOffset started, string? label,
                                   string answer, TimeSpan ranFor) =>
@@ -150,8 +176,7 @@ internal static class JobStore
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }
     }
 
-    private static string FileFor(string key) =>
-        Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..32] + ".json");
+    private static string FileFor(string key) => Path.Combine(Folder, IdOf(key) + ".json");
 
     private static (int, DateTimeOffset) CurrentProcess()
     {

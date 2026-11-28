@@ -4097,3 +4097,48 @@ the names of working AIXML only (`ViServerVocabulary`). It now also reads the co
 the table keeps the HEAP's names there (`App.Version`, `OS.Version`), which NI's export never
 writes - and only classes that already had a list, so a class nothing judged before (a DAQmx tag)
 gets no new warnings. A misspelt VISA name is still warned (`ViServerNameCheckTests`).
+
+## Call targets farther than "near the caller": `projectPath` and `searchDirs` (2026-11-28, issue #163)
+
+**Symptom** (issue #163, finding 2): in a 51-VI driver build `lvai_generate_vis` refused 3 of 28
+VIs with *"Call 9003: '_Write Double.vi' is neither near the caller nor in the installation"*. The
+callee lay in `src\drv\Private\`, the callers in `src\drv\Public\Trigger\Analog Edge\` and deeper.
+`lvai_lunit_add_test_method` refused every method with *"no drv.lvlib in the installation or near
+the caller"*: the tests lived in `tests\drv\`, the library in `src\drv\` - loaded in LabVIEW and
+listed in the open project. The agent worked around it by running `aixml2vi.py --search` by hand
+(past the tool's pane, layout and tidy steps) and by a scratch folder of directory junctions.
+
+**Cause:** the composer resolves a Call by FILE (`resolve.py`): the caller's folder three levels
+down, its parent two, its grandparent one, the folder of the AIXML, the nearest `.lvproj` folder up
+to three levels above the VI, and the `--search` folders a server tool adds. A VI five levels below
+its project reaches none of the project's other branches, and the refusal said nothing about where
+it had looked.
+
+**Fix:**
+- `lvai_generate_vi`, `lvai_generate_vis`, `lvai_convert_aixml_to_vi` take `projectPath` and
+  `searchDirs` (`;`-separated); `lvai_lunit_add_test_method` searches its existing `projectPath`'s
+  folders and takes `searchDirs`. `projectPath` gives the folder of every file the project lists as
+  its own - members of its libraries and classes included, `Dependencies` and `Build
+  Specifications` and installation folders left out (`CallerScan.ProjectFiles`) - and the project's
+  own folder (`ComposerSearch`). A folder already reached by the walk of one at most three levels
+  above it is dropped, so a project of hundreds of folders costs a handful of walks. Nothing is
+  opened; a bad path is `badArguments` with nothing written.
+- The refusal now names its scope: *"... nor in the installation (searched: the caller's folder 3
+  levels down, its parent 2, its grandparent 1, and the same around every --search folder; pass the
+  tool projectPath or searchDirs)"*.
+
+**Measured** (`ComposerSearchTests`, the issue's layout rebuilt with a real VI as the callee): the
+bare-name call from `src\drv\Public\Trigger\Analog Edge\` and the `drv.lvlib:` call from
+`tests\drv\unit\trigger\` are refused without either parameter and composed with `projectPath` (the
+library one also with `searchDirs`).
+
+Live, over raw stdio against LabVIEW 2026 (`C:\temp\issue163-live`, `scripts/mcp_drive.py`): a
+caller in `src\drv\Public\Trigger\Analog Edge\` was refused with the scoped message and generated
+with `projectPath` (`executable: true`, a run returned Level 2.5); a test four levels down in
+`tests\drv\unit\trigger\edge\` calling `drv.lvlib:Read Value.vi` - the library made by
+`lvai_create_library` - was refused without, generated with `projectPath` and returned 7. **Two
+traps of the measurement itself:** the AIXML's folder is searched too, so an AIXML kept in
+`<project>\aixml\` reached `src\drv\` through its parent and hid the refusal; and a VI at most
+three levels below its `.lvproj` reaches the project folder already. Reproduce with the AIXML beside
+the VI and four or more levels down. `lvai_lunit_add_test_method` was not run live (its route is the
+same `ComposerSearch`).

@@ -42,7 +42,8 @@ internal static class LateCalls
 
     private const string Family = "late-call";
 
-    private sealed record Late(Task<CallToolResult> Work, Stopwatch Clock, DateTimeOffset Started);
+    private sealed record Late(Task<CallToolResult> Work, Stopwatch Clock, DateTimeOffset Started,
+                               string Tool, CallProgress Progress);
 
     private static readonly ConcurrentDictionary<string, Late> Pending = new(StringComparer.Ordinal);
     private static readonly object Gate = new();
@@ -73,7 +74,7 @@ internal static class LateCalls
             else
             {
                 hold.Dispose();
-                return await WaitAsync(tool, key, late, attached: true, ct);
+                return await WaitAsync(key, late, attached: true, AnswerWithin, ct);
             }
         }
 
@@ -82,12 +83,14 @@ internal static class LateCalls
         if (collected is not null)
         {
             hold.Dispose();
-            return FromDisk(collected, entry!) ?? Running(tool, DateTimeOffset.Now - entry!.Started, entry.Started, true, entry.Pid);
+            return FromDisk(collected, entry!) ?? Running(tool, key, DateTimeOffset.Now - entry!.Started, entry.Started, true,
+                                                         entry.Pid, CallProgress.FromDisk(entry.Progress));
         }
         if (entry is not null)
         {
             hold.Dispose();
-            return Running(tool, DateTimeOffset.Now - entry.Started, entry.Started, true, entry.Pid);
+            return Running(tool, key, DateTimeOffset.Now - entry.Started, entry.Started, true, entry.Pid,
+                           CallProgress.FromDisk(entry.Progress));
         }
 
         // 3. run it
@@ -95,6 +98,11 @@ internal static class LateCalls
         var forward = ct.Register(() => { try { cts.Cancel(); } catch (ObjectDisposedException) { } });
         var clock = Stopwatch.StartNew();
         var started = DateTimeOffset.Now;
+        // the work reports into this as it goes (CallProgress); it flows into the work's async
+        // context from here and is put back right after the work has started
+        var progress = new CallProgress();
+        var progressBefore = CallProgress.Current.Value;
+        CallProgress.Current.Value = progress;
         Task<CallToolResult> task;
         try
         {
@@ -104,6 +112,10 @@ internal static class LateCalls
         {
             forward.Dispose(); cts.Dispose(); hold.Dispose();
             throw;
+        }
+        finally
+        {
+            CallProgress.Current.Value = progressBefore;
         }
         _ = task.ContinueWith(_ =>
         {
@@ -125,12 +137,23 @@ internal static class LateCalls
 
         // late: the client stops waiting here, so it no longer cancels the work
         forward.Dispose();
-        var entryLate = new Late(task, clock, started);
+        var entryLate = new Late(task, clock, started, tool, progress);
         lock (Gate)
         {
             Pending[key] = entryLate;
-            JobStore.Running(key, Family, started, tool);
+            JobStore.Running(key, Family, started, tool, progress.ToDisk());
         }
+        // from now on the job file follows the progress, at most once a second, so that a server
+        // process that replaces this one can show it too
+        var lastWrite = DateTimeOffset.MinValue;
+        progress.Changed = () =>
+        {
+            if (DateTimeOffset.Now - lastWrite < TimeSpan.FromSeconds(1)) return;
+            lastWrite = DateTimeOffset.Now;
+            lock (Gate)
+                if (!task.IsCompleted && Pending.TryGetValue(key, out var mine) && ReferenceEquals(mine, entryLate))
+                    JobStore.Running(key, Family, started, tool, progress.ToDisk());
+        };
         // the write and the collection share one gate: a write landing after the collection removed
         // the entry left a collected answer on disk for the next same call (measured live, 2026-11-22)
         _ = task.ContinueWith(t =>
@@ -139,19 +162,19 @@ internal static class LateCalls
                 if (Pending.TryGetValue(key, out var mine) && ReferenceEquals(mine, entryLate))
                     JobStore.Finished(key, Family, started, tool, Serialize(ResultOf(t)), clock.Elapsed);
         }, TaskScheduler.Default);
-        return Running(tool, clock.Elapsed, started, false, null);
+        return Running(tool, key, clock.Elapsed, started, false, null, progress.ToJson());
     }
 
-    private static async Task<CallToolResult> WaitAsync(string tool, string key, Late late, bool attached,
+    private static async Task<CallToolResult> WaitAsync(string key, Late late, bool attached, TimeSpan budget,
                                                         CancellationToken ct)
     {
         try
         {
-            await Task.WhenAny(late.Work, Task.Delay(AnswerWithin, ct));
+            await Task.WhenAny(late.Work, Task.Delay(budget, ct));
         }
         catch (OperationCanceledException) { }
         if (!late.Work.IsCompleted)
-            return Running(tool, late.Clock.Elapsed, late.Started, attached, null);
+            return Running(late.Tool, key, late.Clock.Elapsed, late.Started, attached, null, late.Progress.ToJson());
         lock (Gate)
         {
             Pending.TryRemove(new KeyValuePair<string, Late>(key, late));
@@ -206,24 +229,62 @@ internal static class LateCalls
         return r;
     }
 
-    private static CallToolResult Running(string tool, TimeSpan ranFor, DateTimeOffset started, bool attached,
-                                          int? process)
+    private static CallToolResult Running(string tool, string key, TimeSpan ranFor, DateTimeOffset started,
+                                          bool attached, int? process, JsonObject? progress)
     {
+        var id = JobStore.IdOf(key);
         var o = new JsonObject
         {
             ["ok"] = false,
             ["errorKind"] = "stillRunning",
             ["error"] = $"The call is still running in the server; nothing has failed. It answers now " +
-                        "because the client gives up at 60 s and then drops the connection. Call " +
-                        $"{tool} again with EXACTLY the same arguments: it waits for this run and " +
+                        "because the client gives up at 60 s and then drops the connection. Collect " +
+                        $"its answer with lvai_job_status jobId \"{id}\" (nothing else to send), or call " +
+                        $"{tool} again with EXACTLY the same arguments: either waits for this run and " +
                         "returns its answer. Do not start the same work another way meanwhile.",
+            ["jobId"] = id,
+            ["tool"] = tool,
             ["runningForSeconds"] = Math.Round(ranFor.TotalSeconds, 1),
             ["startedAt"] = started.ToString("HH:mm:ss"),
             ["attachedToEarlierCall"] = attached,
         };
+        // what the tool reported last: a count that stops moving is the sign of a stuck call
+        o["progress"] = progress ?? new JsonObject { ["reported"] = false };
         if (process is { } pid) o["runningInEarlierServerProcess"] = pid;
         return new CallToolResult { Content = [new TextContentBlock { Text = o.ToJsonString(Json.Answer) }] };
     }
+
+    /// <summary>
+    /// lvai_job_status: the job named by <paramref name="jobId"/> (<see cref="JobStore.IdOf"/>) -
+    /// its answer once it has one, waited for up to <paramref name="budget"/>, or `stillRunning`
+    /// with its progress. Null when no job of that id is known, in this process or on disk.
+    /// </summary>
+    internal static async Task<CallToolResult?> CollectAsync(string jobId, TimeSpan budget, CancellationToken ct)
+    {
+        var id = jobId.Trim().ToUpperInvariant();
+        // 1. a late call of this process
+        foreach (var (key, late) in Pending)
+            if (JobStore.IdOf(key) == id)
+                return await WaitAsync(key, late, attached: true, budget, ct);
+
+        // 2. one another server process left on disk - or this one's, finished and not collected
+        if (JobStore.ReadById(id) is not { } entry) return null;
+        if (JobStore.IsOwn(entry))
+        {
+            if (entry.Answer is null) return null;   // ours and no longer pending: nothing to hand out
+            JobStore.Remove(entry.Key);
+            return FromDisk(entry.Answer, entry);
+        }
+        var (stillThere, answer) = await JobStore.FromOtherProcessAsync(entry.Key, budget, ct, null);
+        if (answer is not null) return FromDisk(answer, stillThere!);
+        if (stillThere is null) return null;
+        var latest = JobStore.Read(entry.Key) ?? stillThere;
+        return Running(latest.Label ?? "the tool", latest.Key, DateTimeOffset.Now - latest.Started, latest.Started,
+                       true, latest.Pid, CallProgress.FromDisk(latest.Progress));
+    }
+
+    /// <summary>Whether a late call of this key is still running here (its work not finished).</summary>
+    internal static bool IsPending(string key) => Pending.TryGetValue(key, out var late) && !late.Work.IsCompleted;
 
     /// <summary>The work of every late call still running, for the shutdown drain (JobStore.DrainAsync).</summary>
     internal static Task[] Unfinished() =>

@@ -1444,6 +1444,40 @@ successfully in 50s`, no `Request timed out`, no `Connection closed` - and the s
 later collected all 260 (`executableVis` 260, `answeredFromEarlierCall: true`) in 14 ms. No new
 server process appeared and no job file was left.
 
+**A late call says how far it has got, and is collected by its id (2026-11-28, issue #163).** A
+driver build's `lvai_add_to_library` answered `stillRunning` six times and its `lvai_run_lunit_tests`
+eight times, each with nothing but its age, and each repeat sent the call's whole arguments again
+(a 6 KB `itemsJson`). A slow call and a stuck one looked the same - and the add_to_library was in
+fact opening a vendor driver's 2 000 VIs to save them. Now:
+- a `stillRunning` answer carries `jobId` (the job file's name, a hash of tool and arguments),
+  `tool`, and `progress` - what the tool reported last through `CallProgress`: `step`, `done` of
+  `total`, `current`, `stage`, `updatedSecondsAgo`; `{"reported": false}` for a tool that reports
+  nothing;
+- `lvai_job_status jobId=...` collects it with nothing else sent: the answer once there is one
+  (waited for up to `AnswerWithin` - 5 s, so the status call itself never goes late), else
+  `stillRunning` with the progress; `unknownJob` for an id collected already. The same call again
+  still works;
+- the job file follows the progress at most once a second while the call is late, so a server
+  process that replaced this one shows it too (`runningInEarlierServerProcess`).
+Tools that report: `lvai_generate_vis` (per entry), `lvai_add_to_library` (finding callers, per
+item, saving callers), every tool opening VIs through a project (`HousekeepingHelpers`), the icon
+batch of `lvai_set_vi_icon` (per VI), `lvai_set_owner_icon` (members, read-back in runs),
+`lvai_lunit_add_test_method` (per method) and `lvai_run_lunit_tests` (one stage: LUnit's run is one
+LabVIEW call with no count inside). Pinned by `CallProgressTests`; `scripts/mcp_drive.py` collects
+an entry through `lvai_job_status` with `"collectBy": "jobStatus"` and prints each late answer's
+progress.
+
+Live, with `LABVIEWMCP_ANSWER_WITHIN_SECONDS=3` against LabVIEW 2026: `lvai_generate_vis` over four
+VIs answered `progress` 1/4, 2/4, 3/4 (`current` the VI in work) through eight `lvai_job_status`
+calls and then its answer (`answeredFromEarlierCall`); `lvai_add_to_library` over six VIs 1/6 to
+5/6; the same-call route still collected a third batch; an unknown id answered `unknownJob`.
+**The measurement found a bug the unit tests had not:** the collecting call was COUNTED as a
+parallel call beside its own still-running job, and the project close right after was refused for
+60 s (`projectChangeWhileParallel` naming `lvai_add_to_library, lvai_job_status`). The same held for
+the same call sent again, since 2026-11-22. `lvai_job_status` is now `NotCounted`, and a repeat whose
+key is still running (`LateCalls.IsPending`) enters as `ParallelCalls.NotEntered`; measured again, a
+close right after a late batch collected by `lvai_job_status` went through.
+
 **A MODULE FROM A TEMPLATE FAILED WITH 56003 - beside the module the template was made from.**
 `Script New Module.vi` opens the template's library by path (`{LV.Application}` `Library.Open`),
 and with a library of the same NAME already in memory that open answers 56003. Measured as an A/B:
