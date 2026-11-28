@@ -308,20 +308,21 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
                 "These files under the project folder link to an item and are not in callerPaths: " +
                 string.Join(", ", unlisted.Select(Path.GetFileName)) + ". Adding the item renames it, and a " +
                 "caller that is not LOADED keeps the old link in silence. Pass them in callerPaths, or set " +
-                "acceptUnlistedCallers if they are not callers (the scan matches file names in link " +
-                "records, so a same-named file elsewhere can show up).",
+                "acceptUnlistedCallers if they are not callers (the scan matches the paths in their " +
+                "link records).",
                 new { unlistedCallers = Names(unlisted) }));
 
         return new AddPlan(null, classPath, project, items, folderName, folderExists, callers, unlisted);
     }
 
     /// <summary>
-    /// Files under <paramref name="root"/> whose link records name an item's file name, excluding
+    /// Files under <paramref name="root"/> whose link records point at an item's PATH, excluding
     /// the items and the class's own members (LIBN names the class) - those relink with the class.
     /// </summary>
     internal static List<string> PossibleCallers(string root, IReadOnlyList<string> items, string className)
     {
         var names = items.Select(Path.GetFileName).OfType<string>().ToList();
+        var targets = items.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var hits = new List<string>();
         IEnumerable<string> files;
         try
@@ -340,6 +341,8 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
             try
             {
                 if (!names.Any(n => ViFile.Links(file, n))) continue;
+                // BY PATH: a same-named file elsewhere (a vendor copy, issue #163) is no caller
+                if (!ViFile.LinkedPaths(file).Overlaps(targets)) continue;
                 if (ViFile.Owners(file).Contains(className, StringComparer.OrdinalIgnoreCase)) continue;
                 hits.Add(Path.GetFullPath(file));
             }

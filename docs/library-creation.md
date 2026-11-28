@@ -126,14 +126,32 @@ also sets no Mods bit, so the caller is saved because it is LISTED, not because 
 (`lvai_save_modified_vis` saves every listed path).
 
 **What the tool does now** (`relinkCallers`, default true): before the first `AddItem` it scans
-every `.vi`/`.vim` under the project folder for link records naming an item's file name - for a
-class item also each member VI's - leaving out the items and the class's own members
-(`LibraryTools.OutsideCallers`, the `ViFile.Links` heuristic `lvai_add_to_class` uses). It opens
-each through the active project, adds, and saves them; the answer's `callers` lists `found`,
-`saved` and `notSaved`. A caller that does not open stops the call before anything is added
-(`callerOpenFailed`); one that is not saved makes `ok` false. The scan is a heuristic: a same-named
-file elsewhere costs one load and one save, never a missed caller. A caller outside the project
-folder is not found.
+every `.vi`/`.vim` under the project folder, and every one the project lists elsewhere, for link
+records that POINT AT an item's path - for a class item also at each member VI's - leaving out the
+items and the class's own members (`LibraryTools.OutsideCallers` over `CallerScan`). The path is
+read from each link's `PTH0` record (`ViFile.LinkedPaths`): a relative path against the caller FILE
+treated as a directory, so the fixture's `B.vi` links `['', 'A.vi']` and `C.vi`
+`['', 'Cls', 'Touch.vi']`. A caller is then sorted three ways, and only the first is ever touched:
+
+| `callers.` | what it is | what happens |
+|---|---|---|
+| `found` | listed by the project (outside Dependencies and Build Specifications; members of its own libraries and classes count) | opened through the active project, relinked by the add, saved: `saved` / `notSaved` |
+| `notInProject` | calls an item, the project does not list it | reported, never opened or saved - it keeps the old link |
+| `protected` | calls an item and lies in `vi.lib`, `instr.lib`, `user.lib` or `LVAddons` | reported, never opened or saved |
+
+A caller that does not open stops the call before anything is added (`callerOpenFailed`); one that
+is not saved makes `ok` false. `listCallersOnly: true` (with `projectPath`) answers the three lists
+from the files and stops: nothing added, LabVIEW not touched.
+
+**Until 2026-11-28 the scan matched FILE NAMES** (`ViFile.Links`) over the whole folder tree, and
+this section said "a same-named file elsewhere costs one load and one save, never a missed caller".
+Issue #163 measured what that save is: a 51-VI driver whose API VIs carry the vendor driver's names
+(`Initialize.vi`), with the vendor's copy under the project folder. Adding 41 VIs ran 6 minutes,
+opening the vendor's VIs (and, through their links, the vendor's LVAddon) to SAVE them at the end -
+about 2 000 vendor VIs rewritten in LabVIEW 2026; LabVIEW was killed first. Reproduced from the
+fixture files as `ASameNamedVendorCopyIsNoCaller`: `A.vi` and `B.vi` copied into `Vendor\`, where
+`Vendor\B.vi` links its OWN `A.vi` - the name scan returned both `B.vi`s, the path scan only the
+project's.
 
 ## 7. `lvai_remove_from_library` (taken from the JorgenSteen fork, measured here 2026-11-27)
 

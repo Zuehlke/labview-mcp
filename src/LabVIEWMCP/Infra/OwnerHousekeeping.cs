@@ -294,6 +294,80 @@ internal static class ViFile
         return false;
     }
 
+    /// <summary>
+    /// The files the link records POINT AT: every PTH0 path in LIvi, LIfp and LIbd, resolved as
+    /// LabVIEW writes them - a relative path (type 1) against the VI FILE treated as a directory,
+    /// so its leading empty component is the VI's own folder; an absolute one (type 0) with the
+    /// drive written without its colon, or a UNC server and share. A symbolic path
+    /// (<c>&lt;vilib&gt;</c>, <c>&lt;userlib&gt;</c>, ...) names the installation and is left out.
+    /// Unlike <see cref="Links"/> this tells two same-named files in different folders apart:
+    /// measured 2026-11-28 on the library-relink fixtures, B.vi's subVI link is
+    /// <c>PTH0 type 1 ['', 'A.vi']</c> and C.vi's <c>['', 'Cls', 'Touch.vi']</c>.
+    /// </summary>
+    internal static IReadOnlySet<string> LinkedPaths(string viPath)
+    {
+        viPath = Path.GetFullPath(viPath);
+        var file = File.ReadAllBytes(viPath);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var type in new[] { "LIvi", "LIfp", "LIbd" })
+            foreach (var block in RsrcMap.Blocks(file, type))
+                for (var at = 0; at < block.Length;)
+                {
+                    var hit = block.AsSpan(at).IndexOf("PTH0"u8);
+                    if (hit < 0) break;
+                    at += hit;
+                    if (LinkPath(block, at, viPath) is { } p) paths.Add(p);
+                    at += 4;
+                }
+        return paths;
+    }
+
+    /// <summary>One PTH0 record at <paramref name="at"/>, resolved; null for a symbolic, empty or
+    /// inconsistent one (four bytes that only look like the tag).</summary>
+    private static string? LinkPath(byte[] b, int at, string viPath)
+    {
+        if (at + 12 > b.Length) return null;
+        var length = BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(at + 4));
+        var end = (long)at + 8 + length;
+        if (length < 4 || end > b.Length) return null;
+        var type = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at + 8));
+        var count = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at + 10));
+        if (count is 0 or > 128 || type > 1) return null;
+        var parts = new List<string>(count);
+        var c = at + 12;
+        for (var i = 0; i < count; i++)
+        {
+            if (c >= end) return null;
+            int len = b[c];
+            if (c + 1 + len > end) return null;
+            parts.Add(Encoding.Latin1.GetString(b, c + 1, len));
+            c += 1 + len;
+        }
+        if (c != end) return null;
+        try
+        {
+            if (type == 1)
+            {
+                var current = viPath;
+                foreach (var part in parts)
+                    current = part.Length == 0 ? Path.GetDirectoryName(current) ?? current
+                                               : Path.Combine(current, part);
+                return Path.GetFullPath(current);
+            }
+            if (parts[0].StartsWith('<')) return null;              // <vilib>, <userlib>, ...
+            if (parts.Any(p => p.Length == 0)) return null;
+            var drive = parts[0].TrimEnd(':');
+            var root = drive.Length == 1 && char.IsLetter(drive[0])
+                ? drive + ":" + Path.DirectorySeparatorChar
+                : @"\\" + parts[0] + Path.DirectorySeparatorChar;   // UNC: server first
+            return Path.GetFullPath(Path.Combine([root, .. parts.Skip(1)]));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>A hash of the icon PIXELS - the icl8, icl4 and ICON resources - for a before/after compare.</summary>
     internal static string IconHash(string viPath)
     {
