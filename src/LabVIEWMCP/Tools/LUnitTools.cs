@@ -144,6 +144,36 @@ internal sealed class LUnitTools(LvaiConnection connection)
             if (wantedTerminals.Length == 0)
                 return Json.Error("badArguments", "classTerminalNames names no terminals.");
 
+            // REGENERATING A MEMBER NEEDS projectPath. Only with it does the tool drop the class's
+            // entry while the project is closed (dropExistingMembers below); without it the convert
+            // overwrites the member, AddItemFromMemory refuses the item the class already lists, and
+            // the VI is saved WITHOUT its owning-class link - the whole class then reports "Owning
+            // library has blocked execution" and a run finds 0 tests (issue #163, finding 7).
+            if (projectPath is null)
+            {
+                IReadOnlyList<string> members;
+                try { members = LvFileAudit.ReadXml(Path.GetFullPath(classPath)).Members ?? []; }
+                catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException)
+                {
+                    members = [];
+                }
+                var existing = methods
+                    .Where(m => members.Contains(Path.GetFullPath(m.Vi), StringComparer.OrdinalIgnoreCase))
+                    .Select(m => Path.GetFullPath(m.Vi)).ToList();
+                if (existing.Count > 0)
+                    return Json.Error("memberExistsNeedsProjectPath",
+                        $"'{Path.GetFileName(classPath)}' already lists " +
+                        string.Join(", ", existing.Select(Path.GetFileName)) + ". Regenerating a " +
+                        "member works only with projectPath: the tool then drops the class's entry " +
+                        "with the project closed and adds the method anew. Without it the VI would be " +
+                        "saved without its class link and block the whole class. Nothing was changed.",
+                        new JsonObject
+                        {
+                            ["classPath"] = Path.GetFullPath(classPath),
+                            ["existingMembers"] = new JsonArray([.. existing.Select(p => (JsonNode)p)]),
+                        });
+            }
+
             var aixmlSource = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, AddMethodHelperFileName) : null);
             if (aixmlSource is null || !File.Exists(aixmlSource))

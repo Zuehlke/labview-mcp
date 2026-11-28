@@ -4063,3 +4063,28 @@ A composed caller of a class method then made LabVIEW warn *"How could we have r
 than the size of the thrall map?"* (TDFunction.cpp). The slot's content now travels as
 `ref.ThrallSources` and is written back onto the slot (`REF_CONTENT`); the warning is gone.
 Changing lvheap invalidates every cached reader export (`staleRemoved` 976 at the next start).
+
+## VISA serial and message-based properties from vi.lib (2026-11-28, issue #163)
+
+**Symptom** (issue #163, finding 4): an instrument driver's VI writing `Message Based
+Settings:Termination Character Enable` on `{Visa.Instr}` was refused by the composer - *"property
+'Message Based Settings:Termination Character Enable' of Visa.Instr is not in the harvested table -
+did you mean 'Message Based Settings:Termination Character'?"*. The reporter composed `Send End
+Enable` (same class and type) and renamed the item in the heap to code 1073676344, a patch every
+regeneration had to repeat.
+
+**Cause:** `parts/vi-server-props.json` is harvested from the VIs it was given, and the shipping
+examples never write that property. `vi.lib\Instr\_visa.llb\VISA Configure Serial Port (Instr).vi`
+does - a directory `.llb` in LabVIEW 2026, so the VI is an ordinary file.
+
+**Fix:** `harvest_parts.py --props` over that one VI added seven rows, all `Visa.Instr`, all write:
+`Message Based Settings:Termination Character Enable` (1073676344, `TermChar En`, Boolean - the code
+the reporter found, VI_ATTR_TERMCHAR_EN) and `Serial Settings:` `Serial Baud Rate` (1073676321),
+`Serial Data Bits` (1073676322), `Serial End Mode for Reads` (1073676467), `Serial Flow Control`
+(1073676325), `Serial Parity` and `Serial Stop Bits`. The harvest ran on a copy of `parts\`; only
+`vi-server-props.json` changed (56 added lines, nothing else rewritten).
+
+**Measured:** a probe writing `Termination Character Enable` and `Send End Enable` composed on
+`pylabview` (`wires routed: 5`), read back through `vi2aixml.py` with both field names intact, and
+loaded in LabVIEW 2026 at `ExecState 1` (over ActiveX). With the old table the same AIXML gave the
+refusal above. `property-export-names.json` was not touched: it is learned from NI's exports only.

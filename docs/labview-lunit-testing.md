@@ -324,6 +324,16 @@ LabVIEWCLI -OperationName LUnit -ProjectPath "<x>" -ReportPath "<y>" -TestRunner
 
 ## 5. Traps, each of them measured
 
+**Regenerating a method the class already lists needs `projectPath`** (refused since 2026-11-28 as
+`memberExistsNeedsProjectPath`, before anything is touched). Only with `projectPath` does
+`lvai_lunit_add_test_method` drop the class's entry while the project is closed
+(`dropExistingMembers`, measured 2026-09-08: `isClassMember` TRUE on all three re-added methods,
+FALSE without the drop). Without it the convert overwrote the member, `AddItemFromMemory` refused
+the item the class already held, and the VI was saved without its owning-class link: issue #163
+(finding 7) saw the whole class report *"Owning library has blocked execution"* and a run find 0
+tests. The refusal reads the members from the `.lvclass` file; `lvai_lunit_add_test_method` with
+`projectPath`, or removing the `<Item>` from the CLOSED class first, are the two ways on.
+
 **`Error 1562` at `AddItemFromMemory` means the class is LOCKED, and only a LabVIEW restart clears
 it.** This is the one trap that costs a whole run. `docs/labview-unit-testing.md` already recorded
 1562 — *"the specified project or library is locked"* — for `AddVIToClass.vi` after

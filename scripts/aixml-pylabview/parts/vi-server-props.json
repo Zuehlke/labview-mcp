@@ -78044,6 +78044,14 @@
     "source": "<labview>\\examples\\Instrument IO\\Serial\\Continuous Serial Write and Read.vi",
     "type": "<TypeDesc Type=\"NumUInt8\" Prop1=\"0\" Format=\"inline\" />"
    },
+   "Message Based Settings:Termination Character Enable": {
+    "access": "w",
+    "code": 1073676344,
+    "declaredBy": "Visa.Instr",
+    "label": "TermChar En",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
+   },
    "Serial Settings:Break Length": {
     "access": "w",
     "code": 1073676733,
@@ -78134,6 +78142,54 @@
     "label": "Bytes at Port",
     "source": "<labview>\\examples\\Instrument IO\\Serial\\Simple Serial.vi",
     "type": "<TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" />"
+   },
+   "Serial Settings:Serial Baud Rate": {
+    "access": "w",
+    "code": 1073676321,
+    "declaredBy": "Visa.Instr",
+    "label": "Baud",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" />"
+   },
+   "Serial Settings:Serial Data Bits": {
+    "access": "w",
+    "code": 1073676322,
+    "declaredBy": "Visa.Instr",
+    "label": "Data Bits",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"NumUInt16\" Prop1=\"0\" Format=\"inline\" />"
+   },
+   "Serial Settings:Serial End Mode for Reads": {
+    "access": "w",
+    "code": 1073676467,
+    "declaredBy": "Visa.Instr",
+    "label": "ASRL End In",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"NumUInt16\" Prop1=\"0\" Format=\"inline\" />"
+   },
+   "Serial Settings:Serial Flow Control": {
+    "access": "w",
+    "code": 1073676325,
+    "declaredBy": "Visa.Instr",
+    "label": "Flow Cntrl",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"NumUInt16\" Prop1=\"0\" Format=\"inline\" />"
+   },
+   "Serial Settings:Serial Parity": {
+    "access": "w",
+    "code": 1073676323,
+    "declaredBy": "Visa.Instr",
+    "label": "Parity",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"NumUInt16\" Prop1=\"0\" Format=\"inline\" />"
+   },
+   "Serial Settings:Serial Stop Bits": {
+    "access": "w",
+    "code": 1073676324,
+    "declaredBy": "Visa.Instr",
+    "label": "Stop Bits",
+    "source": "<labview>\\vi.lib\\Instr\\_visa.llb\\VISA Configure Serial Port (Instr).vi",
+    "type": "<TypeDesc Type=\"NumUInt16\" Prop1=\"0\" Format=\"inline\" />"
    },
    "Serial Settings:Wire Mode": {
     "access": "w",
