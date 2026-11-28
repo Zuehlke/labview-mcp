@@ -4088,3 +4088,12 @@ the reporter found, VI_ATTR_TERMCHAR_EN) and `Serial Settings:` `Serial Baud Rat
 `pylabview` (`wires routed: 5`), read back through `vi2aixml.py` with both field names intact, and
 loaded in LabVIEW 2026 at `ExecState 1` (over ActiveX). With the old table the same AIXML gave the
 refusal above. `property-export-names.json` was not touched: it is learned from NI's exports only.
+
+**The pre-check knew it last.** Generated in a test project the same day (`lvai_generate_vi`,
+`C:\temp\issue163-test`), the VI was `executable: true` and still carried the pre-check warning
+`propertyNameNotKnown` for `Termination Character Enable` - `AixmlCheck` read LabVIEW's catalogue and
+the names of working AIXML only (`ViServerVocabulary`). It now also reads the composer's
+`vi-server-props.json` (`props` and `methods`), with two limits: only classes OUTSIDE `{LV.*}` -
+the table keeps the HEAP's names there (`App.Version`, `OS.Version`), which NI's export never
+writes - and only classes that already had a list, so a class nothing judged before (a DAQmx tag)
+gets no new warnings. A misspelt VISA name is still warned (`ViServerNameCheckTests`).

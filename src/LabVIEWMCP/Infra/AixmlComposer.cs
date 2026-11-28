@@ -65,6 +65,15 @@ internal static class AixmlComposer
         return new Setup(bundle, composer, parts);
     }
 
+    /// <summary>
+    /// The composer's parts folder alone, found as <see cref="Locate"/> finds it but without the
+    /// Python bundle - for a check that reads its tables with no LabVIEW and no Python (CI).
+    /// </summary>
+    internal static string? LocateParts() =>
+        ComposerCandidates().FirstOrDefault(IsComposer) is { } composer
+            ? PartsCandidates(composer).FirstOrDefault(IsParts)
+            : null;
+
     /// <summary>The backend picture for a status tool: the server default and whether pylabview can run.</summary>
     public static System.Text.Json.Nodes.JsonObject Describe()
     {
