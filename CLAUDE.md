@@ -192,8 +192,9 @@ and no processing instruction before or inside `<VI>`: before it, the VI comes o
 **What validation does NOT catch - `lvai_check_aixml` does, without LabVIEW, and `lvai_generate_vi`
 runs it:** a `uid_parent` naming no element (silently placed on the top-level diagram); a duplicate
 `uid` (silently renumbered); a Ring or enum value outside its items, or an enum value written as a
-LABEL (discarded to `0`); a non-empty `timestamp` value (discarded - so a round-trip test of a
-timestamp through AIXML constants pins nothing); `uid_parent` contradicting the nesting (the NESTING
+LABEL (discarded to `0`); a `timestamp` value that is no literal - ISO 8601 or LabVIEW seconds
+since 1904, which the pylabview composer writes and NI's converter discards (2026-11-29,
+`docs/aixml-reference.md` "Timestamp literals"); `uid_parent` contradicting the nesting (the NESTING
 decides, in both directions); a `FreeLabel` that must be written INSIDE its loop or frame.
 `uid="0"` is a sentinel LabVIEW renumbers. **Number uids from 4200**: low uids fall in LabVIEW's
 reserved range and each costs a DWarn. `AixmlCheck.SafeUidBase` and `scripts/aixml_lint.py` must
@@ -225,7 +226,8 @@ still wrote the VI. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
 **Validate, then verify by RUNNING.** Validation says nothing about behaviour, and for a class wire
 it is STRICTER than conversion (convert writes, validate refuses). Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
-boolean, path, string; an enum by name or index; an array or cluster as LabVIEW's XML); a value
+boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
+by name or index; an array or cluster as LabVIEW's XML); a value
 must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
 call per set. A VI that does not end runs only with `runForMs` - the untimed
 helper blocks the whole gRPC service. An event-driven VI is verified by DRIVING its events

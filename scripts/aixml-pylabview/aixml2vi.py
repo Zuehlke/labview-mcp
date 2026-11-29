@@ -1789,6 +1789,46 @@ def _int_literal(value):
         return int(float(v or 0))
 
 
+LV_EPOCH = None  # 1904-01-01T00:00:00Z, set on first use
+
+
+def timestamp_hex(text, tree=None):
+    """A LabVIEW timestamp literal -> its 16 flattened bytes: int64 whole seconds since
+    1904-01-01 00:00:00 UTC, then uint64 fractions of a second (2^-64). The literal is ISO 8601 -
+    `2026-11-29T12:34:56.789Z`, an offset `+01:00`, no offset read as UTC - or a plain number of
+    LabVIEW seconds (`3847000000.5`); empty is zero, LabVIEW's empty timestamp. Microsecond
+    precision from ISO, exact decimal fractions from a number. Measured 2026-11-29: written,
+    run, read back by LabVIEW (docs/aixml-reference.md, "Timestamp literals")."""
+    import datetime
+    import decimal
+    global LV_EPOCH
+    if LV_EPOCH is None:
+        LV_EPOCH = datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)
+    s = (text or "").strip()
+    if not s:
+        return "00" * 16
+    try:
+        total = decimal.Decimal(s)
+        if not total.is_finite():
+            raise decimal.InvalidOperation
+    except decimal.InvalidOperation:
+        try:
+            dt = datetime.datetime.fromisoformat(s.replace("z", "Z"))
+        except ValueError:
+            raise _bad_literal(tree if tree is not None else ET.Element("TypeDesc", {"Type": "MeasureData"}), text,
+                               "a timestamp is ISO 8601 (2026-11-29T12:34:56.789Z) or LabVIEW seconds "
+                               "since 1904 (3847000000.5)")
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        micros = (dt - LV_EPOCH) // datetime.timedelta(microseconds=1)
+        total = decimal.Decimal(micros) / decimal.Decimal(1000000)
+    whole = int(total.to_integral_value(rounding=decimal.ROUND_FLOOR))
+    frac = int(((total - whole) * (1 << 64)).to_integral_value(rounding=decimal.ROUND_HALF_EVEN))
+    if frac >= 1 << 64:
+        whole, frac = whole + 1, 0
+    return struct.pack(">qQ", whole, frac).hex().upper()
+
+
 def _const_value(tree, value):
     t = tree.get("Type")
     if t in ("Cluster", "Array", "Map", "Set") or t in ENUM_BASE.values():
@@ -1827,8 +1867,9 @@ def _const_value(tree, value):
         re_, im = _complex(value)
         return _quad(re_) + _quad(im)
     if t == "MeasureData" and tree.get("Flavor") == "TimeStamp":
-        # AIXML cannot carry a timestamp literal (LabVIEW's own converter discards it): zero
-        return "00" * 16
+        # a TIMESTAMP literal - OUR extension (request of 2026-11-28, point 7; NI's converter
+        # discards any value): ISO 8601 or LabVIEW's seconds since 1904, empty is zero
+        return timestamp_hex(_text(value), tree)
     if t == "Path":
         v = _text(value)
         if not v:

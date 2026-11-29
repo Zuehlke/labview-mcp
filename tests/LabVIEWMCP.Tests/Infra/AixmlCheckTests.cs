@@ -297,15 +297,25 @@ public sealed class AixmlCheckTests
         </VI>
         """;
 
+    /// <summary>Since 2026-11-29 the composer writes a timestamp literal (request of 2026-11-28,
+    /// point 7): a readable one is information - only NI's converter drops it - and one that is no
+    /// literal stays the warning.</summary>
     [Fact]
     public void ATimestampCarryingAValueIsAWarning_becauseTheConverterAcceptsItAndDropsIt()
     {
         var findings = AixmlCheck.Check(TimestampWithAValue)
-            .Where(f => f.Code == "timestampValueDiscarded").ToList();
+            .Where(f => f.Code == "timestampValueGrpcOnly").ToList();
 
         Assert.Equal(2, findings.Count);
-        Assert.All(findings, f => Assert.Equal(AixmlCheck.Severity.Warning, f.Severity));
+        Assert.All(findings, f => Assert.Equal(AixmlCheck.Severity.Info, f.Severity));
         Assert.Equal(["4200", "4210"], findings.Select(f => f.Uid).Order());
+
+        var iso = AixmlCheck.Check(TimestampWithAValue.Replace("3800000000", "2026-11-29T12\\3A00\\3A00Z"));
+        Assert.Equal(2, iso.Count(f => f.Code == "timestampValueGrpcOnly"));
+        var bad = AixmlCheck.Check(TimestampWithAValue.Replace("3800000000", "yesterday"))
+            .Where(f => f.Code == "timestampValueDiscarded").ToList();
+        Assert.Equal(2, bad.Count);
+        Assert.All(bad, f => Assert.Equal(AixmlCheck.Severity.Warning, f.Severity));
     }
 
     /// <summary>
@@ -340,8 +350,8 @@ public sealed class AixmlCheckTests
     {
         var repaired = AixmlCheck.Fix(TimestampWithAValue);
 
-        Assert.DoesNotContain(repaired.Repairs, r => r.Code == "timestampValueDiscarded");
-        Assert.Equal(2, repaired.Remaining.Count(f => f.Code == "timestampValueDiscarded"));
+        Assert.DoesNotContain(repaired.Repairs, r => r.Code is "timestampValueDiscarded" or "timestampValueGrpcOnly");
+        Assert.Equal(2, repaired.Remaining.Count(f => f.Code == "timestampValueGrpcOnly"));
         Assert.Contains("3800000000", repaired.Xml);
     }
 

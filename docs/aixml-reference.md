@@ -2731,6 +2731,37 @@ NI Vision Common. NI's export carries no style for the display; our reader write
 boxes and text into the image with the IMAQ Overlay VIs rather than a 2D Picture. Measured
 2026-11-17, `t214_imaq_image_display`; docs/imaq-support.md.
 
+### Timestamp literals (pylabview, 2026-11-29)
+
+A `timestamp` Control, Constant, Indicator default or cluster element takes a VALUE on the
+pylabview backend - OUR extension; NI's converter discards any value (measured 2026-09-15) and
+writes the empty timestamp. An Actor Framework build (request of 2026-11-28, point 7) carried time
+as DBL seconds in every new typedef for want of it, and a round-trip test of a timestamp compared
+empty with empty and passed.
+
+| literal | means |
+|---|---|
+| `2026-11-29T12:34:56.5Z` | ISO 8601, UTC |
+| `2026-11-29T13:34:56.5+01:00` | ISO 8601 with an offset |
+| `2026-11-29T12:34:56.5` | no offset: read as UTC, never as local time |
+| `3847000000.25` | LabVIEW seconds since 1904-01-01 00:00:00 UTC |
+| (empty) | zero, LabVIEW's empty timestamp |
+
+`value="[a,2026-11-29T12:34:56.5Z]"` works inside a cluster; a raw colon is fine in `value`.
+Stored as LabVIEW flattens it: int64 whole seconds, uint64 fraction (2^-64), big-endian.
+**Measured** on LabVIEW 2026: five composed timestamps - ISO, seconds, `+01:00`, a Control
+default, a cluster element - read back through `To Double Precision Float` as exactly
+3878800496.5, 3847000000.25, 3878800496.5, 3029529600 and 86400. The reader writes a non-zero
+timestamp back as ISO where whole microseconds reproduce its bytes, else as seconds (a clock
+value), so a regenerated export keeps it. `lvai_check_aixml` answers `timestampValueGrpcOnly`
+(info) for a readable literal and `timestampValueDiscarded` (warning) for anything else, which the
+composer refuses by name.
+
+`lvai_run_vi_and_read_values` takes the same literals as INPUTS and answers a timestamp as ISO
+UTC (over ActiveX it crosses as a local DATE; measured: `+02:00` in summer time landed as 08:00
+UTC, 3865737600 s). It read `01/01/2000 01:00:00` - local, culture-shaped - and refused every
+timestamp input until that day.
+
 ### Any custom control, and the Fuse Design System: `ctl="..."` and `controlStyle`
 
 A Control or Indicator may name a CUSTOM CONTROL file - also one that is NOT a typedef, such as

@@ -431,13 +431,35 @@ def _flat_decode(tree, b, pos):
         return escape_value(lvheap.value_text(b[pos + 4:pos + 4 + n])), pos + 4 + n
     if t == "MeasureData" and lvheap.type_key(tree) == "MeasureData.TimeStamp":
         # a TIMESTAMP in a cluster: 16 bytes, written EMPTY by NI as on its own (`[0,Doe,John,]`,
-        # the Channels sorting examples, 2026-11-06) - the cluster was left undecoded until then
-        return "", pos + 16
+        # the Channels sorting examples, 2026-11-06); a non-zero one as the composer's literal
+        return timestamp_text(b[pos:pos + 16]), pos + 16
     if t == "LVVariant":
         if b[pos + 4:pos + 20] == EMPTY_VARIANT_TAIL:
             return "", pos + 20
         raise ValueError("a variant holding data")
     raise ValueError("no flattened form known for %s" % t)
+
+
+def timestamp_text(b):
+    """16 flattened timestamp bytes -> the literal aixml2vi.timestamp_hex writes back to the same
+    bytes: "" for zero, ISO 8601 UTC where whole microseconds reproduce them exactly, else LabVIEW
+    seconds since 1904 as a decimal (a timestamp LabVIEW took from the clock)."""
+    import datetime
+    import decimal
+    if len(b) < 16 or not any(b[:16]):
+        return ""
+    whole, frac = struct.unpack(">qQ", bytes(b[:16]))
+    total = decimal.Decimal(whole) + decimal.Decimal(frac) / decimal.Decimal(1 << 64)
+    micros = (total * 1000000).to_integral_value(rounding=decimal.ROUND_HALF_EVEN)
+    epoch = datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)
+    try:
+        dt = epoch + datetime.timedelta(microseconds=int(micros))
+        iso = dt.strftime("%Y-%m-%dT%H:%M:%S") + (".%06d" % dt.microsecond).rstrip("0").rstrip(".") + "Z"
+        if aixml2vi.timestamp_hex(iso) == bytes(b[:16]).hex().upper():
+            return escape_value(iso)
+    except (OverflowError, ValueError):
+        pass
+    return format(total.normalize(), "f")
 
 
 def _unwrap(tree):
@@ -527,11 +549,10 @@ def _decode_value(tree, hexstr):
         # 139 VIs of the vi.lib sweep that noted one (2026-11-08); one holding data still raises
         return _flat_decode(tree, bytes.fromhex(hexstr) if hexstr else b"", 0)[0]
     if tree.get("Type") == "MeasureData" and lvheap.type_key(tree) == "MeasureData.TimeStamp":
-        # a TIMESTAMP constant: AIXML carries none and NI writes it empty. The ZERO time is that
-        # empty value, so it is no loss (11 of 12 sampled, vi.lib sweep 2026-11-08); any other
-        # stays undecoded and noted - the composer would write zero
+        # a TIMESTAMP constant: NI writes it empty, the ZERO time. Any other is written as the
+        # composer's literal since 2026-11-29 (timestamp_text; it stayed undecoded until then)
         b = bytes.fromhex(hexstr) if hexstr else b""
-        return "" if not any(b[:16]) else None
+        return timestamp_text(b[:16])
     t = tree.get("Type")
     if t and t.startswith("Unit"):
         t = "Num" + t[4:]   # a ring or enum holds its base number

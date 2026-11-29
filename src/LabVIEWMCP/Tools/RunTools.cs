@@ -55,7 +55,8 @@ internal sealed class RunTools(LvaiConnection connection)
         native JSON under `value` (cluster -> object, array -> list, enum -> item name; timestamp,
         waveform, variant and refnum keep `xml`). Use it instead of lvai_run_vi_as_top_level
         whenever any output is not a string - that tool returns them empty with errorCode 91.
-        INPUTS are text and converted to each control's type: path, numeric, boolean, string; an
+        INPUTS are text and converted to each control's type: path, numeric, boolean, string, a
+        timestamp as ISO 8601 (2026-11-29T12:34:56.5Z) or LabVIEW seconds - read back as ISO UTC; an
         enum or text ring takes an exact item NAME or an index (anything else is refused before the
         run); an array or cluster takes LabVIEW XML - the `xml` this tool returns with includeXml.
         An EMPTY array needs one element as type template (else `emptyArrayWithoutTemplate`). Do

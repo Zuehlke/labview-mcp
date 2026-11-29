@@ -1059,11 +1059,26 @@ internal static class AixmlCheck
             if (!DiscardsNonEmptyValue((string?)element.Attribute("type"))) continue;
             if ((string?)element.Attribute("value") is not { Length: > 0 } value) continue;
 
+            // SINCE 2026-11-29 the pylabview composer (the default) WRITES a timestamp literal -
+            // ISO 8601 or LabVIEW seconds - measured read back exactly by LabVIEW; only NI's
+            // converter still drops it. A literal it can read is information, one it cannot a
+            // warning: the composer refuses that one by name.
+            if (ComValues.Timestamp(LabVIEWMcp.Tools.ConstantTools.Unescape(value, keepSeparators: false)) is not null)
+            {
+                findings.Add(new Finding(Severity.Info, "timestampValueGrpcOnly",
+                    $"\"{element.Attribute("_name")?.Value ?? element.Name.LocalName}\" is a timestamp with " +
+                    $"value=\"{value}\": the pylabview composer (the default) writes it; NI's converter " +
+                    "(backend grpc) discards it and the VI comes out with an empty timestamp.",
+                    (string?)element.Attribute("uid")));
+                continue;
+            }
+
             findings.Add(new Finding(Severity.Warning, "timestampValueDiscarded",
                 $"\"{element.Attribute("_name")?.Value ?? element.Name.LocalName}\" is a timestamp "
-                + $"carrying value=\"{value}\", and ConvertAIXMLToVI DISCARDS it - measured, the "
-                + "export reads back value=\"\" with errorCode 0 throughout. There is no non-empty "
-                + "timestamp literal AIXML can express, so this cannot be repaired here. It matters "
+                + $"carrying value=\"{value}\", which is no timestamp literal: the pylabview composer "
+                + "refuses it, and NI's ConvertAIXMLToVI DISCARDS any value - measured, the export reads "
+                + "back value=\"\" with errorCode 0 throughout. Write ISO 8601 (2026-11-29T12:34:56.789Z) "
+                + "or LabVIEW seconds since 1904 (3847000000.5). It matters "
                 + "because a generated round-trip test authors the written value and the expected "
                 + "value in the same document: both vanish, the assertion compares empty with empty "
                 + "and PASSES while pinning nothing.",

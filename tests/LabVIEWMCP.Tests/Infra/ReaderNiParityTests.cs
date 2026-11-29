@@ -89,7 +89,11 @@ public sealed class ReaderNiParityTests : IDisposable
     [InlineData(@"Malleable VIs\Class Adaptation\Thermal Test\Initialize.vi", "6", "type", "double{Cdeg}", false)]
     [InlineData(@"UTF-8\Multilingual User Interface\Multilingual Temperature Monitor.vi", "5977", "type", "string{utf8}", false)]
     [InlineData(@"Instrument IO\GPIB\GPIB with VISA functions.vi", "555", "value", "GPIB0::2::INSTR", false)]
-    [InlineData(@"Channels\Replacing The Function At The Heart Of An Algorithm At Run Time\Comparison By Year Born.vi", "88", "value", "[0,Doe,John,]", false)]
+    // ... where the reader departs from NI on purpose since 2026-11-29: NI's export writes the
+    // cluster's timestamp EMPTY ("[0,Doe,John,]") and loses it; the reader writes the composer's
+    // literal - here LabVIEW seconds, a clock value no whole microsecond reproduces - so a
+    // regenerated export keeps the VI's data (request of 2026-11-28, point 7)
+    [InlineData(@"Channels\Replacing The Function At The Heart Of An Algorithm At Run Time\Comparison By Year Born.vi", "88", "value", "[0,Doe,John,3533142714.", true)]
     // a CLUSTER of event registrations names each event after its registration
     [InlineData(@"MGI\Panel Manager\Basic Panel Actors\Helper Methods\Helper Methods\Actor Core.vi", "417", "selector", "<Pnl Actor.Actor.Stopped>", true)]
     // third round: shared variables, .NET constructors, event callbacks, an unwired CLFN parameter
