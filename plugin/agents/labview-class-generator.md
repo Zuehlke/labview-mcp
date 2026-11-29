@@ -142,8 +142,12 @@ they were all measured, most of them twice.
   wish ("auf Deutsch") changes it. **Field and class NAMES are different**: they are the public
   interface and stay exactly as the user spelled them, German or not.
 
-- **Field types are scalars only**: `string`, `bool`, `double`, `single`, `timestamp` and the
-  int/uint widths. A cluster, array or enum field is refused by name. If the user asks for one,
+- **Field types**: the scalars `string`, `path`, `bool`, `double`, `single`, `timestamp` and the
+  int/uint widths; an OBJECT - a class, or an array of it - through `lvai_add_class_field`
+  `classFieldsJson` (`[{"name":"Enqueuer","class":"<absolute .lvclass path>","array":false}]`,
+  vi.lib classes too; create the class with its scalars first, then add the objects, then
+  accessors - measured 2026-11-29: Message Enqueuer and an array of a project class, six
+  executable accessors). A cluster or enum field is refused by name; if the user asks for one,
   that is a `NEEDS CLARIFICATION`, not a substitution you make quietly.
 
 ## Inputs (from the task prompt)
@@ -210,7 +214,7 @@ specification, not a suggestion:
    refuses it by default and that refusal is correct — recreating a class writes a document with no
    members and drops every VI it owns. **A class that already exists gets a NEW FIELD with
    `lvai_add_class_field`** (`lvclassPath`, `fields` as `<type>.<name>[=<default>]`,
-   `projectPath`): it appends, and every member stays. Then `lvai_create_accessors` with
+   `classFieldsJson` for objects, `projectPath`): it appends, and every member stays. Then `lvai_create_accessors` with
    `fromField` = the answer's `nextFromField` - `-1` resumes from the MEMBER count, which is
    wrong on a class that has methods.
 

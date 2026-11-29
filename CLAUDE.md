@@ -424,7 +424,8 @@ VI and nothing reports it (`pylv_route` included) - check with `pylv_extract` fi
   reaches every caller, where an unbound copy keeps the old type in silence.
 
 Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run). A class field
-can carry a default (`double.Gain=1`) and may be a `path`. `docs/typedef-disconnect.md`.
+can carry a default (`double.Gain=1`) and may be a `path`, or an OBJECT - a class or an array
+of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not authorable" until then). `docs/typedef-disconnect.md`.
 
 ## Which interface to reach for
 
