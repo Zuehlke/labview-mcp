@@ -34,6 +34,48 @@ public sealed class CreateTypedefTests
         Assert.Equal("array.2{double}", members[1].Type);
     }
 
+    /// <summary>
+    /// Point 5c of the 2026-11-28 request: "the element type of a queue refnum cannot be bound
+    /// that way at all". A refnum's ONE element, keyed by its label, is bound through a typedef
+    /// constant into the node that makes the refnum (measured 2026-11-29 for Queue, Notifier and
+    /// UserEvent: a TypeDef element with its TDCC link, the refnum typedef then placed by ctl= on a
+    /// pane). No project needed; a DVR is refused by name.
+    /// </summary>
+    [Fact]
+    public void ARefnumsElementIsBoundThroughItsMaker()
+    {
+        Assert.Equal(("Queue", "cluster{double.Gain,int32.Count}", "Job"),
+                     TypedefCreateTools.ContainerRefnum("ref{Queue}{cluster{double.Gain,int32.Count}.Job}"));
+        Assert.Equal(("Notifier", "double", "Level"), TypedefCreateTools.ContainerRefnum("ref{Notifier}{double.Level}"));
+        Assert.Equal(("UserEvent", "string", ""), TypedefCreateTools.ContainerRefnum("ref{UserEvent}{string}"));
+        Assert.Null(TypedefCreateTools.ContainerRefnum("cluster{double.Gain}"));
+
+        var dir = Directory.CreateTempSubdirectory("td").FullName;
+        try
+        {
+            var job = Touch(dir, "Job.ctl");
+            var target = Path.Combine(dir, "Job Queue.ctl");
+            const string type = "ref{Queue}{cluster{double.Gain,int32.Count}.Job}";
+            var (request, refusal) = TypedefCreateTools.Request.Parse(target, type, null, false,
+                new JsonObject { ["Job"] = job }.ToJsonString(), null, false);
+            Assert.Null(refusal);
+            Assert.Equal("Obtain Queue", request!.Refnum!.Node);
+            Assert.Equal(("Job", 0), (request.Elements[0].Label, request.Elements[0].Index));
+
+            var carrier = TypedefCreateTools.RefnumCarrierAixml("c.vi", request.Refnum, "cluster{double.Gain,int32.Count}", "Job", job);
+            Assert.Contains("<Constant _name=\"Job\" ctl=\"", carrier);
+            Assert.Contains("element data type:4201.value", carrier);
+            Assert.Contains("outputs=\"queue out:\"", carrier);
+            Assert.DoesNotContain("<Control", carrier);
+
+            Assert.Contains("elementNotInType", TypedefCreateTools.Request.Parse(target, type, null, false,
+                new JsonObject { ["Other"] = job }.ToJsonString(), null, false).Item2);
+            Assert.Contains("refnumElementNotBuilt", TypedefCreateTools.Request.Parse(target, "ref{DataValue}{double.X}",
+                null, false, new JsonObject { ["X"] = job }.ToJsonString(), null, false).Item2);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     [Fact]
     public void ElementTypedefsResolveToTheirClusterIndex()
     {

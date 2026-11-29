@@ -108,6 +108,18 @@ public sealed class ControlLookTests : IDisposable
         var (same, none) = BulkTools.ControlLookPlan(missing, null);
         Assert.Equal(missing, same);
         Assert.Null(none);
+
+        // a document whose ONLY ctl= is on a Constant: the same check skipped it and left the
+        // constant unbound with no controlLook step (found 2026-11-29, a queue's element type)
+        var constantOnly = Path.Combine(root, "ctl-constant-only.xml");
+        File.WriteAllText(constantOnly, $"""
+            <VI _name="q.vi" description="x">
+              <Constant _name="Job" ctl="{ctl.Replace("\\", "\\5C")}" type="string" value="" outputs="value:4200.value" uid="4200" uid_parent="root"/>
+            </VI>
+            """);
+        var (_, constantPlan) = BulkTools.ControlLookPlan(constantOnly, controlStyle: null);
+        Assert.NotNull(constantPlan);
+        Assert.True(Assert.Single(constantPlan.Replacements).IsConstant);
     }
 
     [Fact]

@@ -265,7 +265,9 @@ internal sealed class BulkTools(LvaiConnection connection)
         try { text = File.ReadAllText(aiXmlFilePath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (aiXmlFilePath, null); }
         if (string.IsNullOrWhiteSpace(controlStyle)
-            && !System.Text.RegularExpressions.Regex.IsMatch(text, @"<(Control|Indicator)\b[^>]*\sctl\s*="))
+            // a Constant too: a document whose only ctl= sat on a Constant skipped the step and
+            // left the constant unbound, in silence (found 2026-11-29 on a queue's element type)
+            && !System.Text.RegularExpressions.Regex.IsMatch(text, @"<(Control|Indicator|Constant)\b[^>]*\sctl\s*="))
             return (aiXmlFilePath, null);
         var plan = ControlLook.Rewrite(text, controlStyle, LabViewContext.Resolve(aiXmlFilePath).Root);
         if (plan.Refusal is not null || plan.Aixml == text) return (aiXmlFilePath, plan);

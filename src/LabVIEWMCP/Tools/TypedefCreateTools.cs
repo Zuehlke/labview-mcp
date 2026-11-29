@@ -57,6 +57,9 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         NESTED TYPEDEFS: `elementTypedefsJson` makes top-level cluster elements instances of EXISTING
         typedef files, all bound in one run; it NEEDS projectPath. Create the inner typedefs FIRST,
         then the cluster. Element labels are kept (`labelAfter` gates `ok`).
+        A REFNUM'S ELEMENT: `ref{Queue}{cluster{...}.Job}` (or Notifier, UserEvent) with
+        {"Job": "<Job.ctl>"} saves a typedef of the refnum whose element is that typedef - place it
+        on a pane with ctl= and a field change of Job.ctl reaches it. No projectPath needed.
         With projectPath the .ctl, and every element typedef inside the project's folder tree, is
         listed under folderName, and the project is left CLOSED.
         The verdict is read from the SAVED FILE (`verifiedFromFile`: isTypedef, isStrictTypedef,
@@ -107,6 +110,10 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                                                    elementTypedefsJson, projectPath, overwrite);
             if (refusal is not null) return refusal;
             var req = request!;
+            if (req.Refnum is not null && !BackendRoute.OnPyLabview)
+                return Json.Error("refnumElementNeedsPyLabview",
+                    "A refnum's element is bound through a typedef constant (ctl=), which the pylabview " +
+                    "route places.", new { type });
 
             // OBJECTS IN THE TYPEDEF (2026-11-29): a cluster holding a class object was refused
             // as "ref{UDClassInst} is not composable" - the carrier had no way to name the class.
@@ -133,17 +140,30 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 // ---- 1. the carrier: one control of the requested type and label
                 var carrierVi = Path.Combine(work, "carrier.vi");
                 var carrierXml = Path.Combine(work, "carrier.xml");
-                await File.WriteAllTextAsync(carrierXml,
-                    CarrierAixml($"LVMCP TD Carrier {Path.GetFileName(work)}.vi", req.Label, req.Type, classNames), ct);
-                object? bad;
-                using (ComposerSearch.Use(classFolders))
-                    bad = await GenerateAsync(carrierXml, carrierVi, "carrier", timeoutSeconds, ct);
-                if (bad is not null)
-                    return Json.Error("carrierRefused",
-                        "LabVIEW would not generate a VI holding that type, so the `type` literal is " +
-                        "the likely fault - the message below names what it objected to.",
-                        new { type = req.Type, detail = bad });
-                steps.Add(new JsonObject { ["step"] = "carrier", ["carrierVi"] = carrierVi });
+                if (req.Refnum is { } maker0)
+                {
+                    // A REFNUM WHOSE ELEMENT IS A TYPEDEF (request 2026-11-28, point 5c): a typedef
+                    // constant into the node that makes the refnum, then Create Indicator on its
+                    // output - LabVIEW types the indicator from the wire, element typedef included
+                    var refnumFailure = await RefnumCarrierAsync(req, maker0, carrierXml, carrierVi, scripts,
+                                                                 steps, timeoutSeconds, ct);
+                    if (refnumFailure is not null) return Outcome(false, refnumFailure, steps, total, req,
+                        "The refnum control was not built - read the " + refnumFailure + " step.");
+                }
+                else
+                {
+                    await File.WriteAllTextAsync(carrierXml,
+                        CarrierAixml($"LVMCP TD Carrier {Path.GetFileName(work)}.vi", req.Label, req.Type, classNames), ct);
+                    object? bad;
+                    using (ComposerSearch.Use(classFolders))
+                        bad = await GenerateAsync(carrierXml, carrierVi, "carrier", timeoutSeconds, ct);
+                    if (bad is not null)
+                        return Json.Error("carrierRefused",
+                            "LabVIEW would not generate a VI holding that type, so the `type` literal is " +
+                            "the likely fault - the message below names what it objected to.",
+                            new { type = req.Type, detail = bad });
+                    steps.Add(new JsonObject { ["step"] = "carrier", ["carrierVi"] = carrierVi });
+                }
 
                 // ---- 2. the typedef itself
                 var maker = await HelperAsync(scripts, MakerAixmlFileName, timeoutSeconds, ct);
@@ -170,8 +190,9 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                         "The .ctl was not saved - read the makeTypedef step. Error 1357 or 1051 " +
                         "means a file of that path or name is already loaded in LabVIEW.");
 
-                // ---- 3. the element typedefs, in the IDE's application instance
-                if (req.Elements.Count > 0)
+                // ---- 3. the element typedefs, in the IDE's application instance (a refnum's
+                //      element is bound already, in the carrier)
+                if (req.Elements.Count > 0 && req.Refnum is null)
                 {
                     var opened = await EnsureProjectActiveAsync(connection, req.ProjectPath!, timeoutSeconds, ct);
                     steps.Add(opened.Step);
@@ -268,8 +289,50 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
 
     internal sealed record Element(string Label, int Index, string TypedefPath);
 
+    /// <summary>
+    /// A refnum that holds a data type, its element bound to a typedef: the node that makes one,
+    /// the node's input for the element type and its output terminal. Request of 2026-11-28, point
+    /// 5c ("the element type of a queue refnum cannot be bound that way at all"). Measured
+    /// 2026-11-29: a typedef constant (ctl=) into Obtain Queue's element data type, then VI
+    /// Server's Terminal Create Indicator on `queue out` - LabVIEW saved a Queue refnum whose
+    /// element is a TypeDef with its TDCC link on the panel.
+    /// </summary>
+    internal sealed record RefnumMaker(string Kind, string Node, string ElementInput, string Output,
+                                       string ExtraInputs);
+
+    internal static readonly IReadOnlyDictionary<string, RefnumMaker> RefnumMakers =
+        new Dictionary<string, RefnumMaker>(StringComparer.Ordinal)
+        {
+            ["Queue"] = new("Queue", "Obtain Queue", "element data type", "queue out",
+                "max queue size (-1\\2C unlimited):,name (unnamed):,create if not found? (T):,error in (no error):"),
+            ["Notifier"] = new("Notifier", "Obtain Notifier", "notification data type", "notifier out",
+                "name (unnamed):,create if not found? (T):,error in (no error):"),
+            ["UserEvent"] = new("UserEvent", "Create User Event", "user event datatype", "user event",
+                "error in:"),
+        };
+
+    /// <summary>`ref{Queue}{ELEM}` and kin: the kind, the element's type and its label ("" when none).</summary>
+    internal static (string Kind, string ElementType, string ElementLabel)? ContainerRefnum(string type)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(type.Trim(), @"^ref\{(\w+)\}\{(.*)\}$");
+        if (!m.Success) return null;
+        var inner = m.Groups[2].Value.Trim();
+        // a label follows the element's own closing brace or its scalar name: `cluster{...}.Job`, `double.Gain`
+        var depth = 0;
+        var dot = -1;
+        for (var i = 0; i < inner.Length; i++)
+        {
+            if (inner[i] == '{') depth++;
+            else if (inner[i] == '}') depth--;
+            else if (inner[i] == '.' && depth == 0) dot = i;
+        }
+        return dot < 0 ? (m.Groups[1].Value, inner, "")
+                       : (m.Groups[1].Value, inner[..dot], inner[(dot + 1)..]);
+    }
+
     internal sealed record Request(string CtlPath, string Type, string Label, bool Strict,
-                                   IReadOnlyList<Element> Elements, string? ProjectPath)
+                                   IReadOnlyList<Element> Elements, string? ProjectPath,
+                                   RefnumMaker? Refnum = null)
     {
         /// <summary>Everything that can be refused without LabVIEW, refused here.</summary>
         internal static (Request?, string?) Parse(string ctlPath, string type, string? label,
@@ -306,10 +369,42 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                     return (null, Json.Error("badArguments",
                         "elementTypedefsJson must be a JSON OBJECT of element label -> .ctl path."));
 
+                if (ContainerRefnum(type) is { } container)
+                {
+                    // A REFNUM'S ELEMENT: one entry, keyed by the element's label
+                    if (!RefnumMakers.TryGetValue(container.Kind, out var maker))
+                        return (null, Json.Error("refnumElementNotBuilt",
+                            $"The element of a ref{{{container.Kind}}} cannot be bound yet: built for Queue, " +
+                            "Notifier and UserEvent (the composer has no New Data Value Reference for a DVR).",
+                            new { type }));
+                    var key = map.Select(kv => kv.Key).ToList();
+                    if (key.Count != 1 || key[0] != container.ElementLabel || container.ElementLabel.Length == 0)
+                        return (null, Json.Error("elementNotInType",
+                            "A refnum has ONE element: label it in `type` (ref{Queue}{cluster{...}.Job}) and " +
+                            "key elementTypedefsJson by that label.",
+                            new { type, elementLabel = container.ElementLabel, keys = key }));
+                    if (map[key[0]] is not JsonValue rv || rv.GetValueKind() != JsonValueKind.String)
+                        return (null, Json.Error("badArguments", $"The value for '{key[0]}' must be a .ctl path string."));
+                    var typedef = Path.GetFullPath(rv.GetValue<string>());
+                    if (!File.Exists(typedef) || !typedef.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase))
+                        return (null, Json.Error("fileNotFound",
+                            $"The typedef for '{key[0]}' is not an existing .ctl: '{typedef}'."));
+                    string? refProject = null;
+                    if (!string.IsNullOrWhiteSpace(projectPath))
+                    {
+                        refProject = Path.GetFullPath(projectPath);
+                        if (!File.Exists(refProject))
+                            return (null, Json.Error("fileNotFound", $"No .lvproj at '{refProject}'."));
+                    }
+                    return (new Request(full, type.Trim(), name, strict,
+                        [new Element(key[0], 0, typedef)], refProject, maker), null);
+                }
+
                 var members = TestTools.ClusterMembers(type.Trim());
                 if (members is null)
                     return (null, Json.Error("badArguments",
-                        "elementTypedefsJson binds cluster ELEMENTS, and `type` is not a cluster.",
+                        "elementTypedefsJson binds cluster ELEMENTS (or the element of a ref{Queue}, " +
+                        "ref{Notifier} or ref{UserEvent}), and `type` is not a cluster or such a refnum.",
                         new { type }));
                 foreach (var (key, value) in map)
                 {
@@ -363,6 +458,79 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             .Select(e => Path.GetFullPath(e.TypedefPath))
             .Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    internal const string RefnumIndicatorAixmlFileName = "lvtd_refnum_indicator.xml";
+
+    /// <summary>
+    /// The carrier for a refnum whose element is a typedef: the element as a CONSTANT, bound by
+    /// ctl=, wired into the node that makes the refnum. No front panel object yet - Create
+    /// Indicator adds the one the typedef is saved from.
+    /// </summary>
+    internal static string RefnumCarrierAixml(string viName, RefnumMaker maker, string elementType,
+                                              string elementLabel, string elementCtl) =>
+        new StringBuilder()
+            .AppendLine($"<VI _name=\"{TestTools.Escape(viName)}\" description=\"Carrier for a refnum whose " +
+                        "element is a typedef, which lvai_create_typedef saves as a typedef. Deleted afterwards.\">")
+            .AppendLine("  <FreeLabel comment=\"Typedef element into the refnum\" uid=\"4200\" uid_parent=\"root\"/>")
+            .AppendLine($"  <Constant _name=\"{TestTools.Escape(elementLabel)}\" " +
+                        $"ctl=\"{elementCtl.Replace("\\", "\\5C")}\" type=\"{TestTools.Escape(elementType)}\" " +
+                        $"value=\"{TestTools.EscapeValue(TestTools.DefaultFor(elementType))}\" " +
+                        "outputs=\"value:4201.value\" uid=\"4201\" uid_parent=\"root\"/>")
+            .AppendLine($"  <Node _name=\"{maker.Node}\" inputs=\"{maker.ElementInput}:4201.value,{maker.ExtraInputs}\" " +
+                        $"outputs=\"{maker.Output}:\" uid=\"4210\" uid_parent=\"root\"/>")
+            .AppendLine("</VI>")
+            .ToString();
+
+    private async Task<string?> RefnumCarrierAsync(Request req, RefnumMaker maker, string carrierXml,
+        string carrierVi, string scripts, JsonArray steps, int timeoutSeconds, CancellationToken ct)
+    {
+        var container = ContainerRefnum(req.Type)!.Value;
+        var element = req.Elements[0];
+        var text = RefnumCarrierAixml($"LVMCP TD Refnum Carrier {Guid.NewGuid():N}.vi", maker,
+                                      container.ElementType, element.Label, element.TypedefPath);
+        var plan = ControlLook.Rewrite(text, null, LabViewContext.Resolve(element.TypedefPath).Root);
+        if (plan.Refusal is not null)
+        {
+            steps.Add(new JsonObject { ["step"] = "carrier", ["refusal"] = plan.Refusal });
+            return "carrier";
+        }
+        await File.WriteAllTextAsync(carrierXml, plan.Aixml, ct);
+        if (await GenerateAsync(carrierXml, carrierVi, "carrier", timeoutSeconds, ct) is { } bad)
+        {
+            steps.Add(new JsonObject { ["step"] = "carrier", ["refused"] = JsonSerializer.SerializeToNode(bad) });
+            return "carrier";
+        }
+        steps.Add(new JsonObject { ["step"] = "carrier", ["carrierVi"] = carrierVi, ["node"] = maker.Node });
+
+        var looked = await ControlLook.RunAsync(connection, carrierVi, "pylabview", plan.Replacements, timeoutSeconds, ct);
+        looked["step"] = "bindElement";
+        steps.Add(looked);
+        if (looked["ok"]?.GetValue<bool>() != true) return "bindElement";
+
+        var helper = await HelperAsync(scripts, RefnumIndicatorAixmlFileName, timeoutSeconds, ct);
+        if (helper.Failure is not null)
+        {
+            steps.Add(new JsonObject { ["step"] = "createIndicator", ["helper"] = JsonNode.Parse(helper.Failure) });
+            return "createIndicator";
+        }
+        var made = Values(await new RunTools(connection).RunViAndReadValuesAsync(
+            helper.Vi!, new JsonObject
+            {
+                ["vi path"] = carrierVi,
+                ["terminal name"] = maker.Output,
+                ["label"] = req.Label,
+            }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct));
+        var found = made?["found"] is JsonObject f && f["value"]?.ToString() is "true" or "True" or "1";
+        var code = CarayaRunTools.ErrorOut(made)?["code"]?.GetValue<int?>();
+        steps.Add(new JsonObject
+        {
+            ["step"] = "createIndicator",
+            ["terminal"] = maker.Output,
+            ["found"] = found,
+            ["errorCode"] = code,
+        });
+        return found && code is 0 ? null : "createIndicator";
     }
 
     /// <summary>The carrier VI: nothing but the one control that becomes the typedef.</summary>
@@ -488,7 +656,12 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         // the INNER enum as the control. This is the check that saw it, and it stays: a stray
         // descriptor at the head is a defect in a file this tool wrote, even though LabVIEW's own
         // saves can legitimately list nested typedefs first.
-        var headOk = string.Equals(head, Path.GetFileName(req.CtlPath), StringComparison.OrdinalIgnoreCase);
+        // A REFNUM's typedef is LabVIEW's own save of a control it typed from a wire, and that save
+        // lists the ELEMENT's typedef first (measured 2026-11-29 on Job Queue.ctl: head Job.ctl,
+        // describe_ctl reads the file as the typedef `Job Queue`, a Queue refnum, bindable).
+        var headOk = string.Equals(head, Path.GetFileName(req.CtlPath), StringComparison.OrdinalIgnoreCase)
+                     || (req.Refnum is not null &&
+                         string.Equals(head, Path.GetFileName(req.Elements[0].TypedefPath), StringComparison.OrdinalIgnoreCase));
         return (isTypedef && strictOk && !needsSave && headOk && missing.Count == 0, step);
     }
 

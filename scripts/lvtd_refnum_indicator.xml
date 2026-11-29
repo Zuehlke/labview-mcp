@@ -1,0 +1,52 @@
+<VI _name="lvtd_refnum_indicator.vi" description="Creates the front panel control lvai_create_typedef saves when a refnum's ELEMENT is a typedef\3A on the diagram of vi path\2C finds the node terminal named terminal name (Obtain Queue's queue out\2C Obtain Notifier's notifier out\2C Create User Event's user event)\2C runs Terminal Create Indicator on it\2C labels the new indicator and saves the VI. The node's element input is fed by a typedef constant\2C so the indicator is a refnum whose element is that typedef - measured 2026-11-29 on Obtain Queue\2C read back with pylv_extract (a TypeDef element with its TDCC link on the panel). 'found' is false when no terminal carries the name.">
+  <FreeLabel comment="Create an indicator from a terminal" uid="4200" uid_parent="root"/>
+  <Control _name="vi path" type="path" uid="4201" uid_parent="root" value="" outputs="value:4201.value"/>
+  <Control _name="terminal name" type="string" uid="4202" uid_parent="root" value="queue out" outputs="value:4202.value"/>
+  <Control _name="label" type="string" uid="4203" uid_parent="root" value="" outputs="value:4203.value"/>
+  <Node _name="Open VI Reference" inputs="application reference (local):,vi path:4201.value,error in (no error):" outputs="vi reference:4235.vi,error out:4235.err" uid="4235" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Block Diagram" type="{LV.VI}" inputs="reference:4235.vi,error in (no error):4235.err" outputs="Block Diagram:4240.bd,reference out:,error out:4240.err" uid="4240" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+All Objects[]" type="{LV.Diagram}" inputs="reference:4240.bd,error in (no error):4240.err" outputs="All Objects[]:4245.objs,reference out:,error out:4245.err" uid="4245" uid_parent="root"/>
+  <Constant type="ref{LV.Node}" value="" outputs="value:4246.value" uid="4246" uid_parent="root"/>
+  <Constant type="ref{LV.Terminal}" value="" outputs="value:4247.value" uid="4247" uid_parent="root"/>
+  <Constant _name="not found" type="bool" value="false" outputs="value:4248.value" uid="4248" uid_parent="root"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" uid="4250" uid_parent="root" label="Keep the terminal whose name matches">
+    <Tunnel _id="In1" inputs="value:4245.objs" mode="index" outputs="value:4251.value" uid="4251" uid_parent="4250"/>
+    <Tunnel _id="In2" inputs="value:4202.value" outputs="value:4252.value" uid="4252" uid_parent="4250"/>
+    <Tunnel _id="In3" inputs="value:4246.value" outputs="value:4253.value" uid="4253" uid_parent="4250"/>
+    <Node _name="To More Specific Class" inputs="reference:4251.value,error in:,target class:4253.value" outputs="specific class reference:4260.k,error out:4260.err" uid="4260" uid_parent="4250"/>
+    <Node _name="Property Node" fields="read+Terminals[]" type="{LV.Node}" inputs="reference:4260.k,error in (no error):4260.err" outputs="Terminals[]:4261.terms,reference out:,error out:" uid="4261" uid_parent="4250"/>
+    <Structure _name="For Loop" count="" maxin="" maxout="" uid="4270" uid_parent="4250" label="One terminal of the node">
+      <Tunnel _id="In1" inputs="value:4261.terms" mode="index" outputs="value:4271.value" uid="4271" uid_parent="4270"/>
+      <Tunnel _id="In2" inputs="value:4252.value" outputs="value:4272.value" uid="4272" uid_parent="4270"/>
+      <Node _name="Property Node" fields="read+Name" type="{LV.Terminal}" inputs="reference:4271.value,error in (no error):" outputs="Name:4273.name,reference out:,error out:" uid="4273" uid_parent="4270"/>
+      <Node _name="Equal?" inputs="x:4273.name,y:4272.value" outputs="x = y?:4274.eq" uid="4274" uid_parent="4270"/>
+      <Node _name="Select" inputs="t:4271.value,s:4274.eq,f:4275.acc" outputs="s? t\3Af:4276.sel" uid="4276" uid_parent="4270"/>
+      <Node _name="Or" inputs="x:4274.eq,y:4285.seen" outputs="x .or. y?:4277.any" uid="4277" uid_parent="4270"/>
+      <ShiftReg uid="4278" uid_parent="4270">
+        <Left inputs="value:4281.acc" outputs="value:4275.acc" uid="4279" uid_parent="4278"/>
+        <Right inputs="value:4276.sel" outputs="value:4280.found" uid="4280" uid_parent="4278"/>
+      </ShiftReg>
+      <ShiftReg uid="4282" uid_parent="4270">
+        <Left inputs="value:4287.seen" outputs="value:4285.seen" uid="4283" uid_parent="4282"/>
+        <Right inputs="value:4277.any" outputs="value:4284.any" uid="4284" uid_parent="4282"/>
+      </ShiftReg>
+    </Structure>
+    <ShiftReg uid="4288" uid_parent="4250">
+      <Left inputs="value:4247.value" outputs="value:4281.acc" uid="4289" uid_parent="4288"/>
+      <Right inputs="value:4280.found" outputs="value:4290.term" uid="4291" uid_parent="4288"/>
+    </ShiftReg>
+    <ShiftReg uid="4292" uid_parent="4250">
+      <Left inputs="value:4248.value" outputs="value:4287.seen" uid="4293" uid_parent="4292"/>
+      <Right inputs="value:4284.any" outputs="value:4295.any" uid="4294" uid_parent="4292"/>
+    </ShiftReg>
+  </Structure>
+  <Node _name="Invoke Node" target="Create Indicator" type="{LV.Terminal}" inputs="reference:4290.term,error in (no error):4245.err" outputs="reference out:,error out:4300.err,Create Indicator:" uid="4300" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Front Panel" type="{LV.VI}" inputs="reference:4235.vi,error in (no error):4300.err" outputs="Front Panel:4301.fp,reference out:,error out:4301.err" uid="4301" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Controls[]" type="{LV.Panel}" inputs="reference:4301.fp,error in (no error):4301.err" outputs="Controls[]:4302.ctls,reference out:,error out:4302.err" uid="4302" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4302.ctls,index:" outputs="element:4303.ctl" uid="4303" uid_parent="root"/>
+  <Node _name="Property Node" fields="write+Label.Text" type="{LV.Control}" inputs="reference:4303.ctl,error in (no error):4302.err,Label.Text:4203.value" outputs="reference out:,error out:4304.err" uid="4304" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Save.Instrument" type="{LV.VI}" inputs="reference:4235.vi,error in (no error):4304.err,Path to saved file:,Save a Copy:,Without Diagram:" outputs="reference out:,error out:4310.err" uid="4310" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4235.vi,error in (no error):4310.err" outputs="error out:4331.err" uid="4331" uid_parent="root"/>
+  <Indicator _name="found" type="bool" uid="4341" uid_parent="root" value="false" inputs="value:4295.any"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4340" uid_parent="root" value="[false,0,]" inputs="value:4331.err"/>
+</VI>

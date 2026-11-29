@@ -467,6 +467,37 @@ resolved as a `Call` target by bare name; a flattened `.ctl` is only ever a Repl
 since the copy is not a typedef the Replace leaves no link, so the stub does not reference it
 afterwards.
 
+### 7a0. A refnum whose ELEMENT is a typedef: queue, notifier, user event (2026-11-29)
+
+An Actor Framework build (request of 2026-11-28, point 5c) found "the element type of a queue
+refnum cannot be bound that way at all" and carried its config cluster inline in every queue.
+`{LV.Control} Replace` reaches a control, not the element inside a refnum, and the composer writes
+no typedef link of its own.
+
+**What LabVIEW does by itself** (measured): a typedef CONSTANT (`ctl=`) wired into Obtain Queue's
+`element data type`, then VI Server's `{LV.Terminal}` `Create Indicator` on `queue out` - the new
+indicator is a Queue refnum whose element is `TypeDef (Job.ctl)`, its `TDCC` link on the panel
+(`pylv_extract` of the saved carrier).
+
+**The tool:** `lvai_create_typedef` with `type: "ref{Queue}{cluster{double.Gain,int32.Count}.Job}"`
+and `elementTypedefsJson: {"Job": "<Job.ctl>"}` builds that carrier (`scripts/lvtd_refnum_indicator.xml`
+finds the output terminal by name, creates the indicator, labels it) and saves the indicator as
+`Job Queue.ctl` with the usual `makeTypedef` step. Steps `carrier`, `bindElement`,
+`createIndicator`, `makeTypedef`; no project needed. LabVIEW's save lists the ELEMENT's typedef at
+the head of the type list, so the head check accepts it there for a refnum. Built for
+`ref{Queue}` (Obtain Queue), `ref{Notifier}` (Obtain Notifier) and `ref{UserEvent}` (Create User
+Event); a `ref{DataValue}` is refused, `refnumElementNotBuilt` - the composer has no New Data Value
+Reference.
+
+| measured | result |
+|---|---|
+| `Job Queue.ctl`, `Job Notifier.ctl`, `Job Event.ctl` | each a typedef of its refnum (`describe_ctl`: bindable, label as asked), `Job.ctl` named inside |
+| `Use Jobs.vi`: `Jobs in` / `Jobs out` with `ctl="...Job Queue.ctl"`, Dequeue Element, Unbundle `Gain` | executable; both pane terminals `TypeDef (Job Queue.ctl)` around a Queue refnum whose element is `TypeDef (Job.ctl)` |
+
+**Found on the way:** `lvai_generate_vi` skipped the `controlLook` step for a document whose ONLY
+`ctl=` sat on a Constant - its pre-check looked for `ctl=` on Control and Indicator. The constant
+came out unbound with no step to say so. Fixed the same day (`BulkTools.ControlLookPlan`).
+
 ### 7a1. A typedef holding class objects and control refnums places WITHOUT 1154 (2026-11-29)
 
 An Actor Framework build reported (request of 2026-11-28, point 4) that a legacy state typedef -
