@@ -914,6 +914,57 @@ def link_target_text(path, caller_file):
     return "\\".join(comps)
 
 
+def typedef_links_by_uid(main, vi_file):
+    """Heap uid -> absolute .ctl path of every TYPEDEF instance the VI links (TDCC in LIfp and
+    LIbd): a link's LinkOffsetList names the uids of the objects bound to it - 0x78 = 120 for a
+    control exported as uid="120" (measured 2026-11-29) - and its LinkSavePathRef the file,
+    relative to the VI (an empty component is one level up) or absolute."""
+    out = {}
+    for sec in ("LIfp", "LIbd"):
+        block = main.find(sec)
+        if block is None:
+            continue
+        for tdcc in block.iter("TDCC"):
+            pref = tdcc.find("LinkSavePathRef")
+            if pref is None:
+                continue
+            comps = [s.text or "" for s in pref.findall("String")]
+            kind = int(pref.get("TpVal") or 0)
+            path = link_target_text((kind, comps), vi_file)
+            if not path.lower().endswith(".ctl"):
+                continue
+            if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
+                path = comps[0] + ":\\" + "\\".join(comps[1:])
+            for off in tdcc.findall("LinkOffsetList/Offset"):
+                try:
+                    out[str(int(off.text, 16))] = os.path.normpath(path)
+                except (TypeError, ValueError):
+                    pass
+    return out
+
+
+def set_typedef_ctls(root, main, vi_file):
+    """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
+    instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
+    instead of composing an unbound copy (request of 2026-11-28, point 9: "drops typedef
+    bindings on panes"). A Constant only with a label no other Constant carries - it is found by
+    its label - and only where the .ctl exists."""
+    links = typedef_links_by_uid(main, vi_file)
+    if not links:
+        return
+    import collections
+    labels = collections.Counter(e.get("_name") for e in root.iter("Constant") if e.get("_name"))
+    for el in root.iter():
+        if el.tag not in ("Control", "Indicator", "Constant") or el.get("ctl"):
+            continue
+        path = links.get(el.get("uid") or "")
+        if not path or not el.get("_name") or not os.path.isfile(path):
+            continue
+        if el.tag == "Constant" and labels[el.get("_name")] != 1:
+            continue
+        el.set("ctl", path.replace("\\", "\\5C"))
+
+
 def read_files_at_once(files, read):
     """`read(file)` for each file, eight at a time where each pylabview extraction is its own
     PROCESS (about 0.7 s each, mostly the start). Not in the server's resident worker
@@ -4847,6 +4898,8 @@ def main(argv):
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+    if not src.lower().endswith(".xml"):
+        set_typedef_ctls(root, reader.b.main, os.path.abspath(src))
     escape_illegal_xml_chars(root)
     ET.indent(root, "  ")
     text = ET.tostring(root, encoding="unicode")

@@ -4107,7 +4107,8 @@ indicator the same VI read -7 (the previous -7.25, converted) and then 7 - the d
 reads all four nodes back with their wiring.
 
 NI's converter still refuses Open and Read (`Unsupported node type`), so these compose on the
-pylabview backend only.
+pylabview backend only - closed that way by the user's decision of 2026-11-29 (the request asked
+for both backends; gRPC is not invested in, and NI's refusal is in NI's code).
 
 ## VISA serial and message-based properties from vi.lib (2026-11-28, issue #163)
 

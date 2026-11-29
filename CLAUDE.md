@@ -424,8 +424,11 @@ from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` 
 value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
 `Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
 the value through the queue). Until that day this rule said "AIXML cannot express a typedef
-binding" and constants had no route. An AIXML EDIT still de-links every typedef on the VI and
-nothing reports it (`pylv_route` included) - check with `pylv_extract` first. For EXISTING code,
+binding" and constants had no route. An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
+them since 2026-11-29: the reader writes `ctl=` for every bound instance (from the file's TDCC
+links), the replace keeps each control's description, and the VI's icon is carried over
+(`keptFromPreviousVi`; `docs/in-place-edits.md` §10). An AIXML written by hand without `ctl=`
+still de-links in silence - check with `pylv_extract` first. For EXISTING code,
 bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing;
