@@ -355,6 +355,19 @@ internal sealed class CtlTools
                         && id >= 0 && id < flat.Count ? flat[id] : member,
                     member, flat, depth + 1))]);
         }
+        else if (innerType == "Array" && depth < 4)
+        {
+            // AN ARRAY NAMES ITS ELEMENT: `Dimension` children, then ONE TypeDesc - inline or a
+            // reference into the flat list. Until 2026-11-29 an array field answered only
+            // `type: Array`, and a field build could not tell what it held (report 2026-11-28).
+            field["kind"] = "array";
+            field["dimensions"] = inner.Elements("Dimension").Count();
+            if (inner.Element("TypeDesc") is { } element)
+                field["element"] = Field(
+                    int.TryParse((string?)element.Attribute("TypeID"), out var eid)
+                        && eid >= 0 && eid < flat.Count ? flat[eid] : element,
+                    element, flat, depth + 1);
+        }
         return field;
     }
 

@@ -556,7 +556,9 @@ session that added it**: the client fetched the tool list at session start.
 
 **NO CALL MAY REACH THE CLIENT'S 60 s**: past it the client drops the connection, every call in
 flight fails with `Connection closed`, and a NEW server process takes over (measured 2026-11-22).
-So every tool answers `stillRunning` after 50 s (`LateCalls`) and the SAME call collects it; jobs
+So every tool answers `stillRunning` after 50 s (`LateCalls`) with a `jobId`, and
+`lvai_job_status jobId` collects it (the same call again does too - a field build of 2026-11
+re-sent whole argument sets because it knew only that way); jobs
 go to disk (`JobStore`) so the next process can hand them out, and a server waits for its jobs
 before it exits. `docs/dqmh-scripting.md` §9g.
 

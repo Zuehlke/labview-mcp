@@ -187,7 +187,10 @@ layout: `conIdx=` contains the characters `x=`.
   complaint and runs as **false** (§11). (On the pylabview backend `TRUE` is true, a quoted array
   item is taken verbatim without its quotes, and a literal that does not fit its type - wrong
   nesting, an unknown boolean, too many cluster items - is refused by name rather than composed
-  as a default: `docs/aixml-backends.md`, "Compound literals", 2026-11-05.)
+  as a default: `docs/aixml-backends.md`, "Compound literals", 2026-11-05. A string item keeps
+  its spaces there, as in a run's input: `[ Close? ,1]` is `" Close? "` - write `[a,b]`, not
+  `[a, b]`, for strings. Until 2026-11-29 the composer trimmed them, a field report's
+  `" Close? "` became `"Close?"`.)
 - **`inputs` is required on an `Indicator` too**, even an unwired one, where it reads
   `inputs="value:"` — the empty-net form used for any unwired terminal (§8).
 

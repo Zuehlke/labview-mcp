@@ -3161,8 +3161,13 @@ internal sealed class TestTools(LvaiConnection connection)
         // instead of a routine three-item repair, and stops the six log lines it cost.
         const int here = UidBase, strip = UidBase + 10, array = UidBase + 40,
                   interactive = UidBase + 50, call = UidBase + 60, errorIn = UidBase + 63;
-        const int nameBase = UidBase + 100, reportName = UidBase + 199,
-                  buildBase = UidBase + 200, reportBuild = UidBase + 299;
+        // The parallel ranges are SIZED BY THE SUITE: fixed blocks of 100 (names at +100, report
+        // name +199, Build Paths at +200) collided from the 100th test on and the composer then
+        // refused the runner - an Actor Framework build of 2026-11 wrote its runner by hand.
+        // Up to 99 tests the blocks keep their old numbers, so existing runners export the same.
+        var width = Math.Max(99, relativeTestPaths.Count);
+        int nameBase = UidBase + 100, reportName = nameBase + width,
+            buildBase = reportName + 1, reportBuild = buildBase + width;
 
         sb.AppendLine($"  <Node _name=\"Current VI's Path\" outputs=\"path:{here}.path\" " +
                       $"uid=\"{here}\" uid_parent=\"root\"/>");

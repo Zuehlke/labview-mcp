@@ -388,6 +388,33 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                     answer["landedExactly"] = exact;
                     answer["landedOff"] = off;
                     answer["worstOffsetPx"] = worst;
+
+                    // A LAYOUT MOVES THINGS, IT NEVER REMOVES A WIRE: a field build lost wires in
+                    // one clean-up pass and regenerated the VI with clean-up off (report
+                    // 2026-11-28). Counted with the same dump as before; fewer -> the VI as it was.
+                    var wiresBefore = model.Diagrams.Values.Sum(d => d.Wires.Count);
+                    var wiresAfter = after.Diagrams.Values.Sum(d => d.Wires.Count);
+                    answer["wiresAfter"] = wiresAfter;
+                    if (WiresLost(wiresBefore, wiresAfter))
+                    {
+                        if (hold is not null) { await hold.DisposeAsync(); hold = null; }
+                        answer["ok"] = false;
+                        answer["errorKind"] = "wiresLost";
+                        try
+                        {
+                            File.Copy(backup, vi, overwrite: true);
+                            answer["restored"] = true;
+                        }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        {
+                            answer["restored"] = false;
+                            answer["restoreFailed"] = e.Message;
+                        }
+                        answer["note"] = $"The layout left {wiresAfter} wires of {wiresBefore}, so the VI was " +
+                                         "put back as it was before (backupPath). Its diagram is unchanged; " +
+                                         "report the VI - a layout must never drop a wire.";
+                        return Json.Document(answer);
+                    }
                 }
                 Lap("verify");
             }
@@ -437,6 +464,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>A layout that leaves fewer wires than it found lost some; more is not a loss
+    /// (LabVIEW may split a wire at a moved tunnel).</summary>
+    internal static bool WiresLost(int before, int after) => after < before;
 
     /// <summary>`layoutEngine` in the answer: whose layout the VI was saved with.</summary>
     internal const string LayoutEngineOurs = "lvai_layout_diagram";

@@ -190,8 +190,10 @@ def extract(vi_path, out_dir, timeout=120):
     return main
 
 
-def rebuild(main_xml, vi_path):
-    code, out = run_pylabview(["-c", "-m", main_xml, "-i", vi_path])
+def rebuild(main_xml, vi_path, timeout=120):
+    """`timeout`: the caller's budget - a fixed 120 s failed a large cluster VI whose call had
+    180 s to spend (a field report of 2026-11-28); the composer passes --rebuild-timeout."""
+    code, out = run_pylabview(["-c", "-m", main_xml, "-i", vi_path], timeout=timeout)
     if code != 0 or not os.path.exists(vi_path):
         raise RuntimeError("rebuild failed: %s" % _failure_text(out, 3000))
     return out

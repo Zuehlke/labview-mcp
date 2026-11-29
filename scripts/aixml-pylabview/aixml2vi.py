@@ -1562,9 +1562,11 @@ def parse_literal(s):
     item is written in double quotes and taken verbatim (`["a,b",c]` is two strings)."""
     if isinstance(s, Verbatim):
         return s
-    s = (s or "").strip()
-    if not s.startswith("["):
-        return s
+    # a SCALAR keeps its spaces - `[ Close? ,1]` composed "Close?" until 2026-11-29 while the run
+    # tool (ComValues.Literal) kept " Close? "; numbers, booleans and enums strip for themselves
+    if not (s or "").strip().startswith("["):
+        return s or ""
+    s = s.strip()
     if not s.endswith("]"):
         raise Unsupported("literal %r opens a list it never closes" % s)
     inner = s[1:-1]
@@ -1595,7 +1597,7 @@ def _flat(tree, value):
     if t == "Cluster":
         vals = parse_literal(value) if isinstance(value, str) else value
         if not isinstance(vals, list):
-            if vals not in ("", "0"):   # `0`: the reader's default for a cluster until 2026-10
+            if vals.strip() not in ("", "0"):   # `0`: the reader's default for a cluster until 2026-10
                 raise _bad_literal(tree, value, "a cluster is written [field,field,...]")
             vals = []
         fs = fields(tree)
@@ -1605,7 +1607,7 @@ def _flat(tree, value):
     if t == "Array":
         vals = parse_literal(value) if isinstance(value, str) else value
         if not isinstance(vals, list):
-            if vals not in ("", "0"):   # `0`: as for a cluster, the reader's old default
+            if vals.strip() not in ("", "0"):   # `0`: as for a cluster, the reader's old default
                 raise _bad_literal(tree, value, "an array is written [item,item,...]")
             vals = []
         ndims = len(tree.findall("Dimension"))
@@ -1636,6 +1638,8 @@ def _flat(tree, value):
     if t in ENUM_BASE.values():
         labels = [e.text for e in tree.findall("EnumLabel")]
         v = _text(value or "0")
+        if v not in labels:
+            v = v.strip()
         idx = labels.index(v) if v in labels else int(float(v or 0))
         return struct.pack(INT_FMT["Num" + t[4:]], idx).hex().upper()
     return _const_value(tree, value)
@@ -11011,9 +11015,10 @@ class Composer:
     def add_shiftreg(self, el, loop_el):
         """AIXML <ShiftReg><Left/><Right/></ShiftReg> onto the harvested four-terminal group:
         Left takes the initializer OUTSIDE and supplies the previous value INSIDE; Right
-        collects the next value INSIDE and delivers the final one OUTSIDE. Only an
-        INITIALIZED register is composed - an uninitialized one takes its type from the inner
-        diagram, a cycle this composer does not resolve."""
+        collects the next value INSIDE and delivers the final one OUTSIDE. An UNINITIALIZED
+        register (the functional-global pattern) is composed too: typed by an `srtype` hint
+        after </VI>, or - a single one - by the net wired into its Right side. A field report of
+        2026-11-28 still read this docstring's old "only an initialized register" as the rule."""
         left = next((c for c in el if isinstance(c.tag, str) and c.tag == "Left"), None)
         right = next((c for c in el if isinstance(c.tag, str) and c.tag == "Right"), None)
         init = [n for _, n in pairs(left.get("inputs"))] if left is not None else []
@@ -11036,7 +11041,10 @@ class Composer:
             # Synchronization examples, which keep a property read in one (2026-10-30)
             tree = unlabel(next(self.net_type[n] for _, n in pairs(right.get("inputs")) if n in self.net_type))
         elif not init or init[0] is None or init[0] not in self.net_type:
-            raise Unsupported("ShiftReg %s: only an initialized register is composable" % el.get("uid"))
+            raise Unsupported("ShiftReg %s: an uninitialized register needs a type - wire the value it "
+                              "is given each iteration into its Right side (one register), or write "
+                              "<?lvmcp srtype uid=\"%s\" type=\"...\"?> after </VI> (a stacked one)"
+                              % (el.get("uid"), el.get("uid")))
         else:
             tree = self.net_type[init[0]]
         loop, inner, parent = next(x for x in self.loops if x[1].owner is loop_el)
@@ -13001,9 +13009,13 @@ def main(argv):
     target = None
     default_pane = None
     validating = False
+    rebuild_timeout = 120
     i = 0
     while i < len(argv):
-        if argv[i] == "--parts":
+        if argv[i] == "--rebuild-timeout":
+            # seconds for pylabview's rebuild: the server's budget for the call, minus a margin
+            rebuild_timeout = max(30, int(argv[i + 1])); i += 2
+        elif argv[i] == "--parts":
             parts = argv[i + 1]; i += 2
         elif argv[i] == "--lv-version":
             # the LabVIEW major version to write for (25 for 2025); the skeleton's own otherwise
@@ -13044,7 +13056,7 @@ def main(argv):
         main_xml = c.write(bdir, base)
         if target is not None:
             retarget_version(bdir, base, target)
-        lvheap.rebuild(main_xml, out_vi)
+        lvheap.rebuild(main_xml, out_vi, timeout=rebuild_timeout)
     finally:
         if not keep:
             shutil.rmtree(bdir, ignore_errors=True)

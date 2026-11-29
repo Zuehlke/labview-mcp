@@ -123,11 +123,16 @@ public sealed class RunnerAixmlTests
     }
 
     /// <summary>A suite of forty tests must not have a name constant's uid collide with a node's -
-    /// the two blocks are spaced apart for exactly that reason.</summary>
-    [Fact]
-    public void A_large_suite_does_not_collide_uids()
+    /// the two blocks are spaced apart for exactly that reason. 100 and more: the blocks were a
+    /// fixed 100 wide until 2026-11-29, and a field build's runner of more than 100 tests got the
+    /// same uid on a name constant and a Build Path (4300+i against 4400+i).</summary>
+    [Theory]
+    [InlineData(40)]
+    [InlineData(100)]
+    [InlineData(150)]
+    public void A_large_suite_does_not_collide_uids(int tests)
     {
-        var many = Enumerable.Range(1, 40).Select(i => $"Test {i}.vi").ToArray();
+        var many = Enumerable.Range(1, tests).Select(i => $"Test {i}.vi").ToArray();
         var xml = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi", many, "R.xml");
 
         var uids = System.Text.RegularExpressions.Regex.Matches(xml, "uid=\"(\\d+)\"")

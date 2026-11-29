@@ -211,7 +211,12 @@ internal static class AixmlComposer
         var target = Path.GetFullPath(viPath);
         if (Path.GetDirectoryName(target) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
 
-        var args = new List<string> { "--parts", setup.PartsDirectory };
+        // pylabview's rebuild inside the composer had a FIXED 120 s while the call had 180 s - a
+        // large cluster VI failed there (field report 2026-11-28). It gets the call's budget now,
+        // less a margin so its own kill and message come before ours.
+        var rebuildSeconds = Math.Max(30, timeoutSeconds - 10);
+        var args = new List<string> { "--parts", setup.PartsDirectory,
+            "--rebuild-timeout", rebuildSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) };
         args.AddRange(ContextArgs(context));
         if (targetRelease is { } release) { args.Add("--lv-version"); args.Add((release - 2000).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         foreach (var search in searchFolders) { args.Add("--search"); args.Add(search); }
