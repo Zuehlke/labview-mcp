@@ -502,6 +502,13 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
 
 `docs/pylabview-stale-compiled-code.md`.
 
+**A BOOLEAN'S MECHANICAL ACTION AND A VI'S WINDOW BEHAVIOR ARE AUTHORED** (measured 2026-11-29;
+"AIXML cannot carry them" until then): `style` names all six actions on pylabview
+(`switchWhenReleased`, `latchWhenReleased`, ...; `latched` is NI's Latch When Pressed), and
+`<?lvmcp window behavior="modal"?>` after `</VI>` makes a dialog. An existing VI:
+`lvai_set_vi_execution windowBehavior` - VI Server's write of the behavior changes nothing.
+`docs/aixml-reference.md` §9.
+
 **Event structures:**
 - **A user event carries data and the handler reads it** - that is the DEFAULT (the user's rule);
   never a Local Variable as a substitute.

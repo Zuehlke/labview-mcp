@@ -28,14 +28,16 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
         Edit: sets the settings of VI Properties > Execution on an EXISTING VI - reentrancy (none /
         shared / preallocated), inline subVI into callers, allow debugging, priority, preferred
         execution system, automatic error handling, run when opened, suspend when called, clear
-        indicators when called, auto handle menus at launch. Give only what should change.
+        indicators when called, auto handle menus at launch - and the front panel WINDOW BEHAVIOR
+        (modal, floating; VI Server's write of it changes nothing). Give only what should change.
         `inline: true` implies allowDebugging false and preallocated reentrancy (LabVIEW breaks an
         inlined VI otherwise); an explicit contradiction is refused. Route: closes the active
         project (closeProject), patches the file with pylabview, strips compiled code, then asks
         LabVIEW: `execState` (eBad fails the call, with LabVIEW's Error List) and `labviewReads`
         over COM - a setting LabVIEW reads back otherwise fails the call too. `fileAfter` shows all
-        ten as the file holds them. Call with no settings to READ them only. A NEW VI's reentrancy
-        can come from the AIXML trailer instead (docs/aixml-reference.md §9).
+        eleven as the file holds them. Call with no settings to READ them only. A NEW VI's
+        reentrancy and window behavior can come from the AIXML trailers instead
+        (`<?lvmcp exec?>`, `<?lvmcp window behavior="modal"?>`; docs/aixml-reference.md §9).
         docs/vi-execution-settings.md.
         """)]
     public async Task<string> SetViExecutionAsync(
@@ -57,6 +59,11 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
         [Description("Clear indicators when called")] bool? clearIndicators = null,
         [Description("Auto handle menus at launch")] bool? autoHandleMenus = null,
         [Description("""
+            Front panel window behavior (Window Appearance > Customize): "default", "floating",
+            "floating/auto-hide" or "modal" - a dialog VI is "modal"
+            """)]
+        string? windowBehavior = null,
+        [Description("""
             Save and close the active project first (default true) - a VI LabVIEW holds keeps
             serving its old settings after the file is rewritten.
             """)]
@@ -72,7 +79,7 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
 
             var request = new ViExecutionSettings.Request(allowDebugging, reentrancy, inline, priority,
                 executionSystem, automaticErrorHandling, runWhenOpened, suspendWhenCalled, clearIndicators,
-                autoHandleMenus);
+                autoHandleMenus, windowBehavior);
             var plan = ViExecutionSettings.Resolve(request);
             if (plan.Problems.Count > 0)
                 return Json.Error("badArguments", string.Join(" ", plan.Problems), new { viPath });
@@ -221,7 +228,8 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
                     "it and call again with no settings to read.");
             return Outcome(true, null, steps, total, viPath, after, labview,
                 "Set and read back. `labviewReads` is LabVIEW's own reading of the seven settings COM answers; " +
-                "inline, automatic error handling, clear indicators and auto handle menus are confirmed from the " +
+                "inline, automatic error handling, clear indicators, auto handle menus and window behavior are " +
+                "confirmed from the " +
                 "file (`fileAfter`) and, for inline, by the VI staying executable.");
         }));
 

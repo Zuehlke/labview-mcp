@@ -129,7 +129,7 @@ internal static class ControlLook
             if (style == Fuse && label.Length > 0 && !constant)
             {
                 var type = attrs.GetValueOrDefault("type") ?? "";
-                if (attrs.TryGetValue("style", out var own) && own.Length > 0 && own != "latched")
+                if (attrs.TryGetValue("style", out var own) && own.Length > 0 && !MechanicalAction.IsAction(own))
                     skipped.Add(new JsonObject { ["control"] = label, ["reason"] = $"it has style \"{own}\", which is kept" });
                 else if (FuseCtl(type, indicator, label) is { } file)
                     replacements.Add(new Replacement(label, Path.Combine(nxg!, file), "controlStyle", indicator));

@@ -61,6 +61,12 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   test copy (Phase 6g, `switchActionControls`). `docs/aixml-backends.md`.
 - **Which booleans latch: `lvai_describe_vi` answers `booleanActions`** (`latched` / `switch`,
   a button inside a cluster as `Cluster.Element`) - never read the panel heap for it.
+- **A mechanical action and a modal window are AUTHORED, never set afterwards through VI
+  Server** (measured 2026-11-29): a boolean control's `style` is `switchWhenReleased`,
+  `switchUntilReleased`, `latched` (latch when pressed), `latchWhenReleased` (a Stop button),
+  `latchUntilReleased`; a dialog VI gets `<?lvmcp window behavior="modal"?>` after `</VI>`
+  (`floating`, `floating/auto-hide` too). An EXISTING VI: `lvai_set_vi_execution windowBehavior`.
+  VI Server's write of `Front Panel Window:Behavior` changes nothing. docs/aixml-reference.md §9.
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel

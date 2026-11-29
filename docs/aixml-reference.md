@@ -461,7 +461,8 @@ Enumerated values observed:
   for pairing input to output side
 - `Tunnel.mode`: `index` (auto-indexing on a loop border); absent means plain tunnel
 - `Tunnel.cond`: `true` seen on an event-structure border tunnel
-- `Control.style`: `latched` (mechanical action of a boolean)
+- `Control.style`: `latched` (mechanical action of a boolean, NI's spelling of Latch When Pressed);
+  on pylabview all six actions by name - see "Mechanical action and window behavior" in §9
 - `Condition.value`: `stop` for **Stop if True**; ABSENT for **Continue if True**. Measured
   2026-10-15: NI's exports carry 428 `value="stop"` and a handful with no `value`, and every
   value-less one checked (`SB_WriteINIVal.vi`, `picktime.vi`, `Add Abstract Message to Actor.vi`)
@@ -2817,7 +2818,8 @@ front-panel style: **drop the control by hand, export the VI, read the attribute
 LabVIEW 2026.
 
 Charts and XY graphs are untested — do not assume the token generalises. The style vocabulary
-confirmed so far is small: `latched` (boolean), `Ring` (§ above), `graph21703`.
+confirmed so far is small: `latched` (boolean), `Ring` (§ above), `graph21703` - plus, on
+pylabview, the five other mechanical actions of a boolean (§9, "Mechanical action").
 
 ## 9. What the generator accepts
 
@@ -3343,6 +3345,48 @@ Reentrant` and `Execution:Reentrancy Type` are read-only in LabVIEW's COM type l
 **Check it with `lvai_exec_state`**: it answers `reentrant` and `reentrancyType` ("shared clones",
 "preallocated") as LabVIEW reads them. Two agents of the practice build (2026-11-11) could only read
 the trailer back from the file - their own PowerShell COM bound to nothing.
+
+### Mechanical action and window behavior (measured 2026-11-29)
+
+An Actor Framework build (request of 2026-11-28, point 14) set "Modal and switch-when-released
+afterwards through VI Server, because AIXML cannot carry them". On pylabview both are authored now.
+
+**A Boolean control's mechanical action is its `style`**, bits 16-18 of its ddo `objFlags`:
+
+| `style` | objFlags bits | VI Server `Mechanical Action` |
+|---|---|---|
+| (none) or `switchWhenPressed` | `0x00000` | 0 Switch When Pressed |
+| `switchWhenReleased` | `0x40000` | 1 Switch When Released |
+| `switchUntilReleased` | `0x10000` | 2 Switch Until Released |
+| `latched` or `latchWhenPressed` | `0x20000` | 3 Latch When Pressed |
+| `latchWhenReleased` | `0x60000` | 4 Latch When Released (NI's palette Stop button) |
+| `latchUntilReleased` | `0x30000` | 5 Latch Until Released |
+
+How it was settled: six booleans set through VI Server `Mechanical Action` 0..5 and saved by
+LabVIEW, the flags read from the file PER LABEL; then each style composed and LabVIEW's
+`Mechanical Action` read back 0..5. `0x20000` is set in every latch variant and in no switch -
+the bit `lvai_running_vi` and `booleanActions` test. `latched` stays NI's spelling: NI's
+converter writes `0x20000` for it. The reader names every action except Switch When Pressed, so
+an export keeps a Stop button `latchWhenReleased` - until 2026-11-29 it wrote `latched` for all
+three latch variants and a regenerated Stop button came back Latch When Pressed. On a control
+that is not a boolean, or on an indicator, a mechanical-action style is refused.
+
+**The front panel window behavior is a trailer after `</VI>`:**
+
+```xml
+</VI>
+<?lvmcp window behavior="modal"?>
+```
+
+`behavior` is `default`, `floating`, `floating/auto-hide` or `modal` (any spelling of the
+letters). It sets LVSR `Flags12`: `WndBit0` modal, `WndFloatUnk1` floating/auto-hide,
+`WndFloatUnk1` + `WndBit10` floating - each bit set alone in a copy of one VI, LabVIEW's
+`Front Panel Window:Behavior` read 4, 3, 2 (1 is Default); NI's `Error Code Dialog.vi` carries
+`WndBit0`. The reader writes the trailer for a VI that is not Default. **A VI Server write of
+`Front Panel Window:Behavior` answered no error and changed nothing** on a VI in edit mode
+(values 2, 3, 4 and 9 all read back 1), so the file is the route; an EXISTING VI gets it from
+`lvai_set_vi_execution windowBehavior`. NI's converter ignores the trailer, and on grpc
+`lvai_generate_vi` says so (`windowTrailerIgnored`).
 
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 

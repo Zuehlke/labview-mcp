@@ -22,7 +22,7 @@ namespace LabVIEWMcp.Infra;
 internal static class ViExecutionSettings
 {
     /// <summary>One field to write: the LVSR element, its attribute, the value.</summary>
-    internal sealed record Field(string Element, string Attribute, string Value);
+    internal sealed record Field(string Element, string Attribute, string Value, bool AddIfMissing = false);
 
     /// <summary>What the caller asked for; null leaves a setting as the file has it.</summary>
     internal sealed record Request(
@@ -35,12 +35,14 @@ internal static class ViExecutionSettings
         bool? RunWhenOpened = null,
         bool? SuspendWhenCalled = null,
         bool? ClearIndicators = null,
-        bool? AutoHandleMenus = null)
+        bool? AutoHandleMenus = null,
+        string? WindowBehavior = null)
     {
         internal bool IsEmpty =>
             AllowDebugging is null && Reentrancy is null && Inline is null && Priority is null
             && ExecutionSystem is null && AutomaticErrorHandling is null && RunWhenOpened is null
-            && SuspendWhenCalled is null && ClearIndicators is null && AutoHandleMenus is null;
+            && SuspendWhenCalled is null && ClearIndicators is null && AutoHandleMenus is null
+            && WindowBehavior is null;
     }
 
     /// <summary>The fields to write, what was implied, and why a request was refused.</summary>
@@ -69,6 +71,32 @@ internal static class ViExecutionSettings
         ["user interface", "standard", "instrument I/O", "data acquisition", "other 1", "other 2"];
 
     internal const string SameAsCaller = "same as caller";
+
+    /// <summary>
+    /// The front panel WINDOW BEHAVIOR (VI Properties > Window Appearance > Customize) and the
+    /// LVSR Flags12 bits that carry it. Measured 2026-11-29: each bit set alone in a copy of one VI,
+    /// LabVIEW's VI Server `Front Panel Window:Behavior` read back - WndBit0 Modal (4), WndFloatUnk1
+    /// Floating/Auto-Hide (3), WndFloatUnk1 + WndBit10 Floating (2), none Default (1); NI's Error Code
+    /// Dialog.vi carries WndBit0. A VI Server WRITE of the property answered no error and changed
+    /// nothing on a VI in edit mode. pylabview leaves an unnamed bit out of the XML when it is 0, so
+    /// the patch adds the attribute. The same table is aixml2vi.WINDOW_BEHAVIORS.
+    /// </summary>
+    internal static readonly string[] WindowBehaviorNames = ["default", "floating", "floating/auto-hide", "modal"];
+
+    private static readonly Dictionary<string, (string Bit0, string Float, string Bit10)> WindowBits = new()
+    {
+        ["default"] = ("0", "0", "0"),
+        ["floating"] = ("0", "1", "1"),
+        ["floating/auto-hide"] = ("0", "1", "0"),
+        ["modal"] = ("1", "0", "0"),
+    };
+
+    /// <summary>A window behavior name, any spelling of its letters, to its canonical name.</summary>
+    internal static string? WindowBehaviorName(string name)
+    {
+        static string Letters(string s) => new([.. s.ToLowerInvariant().Where(char.IsLetter)]);
+        return WindowBehaviorNames.FirstOrDefault(n => Letters(n) == Letters(name));
+    }
 
     /// <summary>A priority name to its file value, or null.</summary>
     internal static int? PriorityFileValue(string name)
@@ -139,6 +167,10 @@ internal static class ViExecutionSettings
             problems.Add($"executionSystem '{r.ExecutionSystem}' is not one of {SameAsCaller}, " +
                          $"{string.Join(", ", ExecutionSystemNames)}.");
 
+        string? window = null;
+        if (r.WindowBehavior is not null && (window = WindowBehaviorName(r.WindowBehavior)) is null)
+            problems.Add($"windowBehavior '{r.WindowBehavior}' is not one of {string.Join(", ", WindowBehaviorNames)}.");
+
         if (problems.Count > 0) return new Plan([], implied, problems, r);
 
         static string B(bool v) => v ? "1" : "0";
@@ -181,9 +213,16 @@ internal static class ViExecutionSettings
         if (r.SuspendWhenCalled is { } sc) fields.Add(new("Execution", "HasSetBP", B(sc)));
         if (r.ClearIndicators is { } c) fields.Add(new("Execution2", "ClearIndMask", B(c)));
         if (r.AutoHandleMenus is { } m) fields.Add(new("Flags0C", "AutoHndlMenus", B(m)));
+        if (window is not null)
+        {
+            var (bit0, floating, bit10) = WindowBits[window];
+            fields.Add(new("Flags12", "WndBit0", bit0, AddIfMissing: true));
+            fields.Add(new("Flags12", "WndFloatUnk1", floating, AddIfMissing: true));
+            fields.Add(new("Flags12", "WndBit10", bit10, AddIfMissing: true));
+        }
 
         return new Plan(fields, implied, problems,
-                        r with { AllowDebugging = debug, Reentrancy = reentrancy });
+                        r with { AllowDebugging = debug, Reentrancy = reentrancy, WindowBehavior = window });
     }
 
     /// <summary>
@@ -211,8 +250,14 @@ internal static class ViExecutionSettings
             var element = new Regex($@"<{Regex.Escape(f.Element)}\s[^>]*>");
             var tag = element.Match(section);
             var attribute = new Regex($@"(\s{Regex.Escape(f.Attribute)}="")[^""]*("")");
-            if (!tag.Success || !attribute.IsMatch(tag.Value)) { notFound.Add($"{f.Element}.{f.Attribute}"); continue; }
-            var patched = attribute.Replace(tag.Value, $"${{1}}{f.Value}${{2}}", 1);
+            if (!tag.Success || (!attribute.IsMatch(tag.Value) && !f.AddIfMissing))
+            {
+                notFound.Add($"{f.Element}.{f.Attribute}");
+                continue;
+            }
+            var patched = attribute.IsMatch(tag.Value)
+                ? attribute.Replace(tag.Value, $"${{1}}{f.Value}${{2}}", 1)
+                : Regex.Replace(tag.Value, @"\s*/?>$", m => $" {f.Attribute}=\"{f.Value}\"" + m.Value);
             section = section[..tag.Index] + patched + section[(tag.Index + tag.Length)..];
             set.Add($"{f.Element}.{f.Attribute}={f.Value}");
         }
@@ -249,6 +294,10 @@ internal static class ViExecutionSettings
             ["suspendWhenCalled"] = Bit(A("Execution", "HasSetBP")),
             ["clearIndicators"] = Bit(A("Execution2", "ClearIndMask")),
             ["autoHandleMenus"] = Bit(A("Flags0C", "AutoHndlMenus")),
+            ["windowBehavior"] = lvsr.Length == 0 ? null
+                : A("Flags12", "WndBit0") == "1" ? "modal"
+                : A("Flags12", "WndFloatUnk1") == "1" ? (A("Flags12", "WndBit10") == "1" ? "floating" : "floating/auto-hide")
+                : "default",
         };
     }
 }

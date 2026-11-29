@@ -31,6 +31,7 @@ The experiments are in `experiments/exec-settings-2026-11-11/`.
 | Suspend when called | `Execution.HasSetBP` | 0/1 | COM `SuspendOnCall` |
 | Clear indicators when called | `Execution2.ClearIndMask` | 0/1 | — (kept by LabVIEW's own save) |
 | Auto handle menus at launch | `Flags0C.AutoHndlMenus` | 0/1 | — (kept by LabVIEW's own save) |
+| Window behavior (Window Appearance > Customize), 2026-11-29 | `Flags12.WndBit0`, `WndFloatUnk1`, `WndBit10` | modal 1,0,0; floating 0,1,1; floating/auto-hide 0,1,0; default 0,0,0 | VI Server `Front Panel Window:Behavior` 4, 2, 3, 1 |
 
 How each row was settled:
 
@@ -60,7 +61,12 @@ How each row was settled:
 - A VI LabVIEW still holds keeps serving its old settings after the file is rewritten. The tool
   closes the active project first (`closeProject`). If the COM read-back disagrees with the
   request, the call fails and says so.
-- With no setting given, the tool only reads: `fileAfter` lists all ten as the file holds them.
+- With no setting given, the tool only reads: `fileAfter` lists all eleven as the file holds them.
+- `windowBehavior` is not on the Execution page but in the same LVSR record, and VI Server's
+  write of it changed nothing (measured 2026-11-29: values 2, 3, 4 and 9 all read back 1), so it
+  is here. pylabview leaves `WndBit0` and `WndBit10` out of the XML while they are 0; the patch
+  adds them. Each bit was set alone in a copy of one VI and LabVIEW's `Behavior` read back.
 
-A NEW VI's reentrancy can also come from the AIXML trailer `<?lvmcp exec ...?>`
-(`docs/aixml-reference.md` §9). The other settings need this tool after generation.
+A NEW VI's reentrancy can also come from the AIXML trailer `<?lvmcp exec ...?>`, and its window
+behavior from `<?lvmcp window behavior="modal"?>` (`docs/aixml-reference.md` §9). The other
+settings need this tool after generation.

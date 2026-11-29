@@ -98,6 +98,34 @@ SCALARS = {
 # the Vision palette. Measured: Replace + Save.Instrument on a composed VI, panel object plugInDDO
 # typed IMAQ Image.ctl, still source-only, executable, runs.
 # a combo box's style as the composer reads it - NI's AIXML has none (_set_combo_box)
+# A Boolean CONTROL's MECHANICAL ACTION, as `style=`: bits 16-18 of its ddo objFlags. Measured
+# 2026-11-29 (docs/aixml-reference.md, "Mechanical action"): six booleans set through VI Server
+# `Mechanical Action` 0..5 (the dialog's order) and saved by LabVIEW, the flags read per LABEL; then
+# each style composed and LabVIEW's `Mechanical Action` read back 0..5. 0x20000 is the latch bit in
+# every latch variant (what lvai_running_vi and describe_vi `booleanActions` test). `latched` is NI's
+# own spelling and stays 0x20000, what NI's converter writes; NI's palette Stop buttons carry 0x60000.
+MECHANICAL_ACTIONS = {
+    "switchWhenPressed": 0x00000,
+    "switchWhenReleased": 0x40000,
+    "switchUntilReleased": 0x10000,
+    "latchWhenPressed": 0x20000,
+    "latched": 0x20000,
+    "latchWhenReleased": 0x60000,
+    "latchUntilReleased": 0x30000,
+}
+# The front panel WINDOW BEHAVIOR, LVSR Flags12, measured 2026-11-29 (docs/vi-execution-settings.md):
+# a bit set alone in a copy of one VI, LabVIEW's VI Server `Front Panel Window:Behavior` read back -
+# WndBit0 4 (Modal), WndFloatUnk1 3 (Floating/Auto-Hide), WndFloatUnk1 + WndBit10 2 (Floating),
+# none 1 (Default). NI's Error Code Dialog.vi carries WndBit0. A VI Server WRITE of the property
+# answered no error and changed nothing on a VI in edit mode, so the file is the route.
+WINDOW_BEHAVIORS = {
+    "default": {"WndBit0": "0", "WndFloatUnk1": "0", "WndBit10": "0"},
+    "floating": {"WndBit0": "0", "WndFloatUnk1": "1", "WndBit10": "1"},
+    "floating/auto-hide": {"WndBit0": "0", "WndFloatUnk1": "1", "WndBit10": "0"},
+    "modal": {"WndBit0": "1", "WndFloatUnk1": "0", "WndBit10": "0"},
+}
+MECHANICAL_ACTION_MASK = 0x70000
+
 COMBO_BOX_STYLES = ("Combo Box", "ComboBox")
 IMAGE_DISPLAY_STYLES = {
     "Image Display": "Image Display.ctl",
@@ -2986,9 +3014,10 @@ class Composer:
                 raise Unsupported("%s %r: style %r needs type ref{GenClassTagFlatten.IMAQImage.IMAQImage}, not %s"
                                   % (el.tag, name, style, aixml_type))
             self.report.append("imageDisplay %s|%s" % (name, IMAGE_DISPLAY_STYLES[style]))
-        elif style == "latched" and (is_ind or tree.get("Type") != "Boolean"):
-            raise Unsupported("%s %r: style latched on a %s %s" % (el.tag, name, "indicator" if is_ind else "control", tree.get("Type")))
-        elif style not in (None, "", "latched"):
+        elif style in MECHANICAL_ACTIONS and (is_ind or tree.get("Type") != "Boolean"):
+            raise Unsupported("%s %r: style %s (a mechanical action) on a %s %s"
+                              % (el.tag, name, style, "indicator" if is_ind else "control", tree.get("Type")))
+        elif style not in (None, "") and style not in MECHANICAL_ACTIONS:
             self.report.append("style %r of %r not composed - shown as a plain %s" % (style, name, tree.get("Type")))
             self._note_degraded(name, style, tree)
         xctl = getattr(self, "xcontrol_given", {}).get(el.get("uid"))
@@ -3042,15 +3071,14 @@ class Composer:
             self._set_ring(ddo, tree, items or "", el.get("values"))
         elif force == "stdComboBox":
             self._set_combo_box(ddo, items or "")
-        if style == "latched":
-            # mechanical action: bit 0x20000 of the boolean's ddo objFlags, as NI's converter
-            # writes "latched" (NI's own Stop buttons carry 0x60000, which the reader also
-            # reads as latched)
+        if style in MECHANICAL_ACTIONS:
+            # mechanical action: bits 16-18 of the boolean's ddo objFlags (MECHANICAL_ACTIONS);
+            # "latched" is NI's spelling of 0x20000, what NI's converter writes
             f = ddo.find("objFlags")
             if f is None:
                 f = ET.Element("objFlags")
                 ddo.insert(0, f)
-            f.text = str(int(f.text or 0) | 0x20000)
+            f.text = str((int(f.text or 0) & ~MECHANICAL_ACTION_MASK) | MECHANICAL_ACTIONS[style])
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)
@@ -9805,7 +9833,7 @@ class Composer:
             # shape of NI's Set Busy Cursor.vi and Manage DataPlugins.vi, all latched (2026-10-10).
             # A String's and a Path's have nothing inside either way
             ref = control_ref_type(ct, style=getattr(self, "graph_styles", {}).get(ctl))
-            if (ctl_el.get("style") or "") == "latched":
+            if MECHANICAL_ACTIONS.get(ctl_el.get("style") or "", 0) & 0x20000:
                 for c in fields(ref):
                     ref.remove(c)
             ref.set("Label", "CtlRef")
@@ -12055,6 +12083,15 @@ class Composer:
         me = re.search(r'<\?lvmcp\s+exec\s+([^?]*)\?>', tail[1]) if len(tail) == 2 else None
         if me:
             self.exec_given = dict(re.findall(r'(\w+)="([^"]*)"', me.group(1)))
+        # the front panel WINDOW BEHAVIOR (`<?lvmcp window behavior="modal"?>`) - AIXML has none
+        mw = re.search(r'<\?lvmcp\s+window\s+behavior="([^"]*)"\s*\?>', tail[1]) if len(tail) == 2 else None
+        self.window_behavior = None
+        if mw:
+            wb = next((k for k in WINDOW_BEHAVIORS if re.sub("[^a-z]", "", k) == re.sub("[^a-z]", "", mw.group(1).lower())), None)
+            if wb is None:
+                raise Unsupported("<?lvmcp window behavior=%r?>: not one of %s"
+                                  % (mw.group(1), ", ".join(sorted(WINDOW_BEHAVIORS))))
+            self.window_behavior = wb
         self._inline_xnodes(vi, tail[1] if len(tail) == 2 else "")
         self.class_names = {}
         for mc in re.finditer(r'<\?lvmcp\s+classes\s+uid="([^"]*)"\s+names="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
@@ -12846,6 +12883,10 @@ class Composer:
                 exe.set(k, v)
             elif ins is not None and k == "InStBit4":
                 ins.set(k, v)
+        w12 = m.find("LVSR/Section/Flags12")
+        if getattr(self, "window_behavior", None) and w12 is not None:
+            for k, v in WINDOW_BEHAVIORS[self.window_behavior].items():
+                w12.set(k, v)
         m.find("RTSG/Section/Guid").text = "%032x" % random.getrandbits(128)
         m.find("LVSR/Section/Instrument").set("Signature", "%032x" % random.getrandbits(128))
         if getattr(self, "class_member_of", None):

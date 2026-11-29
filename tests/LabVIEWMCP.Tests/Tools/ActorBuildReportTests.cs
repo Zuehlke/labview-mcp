@@ -32,4 +32,42 @@ public sealed class ActorBuildReportTests
     [InlineData(12, 13, false)]
     public void FewerWiresAfterALayoutIsALoss(int before, int after, bool lost) =>
         Assert.Equal(lost, DiagramLayoutTools.WiresLost(before, after));
+
+    /// <summary>
+    /// Point 14: "Modal and switch-when-released were set afterwards through VI Server, because
+    /// AIXML cannot carry them." A boolean's `style` names all six mechanical actions now, with the
+    /// objFlags bits LabVIEW read back per label (2026-11-29); every latch variant carries the latch
+    /// bit and no switch does. The composer's and the reader's tables must say the same.
+    /// </summary>
+    [Fact]
+    public void MechanicalActionStylesCarryTheMeasuredBitsInEveryTable()
+    {
+        Assert.True(LabVIEWMcp.Infra.MechanicalAction.IsLatch("latched"));
+        Assert.True(LabVIEWMcp.Infra.MechanicalAction.IsLatch("latchWhenReleased"));
+        Assert.True(LabVIEWMcp.Infra.MechanicalAction.IsLatch("latchUntilReleased"));
+        Assert.False(LabVIEWMcp.Infra.MechanicalAction.IsLatch("switchWhenReleased"));
+        Assert.False(LabVIEWMcp.Infra.MechanicalAction.IsLatch("Ring"));
+        Assert.False(LabVIEWMcp.Infra.MechanicalAction.IsLatch(null));
+        Assert.True(LabVIEWMcp.Infra.MechanicalAction.IsAction("switchWhenPressed"));
+
+        var dir = System.IO.Path.Combine(LabVIEWMcp.Tests.Support.RepoTree.Root, "scripts", "aixml-pylabview");
+        var composer = File.ReadAllText(System.IO.Path.Combine(dir, "aixml2vi.py"));
+        var reader = File.ReadAllText(System.IO.Path.Combine(dir, "vi2aixml.py"));
+        foreach (var (style, bits) in LabVIEWMcp.Infra.MechanicalAction.Styles)
+        {
+            Assert.Contains($"\"{style}\": 0x{bits:X5},", composer);
+            if (bits != 0 && style != "latchWhenPressed")
+                Assert.Contains($"0x{bits:X5}: \"{style}\"", reader);
+        }
+    }
+
+    /// <summary>The window trailer is reported as ignored on grpc only when it asks for more than
+    /// the default.</summary>
+    [Theory]
+    [InlineData("<?lvmcp window behavior=\"modal\"?>", true)]
+    [InlineData("<?lvmcp window behavior=\"floating\"?>", true)]
+    [InlineData("<?lvmcp window behavior=\"default\"?>", false)]
+    [InlineData("", false)]
+    public void AWindowTrailerAsksForABehavior(string trailer, bool asks) =>
+        Assert.Equal(asks, BulkTools.AsksForWindowBehavior("<VI _name=\"a.vi\" description=\"\"></VI>\n" + trailer));
 }

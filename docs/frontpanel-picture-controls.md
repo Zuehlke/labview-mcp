@@ -185,9 +185,11 @@ image LabVIEW draws in which state, read off the centre pixel of a cropped scree
 | `0x0` (base, `4` with the low bit) | True on press, stays True, the loop keeps counting | Switch When Pressed |
 | `0x40000` | press draws image 3, True on release, stays True | Switch When Released |
 | `0x60000` | True on release, the loop counts it ONCE and it falls back to False | Latch When Released |
-| `0x20000` | AIXML `style="latched"` writes it; not clicked | presumably Latch When Pressed |
+| `0x20000` | AIXML `style="latched"` writes it; not clicked | Latch When Pressed (VI Server read 3, 2026-11-29) |
+| `0x10000`, `0x30000` | set through VI Server, 2026-11-29 | Switch Until Released, Latch Until Released |
 
-So the action is two bits, 0x20000 latch and 0x40000 when-released. The first click after
+So the action is three bits: 0x20000 latch, 0x40000 when released, 0x10000 until released
+(this said "two bits" until 2026-11-29, before the until-released variants were measured). The first click after
 the run started only activated the window and was not counted - a property of the test
 harness, not of the control.
 

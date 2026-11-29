@@ -1120,6 +1120,27 @@ INT_MIN, INT_MAX = -2 ** 31, 2 ** 31 - 1
 # with '#' too (`# of Refs`, `# of taps`: 35 Call terminals over NI's examples were dropped as
 # internal until 2026-11-06)
 # the LVSR Execution attributes carried after </VI> (`exec`) and set back by the composer
+# a Boolean's mechanical action from its ddo objFlags bits 16-18, by the name aixml2vi composes
+# (MECHANICAL_ACTIONS there; measured 2026-11-29); None for the default Switch When Pressed
+_MECH_NAMES = {0x40000: "switchWhenReleased", 0x10000: "switchUntilReleased", 0x20000: "latched",
+               0x60000: "latchWhenReleased", 0x30000: "latchUntilReleased"}
+
+
+def mechanical_action(obj_flags):
+    return _MECH_NAMES.get(obj_flags & 0x70000)
+
+
+# the front panel window behavior from LVSR Flags12 (aixml2vi.WINDOW_BEHAVIORS); None for default
+def window_behavior(flags12):
+    if flags12 is None:
+        return None
+    if flags12.get("WndBit0") == "1":
+        return "modal"
+    if flags12.get("WndFloatUnk1") == "1":
+        return "floating" if flags12.get("WndBit10") == "1" else "floating/auto-hide"
+    return None
+
+
 EXEC_KEPT = ("IsReentrant", "PooledReentrancy", "IsSubroutine", "Priority", "PrefExecSyst", "SaveParallel")
 INTERNAL_TERMS = {"#cond", "#count", "#maxin", "#maxout", "#selectin", "#selectout", "#timeoutin"}
 IGNORED, MISSING = object(), object()     # term_owner sentinels: an end AIXML has no terminal for
@@ -1763,8 +1784,10 @@ class Reader:
                         if inner is not ddo and inner.get("class") == "stdBool":
                             self.bool_actions.append((top + "." + label_text(inner),
                                                       bool(int(inner.findtext("objFlags") or 0) & 0x20000)))
-            if cls == "stdBool" and not ind and int(ddo.findtext("objFlags") or 0) & 0x20000:
-                el.set("style", "latched")
+            if cls == "stdBool" and not ind and mechanical_action(int(ddo.findtext("objFlags") or 0)):
+                # the mechanical action by name (aixml2vi.MECHANICAL_ACTIONS); NI's own spelling
+                # `latched` for 0x20000, which is all NI's export writes
+                el.set("style", mechanical_action(int(ddo.findtext("objFlags") or 0)))
             elif cls == "stdRing" and t is not None and "{" not in t:
                 self._ring(el, ring, t)
             elif cls == "tableControl":
@@ -4856,6 +4879,9 @@ def main(argv):
             keep.append(("InStBit4", ins.get("InStBit4")))
         if keep:
             text += '\n<?lvmcp exec %s?>' % " ".join('%s="%s"' % kv for kv in keep)
+    wb = window_behavior(reader.b.main.find("LVSR/Section/Flags12"))
+    if wb:
+        text += '\n<?lvmcp window behavior="%s"?>' % wb
     for el, names in getattr(reader, "class_refs", []):
         # the CLASS of each ref{UDClassInst} in that element's type, in the order the type writes
         # them - AIXML names none, and without it no class-typed terminal could be composed

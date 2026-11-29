@@ -372,12 +372,32 @@ internal sealed class BulkTools(LvaiConnection connection)
         try { text = File.ReadAllText(aiXmlFilePath); }
         catch (IOException) { return answer; }
         catch (UnauthorizedAccessException) { return answer; }
-        if (!AsksForReentrancy(text) || Parsed(answer) is not JsonObject o) return answer;
-        o["execTrailerIgnored"] = true;
-        o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp exec?> trailer asks for a " +
-                    "REENTRANT VI, and NI's converter ignores everything after </VI>: this VI is NOT " +
-                    "reentrant. Generate it on the pylabview backend, which writes the trailer.";
+        var reentrant = AsksForReentrancy(text);
+        var window = AsksForWindowBehavior(text);
+        if (!(reentrant || window) || Parsed(answer) is not JsonObject o) return answer;
+        if (reentrant)
+        {
+            o["execTrailerIgnored"] = true;
+            o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp exec?> trailer asks for a " +
+                        "REENTRANT VI, and NI's converter ignores everything after </VI>: this VI is NOT " +
+                        "reentrant. Generate it on the pylabview backend, which writes the trailer.";
+        }
+        if (window)
+        {
+            o["windowTrailerIgnored"] = true;
+            o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp window?> trailer asks for a " +
+                        "window behavior NI's converter does not write (it ignores everything after </VI>): " +
+                        "set it with lvai_set_vi_execution windowBehavior, or generate on pylabview.";
+        }
         return o.ToJsonString(Indented);
+    }
+
+    /// <summary>A <c>&lt;?lvmcp window behavior?&gt;</c> trailer asking for anything but the default.</summary>
+    internal static bool AsksForWindowBehavior(string aixml)
+    {
+        var end = aixml.LastIndexOf("</VI>", StringComparison.Ordinal);
+        return end >= 0 && System.Text.RegularExpressions.Regex.IsMatch(aixml[end..],
+            @"<\?lvmcp\s+window\s+behavior=""(?!default"")[^""]+""");
     }
 
     internal static bool AsksForReentrancy(string aixml)
