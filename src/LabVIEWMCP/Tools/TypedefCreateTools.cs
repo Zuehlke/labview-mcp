@@ -82,6 +82,12 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             """)]
         string? elementTypedefsJson = null,
         [Description("""
+            JSON array of absolute .lvclass paths, one per ref{UDClassInst} in `type`, in order:
+            the class each OBJECT in the typedef holds, e.g. ["C:\\p\\Engine.lvclass"].
+            pylabview backend only.
+            """)]
+        string? classesJson = null,
+        [Description("""
             The typedef's .lvproj; required with elementTypedefsJson. The .ctl is listed under
             folderName and the project is left CLOSED.
             """)]
@@ -102,6 +108,18 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             if (refusal is not null) return refusal;
             var req = request!;
 
+            // OBJECTS IN THE TYPEDEF (2026-11-29): a cluster holding a class object was refused
+            // as "ref{UDClassInst} is not composable" - the carrier had no way to name the class.
+            // An Actor Framework build kept a forked state typedef without its two class fields.
+            List<string> classNames;
+            List<string> classFolders;
+            try { (classNames, classFolders) = ParseClasses(classesJson, req.Type); }
+            catch (ArgumentException e) { return Json.Error("badArguments", e.Message, new { classesJson, type }); }
+            if (classNames.Count > 0 && !BackendRoute.OnPyLabview)
+                return Json.Error("classesNeedPyLabview",
+                    "A typedef holding a class object is composed with its class named, which only the " +
+                    "pylabview composer does - NI's converter refuses ref{UDClassInst}.", new { type });
+
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("noScriptsDirectory",
                     "The scripts folder next to the exe is missing, so the helper VIs cannot be built.");
@@ -116,8 +134,11 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 var carrierVi = Path.Combine(work, "carrier.vi");
                 var carrierXml = Path.Combine(work, "carrier.xml");
                 await File.WriteAllTextAsync(carrierXml,
-                    CarrierAixml($"LVMCP TD Carrier {Path.GetFileName(work)}.vi", req.Label, req.Type), ct);
-                if (await GenerateAsync(carrierXml, carrierVi, "carrier", timeoutSeconds, ct) is { } bad)
+                    CarrierAixml($"LVMCP TD Carrier {Path.GetFileName(work)}.vi", req.Label, req.Type, classNames), ct);
+                object? bad;
+                using (ComposerSearch.Use(classFolders))
+                    bad = await GenerateAsync(carrierXml, carrierVi, "carrier", timeoutSeconds, ct);
+                if (bad is not null)
                     return Json.Error("carrierRefused",
                         "LabVIEW would not generate a VI holding that type, so the `type` literal is " +
                         "the likely fault - the message below names what it objected to.",
@@ -346,6 +367,44 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
 
     /// <summary>The carrier VI: nothing but the one control that becomes the typedef.</summary>
     internal static string CarrierAixml(string viName, string label, string type) =>
+        CarrierAixml(viName, label, type, []);
+
+    /// <summary>
+    /// The class of each ref{UDClassInst} in <paramref name="type"/>, in order, as qualified names
+    /// read from the files, and their folders for the composer's search.
+    /// </summary>
+    internal static (List<string> Names, List<string> Folders) ParseClasses(string? json, string type)
+    {
+        var wanted = System.Text.RegularExpressions.Regex.Matches(type, "UDClassInst").Count;
+        if (string.IsNullOrWhiteSpace(json))
+            return wanted == 0 ? ([], [])
+                : throw new ArgumentException(
+                    $"`type` holds {wanted} class object(s) (ref{{UDClassInst}}); name each one's .lvclass " +
+                    "in classesJson, in order - a class object has no type without its class.");
+        JsonNode? node;
+        try { node = JsonNode.Parse(json); }
+        catch (JsonException e) { throw new ArgumentException($"classesJson is not valid JSON: {e.Message}"); }
+        if (node is not JsonArray array)
+            throw new ArgumentException("classesJson must be a JSON array of absolute .lvclass paths.");
+        var names = new List<string>();
+        var folders = new List<string>();
+        foreach (var item in array)
+        {
+            var path = (item as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
+            if (!Path.IsPathRooted(path) || !path.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(path))
+                throw new ArgumentException($"classesJson: '{path}' is not the absolute path of an existing .lvclass.");
+            names.Add(LvClass.Read(path).QualifiedName);
+            folders.Add(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        }
+        if (names.Count != wanted)
+            throw new ArgumentException(
+                $"classesJson names {names.Count} class(es), and `type` holds {wanted} ref{{UDClassInst}} - one per object, in order.");
+        return (names, [.. folders.Distinct(StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    /// <summary>As above; each class object's class named after `&lt;/VI&gt;` (pylabview's trailer).</summary>
+    internal static string CarrierAixml(string viName, string label, string type, IReadOnlyList<string> classNames) =>
         new StringBuilder()
             .AppendLine($"<VI _name=\"{TestTools.Escape(viName)}\" description=\"Carrier for one " +
                         "control that lvai_create_typedef saves as a typedef. Deleted afterwards.\">")
@@ -355,6 +414,8 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                         $"type=\"{TestTools.Escape(type)}\" uid=\"4201\" uid_parent=\"root\" " +
                         $"value=\"{TestTools.EscapeValue(TestTools.DefaultFor(type))}\"/>")
             .AppendLine("</VI>")
+            .Append(classNames.Count == 0 ? "" :
+                $"<?lvmcp classes uid=\"4201\" names=\"{TestTools.Escape(string.Join("|", classNames))}\"?>\n")
             .ToString();
 
     // ------------------------------------------------------------------ steps

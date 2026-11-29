@@ -212,4 +212,30 @@ public sealed class CreateTypedefTests
         File.WriteAllText(path, "");
         return path;
     }
+
+    /// <summary>A typedef holding a CLASS OBJECT (point 4 of the 2026-11-28 request: a legacy state
+    /// cluster with class fields and control refnums): each ref{UDClassInst} names its class in
+    /// classesJson, in order, and the carrier carries them in the classes trailer. Measured
+    /// 2026-11-29: created, placed by ctl= as control, indicator and constant, nested - no 1154.</summary>
+    [Fact]
+    public void AClassObjectInATypedefIsNamedFromClassesJson()
+    {
+        var cls = System.IO.Path.Combine(LabVIEWMcp.Tests.Support.RepoTree.Root, "tests", "LabVIEWMCP.Tests",
+                                         "Fixtures", "object-fields", "Root Actor.lvclass");
+        const string type = "cluster{ref{UDClassInst}.Engine,ref{LV.Numeric}.Gain Ref,int32.Step}";
+        var json = new JsonArray(cls).ToJsonString();
+
+        var (names, folders) = TypedefCreateTools.ParseClasses(json, type);
+        Assert.Equal(["Root Actor.lvclass"], names);
+        Assert.Single(folders);
+
+        var aixml = TypedefCreateTools.CarrierAixml("C.vi", "Legacy State", type, names);
+        Assert.Contains("<?lvmcp classes uid=\"4201\" names=\"Root Actor.lvclass\"?>", aixml);
+        Assert.True(aixml.IndexOf("<?lvmcp", StringComparison.Ordinal) > aixml.IndexOf("</VI>", StringComparison.Ordinal));
+
+        // an object with no class named, or a count that does not match, is refused by name
+        Assert.Contains("classesJson", Assert.Throws<ArgumentException>(() => TypedefCreateTools.ParseClasses(null, type)).Message);
+        Assert.Throws<ArgumentException>(() => TypedefCreateTools.ParseClasses(new JsonArray(cls, cls).ToJsonString(), type));
+        Assert.Empty(TypedefCreateTools.ParseClasses(null, "cluster{int32.a}").Names);
+    }
 }

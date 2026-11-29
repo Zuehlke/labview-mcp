@@ -467,6 +467,27 @@ resolved as a `Call` target by bare name; a flattened `.ctl` is only ever a Repl
 since the copy is not a typedef the Replace leaves no link, so the stub does not reference it
 afterwards.
 
+### 7a1. A typedef holding class objects and control refnums places WITHOUT 1154 (2026-11-29)
+
+An Actor Framework build reported (request of 2026-11-28, point 4) that a legacy state typedef -
+two class-typed fields and about 15 control refnums - could not be placed "as a control, constant
+or nested typedef (LabVIEW error 1154)", and forked a copy without those fields plus six adapter
+VIs. Re-measured with a typedef of that shape, `Legacy State.ctl` =
+`cluster{ref{UDClassInst}.Engine,ref{LV.Numeric}.Gain Ref,ref{LV.Boolean}.Stop Ref,int32.Step}`:
+
+| placement | route | result |
+|---|---|---|
+| control and indicator | `ctl=` on the AIXML terminal | replaced, `typeKept`, `TDCC` link, executable |
+| constant (value Step 5) | `ctl=` on the AIXML `<Constant>` | replaced, `TDCC` link on the diagram, Unbundle read 5 |
+| element of a new typedef | `lvai_create_typedef` `elementTypedefsJson` | `elementsBound: 1`, describe_ctl names `Legacy State.ctl` |
+
+No 1154 anywhere. What did fail was CREATING such a typedef: `lvai_create_typedef` refused the
+carrier, "ref{UDClassInst} is not composable" - it had no way to say which class the object is.
+It takes `classesJson` now (the .lvclass of each `ref{UDClassInst}` in `type`, in order). The one
+1154 this repository has measured is 7a: `Replace` from a source `.ctl` under `user.lib` - where the
+placeholder route keeps its stubs. A build that reached the typedef through placeholders and
+flattened copies there would see exactly that; the `ctl=` route never touches `user.lib`.
+
 ### 7b. A per-child read error was invisible, and the walk skipped it in silence
 
 `lvai_typedef_tree.vi` chained one error per iteration and only the LAST could reach its error out.

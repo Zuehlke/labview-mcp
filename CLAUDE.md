@@ -434,7 +434,9 @@ bind with `{LV.Control}` `Replace`:
   was class-only until then). A BOUND pane follows its typedef: one edit of the `.ctl` then
   reaches every caller, where an unbound copy keeps the old type in silence.
 
-Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run). A class field
+Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run; a class
+object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 with control refnums
+beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field
 can carry a default (`double.Gain=1`) and may be a `path`, or an OBJECT - a class or an array
 of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not authorable" until then). `docs/typedef-disconnect.md`.
 
