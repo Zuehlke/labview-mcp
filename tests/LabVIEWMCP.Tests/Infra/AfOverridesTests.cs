@@ -327,4 +327,81 @@ public sealed class AfOverridesTests
         var listed = new[] { "Counter.lvclass:log.vi", "Counter.lvclass:log.vi", "logger.vi" };
         Assert.Equal(2, MatchSubVi(listed, "log.vi").Count);
     }
+
+    // ------------------------------------------------------------------ by terminal (request 2026-11-28, point 10)
+
+    [Theory]
+    [InlineData("error in (no error)", "error in")]
+    [InlineData("Error In", "error in")]
+    [InlineData("stop actor?", "stop actor?")]
+    public void A_stem_drops_NIs_default_note(string name, string stem) => Assert.Equal(stem, Stem(name));
+
+    /// <summary>"It looks for a panel terminal named exactly `error in` (the override's is
+    /// `error in (no error)`)": the panel and the hook names resolve by stem and direction.</summary>
+    [Fact]
+    public void Error_in_finds_error_in_no_error_on_the_panel_and_on_the_hook()
+    {
+        var plan = Plan(Req(Shape.Series, "Actor Core"));
+        var resolved = ResolveNames(plan, Shape.Series, ["Counter in", "error in (no error)"], ["Counter out", "error out"],
+                                    ["Counter in", "error in (no error)", "Actor out", "error out"]);
+        Assert.Contains(plan.Series, s => s is { Panel: "error in (no error)", Near: "error in (no error)", Far: "error out" });
+        Assert.Equal(2, resolved.Count);
+
+        // an exact name wins, and an output never stands in for an input
+        var exact = Plan(Req(Shape.Series, "Actor Core"));
+        Assert.Empty(ResolveNames(exact, Shape.Series, ["Counter in", "error in"], ["Counter out", "error out"],
+                                  ["Counter in", "error in", "Actor out", "error out"]));
+    }
+
+    [Fact]
+    public void Last_Ack_and_stop_actor_are_found_on_a_hook_that_has_them()
+    {
+        var hlac = Req(Shape.SeriesAfter, "Handle Last Ack Core");
+        var extras = AutoExtras(hlac.Pane, Shape.SeriesAfter, ["Counter in", "error in", "Last Ack"], ["Counter out", "error out"]);
+        var plan = Plan(hlac);
+        AddExtras(plan, hlac, extras);
+        Assert.Contains(plan.Branch, b => b is { From: "Last Ack", To: "Last Ack" });
+        Check(plan, hlac, [T("Counter in"), T("error in"), T("Last Ack", "required")], HookOut, null, null);
+        Assert.DoesNotContain(plan.Problems, p => p.Kind == "hookInputUnfed");
+
+        var he = Req(Shape.SeriesAfter, "Handle Error");
+        var heExtras = AutoExtras(he.Pane, Shape.SeriesAfter, ["Counter in", "error in", "stop actor? in"],
+                                  ["Counter out", "error out", "stop actor?"]);
+        var hePlan = Plan(he);
+        AddExtras(hePlan, he, heExtras);
+        // Call Parent's stop actor? -> hook `stop actor? in`, hook `stop actor?` -> the panel
+        Assert.Contains(hePlan.Series, s => s is { Panel: "stop actor?", Near: "stop actor?", Far: "stop actor? in" });
+        Assert.Equal(3, hePlan.WireCount);
+        Assert.DoesNotContain(hePlan.Warnings, w => w.Contains("passes from Call Parent untouched"));
+        Assert.Contains(Plan(he).Warnings, w => w.Contains("passes from Call Parent untouched"));
+
+        // stop actor? is not touched before Call Parent, nor by a hook with only one side of it
+        Assert.Empty(AutoExtras(he.Pane, Shape.Series, ["stop actor? in"], ["stop actor?"]));
+        Assert.Empty(AutoExtras(he.Pane, Shape.SeriesAfter, ["Counter in"], ["stop actor?"]));
+    }
+
+    [Fact]
+    public void An_extra_output_needs_seriesAfter_and_both_hook_sides()
+    {
+        var he = Req(Shape.Branch, "Handle Error");
+        var plan = Plan(he);
+        AddExtras(plan, he, [new("stop actor?", "stop actor? in", "stop actor?")]);
+        Assert.Contains(plan.Problems, p => p.Kind == "extraNeedsSeries");
+
+        var unknown = Plan(he);
+        AddExtras(unknown, he, [new("Last Ack", "Last Ack", null)]);
+        Assert.Contains(unknown.Problems, p => p.Kind == "overrideTerminalMissing");
+    }
+
+    [Fact]
+    public void Extra_terminals_json_is_checked_by_key()
+    {
+        var (ok, error) = LabVIEWMcp.Tools.AfOverrideTools.ParseExtras(
+            """[{"panel":"Last Ack","hookIn":"Last Ack"},{"panel":"stop actor?","hookIn":"s in","hookOut":"s"}]""");
+        Assert.Null(error);
+        Assert.Equal(2, ok!.Count);
+        Assert.Null(LabVIEWMcp.Tools.AfOverrideTools.ParseExtras(null).Extras);
+        Assert.Contains("unknown key", LabVIEWMcp.Tools.AfOverrideTools.ParseExtras("""[{"panel":"x","hook":"y"}]""").Error);
+        Assert.NotNull(LabVIEWMcp.Tools.AfOverrideTools.ParseExtras("""[{"panel":"x"}]""").Error);
+    }
 }

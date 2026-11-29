@@ -347,8 +347,12 @@ it again.
    `"Actor Core"`, `projectPath`) - NI's own provider places Call Parent - and put its body in as a
    class-member **hook** VI with **`lvai_af_add_hook`**: `seriesAfter` on Pre Launch Init (the
    hook's error reaches the launcher - measured, error 5000), `branch` on Actor Core (beside the
-   message loop), `seriesAfter` on Stop Core and Handle Error. Build each hook VI as a class method
-   FIRST, and place series hooks before branches. Run `dryRun` first; a refusal names its cause
+   message loop), `seriesAfter` on Stop Core, Handle Error and Handle Last Ack Core. Build each
+   hook VI as a class method FIRST, and place series hooks before branches. Names are matched BY
+   TERMINAL (`error in` finds `error in (no error)` - never rename a label to fit). A hook input
+   named `Last Ack` gets Handle Last Ack Core's Last Ack, and a Handle Error hook with
+   `stop actor? in` and `stop actor?` carries the stop decision - both wired without asking
+   (measured 2026-11-29); any other pane terminal goes in `extraTerminalsJson`. Run `dryRun` first; a refusal names its cause
    (`hookInputUnfed`, `wireIsBranched`, `handleErrorHookBeforeCallParent`, ...) and changes nothing.
    **`lvai_af_remove_hook` takes a hook out again**, a series one included: it reconnects the
    wire's source to every sink before the node goes (`bypassed`), where a plain delete would cut

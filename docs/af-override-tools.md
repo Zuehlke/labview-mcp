@@ -109,6 +109,7 @@ state 1 cold. `overrideAlreadyExists` answered in 0.1 s with no LabVIEW call.
 Inputs:
 - `overridePath`, `classPath`, `hookViPath`, `shape`
 - `wireError`, `sourceHookName`
+- `extraTerminalsJson`: more pane terminals to wire (§3e)
 - name overrides: `classTerminalPrefix`, `hookClassIn`/`Out`, `hookErrorIn`/`Out`
 - `allowHandleErrorBeforeCallParent`, `allowSecondInstance`, `dryRun`, `projectPath`
 
@@ -143,10 +144,46 @@ Inputs:
 | Actor Core | `error in` 8, `<C> in` 11 | `Actor out` 3, `error out` 0 | measured; `Actor out` is typed Actor |
 | Stop Core | `<C> in` 11, `final error code` 10 | `<C> out` 3 | measured; no error terminals |
 | Handle Error | `error in (no error)` 8, `<C> in` 11 | `<C> out` 3, `error out` 0, `stop actor?` 2 | measured |
-| Handle Last Ack Core | `error in (no error)` 4, `Last Ack` 6, `<C> in` 7 | `<C> out` 3, `error out` 0 | measured 2026-10-10 (`lvai_connector_pane`, pattern 4812); no hook shape on it is measured |
+| Handle Last Ack Core | `error in (no error)` 4, `Last Ack` 6, `<C> in` 7 | `<C> out` 3, `error out` 0 | measured 2026-10-10 (`lvai_connector_pane`, pattern 4812); a `seriesAfter` hook with `Last Ack` measured 2026-11-29 (§3e) |
 
 A plain override is assumed to have `<C> in`, `error in`, `<C> out` and `error out`. The panel
 read-back confirms this or refuses it.
+
+### 3e. By terminal, not by label; Last Ack and `stop actor?` (2026-11-29)
+
+An Actor Framework build (request of 2026-11-28, point 10) reported that the tool "cannot wire
+Last Ack or `stop actor?`", and that it looked for a panel terminal named exactly `error in` where
+the override's was `error in (no error)` - the label was renamed and renamed back to get past it.
+
+**Every name is resolved by terminal** before the checks (`resolvedByTerminal` in the answer): a
+panel or hook name that is not there by its exact label is taken from the one terminal of the same
+STEM - the name without NI's parenthesised default note, case ignored - and of the direction the
+wire needs. `error in` finds `error in (no error)` on the override's panel and on the hook; an
+output never stands in for an input; an exact name always wins.
+
+**More pane terminals** are wired beside class and error:
+
+- found by name stem when `extraTerminalsJson` is not given (`extraTerminalsFound`): Handle Last
+  Ack Core's `Last Ack` into a hook input of that stem, in any shape; Handle Error's
+  `stop actor?` through a `seriesAfter` hook that has an input (`stop actor? in`) and an output
+  (`stop actor?`) of that stem - the hook then decides what the actor does;
+- named in `extraTerminalsJson`: `{"panel":"Last Ack","hookIn":"Last Ack"}` branches an INPUT of
+  the override into the hook; `{"panel":"stop actor?","hookIn":"stop actor? in","hookOut":"stop actor?"}`
+  cuts an OUTPUT through a `seriesAfter` hook. An output in another shape, or an input given a
+  hook output outside `series`, is refused (`extraNeedsSeries`).
+
+**Measured on a throwaway actor `AfAck` (`C:\Temp\AfAck`, LabVIEW 2026, pylabview):**
+
+| step | result |
+|---|---|
+| `seriesAfter` `Ack Hook.vi` on Handle Last Ack Core - the hook's error input labelled `error in (no error)`, a REQUIRED `Last Ack` input | `resolvedByTerminal: hook 'error in' -> 'error in (no error)'`, `extraTerminalsFound: Last Ack`, three wires connected, state 1 |
+| `seriesAfter` `Stop Hook.vi` on Handle Error (`stop actor? in` -> log -> `stop actor?`) | three wires; the export reads Call Parent's `stop actor?` -> hook -> panel |
+| `branch` `Spawn Child.vi` on Actor Core: Launch Nested Actor (a plain Actor), then Send Normal Stop to it | state 1 |
+| all overrides cold, project closed | state 1 |
+| launcher: Launch Root Actor, 1.5 s, Send Normal Stop | errors 0; `ack.txt` = `ACK` (the Last Ack hook ran when the nested actor stopped); `stop.txt` = `TRUE` (the Handle Error hook got Call Parent's `stop actor?` at the Normal Stop) |
+
+Until that day §3b said "no hook shape on it is measured" of Handle Last Ack Core, and the plan
+warned so on every hook there.
 
 ### 3c. Refusals and warnings
 
@@ -168,7 +205,6 @@ The warnings:
 - A Pre Launch Init hook whose error cannot fail the launch.
 - An Actor Core series hook with an error wire: the error skips Handle Error and the actor ends
   silently; Launch reports 0 and the next `Send` gets 1556 (measured).
-- The unmeasured combination: any shape on Handle Last Ack Core.
 
 ### 3d. Route
 
@@ -387,7 +423,7 @@ file name and looks only at the hook's own outputs.
 Still open:
 
 1. The folder a re-run over a member in a virtual folder puts it back into (item 4).
-2. Any hook shape on Handle Last Ack Core (§3b).
+2. Handle Last Ack Core: `seriesAfter` with `Last Ack` is measured (§3e); `series` and `branch` there are not.
 3. Edits made by scripting are invisible to the unsaved-edit checks (§4), so they cannot refuse them.
 4. `removeBrokeOverride` and `bypassMissing` (§4 steps 3 and 4) are unit-tested only: no live case
    reached them.
