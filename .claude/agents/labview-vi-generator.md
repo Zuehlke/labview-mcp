@@ -34,7 +34,13 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   timeout is still best the consumer's `Dequeue Element` `timeout in ms` on a shift register (-1
   idle, N armed); a poll is a second While Loop paced by `Wait on Notification`.
   `docs/cold-build-atm-cld.md` §4, `scripts/aixml-skeletons/web-browser-title-poll.xml`.
-- **AIXML drops every typedef on a VI's own pane.** Re-bind it with `lvai_bind_pane_typedef`
+- **A NEW VI NAMES ITS TYPEDEF INSTANCES WITH `ctl=`** (measured 2026-11-29): `ctl="<.ctl path,
+  \5C for backslashes>"` on a `Control`, `Indicator` or `Constant`, the typedef's plain type in
+  `type`, and `lvai_generate_vi` binds each one (step `controlLook`, `replaced: true` and
+  `typeKept: true` per entry) - in the same call, no project needed, a library's typedef too. A
+  constant keeps its value and wire (a queue's element type, a `Bundle By Name` input); give it a
+  label of its own. This is the first route; the rest of this bullet is for EXISTING VIs.
+- **AIXML drops every typedef on a VI's own pane** when it regenerates one. Re-bind it with `lvai_bind_pane_typedef`
   after the VI is generated: a CLASS MEMBER with its `.lvclass`, any other subVI (a library
   member, a loose one) with only `projectPath` (measured 2026-11-27: both panes of a library's
   subVIs bound, `verified` from the saved file). It needs the project OPEN AND ACTIVE, so in a

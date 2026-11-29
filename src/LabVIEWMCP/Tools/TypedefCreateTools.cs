@@ -61,8 +61,9 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         listed under folderName, and the project is left CLOSED.
         The verdict is read from the SAVED FILE (`verifiedFromFile`: isTypedef, isStrictTypedef,
         needsLabviewSave), never from the in-memory `Control VI Type`.
-        AIXML has no typedef CONSTANT: a constant wired into a typedef terminal is bound afterwards
-        with lvai_bind_typedef_constants (the test generators do it themselves).
+        A NEW VI names its instances with ctl="<this .ctl>" on a Control, Indicator or Constant
+        (lvai_generate_vi binds them, step controlLook); for an existing VI's constant use
+        lvai_bind_typedef_constants.
         """)]
     public async Task<string> CreateTypedefAsync(
         [Description(@"Absolute path of the .ctl to create")] string ctlPath,

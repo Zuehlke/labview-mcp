@@ -2752,6 +2752,28 @@ arrive in the saved panel - EXCEPT for arrays, whose element comes from the `.ct
 every replaced control's type before and after and refuses a change (`typeKept: false`).
 docs/custom-controls.md.
 
+**A TYPEDEF `.ctl` makes it a typedef INSTANCE, bound** - and a `<Constant>` takes `ctl=` too
+(since 2026-11-29; replaced on the diagram by its label with `scripts/lvbd_replace_constant.xml`,
+`{LV.Constant} Replace`). This is the AIXML way to place a typedef control, indicator or constant -
+an Actor Framework build (request of 2026-11-28) had concluded "AIXML cannot place a typedef
+instance" and carried 43 panes inline. Measured on LabVIEW 2026, read back with `pylv_extract`:
+
+```xml
+<Control _name="Mode" ctl="C:\5CTemp\5Ctd\5CShared\5CMode.ctl" type="uint16{Off,Slow,Fast}" value="1" .../>
+<Constant _name="config element" ctl="C:\5CTemp\5Ctd\5CTypes\5CConfig.ctl"
+          type="cluster{double.Gain,string.Name}" value="[3,c]" .../>
+<Node _name="Obtain Queue" inputs="element data type:4202.value,..." .../>
+```
+
+- each instance has its `TDCC` link in the file, a library's typedef under its qualified name
+  (`Shared.lvlib`, `Mode.ctl`);
+- the constant KEEPS its value (`[3,c]` came out of the queue) and its wire;
+- a queue obtained from that constant carries the typedef as its element type.
+
+Author the plain type of the typedef in `type` and the default in `value` as for any terminal; give
+every `ctl=` constant a label of its own (it is found by label). A refnum TERMINAL whose element is a
+typedef (a subVI taking such a queue) needs a `.ctl` of that refnum type, which no tool makes yet.
+
 ### A waveform indicator is not a graph, and a wrong `style` is dropped in silence
 
 `type="doublewaveform"` alone produces the **cluster** display — t0, dt and the Y array as

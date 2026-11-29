@@ -416,9 +416,15 @@ the owning class saved in the same run, and is a silent no-op outside the IDE's 
 the project close, and the next child is created with NO parent and no error. Read `parent index`.
 "Only a restart fixes it" is a symptom, not a diagnosis.
 
-**Typedefs:** AIXML cannot express a typedef binding; an AIXML edit de-links every typedef on the
-VI and nothing reports it (`pylv_route` included) - check with `pylv_extract` first. Bind with
-`{LV.Control}` `Replace`:
+**Typedefs:** a NEW VI names its typedef instances in the AIXML: `ctl="<.ctl path>"` on a
+`Control`, `Indicator` or `Constant` (`\5C` for backslashes), and `lvai_generate_vi` replaces each
+from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` link in the file,
+value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
+`Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
+the value through the queue). Until that day this rule said "AIXML cannot express a typedef
+binding" and constants had no route. An AIXML EDIT still de-links every typedef on the VI and
+nothing reports it (`pylv_route` included) - check with `pylv_extract` first. For EXISTING code,
+bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing;
 - constants: `lvai_bind_typedef_constants` for one feeding a subVI call; any other (into

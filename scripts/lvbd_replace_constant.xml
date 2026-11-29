@@ -1,0 +1,37 @@
+<VI _name="lvbd_replace_constant.vi" description="Replace ONE block diagram constant\2C found by its LABEL anywhere on the diagram\2C by the .ctl at ctl path\2C and save the VI. The `ctl=` attribute of an AIXML Constant (lvai_generate_vi step controlLook\2C 2026-11-29)\3A with a typedef .ctl the constant becomes an instance of that typedef\2C its wire kept - what lvai_bind_typedef_constants does only for a constant feeding a subVI terminal. Opened in the application instance the helper runs in\2C which on the pylabview route is LabVIEW's main instance (ActiveX)\2C where {LV.Constant} Replace takes effect\3B the reference Replace is called on is invalid afterwards\2C so nothing is read from it. 'constant found' is the label matched\2C empty when no constant carries it.">
+  <FreeLabel comment="Replace one constant by its .ctl and save" uid="4200" uid_parent="root"/>
+  <Control _name="vi path" type="string" uid="4201" uid_parent="root" value="" outputs="value:4201.value"/>
+  <Control _name="constant label" type="string" uid="4203" uid_parent="root" value="" outputs="value:4203.value"/>
+  <Control _name="ctl path" type="string" uid="4204" uid_parent="root" value="" outputs="value:4204.value"/>
+  <Node _name="String To Path" inputs="string:4201.value" outputs="path:4230.path" uid="4230" uid_parent="root"/>
+  <Node _name="String To Path" inputs="string:4204.value" outputs="path:4231.path" uid="4231" uid_parent="root"/>
+  <Node _name="Open VI Reference" inputs="application reference (local):,vi path:4230.path,error in (no error):" outputs="vi reference:4235.vi,error out:4235.err" uid="4235" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Block Diagram" type="{LV.VI}" inputs="reference:4235.vi,error in (no error):4235.err" outputs="Block Diagram:4240.bd,reference out:,error out:4240.err" uid="4240" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+All Objects[]" type="{LV.Diagram}" inputs="reference:4240.bd,error in (no error):4240.err" outputs="All Objects[]:4245.objs,reference out:,error out:4245.err" uid="4245" uid_parent="root"/>
+  <Constant type="ref{LV.Constant}" value="" outputs="value:4246.value" uid="4246" uid_parent="root"/>
+  <Constant _name="nothing found" type="string" value="" outputs="value:4247.value" uid="4247" uid_parent="root"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" uid="4250" uid_parent="root" label="Keep the constant whose label matches">
+    <Tunnel _id="In1" inputs="value:4245.objs" mode="index" outputs="value:4251.value" uid="4251" uid_parent="4250"/>
+    <Tunnel _id="In2" inputs="value:4203.value" outputs="value:4252.value" uid="4252" uid_parent="4250"/>
+    <Tunnel _id="In3" inputs="value:4246.value" outputs="value:4253.value" uid="4253" uid_parent="4250"/>
+    <Node _name="To More Specific Class" inputs="reference:4251.value,error in:,target class:4253.value" outputs="specific class reference:4260.k,error out:" uid="4260" uid_parent="4250"/>
+    <Node _name="Property Node" fields="read+Label" type="{LV.Constant}" inputs="reference:4260.k,error in (no error):" outputs="Label:4261.label,reference out:,error out:" uid="4261" uid_parent="4250"/>
+    <Node _name="Property Node" fields="read+Text" type="{LV.Text}" inputs="reference:4261.label,error in (no error):" outputs="Text:4262.text,reference out:,error out:" uid="4262" uid_parent="4250"/>
+    <Node _name="Equal?" inputs="x:4262.text,y:4252.value" outputs="x = y?:4263.eq" uid="4263" uid_parent="4250"/>
+    <Node _name="Select" inputs="t:4260.k,s:4263.eq,f:4264.acc" outputs="s? t\3Af:4265.sel" uid="4265" uid_parent="4250"/>
+    <Node _name="Select" inputs="t:4262.text,s:4263.eq,f:4266.found" outputs="s? t\3Af:4267.sel" uid="4267" uid_parent="4250"/>
+    <ShiftReg uid="4270" uid_parent="4250">
+      <Left inputs="value:4246.value" outputs="value:4264.acc" uid="4271" uid_parent="4270"/>
+      <Right inputs="value:4265.sel" outputs="value:4280.const" uid="4272" uid_parent="4270"/>
+    </ShiftReg>
+    <ShiftReg uid="4273" uid_parent="4250">
+      <Left inputs="value:4247.value" outputs="value:4266.found" uid="4274" uid_parent="4273"/>
+      <Right inputs="value:4267.sel" outputs="value:4281.found" uid="4275" uid_parent="4273"/>
+    </ShiftReg>
+  </Structure>
+  <Node _name="Invoke Node" target="Replace" type="{LV.Constant}" inputs="reference:4280.const,error in (no error):4245.err,Style:,Path:4231.path,PaletteString:" outputs="reference out:,error out:4285.err,Replace:" uid="4285" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Save.Instrument" type="{LV.VI}" inputs="reference:4235.vi,error in (no error):4285.err,Path to saved file:,Save a Copy:,Without Diagram:" outputs="reference out:,error out:4310.err" uid="4310" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4235.vi,error in (no error):4310.err" outputs="error out:4331.err" uid="4331" uid_parent="root"/>
+  <Indicator _name="constant found" type="string" uid="4294" uid_parent="root" value="" inputs="value:4281.found"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4340" uid_parent="root" value="[false,0,]" inputs="value:4331.err"/>
+</VI>
