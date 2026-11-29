@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/23783" source="&lt;labview&gt;\examples/Data Communication/Shared Variable/Shared Variable Client - Variable API.vi"><types><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Refnum" RefType="UsrDefndTag" Ident="Variable" FirstClient="1" TypeName="Variable" Format="inline"><TypeDesc Type="Tag" Prop1="0xFFFFFFFF" TagType="UserDefined" Format="inline"><Ident>Variable</Ident>
+        <LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          <Attributes>
+            <LVVariant Name="NI_VAR_DATATYPE" HasVarItem2="1" VarType2="0" Version="auto">
+              <DataType Index="0" Type="NumFloat64" Prop1="0" Format="inline" Label="DBL" />
+              <DataFill>
+                <DBL>0</DBL>
+                </DataFill>
+              </LVVariant>
+            </Attributes>
+          </LVVariant>
+        </TypeDesc><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc></types><heap><SL__arrayElement class="prim" uid="2818">
+        <objFlags>512</objFlags>
+        <termList elements="3">
+          <SL__arrayElement class="term" uid="2822">
+            <dco class="parm" uid="2820">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(7)</typeDesc>
+              <termBounds>(24, 24, 32, 32)</termBounds>
+              <primIndex>555</primIndex>
+              <inplace>2</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2825">
+            <objFlags>32768</objFlags>
+            <dco class="parm" uid="2823">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(8)</typeDesc>
+              <termBounds>(24, 0, 32, 8)</termBounds>
+              <primIndex>555</primIndex>
+              <parmIndex>8</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2828">
+            <objFlags>32768</objFlags>
+            <dco class="parm" uid="2826">
+              <typeDesc>TypeID(9)</typeDesc>
+              <termBounds>(0, 0, 8, 8)</termBounds>
+              <primIndex>555</primIndex>
+              <parmIndex>11</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(238, 683, 270, 715)</bounds>
+        <shortCount>12</shortCount>
+        <clumpNum>393219</clumpNum>
+        <primResID>23783</primResID>
+        <primIndex>555</primIndex>
+        </SL__arrayElement>
+      </heap></part>

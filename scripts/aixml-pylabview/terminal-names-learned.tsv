@@ -497,8 +497,8 @@ primResID	node	parmIndex	terminal
 2319	Register Session	9	session
 23781	Read Variable	1	timestamp
 23781	Read Variable	11	shared variable refnum in
-23781	Read Variable	2	shared variable refnum out
-23781	Read Variable	3	data out
+23781	Read Variable	2	data out
+23781	Read Variable	3	shared variable refnum out
 23781	Read Variable	8	error in (no error)
 23781	Read Variable	out	error out
 23783	Close Variable Connection	11	shared variable refnum in

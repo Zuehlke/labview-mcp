@@ -1348,8 +1348,11 @@ def unescape(s):
 # Heap classes read and composed as primitives. The Network Streams' Write/Read Single Element
 # nodes are sharedVariableDynamicWrite/Read: a resource ID in hex (SharedVariableDynamicResID 5CF6
 # = 23798, beside the stream prims 23794-23811) and each input's slot as a hex terminal_ID where a
-# prim writes a decimal parmIndex (issue #96, 2026-10-21).
-PRIM_CLASSES = ("prim", "sharedVariableDynamicRead", "sharedVariableDynamicWrite")
+# prim writes a decimal parmIndex (issue #96, 2026-10-21). The Shared Variable API's Open Variable
+# Connection is the same kind of node, sharedVariableDynamicOpen with ResID 5CE3 = 23779; Read
+# Variable is sharedVariableDynamicRead 5CE5 (request of 2026-11-28, point 6; parts cut from NI's
+# `Shared Variable Client - Variable API.vi`, 2026-11-29).
+PRIM_CLASSES = ("prim", "sharedVariableDynamicRead", "sharedVariableDynamicWrite", "sharedVariableDynamicOpen")
 
 
 def tag_class(tree, node_name=None):

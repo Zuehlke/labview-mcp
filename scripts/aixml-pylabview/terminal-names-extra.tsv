@@ -643,3 +643,16 @@ primResID	node	parmIndex	terminal	seen	competing
 8208	Get Waveform Attribute	5	default value (empty Variant)	1	
 8208	Get Waveform Attribute	6	name	1	
 8208	Get Waveform Attribute	out	error out	1	
+# Shared Variable API (request of 2026-11-28, point 6): LabVIEW's {LV.Node} Terminals[] names read in
+# termList order and joined with the parts' terminal_IDs, 2026-11-29
+23779	Open Variable Connection	11	shared variable refnum in	1	
+23779	Open Variable Connection	3	shared variable refnum out	1	
+23779	Open Variable Connection	8	error in (no error)	1	
+23779	Open Variable Connection	out	error out	1	
+23779	Open Variable Connection	10	data type	1	
+23779	Open Variable Connection	6	access	1	
+23782	Write Variable	11	shared variable refnum in	1	
+23782	Write Variable	3	shared variable refnum out	1	
+23782	Write Variable	8	error in (no error)	1	
+23782	Write Variable	out	error out	1	
+23782	Write Variable	10	data in	1	

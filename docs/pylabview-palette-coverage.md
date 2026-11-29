@@ -119,7 +119,7 @@ user is to reach for them:
 
 | Gap | Items |
 |---|---|
-| Network primitives without a harvested part | UDP Open/Read/Write/Close, Bluetooth and IrDA Open Connection/Create Listener/Discover, DataSocket Write, Read Variable, Close Variable Connection |
+| Network primitives without a harvested part | UDP Open/Read/Write/Close, Bluetooth and IrDA Open Connection/Create Listener/Discover, DataSocket Write (the Shared Variable API - Open, Read, Write, Close Variable Connection - composes since 2026-11-29, docs/aixml-backends.md) |
 | Map and Set primitives not known by name | Build Map, Map Get / Replace Value, Remove From Set, Empty Collection?, Read Map Max & Min Keys (the last two: "type is stored raw by pylabview") |
 | Composer CRASH (a Python exception, not a refusal) | `Diagram Disable Structure` alone (`ValueError: max() iterable argument is empty`); OpenG `PORT IO *__ogtk.vi` (`TypeError` in `lvheap.py`) |
 | Dynamic-dispatch method called by bare name | VI Tester's `passIf.vi`, `passIfEqual.vi`, `failIf.vi`, `addTest.vi`, ...; `Read Use Universal Time.vi` - the palette names them bare, the composer needs the class |
