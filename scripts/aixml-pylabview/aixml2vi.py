@@ -5920,8 +5920,15 @@ class Composer:
         tree = self.net_type.get(ins.get("initializer"))
         if tree is None:
             tree = self.net_type.get(ins.get("next value"))
+        if tree is None and el.get("uid") in getattr(self, "sr_given", {}):
+            # an UNINITIALIZED node whose next value is computed FROM its previous value (the
+            # functional-global pattern) cannot be typed from its wires - the cycle - so it takes
+            # the shift register's `srtype` hint after </VI> (request of 2026-11-28, point 8)
+            tree = type_tree(self.sr_given[el.get("uid")])
         if tree is None:
-            raise Unsupported("Feedback Node %s: its type is not known (wire its initializer)" % el.get("uid"))
+            raise Unsupported("Feedback Node %s: its type is not known - wire its initializer, or for an "
+                              "uninitialized one write <?lvmcp srtype uid=\"%s\" type=\"...\"?> after </VI>"
+                              % (el.get("uid"), el.get("uid")))
         diag = self.diag_of(el)
         wrap, _, src = self.instantiate("node/feedback")
         hidden, slave = list(wrap)

@@ -64,7 +64,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
         and the repair is rebuilding the messages.
         The class is saved at the end; `verify` (`fields`, `members`) is read from the saved file.
         It is then LISTED in the project (`projectEntry`): the project is saved, closed for the
-        file edit and opened again - not while agents share LabVIEW (`notListed`).
+        file edit and opened again ONLY if it was active before the call - a project this call
+        opened is left closed (`projectLeftClosed`). Not while agents share LabVIEW (`notListed`).
         """)]
     public async Task<string> CreateMessageClassAsync(
         [Description("""
@@ -239,6 +240,21 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
             if (failure is not null) return failure;
             helperVi = builtVi;
 
+            // WAS THE PROJECT ALREADY ACTIVE? Only then is it opened again after the entry is
+            // written. An AF build (request of 2026-11-28, point 1) found the project left open
+            // after a call that had opened it itself - and the next class tool, which needs it
+            // closed, had to close it first.
+            var wasActive = false;
+            if (projectPath is { Length: > 0 })
+            {
+                var (activeBefore, _, activePathBefore) = await new ActionTools(connection)
+                    .ProjectIsActiveAsync(timeoutSeconds, ct, BackendRoute.Current);
+                wasActive = activeBefore == true && activePathBefore is { Length: > 0 }
+                            && string.Equals(Path.GetFullPath(activePathBefore), Path.GetFullPath(projectPath),
+                                             StringComparison.OrdinalIgnoreCase);
+            }
+            else wasActive = true;   // no projectPath: the caller's active project is used and kept
+
             if (projectPath is { Length: > 0 })
             {
                 var opened = await new ActionTools(connection).OpenFileAsync(
@@ -392,7 +408,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
 
             var projectEntry = verified
                 ? await ListInProjectAsync(projectPath is { Length: > 0 } ? projectPath : closedForStrip,
-                                           newClassPath, name, steps, timeoutSeconds, ct)
+                                           newClassPath, name, steps, timeoutSeconds, ct, reopen: wasActive)
                 : null;
 
             // EVERY FILE-LEVEL CHECK WAS GREEN for the 3.2.9 report's class whose Send VI was eBad,
@@ -453,7 +469,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
     /// While agents share LabVIEW nothing is closed and the answer says the entry is missing.
     /// </summary>
     private async Task<JsonObject> ListInProjectAsync(string? projectPath, string classPath, string className,
-                                                      JsonArray steps, int timeoutSeconds, CancellationToken ct)
+                                                      JsonArray steps, int timeoutSeconds, CancellationToken ct,
+                                                      bool reopen = true)
     {
         var actions = new ActionTools(connection);
         var (active, _, activePath) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct, BackendRoute.Current);
@@ -492,7 +509,10 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
         }
 
         var entry = ClassTools.AddClassToProject(target, classPath, className, []);
-        if (held)
+        if (held && !reopen)
+            entry["projectLeftClosed"] = "the project was not active before this call, so it is left closed - " +
+                                         "as it was; open it with lvai_open_file when you need it";
+        if (held && reopen)
         {
             var reopened = await actions.OpenFileAsync(viPath: null, viName: null, projectPath: target,
                 projectName: Path.GetFileName(target), checkActive: true, timeoutSeconds, ct: ct);

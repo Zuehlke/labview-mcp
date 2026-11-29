@@ -70,7 +70,9 @@ public sealed class CreateTypedefTests
 
             Assert.Contains("elementNotInType", TypedefCreateTools.Request.Parse(target, type, null, false,
                 new JsonObject { ["Other"] = job }.ToJsonString(), null, false).Item2);
-            Assert.Contains("refnumElementNotBuilt", TypedefCreateTools.Request.Parse(target, "ref{DataValue}{double.X}",
+            Assert.Equal("New Data Value Reference", TypedefCreateTools.Request.Parse(target, "ref{DataValue}{double.X}",
+                null, false, new JsonObject { ["X"] = job }.ToJsonString(), null, false).Item1!.Refnum!.Node);
+            Assert.Contains("refnumElementNotBuilt", TypedefCreateTools.Request.Parse(target, "ref{DataLog}{double.X}",
                 null, false, new JsonObject { ["X"] = job }.ToJsonString(), null, false).Item2);
         }
         finally { Directory.Delete(dir, recursive: true); }

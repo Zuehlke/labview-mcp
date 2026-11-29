@@ -2731,6 +2731,24 @@ NI Vision Common. NI's export carries no style for the display; our reader write
 boxes and text into the image with the IMAQ Overlay VIs rather than a 2D Picture. Measured
 2026-11-17, `t214_imaq_image_display`; docs/imaq-support.md.
 
+### Uninitialized shift registers and feedback nodes: the `srtype` trailer (pylabview)
+
+The functional-global pattern - a register or Feedback Node with nothing wired to its
+initializer, whose next value is computed FROM its previous value - cannot be typed from its
+wires: the type goes round in a cycle. Name it after `</VI>`:
+
+```xml
+<?lvmcp srtype uid="4211" type="int32"?>
+```
+
+`uid` is the `<ShiftReg>`'s or the Feedback Node's. A single register whose Right side is wired
+from a typed net needs no hint. An Actor Framework build (request of 2026-11-28, point 8) read
+"the composer cannot build uninitialised shift registers or feedback nodes" off an old docstring
+and built initialised ones with an extra `Reset?` input instead. **Measured** 2026-11-29: an
+uninitialized feedback node in a loop of three iterations (its previous value plus one) in a subVI
+called twice in a row, the second call fed by the first: 3, then 6 - it keeps its value between
+calls. Without the hint the composer refuses by name and says to write it.
+
 ### Timestamp literals (pylabview, 2026-11-29)
 
 A `timestamp` Control, Constant, Indicator default or cluster element takes a VALUE on the
@@ -2750,7 +2768,7 @@ empty with empty and passed.
 `value="[a,2026-11-29T12:34:56.5Z]"` works inside a cluster; a raw colon is fine in `value`.
 Stored as LabVIEW flattens it: int64 whole seconds, uint64 fraction (2^-64), big-endian.
 **Measured** on LabVIEW 2026: five composed timestamps - ISO, seconds, `+01:00`, a Control
-default, a cluster element - read back through `To Double Precision Float` as exactly
+default, a cluster element - read back converted to seconds as exactly
 3878800496.5, 3847000000.25, 3878800496.5, 3029529600 and 86400. The reader writes a non-zero
 timestamp back as ISO where whole microseconds reproduce its bytes, else as seconds (a clock
 value), so a regenerated export keeps it. `lvai_check_aixml` answers `timestampValueGrpcOnly`

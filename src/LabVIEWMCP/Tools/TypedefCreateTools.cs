@@ -309,6 +309,11 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 "name (unnamed):,create if not found? (T):,error in (no error):"),
             ["UserEvent"] = new("UserEvent", "Create User Event", "user event datatype", "user event",
                 "error in:"),
+            // a DATA VALUE REFERENCE: New Data Value Reference, its part and terminal names in
+            // parts/ and the name tables (2408); refused here until 2026-11-29 on a wrong belief
+            // that the composer lacked the node
+            ["DataValue"] = new("DataValue", "New Data Value Reference", "data value", "data value reference",
+                "error in:"),
         };
 
     /// <summary>`ref{Queue}{ELEM}` and kin: the kind, the element's type and its label ("" when none).</summary>
@@ -374,8 +379,8 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                     // A REFNUM'S ELEMENT: one entry, keyed by the element's label
                     if (!RefnumMakers.TryGetValue(container.Kind, out var maker))
                         return (null, Json.Error("refnumElementNotBuilt",
-                            $"The element of a ref{{{container.Kind}}} cannot be bound yet: built for Queue, " +
-                            "Notifier and UserEvent (the composer has no New Data Value Reference for a DVR).",
+                            $"The element of a ref{{{container.Kind}}} cannot be bound: built for Queue, " +
+                            "Notifier, UserEvent and DataValue (a DVR).",
                             new { type }));
                     var key = map.Select(kv => kv.Key).ToList();
                     if (key.Count != 1 || key[0] != container.ElementLabel || container.ElementLabel.Length == 0)
@@ -404,7 +409,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 if (members is null)
                     return (null, Json.Error("badArguments",
                         "elementTypedefsJson binds cluster ELEMENTS (or the element of a ref{Queue}, " +
-                        "ref{Notifier} or ref{UserEvent}), and `type` is not a cluster or such a refnum.",
+                        "ref{Notifier}, ref{UserEvent} or ref{DataValue}), and `type` is not a cluster or such a refnum.",
                         new { type }));
                 foreach (var (key, value) in map)
                 {

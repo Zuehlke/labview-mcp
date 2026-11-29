@@ -437,7 +437,7 @@ bind with `{LV.Control}` `Replace`:
   reaches every caller, where an unbound copy keeps the old type in silence.
 
 Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run; a queue,
-notifier or user-event REFNUM whose element is a typedef, `docs/typedef-disconnect.md` §7a0; a class
+notifier, user-event or DVR REFNUM whose element is a typedef, `docs/typedef-disconnect.md` §7a0; a class
 object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 with control refnums
 beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field
 can carry a default (`double.Gain=1`) and may be a `path`, or an OBJECT - a class or an array

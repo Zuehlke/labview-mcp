@@ -1871,6 +1871,16 @@ measured in that run is said per tool; what the port adds is marked unmeasured u
 acceptance run. **§10e is that acceptance run, on BOTH backends (2026-10-17)**: it says which of
 the "unmeasured" marks below it settles, and what the port had to change to get there.
 
+### 9b. A CLUSTER of objects: a typedef field (2026-11-29)
+
+The same request (point 2) asked for "an array or cluster of objects". A cluster is a typedef:
+`lvai_create_typedef` builds one holding class objects (`classesJson`, `docs/typedef-disconnect.md`
+§7a1) and `lvai_create_class` binds it as a field (`typedefFieldsJson`). Measured on `Holder.lvclass`
+with `Legacy State.ctl` (a class object, two control refnums, an int32): `bindTypedefFields`
+`typedefAfter: 1`, bound in the saved file; `lvai_create_accessors` then made `Read Legacy.vi` and
+`Write Legacy.vi`, both state 1 cold. An EXISTING class takes the field with `lvai_add_class_field`
+and `lvai_bind_class_fields` - not measured with an object-holding typedef.
+
 ### 10a. `lvai_set_class_description` - `NI.Lib.Description`
 
 `LVClass.Open` on the ACTIVE PROJECT's application instance, write `{LV.LVClassLibrary}`

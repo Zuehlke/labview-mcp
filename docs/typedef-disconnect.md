@@ -485,9 +485,12 @@ finds the output terminal by name, creates the indicator, labels it) and saves t
 `Job Queue.ctl` with the usual `makeTypedef` step. Steps `carrier`, `bindElement`,
 `createIndicator`, `makeTypedef`; no project needed. LabVIEW's save lists the ELEMENT's typedef at
 the head of the type list, so the head check accepts it there for a refnum. Built for
-`ref{Queue}` (Obtain Queue), `ref{Notifier}` (Obtain Notifier) and `ref{UserEvent}` (Create User
-Event); a `ref{DataValue}` is refused, `refnumElementNotBuilt` - the composer has no New Data Value
-Reference.
+`ref{Queue}` (Obtain Queue), `ref{Notifier}` (Obtain Notifier), `ref{UserEvent}` (Create User
+Event) and `ref{DataValue}` (New Data Value Reference, `data value` -> `data value reference`). The
+DVR was refused at first, `refnumElementNotBuilt`, on the belief that the composer lacked New Data
+Value Reference - it has the part (2408) and the terminal names; measured the same day: `Job
+DVR.ctl`, a `DataValueRef` whose element is `TypeDef (Job.ctl)`. Anything else (a DataLog) is
+still refused by that name.
 
 | measured | result |
 |---|---|
