@@ -294,6 +294,39 @@ its last closing brace** — a field name may contain a dot (`double.Max. Spannu
 where `0x2C` was data. A cluster whose last field is a string ends in a trailing comma: `[false,0,]`
 is what NI's own exports carry and is not a typo.
 
+## 3f. One pass on pylabview: a method composed as its member (2026-11-29)
+
+The route above exists because AIXML on NI's converter cannot write a class-typed terminal. The
+pylabview composer can, and it writes a VI named `X.lvclass\3AM.vi` as that class's member (LIBN),
+so the stand-in, the retype and the membership helper are not needed there. An Actor Framework
+build (request of 2026-11-28) needed five agent passes per actor on the stand-in route and wrote
+its logic as plain VIs on clusters instead.
+
+What one `lvai_generate_vi` composes, measured on `Root Actor.lvclass` / `Special Actor.lvclass`
+(child): `ref{UDClassInst}` terminals with `class=` (name, `Lib.lvlib\3AX.lvclass` or the escaped
+path - on a Control and Indicator since that day, on a Constant since 2026-11-27) or the
+`<?lvmcp classes?>` trailer; `connection="dynamic"`; Unbundle/Bundle By Name on the class wire; a
+`Call` of a sibling method (`Root Actor.lvclass\3ARead Enqueuer.vi`); `Call Parent Class Method`
+in an override. Three things were missing, each found by measuring:
+
+1. **The class did not list the method** - "This VI claims to be part of a library, but that
+   library does not claim to own this VI", the only error. `ClassMemberListing` now writes the
+   `<Item>` into the `.lvclass` right after the compose and before LabVIEW reads the VI (the answer's
+   `classMembership`: listed / alreadyListed / classNotFound). LabVIEW's next save of the class kept
+   the hand-written item and filled in its properties. The class is a file we write: no project may
+   hold it open.
+2. **The pane came back on 4833** although `panePattern` 4815 was asked and repaired: the execState
+   read loaded the member on 4833, its class kept that copy, and the next LabVIEW save (tidy,
+   clean-up) wrote it back over the repair - `connectorPane` then reported two violations.
+   `panePattern` is now handed to the composer (`--default-pane`, `AixmlComposer.DefaultPane`), so
+   the VI is written on the pattern.
+3. **`class=` worked only on constants**; a terminal needed the trailer.
+
+Result: method and override `execState 1` on 4815; `Check Three.vi` calling
+`Root Actor.lvclass:Add Three.vi` on a `Special Actor` object read Count 2 and Extra 1 - dispatched
+to the override, which called the parent. `lvai_add_class_method` stays for the grpc backend and for
+making an EXISTING VI a member.
+
 ## 4. The orchestration rule
 
 **One agent, one output directory.** Two agents were given `C:\temp\HAL_Daq\Tests\` and overwrote

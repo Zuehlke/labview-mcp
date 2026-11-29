@@ -532,10 +532,19 @@ internal sealed class BulkTools(LvaiConnection connection)
             }
 
             var composed = choice.Name == AixmlBackend.PyLabview;
-            var convert = await aixml.ConvertAixmlToViAsync(throwaway?.Path ?? aiXmlFilePath,
+            // ON pylabview THE PATTERN IS COMPOSED IN, not only repaired afterwards (see
+            // AixmlComposer.DefaultPane); the repair below then finds it in place
+            var paneBefore = AixmlComposer.DefaultPane.Value;
+            if (composed && panePattern is { } composePane) AixmlComposer.DefaultPane.Value = composePane;
+            string convert;
+            try
+            {
+                convert = await aixml.ConvertAixmlToViAsync(throwaway?.Path ?? aiXmlFilePath,
                                                             viPath, openVI, timeoutSeconds,
                                                             checkExecutable: composed,
                                                             backend: choice.Name, ct: ct);
+            }
+            finally { AixmlComposer.DefaultPane.Value = paneBefore; }
             steps.Add(Step("convert", convert));
             // A WRITTEN but BROKEN VI answers ok:false too, which Failed() reads as a failure, so
             // this is decided first: until 2026-10-14 such a VI was reported as "the composer
@@ -1241,6 +1250,10 @@ internal sealed class BulkTools(LvaiConnection connection)
         // made into the copy, and the pane's warnings when there are any
         var preCheck = (Named("validate")?["answer"] as JsonObject)?["preCheck"] ?? convertAnswer?["preCheck"];
         if (preCheck is not null) compact["preCheck"] = preCheck.DeepClone();
+        // a class method composed as its member: the class file was edited, which the caller
+        // must know (ClassMemberListing)
+        if (convertAnswer?["classMembership"] is JsonObject classMembership)
+            compact["classMembership"] = classMembership.DeepClone();
         if ((Named("repair")?["answer"] as JsonObject)?["repairs"] is { } repairs)
             compact["repairs"] = repairs.DeepClone();
         if (full["paneWarnings"] is JsonValue pw && pw.TryGetValue<int>(out var paneWarnings)

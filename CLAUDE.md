@@ -393,10 +393,15 @@ dialog that stopped every call for 601 s (2026-11-27, `docs/library-creation.md`
 **`lvai_add_class_method`** converts with `path` stand-ins, retypes the class terminals, adds the
 member, sets wire rules and saves VI and class. It VALIDATES first and converts through only the
 documented class-wire strictness. A re-run drops the class entry first and needs `projectPath`.
-A method of the class cannot `Call` its own accessors while the class is not loaded - take
-parameters on the pane, or go through placeholders. `Call Parent Class Method` is not authorable:
-Actor Framework lifecycle overrides come from `lvai_create_override` + `lvai_af_add_hook`.
-`docs/class-method-tooling.md`, `docs/af-override-tools.md`.
+**ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS** (measured 2026-11-29; this paragraph said
+`Call Parent Class Method` was not authorable until then): `_name="X.lvclass\3AM.vi"`,
+`ref{UDClassInst}` terminals with `class="X.lvclass"` (or the `.lvclass` path) and
+`connection="dynamic"`, Unbundle/Bundle By Name on the class wire, `Call`s of sibling methods, and
+`<Node _name="Call Parent Class Method">` in an override - one `lvai_generate_vi` with `panePattern`
+4815, into the class's folder. It writes the member's `<Item>` into the `.lvclass` itself
+(`classMembership`), so no project may hold the class open. AF lifecycle overrides still come from
+`lvai_create_override` + `lvai_af_add_hook`. `docs/class-method-tooling.md` §3f,
+`docs/af-override-tools.md`.
 
 **A private class member must be STATIC**, and scope is set through VI Server, never by editing
 `NI.ClassItem.MethodScope`. Do not read `NI.ClassItem.Flags` to tell dispatch from static - read

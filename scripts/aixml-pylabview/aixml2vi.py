@@ -8608,6 +8608,30 @@ class Composer:
                     if onet:
                         self.net_type[onet] = copy.deepcopy(wired)
 
+    def _explicit_class_names(self, el):
+        """class="Lib.lvlib:X.lvclass" (or the .lvclass's path) on a Control or Indicator: the
+        class of every ref{UDClassInst} in its type, as the <?lvmcp classes?> trailer names them -
+        so a class method is authored without a trailer (2026-11-29; a Constant took class= since
+        2026-11-27). A path's folder is searched for the class, its library read from the file."""
+        explicit = unescape(el.get("class") or "").strip()
+        if not explicit:
+            return []
+        if os.path.isabs(explicit) or "\\" in explicit or "/" in explicit:
+            owner = os.path.abspath(explicit)
+            if not os.path.isfile(owner):
+                raise Unsupported("%s %r %s: class=%r names no .lvclass file"
+                                  % (el.tag, el.get("_name"), el.get("uid"), explicit))
+            try:
+                with open(owner, encoding="utf-8", errors="replace") as fh:
+                    lib = re.search(r'<Property Name="NI\.Lib\.ContainingLib"[^>]*>([^<]+)<', fh.read())
+            except OSError:
+                lib = None
+            folder = os.path.dirname(owner)
+            if folder not in self.search_dirs:
+                self.search_dirs.append(folder)
+            explicit = ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(owner)])
+        return [explicit] * max(1, (el.get("type") or "").count("UDClassInst"))
+
     def _fp_class_links(self):
         """owner .lvclass -> {qual, lib_ref, fp: [udClassDDO uids], dd: [control ddo uids]} for
         every class a front-panel control holds, its udClassDDOs taken in type order."""
@@ -12187,7 +12211,7 @@ class Composer:
                     case_halves.setdefault((p.get("uid_parent"), e.get("_id")), {})[p.get("uid")] = e
         row = {"Control": 0, "Indicator": 0}
         for el in [e for e in elements if e.tag in ("Control", "Indicator")]:
-            _CLASS_CTX["names"] = self.class_names.get(el.get("uid"), [])
+            _CLASS_CTX["names"] = self.class_names.get(el.get("uid")) or self._explicit_class_names(el)
             _XCTL_CTX["items"] = self.xctl_items.get(el.get("uid"), [])
             self.add_fp(el, row[el.tag])
             row[el.tag] += 1

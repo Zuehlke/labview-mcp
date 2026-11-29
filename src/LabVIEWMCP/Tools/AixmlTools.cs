@@ -1048,6 +1048,10 @@ internal sealed class AixmlTools(LvaiConnection connection)
         var result = await AixmlComposer.ComposeAsync(setup, membership.PathForComposer, viPath,
                                                       SearchFolders(aixmlPath, viPath), timeoutSeconds, ct);
 
+        // A CLASS METHOD COMPOSED AS ITS MEMBER (`X.lvclass\3AM.vi`) is listed in that class BEFORE
+        // LabVIEW reads it - otherwise it loads as "the library does not claim to own this VI"
+        var classListing = result.Written ? ClassMemberListing.Ensure(viPath) : null;
+
         // EXECUTABILITY NEEDS LabVIEW, and today the only road to it is NI's service. So it is
         // attempted, and when it cannot be read the answer says why instead of guessing: the
         // composer wrote a file, which is not the same as a working VI.
@@ -1102,6 +1106,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
              ("viPath", JsonValue.Create(Path.GetFullPath(viPath))),
              ("viExisted", JsonValue.Create(existedBefore)),
              ("libraryMembership", membership.Fact()),
+             ("classMembership", classListing?.Fact()),
              ("viExistsNow", JsonValue.Create(File.Exists(viPath))),
              ("viBytes", JsonValue.Create(File.Exists(viPath) ? new FileInfo(viPath).Length : 0)),
              ("sourceOnly", result.Written ? JsonValue.Create(!compiled) : null),
