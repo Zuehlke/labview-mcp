@@ -4127,6 +4127,11 @@ it had looked.
   levels down, its parent 2, its grandparent 1, and the same around every --search folder; pass the
   tool projectPath or searchDirs)"*.
 
+The same limit came back from an Actor Framework build on 3.2.6 (request of 2026-11-28, point 12:
+"the pylabview composer cannot find a library outside the caller's folder tree"; those VIs went
+through NI's converter, whose element labels then had to be removed). It predates this fix; pass
+`projectPath`.
+
 **Measured** (`ComposerSearchTests`, the issue's layout rebuilt with a real VI as the callee): the
 bare-name call from `src\drv\Public\Trigger\Analog Edge\` and the `drv.lvlib:` call from
 `tests\drv\unit\trigger\` are refused without either parameter and composed with `projectPath` (the

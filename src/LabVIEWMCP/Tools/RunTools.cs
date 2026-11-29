@@ -761,7 +761,7 @@ internal sealed class RunTools(LvaiConnection connection)
             {
                 ["type"] = xml?.Name.LocalName ?? aixmlType,
                 ["value"] = xml is null ? reading.Value : xml.Element("Val")?.Value,
-                ["xml"] = xml?.ToString(),
+                ["xml"] = xml is null ? null : LvNativeValue.ToXmlText(xml),
                 ["literal"] = reading.Value,
                 ["problem"] = reading.Problem,
             };

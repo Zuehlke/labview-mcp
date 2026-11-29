@@ -18,6 +18,22 @@ public sealed class LvNativeValueTests
         return value;
     }
 
+    /// <summary>A value holding ESC or ETB is a legal LabVIEW string and an illegal XML character:
+    /// XElement.ToString threw on it and failed the whole run (request of 2026-11-28, point 15).
+    /// The answer's XML is written without the character check, the same shape otherwise.</summary>
+    [Fact]
+    public void A_control_character_in_a_value_is_written_not_thrown()
+    {
+        var element = ComValues.ToLabviewXml("text out", "string", "p\u001bq\u0017r")!;
+        Assert.Throws<ArgumentException>(() => element.ToString());
+        var text = LvNativeValue.ToXmlText(element);
+        // written as character references, and read back exactly by the run's own parser
+        Assert.Contains("&#x1B;", text);
+        Assert.Equal("p\u001bq\u0017r", (string?)LvNativeValue.ParseExact(text).Element("Val"));
+        Assert.Equal(new System.Xml.Linq.XElement("String", new System.Xml.Linq.XElement("Name", "x")).ToString(),
+                     LvNativeValue.ToXmlText(new System.Xml.Linq.XElement("String", new System.Xml.Linq.XElement("Name", "x"))));
+    }
+
     private const string ErrorOut =
         "<Cluster>\r\n  <Name>error out</Name>\r\n  <NumElts>3</NumElts>\r\n  <Boolean>\r\n    <Name>status</Name>\r\n" +
         "    <Val>0</Val>\r\n  </Boolean>\r\n  <I32>\r\n    <Name>code</Name>\r\n    <Val>0</Val>\r\n  </I32>\r\n" +

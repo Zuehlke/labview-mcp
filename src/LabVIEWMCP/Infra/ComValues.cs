@@ -62,7 +62,9 @@ internal static class ComValues
         if (Floats.Contains(type))
         {
             if (double.TryParse(text.Trim(), NumberStyles.Float, Invariant, out var d)) return d;
-            problem = $"'{text}' is not a number (write it with a decimal point, not a comma)";
+            if (NonFinite(text) is { } special) return special;
+            problem = $"'{text}' is not a number (write it with a decimal point, not a comma; " +
+                      "infinity as inf, -inf or Infinity, not-a-number as NaN)";
             return null;
         }
 
@@ -720,6 +722,19 @@ internal static class ComValues
         }
         return null;
     }
+
+    /// <summary>
+    /// LabVIEW's and the usual spellings of a non-finite number, any case: `inf`, `+inf`, `-inf`,
+    /// `Infinity`, `-Infinity`, `NaN`. Only `Infinity` passed before (request of 2026-11-28, point
+    /// 15: "an infinite DBL input must be written `Infinity`").
+    /// </summary>
+    internal static double? NonFinite(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "inf" or "+inf" or "infinity" or "+infinity" or "∞" or "+∞" => double.PositiveInfinity,
+        "-inf" or "-infinity" or "-∞" => double.NegativeInfinity,
+        "nan" or "+nan" or "-nan" => double.NaN,
+        _ => null,
+    };
 
     private static string Unescape(string text) =>
         System.Text.RegularExpressions.Regex.Replace(text, @"\\([0-9A-Fa-f]{2})",

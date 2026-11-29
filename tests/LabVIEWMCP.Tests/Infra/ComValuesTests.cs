@@ -26,6 +26,24 @@ public sealed class ComValuesTests
         return problem!;
     }
 
+    /// <summary>"An infinite DBL input must be written `Infinity`" (request of 2026-11-28, point 15):
+    /// the usual spellings pass now, in any case; ESC and ETB in a string pass untouched.
+    /// Measured live 2026-11-29 on both run routes (untimed and runForMs).</summary>
+    [Theory]
+    [InlineData("inf", double.PositiveInfinity)]
+    [InlineData("+Inf", double.PositiveInfinity)]
+    [InlineData("Infinity", double.PositiveInfinity)]
+    [InlineData("-inf", double.NegativeInfinity)]
+    [InlineData("-INFINITY", double.NegativeInfinity)]
+    [InlineData("NaN", double.NaN)]
+    [InlineData("nan", double.NaN)]
+    public void Non_finite_numbers_take_every_usual_spelling(string text, double expected)
+    {
+        Assert.Equal(expected, (double)Convert(text, "double")!);
+        Assert.Equal("p\u001bq\u0017r", Convert("p\u001bq\u0017r", "string"));
+        Assert.Contains("inf", Refusal("infinite", "double"));
+    }
+
     [Fact]
     public void Scalars_take_their_own_dotnet_type()
     {
