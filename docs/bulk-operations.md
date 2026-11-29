@@ -92,6 +92,28 @@ Verified against LabVIEW 2026 on 2026-08-25, driving the built exe over raw stdi
 | the same AIXML with the corrected 4833 set | `ok true`, pattern 4833, 0 violations, **1 135 ms** |
 | a `Call` to a project-local subVI | `ok true` never reached: `failedAtStep validate`, `Unsupported SubVI: …`, **no VI written**, 796 ms |
 
+**A VI LabVIEW holds in memory is not regenerated: `staleInMemory`** (2026-11-28, issue #163,
+finding 5). On the pylabview backend the composer writes the file WITHOUT LabVIEW, and every later
+step - executability, layout, panel clean-up, icon - opens the VI BY PATH through LabVIEW. With the
+old VI of that path still loaded, LabVIEW hands out that copy and the saving steps write it over the
+file just regenerated: twice in one driver build, repaired with a hand-built `Revert VI` helper or a
+LabVIEW restart. NI's converter refuses the same case itself (`Error 1357`), so only the composer
+route needed a guard. `lvai_generate_vi`, `lvai_generate_vis` and `lvai_convert_aixml_to_vi`
+called by the CLIENT now read, before writing, which paths LabVIEW holds in its main instance and in
+the active project's (the `lvai_vis_in_memory` helpers, which only list) and refuse a target among
+them with `staleInMemory`, `nothingWritten`, the instance and whether the copy has unsaved changes.
+A batch is read once, before its first entry: what is loaded before anything is written is what can
+be stale. A new file, no running LabVIEW, or a reading that fails passes; server tools that
+regenerate inside their own close-and-reopen sequence are not checked (`StaleInMemoryGuard`).
+
+Reproduced live against LabVIEW 2026 (`C:\temp\issue163-live`, 2026-11-28): `_Write Double.vi`
+opened through its project; a new version (description `VERSION TWO`) copied over the file, as the
+composer writes it; then `lvai_layout_diagram` - a step that opens the VI by path and saves: the
+file came back with the OLD description and `VERSION TWO` gone. With the guard, `lvai_generate_vi`,
+`lvai_convert_aixml_to_vi` and `lvai_generate_vis` (a new entry beside the held one) were refused in
+0.2-0.3 s with `context: project`, the file's SHA-256 unchanged; a VI nobody held and the same VI
+after `lvai_close_active_project` generated normally.
+
 **In `lvai_generate_vis`, entries with a `panePattern` run LAST** since 2026-09-26. The pane repair
 is a pylabview rebuild that closes the active project first, and a closed project is an unloaded
 one: in the sixth ATM build one pattern entry early in a batch left every later entry that called

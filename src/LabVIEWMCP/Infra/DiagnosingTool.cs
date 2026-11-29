@@ -112,7 +112,11 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         // LabVIEW - are seen; a project open or close is refused while they are (ParallelCalls).
         // Handed to LateCalls, which releases it when the WORK ends: a call that answered
         // `stillRunning` still drives LabVIEW and must still count.
-        var counted = ParallelCalls.Shared.Enter(name);
+        // A REPEAT THAT COLLECTS a late call of the same key is no new work: the late call is still
+        // counted until its work ends, and the repeat counted beside it was an "overlap" that
+        // refused the next project close for 60 s (issue #163 live test, 2026-11-28)
+        var lateKey = LateCalls.Key(name, supplied);
+        var counted = LateCalls.IsPending(lateKey) ? ParallelCalls.NotEntered : ParallelCalls.Shared.Enter(name);
         if (ParallelCalls.ChangesProject(name, supplied)
             && ParallelCalls.Shared.ProjectChangeRefusal(name) is { } why)
         {
@@ -128,7 +132,7 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         try
         {
             // Answers before the client's 60 s ceiling, whatever the tool (LateCalls has why).
-            return await LateCalls.RunAsync(name, LateCalls.Key(name, supplied),
+            return await LateCalls.RunAsync(name, lateKey,
                 async token => WithAudit(name,
                     WithSaveVersionCheck(await base.InvokeAsync(request, token),
                                          versionsBefore, request.Params?.Arguments),

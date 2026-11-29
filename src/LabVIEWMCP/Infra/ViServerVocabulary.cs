@@ -107,6 +107,13 @@ internal static class ViServerVocabulary
         }
         foreach (var row in Rows("vi-server-classes.tsv"))
             if (row.Length >= 1 && row[0].Length > 0) classes.Add(row[0]);
+        // only ADDS to a class that already has a list: a class nothing judged before (a DAQmx
+        // tag, say) stays unjudged, so this widens what is known and never what is warned about
+        foreach (var (kind, cls, name) in ComposerNames())
+        {
+            var into = kind == "property" ? properties : methods;
+            if (into.ContainsKey(cls)) Add(into, cls, kind == "property" ? name : FoldMethod(name));
+        }
 
         var subObjects = new Dictionary<string, List<(string, string)>>(StringComparer.Ordinal);
         foreach (var row in Rows("vi-server-subobjects.tsv"))
@@ -117,6 +124,41 @@ internal static class ViServerVocabulary
         }
 
         return new Tables(properties, methods, classes, subObjects);
+    }
+
+    /// <summary>
+    /// The names the pylabview COMPOSER can build, from its harvested table
+    /// (<c>parts/vi-server-props.json</c>, <c>props</c> and <c>methods</c>), for every class
+    /// OUTSIDE <c>{LV.*}</c> - VISA, IVI, DAQmx tags, GenClass refnums. For those the catalogue
+    /// has no list and the composer's table is the authority: until 2026-11-28 a VI writing
+    /// <c>Message Based Settings:Termination Character Enable</c> on <c>{Visa.Instr}</c> composed,
+    /// loaded at ExecState 1, and was still warned <c>propertyNameNotKnown</c> (issue #163,
+    /// measured in a test project). <c>{LV.*}</c> rows are left out on purpose: the table keeps the
+    /// HEAP's names (<c>App.Version</c>, <c>OS.Version</c>), which NI's export does not write, so
+    /// taking them would call names known that working AIXML never uses. A missing or unreadable
+    /// file adds nothing.
+    /// </summary>
+    internal static IEnumerable<(string Kind, string Class, string Name)> ComposerNames(string? partsDirectory = null)
+    {
+        var dir = partsDirectory ?? AixmlComposer.LocateParts();
+        var path = dir is null ? null : Path.Combine(dir, "vi-server-props.json");
+        if (path is null || !File.Exists(path)) yield break;
+        System.Text.Json.Nodes.JsonNode? table;
+        try { table = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path)); }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            yield break;
+        }
+        foreach (var (key, kind) in new[] { ("props", "property"), ("methods", "method") })
+        {
+            if (table?[key] is not System.Text.Json.Nodes.JsonObject classes) continue;
+            foreach (var (cls, rows) in classes)
+            {
+                if (cls.StartsWith("LV.", StringComparison.Ordinal) || rows is not System.Text.Json.Nodes.JsonObject names)
+                    continue;
+                foreach (var (name, _) in names) yield return (kind, "{" + cls + "}", name);
+            }
+        }
     }
 
     /// <summary>The data rows of an embedded TSV, header skipped; none when it is not embedded.</summary>

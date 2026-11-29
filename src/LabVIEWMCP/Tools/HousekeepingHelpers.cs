@@ -149,8 +149,10 @@ internal sealed class HousekeepingHelpers(LvaiConnection connection)
         // the composed lvai_open_vi_in_project over ActiveX on pylabview.
         var opened = new JsonArray();
         var actions = new ActionTools(connection);
-        foreach (var vi in viPaths)
+        var list = viPaths.ToList();
+        foreach (var vi in list)
         {
+            CallProgress.Item("open through the project", opened.Count, list.Count, vi);
             var answer = Parse(await actions.OpenFileAsync(viPath: vi, viName: Path.GetFileName(vi),
                 projectPath: projectPath, projectName: Path.GetFileName(projectPath), checkActive: false,
                 timeoutSeconds, ct: ct)) as JsonObject;

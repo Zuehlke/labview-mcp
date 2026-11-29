@@ -98,11 +98,19 @@ internal sealed class LibraryTools(LvaiConnection connection)
             """)]
         string? scope = null,
         [Description("""
-            Find the VIs under the project folder that call an item (or a member of an item class),
-            open them through the project before the add and save them after it, so they relink
-            (`callers`). Default true; false leaves an unloaded caller on the old link.
+            Find the VIs that call an item (or a member of an item class) BY PATH - a same-named
+            file elsewhere is no caller - open those the PROJECT lists through it before the add and
+            save them after it, so they relink (`callers.found`). A caller the project does not list
+            (`callers.notInProject`) or one in vi.lib, instr.lib, user.lib or LVAddons
+            (`callers.protected`) is reported and never opened or saved. Default true; false leaves
+            an unloaded caller on the old link.
             """)]
-        bool relinkCallers = true) =>
+        bool relinkCallers = true,
+        [Description("""
+            true: answer the callers relinkCallers would open and save, and stop - nothing added,
+            LabVIEW not touched. Needs projectPath.
+            """)]
+        bool listCallersOnly = false) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_add_to_library", async () =>
         {
             if (!File.Exists(libraryPath))
@@ -193,6 +201,26 @@ internal sealed class LibraryTools(LvaiConnection connection)
                                 new JsonArray([.. existing.Names.Select(n => (JsonNode)n)]),
                         });
 
+            // A DRY RUN, from the files: which VIs would be opened and saved. Issue #163's add was
+            // about to save a vendor driver's copy; this shows that before LabVIEW is touched.
+            if (listCallersOnly)
+            {
+                if (projectPath is not { Length: > 0 } || !File.Exists(projectPath))
+                    return Json.Error("badArguments",
+                        "listCallersOnly reads the callers from the project's files and needs projectPath " +
+                        "naming an existing .lvproj.", new { projectPath });
+                var dry = OutsideCallers(Path.GetFullPath(projectPath), items.Select(i => i.Path));
+                return Json.Document(new JsonObject
+                {
+                    ["ok"] = true,
+                    ["listCallersOnly"] = true,
+                    ["libraryPath"] = library,
+                    ["callers"] = CallerReport(dry),
+                    ["note"] = "Nothing was added and LabVIEW was not touched. callers.found would be " +
+                               "opened through the project and saved; notInProject and protected never are.",
+                });
+            }
+
             var aixml = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, HelperAixmlFileName) : null)
                 ?? throw new FileNotFoundException(
@@ -242,15 +270,18 @@ internal sealed class LibraryTools(LvaiConnection connection)
             // its class constant "Refers to a missing LabVIEW class") when it was not loaded, and
             // came back execState 1 cold when it was opened through the project first and saved
             // after. Four Caraya test VIs of a real build broke the same way. So they are found from
-            // the files, opened before the add and saved after it.
+            // the files, opened before the add and saved after it - ONLY those the project lists and
+            // that link to an item by path (CallerScan; issue #163).
             var callerReport = new JsonObject();
             List<string> callers = [];
             string? saveHelperVi = null;
             var helpers = new HousekeepingHelpers(connection);
             if (relinkCallers && ledgerProject is { Length: > 0 } && File.Exists(ledgerProject))
             {
-                callers = OutsideCallers(Path.GetDirectoryName(Path.GetFullPath(ledgerProject))!, items.Select(i => i.Path));
-                callerReport["found"] = new JsonArray([.. callers.Select(c => (JsonNode)c)]);
+                CallProgress.Stage("find callers in the project's files");
+                var scan = OutsideCallers(Path.GetFullPath(ledgerProject), items.Select(i => i.Path));
+                callers = scan.InProject;
+                callerReport = CallerReport(scan);
                 if (callers.Count > 0)
                 {
                     var (saveVi, _, saveFailure) = await helpers.EnsureAsync(
@@ -286,6 +317,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var memberSaveErrors = new JsonArray();
             foreach (var item in items)
             {
+                CallProgress.Item("add item", added.Count, items.Count, item.Name);
                 var inputs = HelperInputs(library, item.Name, item.Path, item.Type, folder, scopeCode);
 
                 var answer = await new RunTools(connection).RunViAndReadValuesAsync(
@@ -349,6 +381,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var callersNotSaved = new List<string>();
             if (callers.Count > 0 && saveHelperVi is not null)
             {
+                CallProgress.Item("save relinked callers", 0, callers.Count);
                 var (saved, saveError) = await helpers.RunAsync(saveHelperVi, new()
                 {
                     ["save listed"] = "true",
@@ -458,57 +491,51 @@ internal sealed class LibraryTools(LvaiConnection connection)
     private sealed record Item(string Path, string Name, string? Type);
 
     /// <summary>
-    /// VIs under <paramref name="root"/> whose link records name an item - its file name, and for
-    /// a class each member VI's - excluding the items and the members of an item class, which
-    /// relink with it. The same heuristic as lvai_add_to_class (<see cref="ViFile.Links"/>): a
-    /// same-named file elsewhere can match, which costs one load and one save, never a miss.
+    /// The VIs that link to an item BY PATH - the item itself, and for a class each member VI -
+    /// excluding the items and the members of an item class, which relink with it
+    /// (<see cref="CallerScan"/>). Only <c>InProject</c> is ever opened and saved. Until 2026-11-28
+    /// this matched FILE NAMES over the whole folder tree and claimed a false match cost "one load
+    /// and one save, never a miss": issue #163 showed what that save does to a vendor driver.
     /// </summary>
-    internal static List<string> OutsideCallers(string root, IEnumerable<string> itemPaths)
+    internal static CallerScan.Result OutsideCallers(string projectPath, IEnumerable<string> itemPaths)
     {
         var items = itemPaths.Select(Path.GetFullPath).ToList();
-        var needles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ownerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var members = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
-            needles.Add(Path.GetFileName(item));
             if (!item.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)) continue;
             ownerNames.Add(Path.GetFileName(item));
             try
             {
-                foreach (var m in LvFileAudit.ReadXml(item).Members ?? [])
-                {
-                    members.Add(Path.GetFullPath(m));
-                    needles.Add(Path.GetFileName(m));
-                }
+                foreach (var m in LvFileAudit.ReadXml(item).Members ?? []) members.Add(Path.GetFullPath(m));
             }
             catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException) { }
         }
+        return CallerScan.Find(projectPath, [.. items, .. members], [.. items, .. members], ownerNames,
+                               [".vi", ".vim"]);
+    }
 
-        var hits = new List<string>();
-        IEnumerable<string> files;
-        try
+    private static JsonObject CallerReport(CallerScan.Result scan)
+    {
+        static JsonArray Array(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
+        var report = new JsonObject { ["found"] = Array(scan.InProject) };
+        if (scan.NotInProject.Count > 0)
         {
-            files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                .Where(f => f.EndsWith(".vi", StringComparison.OrdinalIgnoreCase)
-                            || f.EndsWith(".vim", StringComparison.OrdinalIgnoreCase))
-                .Take(FileStamps.MaxFiles).ToList();
+            report["notInProject"] = Array(scan.NotInProject);
+            report["notInProjectNote"] =
+                "These call an item but the project does not list them, so they were not opened or " +
+                "saved and keep the OLD link on disk. List them in the project and run again, or " +
+                "relink them yourself.";
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return hits; }
-
-        foreach (var file in files.Select(Path.GetFullPath))
+        if (scan.Protected.Count > 0)
         {
-            if (items.Contains(file, StringComparer.OrdinalIgnoreCase) || members.Contains(file)) continue;
-            try
-            {
-                if (!needles.Any(n => ViFile.Links(file, n))) continue;
-                if (ViFile.Owners(file).Any(ownerNames.Contains)) continue;
-                hits.Add(file);
-            }
-            catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException
-                                          or OverflowException) { }
+            report["protected"] = Array(scan.Protected);
+            report["protectedNote"] =
+                "These call an item and lie in vi.lib, instr.lib, user.lib or LVAddons - code of NI " +
+                "or a vendor, which this tool never opens or saves.";
         }
-        return hits;
+        return report;
     }
 
     /// <summary>

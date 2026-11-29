@@ -118,7 +118,9 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description("Keep every member's whole result and every step; by default only failed members and steps.")]
+        bool verbose = false) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_owner_icon", async () =>
         {
             // ---------------------------------------------------------- the files, no LabVIEW
@@ -224,6 +226,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             string? memberFailedAt = null;
             if (applyToMembers)
             {
+                CallProgress.Item("apply the icon to members", 0, members.Count);
                 var apply = await ApplyAsync(owner, members, helpers, timeoutSeconds, steps, ct);
                 memberFailedAt = apply.FailedAt;
                 var reads = await ReadViIconsAsync(helpers[ReadViIconsHelper], members, memberPngs,
@@ -278,8 +281,16 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                              "the user first.");
 
             var ok = ownerOk && membersOk;
+            // COMPACT BY DEFAULT: issue #163 measured 72 KB for applyToMembers over 51 members,
+            // which the client refused to show; the verdict is `ok`, the failed members and warnings.
+            var membersSucceeded = memberResults?.Count(r => r?["ok"]?.GetValue<bool>() == true);
+            if (!verbose && memberResults is not null)
+                memberResults = new JsonArray([.. memberResults
+                    .Where(r => r?["ok"]?.GetValue<bool>() != true).Select(r => r!.DeepClone())]);
             return Json.Document(new JsonObject
             {
+                ["slimmed"] = !verbose,
+                ["membersSucceeded"] = membersSucceeded,
                 ["ok"] = ok,
                 ["failedAtStep"] = ok ? null : !ownerOk ? "verifyOwnerIcon" : memberFailedAt ?? "verifyMembers",
                 ["ownerPath"] = owner.Path,
@@ -296,15 +307,17 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ["helpersGenerated"] = generated,
                 ["elapsedMs"] = wall.ElapsedMilliseconds,
                 ["warnings"] = warnings,
-                ["steps"] = steps,
-                ["note"] = ok
+                ["steps"] = verbose ? steps : Json.SlimSteps(steps, keep: !ok),
+                ["note"] = (verbose || memberResults is null ? "" :
+                        "`members` lists only the members that FAILED (membersSucceeded counts the " +
+                        "others); verbose: true lists every one. ") + (ok
                     ? "Verified by read-back: the owner's icon matches the PNG" +
                       (applyToMembers ? ", and every applied member shows the template and was saved." : ".") +
                       " Check the members with lvai_exec_state if they were touched for the first time."
                     : "Not verified - read failedAtStep, then ownerIcon and members. A stage code of 1562 " +
                       "means the owner is locked: the project is open, or the class is held by an " +
                       "earlier LVClass.Open in this LabVIEW (a restart with this call first cured it, " +
-                      "measured; restart only with the user's go-ahead).",
+                      "measured; restart only with the user's go-ahead)."),
             });
         }));
 
@@ -761,6 +774,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         {
             var count = Math.Min(ReadBatch, vis.Count - start);
             var batchVis = vis.Skip(start).Take(count).ToList();
+            CallProgress.Item("read icons back", start, vis.Count, batchVis[0]);
             var batchPngs = pngs.Skip(start).Take(count).ToList();
 
             var viList = WriteListFile("vi list", JoinForReadBack(batchVis));

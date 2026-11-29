@@ -256,4 +256,30 @@ public sealed class LUnitToolsTests
         Assert.True(parsed["parsed"]!.GetValue<bool>());
         Assert.Empty(parsed["suites"]!.AsArray());
     }
+
+    /// <summary>
+    /// Regenerating a method the class already lists, without projectPath, saved the VI without
+    /// its class link and blocked the whole class (issue #163, finding 7). It is now refused before
+    /// anything is touched - the connection is null!, so an answer proves LabVIEW was not reached.
+    /// The class is the real Cls.lvclass of the library-relink fixture, which lists Touch.vi.
+    /// </summary>
+    [Fact]
+    public void RegeneratingAnExistingMemberWithoutProjectPathIsRefused()
+    {
+        var source = Path.Combine(LabVIEWMcp.Tests.Support.RepoTree.Root,
+            "tests", "LabVIEWMCP.Tests", "Fixtures", "library-relink", "Cls");
+        var root = Directory.CreateTempSubdirectory("lunit-readd").FullName;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(source)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));
+            var aixml = Path.Combine(root, "touch.xml");
+            File.WriteAllText(aixml, "<VI/>");
+            var methods = new JsonArray(new JsonObject { ["aixml"] = aixml, ["vi"] = Path.Combine(root, "Touch.vi") });
+            var answer = (JsonObject)JsonNode.Parse(new LUnitTools(null!)
+                .AddTestMethodAsync(Path.Combine(root, "Cls.lvclass"), methods.ToJsonString())
+                .GetAwaiter().GetResult())!;
+            Assert.Equal("memberExistsNeedsProjectPath", answer["errorKind"]?.GetValue<string>());
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
 }

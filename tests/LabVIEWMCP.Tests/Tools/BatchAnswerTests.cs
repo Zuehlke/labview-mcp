@@ -199,6 +199,49 @@ public sealed class BatchAnswerTests
         Assert.Equal(2, answer["results"]!.AsArray().Count);
     }
 
+    /// <summary>
+    /// Issue #163: 51 icons answered 57 KB. By default a verified VI keeps only its verdict and
+    /// warnings, a failed one its whole answer; verbose keeps everything.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Icon_batch_is_compact_unless_verbose(bool verbose)
+    {
+        var tools = new IconTools(null!)
+        {
+            SingleOverride = e => Task.FromResult(new JsonObject
+            {
+                ["ok"] = e.ViPath == A, ["viPath"] = e.ViPath, ["readBackPath"] = @"C:\t\x.png",
+                ["steps"] = new JsonArray(new JsonObject { ["step"] = "run" }),
+                ["warnings"] = new JsonArray(e.ViPath == A ? "colour changed" : null),
+                ["errorMessage"] = e.ViPath == A ? "No Error" : "Error 7",
+            }.ToJsonString()),
+        };
+
+        var answer = Parse(await tools.SetViIconAsync(
+            iconsJson: $$"""[{"viPath": "{{A.Replace(@"\", @"\\")}}", "line1": "A"}, {"viPath": "{{B.Replace(@"\", @"\\")}}", "line1": "B"}]""",
+            verbose: verbose));
+
+        var results = answer["results"]!.AsArray();
+        var a = results[0]!.AsObject();
+        var b = results[1]!.AsObject();
+        Assert.Equal(1, answer["succeeded"]!.GetValue<int>());
+        Assert.Equal(B, answer["failed"]![0]!["viPath"]!.GetValue<string>());
+        Assert.NotNull(b["steps"]);                                  // a failure is always whole
+        Assert.Equal("colour changed", a["warnings"]![0]!.GetValue<string>());
+        if (verbose)
+        {
+            Assert.NotNull(a["steps"]);
+            Assert.Null(answer["slimmed"]);
+        }
+        else
+        {
+            Assert.Equal(["viPath", "ok", "warnings"], a.Select(kv => kv.Key));
+            Assert.True(answer["slimmed"]!.GetValue<bool>());
+        }
+    }
+
     [Fact]
     public async Task Icon_with_nothing_asked_is_refused_by_name()
     {

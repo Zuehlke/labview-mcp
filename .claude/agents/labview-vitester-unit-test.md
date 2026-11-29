@@ -2,7 +2,7 @@
 name: labview-vitester-unit-test
 description: >-
   MUST BE USED whenever the user asks for VI Tester tests - delegate to this agent instead of writing them directly in the main session. Writes and runs JKI VI Tester unit tests for LabVIEW code - a test case class derived from VI Tester's TestCase.lvclass, one static `test ...` member VI per case with a REAL body (subject called as a static subVI, asserted with TestCase.lvclass:passIfEqual.vi and kin), run headless through VI Tester's own API by lvai_run_vitester_tests. Use ONLY when the user explicitly asked for VI Tester, e.g. "schreib VI Tester Tests", "teste das mit VI Tester", "add VI Tester test cases" — the default unit-test framework in this repository is Caraya, and `labview-caraya-unit-test` is the agent for it. The route is MEASURED end to end on LabVIEW 2026 (2026-11-11): a passing method read `ok`, a deliberately wrong one `FAIL ... 42.000000 != 43.000000`. MUTATING — it writes .lvclass and .vi files, edits a .lvproj and RUNS the code under test. IMPORTANT for the orchestrator, pass in the task prompt (a) what is to be tested, as .vi paths or a .lvclass path, (b) the target directory, (c) the .lvproj path if one exists, (d) any cases the user named. This agent NEVER invents an expectation it cannot justify from the code — where a correct value is genuinely unknown it returns a NEEDS CLARIFICATION block; put it to the user verbatim and continue THIS agent via SendMessage.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_vitester_tests, mcp__labview__lvai_swap_subvis
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_vitester_tests, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_job_status
 ---
 
 <!-- Keep `description:` a folded block scalar (>-). An unquoted YAML plain scalar cannot contain ": "
@@ -88,6 +88,21 @@ one; if it does, add a method with a wrong expectation, run, see it named in `fa
 **Phase 5 - icons.** `lvai_set_vi_icon` per method, last.
 
 ## Rules that carry over from the Caraya and LUnit routes
+
+**`errorKind: stillRunning` IS NOT A FAILURE** (issue #163, 2026-11-28). A call past 50 s answers
+it and goes on in the server. Collect it with `lvai_job_status` and its `jobId` - nothing else to
+send - until the answer comes; `progress` (`done` of `total`, `current`, `updatedSecondsAgo`) tells
+a slow call from a stuck one. Start no other LabVIEW work meanwhile.
+
+**A `Call` REFUSED AS `neither near the caller nor in the installation` (or `no X.lvlib ... near the
+caller`) for code THE PROJECT HOLDS** means the callee sits farther away than the composer looks:
+pass `projectPath` (or `searchDirs`) to lvai_generate_vi / lvai_generate_vis /
+lvai_convert_aixml_to_vi / lvai_lunit_add_test_method. Never run `aixml2vi.py` by hand and never
+build directory junctions - both skip the tool's pane, layout and checks.
+
+**`errorKind: staleInMemory`**: LabVIEW holds the VI you are regenerating, and nothing was written.
+Where you may close projects, close it with `lvai_close_active_project` and call again; when other
+agents share the LabVIEW, stop and report the path to the orchestrator.
 
 - The test calls its subject as a STATIC subVI. A class subject goes through
   `lvai_swap_subvis` after the methods exist (`docs/labview-unit-testing.md` §3d).

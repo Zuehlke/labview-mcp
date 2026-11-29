@@ -49,7 +49,17 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
         "lvai_aixml_reference", "lvai_vi_server_reference", "lvai_lvproj_reference",
         "lvai_lvlib_reference", "lvai_dqmh_reference", "lvai_check_aixml", "lvai_check_build_contract",
         "lvai_audit_files",
+        // collects a late call by its id; the call itself still counts until its work ends. Counted,
+        // it overlapped its own job and refused the project close right after (issue #163 live
+        // test, 2026-11-28: projectChangeWhileParallel naming lvai_add_to_library, lvai_job_status)
+        "lvai_job_status",
     };
+
+    /// <summary>
+    /// The answer of <see cref="Enter"/> for a call that is not counted - a repeat that only
+    /// COLLECTS a late call of the same key (<see cref="LateCalls.IsPending"/>).
+    /// </summary>
+    internal static IDisposable NotEntered => Uncounted.Instance;
 
     /// <summary>
     /// Calls that READ LabVIEW (a helper VI may run) and write no file of the user's. They take part

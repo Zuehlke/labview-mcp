@@ -36,8 +36,9 @@ internal sealed class IconTools(LvaiConnection connection)
         an unexpected runner code is kept under `runnerErrorCode`.
         It FLATTENS the icon editor's layers into pixels. To refresh only the class/library
         TEMPLATE while keeping the VI's own layer, pass keepOwnLayer instead of an image.
-        Several VIs in one call: iconsJson; the answer carries `failed` and every VI's answer under
-        `results`. For a class or library icon pushed onto members, lvai_set_owner_icon.
+        Several VIs in one call: iconsJson; the answer carries `failed`, and `results` a failed VI's
+        whole answer and a verified one's verdict (verbose keeps all). For a class or library icon
+        pushed onto members, lvai_set_owner_icon.
         """)]
     public async Task<string> SetViIconAsync(
         [Description(@"Absolute path to the .vi whose icon is replaced - it is saved in place. Optional when iconsJson is given.")]
@@ -91,7 +92,9 @@ internal sealed class IconTools(LvaiConnection connection)
             "iconImagePath":"..."}]. viPath required; missing keys fall back to this call's
             parameters; an unknown key is refused.
             """)]
-        string? iconsJson = null) =>
+        string? iconsJson = null,
+        [Description("With iconsJson: keep every VI's whole answer under `results`; by default only a failed VI's.")]
+        bool verbose = false) =>
         await Rpc.GuardAsync(async () =>
         {
             if (iconsJson is { Length: > 0 })
@@ -99,7 +102,7 @@ internal sealed class IconTools(LvaiConnection connection)
                     entry => SetViIconAsync(entry.ViPath, entry.IconImagePath, readBackPath, helperViPath,
                         helperAixmlPath, regenerateHelper, entry.Line1, entry.Line2, entry.Line3,
                         bannerColor, backgroundColor, borderColor, timeoutSeconds, keepOwnLayer,
-                        ownerPath, ct, backend));
+                        ownerPath, ct, backend), verbose);
             if (viPath is not { Length: > 0 })
                 return BatchAnswer.NothingAsked("lvai_set_vi_icon", "viPath", "iconsJson");
 
@@ -328,7 +331,7 @@ internal sealed class IconTools(LvaiConnection connection)
 
     private async Task<string> SetManyAsync(string iconsJson, string? viPath, string? iconImagePath,
                                             string? line1, string? line2, string? line3,
-                                            Func<IconEntry, Task<string>> one)
+                                            Func<IconEntry, Task<string>> one, bool verbose = false)
     {
         var entries = ParseIconsJson(iconsJson, viPath, iconImagePath, line1, line2, line3, out var refusal);
         if (refusal is not null) return refusal;
@@ -336,6 +339,7 @@ internal sealed class IconTools(LvaiConnection connection)
         var items = new List<(string, string)>(entries.Count);
         foreach (var entry in entries)
         {
+            CallProgress.Item("set icon", items.Count, entries.Count, entry.ViPath);
             string answer;
             try { answer = await (SingleOverride ?? one)(entry); }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -344,10 +348,15 @@ internal sealed class IconTools(LvaiConnection connection)
             }
             items.Add((entry.ViPath, answer));
         }
-        var batch = BatchAnswer.Aggregate(items, n => n["ok"]?.GetValue<bool>() == true);
+        static bool Verified(JsonObject n) => n["ok"]?.GetValue<bool>() == true;
+        var batch = BatchAnswer.Aggregate(items, Verified);
+        if (!verbose) BatchAnswer.Compact(batch, Verified);
         batch["note"] = "One answer for several VIs, set one after another. `ok` means every icon was " +
-                        "VERIFIED by its read-back file; `failed` names the VIs whose were not. Each " +
-                        "VI's full single answer, read-back path included, is under `results`.";
+                        "VERIFIED by its read-back file; `failed` names the VIs whose were not. " +
+                        (verbose
+                            ? "Each VI's full single answer, read-back path included, is under `results`."
+                            : "`results` keeps a failed VI's whole answer and a verified one's verdict " +
+                              "and warnings (`slimmed`); verbose: true keeps every answer whole.");
         return Json.Document(batch);
     }
 

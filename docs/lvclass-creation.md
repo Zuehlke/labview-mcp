@@ -1950,11 +1950,12 @@ callers LabVIEW marks modified. LabVIEW makes the added typedef public.
 in memory: `scripts/lvai_member_callers.xml` reads `Callers' Names` of VIs ALREADY loaded, which is
 the question a re-run asks and not this one. So `callerPaths` lists them, and they are opened
 through the project before the add. What the tool does offline is scan every `.vi`/`.ctl`/`.vim`
-under the project folder for link records (`LIvi`, `LIfp`, `LIbd`) that name an item's file name as
-a whole length-prefixed string, skipping the class's own members (their `LIBN` names the class, and
+under the project folder for link records (`LIvi`, `LIfp`, `LIbd`) whose `PTH0` path points at an
+item (`ViFile.LinkedPaths`), skipping the class's own members (their `LIBN` names the class, and
 they relink with it). A hit that is not in `callerPaths` refuses the call (`callersNotLoaded`)
-before LabVIEW is touched. It is a heuristic - a same-named file in another folder matches too -
-which is what `acceptUnlistedCallers` is for.
+before LabVIEW is touched; `acceptUnlistedCallers` overrides it. Until 2026-11-28 it matched the
+item's FILE NAME, so a same-named file in another folder (a vendor copy, issue #163) refused the
+call as well; see `docs/library-creation.md` §6.
 
 **Only listed callers are saved.** `scripts/lvai_save_modified_vis.xml` lists every VI in memory of
 the project's instance with its Front Panel and Block Diagram Mods Bitsets and saves every one that

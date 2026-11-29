@@ -68,6 +68,28 @@ internal static class BatchAnswer
     }
 
     /// <summary>
+    /// The compact form of an <see cref="Aggregate"/> answer: a SUCCEEDED item keeps only its
+    /// `viPath`, `ok` and non-empty `warnings`; a failed one keeps its whole answer. Issue #163
+    /// measured 57 KB for lvai_set_vi_icon over 51 VIs, which the client could hardly show, and the
+    /// useful part was `ok`, `failed` and the per-VI verdict.
+    /// </summary>
+    internal static JsonObject Compact(JsonObject batch, Func<JsonObject, bool> succeeded)
+    {
+        if (batch["results"] is not JsonArray results) return batch;
+        var compact = new JsonArray();
+        foreach (var r in results.OfType<JsonObject>())
+        {
+            if (!succeeded(r)) { compact.Add(r.DeepClone()); continue; }
+            var slim = new JsonObject { ["viPath"] = r["viPath"]?.DeepClone(), ["ok"] = r["ok"]?.DeepClone() };
+            if (r["warnings"] is JsonArray { Count: > 0 } w) slim["warnings"] = w.DeepClone();
+            compact.Add(slim);
+        }
+        batch["results"] = compact;
+        batch["slimmed"] = true;
+        return batch;
+    }
+
+    /// <summary>
     /// An item that threw, rendered as the error answer the tool would otherwise have returned,
     /// so one bad path does not lose the answers of the others.
     /// </summary>

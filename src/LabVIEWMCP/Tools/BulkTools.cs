@@ -115,13 +115,26 @@ internal sealed class BulkTools(LvaiConnection connection)
             """)]
         string? icon = null,
         [Description("Return every step's full answer even on success")] bool verbose = false,
-        [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null)
+        [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null,
+        [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null)
     {
+        var (folders, problem) = ComposerSearch.Resolve(projectPath, searchDirs);
+        if (problem is not null)
+            return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
+        using var search = ComposerSearch.Use(folders);
+        if (OnComposer(backend, "lvai_generate_vi") &&
+            await new StaleInMemoryGuard(connection).RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
+            return stale;
         var answer = await GenerateViAsync(aiXmlFilePath, viPath, openVI, measurePane, panePattern,
                                            timeoutSeconds, ct, measureDiagram, backend, cleanUpDiagram,
                                            cleanUpPanel, icon, controlStyle);
         return verbose ? answer : CompactGenerateAnswer(answer);
     }
+
+    /// <summary>Whether a call with this <paramref name="backend"/> goes through the pylabview composer.</summary>
+    internal static bool OnComposer(string? backend, string tool) =>
+        AixmlBackend.TryResolve(backend, tool, out var choice, out _) && choice.Name == AixmlBackend.PyLabview;
 
     /// <summary>
     /// lvai_generate_vi with every step's whole answer - what the server's own route tools call
@@ -1356,8 +1369,25 @@ internal sealed class BulkTools(LvaiConnection connection)
         [Description(AixmlBackend.ParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("Return every step's full answer even on success")] bool verbose = false,
-        [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null)
+        [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null,
+        [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null)
     {
+        var (folders, problem) = ComposerSearch.Resolve(projectPath, searchDirs);
+        if (problem is not null)
+            return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
+        using var search = ComposerSearch.Use(folders);
+        if (OnComposer(backend, "lvai_generate_vis"))
+        {
+            List<GenerationRequest>? requests = null;
+            try { requests = GenerationRequest.ParseAll(pairsJson); }
+            catch (ArgumentException) { }   // the batch itself answers badArguments
+            // ONE READING FOR THE BATCH: what is in memory BEFORE anything is written is what can
+            // be stale; an entry generated earlier in the batch is LabVIEW's new copy, not an old one
+            if (requests is not null &&
+                await new StaleInMemoryGuard(connection).RefusalAsync(requests.Select(r => r.Vi), timeoutSeconds, ct) is { } stale)
+                return stale;
+        }
         var answer = await GenerateVisAsync(pairsJson, openVI, measurePane, keepAixml, timeoutSeconds,
                                             backend, ct, controlStyle);
         return verbose ? answer : CompactGenerateVisAnswer(answer);
@@ -1409,9 +1439,11 @@ internal sealed class BulkTools(LvaiConnection connection)
                 .Select(i => (JsonNode?)JsonValue.Create(requests[i].Vi))
                 .ToArray();
 
+            var position = 0;
             foreach (var index in order)
             {
                 var request = requests[index];
+                CallProgress.Item("generate", position++, requests.Count, request.Vi);
                 if (!File.Exists(request.Aixml))
                 {
                     failed++;

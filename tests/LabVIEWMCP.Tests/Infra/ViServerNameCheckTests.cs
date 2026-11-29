@@ -286,4 +286,45 @@ public sealed class ViServerNameCheckTests
 
         Assert.Equal(1, server.Service.CountOf("ConvertAIXMLToVI"));
     }
+
+    /// <summary>
+    /// Issue #163, finding 4, measured 2026-11-28 in a test project: this document composed on
+    /// pylabview, loaded at ExecState 1 - and the pre-check still warned propertyNameNotKnown for
+    /// Termination Character Enable, because it read LabVIEW's catalogue and working AIXML only.
+    /// The composer's harvested table is now a name source for classes outside {LV.*}.
+    /// </summary>
+    private const string VisaTermChar = """
+        <VI _name="Configure Termination.vi" description="Sets Termination Character Enable on a VISA session.">
+          <Control _name="VISA resource name" type="ref{Visa.Instr}" uid="4200" uid_parent="root" value="" outputs="value:4200.value" connection="Required" conIdx="0" />
+          <Control _name="Termination Character Enable" type="bool" uid="4201" uid_parent="root" value="true" outputs="value:4201.value" connection="Recommended" conIdx="5" />
+          <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="" outputs="value:4202.value" connection="Required" conIdx="11" />
+          <Node _name="Property Node" uid="4203" uid_parent="root" fields="write+Message Based Settings\3ATermination Character Enable,write+Message Based Settings\3ASend End Enable" type="{Visa.Instr}" inputs="reference:4200.value,error in (no error):4202.value,Message Based Settings\3ATermination Character Enable:4201.value,Message Based Settings\3ASend End Enable:4201.value" outputs="reference out:4203.reference out,error out:4203.error out" />
+          <Indicator _name="VISA resource name out" type="ref{Visa.Instr}" uid="4204" uid_parent="root" value="" inputs="value:4203.reference out" connection="Recommended" conIdx="4" />
+          <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4205" uid_parent="root" value="[false,0,]" inputs="value:4203.error out" connection="Recommended" conIdx="15" />
+        </VI>
+        """;
+
+    [Fact]
+    public void A_VISA_property_the_composer_builds_is_known()
+    {
+        Assert.Empty(NameFindings(VisaTermChar));
+    }
+
+    [Fact]
+    public void A_misspelt_VISA_property_is_still_warned()
+    {
+        var finding = Assert.Single(NameFindings(VisaTermChar.Replace(
+            "Termination Character Enable", "Termination Charakter Enable", StringComparison.Ordinal)));
+        Assert.Equal("propertyNameNotKnown", finding.Code);
+    }
+
+    [Fact]
+    public void The_composer_table_gives_no_LV_class_names()
+    {
+        // its {LV.*} rows are HEAP names (App.Version) that NI's export never writes
+        var names = ViServerVocabulary.ComposerNames(
+            RepoTree.Path("scripts", "aixml-pylabview", "parts")).ToList();
+        Assert.Contains(("property", "{Visa.Instr}", "Message Based Settings:Termination Character Enable"), names);
+        Assert.DoesNotContain(names, n => n.Class.StartsWith("{LV.", StringComparison.Ordinal));
+    }
 }

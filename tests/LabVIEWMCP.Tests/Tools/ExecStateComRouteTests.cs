@@ -296,6 +296,20 @@ public sealed class ExecStateComRouteTests
     /// would quietly fall back to the read with no linker errors.
     /// </summary>
     [Fact]
+    public void The_props_table_carries_VISA_Termination_Character_Enable()
+    {
+        // issue #163, finding 4: refused as "not in the harvested table" until 2026-11-28;
+        // harvested from vi.lib's VISA Configure Serial Port (Instr).vi, VI_ATTR_TERMCHAR_EN
+        var table = JsonNode.Parse(File.ReadAllText(
+            RepoTree.Path("scripts", "aixml-pylabview", "parts", "vi-server-props.json")))!;
+        var row = table["props"]!["Visa.Instr"]!["Message Based Settings:Termination Character Enable"]!;
+
+        Assert.Equal(1073676344, row["code"]!.GetValue<int>());
+        Assert.Equal("w", row["access"]!.GetValue<string>());
+        Assert.Contains("Type=\"Boolean\"", row["type"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void The_props_table_carries_VI_Linker_Errors_from_NIs_build_of_the_helper()
     {
         var table = JsonNode.Parse(File.ReadAllText(

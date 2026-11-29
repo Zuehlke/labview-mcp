@@ -275,14 +275,49 @@ public class LibraryToolsTests
         return root;
     }
 
+    /// <summary>
+    /// A minimal .lvproj in <paramref name="root"/> listing <paramref name="own"/> as the project's
+    /// items and <paramref name="dependencies"/> under Dependencies - paths relative to root, URLs
+    /// relative to the .lvproj treated as a directory, as LabVIEW writes them.
+    /// </summary>
+    private static string WriteProject(string root, string[] own, string[]? dependencies = null)
+    {
+        static string Entry(string rel) =>
+            $"<Item Name=\"{Path.GetFileName(rel)}\" Type=\"{(rel.EndsWith(".lvclass") ? "LVClass" : "VI")}\" " +
+            $"URL=\"../{rel.Replace('\\', '/')}\"/>";
+        var project = Path.Combine(root, "P.lvproj");
+        File.WriteAllText(project,
+            "<?xml version='1.0' encoding='UTF-8'?>\n<Project Type=\"Project\" LVVersion=\"26008000\">\n" +
+            "<Item Name=\"My Computer\" Type=\"My Computer\">\n" +
+            string.Join("\n", own.Select(Entry)) +
+            "\n<Item Name=\"Dependencies\" Type=\"Dependencies\">" +
+            string.Join("\n", (dependencies ?? []).Select(Entry)) + "</Item>\n" +
+            "<Item Name=\"Build Specifications\" Type=\"Build\"/>\n</Item>\n</Project>\n");
+        return project;
+    }
+
+    /// <summary>
+    /// Issue #163's shape from the real fixture files: a VENDOR copy of A.vi and of its caller
+    /// B.vi in <c>Vendor\</c> under the project folder. Vendor\B.vi links its OWN A.vi
+    /// (<c>PTH0 ['', 'A.vi']</c>) - the same file name as the item, another file.
+    /// </summary>
+    private static void AddVendorCopy(string root, string folder = "Vendor")
+    {
+        Directory.CreateDirectory(Path.Combine(root, folder));
+        foreach (var name in new[] { "A.vi", "B.vi" })
+            File.Copy(Path.Combine(root, name), Path.Combine(root, folder, name));
+    }
+
     [Fact]
     public void AClassItemFindsTheCallerOfItsMemberAndNotTheMember()
     {
         var root = CopyRelinkFixture();
         try
         {
-            var callers = LibraryTools.OutsideCallers(root, [Path.Combine(root, "Cls", "Cls.lvclass")]);
-            Assert.Equal([Path.Combine(root, "C.vi")], callers);
+            var project = WriteProject(root, ["A.vi", "B.vi", "C.vi", "Cls\\Cls.lvclass"]);
+            var scan = LibraryTools.OutsideCallers(project, [Path.Combine(root, "Cls", "Cls.lvclass")]);
+            Assert.Equal([Path.Combine(root, "C.vi")], scan.InProject);
+            Assert.Empty(scan.NotInProject);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -293,10 +328,115 @@ public class LibraryToolsTests
         var root = CopyRelinkFixture();
         try
         {
+            var project = WriteProject(root, ["A.vi", "B.vi", "C.vi", "Cls\\Cls.lvclass"]);
             Assert.Equal([Path.Combine(root, "B.vi")],
-                LibraryTools.OutsideCallers(root, [Path.Combine(root, "A.vi")]));
+                LibraryTools.OutsideCallers(project, [Path.Combine(root, "A.vi")]).InProject);
             // The caller's own file name is linked by nothing.
-            Assert.Empty(LibraryTools.OutsideCallers(root, [Path.Combine(root, "B.vi")]));
+            var none = LibraryTools.OutsideCallers(project, [Path.Combine(root, "B.vi")]);
+            Assert.Empty(none.InProject);
+            Assert.Empty(none.NotInProject);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ASameNamedVendorCopyIsNoCaller()
+    {
+        // Before 2026-11-28 the file-name match returned BOTH B.vis, and the add opened and saved
+        // the vendor's - issue #163, about 2 000 vendor VIs rewritten in LabVIEW 2026.
+        var root = CopyRelinkFixture();
+        try
+        {
+            AddVendorCopy(root);
+            var project = WriteProject(root, ["A.vi", "B.vi"], dependencies: ["Vendor\\A.vi", "Vendor\\B.vi"]);
+            var scan = LibraryTools.OutsideCallers(project, [Path.Combine(root, "A.vi")]);
+            Assert.Equal([Path.Combine(root, "B.vi")], scan.InProject);
+            Assert.Empty(scan.NotInProject);
+            Assert.Empty(scan.Protected);
+            // and the vendor's B.vi does call its own A.vi by path - it is the vendor's caller
+            var vendor = LibraryTools.OutsideCallers(project, [Path.Combine(root, "Vendor", "A.vi")]);
+            Assert.Equal([Path.Combine(root, "Vendor", "B.vi")], vendor.NotInProject);
+            Assert.Empty(vendor.InProject);   // under Dependencies: never the project's own
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ACallerTheProjectDoesNotListIsReportedAndNotOpened()
+    {
+        var root = CopyRelinkFixture();
+        try
+        {
+            var project = WriteProject(root, ["A.vi"]);
+            var scan = LibraryTools.OutsideCallers(project, [Path.Combine(root, "A.vi")]);
+            Assert.Empty(scan.InProject);
+            Assert.Equal([Path.Combine(root, "B.vi")], scan.NotInProject);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ACallerInAnAddOnFolderIsNeverOpenedEvenWhenListed()
+    {
+        var root = CopyRelinkFixture();
+        try
+        {
+            AddVendorCopy(root, Path.Combine("LVAddons", "drv"));
+            var project = WriteProject(root, ["LVAddons\\drv\\A.vi", "LVAddons\\drv\\B.vi"]);
+            var scan = LibraryTools.OutsideCallers(project, [Path.Combine(root, "LVAddons", "drv", "A.vi")]);
+            Assert.Empty(scan.InProject);
+            Assert.Equal([Path.Combine(root, "LVAddons", "drv", "B.vi")], scan.Protected);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void AMemberOfAListedClassCountsAsListed()
+    {
+        // Only the CLASS is listed; its member Touch.vi is the project's through it.
+        var root = CopyRelinkFixture();
+        try
+        {
+            var project = WriteProject(root, ["C.vi", "Cls\\Cls.lvclass"]);
+            Assert.Contains(Path.Combine(root, "Cls", "Touch.vi"), LabVIEWMcp.Infra.CallerScan.ProjectFiles(project));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ListCallersOnlyAnswersFromTheFilesWithoutLabVIEW()
+    {
+        // null! connection: reaching LabVIEW would throw, so an answer proves it was not reached
+        var root = CopyRelinkFixture();
+        try
+        {
+            AddVendorCopy(root);
+            var project = WriteProject(root, ["A.vi", "B.vi"]);
+            var library = Path.Combine(root, "L.lvlib");
+            File.WriteAllText(library,
+                "<?xml version='1.0' encoding='UTF-8'?>\n<Library LVVersion=\"26008000\"></Library>\n");
+            var answer = (JsonObject)JsonNode.Parse(new LibraryTools(null!)
+                .AddToLibraryAsync(library, Items(Path.Combine(root, "A.vi")), projectPath: project,
+                                   listCallersOnly: true)
+                .GetAwaiter().GetResult())!;
+            Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+            Assert.Equal([Path.Combine(root, "B.vi")],
+                answer["callers"]!["found"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.Null(answer["callers"]!["notInProject"]);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void LinkedPathsResolveTheRealLinkRecords()
+    {
+        var root = CopyRelinkFixture();
+        try
+        {
+            Assert.Contains(Path.Combine(root, "A.vi"), LabVIEWMcp.Infra.ViFile.LinkedPaths(Path.Combine(root, "B.vi")));
+            var c = LabVIEWMcp.Infra.ViFile.LinkedPaths(Path.Combine(root, "C.vi"));
+            Assert.Contains(Path.Combine(root, "Cls", "Touch.vi"), c);
+            Assert.Contains(Path.Combine(root, "Cls", "Cls.lvclass"), c);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
