@@ -141,6 +141,26 @@ public sealed class RunnerAixmlTests
         Assert.Equal(uids.Count, uids.Distinct().Count());
     }
 
+    /// <summary>A large suite builds its paths in ONE For Loop over ONE names array: the Strip Path
+    /// output fanned out to 150 Build Paths needed 577 wire joints, and the composer's fan table
+    /// holds 255 (measured 2026-11-29). Below the threshold the per-test shape stays.</summary>
+    [Fact]
+    public void A_large_suite_builds_its_paths_in_a_loop()
+    {
+        var many = Enumerable.Range(1, 150).Select(i => $@"Tests\Test {i}, part.vi").ToArray();
+        var xml = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi", many, "R.xml");
+
+        Assert.Contains("_name=\"For Loop\"", xml, StringComparison.Ordinal);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(xml, "_name=\"Build Path\"").Count);
+        Assert.DoesNotContain("Build Array", xml, StringComparison.Ordinal);
+        // the comma inside a name is text, the backslash the AIXML escape
+        Assert.Contains(@"Tests\5CTest 150\2C part.vi]", xml, StringComparison.Ordinal);
+
+        var few = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi",
+            Enumerable.Range(1, TestTools.LoopRunnerFrom - 1).Select(i => $"Test {i}.vi").ToArray(), "R.xml");
+        Assert.DoesNotContain("For Loop", few, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(@"C:\temp\Suite\Run.vi", @"C:\temp\Suite\Test One.vi", "Test One.vi")]
     [InlineData(@"C:\temp\Suite\Run.vi", @"C:\temp\Suite\Tests\Test One.vi", @"Tests\Test One.vi")]

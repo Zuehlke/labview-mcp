@@ -3161,13 +3161,18 @@ internal sealed class TestTools(LvaiConnection connection)
         // instead of a routine three-item repair, and stops the six log lines it cost.
         const int here = UidBase, strip = UidBase + 10, array = UidBase + 40,
                   interactive = UidBase + 50, call = UidBase + 60, errorIn = UidBase + 63;
-        // The parallel ranges are SIZED BY THE SUITE: fixed blocks of 100 (names at +100, report
-        // name +199, Build Paths at +200) collided from the 100th test on and the composer then
-        // refused the runner - an Actor Framework build of 2026-11 wrote its runner by hand.
-        // Up to 99 tests the blocks keep their old numbers, so existing runners export the same.
-        var width = Math.Max(99, relativeTestPaths.Count);
-        int nameBase = UidBase + 100, reportName = nameBase + width,
-            buildBase = reportName + 1, reportBuild = buildBase + width;
+        // TWO SHAPES. Up to LoopRunnerFrom - 1 tests, one name constant and one Build Path per
+        // test into a Build Array: the shape the runner's export was taken from. From
+        // LoopRunnerFrom on, ONE array constant of names and ONE Build Path in a For Loop: the
+        // Strip Path output fanned out to every Build Path is a wire the composer cannot draw past
+        // about 60 ends (wire_tree's joint count is one byte; 150 tests needed 577 joints), and an
+        // Actor Framework build of 2026-11 wrote its runner of more than 100 tests by hand. The
+        // per-test shape grows about 60 px a test: 39 tests composed and ran but laid out 618 x
+        // 2324 px against the 1920 x 1080 budget, so the loop starts at 16 (measured 2026-11-29;
+        // the loop runner of 150 tests: 1102 x 178 px, all 150 passed).
+        int nameBase = UidBase + 100, reportName = UidBase + 199,
+            buildBase = UidBase + 200, reportBuild = UidBase + 299;
+        string paths;
 
         sb.AppendLine($"  <Node _name=\"Current VI's Path\" outputs=\"path:{here}.path\" " +
                       $"uid=\"{here}\" uid_parent=\"root\"/>");
@@ -3175,26 +3180,52 @@ internal sealed class TestTools(LvaiConnection connection)
                       $"outputs=\"stripped path:{strip}.stripped path,name:\" uid=\"{strip}\" " +
                       "uid_parent=\"root\"/>");
 
-        for (var i = 0; i < relativeTestPaths.Count; i++)
-            sb.AppendLine(Constant(nameBase + i, "string", relativeTestPaths[i],
-                                   $"name or relative path {i + 1}"));
-        sb.AppendLine(Constant(reportName, "string", reportFileName, "report file name"));
+        if (relativeTestPaths.Count >= LoopRunnerFrom)
+        {
+            const int loop = UidBase + 70, inNames = UidBase + 71, inBase = UidBase + 72,
+                      build = UidBase + 73, outPaths = UidBase + 74;
+            sb.AppendLine($"  <Constant _name=\"names or relative paths\" outputs=\"value:{nameBase}.value\" " +
+                          $"type=\"array{{string}}\" uid=\"{nameBase}\" uid_parent=\"root\" " +
+                          $"value=\"{EscapeValue(NamesLiteral(relativeTestPaths))}\"/>");
+            sb.AppendLine(Constant(reportName, "string", reportFileName, "report file name"));
+            sb.AppendLine($"  <Structure _name=\"For Loop\" count=\"\" maxin=\"\" maxout=\"\" uid=\"{loop}\" " +
+                          "uid_parent=\"root\" label=\"One test path per iteration\">");
+            sb.AppendLine($"    <Tunnel _id=\"In1\" inputs=\"value:{nameBase}.value\" mode=\"index\" " +
+                          $"outputs=\"value:{inNames}.value\" uid=\"{inNames}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine($"    <Tunnel _id=\"In2\" inputs=\"value:{strip}.stripped path\" " +
+                          $"outputs=\"value:{inBase}.value\" uid=\"{inBase}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine($"    <Node _name=\"Build Path\" inputs=\"base path:{inBase}.value," +
+                          $"name or relative path:{inNames}.value\" " +
+                          $"outputs=\"appended path:{build}.appended path\" uid=\"{build}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine($"    <Tunnel _id=\"Out1\" inputs=\"value:{build}.appended path\" mode=\"index\" " +
+                          $"outputs=\"value:{outPaths}.value\" uid=\"{outPaths}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine("  </Structure>");
+            paths = $"{outPaths}.value";
+        }
+        else
+        {
+            for (var i = 0; i < relativeTestPaths.Count; i++)
+                sb.AppendLine(Constant(nameBase + i, "string", relativeTestPaths[i],
+                                       $"name or relative path {i + 1}"));
+            sb.AppendLine(Constant(reportName, "string", reportFileName, "report file name"));
 
-        for (var i = 0; i < relativeTestPaths.Count; i++)
-            sb.AppendLine($"  <Node _name=\"Build Path\" inputs=\"base path:{strip}.stripped path," +
-                          $"name or relative path:{nameBase + i}.value\" " +
-                          $"outputs=\"appended path:{buildBase + i}.appended path\" " +
-                          $"uid=\"{buildBase + i}\" uid_parent=\"root\"/>");
+            for (var i = 0; i < relativeTestPaths.Count; i++)
+                sb.AppendLine($"  <Node _name=\"Build Path\" inputs=\"base path:{strip}.stripped path," +
+                              $"name or relative path:{nameBase + i}.value\" " +
+                              $"outputs=\"appended path:{buildBase + i}.appended path\" " +
+                              $"uid=\"{buildBase + i}\" uid_parent=\"root\"/>");
+
+            var elements = string.Join(",", Enumerable.Range(0, relativeTestPaths.Count)
+                .Select(i => $"element:{buildBase + i}.appended path"));
+            sb.AppendLine($"  <Node _name=\"Build Array\" inputs=\"{elements}\" " +
+                          $"outputs=\"appended array:{array}.appended array\" uid=\"{array}\" " +
+                          "uid_parent=\"root\"/>");
+            paths = $"{array}.appended array";
+        }
         sb.AppendLine($"  <Node _name=\"Build Path\" inputs=\"base path:{strip}.stripped path," +
                       $"name or relative path:{reportName}.value\" " +
                       $"outputs=\"appended path:{reportBuild}.appended path\" " +
                       $"uid=\"{reportBuild}\" uid_parent=\"root\"/>");
-
-        var elements = string.Join(",", Enumerable.Range(0, relativeTestPaths.Count)
-            .Select(i => $"element:{buildBase + i}.appended path"));
-        sb.AppendLine($"  <Node _name=\"Build Array\" inputs=\"{elements}\" " +
-                      $"outputs=\"appended array:{array}.appended array\" uid=\"{array}\" " +
-                      "uid_parent=\"root\"/>");
 
         sb.AppendLine(Constant(interactive, "bool", "false", "Interactive (T)"));
 
@@ -3211,7 +3242,7 @@ internal sealed class TestTools(LvaiConnection connection)
         // working runner's own export has, and a Call that lists only some of a polymorphic
         // instance's terminals is not one this generator will accept.
         sb.AppendLine($"  <Call adapt=\"true\" inputs=\"Interactive (T):{interactive}.value," +
-                      $"Paths:{array}.appended array,Inspect Recursively (T):,error in:{errorIn}.value," +
+                      $"Paths:{paths},Inspect Recursively (T):,error in:{errorIn}.value," +
                       $"Report Path:{reportBuild}.appended path,Test Report:,Verbose:," +
                       $"timeout (2000 ms):\" instance=\"{RunTestArrayPath}\" " +
                       $"outputs=\"Test Results:,error out:{call}.error out\" target=\"{RunTests}\" " +
@@ -3232,6 +3263,15 @@ internal sealed class TestTools(LvaiConnection connection)
         sb.AppendLine("</VI>");
         return sb.ToString();
     }
+
+    /// <summary>From this many tests on the runner builds its paths in a For Loop over one array
+    /// constant (see <see cref="CarayaRunnerAixml"/>).</summary>
+    internal const int LoopRunnerFrom = 16;
+
+    /// <summary>The names as an AIXML string-array literal, a comma inside a name escaped as `\2C`
+    /// (which <see cref="EscapeValue"/> passes through) so it is text, not structure.</summary>
+    internal static string NamesLiteral(IEnumerable<string> names) =>
+        "[" + string.Join(",", names.Select(n => n.Replace(",", "\\2C"))) + "]";
 
     /// <summary>
     /// A test VI's path as the runner must spell it: relative to the runner's own directory, with

@@ -196,6 +196,10 @@ def encode(sinks, junction_x):
     codes = [c for _, c in joints[:-1]]
     if any(v <= 0 for v in lens):
         return None
+    if len(codes) + 2 > 0xFF:
+        # the joint count is ONE byte: a fan to 150 Build Paths (a Caraya runner of 150 tests,
+        # 2026-11-29) has 577 joints, `%02X` wrote 241 and pylabview refused the odd hex
+        return None
 
     def ln(v):
         return "%02X" % v if v < 255 else "FF%04X" % v

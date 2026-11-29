@@ -805,6 +805,14 @@ of paths, one report. That runner's shape never varies — `Current VI's Path` �
 `Build Path` per test → `Build Array` → the call, with the report path built the same way — and
 only the file names differ between runs.
 
+**From 16 tests on the paths are built in ONE For Loop over ONE array constant of names** (since
+2026-11-29). The per-test shape broke at size: the `Strip Path` output fanned out to every
+`Build Path` is one wire whose fan table the composer holds in 255 joints (150 tests needed 577:
+`composerFailed`, odd hex, then `fans out to 152 ends`), its uids collided from the 100th test,
+and 39 tests already laid out 618 x 2324 px. An Actor Framework build with more than 100 tests
+wrote its runner by hand for that reason. The loop runner of 150 tests: 1102 x 178 px, executable,
+150 of 150 passed.
+
 **Which is why hand-authoring it was the single most expensive step of a test build.** Measured
 2026-08-30 on a cold three-class, five-suite run: writing, generating and debugging the runner cost
 **186 s of wall clock against 6.1 s inside LabVIEW**, out of 920 s for the whole build. Nearly all
