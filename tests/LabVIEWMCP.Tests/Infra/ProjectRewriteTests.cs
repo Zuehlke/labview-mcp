@@ -93,6 +93,32 @@ public sealed class ProjectRewriteTests : IDisposable
         Assert.False(Directory.Exists(backups));
     }
 
+    /// <summary>
+    /// LabVIEW's save SORTED the entries of the integration test's project (2026-11-30, F8): same
+    /// items, same bytes, another order - reported "REWROTE ... copy it back" until then.
+    /// </summary>
+    [Fact]
+    public void A_save_that_only_sorted_the_entries_raises_no_warning()
+    {
+        const string head = "<?xml version='1.0' encoding='UTF-8'?>\r\n<Project Type=\"Project\" LVVersion=\"26008000\">\r\n" +
+                            "\t<Item Name=\"My Computer\" Type=\"My Computer\">\r\n";
+        const string tail = "\t</Item>\r\n</Project>\r\n";
+        const string a = "\t\t<Item Name=\"Worker.lvclass\" Type=\"LVClass\" URL=\"../Worker/Worker.lvclass\"/>\r\n";
+        const string b = "\t\t<Item Name=\"Fast Worker.lvclass\" Type=\"LVClass\" URL=\"../Fast Worker/Fast Worker.lvclass\"/>\r\n";
+        var path = _tree.PathOf("Project.lvproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, head + a + b + tail);
+        var before = ProjectRewrite.Take(path)!;
+        File.WriteAllText(path, head + b + a + tail);
+
+        var report = ProjectRewrite.Report(before, _tree.PathOf("backups"));
+
+        Assert.True(report["changed"]!.GetValue<bool>());
+        Assert.True(report["reorderedOnly"]!.GetValue<bool>());
+        Assert.Null(report["warning"]);
+        Assert.Contains("re-sorted", report["note"]!.GetValue<string>());
+    }
+
     /// <summary>An entry of the project's own tree going missing is named by its tree path.</summary>
     [Fact]
     public void A_lost_project_entry_is_named_by_its_tree_path()

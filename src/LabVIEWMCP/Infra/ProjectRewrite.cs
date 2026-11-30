@@ -142,6 +142,20 @@ internal static class ProjectRewrite
         result["otherPropertiesChangedCount"] = otherChanges.Count;
         result["otherPropertiesChanged"] = Names(otherChanges);
 
+        // LabVIEW SORTS the entries when it saves: the same items, properties and build
+        // specifications in another order, the same byte count. That was reported as "REWROTE the
+        // .lvproj ... copy it back" (integration test of 2026-11-30, F8) - an alarm with nothing
+        // behind it, and restoring the copy would only undo the sort.
+        if (removed.Count == 0 && added.Count == 0 && specChanges.Count == 0 && specsRemoved.Count == 0
+            && specsAdded.Count == 0 && otherChanges.Count == 0 && depsBefore == depsAfter
+            && stampBefore == stampAfter && Pin(old) == Pin(now))
+        {
+            result["reorderedOnly"] = true;
+            result["note"] = "LabVIEW's save only re-sorted the entries: every item, property and build " +
+                             "specification is as it was. Nothing to restore.";
+            return result;
+        }
+
         result["warning"] = Warning((string?)result["backupPath"], removed.Count - moved.Count, moved.Count,
                                     specChanges.Count + specsRemoved.Count, depsBefore, depsAfter,
                                     stampBefore, stampAfter);
