@@ -30,13 +30,22 @@ internal static class ExampleIndexStore
     /// <summary>
     /// Bump when <see cref="ExampleIndex.Result"/> or <see cref="ExampleVi"/> changes shape. An
     /// older file then reads as a miss and is rebuilt, rather than deserialising into a record
-    /// whose fields have quietly moved.
+    /// whose fields have quietly moved. Bumped as well when the SCAN starts finding what an older
+    /// one missed: 2 since 2026-11-30, example projects read from their own .lvproj - a cache of
+    /// version 1 lacks 71 of LabVIEW's example projects and would hide them until a refresh.
     /// </summary>
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
-    private sealed record Envelope(int Version, string Key, string BuiltUtc, ExampleIndex.Result Index);
+    /// <param name="BuiltBy">
+    /// The server that built the index, as `--version` prints it ("1.4.0 (e08bf939)"), so a cache
+    /// can be traced to the release that wrote it (2026-11-30). Informative only: what decides a
+    /// REBUILD is <see cref="FormatVersion"/> - keying it to the server version would cost every
+    /// user the minute-long scan on every release, needed or not. Null in a cache written before.
+    /// </param>
+    private sealed record Envelope(int Version, string Key, string BuiltUtc, ExampleIndex.Result Index,
+                                   string? BuiltBy = null);
 
     /// <summary>Where the cache lives; see <see cref="CacheDirectory"/>.</summary>
     public static string Directory => CacheDirectory.Root;
@@ -76,7 +85,7 @@ internal static class ExampleIndexStore
         {
             System.IO.Directory.CreateDirectory(Directory);
             var envelope = new Envelope(FormatVersion, key,
-                DateTime.UtcNow.ToString("O"), index);
+                DateTime.UtcNow.ToString("O"), index, ServerVersion.Current.Display);
 
             // Written beside the target and moved into place, so a reader never sees half a file
             // and a crash mid-write leaves the previous cache intact.
@@ -100,6 +109,19 @@ internal static class ExampleIndexStore
             return envelope is null || envelope.Version != FormatVersion
                 ? null
                 : DateTime.Parse(envelope.BuiltUtc).ToUniversalTime();
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Which server built this key's cache ("1.4.0 (e08bf939)"), or null when unknown.</summary>
+    public static string? BuiltBy(string key)
+    {
+        try
+        {
+            var path = PathFor(key);
+            if (!File.Exists(path)) return null;
+            var envelope = JsonSerializer.Deserialize<Envelope>(File.ReadAllText(path), Options);
+            return envelope is null || envelope.Version != FormatVersion ? null : envelope.BuiltBy;
         }
         catch { return null; }
     }
