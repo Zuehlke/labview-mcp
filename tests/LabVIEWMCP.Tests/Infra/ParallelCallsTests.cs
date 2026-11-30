@@ -300,4 +300,12 @@ public sealed class ParallelCallsTests
         Assert.Empty(DeferredSourceOnly.Take(@"C:\build\App.lvproj"));
         Assert.Equal([@"C:\other\Main.vi"], DeferredSourceOnly.Take(@"C:\other\Other.lvproj"));
     }
+
+    /// <summary>The second fix test of 2026-11-30: a convert beside coercion_dots armed the window.</summary>
+    [Theory]
+    [InlineData("lvai_convert_vi_to_aixml")]
+    [InlineData("lvai_convert_vis_to_aixml")]
+    [InlineData("lvai_check_aixml")]
+    public void An_export_or_a_check_is_a_read(string tool) =>
+        Assert.Contains(tool, ParallelCalls.ReadOnly);
 }

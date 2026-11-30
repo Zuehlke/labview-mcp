@@ -75,6 +75,10 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
         "lvai_describe_project", "lvai_describe_class", "lvai_describe_ctl", "lvai_vi_terminals",
         "lvai_connector_pane", "lvai_vis_in_memory", "lvai_palette_index", "lvai_example_index",
         "lvai_check_links", "lvai_read_icons", "pylv_extract", "pylv_route",
+        // the exports write only the AIXML file they were asked for, and the check needs no
+        // LabVIEW at all: a convert beside coercion_dots refused the orchestrator's own project
+        // open for 60 s (second fix test, 2026-11-30)
+        "lvai_convert_vi_to_aixml", "lvai_convert_vis_to_aixml", "lvai_check_aixml",
     };
 
     private sealed class Uncounted : IDisposable
