@@ -132,6 +132,35 @@ before its first await, such as the ActiveX run, did not return its Task until i
 `CallProgress` and the backend choice still flow into it. Test:
 `CallProgressTests.A_call_that_blocks_its_thread_still_answers_in_time`.
 
+## Re-test: the runner's For Loop, and the weak spots in one suite
+
+**What the first run missed.** The first run's suite had 31 Caraya tests but only 7 test VIs. The
+runner switches to its For Loop shape at 16 test VIs (`LoopRunnerFrom`), so that shape was never
+built - point 11 was green without exercising its fix.
+
+**The re-test.** 14 new test VIs were written by the branch build, through `mcp_drive.py`, each
+aimed at a weak spot of the first run:
+- ESC/ETB, leading and trailing spaces, ±inf and a cluster of strings in case constants;
+- a nested cluster with timestamps, given as ISO and as seconds;
+- three cases on a library's typedef in one VI;
+- a library member as the subject;
+- the regenerated `Check Dispatch.vi` (Done Fast 6 and 10);
+- the AF hooks;
+- method tests seeded with the child class (`Run Job` through `Add Done`: 7 -> 14).
+
+**Result.** One runner over all 22 test VIs. Its export shows the loop: a For Loop with N
+unwired (`count=""`), the names array on an indexing input tunnel, Build Path inside, the paths
+on an indexing output tunnel, and only two Build Path nodes on the diagram. The report holds 22
+suites and 59 test cases, 0 failures. All 23 VIs are cold `execState 1`.
+
+**Two more findings, fixed.**
+- **G1.** A control character in a case value was written raw into the test's AIXML, so the
+  document was not XML ("hexadecimal value 0x1B, is an invalid character") and no test VI was
+  written. `EscapeValue` now writes it as `\1B`, and the ESC/ETB case passes.
+- **G2.** A case that left a REQUIRED input of the subject unwired got a test VI written BROKEN
+  ("required input 'Text' is not wired"), seen only after LabVIEW read it. It is now refused
+  before anything is written, naming the case and the terminal: `TestTools.RequiredInputFault`.
+
 ## Measured on the way, no change needed
 
 - **The type-definition link of a library member.** A `TDCC` link to `Shared.lvlib:Mode.ctl`
