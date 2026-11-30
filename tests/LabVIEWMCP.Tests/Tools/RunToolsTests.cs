@@ -344,4 +344,11 @@ public sealed class RunToolsTests : IDisposable
         Assert.Contains("Ctrl Val.Set", xml);
         Assert.Contains("Flatten To XML", xml);
     }
+
+    /// <summary>The week test of 2026-11-30: a library-private VI answered comCallFailed and nothing else.</summary>
+    [Theory]
+    [InlineData("LabVIEW: (Hex 0x56E) You attempted to open a VI Server reference to an out-of-scope VI.", true)]
+    [InlineData("LabVIEW: (Hex 0x7) File not found.", false)]
+    public void A_private_library_member_is_named_as_such(string message, bool outOfScope) =>
+        Assert.Equal(outOfScope, RunTools.OutOfScope(message));
 }

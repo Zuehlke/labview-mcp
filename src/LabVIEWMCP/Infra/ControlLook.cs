@@ -44,10 +44,22 @@ internal static class ControlLook
 
     /// <summary>One control to replace: its label, the .ctl, and what asked for it.</summary>
     internal sealed record Replacement(string Label, string Ctl, string Origin, bool IsIndicator,
-                                       bool IsConstant = false);
+                                       bool IsConstant = false, bool ArrayElement = false);
 
     /// <summary>The helper that replaces a diagram CONSTANT by its label (ctl= on a Constant).</summary>
     internal const string ConstantHelperFileName = "lvbd_replace_constant.xml";
+
+    /// <summary>
+    /// The helper that replaces the ELEMENT of an ARRAY control (ctl= on an array Control or
+    /// Indicator). Replacing the whole array control from an element typedef turned
+    /// array{cluster} into the scalar cluster and broke every wire to it, while lvai_generate_vi
+    /// answered ok (measured 2026-11-30, Process Samples of the week test).
+    /// </summary>
+    internal const string ArrayElementHelperFileName = "lvai_replace_array_element.xml";
+
+    /// <summary>True for an AIXML array type literal (array{...}).</summary>
+    internal static bool IsArrayType(string? type) =>
+        type is not null && Regex.IsMatch(type.Trim(), @"^array\s*\{", RegexOptions.IgnoreCase);
 
     /// <summary>The key a constant's type is kept under in <see cref="TypesOf"/>, apart from the panel's labels.</summary>
     internal static string ConstantKey(string label) => "constant:" + label;
@@ -122,8 +134,16 @@ internal static class ControlLook
                                 "vi.lib\\5CNXG_controls\\5CString\\5CString Control NI_NXG.ctl).";
                 else if (label.Length == 0)
                     refusal ??= $"A {m.Groups[1].Value} with ctl=\"{ctl}\" has no _name: the control is found by its label.";
+                else if (constant && IsArrayType(attrs.GetValueOrDefault("type")))
+                    refusal ??= $"Constant '{label}': ctl= on an ARRAY constant is not supported - a .ctl names the " +
+                                "element type, and replacing the whole constant from it would make it a scalar. " +
+                                "Bind the array's element typedef in the .ctl itself (an array typedef), or wire the " +
+                                "constant from a typedef-bound control.";
                 else
-                    replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant));
+                    // ctl= ON AN ARRAY control names the ELEMENT's typedef: the element is replaced,
+                    // never the array (2026-11-30)
+                    replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant,
+                                                     ArrayElement: !constant && IsArrayType(attrs.GetValueOrDefault("type"))));
                 return m.Value.Replace(CtlAttr.Match(m.Value).Value, "", StringComparison.Ordinal);
             }
             if (style == Fuse && label.Length > 0 && !constant)
@@ -228,7 +248,13 @@ internal static class ControlLook
         var (helperVi, problem) = await ComposedHelpers.EnsureAsync(DiagramCleanup.ImageDisplayHelperFileName,
                                                                     timeoutSeconds, ct);
         if (helperVi is null) return Fail(step, "The Replace helper could not be composed: " + problem);
-        string? constantHelperVi = null;
+        string? constantHelperVi = null, arrayHelperVi = null;
+        if (replacements.Any(r => r.ArrayElement))
+        {
+            (arrayHelperVi, problem) = await ComposedHelpers.EnsureAsync(ArrayElementHelperFileName, timeoutSeconds, ct);
+            if (arrayHelperVi is null)
+                return Fail(step, "The array-element Replace helper could not be composed: " + problem);
+        }
         if (replacements.Any(r => r.IsConstant))
         {
             (constantHelperVi, problem) = await ComposedHelpers.EnsureAsync(ConstantHelperFileName, timeoutSeconds, ct);
@@ -246,8 +272,9 @@ internal static class ControlLook
         foreach (var r in replacements)
         {
             var entry = new JsonObject { [r.IsConstant ? "constant" : "control"] = r.Label, ["ctl"] = r.Ctl, ["origin"] = r.Origin };
+            if (r.ArrayElement) entry["arrayElement"] = true;
             var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
-                r.IsConstant ? constantHelperVi! : helperVi, (r.IsConstant
+                r.IsConstant ? constantHelperVi! : r.ArrayElement ? arrayHelperVi! : helperVi, (r.IsConstant
                     ? new JsonObject { ["vi path"] = full, ["constant label"] = r.Label, ["ctl path"] = r.Ctl }
                     : new JsonObject { ["vi path"] = full, ["control name"] = r.Label, ["ctl path"] = r.Ctl })
                 .ToJsonString(), timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;

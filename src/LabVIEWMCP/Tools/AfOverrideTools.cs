@@ -148,6 +148,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                 ["classPath"] = plan.ClassPath,
                 ["parentMethodPath"] = plan.ParentVi,
                 ["lifecycleMethod"] = plan.Lifecycle,
+                ["interfaceMethod"] = plan.ParentIsInterface ? true : null,
+                ["body"] = plan.ParentIsInterface ? InterfaceOverrideNote : null,
                 ["viNameInMemory"] = plan.ViNameInMemory,
                 ["newItemId"] = DqmhTools.Scalar(values, "NewItemID"),
                 ["verify"] = verify,
@@ -200,7 +202,24 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
     /// <summary>Everything lvai_create_override decides from the files.</summary>
     internal sealed record CreatePlan(string ClassPath, string ClassName, string ParentVi,
         string ParentClassPath, string? Lifecycle, string NewViPath, string ViNameInMemory,
-        string? ExpectedScope);
+        string? ExpectedScope, bool ParentIsInterface = false);
+
+    /// <summary>
+    /// What an override of an INTERFACE method is, and how it gets a body. Measured 2026-11-30 (the
+    /// week test, Counter.lvclass overriding Resettable.lvclass:Reset.vi): NI's provider wrote the
+    /// class wire through and nothing else - no Call Parent, `error in` and `error out` unwired, the
+    /// interface's description copied - so lvai_af_add_hook had no wire to cut
+    /// (panelTerminalNotWired; with wireError false, hookInputUnfed). Composing the member in one
+    /// pass on pylabview gave a working Reset.vi at once.
+    /// </summary>
+    internal const string InterfaceOverrideNote =
+        "This overrides an INTERFACE method: NI's provider writes the class wire through and nothing " +
+        "else - no Call Parent, error in and error out UNWIRED, the interface's description copied. " +
+        "lvai_af_add_hook cannot hook into it (it cuts an existing wire). Write the body by composing " +
+        "the member in ONE pass instead: lvai_generate_vi of `<Class>.lvclass\\3A<Method>.vi` into the " +
+        "class's folder, panePattern 4815, `ref{UDClassInst}` terminals with class= and " +
+        "connection=\"dynamic\", error in wired to error out (docs/class-method-tooling.md §3f) - it " +
+        "replaces this file, so close the project first.";
 
     /// <summary>
     /// The file-level checks of A1, in the order a failure is cheapest to explain. Returns the
@@ -225,6 +244,7 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
 
         string parentVi, parentClass;
         string? expectedScope;
+        var parentIsInterface = false;
         var lifecycle = AfOverrides.Lifecycle(parentMethod);
         if (lifecycle is not null && !parentMethod.Contains('\\') && !parentMethod.Contains('/'))
         {
@@ -287,6 +307,7 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                     "override its methods.",
                     new { classPath = full, parentClassPath = parentClass, ancestors = info.Ancestors }));
             expectedScope = ScopeWord(member.Scope);
+            parentIsInterface = owner.IsInterface;
         }
 
         var fileName = Path.GetFileName(parentVi);
@@ -309,7 +330,7 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                 $"The folder of '{target}' does not exist; Save.Instrument does not create it."));
 
         return (new CreatePlan(full, info.ClassName, parentVi, parentClass, lifecycle, target,
-            AfOverrides.ViNameInMemory(info, fileName), expectedScope), null);
+            AfOverrides.ViNameInMemory(info, fileName), expectedScope, parentIsInterface), null);
     }
 
     /// <summary>The class file that lists <paramref name="vi"/>, looked for beside it and two folders up.</summary>

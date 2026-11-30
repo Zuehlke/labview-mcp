@@ -95,7 +95,33 @@ internal static class LvNativeValue
         }
         if (tag == "Cluster") return TryCluster(element, out value);
         if (tag == "Array") return TryArray(element, out value);
+        if (tag == "Object") return TryObject(element, out value);
         return false;
+    }
+
+    /// <summary>
+    /// A LabVIEW CLASS OBJECT as Flatten To XML writes it: <c>&lt;Object&gt;</c> with its
+    /// <c>Class</c> and one <c>Cluster</c> of private data per inheritance level, each named after
+    /// its class. Native form: <c>{"class": "Counter.lvclass", "data": {"Counter.lvclass":
+    /// {"Count": 3}}}</c>. Until 2026-11-30 it decoded to nothing - the fix test read a Counter
+    /// object with `xml` and `value: null`.
+    /// </summary>
+    private static bool TryObject(XElement element, out JsonNode? value)
+    {
+        value = null;
+        var data = new JsonObject();
+        foreach (var level in element.Elements("Cluster"))
+        {
+            if (!TryCluster(level, out var levelValue)) return false;
+            var name = level.Element("Name")?.Value is { Length: > 0 } n ? n : $"level {data.Count}";
+            data[name] = levelValue;
+        }
+        value = new JsonObject
+        {
+            ["class"] = element.Element("Class")?.Value,
+            ["data"] = data,
+        };
+        return true;
     }
 
     /// <summary>The value elements of a container: every child but its Name, NumElts and Dimsize.</summary>

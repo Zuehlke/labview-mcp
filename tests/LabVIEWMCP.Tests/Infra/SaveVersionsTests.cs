@@ -335,6 +335,45 @@ public sealed class SaveVersionsTests : IDisposable
         Assert.Null(SaveVersions.PinAbove(target));
     }
 
+    /// <summary>
+    /// The week test of 2026-11-30: Legacy2020\Legacy2020.lvproj pins 20.0, the project one folder
+    /// up 26.0. A VI generated beside the 20.0 project, not listed yet, came out 26.0.
+    /// </summary>
+    [Fact]
+    public void The_nearest_folder_with_a_project_decides_for_a_new_file()
+    {
+        Project("26.0");
+        var legacy = Path.Combine(_dir, "Legacy2020");
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, "Legacy2020.lvproj"), """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="26008000"><Property Name="NI.LV.All.SaveVersion" Type="Str">20.0</Property></Project>
+            """);
+        var target = Path.Combine(legacy, "Clamp Value.vi");
+
+        Assert.Equal("20.0", SaveVersions.PinAbove(target)?.Version);
+        Assert.Equal(2020, AixmlComposer.PinnedTarget(target, 2026).Release);
+    }
+
+    [Fact]
+    public void The_project_the_caller_names_decides_for_a_vi_it_does_not_list()
+    {
+        var elsewhere = Path.Combine(_dir, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var pinned = Path.Combine(elsewhere, "P20.lvproj");
+        File.WriteAllText(pinned, """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="26008000"><Property Name="NI.LV.All.SaveVersion" Type="Str">20.0</Property></Project>
+            """);
+        var target = Path.Combine(_dir, "vis", "New.vi");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        Assert.Equal((null, null), AixmlComposer.PinnedTarget(target, 2026));
+
+        using (ComposerSearch.Use([], pinned))
+            Assert.Equal(2020, AixmlComposer.PinnedTarget(target, 2026).Release);
+        Assert.Null(AixmlComposer.TargetProject.Value);   // restored after the call
+    }
+
     [Fact]
     public void The_composer_writes_a_pinned_older_version_from_2020_on_and_says_why()
     {

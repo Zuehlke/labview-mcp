@@ -111,19 +111,23 @@ internal static class ComposerSearch
     /// Adds <paramref name="folders"/> to <see cref="AixmlComposer.ExtraSearch"/> until disposed;
     /// a no-op for none. What a tool set there before stays, ahead of these.
     /// </summary>
-    internal static IDisposable Use(IReadOnlyList<string> folders)
+    internal static IDisposable Use(IReadOnlyList<string> folders, string? projectPath = null)
     {
         var before = AixmlComposer.ExtraSearch.Value;
-        if (folders.Count == 0) return new Restore(before, changed: false);
-        AixmlComposer.ExtraSearch.Value = [.. (before ?? []).Concat(folders).Distinct(StringComparer.OrdinalIgnoreCase)];
-        return new Restore(before, changed: true);
+        var projectBefore = AixmlComposer.TargetProject.Value;
+        // the project also names the save version a VI it does not list yet is written for
+        if (projectPath is { Length: > 0 }) AixmlComposer.TargetProject.Value = Path.GetFullPath(projectPath);
+        if (folders.Count > 0)
+            AixmlComposer.ExtraSearch.Value = [.. (before ?? []).Concat(folders).Distinct(StringComparer.OrdinalIgnoreCase)];
+        return new Restore(before, projectBefore);
     }
 
-    private sealed class Restore(string[]? before, bool changed) : IDisposable
+    private sealed class Restore(string[]? before, string? projectBefore) : IDisposable
     {
         public void Dispose()
         {
-            if (changed) AixmlComposer.ExtraSearch.Value = before;
+            AixmlComposer.ExtraSearch.Value = before;
+            AixmlComposer.TargetProject.Value = projectBefore;
         }
     }
 }

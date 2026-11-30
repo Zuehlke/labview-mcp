@@ -466,7 +466,9 @@ internal static class LabViewCom
             }
             values ??= ReadAll(vi, names);
             string? readBack = null;
-            if (readBackHelper is not null && values.Any(v => IsOpaque(v.Raw)))
+            // a value GetControlValue REFUSED goes the same way: a LabVIEW class object answers
+            // E_INVALIDARG over ActiveX (measured 2026-11-30, Counter out of the week test)
+            if (readBackHelper is not null && values.Any(v => IsOpaque(v.Raw) || v.Problem is not null))
                 readBack = WithVi(app, readBackHelper, helper =>
                 {
                     Call(helper, "SetControlValue", "VI Path", Path.GetFullPath(viPath));

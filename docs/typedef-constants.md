@@ -86,6 +86,12 @@ anything.
 
 The terminal is still found by `Name`.
 
+**THE CALLS COME FROM `TRAVERSE for GObjects.vi` (class `SubVI`), NOT FROM `All Objects[]`** (since
+2026-11-30). `All Objects[]` holds the TOP diagram's objects only (§ below): the week test's
+`Process Samples.vi`, whose two subVI calls sit in a For Loop, answered `subViCalls: 0` and "No
+subVI call was examined" on every run. The index is now a position in the traverse's `References`,
+enumerated and used in the same pass as before.
+
 **`{LV.SubVI} Terminals[]` is indexed by connector pane SLOT, not by terminal.** On pattern 4833 it
 is sixteen entries; a measured five-terminal call occupied slots **0, 4, 9, 11, 15** and left eleven
 nameless. Counting the nameless ones reports a five-terminal call as sixteen clean terminals.

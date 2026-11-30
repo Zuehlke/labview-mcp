@@ -87,6 +87,32 @@ public sealed class ControlLookTests : IDisposable
     }
 
     [Fact]
+    public void A_ctl_attribute_on_an_array_replaces_its_element_and_an_array_constant_is_refused()
+    {
+        // the week test of 2026-11-30: ctl= on array{cluster} Samples replaced the WHOLE array from
+        // the element typedef, the terminal became the scalar cluster and the VI broke
+        var ctl = Path.Combine(root, "vi.lib", "NXG_controls", "String", "String Control NI_NXG.ctl")
+            .Replace("\\", "\\5C");
+        var arrays = $"""
+            <VI _name="a.vi" description="x">
+              <Control _name="Samples" ctl="{ctl}" type="array{"{"}string{"}"}" value="[]" outputs="value:4200.value" uid="4200" uid_parent="root"/>
+              <Indicator _name="Name" ctl="{ctl}" type="string" value="" inputs="value:" uid="4201" uid_parent="root"/>
+            </VI>
+            """;
+
+        var plan = ControlLook.Rewrite(arrays, null, root);
+
+        Assert.Null(plan.Refusal);
+        var map = plan.Replacements.ToDictionary(r => r.Label);
+        Assert.True(map["Samples"].ArrayElement);
+        Assert.False(map["Name"].ArrayElement);
+
+        var constant = ControlLook.Rewrite(
+            arrays.Replace("""<Control _name="Samples" """, """<Constant _name="Samples" """), null, root);
+        Assert.Contains("ARRAY constant", constant.Refusal);
+    }
+
+    [Fact]
     public void Generate_detects_a_ctl_attribute_without_any_controlStyle()
     {
         // the live check of 2026-11-19 found this path dead: the detection regex lvai_generate_vi

@@ -41,8 +41,16 @@ listed was reported with no pin at all). Files are recognised by extension (`.vi
 .lvlib .lvproj`); a call naming more than 300 is not checked.
 
 **The composer writes the pinned version** (`AixmlComposer.PinnedTarget`), on the pylabview backend:
-a VI a project lists takes that project's pin; a NEW VI takes the pin every project in its folder
-and up to three folders above agrees on. The composer writes files for LabVIEW 2019 and later only (2020 until upstream #150, 2026-11-24),
+a VI a project lists takes that project's pin; a VI no project lists takes the pin of the project
+the CALLER named (`projectPath` of `lvai_generate_vi`, `lvai_generate_vis`,
+`lvai_convert_aixml_to_vi` - since 2026-11-30), else - a NEW VI - the pin every project in the
+NEAREST folder holding one (its own, or up to three above) agrees on. Until 2026-11-30 `projectPath`
+played no part and every level up to three had to agree: the week test generated `Clamp Value.vi`
+beside `Legacy2020.lvproj` (20.0), one folder below a 26.0 project, with `projectPath` naming the
+20.0 project - the composer wrote 26.0, ran every saving step and answered no `saveVersionCheck`.
+That is the standard flow (agents generate, the orchestrator lists afterwards), so a pinned project
+got newer files from every build. Listed and regenerated, the same VI came out 20.0 with
+`savingStepsSkipped`. The composer writes files for LabVIEW 2019 and later only (2020 until upstream #150, 2026-11-24),
 so an older pin (18.0) is reported in `versionWarning` and the file is written in the newest version
 it would otherwise use.
 

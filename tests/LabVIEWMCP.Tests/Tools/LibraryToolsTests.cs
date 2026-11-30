@@ -147,6 +147,15 @@ public class LibraryToolsTests
         Assert.Contains(".foo", answer["error"]!.GetValue<string>());
     }
 
+    /// <summary>The week test of 2026-11-30: lvai_create_library refused Mode.ctl in itemsJson.</summary>
+    [Theory]
+    [InlineData(@"C:\p\Mode.ctl", "VI")]
+    [InlineData(@"C:\p\Log.vi", "VI")]
+    [InlineData(@"C:\p\Pump.lvclass", "LVClass")]
+    [InlineData(@"C:\p\Note.foo", null)]
+    public void ATypedefIsAVIItemByItsExtension(string path, string? type) =>
+        Assert.Equal(type, LibraryTools.TypeFor(path));
+
     [Fact]
     public void AnExplicitTypeCarriesAnExtensionThatCouldNotBeDerived()
     {

@@ -1883,7 +1883,12 @@ class Reader:
                     self.bool_actions.append((top, bool(int(ddo.findtext("objFlags") or 0) & 0x20000)))
                 elif ddo.get("class") in ("stdClust", "typeDef"):
                     for inner in ddo.iter():
-                        if inner is not ddo and inner.get("class") == "stdBool":
+                        # a stdBool with a partID is a PART of another control, not a data
+                        # element: a timestamp control's time-browse button (partID 8019, inside
+                        # absTime) read as a latched boolean with no label, `Sample in.` - the
+                        # week test of 2026-11-30
+                        if inner is not ddo and inner.get("class") == "stdBool" \
+                                and inner.find("partID") is None:
                             self.bool_actions.append((top + "." + label_text(inner),
                                                       bool(int(inner.findtext("objFlags") or 0) & 0x20000)))
             if cls == "stdBool" and not ind and mechanical_action(int(ddo.findtext("objFlags") or 0)):

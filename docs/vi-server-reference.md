@@ -464,6 +464,17 @@ The chain, and why each link is what it is:
 | render | `Flatten To XML` | takes `anything`, so one node handles waveform, cluster and array alike |
 | return | a single `string` indicator | the only thing that survives the trip back |
 
+**On pylabview (ActiveX) a CLASS OBJECT is read through the read-back helper too** (since
+2026-11-30): `GetControlValue` answers `E_INVALIDARG` for a LabVIEW class output - every class
+member run in the week test answered `problem: "The parameter is incorrect."` for `<Class> out` -
+so a panel with a `UDClassInst` indicator runs `lvai_read_values.xml` like one with a waveform,
+and a value ActiveX refused is taken from its flattened XML. A library-PRIVATE VI cannot be run
+from here at all: LabVIEW opens no reference to it from outside its library (`0x56E`, out-of-scope
+VI); the tool answers `privateLibraryMember` instead of `comCallFailed`. A class object's `value`
+is `{"class": "<Class>.lvclass", "data": {"<level class>": {<fields>}}}` - one entry per
+inheritance level, as Flatten To XML writes them (measured: `Counter.lvclass:Increment.vi` with
+Step 3 answered `data.Counter.lvclass.Count = 3`; it answered `value: null` beside the XML until then).
+
 **The measurement that dictates the shape: set, run and read must be one call.** A
 `RunVIAsTopLevel` on the target followed by a *separate* helper reading it returns the target's
 **defaults** — measured on a VI that had just produced eight samples: `Y` empty, `dt = 1.0`,

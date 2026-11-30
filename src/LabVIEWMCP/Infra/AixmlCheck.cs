@@ -228,8 +228,17 @@ internal static class AixmlCheck
     /// per field with the class and error wires chained through. A WARNING: NI's converter on grpc
     /// was never measured on it.
     /// </summary>
+    /// <summary>
+    /// The LabVIEW release the composer writes for, read once per check; a test sets it. A class
+    /// property node warned on LabVIEW 2026 too, where it composes - noise in every build that used
+    /// one (the week test of 2026-11-30, four warnings on a VI that ran right). INFO there now.
+    /// </summary>
+    internal static Func<int?> ReleaseInUse { get; set; } = AixmlBackend.LabViewInUse;
+
     private static void CheckClassPropertyNode(XElement root, List<Finding> findings)
     {
+        int? release = null;
+        var releaseRead = false;
         foreach (var node in root.Descendants("Node"))
         {
             if ((string?)node.Attribute("_name") != "Property Node") continue;
@@ -240,13 +249,16 @@ internal static class AixmlCheck
                 .Where(p => p.Length == 2 && p[1].Trim().Length > 0)
                 .Select(p => $"`{cls}:{(p[0].Trim() == "write" ? "Write" : "Read")} {UnescapeAixml(p[1].Trim())}.vi`")
                 .ToList();
-            findings.Add(new Finding(Severity.Warning, "classPropertyNodeNotComposable",
+            if (!releaseRead) { release = ReleaseInUse(); releaseRead = true; }
+            var composes = release >= 2026;
+            findings.Add(new Finding(composes ? Severity.Info : Severity.Warning, "classPropertyNodeNotComposable",
                 $"A Property Node on a LabVIEW class ({UnescapeAixml(type).Trim()}) is composed by the pylabview "
                 + "composer, the default backend, for LabVIEW 2026 only, and refused for an older "
                 + "LabVIEW. There, call the class's accessor instead, one Call per field"
                 + (calls.Count > 0 ? $" ({string.Join(", ", calls)} by NI's default naming)" : "")
                 + ", with the class wire and the error wire chained through them; "
-                + "lvai_describe_class lists the accessors the class really has.",
+                + "lvai_describe_class lists the accessors the class really has."
+                + (composes ? $" LabVIEW {release} is in use here, so it composes - nothing to change." : ""),
                 (string?)node.Attribute("uid")));
         }
     }

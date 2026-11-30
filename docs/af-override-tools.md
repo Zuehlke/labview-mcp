@@ -104,6 +104,15 @@ lifecycle overrides on an actor in no library and on one in a `.lvlib` (library-
 and one plain override of a protected parent method (scope kept). Every answer `ok`, every override
 state 1 cold. `overrideAlreadyExists` answered in 0.1 s with no LabVIEW call.
 
+**An override of an INTERFACE method** (measured 2026-11-30, `Counter.lvclass` overriding
+`Resettable.lvclass:Reset.vi` in the week test): NI's provider writes the class wire through and
+nothing else - no Call Parent, `error in` and `error out` unwired, the interface's description
+copied. `lvai_af_add_hook` then has no wire to cut: `panelTerminalNotWired` (with `wireError:
+false`, `hookInputUnfed`). The answer now says `interfaceMethod: true` and names the route that
+worked at once: compose the member in ONE pass with `lvai_generate_vi`
+(`class-method-tooling.md` §3f), which replaces the provider's file. The `panelTerminalNotWired`
+refusal names that route too.
+
 ## 3. `lvai_af_add_hook`
 
 Inputs:

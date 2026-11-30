@@ -125,7 +125,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         var (folders, problem) = ComposerSearch.Resolve(projectPath, searchDirs);
         if (problem is not null)
             return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
-        using var search = ComposerSearch.Use(folders);
+        using var search = ComposerSearch.Use(folders, projectPath);
         if (OnComposer(backend, "lvai_generate_vi") &&
             await new StaleInMemoryGuard(connection).RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
             return stale;
@@ -881,6 +881,33 @@ internal sealed class BulkTools(LvaiConnection connection)
                 steps.Add(looked);
                 if (looked["ok"]?.GetValue<bool>() != true)
                     cleanNote += " The custom controls were NOT all placed: " + looked["note"]?.GetValue<string>();
+                // A REPLACE THAT CHANGED A TERMINAL'S TYPE breaks the wires to it, and `executable`
+                // above was read BEFORE it: Process Samples of the week test (2026-11-30) answered
+                // ok true and was execState 0. The state is read again and decides.
+                if ((looked["replacements"] as JsonArray)?.OfType<JsonObject>()
+                        .Any(e => e["typeKept"]?.GetValue<bool>() == false) == true)
+                {
+                    var after = await (ReadExecState?.Invoke(viPath, timeoutSeconds, ct)
+                        ?? new ExecStateTools(connection).ReadAsync(
+                            viPath, helperAixmlPath: null, helperViPath: null,
+                            regenerateHelper: false, timeoutSeconds, ct: ct));
+                    steps.Add(new JsonObject
+                    {
+                        ["step"] = "execStateAfterControlLook",
+                        ["measured"] = after is { CouldNotOpen: false },
+                        ["execState"] = after?.State,
+                        ["meaning"] = after is null ? null : ExecStateTools.Meaning(after.State),
+                        ["errors"] = ExecStateTools.ErrorsNode(after),
+                    });
+                    return Outcome(false, "controlLook", steps, total, viPath, null,
+                        "THE VI WAS WRITTEN, and a ctl= Replace CHANGED the data type of a terminal " +
+                        "(`typeKept: false` in the controlLook step)" +
+                        (after is { CouldNotOpen: false, Broken: true }
+                            ? " - LabVIEW cannot run it now (execStateAfterControlLook). "
+                            : ". ") +
+                        "A .ctl must hold the terminal's own type; on an array Control or Indicator it " +
+                        "names the ELEMENT's type. Fix the ctl attribute and generate again.", route);
+                }
             }
             if (measureDiagram && !openVI && savingStepsAllowed)
             {
@@ -1465,7 +1492,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         var (folders, problem) = ComposerSearch.Resolve(projectPath, searchDirs);
         if (problem is not null)
             return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
-        using var search = ComposerSearch.Use(folders);
+        using var search = ComposerSearch.Use(folders, projectPath);
         if (OnComposer(backend, "lvai_generate_vis"))
         {
             List<GenerationRequest>? requests = null;

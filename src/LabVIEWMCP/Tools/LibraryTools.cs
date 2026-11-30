@@ -75,7 +75,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             JSON array of items to add, e.g.
             [{"path":"C:\\p\\Pump\\Pump.lvclass"},{"path":"C:\\p\\Log.vi","type":"VI"}]
             `path` required, file must exist; `name` defaults to the file name; `type` defaults to
-            LVClass/VI by extension - any other extension must give its type.
+            LVClass/VI by extension (.ctl is VI too) - any other extension must give its type.
             """)]
         string itemsJson,
         [Description("""
@@ -160,7 +160,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     return Json.Error("typeNotDerivable",
                         $"'{Path.GetFileName(item.Path)}' has extension " +
                         $"'{Path.GetExtension(item.Path)}', for which no library item type is " +
-                        "known here - only .lvclass (LVClass) and .vi (VI) are measured. Pass " +
+                        "known here - only .lvclass (LVClass), .vi and .ctl (VI) are measured. Pass " +
                         "`type` for this item. Guessing is how a library gets an entry LabVIEW " +
                         "cannot bind.",
                         new { path = item.Path });
@@ -959,13 +959,17 @@ internal sealed class LibraryTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The library item type for a file, for the two extensions that were MEASURED. Anything else
-    /// answers null and is refused by name, rather than guessed at.
+    /// The library item type for a file, for the extensions that were MEASURED. Anything else
+    /// answers null and is refused by name, rather than guessed at. A .ctl (a typedef) is Type="VI"
+    /// in a .lvlib, as LabVIEW writes it: measured 2026-11-30, Mode.ctl and Sample.ctl added to
+    /// Shared.lvlib of the week test through AddItem with type VI, the library saved and the
+    /// typedef bound as Shared.lvlib:Mode.ctl inside Sample.ctl. lvai_create_library refused a .ctl
+    /// in itemsJson as typeNotDerivable until that day.
     /// </summary>
-    private static string? TypeFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    internal static string? TypeFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".lvclass" => "LVClass",
-        ".vi" => "VI",
+        ".vi" or ".ctl" => "VI",
         _ => null,
     };
 

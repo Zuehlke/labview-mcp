@@ -1403,4 +1403,29 @@ public sealed class ClassToolingLeverTests
         }
         finally { Directory.Delete(folder, recursive: true); }
     }
+
+    /// <summary>
+    /// The week test of 2026-11-30: an array-of-Counter field read `type: Array, detail: null`. The
+    /// descriptors are those pylabview wrote for Counter Bank's Read Counters.vi.
+    /// </summary>
+    [Fact]
+    public void An_object_array_field_names_its_element_class()
+    {
+        var flat = System.Xml.Linq.XElement.Parse("""
+            <Section>
+              <TypeDesc Type="Refnum" RefType="UDClassInst" Field0="0x0000" MultiItem="1" Format="inline">
+                <Item Text="Counter.lvclass" />
+              </TypeDesc>
+              <TypeDesc Type="Array" Format="inline" Label="Counters">
+                <Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+                <TypeDesc TypeID="0" />
+              </TypeDesc>
+            </Section>
+            """).Elements("TypeDesc").ToList();
+
+        Assert.Equal("RefType=UDClassInst class=Counter.lvclass",
+                     ClassBindTools.PrivateDataFields.Distinguishing(flat[0], flat));
+        Assert.Equal("element=Refnum RefType=UDClassInst class=Counter.lvclass",
+                     ClassBindTools.PrivateDataFields.Distinguishing(flat[1], flat));
+    }
 }

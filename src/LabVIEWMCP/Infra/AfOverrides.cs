@@ -343,7 +343,10 @@ internal static class AfOverrides
                 if (!panelWireEnds.TryGetValue(s.Panel, out var ends)) continue;
                 if (ends < 2)
                     plan.Problems.Add(new("panelTerminalNotWired",
-                        $"Nothing is wired at '{s.Panel}', so there is no wire to insert the hook into."));
+                        $"Nothing is wired at '{s.Panel}', so there is no wire to insert the hook into. " +
+                        "An override NI's provider made for an INTERFACE method leaves its error terminals " +
+                        "unwired and has no Call Parent (measured 2026-11-30): give it its body by composing " +
+                        "the member in one pass with lvai_generate_vi (docs/class-method-tooling.md §3f)."));
                 else if (ends > 2)
                     plan.Problems.Add(new("wireIsBranched",
                         $"The wire at '{s.Panel}' already branches ({ends} ends). A series insert deletes " +
