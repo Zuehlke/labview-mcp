@@ -140,9 +140,34 @@ def _pylabview_argv():
     here = os.path.dirname(PYLABVIEW_CMD)
     python = os.path.join(here, "python.exe")
     script = os.path.join(here, "app", "pylabview", "readRSRC.py")
+    if os.name != "nt":
+        # macOS and Linux cannot run the bundle's python.exe (a checkout still carries it) and
+        # have no cmd: readRSRC.py runs in the interpreter running the composer (measured on
+        # LabVIEW 2026 Q3 for macOS, 2026-11-29).
+        return [sys.executable, script]
     if os.path.exists(python) and os.path.exists(script):
         return [python, script]
     return ["cmd", "/c", PYLABVIEW_CMD]
+
+
+def _pylabview_env():
+    """The environment pylabview starts in. On Windows the bundle's python314._pth puts `app` on
+    the module path; another interpreter does not read that file, so PYTHONPATH names it."""
+    if os.name == "nt":
+        return None
+    env = dict(os.environ)
+    app = os.path.join(os.path.dirname(PYLABVIEW_CMD), "app")
+    env["PYTHONPATH"] = os.pathsep.join(x for x in (app, env.get("PYTHONPATH")) if x)
+    return env
+
+
+def _kill_tree(p):
+    """End pylabview and what it started. taskkill takes the whole tree on Windows; elsewhere
+    pylabview is started without a shell, so the process itself is all there is."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+    else:
+        p.kill()
 
 
 def run_pylabview(args, timeout=120):
@@ -150,11 +175,12 @@ def run_pylabview(args, timeout=120):
     # and the second communicate() then waits for ever - a coverage run hung 7 minutes on one
     # vi.lib VI that way (2026-10-10). Kill the whole tree instead.
     p = subprocess.Popen(_pylabview_argv() + args, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         env=_pylabview_env())
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+        _kill_tree(p)
         out, err = p.communicate()
         raise RuntimeError("pylabview timed out after %d s: %s" % (timeout, " ".join(args)))
     return p.returncode, out + err
