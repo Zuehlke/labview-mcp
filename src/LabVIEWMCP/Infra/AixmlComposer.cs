@@ -211,8 +211,18 @@ internal static class AixmlComposer
         var target = Path.GetFullPath(viPath);
         if (Path.GetDirectoryName(target) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
 
-        var args = new List<string> { "--parts", setup.PartsDirectory };
+        // pylabview's rebuild inside the composer had a FIXED 120 s while the call had 180 s - a
+        // large cluster VI failed there (field report 2026-11-28). It gets the call's budget now,
+        // less a margin so its own kill and message come before ours.
+        var rebuildSeconds = Math.Max(30, timeoutSeconds - 10);
+        var args = new List<string> { "--parts", setup.PartsDirectory,
+            "--rebuild-timeout", rebuildSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) };
         args.AddRange(ContextArgs(context));
+        if (DefaultPane.Value is { } pane)
+        {
+            args.Add("--default-pane");
+            args.Add(pane.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         if (targetRelease is { } release) { args.Add("--lv-version"); args.Add((release - 2000).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         foreach (var search in searchFolders) { args.Add("--search"); args.Add(search); }
         // LabVIEW's project\ folder LAST: vendor toolkits install their scriptable VIs there -
@@ -416,6 +426,15 @@ internal static class AixmlComposer
     /// of opening anything.
     /// </summary>
     public static readonly AsyncLocal<string[]?> ExtraSearch = new();
+
+    /// <summary>
+    /// The connector pane PATTERN a new VI is composed on in this async flow (`--default-pane`),
+    /// or null for the composer's own. lvai_generate_vi sets its `panePattern` here, so the VI is
+    /// written on that pattern instead of repaired onto it afterwards: a class method composed as
+    /// its member was read by LabVIEW (execState) while still on 4833, its class kept that copy
+    /// in memory, and the next LabVIEW save wrote 4833 back over the repair (2026-11-29).
+    /// </summary>
+    public static readonly AsyncLocal<int?> DefaultPane = new();
 
     /// <summary>The project\ folder of that LabVIEW's installation, or null - the context's, not
     /// the newest installed one's, which a LabVIEW 2024 beside a 2026 would not be.</summary>

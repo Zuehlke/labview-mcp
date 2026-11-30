@@ -4064,6 +4064,52 @@ than the size of the thrall map?"* (TDFunction.cpp). The slot's content now trav
 `ref.ThrallSources` and is written back onto the slot (`REF_CONTENT`); the warning is gone.
 Changing lvheap invalidates every cached reader export (`staleRemoved` 976 at the next start).
 
+## The Shared Variable API: Open, Read, Write, Close Variable Connection (2026-11-29)
+
+**Symptom** (an Actor Framework build, request of 2026-11-28, point 6): `Open Variable Connection`
+and `Read Variable` were refused - NI's generator answers `Unsupported node type`, the composer
+"not a primitive this prototype knows" - and the team wrapped all Shared Variable I/O in VIs that
+had to be edited in the IDE.
+
+**What the nodes are.** Not `prim` objects: Open and Read are `sharedVariableDynamicOpen` and
+`sharedVariableDynamicRead` in the diagram heap, with `SharedVariableDynamicResID` 5CE3 (23779) and
+5CE5 (23781) and a hex `terminal_ID` per terminal - the shape the Network Streams' nodes have (issue
+#96). Write is `sharedVariableDynamicWrite` 5CE6 (23782), Close an ordinary prim 23783. The IDs
+are the palette's (`menus\Categories\Data Communication\sharedvariable.mnu`).
+
+**Parts.** Open, Read and Close were cut from NI's
+`examples\Data Communication\Shared Variable\Shared Variable Client - Variable API.vi`
+(`harvest_parts.py`); a Write part was in `parts\` already (`utf_set_shared_variable_value.vi`).
+`sharedVariableDynamicOpen` joined `PRIM_CLASSES`, which both the composer and the reader use.
+
+**Terminal names, from LabVIEW, not guessed:** a VI Server probe read `{LV.Node}` `Terminals[]`
+`Name` of each node in order, and that order is the heap's `termList` (checked on Close, whose
+learned names were known):
+
+| node | 11 | 3 | 8 | out | more |
+|---|---|---|---|---|---|
+| `Open Variable Connection` | `shared variable refnum in` (the URL string) | `shared variable refnum out` | `error in (no error)` | `error out` | 10 `data type`, 6 `access` |
+| `Read Variable` | `shared variable refnum in` | `shared variable refnum out` | `error in (no error)` | `error out` | 2 `data out`, 1 `timestamp` |
+| `Write Variable` | `shared variable refnum in` | `shared variable refnum out` | `error in (no error)` | `error out` | 10 `data in` |
+| `Close Variable Connection` | `shared variable refnum in` | - | `error in (no error)` | `error out` | - |
+
+**Read Variable's learned rows had slots 2 and 3 the wrong way round**, so the reader wired NI's
+example's `Monitor Value 1` indicator to the REFNUM output; corrected in
+`terminal-names-learned.tsv`, the export now reads `data out` there.
+
+**Measured** on LabVIEW 2026 with the NI Variable Engine running and the example's `Server
+Variables.lvlib` deployed: a composed VI - Open (URL
+`ni.var.psp://localhost/Server Variables/Monitor Value 1`, `data type` a double constant), Write,
+Read, Close - is executable and ran: the first run wrote 42.5 and read the old value (warning
+-1950679034, status false), the next run read 42.5. With an `int32` `data type`, `data in` and
+indicator the same VI read -7 (the previous -7.25, converted) and then 7 - the data type follows the
+`data type` input, not the double of the part. `access` left unwired allowed the write. The reader
+reads all four nodes back with their wiring.
+
+NI's converter still refuses Open and Read (`Unsupported node type`), so these compose on the
+pylabview backend only - closed that way by the user's decision of 2026-11-29 (the request asked
+for both backends; gRPC is not invested in, and NI's refusal is in NI's code).
+
 ## VISA serial and message-based properties from vi.lib (2026-11-28, issue #163)
 
 **Symptom** (issue #163, finding 4): an instrument driver's VI writing `Message Based
@@ -4126,6 +4172,11 @@ it had looked.
 - The refusal now names its scope: *"... nor in the installation (searched: the caller's folder 3
   levels down, its parent 2, its grandparent 1, and the same around every --search folder; pass the
   tool projectPath or searchDirs)"*.
+
+The same limit came back from an Actor Framework build on 3.2.6 (request of 2026-11-28, point 12:
+"the pylabview composer cannot find a library outside the caller's folder tree"; those VIs went
+through NI's converter, whose element labels then had to be removed). It predates this fix; pass
+`projectPath`.
 
 **Measured** (`ComposerSearchTests`, the issue's layout rebuilt with a real VI as the callee): the
 bare-name call from `src\drv\Public\Trigger\Analog Edge\` and the `drv.lvlib:` call from

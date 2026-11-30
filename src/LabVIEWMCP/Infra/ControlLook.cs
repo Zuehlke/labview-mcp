@@ -43,7 +43,14 @@ internal static class ControlLook
         """;
 
     /// <summary>One control to replace: its label, the .ctl, and what asked for it.</summary>
-    internal sealed record Replacement(string Label, string Ctl, string Origin, bool IsIndicator);
+    internal sealed record Replacement(string Label, string Ctl, string Origin, bool IsIndicator,
+                                       bool IsConstant = false);
+
+    /// <summary>The helper that replaces a diagram CONSTANT by its label (ctl= on a Constant).</summary>
+    internal const string ConstantHelperFileName = "lvbd_replace_constant.xml";
+
+    /// <summary>The key a constant's type is kept under in <see cref="TypesOf"/>, apart from the panel's labels.</summary>
+    internal static string ConstantKey(string label) => "constant:" + label;
 
     /// <summary>The document to compose and what to replace afterwards; Refusal when nothing may be written.</summary>
     internal sealed record Plan(string Aixml, IReadOnlyList<Replacement> Replacements,
@@ -69,7 +76,7 @@ internal static class ControlLook
         return Directory.Exists(folder) ? folder : null;
     }
 
-    private static readonly Regex Tag = new(@"<(Control|Indicator)\b(?<attrs>[^>]*?)(?<end>/?>)",
+    private static readonly Regex Tag = new(@"<(Control|Indicator|Constant)\b(?<attrs>[^>]*?)(?<end>/?>)",
                                             RegexOptions.Compiled);
     private static readonly Regex Attr = new(@"\s(?<name>[A-Za-z_][\w.\-]*)\s*=\s*""(?<value>[^""]*)""",
                                              RegexOptions.Compiled);
@@ -102,6 +109,9 @@ internal static class ControlLook
                 .GroupBy(a => a.Groups["name"].Value)
                 .ToDictionary(g => g.Key, g => WebUtility.HtmlDecode(g.First().Groups["value"].Value));
             var indicator = m.Groups[1].Value == "Indicator";
+            // A CONSTANT takes ctl= too (2026-11-29): with a typedef .ctl it becomes an instance of
+            // it - the typedef CONSTANT AIXML has no word for. It takes no controlStyle.
+            var constant = m.Groups[1].Value == "Constant";
             var label = ConstantTools.Unescape(attrs.GetValueOrDefault("_name") ?? "", keepSeparators: false);
             if (attrs.TryGetValue("ctl", out var ctl))
             {
@@ -113,13 +123,13 @@ internal static class ControlLook
                 else if (label.Length == 0)
                     refusal ??= $"A {m.Groups[1].Value} with ctl=\"{ctl}\" has no _name: the control is found by its label.";
                 else
-                    replacements.Add(new Replacement(label, resolved, "ctl", indicator));
+                    replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant));
                 return m.Value.Replace(CtlAttr.Match(m.Value).Value, "", StringComparison.Ordinal);
             }
-            if (style == Fuse && label.Length > 0)
+            if (style == Fuse && label.Length > 0 && !constant)
             {
                 var type = attrs.GetValueOrDefault("type") ?? "";
-                if (attrs.TryGetValue("style", out var own) && own.Length > 0 && own != "latched")
+                if (attrs.TryGetValue("style", out var own) && own.Length > 0 && !MechanicalAction.IsAction(own))
                     skipped.Add(new JsonObject { ["control"] = label, ["reason"] = $"it has style \"{own}\", which is kept" });
                 else if (FuseCtl(type, indicator, label) is { } file)
                     replacements.Add(new Replacement(label, Path.Combine(nxg!, file), "controlStyle", indicator));
@@ -128,6 +138,14 @@ internal static class ControlLook
             }
             return m.Value;
         });
+        // A CONSTANT IS FOUND BY ITS LABEL, and the helper replaces ONE per label: two ctl=
+        // constants sharing a label left the other one bare, in silence - 2 of 3 `Mode` constants
+        // of a generated test kept their coercion dots (measured 2026-11-30). Refused by name.
+        if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
+                .FirstOrDefault(g => g.Count() > 1) is { } twice)
+            refusal = $"{twice.Count()} constants with ctl= share the label '{twice.Key}': a constant is found by " +
+                      "its label and only one of them would be bound. Give each a _name of its own " +
+                      $"('{twice.Key}', '{twice.Key} 2', ...).";
         return refusal is not null
             ? new Plan(aixml, [], [], refusal)
             : new Plan(rewritten, replacements, skipped, null);
@@ -210,6 +228,13 @@ internal static class ControlLook
         var (helperVi, problem) = await ComposedHelpers.EnsureAsync(DiagramCleanup.ImageDisplayHelperFileName,
                                                                     timeoutSeconds, ct);
         if (helperVi is null) return Fail(step, "The Replace helper could not be composed: " + problem);
+        string? constantHelperVi = null;
+        if (replacements.Any(r => r.IsConstant))
+        {
+            (constantHelperVi, problem) = await ComposedHelpers.EnsureAsync(ConstantHelperFileName, timeoutSeconds, ct);
+            if (constantHelperVi is null)
+                return Fail(step, "The constant Replace helper could not be composed: " + problem);
+        }
 
         var typesBefore = await TypesAsync(setup, full, timeoutSeconds, ct);
         var ctls = replacements.Select(r => r.Ctl).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -220,14 +245,18 @@ internal static class ControlLook
         var failed = 0;
         foreach (var r in replacements)
         {
-            var entry = new JsonObject { ["control"] = r.Label, ["ctl"] = r.Ctl, ["origin"] = r.Origin };
+            var entry = new JsonObject { [r.IsConstant ? "constant" : "control"] = r.Label, ["ctl"] = r.Ctl, ["origin"] = r.Origin };
             var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, new JsonObject
-                {
-                    ["vi path"] = full, ["control name"] = r.Label, ["ctl path"] = r.Ctl,
-                }.ToJsonString(), timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;
+                r.IsConstant ? constantHelperVi! : helperVi, (r.IsConstant
+                    ? new JsonObject { ["vi path"] = full, ["constant label"] = r.Label, ["ctl path"] = r.Ctl }
+                    : new JsonObject { ["vi path"] = full, ["control name"] = r.Label, ["ctl path"] = r.Ctl })
+                .ToJsonString(), timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;
             var error = CarayaRunTools.ErrorOut(run?["values"] as JsonObject);
-            if (error?["code"]?.GetValue<int?>() is not 0)
+            // a label no constant carries: 'constant found' is empty, whatever error Replace on the
+            // null reference answered
+            var notFound = r.IsConstant &&
+                           ((run?["values"] as JsonObject)?["constant found"] as JsonObject)?["value"]?.ToString() is null or "";
+            if (notFound || error?["code"]?.GetValue<int?>() is not 0)
             {
                 failed++;
                 entry["replaced"] = false;
@@ -245,21 +274,25 @@ internal static class ControlLook
         var typeChanged = 0;
         foreach (var entry in results.OfType<JsonObject>())
         {
-            var label = entry["control"]!.GetValue<string>();
+            var isConstant = entry["constant"] is not null;
+            var label = (entry["control"] ?? entry["constant"])!.GetValue<string>();
+            var key = isConstant ? ConstantKey(label) : label;
             var ctl = entry["ctl"]!.GetValue<string>();
             if (entry["replaced"]?.GetValue<bool>() != true)
             {
                 // nothing to verify on a control that was not replaced - its type and the .ctl's
                 // colours (present through OTHER controls) said "kept" and "5/5" for a label the
                 // panel does not have (live check, 2026-11-19)
-                if (typesBefore is not null && !typesBefore.ContainsKey(label))
-                    entry["reason"] = "the panel has no control labelled '" + label + "'";
+                if (typesBefore is not null && !typesBefore.ContainsKey(key))
+                    entry["reason"] = isConstant
+                        ? "the diagram has no constant labelled '" + label + "'"
+                        : "the panel has no control labelled '" + label + "'";
                 continue;
             }
             if (typesBefore is not null && typesAfter is not null)
             {
-                var before = typesBefore.GetValueOrDefault(label);
-                var after = typesAfter.GetValueOrDefault(label);
+                var before = typesBefore.GetValueOrDefault(key);
+                var after = typesAfter.GetValueOrDefault(key);
                 entry["type"] = after;
                 if (before != after)
                 {
@@ -269,7 +302,7 @@ internal static class ControlLook
                 }
                 else entry["typeKept"] = true;
             }
-            if (vi0 is not null && coloursAfter is not null && coloursBefore.GetValueOrDefault(ctl) is { } own)
+            if (!isConstant && vi0 is not null && coloursAfter is not null && coloursBefore.GetValueOrDefault(ctl) is { } own)
             {
                 var distinctive = own.Except(vi0).ToList();
                 entry["lookColoursArrived"] = distinctive.Count == 0
@@ -323,8 +356,9 @@ internal static class ControlLook
 
     /// <summary>label -> type of the front-panel terminals of an AIXML document.</summary>
     internal static Dictionary<string, string> TypesOf(XElement vi) =>
-        vi.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator")
-          .Select(e => (Label: ConstantTools.Unescape((string?)e.Attribute("_name") ?? "", keepSeparators: false),
+        vi.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" or "Constant")
+          .Select(e => (Label: (e.Name.LocalName == "Constant" ? "constant:" : "") +
+                               ConstantTools.Unescape((string?)e.Attribute("_name") ?? "", keepSeparators: false),
                         Type: (string?)e.Attribute("type") ?? ""))
           .Where(p => p.Label.Length > 0)
           .GroupBy(p => p.Label).ToDictionary(g => g.Key, g => g.First().Type);

@@ -430,7 +430,10 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
         Title = "Hook a member VI into an override, beside, before or after Call Parent")]
     [Description("""
         AF: places ONE hook VI (normally a member of the same class) on an override's diagram,
-        wires it by NAME and saves override and class. Create the override first with
+        wires it BY TERMINAL (a name stem: `error in` finds `error in (no error)` on either side,
+        `resolvedByTerminal`) and saves override and class. Handle Last Ack Core's `Last Ack` and
+        Handle Error's `stop actor?` are wired to hook terminals of that name; others through
+        extraTerminalsJson. Create the override first with
         lvai_create_override. Shapes: `branch` - tapped off the class input beside Call Parent
         (runs in parallel, e.g. Actor Core's helper loop); `series` - between the inputs and Call
         Parent; `seriesAfter` - between Call Parent and the outputs (Pre Launch Init body, Handle
@@ -470,6 +473,14 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
         [Description("The hook's error output; defaults to 'error out'")] string? hookErrorOut = null,
         [Description("Keep an existing shape: allow a Handle Error hook before Call Parent")]
         bool allowHandleErrorBeforeCallParent = false,
+        [Description("""
+            More pane terminals to wire, beside class and error: a JSON array of
+            {"panel":"Last Ack","hookIn":"Last Ack"} (an input of the override, branched into the
+            hook) or {"panel":"stop actor?","hookIn":"stop actor? in","hookOut":"stop actor?"} (an
+            output, cut through a seriesAfter hook). Omitted: Handle Last Ack Core's `Last Ack` and
+            Handle Error's `stop actor?` are wired when the hook has terminals of that name.
+            """)]
+        string? extraTerminalsJson = null,
         [Description("Place the hook even when the same VI is already on the diagram")]
         bool allowSecondInstance = false,
         [Description("Read the diagram and return the planned wires; change nothing")] bool dryRun = false,
@@ -490,9 +501,12 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
             if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
                 return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
 
+            var (explicitExtras, extrasError) = ParseExtras(extraTerminalsJson);
+            if (extrasError is not null) return Json.Error("badArguments", extrasError);
             var request = Request(parsed, target!, wireError, sourceHookName, classTerminalPrefix,
                 hookClassIn, hookClassOut, hookErrorIn, hookErrorOut, allowHandleErrorBeforeCallParent);
             var plan = AfOverrides.Plan(request);
+            if (explicitExtras is not null) AfOverrides.AddExtras(plan, request, explicitExtras);
             if (plan.Problems.Count > 0) return Refuse(plan, request, null);
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("scriptsMissing", "No scripts folder next to the exe.");
@@ -520,7 +534,14 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                     new { helperError = readError, error = read is null ? null : DqmhTools.Failed(read), steps });
             var diagram = Diagram.From(read);
 
-            // ---- 3. the checks that need both
+            // ---- 3. the checks that need both - every name resolved BY TERMINAL first (point 10
+            // of the 2026-11-28 request: `error in` against an override's `error in (no error)`)
+            var hookInNames = hookTerms.Inputs.Select(t => t.Name).ToList();
+            var hookOutNames = hookTerms.Outputs.Select(t => t.Name).ToList();
+            var autoExtras = explicitExtras is null
+                ? AfOverrides.AutoExtras(request.Pane, parsed, hookInNames, hookOutNames) : [];
+            AfOverrides.AddExtras(plan, request, autoExtras);
+            var resolvedNames = AfOverrides.ResolveNames(plan, parsed, hookInNames, hookOutNames, diagram.PanelNames);
             AfOverrides.Check(plan, request, hookTerms.Inputs, hookTerms.Outputs,
                 diagram.PanelNames, diagram.WireEnds);
             string? source = null;
@@ -541,6 +562,10 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                     "twice. Remove it with lvai_af_remove_hook first, or pass allowSecondInstance."));
             var detail = Detail(plan, request, hookTerms, diagram, target, hook);
             if (source is not null) detail["sourceHookMatched"] = source;
+            if (resolvedNames.Count > 0) detail["resolvedByTerminal"] = DqmhHeadless.Array(resolvedNames);
+            if (autoExtras.Count > 0)
+                detail["extraTerminalsFound"] = DqmhHeadless.Array(autoExtras.Select(x =>
+                    x.HookOut is null ? $"{x.Panel} -> hook {x.HookIn}" : $"{x.Panel} through hook {x.HookIn} / {x.HookOut}"));
             if (plan.Problems.Count > 0) return Refuse(plan, request, detail);
 
             // The save after placing writes the whole override, so edits already pending on it
@@ -1047,6 +1072,33 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
         var eout = hookErrorOut is { Length: > 0 } ? hookErrorOut : "error out";
         return new AfOverrides.HookRequest(shape, pane, wireError, hin, hout, ein, eout,
             sourceHook, hout, eout, allowHandleErrorBeforeCallParent);
+    }
+
+    /// <summary>`extraTerminalsJson`: null when not given; keys panel, hookIn, hookOut, nothing else.</summary>
+    internal static (List<AfOverrides.ExtraWire>? Extras, string? Error) ParseExtras(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return (null, null);
+        JsonNode? root;
+        try { root = JsonNode.Parse(json); }
+        catch (System.Text.Json.JsonException e) { return (null, $"extraTerminalsJson is not JSON: {e.Message}"); }
+        if (root is not JsonArray items)
+            return (null, "extraTerminalsJson must be a JSON array of {\"panel\",\"hookIn\",\"hookOut\"} objects.");
+        var extras = new List<AfOverrides.ExtraWire>();
+        foreach (var item in items)
+        {
+            if (item is not JsonObject o)
+                return (null, "Each entry of extraTerminalsJson is an object {\"panel\",\"hookIn\",\"hookOut\"}.");
+            var unknown = o.Select(kv => kv.Key).Where(k => k is not ("panel" or "hookIn" or "hookOut")).ToList();
+            if (unknown.Count > 0)
+                return (null, $"extraTerminalsJson: unknown key(s) {string.Join(", ", unknown)} - only panel, hookIn, hookOut.");
+            string? S(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) && s.Trim().Length > 0 ? s.Trim() : null;
+            if (S("panel") is not { } panel)
+                return (null, "Each entry of extraTerminalsJson names the override's terminal as \"panel\".");
+            if (S("hookIn") is null && S("hookOut") is null)
+                return (null, $"extraTerminalsJson entry '{panel}' names no hook terminal (hookIn, hookOut).");
+            extras.Add(new(panel, S("hookIn"), S("hookOut")));
+        }
+        return (extras, null);
     }
 
     /// <summary>What the dry-run read reported about the override's diagram.</summary>

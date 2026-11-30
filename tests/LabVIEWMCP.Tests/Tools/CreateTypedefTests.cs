@@ -34,6 +34,50 @@ public sealed class CreateTypedefTests
         Assert.Equal("array.2{double}", members[1].Type);
     }
 
+    /// <summary>
+    /// Point 5c of the 2026-11-28 request: "the element type of a queue refnum cannot be bound
+    /// that way at all". A refnum's ONE element, keyed by its label, is bound through a typedef
+    /// constant into the node that makes the refnum (measured 2026-11-29 for Queue, Notifier and
+    /// UserEvent: a TypeDef element with its TDCC link, the refnum typedef then placed by ctl= on a
+    /// pane). No project needed; a DVR is refused by name.
+    /// </summary>
+    [Fact]
+    public void ARefnumsElementIsBoundThroughItsMaker()
+    {
+        Assert.Equal(("Queue", "cluster{double.Gain,int32.Count}", "Job"),
+                     TypedefCreateTools.ContainerRefnum("ref{Queue}{cluster{double.Gain,int32.Count}.Job}"));
+        Assert.Equal(("Notifier", "double", "Level"), TypedefCreateTools.ContainerRefnum("ref{Notifier}{double.Level}"));
+        Assert.Equal(("UserEvent", "string", ""), TypedefCreateTools.ContainerRefnum("ref{UserEvent}{string}"));
+        Assert.Null(TypedefCreateTools.ContainerRefnum("cluster{double.Gain}"));
+
+        var dir = Directory.CreateTempSubdirectory("td").FullName;
+        try
+        {
+            var job = Touch(dir, "Job.ctl");
+            var target = Path.Combine(dir, "Job Queue.ctl");
+            const string type = "ref{Queue}{cluster{double.Gain,int32.Count}.Job}";
+            var (request, refusal) = TypedefCreateTools.Request.Parse(target, type, null, false,
+                new JsonObject { ["Job"] = job }.ToJsonString(), null, false);
+            Assert.Null(refusal);
+            Assert.Equal("Obtain Queue", request!.Refnum!.Node);
+            Assert.Equal(("Job", 0), (request.Elements[0].Label, request.Elements[0].Index));
+
+            var carrier = TypedefCreateTools.RefnumCarrierAixml("c.vi", request.Refnum, "cluster{double.Gain,int32.Count}", "Job", job);
+            Assert.Contains("<Constant _name=\"Job\" ctl=\"", carrier);
+            Assert.Contains("element data type:4201.value", carrier);
+            Assert.Contains("outputs=\"queue out:\"", carrier);
+            Assert.DoesNotContain("<Control", carrier);
+
+            Assert.Contains("elementNotInType", TypedefCreateTools.Request.Parse(target, type, null, false,
+                new JsonObject { ["Other"] = job }.ToJsonString(), null, false).Item2);
+            Assert.Equal("New Data Value Reference", TypedefCreateTools.Request.Parse(target, "ref{DataValue}{double.X}",
+                null, false, new JsonObject { ["X"] = job }.ToJsonString(), null, false).Item1!.Refnum!.Node);
+            Assert.Contains("refnumElementNotBuilt", TypedefCreateTools.Request.Parse(target, "ref{DataLog}{double.X}",
+                null, false, new JsonObject { ["X"] = job }.ToJsonString(), null, false).Item2);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     [Fact]
     public void ElementTypedefsResolveToTheirClusterIndex()
     {
@@ -211,5 +255,31 @@ public sealed class CreateTypedefTests
         var path = Path.Combine(dir, name);
         File.WriteAllText(path, "");
         return path;
+    }
+
+    /// <summary>A typedef holding a CLASS OBJECT (point 4 of the 2026-11-28 request: a legacy state
+    /// cluster with class fields and control refnums): each ref{UDClassInst} names its class in
+    /// classesJson, in order, and the carrier carries them in the classes trailer. Measured
+    /// 2026-11-29: created, placed by ctl= as control, indicator and constant, nested - no 1154.</summary>
+    [Fact]
+    public void AClassObjectInATypedefIsNamedFromClassesJson()
+    {
+        var cls = System.IO.Path.Combine(LabVIEWMcp.Tests.Support.RepoTree.Root, "tests", "LabVIEWMCP.Tests",
+                                         "Fixtures", "object-fields", "Root Actor.lvclass");
+        const string type = "cluster{ref{UDClassInst}.Engine,ref{LV.Numeric}.Gain Ref,int32.Step}";
+        var json = new JsonArray(cls).ToJsonString();
+
+        var (names, folders) = TypedefCreateTools.ParseClasses(json, type);
+        Assert.Equal(["Root Actor.lvclass"], names);
+        Assert.Single(folders);
+
+        var aixml = TypedefCreateTools.CarrierAixml("C.vi", "Legacy State", type, names);
+        Assert.Contains("<?lvmcp classes uid=\"4201\" names=\"Root Actor.lvclass\"?>", aixml);
+        Assert.True(aixml.IndexOf("<?lvmcp", StringComparison.Ordinal) > aixml.IndexOf("</VI>", StringComparison.Ordinal));
+
+        // an object with no class named, or a count that does not match, is refused by name
+        Assert.Contains("classesJson", Assert.Throws<ArgumentException>(() => TypedefCreateTools.ParseClasses(null, type)).Message);
+        Assert.Throws<ArgumentException>(() => TypedefCreateTools.ParseClasses(new JsonArray(cls, cls).ToJsonString(), type));
+        Assert.Empty(TypedefCreateTools.ParseClasses(null, "cluster{int32.a}").Names);
     }
 }

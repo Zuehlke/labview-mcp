@@ -43,7 +43,8 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         Class: adds private data FIELDS to a `.lvclass` that ALREADY EXISTS, appending them and
         leaving every member alone - use it instead of lvai_create_class's `overwrite`, which drops
         every member. ADDS ONLY: no remove, no rename; a field name the class already has is refused
-        before LabVIEW is touched. NEEDS A PROJECT OPEN AND ACTIVE (Error 1055 otherwise) - pass
+        before LabVIEW is touched. OBJECT fields (a class, or an array of it) go in
+        classFieldsJson. NEEDS A PROJECT OPEN AND ACTIVE (Error 1055 otherwise) - pass
         projectPath and this call opens it.
         NO ACCESSORS are created: follow with lvai_create_accessors with `fromField` = the answer's
         `nextFromField` (the old field count) - fromField -1 resumes from the MEMBER count, which is
@@ -57,7 +58,14 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             Fields to add as `<type>.<name>`, comma separated, as lvai_create_class takes them, e.g.
             `string.Hersteller,int32.Baujahr`. Existing names are refused; no cluster, array or enum.
             """)]
-        string fields,
+        string? fields = null,
+        [Description("""
+            OBJECT fields - a class, or an array of it - as a JSON array:
+            [{"name":"Enqueuer","class":"C:\...\Message Enqueuer.lvclass","array":false}].
+            `class` is the ABSOLUTE .lvclass path (vi.lib classes too); the default is the class's
+            default object. Added after the scalar `fields`. pylabview backend only.
+            """)]
+        string? classFieldsJson = null,
         [Description("""
             The .lvproj to open first; omit only when one is already active. The file is never edited.
             """)]
@@ -90,14 +98,36 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                     $"'{classPath}' is not a .lvclass.", new { lvclassPath = classPath });
 
             List<LvClass.Field> parsed;
-            try { parsed = LvClass.ParseFields(fields); }
-            catch (ArgumentException e) { return Json.Error("badArguments", e.Message, new { fields }); }
+            List<LvClass.ClassField> objects;
+            try
+            {
+                parsed = LvClass.ParseFields(fields);
+                objects = LvClass.ParseClassFields(classFieldsJson, classPath);
+            }
+            catch (ArgumentException e)
+            {
+                return Json.Error("badArguments", e.Message, new { fields, classFieldsJson });
+            }
 
-            if (parsed.Count == 0)
+            if (parsed.Count == 0 && objects.Count == 0)
                 return Json.Error("badArguments",
-                    "`fields` names no field, so this call asks for nothing.", new { fields });
+                    "Neither `fields` nor `classFieldsJson` names a field, so this call asks for nothing.",
+                    new { fields, classFieldsJson });
 
-            var duplicateInRequest = parsed.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            // AN OBJECT FIELD IS COMPOSED: the carrier control is class-typed, which only our
+            // composer writes - NI's converter refuses `Control with type=UDClassInst`
+            if (objects.Count > 0 && !BackendRoute.OnPyLabview)
+                return Json.Error("classFieldNeedsPyLabview",
+                    "An object field is authored as a class-typed carrier control, which NI's " +
+                    "converter refuses (`Control with type=UDClassInst is not supported`). It needs " +
+                    "the pylabview backend, the server's default.",
+                    new { lvclassPath = classPath });
+
+            var requested = parsed.Select(f => (f.Name, f.Type))
+                .Concat(objects.Select(o => (o.Name, Type: o.AixmlType + " " + o.QualifiedName)))
+                .ToList();
+
+            var duplicateInRequest = requested.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault(g => g.Count() > 1);
             if (duplicateInRequest is not null)
                 return Json.Error("badArguments",
@@ -113,7 +143,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                     $"a field name is already taken: {before.Unavailable}",
                     new { lvclassPath = classPath });
 
-            var taken = parsed.Where(f => before.Labels.Any(
+            var taken = requested.Where(f => before.Labels.Any(
                     l => string.Equals(l, f.Name, StringComparison.OrdinalIgnoreCase)))
                 .Select(f => f.Name).ToArray();
             if (taken.Length > 0)
@@ -164,11 +194,16 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                 Directory.CreateDirectory(carrierFolder);
             var carrierAixml = Path.ChangeExtension(carrierVi, ".xml");
             await File.WriteAllTextAsync(
-                carrierAixml, LvClass.CarrierAixml(className, parsed), ct);
+                carrierAixml, LvClass.CarrierAixml(className, parsed, objects), ct);
 
-            var carrier = await new BulkTools(connection).GenerateViAsync(
-                carrierAixml, carrierVi, openVI: false, measurePane: false,
-                timeoutSeconds: timeoutSeconds, ct: ct, measureDiagram: false);
+            // the field classes are found by FILE: each one's folder is searched, a vi.lib class
+            // as much as a project's (the carrier sits in temp, near none of them)
+            string carrier;
+            using (ComposerSearch.Use([.. objects.Select(o => Path.GetDirectoryName(o.ClassPath)!)
+                                             .Distinct(StringComparer.OrdinalIgnoreCase)]))
+                carrier = await new BulkTools(connection).GenerateViAsync(
+                    carrierAixml, carrierVi, openVI: false, measurePane: false,
+                    timeoutSeconds: timeoutSeconds, ct: ct, measureDiagram: false);
             steps.Add(new JsonObject { ["step"] = "carrier", ["answer"] = Read(carrier) });
             if (!File.Exists(carrierVi))
                 return Json.Error("carrierNotGenerated",
@@ -231,7 +266,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             {
                 var after = await ClassBindTools.PrivateDataFields.ReadAsync(
                     classPath, timeoutSeconds, ct: ct);
-                var missingNew = parsed.Where(f => !after.Labels.Any(
+                var missingNew = requested.Where(f => !after.Labels.Any(
                         l => string.Equals(l, f.Name, StringComparison.OrdinalIgnoreCase)))
                     .Select(f => f.Name).ToArray();
                 var lostOld = before.Labels.Where(l => !after.Labels.Any(
@@ -261,8 +296,15 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             {
                 ["ok"] = verified,
                 ["lvclassPath"] = classPath,
-                ["fieldsAdded"] = new JsonArray([.. parsed.Select(f =>
-                    (JsonNode)new JsonObject { ["name"] = f.Name, ["type"] = f.Type })]),
+                ["fieldsAdded"] = new JsonArray([
+                    .. parsed.Select(f => (JsonNode)new JsonObject { ["name"] = f.Name, ["type"] = f.Type }),
+                    .. objects.Select(o => (JsonNode)new JsonObject
+                    {
+                        ["name"] = o.Name,
+                        ["type"] = o.AixmlType,
+                        ["class"] = o.QualifiedName,
+                        ["classPath"] = o.ClassPath,
+                    })]),
                 ["nextFromField"] = before.Labels.Count,
                 ["carrierViPath"] = carrierVi,
                 ["helperViPath"] = helperVi,

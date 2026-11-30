@@ -318,7 +318,8 @@ internal static class FileDescriptions
             ["switch"] = Names(m.Groups[2].Value),
             ["note"] = "Mechanical action of every boolean CONTROL, read from the file: `latched` resets " +
                        "itself after it is read (lvai_running_vi press and signalsJson press it by key), " +
-                       "`switch` keeps its value. Which of the three latch or switch variants is not decoded.",
+                       "`switch` keeps its value. Which of the three latch or switch variants: the boolean's `style` " +
+                       "in the export (latchWhenReleased, switchUntilReleased, ...; `latched` = latch when pressed).",
         };
     }
 

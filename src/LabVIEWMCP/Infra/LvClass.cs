@@ -395,7 +395,112 @@ internal static class LvClass
     /// LabVIEW reported normally and refused to compile, because a private data control's type
     /// space is compiler output. docs/lvclass-creation.md section 2a.
     /// </summary>
-    public static string CarrierAixml(string className, IReadOnlyList<Field> fields)
+    public static string CarrierAixml(string className, IReadOnlyList<Field> fields) =>
+        CarrierAixml(className, fields, []);
+
+    /// <summary>
+    /// A private data field holding an OBJECT: a class (or an array of it) named by its
+    /// <c>.lvclass</c> file. Its default is the class's default object - LabVIEW has no literal for
+    /// anything else. Requested by an Actor Framework build (2026-11-28) whose root actor could not
+    /// hold its child enqueuers in its own private data.
+    /// </summary>
+    public sealed record ClassField(string Name, string ClassPath, string QualifiedName, bool IsArray)
+    {
+        public string AixmlType => IsArray ? "array{ref{UDClassInst}}" : "ref{UDClassInst}";
+    }
+
+    private static readonly string[] ClassFieldKeys = ["name", "class", "array"];
+
+    /// <summary>
+    /// <c>[{"name":"Enqueuer","class":"C:\...\Message Enqueuer.lvclass","array":false}]</c> into
+    /// fields. The class is a FILE, so its qualified name (library first) comes from the file
+    /// itself, never from a guess; a class cannot hold an object of its own type, so
+    /// <paramref name="ownClassPath"/> is refused as a field class.
+    /// </summary>
+    public static List<ClassField> ParseClassFields(string? json, string ownClassPath)
+    {
+        var list = new List<ClassField>();
+        if (string.IsNullOrWhiteSpace(json)) return list;
+        System.Text.Json.Nodes.JsonNode? node;
+        try { node = System.Text.Json.Nodes.JsonNode.Parse(json); }
+        catch (System.Text.Json.JsonException e)
+        {
+            throw new ArgumentException($"classFieldsJson is not valid JSON: {e.Message}");
+        }
+        if (node is not System.Text.Json.Nodes.JsonArray array)
+            throw new ArgumentException("classFieldsJson must be a JSON array of {name, class, array?} objects.");
+
+        for (var i = 0; i < array.Count; i++)
+        {
+            var at = $"classFieldsJson[{i}]";
+            if (array[i] is not System.Text.Json.Nodes.JsonObject o)
+                throw new ArgumentException($"{at} must be an object.");
+            foreach (var (key, _) in o)
+                if (!ClassFieldKeys.Contains(key))
+                    throw new ArgumentException(
+                        $"{at} carries \"{key}\", which is not a key here. Accepted: {string.Join(", ", ClassFieldKeys)}.");
+
+            var name = (o["name"] as System.Text.Json.Nodes.JsonValue)?.TryGetValue<string>(out var n) == true
+                ? n.Trim() : "";
+            var cls = (o["class"] as System.Text.Json.Nodes.JsonValue)?.TryGetValue<string>(out var c) == true
+                ? c.Trim() : "";
+            var isArray = o["array"] is System.Text.Json.Nodes.JsonValue a && a.TryGetValue<bool>(out var b) && b;
+            if (o["array"] is not null && !(o["array"] is System.Text.Json.Nodes.JsonValue av && av.TryGetValue<bool>(out _)))
+                throw new ArgumentException($"{at}: \"array\" is true or false.");
+
+            if (name.Length == 0) throw new ArgumentException($"{at} has no \"name\".");
+            if (name.IndexOfAny([',', '{', '}', '"', '<', '>', '&']) >= 0)
+                throw new ArgumentException($"{at}: the field name '{name}' carries a character a field name cannot.");
+            if (cls.Length == 0) throw new ArgumentException($"{at} ('{name}') has no \"class\".");
+            if (!System.IO.Path.IsPathRooted(cls) ||
+                !cls.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException(
+                    $"{at} ('{name}'): \"class\" is the ABSOLUTE path of a .lvclass file - a vi.lib " +
+                    "class too (…\\vi.lib\\ActorFramework\\Message Enqueuer\\Message Enqueuer.lvclass).");
+            var full = System.IO.Path.GetFullPath(cls);
+            if (!File.Exists(full))
+                throw new ArgumentException($"{at} ('{name}'): no .lvclass at '{full}'.");
+            if (string.Equals(full, System.IO.Path.GetFullPath(ownClassPath), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException(
+                    $"{at} ('{name}'): a class cannot hold an object of its OWN type in its private " +
+                    "data - LabVIEW refuses the recursive type. Use a parent class or an interface.");
+            if (list.Any(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"'{name}' appears twice in classFieldsJson.");
+
+            ClassInfo info;
+            try { info = Read(full); }
+            catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException)
+            {
+                throw new ArgumentException($"{at} ('{name}'): '{full}' could not be read as a class: {e.Message}");
+            }
+            list.Add(new ClassField(name, full, info.QualifiedName, isArray));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// As above, with OBJECT fields after the scalar ones. A class-typed control is authored as
+    /// <c>ref{UDClassInst}</c> and its class named after <c>&lt;/VI&gt;</c> in the
+    /// <c>&lt;?lvmcp classes?&gt;</c> trailer, which only the pylabview composer reads - NI's
+    /// converter refuses the type outright.
+    /// </summary>
+    public static string CarrierAixml(string className, IReadOnlyList<Field> fields,
+                                      IReadOnlyList<ClassField> classFields)
+    {
+        var objects = string.Join("", classFields.Select((f, i) =>
+            $"\n  <Control _name=\"{Xml(f.Name)}\" outputs=\"value:\" type=\"{f.AixmlType}\" " +
+            $"uid=\"{AixmlCheck.SafeUidBase + (fields.Count + i) * 10}\" uid_parent=\"root\" " +
+            $"value=\"{(f.IsArray ? "[]" : "")}\"/>"));
+        var trailer = string.Join("", classFields.Select((f, i) =>
+            $"\n<?lvmcp classes uid=\"{AixmlCheck.SafeUidBase + (fields.Count + i) * 10}\" " +
+            $"names=\"{Xml(f.QualifiedName)}\"?>"));
+        var text = CarrierCore(className, fields);
+        return classFields.Count == 0
+            ? text
+            : text.Replace("\n</VI>", objects + "\n</VI>", StringComparison.Ordinal) + trailer;
+    }
+
+    private static string CarrierCore(string className, IReadOnlyList<Field> fields)
     {
         // NUMBERED FROM AixmlCheck.SafeUidBase, not from 10. Every lvai_create_class call used to
         // log a `uidInReservedRange` repair per field - self-corrected before conversion, so it
@@ -882,6 +987,16 @@ internal static class LvClass
                 .Where(n => n.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
+            // GENEOLOGY ALSO CARRIES THE PRIVATE DATA'S TYPE, and a field holding an object names
+            // its class there: a class with a Message Enqueuer field and an array of Child read
+            // as inheriting from Message Enqueuer (measured 2026-11-29). A parent never appears
+            // in the private data control, so every class that does is a field's, not an ancestor.
+            if (property.EndsWith("Geneology", StringComparison.Ordinal))
+            {
+                var fieldClasses = PrivateDataClassNames(root);
+                classes = [.. classes.Where(c => !fieldClasses.Contains(c))];
+            }
+
             // The two properties carry different things and must not be read the same way:
             // ParentClassLinkInfo is ONE parent, so its last .lvclass is the answer. Geneology is
             // the WHOLE ancestry, so reporting one name from it would invent a direct parent.
@@ -904,6 +1019,20 @@ internal static class LvClass
         }
 
         return ([], "no parent recorded - derives from LabVIEW Object", []);
+    }
+
+    /// <summary>The .lvclass names the private data control's TYPE mentions - the classes of its
+    /// object fields. Empty when the control does not decode.</summary>
+    private static HashSet<string> PrivateDataClassNames(XElement root)
+    {
+        if (Property(root, "NI.LVClass.FlattenedPrivateDataCTL") is not { Length: > 0 } blob)
+            return [];
+        try
+        {
+            var text = Encoding.Latin1.GetString(DecodeProperty(blob));
+            return [.. Regex.Matches(text, @"[\w \-.()]{2,}\.lvclass").Select(m => m.Value)];
+        }
+        catch (InvalidDataException) { return []; }
     }
 
     /// <summary>

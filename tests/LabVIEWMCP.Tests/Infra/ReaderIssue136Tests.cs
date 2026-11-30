@@ -34,10 +34,13 @@ public sealed class ReaderIssue136Tests
         </VI>
         """;
 
+    // `ctl` is OUR extension (the reader names a bound typedef instance's .ctl since 2026-11-29,
+    // RegenerationKeepsTests) - NI's export has no such attribute, so it is left out of the facts
     private static string[] Facts(XElement root) =>
         root.DescendantsAndSelf()
             .Select(e => e.Name.LocalName + " " + string.Join(" ",
-                e.Attributes().OrderBy(a => a.Name.LocalName, StringComparer.Ordinal)
+                e.Attributes().Where(a => a.Name.LocalName != "ctl")
+                 .OrderBy(a => a.Name.LocalName, StringComparer.Ordinal)
                  .Select(a => $"{a.Name.LocalName}={a.Value}")))
             .Order(StringComparer.Ordinal)
             .ToArray();

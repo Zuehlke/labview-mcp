@@ -131,6 +131,45 @@ public sealed class ComposerClassConstantTests
         });
 
     [Fact]
+    public Task A_class_the_trailer_names_wins_over_the_call_it_feeds() =>
+        WithFixtureAsync(async dir =>
+        {
+            // the reader's export of a child object wired into the PARENT's method: the trailer
+            // says FastMotor, the Call's terminal says Motor. It came back a Motor until
+            // 2026-11-30 - an override silently no longer dispatched after export -> regenerate
+            if (await ComposeInAsync(dir, """
+                <VI _name="Probe.vi" description="x">
+                  <Constant _name="Fast" type="ref{UDClassInst}" value="" uid="4200" uid_parent="root" outputs="value:4200.value"/>
+                  <Call target="Motor.lvclass\3ARead Speed.vi" uid="4220" uid_parent="root" inputs="Motor in:4200.value,error in (no error):" outputs="Motor out:,Speed:4220.speed,error out:"/>
+                  <Indicator _name="v" type="double" value="0" uid="4230" uid_parent="root" inputs="value:4220.speed"/>
+                </VI>
+                <?lvmcp classes uid="4200" names="FastMotor.lvclass"?>
+                """) is not { } got) return;
+
+            Assert.True(got.run.ExitCode == 0, got.run.StdErr);
+            Assert.Contains("Constant 'Fast'", got.run.StdOut);
+            Assert.Contains("(class FastMotor.lvclass)", got.run.StdOut);
+            Assert.DoesNotContain("(class Motor.lvclass)", got.run.StdOut);
+        });
+
+    [Fact]
+    public Task A_trailer_class_that_is_nowhere_falls_back_to_the_call() =>
+        WithFixtureAsync(async dir =>
+        {
+            if (await ComposeInAsync(dir, """
+                <VI _name="Probe.vi" description="x">
+                  <Constant _name="Fast" type="ref{UDClassInst}" value="" uid="4200" uid_parent="root" outputs="value:4200.value"/>
+                  <Call target="Motor.lvclass\3ARead Speed.vi" uid="4220" uid_parent="root" inputs="Motor in:4200.value,error in (no error):" outputs="Motor out:,Speed:4220.speed,error out:"/>
+                  <Indicator _name="v" type="double" value="0" uid="4230" uid_parent="root" inputs="value:4220.speed"/>
+                </VI>
+                <?lvmcp classes uid="4200" names="Gone Elsewhere.lvclass"?>
+                """) is not { } got) return;
+
+            Assert.True(got.run.ExitCode == 0, got.run.StdErr);
+            Assert.Contains("(class Motor.lvclass)", got.run.StdOut);
+        });
+
+    [Fact]
     public Task A_constant_nothing_names_is_refused_and_told_how_to_name_it() =>
         WithFixtureAsync(async dir =>
         {
@@ -146,6 +185,37 @@ public sealed class ComposerClassConstantTests
             Assert.Contains("UNSUPPORTED", got.run.StdErr);
             Assert.Contains("Constant 'target'", got.run.StdErr);
             Assert.Contains("class=", got.run.StdErr);
+        });
+
+    [Fact]
+    public Task A_class_object_in_a_cluster_with_no_class_named_says_how_to_name_it() =>
+        WithFixtureAsync(async dir =>
+        {
+            // it said "type 'ref{UDClassInst}' is not composable yet" until 2026-11-30, which reads
+            // as a missing feature; the trailer composes it
+            if (await ComposeInAsync(dir, """
+                <VI _name="Probe.vi" description="x">
+                  <Control _name="State" type="cluster{ref{UDClassInst}.Engine,int32.Step}" value="" uid="4200" uid_parent="root" outputs="value:"/>
+                </VI>
+                """) is not { } got) return;
+
+            Assert.NotEqual(0, got.run.ExitCode);
+            Assert.Contains("<?lvmcp classes", got.run.StdErr);
+            Assert.DoesNotContain("not composable yet", got.run.StdErr);
+        });
+
+    [Fact]
+    public Task A_class_object_in_a_cluster_composes_with_the_trailer() =>
+        WithFixtureAsync(async dir =>
+        {
+            if (await ComposeInAsync(dir, """
+                <VI _name="Probe.vi" description="x">
+                  <Control _name="State" type="cluster{ref{UDClassInst}.Engine,int32.Step}" value="" uid="4200" uid_parent="root" outputs="value:"/>
+                </VI>
+                <?lvmcp classes uid="4200" names="Motor.lvclass"?>
+                """) is not { } got) return;
+
+            Assert.True(got.run.ExitCode == 0, got.run.StdErr);
         });
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
@@ -186,6 +187,27 @@ internal static class LvNativeValue
             DtdProcessing = DtdProcessing.Prohibit,
         };
         return XElement.Load(reader, LoadOptions.None);
+    }
+
+    /// <summary>
+    /// The element as text, the way XElement.ToString writes it, but WITHOUT the XML character
+    /// check: a string holding ESC (0x1B) or ETB (0x17) is a legal LabVIEW value and an illegal XML
+    /// character, and ToString threw "'\u001B', hexadecimal value 0x1B, is an invalid character" -
+    /// which failed the WHOLE run, inputs and other outputs included (request of 2026-11-28, point
+    /// 15; reproduced 2026-11-29 with a string constant `a\1Bb\17c` wired to an indicator).
+    /// </summary>
+    public static string ToXmlText(XElement element)
+    {
+        var settings = new XmlWriterSettings
+        {
+            OmitXmlDeclaration = true,
+            Indent = true,
+            CheckCharacters = false,
+            ConformanceLevel = ConformanceLevel.Fragment,
+        };
+        var text = new StringBuilder();
+        using (var writer = XmlWriter.Create(text, settings)) element.WriteTo(writer);
+        return text.ToString();
     }
 
     /// <summary>

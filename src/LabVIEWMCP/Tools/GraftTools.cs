@@ -927,7 +927,7 @@ internal sealed class GraftTools(LvaiConnection connection)
 
     /// <summary>
     /// For each requested label, whether the SAVED file no longer marks it latched. The export
-    /// writes `style="latched"` on a latched boolean and nothing on a switch, so this is read from
+    /// writes a latch `style` (`latched`, `latchWhenReleased`, ... - MechanicalAction) on a latched boolean, so this is read from
     /// the file rather than from the helper's own write - a helper that saved before its writes
     /// answered error 0 and changed nothing, measured on the previous build.
     /// </summary>
@@ -935,7 +935,7 @@ internal sealed class GraftTools(LvaiConnection connection)
     {
         var byLabel = Terminals(grafted).GroupBy(t => t.Label).ToDictionary(g => g.Key, g => g.First());
         return labels.ToDictionary(l => l, l =>
-            byLabel.TryGetValue(l, out var t) && (string?)t.Element.Attribute("style") != "latched");
+            byLabel.TryGetValue(l, out var t) && !MechanicalAction.IsLatch((string?)t.Element.Attribute("style")));
     }
 
     /// <summary>
@@ -947,7 +947,7 @@ internal sealed class GraftTools(LvaiConnection connection)
     {
         var byLabel = Terminals(panel).GroupBy(t => t.Label).ToDictionary(g => g.Key, g => g.First());
         return labels.ToDictionary(l => l, l =>
-            byLabel.TryGetValue(l, out var t) && (string?)t.Element.Attribute("style") == "latched");
+            byLabel.TryGetValue(l, out var t) && MechanicalAction.IsLatch((string?)t.Element.Attribute("style")));
     }
 
     // ------------------------------------------------------------------ plumbing

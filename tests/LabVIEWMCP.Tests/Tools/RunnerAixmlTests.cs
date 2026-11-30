@@ -123,17 +123,42 @@ public sealed class RunnerAixmlTests
     }
 
     /// <summary>A suite of forty tests must not have a name constant's uid collide with a node's -
-    /// the two blocks are spaced apart for exactly that reason.</summary>
-    [Fact]
-    public void A_large_suite_does_not_collide_uids()
+    /// the two blocks are spaced apart for exactly that reason. 100 and more: the blocks were a
+    /// fixed 100 wide until 2026-11-29, and a field build's runner of more than 100 tests got the
+    /// same uid on a name constant and a Build Path (4300+i against 4400+i).</summary>
+    [Theory]
+    [InlineData(40)]
+    [InlineData(100)]
+    [InlineData(150)]
+    public void A_large_suite_does_not_collide_uids(int tests)
     {
-        var many = Enumerable.Range(1, 40).Select(i => $"Test {i}.vi").ToArray();
+        var many = Enumerable.Range(1, tests).Select(i => $"Test {i}.vi").ToArray();
         var xml = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi", many, "R.xml");
 
         var uids = System.Text.RegularExpressions.Regex.Matches(xml, "uid=\"(\\d+)\"")
             .Select(m => m.Groups[1].Value)
             .ToList();
         Assert.Equal(uids.Count, uids.Distinct().Count());
+    }
+
+    /// <summary>A large suite builds its paths in ONE For Loop over ONE names array: the Strip Path
+    /// output fanned out to 150 Build Paths needed 577 wire joints, and the composer's fan table
+    /// holds 255 (measured 2026-11-29). Below the threshold the per-test shape stays.</summary>
+    [Fact]
+    public void A_large_suite_builds_its_paths_in_a_loop()
+    {
+        var many = Enumerable.Range(1, 150).Select(i => $@"Tests\Test {i}, part.vi").ToArray();
+        var xml = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi", many, "R.xml");
+
+        Assert.Contains("_name=\"For Loop\"", xml, StringComparison.Ordinal);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(xml, "_name=\"Build Path\"").Count);
+        Assert.DoesNotContain("Build Array", xml, StringComparison.Ordinal);
+        // the comma inside a name is text, the backslash the AIXML escape
+        Assert.Contains(@"Tests\5CTest 150\2C part.vi]", xml, StringComparison.Ordinal);
+
+        var few = TestTools.CarayaRunnerAixml(@"C:\temp\Suite\Run.vi",
+            Enumerable.Range(1, TestTools.LoopRunnerFrom - 1).Select(i => $"Test {i}.vi").ToArray(), "R.xml");
+        Assert.DoesNotContain("For Loop", few, StringComparison.Ordinal);
     }
 
     [Theory]

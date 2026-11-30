@@ -257,9 +257,6 @@ internal static class AfOverrides
                     plan.Warnings.Add("`stop actor?` passes from Call Parent untouched; the hook sees the " +
                         "error the parent returns (code 0 at a Normal Stop: the parent has cleared 43 - " +
                         "measured 2026-10-10).");
-                if (method == "Handle Last Ack Core")
-                    plan.Warnings.Add("Handle Last Ack Core: the pane is measured, a hook shape on it is " +
-                        "UNMEASURED.");
                 break;
         }
 
@@ -353,6 +350,124 @@ internal static class AfOverrides
                         "that whole net and reconnects one end only, so every other branch would be cut. " +
                         "Place series hooks first, then branches (the kit's order B, C, A)."));
             }
+    }
+
+    // ------------------------------------------------------------------ by terminal, not by label
+
+    /// <summary>
+    /// A terminal name without NI's parenthesised default note, lower case: `error in (no error)`
+    /// and `error in` are one terminal (request of 2026-11-28, point 10: the tool looked for a panel
+    /// terminal named exactly `error in` where the override's was `error in (no error)`).
+    /// </summary>
+    internal static string Stem(string name) =>
+        System.Text.RegularExpressions.Regex.Replace(name, @"\s*\([^)]*\)\s*$", "").Trim().ToLowerInvariant();
+
+    /// <summary>One more pane terminal to wire beside class and error (`extraTerminalsJson`, or found
+    /// by <see cref="AutoExtras"/>): an INPUT of the pane feeds <c>HookIn</c> (a branch) or, in a
+    /// `series` shape with <c>HookOut</c> too, is cut through the hook; an OUTPUT of the pane is cut
+    /// through the hook in `seriesAfter` (Call Parent's value -> HookIn, HookOut -> panel).</summary>
+    internal sealed record ExtraWire(string Panel, string? HookIn, string? HookOut);
+
+    /// <summary>
+    /// The extra wires a hook's own terminals ask for, by NAME STEM, where the caller named none:
+    /// Handle Last Ack Core's `Last Ack` into a hook input of that stem, in any shape; Handle Error's
+    /// `stop actor?` through a seriesAfter hook that has both an input (`stop actor? in`) and an
+    /// output (`stop actor?` / `stop actor? out`) of that stem - the hook can then overrule the
+    /// parent's TRUE. Measured 2026-11-29 on a throwaway actor (docs/af-override-tools.md §3e): a
+    /// nested actor stopped, the Handle Last Ack Core hook logged its Last Ack; at a Normal Stop the
+    /// Handle Error hook logged `stop actor?` TRUE from Call Parent and its output fed the panel.
+    /// </summary>
+    internal static List<ExtraWire> AutoExtras(Pane pane, Shape shape,
+        IReadOnlyList<string> hookInputs, IReadOnlyList<string> hookOutputs)
+    {
+        var extras = new List<ExtraWire>();
+        static string Bare(string n) => System.Text.RegularExpressions.Regex.Replace(Stem(n), @"\s+(in|out)$", "");
+        if (pane.Method == "Handle Last Ack Core"
+            && hookInputs.FirstOrDefault(n => Bare(n) == "last ack") is { } ack)
+            extras.Add(new("Last Ack", ack, null));
+        if (pane.Method == "Handle Error" && shape == Shape.SeriesAfter
+            && hookInputs.FirstOrDefault(n => Bare(n) == "stop actor?") is { } sin
+            && hookOutputs.FirstOrDefault(n => Bare(n) == "stop actor?") is { } sout)
+            extras.Add(new("stop actor?", sin, sout));
+        return extras;
+    }
+
+    /// <summary>Add the extra wires to a plan, each by the direction the pane gives its terminal.</summary>
+    internal static void AddExtras(HookPlan plan, HookRequest r, IEnumerable<ExtraWire> extras)
+    {
+        foreach (var x in extras)
+        {
+            var term = r.Pane.Terminals.FirstOrDefault(t => Stem(t.Name) == Stem(x.Panel));
+            var isInput = term?.IsInput;
+            if (isInput is null && r.Pane.Measured)
+            {
+                plan.Problems.Add(new("overrideTerminalMissing",
+                    $"The {r.Pane.Method} pane has no terminal '{x.Panel}'. It has: " +
+                    string.Join(", ", r.Pane.Terminals.Select(t => t.Name)) + "."));
+                continue;
+            }
+            var panel = term?.Name ?? x.Panel;
+            // a plain override's pane is assumed, so an unknown terminal takes its direction from
+            // what was asked: an in-and-out pair after Call Parent is an output, anything else an input
+            isInput ??= !(r.Shape == Shape.SeriesAfter && x.HookIn is not null && x.HookOut is not null);
+            if (isInput == true)
+            {
+                if (x.HookIn is null)
+                    plan.Problems.Add(new("badArguments", $"Extra terminal '{panel}' is an input: name the hook input it feeds (hookIn)."));
+                else if (x.HookOut is not null && r.Shape == Shape.Series)
+                    plan.Series.Add(new(panel, x.HookIn, x.HookOut));
+                else if (x.HookOut is not null)
+                    plan.Problems.Add(new("extraNeedsSeries",
+                        $"'{panel}' is an input of the override: a hook can be put IN SERIES on it only before " +
+                        "Call Parent (shape series). Otherwise give hookIn alone, and it is branched."));
+                else plan.Branch.Add(new(panel, x.HookIn));
+            }
+            else if (r.Shape != Shape.SeriesAfter || x.HookIn is null || x.HookOut is null)
+                plan.Problems.Add(new("extraNeedsSeries",
+                    $"'{panel}' is an OUTPUT of the override: a hook reaches it only in seriesAfter, with " +
+                    "hookIn (fed from Call Parent's value) and hookOut (to the panel) both named."));
+            else
+            {
+                plan.Series.Add(new(panel, x.HookOut, x.HookIn));
+                // the hook now carries the output, so the "passes untouched" warning is wrong
+                plan.Warnings.RemoveAll(w => w.StartsWith($"`{panel}` passes from Call Parent untouched", StringComparison.Ordinal));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every name the plan wires, resolved BY TERMINAL: a panel name or a hook name that is not
+    /// there by its exact label is taken from the terminal of the same <see cref="Stem"/> and the
+    /// direction the wire needs - `error in` finds `error in (no error)` on either side. Returns
+    /// "asked -> found" for each one resolved; a name with no terminal of its stem stays, and the
+    /// checks then refuse it by name.
+    /// </summary>
+    internal static List<string> ResolveNames(HookPlan plan, Shape shape, IReadOnlyList<string> hookInputs,
+        IReadOnlyList<string> hookOutputs, IReadOnlyList<string>? panelNames)
+    {
+        var resolved = new List<string>();
+        string Find(string name, IReadOnlyList<string>? among, string side)
+        {
+            if (among is null || among.Contains(name, StringComparer.Ordinal)) return name;
+            var hits = among.Where(n => Stem(n) == Stem(name)).Distinct(StringComparer.Ordinal).ToList();
+            if (hits.Count != 1) return name;
+            resolved.Add($"{side} '{name}' -> '{hits[0]}'");
+            return hits[0];
+        }
+        var before = shape == Shape.Series;
+        for (var i = 0; i < plan.Series.Count; i++)
+        {
+            var s = plan.Series[i];
+            // series: Near is the hook INPUT, Far its output; seriesAfter the other way round
+            plan.Series[i] = before
+                ? new(Find(s.Panel, panelNames, "panel"), Find(s.Near, hookInputs, "hook"), Find(s.Far, hookOutputs, "hook"))
+                : new(Find(s.Panel, panelNames, "panel"), Find(s.Near, hookOutputs, "hook"), Find(s.Far, hookInputs, "hook"));
+        }
+        for (var i = 0; i < plan.Branch.Count; i++)
+            plan.Branch[i] = new(Find(plan.Branch[i].From, panelNames, "panel"), Find(plan.Branch[i].To, hookInputs, "hook"));
+        for (var i = 0; i < plan.Node.Count; i++)
+            plan.Node[i] = new(plan.Node[i].From, Find(plan.Node[i].To, hookInputs, "hook"));
+        return resolved;
     }
 
     /// <summary>

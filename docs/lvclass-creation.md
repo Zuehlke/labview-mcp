@@ -1835,6 +1835,33 @@ project close every method, an accessor and a message's `Do.vi` still `execState
 is exactly the verify block `lvai_add_to_library` already has. Until then the helper ships under
 `scripts/` and is driven with `lvai_run_vi_and_read_values`: `class path`, `carrier path`.
 
+### 9a. OBJECT fields - a class, or an array of it (2026-11-29)
+
+An Actor Framework build (request of 2026-11-28) could not put its child enqueuers into the root
+actor's private data: "Class-typed fields cannot be authored by the tools", so the actor's state
+lived in a helper loop and its message methods could not reach it. The provider never was the
+limit - it copies whatever control the carrier holds. The CARRIER was: AIXML refuses
+`Control with type=UDClassInst` on NI's converter. Our composer writes one, typed by the
+`<?lvmcp classes uid="…" names="Lib.lvlib:X.lvclass"?>` trailer after `</VI>`, one name per
+`ref{UDClassInst}` in the type, so `array{ref{UDClassInst}}` works the same way.
+
+`lvai_add_class_field` `classFieldsJson`: `[{"name":"Enqueuer","class":"<absolute .lvclass>",
+"array":false}]`. The qualified name (library first) is read from the class FILE, and its folder is
+searched while the carrier is composed (the carrier sits in temp, near no class). Refused: the
+class's own type (recursive), a relative or missing path, the grpc backend.
+
+Measured on `Root Actor.lvclass` (`int32.Count`) with `Actor Framework.lvlib:Message
+Enqueuer.lvclass` from vi.lib and an ARRAY of a project class `Child.lvclass`: fields `Count`,
+`Enqueuer`, `Children`, the old field kept, 0 members moved; then `lvai_create_accessors`
+`fromField 0` made six accessors, all `execState 1`. The default of an object field is the class's
+default object - LabVIEW has no literal for another.
+
+**`lvai_describe_class` read those classes as ANCESTORS** until the same day: a class with no
+parent item falls back to decoding `NI.LVClass.Geneology`, which also carries the private data's
+type, so `inheritsFrom` answered `Message Enqueuer.lvclass`. Class names that the private data
+control mentions are now removed from that decode; a parent never appears in it
+(`Fixtures/object-fields/Root Actor.lvclass`).
+
 ## 10. Class housekeeping: description, virtual folders, membership - ported 2026-10-12
 
 Four tools that change a class or library AFTER it exists, ported from a field run's helpers
@@ -1843,6 +1870,16 @@ through a hand edit of the `.lvclass`, and each verifies from the FILE LabVIEW s
 measured in that run is said per tool; what the port adds is marked unmeasured until the
 acceptance run. **§10e is that acceptance run, on BOTH backends (2026-10-17)**: it says which of
 the "unmeasured" marks below it settles, and what the port had to change to get there.
+
+### 9b. A CLUSTER of objects: a typedef field (2026-11-29)
+
+The same request (point 2) asked for "an array or cluster of objects". A cluster is a typedef:
+`lvai_create_typedef` builds one holding class objects (`classesJson`, `docs/typedef-disconnect.md`
+§7a1) and `lvai_create_class` binds it as a field (`typedefFieldsJson`). Measured on `Holder.lvclass`
+with `Legacy State.ctl` (a class object, two control refnums, an int32): `bindTypedefFields`
+`typedefAfter: 1`, bound in the saved file; `lvai_create_accessors` then made `Read Legacy.vi` and
+`Write Legacy.vi`, both state 1 cold. An EXISTING class takes the field with `lvai_add_class_field`
+and `lvai_bind_class_fields` - not measured with an object-holding typedef.
 
 ### 10a. `lvai_set_class_description` - `NI.Lib.Description`
 

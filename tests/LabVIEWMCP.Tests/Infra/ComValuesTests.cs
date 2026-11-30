@@ -26,6 +26,46 @@ public sealed class ComValuesTests
         return problem!;
     }
 
+    /// <summary>
+    /// A cluster input as LabVIEW XML holding ESC - raw, or as `&amp;#x1B;`, the way the run tool's
+    /// own `xml` output writes it - was refused "not well-formed XML" until 2026-11-30, so a value
+    /// read back could not be sent in again (integration test, F2).
+    /// </summary>
+    [Theory]
+    [InlineData("e\u001bsc")]
+    [InlineData("e&#x1B;sc")]
+    public void A_cluster_in_LabVIEW_XML_may_carry_a_control_character(string a)
+    {
+        var xml = "<Cluster><Name>Pair</Name><NumElts>2</NumElts>" +
+                  $"<String><Name>A</Name><Val>{a}</Val></String>" +
+                  "<String><Name>B</Name><Val> two </Val></String></Cluster>";
+
+        var value = ComValues.FromLabviewXml(xml, "cluster{string.A,string.B}", out var problem);
+
+        Assert.True(problem is null, problem);
+        var fields = Assert.IsType<object[]>(value);
+        Assert.Equal("e\u001bsc", fields[0]);
+        Assert.Equal(" two ", fields[1]);
+    }
+
+    /// <summary>"An infinite DBL input must be written `Infinity`" (request of 2026-11-28, point 15):
+    /// the usual spellings pass now, in any case; ESC and ETB in a string pass untouched.
+    /// Measured live 2026-11-29 on both run routes (untimed and runForMs).</summary>
+    [Theory]
+    [InlineData("inf", double.PositiveInfinity)]
+    [InlineData("+Inf", double.PositiveInfinity)]
+    [InlineData("Infinity", double.PositiveInfinity)]
+    [InlineData("-inf", double.NegativeInfinity)]
+    [InlineData("-INFINITY", double.NegativeInfinity)]
+    [InlineData("NaN", double.NaN)]
+    [InlineData("nan", double.NaN)]
+    public void Non_finite_numbers_take_every_usual_spelling(string text, double expected)
+    {
+        Assert.Equal(expected, (double)Convert(text, "double")!);
+        Assert.Equal("p\u001bq\u0017r", Convert("p\u001bq\u0017r", "string"));
+        Assert.Contains("inf", Refusal("infinite", "double"));
+    }
+
     [Fact]
     public void Scalars_take_their_own_dotnet_type()
     {

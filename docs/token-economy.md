@@ -324,7 +324,7 @@ text, an emoji; the path `C:\Temp\Prüf & Stand+b's (1).txt`; an error cluster 
 in its source. Plus six AIXML exports returned inline, compared with the files they wrote.
 
 **Found: line ends.** LabVIEW returned `line1
-line2
+line2
 line3end` exactly - its raw values XML
 on grpc, the ActiveX reading on pylabview - and the first native version re-parsed XML text, which
 normalizes every CR to LF. On pylabview the old `value` had been exact, so that version made it
@@ -340,3 +340,25 @@ now exact where it was LF-normalized before this branch.
   its strings are not Unicode;
 - the per-value `xml` field still writes line ends as CRLF, as it did before this branch
   (re-serialization); `value` is the exact one.
+
+### 6d. ESC, ETB and infinity, 2026-11-29
+
+An Actor Framework build reported (request of 2026-11-28, point 15) that "the run tool cannot carry
+ESC (0x1B) / ETB (0x17) in an input or output string", that "an infinite DBL input must be written
+`Infinity`", and that strings nested in a cluster output come back with AIXML escapes.
+
+Reproduced with a probe VI (`C:\Temp\ma\Run Values Probe.vi`: a string, a double and a cluster of
+three strings, one constant `a\1Bb\17c`) on the pylabview backend:
+
+- an OUTPUT holding ESC failed the WHOLE run - every input set, also those whose own inputs were
+  plain - with `ArgumentException: '\u001B', hexadecimal value 0x1B, is an invalid character`. The
+  ActiveX route wrote each value's XML with `XElement.ToString()`, which checks XML characters.
+  It now writes it without that check (`LvNativeValue.ToXmlText`), the shape otherwise the same;
+- `inf`, `-Inf` were refused as "not a number". `inf`, `+inf`, `-inf`, `Infinity`, `-Infinity`,
+  `NaN` pass now, in any case (`ComValues.NonFinite`); an output reads `Infinity`, `-Infinity`,
+  `NaN` as text under `value` (JSON has no number for them);
+- a cluster's strings: `value` holds the raw strings (`x,y:z\w`, ESC included); only `literal` is
+  the AIXML spelling (`x\2Cy:z\5Cw`), as it is meant to be.
+
+After the fix, four input sets (ESC and ETB in, `inf`, `-Inf`, `NaN`, `Infinity`) and one
+`runForMs` run (ESC in, `-inf`) all ran, every value as sent.

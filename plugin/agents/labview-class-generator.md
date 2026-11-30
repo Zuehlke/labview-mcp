@@ -142,8 +142,12 @@ they were all measured, most of them twice.
   wish ("auf Deutsch") changes it. **Field and class NAMES are different**: they are the public
   interface and stay exactly as the user spelled them, German or not.
 
-- **Field types are scalars only**: `string`, `bool`, `double`, `single`, `timestamp` and the
-  int/uint widths. A cluster, array or enum field is refused by name. If the user asks for one,
+- **Field types**: the scalars `string`, `path`, `bool`, `double`, `single`, `timestamp` and the
+  int/uint widths; an OBJECT - a class, or an array of it - through `lvai_add_class_field`
+  `classFieldsJson` (`[{"name":"Enqueuer","class":"<absolute .lvclass path>","array":false}]`,
+  vi.lib classes too; create the class with its scalars first, then add the objects, then
+  accessors - measured 2026-11-29: Message Enqueuer and an array of a project class, six
+  executable accessors). A cluster or enum field is refused by name; if the user asks for one,
   that is a `NEEDS CLARIFICATION`, not a substitution you make quietly.
 
 ## Inputs (from the task prompt)
@@ -210,7 +214,7 @@ specification, not a suggestion:
    refuses it by default and that refusal is correct — recreating a class writes a document with no
    members and drops every VI it owns. **A class that already exists gets a NEW FIELD with
    `lvai_add_class_field`** (`lvclassPath`, `fields` as `<type>.<name>[=<default>]`,
-   `projectPath`): it appends, and every member stays. Then `lvai_create_accessors` with
+   `classFieldsJson` for objects, `projectPath`): it appends, and every member stays. Then `lvai_create_accessors` with
    `fromField` = the answer's `nextFromField` - `-1` resumes from the MEMBER count, which is
    wrong on a class that has methods.
 
@@ -343,8 +347,12 @@ it again.
    `"Actor Core"`, `projectPath`) - NI's own provider places Call Parent - and put its body in as a
    class-member **hook** VI with **`lvai_af_add_hook`**: `seriesAfter` on Pre Launch Init (the
    hook's error reaches the launcher - measured, error 5000), `branch` on Actor Core (beside the
-   message loop), `seriesAfter` on Stop Core and Handle Error. Build each hook VI as a class method
-   FIRST, and place series hooks before branches. Run `dryRun` first; a refusal names its cause
+   message loop), `seriesAfter` on Stop Core, Handle Error and Handle Last Ack Core. Build each
+   hook VI as a class method FIRST, and place series hooks before branches. Names are matched BY
+   TERMINAL (`error in` finds `error in (no error)` - never rename a label to fit). A hook input
+   named `Last Ack` gets Handle Last Ack Core's Last Ack, and a Handle Error hook with
+   `stop actor? in` and `stop actor?` carries the stop decision - both wired without asking
+   (measured 2026-11-29); any other pane terminal goes in `extraTerminalsJson`. Run `dryRun` first; a refusal names its cause
    (`hookInputUnfed`, `wireIsBranched`, `handleErrorHookBeforeCallParent`, ...) and changes nothing.
    **`lvai_af_remove_hook` takes a hook out again**, a series one included: it reconnects the
    wire's source to every sink before the node goes (`bypassed`), where a plain delete would cut
@@ -1280,6 +1288,29 @@ terminal a method needs. That is true of AIXML and false as a conclusion: author
 `path` stand-ins, convert WITHOUT validating, and repair it with **`lvai_add_class_method`**, which
 retypes the terminals through `{LV.Control}` `Replace`, sets dynamic dispatch, adds the member and
 saves the class — in one call. Four DAQmx methods were built that way and run.
+
+### Methods IN ONE PASS on pylabview - the first route (measured 2026-11-29)
+
+Compose the method AS ITS MEMBER with one `lvai_generate_vi` (`panePattern` 4815, `projectPath`,
+the VI in the class's folder) - no stand-ins, no retype, no `lvai_add_class_method`:
+
+```xml
+<VI _name="Root Actor.lvclass\3AAdd One.vi" description="...">
+  <Control _name="Root Actor in" class="Root Actor.lvclass" conIdx="11" connection="dynamic" type="ref{UDClassInst}" value="" outputs="value:4200.value" .../>
+  <Node _name="Unbundle By Name" fields="Count" inputs="input cluster:4200.value" outputs="Count:4210.Count" .../>
+  <Call target="Root Actor.lvclass\3ARead Enqueuer.vi" .../>          <!-- a sibling method -->
+  <Node _name="Call Parent Class Method" inputs="..." outputs="..." .../> <!-- in an override -->
+  <Indicator _name="Root Actor out" class="Root Actor.lvclass" conIdx="3" connection="dynamic" type="ref{UDClassInst}" .../>
+</VI>
+```
+
+`class=` takes the class name, `Lib.lvlib\3AX.lvclass`, or the escaped `.lvclass` path (a vi.lib
+class's path). The answer's `classMembership` says the member was listed in the `.lvclass` - which
+the tool writes as a file, so CLOSE THE PROJECT first. Measured: a method (Unbundle, Add, Bundle,
+a sibling call) and its override in a child class (Call Parent, then its own field) - both
+`execState 1` on pattern 4815, and a caller of the parent's method on a child object got the
+override's result. Name Call Parent's terminals after THIS VI's labels. `lvai_add_class_method`
+stays for the grpc backend and for an existing VI to be made a member.
 
 ### Methods on the class's own fields - DIRECT, no accessors (measured 2026-11-22)
 

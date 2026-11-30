@@ -108,6 +108,18 @@ public sealed class ControlLookTests : IDisposable
         var (same, none) = BulkTools.ControlLookPlan(missing, null);
         Assert.Equal(missing, same);
         Assert.Null(none);
+
+        // a document whose ONLY ctl= is on a Constant: the same check skipped it and left the
+        // constant unbound with no controlLook step (found 2026-11-29, a queue's element type)
+        var constantOnly = Path.Combine(root, "ctl-constant-only.xml");
+        File.WriteAllText(constantOnly, $"""
+            <VI _name="q.vi" description="x">
+              <Constant _name="Job" ctl="{ctl.Replace("\\", "\\5C")}" type="string" value="" outputs="value:4200.value" uid="4200" uid_parent="root"/>
+            </VI>
+            """);
+        var (_, constantPlan) = BulkTools.ControlLookPlan(constantOnly, controlStyle: null);
+        Assert.NotNull(constantPlan);
+        Assert.True(Assert.Single(constantPlan.Replacements).IsConstant);
     }
 
     [Fact]
@@ -168,4 +180,29 @@ public sealed class ControlLookTests : IDisposable
     [Fact]
     public void The_look_check_script_ships_beside_the_composer() =>
         Assert.True(File.Exists(Support.RepoTree.Path("scripts", "aixml-pylabview", "panel_colours.py")));
+
+    /// <summary>A CONSTANT takes ctl= too: with a typedef .ctl it becomes an instance of it (measured
+    /// 2026-11-29 on Use Config.vi - a second TDCC link, its value [2,b] kept). It is replaced by its
+    /// own helper, takes no controlStyle, and its attribute never reaches a backend either.</summary>
+    [Fact]
+    public void A_constant_with_ctl_is_replaced_and_takes_no_style()
+    {
+        var ctl = Path.Combine(root, "Config.ctl");
+        File.WriteAllText(ctl, "");
+        var doc = $$"""
+            <VI _name="Probe.vi" description="probe">
+              <Constant _name="default config" ctl="{{ctl}}" type="cluster{double.Gain,string.Name}" value="[2,b]" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+              <Constant _name="plain" type="int32" value="0" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+            </VI>
+            """;
+        var plan = ControlLook.Rewrite(doc, "fuse", root);
+
+        Assert.Null(plan.Refusal);
+        var r = Assert.Single(plan.Replacements);
+        Assert.True(r.IsConstant);
+        Assert.Equal("default config", r.Label);
+        Assert.DoesNotContain("ctl=", plan.Aixml, StringComparison.Ordinal);
+        Assert.Equal("cluster{double.Gain,string.Name}",
+                     ControlLook.TypesOf(XElement.Parse(plan.Aixml))[ControlLook.ConstantKey("default config")]);
+    }
 }

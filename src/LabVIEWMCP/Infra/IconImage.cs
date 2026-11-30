@@ -214,6 +214,26 @@ internal static class IconImage
     }
 
     /// <summary>
+    /// A 32x32 icon pylabview read out of a VI's icl8, written as a PNG lvai_set_vi_icon takes back
+    /// unchanged: pylabview's palette paints index 0 as F1F1F1 where LabVIEW means white, and
+    /// LabVIEW quantised F1F1F1 to DDDDDD on the way back in (measured 2026-11-29: 626 background
+    /// pixels of a kept icon turned darker). Everything else is passed through.
+    /// </summary>
+    internal static bool WritePylabviewIcl8AsLabview(string pylabviewPng, string outPng)
+    {
+        var image = PngPixels.Decode(pylabviewPng);
+        if (image.Width != Size || image.Height != Size) return false;
+        var pixels = new Rgb[Size * Size];
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var p = image.Pixels[i];
+            pixels[i] = p is { R: 0xF1, G: 0xF1, B: 0xF1 } ? new Rgb(0xFF, 0xFF, 0xFF) : new Rgb(p.R, p.G, p.B);
+        }
+        File.WriteAllBytes(outPng, Encode(pixels));
+        return true;
+    }
+
+    /// <summary>
     /// Encode as 8-bit truecolour PNG: signature, IHDR, one IDAT, IEND. Each scanline is
     /// prefixed with filter type 0 (none) - at 32x32 a filter would save bytes nobody counts.
     /// </summary>

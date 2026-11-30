@@ -171,4 +171,28 @@ public sealed class TypedefBuildFindingsTests
         // and the nested cluster typedef lists its own members
         Assert.Equal(["Min", "Max"], members[2]!["members"]!.AsArray().Select(m => (string?)m!["label"]));
     }
+
+    /// <summary>An array field names its element - by reference and inline, as pylabview writes
+    /// both. A field report of 2026-11-28: describe_ctl answered `Array` and nothing more.</summary>
+    [Fact]
+    public void AnArrayNamesItsElementType()
+    {
+        var flat = XElement.Parse("""
+            <S>
+              <TypeDesc Type="NumFloat64" Label="Sample"/>
+              <TypeDesc Type="Array" Label="Samples"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF"/><TypeDesc TypeID="0"/></TypeDesc>
+              <TypeDesc Type="Array" Label="Grid"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF"/><Dimension Flags="0x00FF" FixedSize="0xFFFFFF"/><TypeDesc Type="String" Label="Cell"/></TypeDesc>
+            </S>
+            """).Elements("TypeDesc").ToList();
+
+        var samples = CtlTools.Field(flat[1], flat[1], flat);
+        Assert.Equal("array", (string?)samples["kind"]);
+        Assert.Equal(1, samples["dimensions"]!.GetValue<int>());
+        Assert.Equal("NumFloat64", (string?)samples["element"]!["type"]);
+        Assert.Equal("numeric", (string?)samples["element"]!["kind"]);
+
+        var grid = CtlTools.Field(flat[2], flat[2], flat);
+        Assert.Equal(2, grid["dimensions"]!.GetValue<int>());
+        Assert.Equal("String", (string?)grid["element"]!["type"]);
+    }
 }

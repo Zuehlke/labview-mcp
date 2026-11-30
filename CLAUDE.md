@@ -192,8 +192,9 @@ and no processing instruction before or inside `<VI>`: before it, the VI comes o
 **What validation does NOT catch - `lvai_check_aixml` does, without LabVIEW, and `lvai_generate_vi`
 runs it:** a `uid_parent` naming no element (silently placed on the top-level diagram); a duplicate
 `uid` (silently renumbered); a Ring or enum value outside its items, or an enum value written as a
-LABEL (discarded to `0`); a non-empty `timestamp` value (discarded - so a round-trip test of a
-timestamp through AIXML constants pins nothing); `uid_parent` contradicting the nesting (the NESTING
+LABEL (discarded to `0`); a `timestamp` value that is no literal - ISO 8601 or LabVIEW seconds
+since 1904, which the pylabview composer writes and NI's converter discards (2026-11-29,
+`docs/aixml-reference.md` "Timestamp literals"); `uid_parent` contradicting the nesting (the NESTING
 decides, in both directions); a `FreeLabel` that must be written INSIDE its loop or frame.
 `uid="0"` is a sentinel LabVIEW renumbers. **Number uids from 4200**: low uids fall in LabVIEW's
 reserved range and each costs a DWarn. `AixmlCheck.SafeUidBase` and `scripts/aixml_lint.py` must
@@ -225,7 +226,8 @@ still wrote the VI. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
 **Validate, then verify by RUNNING.** Validation says nothing about behaviour, and for a class wire
 it is STRICTER than conversion (convert writes, validate refuses). Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
-boolean, path, string; an enum by name or index; an array or cluster as LabVIEW's XML); a value
+boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
+by name or index; an array or cluster as LabVIEW's XML); a value
 must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
 call per set. A VI that does not end runs only with `runForMs` - the untimed
 helper blocks the whole gRPC service. An event-driven VI is verified by DRIVING its events
@@ -393,10 +395,15 @@ dialog that stopped every call for 601 s (2026-11-27, `docs/library-creation.md`
 **`lvai_add_class_method`** converts with `path` stand-ins, retypes the class terminals, adds the
 member, sets wire rules and saves VI and class. It VALIDATES first and converts through only the
 documented class-wire strictness. A re-run drops the class entry first and needs `projectPath`.
-A method of the class cannot `Call` its own accessors while the class is not loaded - take
-parameters on the pane, or go through placeholders. `Call Parent Class Method` is not authorable:
-Actor Framework lifecycle overrides come from `lvai_create_override` + `lvai_af_add_hook`.
-`docs/class-method-tooling.md`, `docs/af-override-tools.md`.
+**ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS** (measured 2026-11-29; this paragraph said
+`Call Parent Class Method` was not authorable until then): `_name="X.lvclass\3AM.vi"`,
+`ref{UDClassInst}` terminals with `class="X.lvclass"` (or the `.lvclass` path) and
+`connection="dynamic"`, Unbundle/Bundle By Name on the class wire, `Call`s of sibling methods, and
+`<Node _name="Call Parent Class Method">` in an override - one `lvai_generate_vi` with `panePattern`
+4815, into the class's folder. It writes the member's `<Item>` into the `.lvclass` itself
+(`classMembership`), so no project may hold the class open. AF lifecycle overrides still come from
+`lvai_create_override` + `lvai_af_add_hook`. `docs/class-method-tooling.md` §3f,
+`docs/af-override-tools.md`.
 
 **A private class member must be STATIC**, and scope is set through VI Server, never by editing
 `NI.ClassItem.MethodScope`. Do not read `NI.ClassItem.Flags` to tell dispatch from static - read
@@ -411,9 +418,18 @@ the owning class saved in the same run, and is a silent no-op outside the IDE's 
 the project close, and the next child is created with NO parent and no error. Read `parent index`.
 "Only a restart fixes it" is a symptom, not a diagnosis.
 
-**Typedefs:** AIXML cannot express a typedef binding; an AIXML edit de-links every typedef on the
-VI and nothing reports it (`pylv_route` included) - check with `pylv_extract` first. Bind with
-`{LV.Control}` `Replace`:
+**Typedefs:** a NEW VI names its typedef instances in the AIXML: `ctl="<.ctl path>"` on a
+`Control`, `Indicator` or `Constant` (`\5C` for backslashes), and `lvai_generate_vi` replaces each
+from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` link in the file,
+value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
+`Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
+the value through the queue). Until that day this rule said "AIXML cannot express a typedef
+binding" and constants had no route. An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
+them since 2026-11-29: the reader writes `ctl=` for every bound instance (from the file's TDCC
+links), the replace keeps each control's description, and the VI's icon is carried over
+(`keptFromPreviousVi`; `docs/in-place-edits.md` §10). An AIXML written by hand without `ctl=`
+still de-links in silence - check with `pylv_extract` first. For EXISTING code,
+bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing;
 - constants: `lvai_bind_typedef_constants` for one feeding a subVI call; any other (into
@@ -423,8 +439,12 @@ VI and nothing reports it (`pylv_route` included) - check with `pylv_extract` fi
   was class-only until then). A BOUND pane follows its typedef: one edit of the `.ctl` then
   reaches every caller, where an unbound copy keeps the old type in silence.
 
-Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run). A class field
-can carry a default (`double.Gain=1`) and may be a `path`. `docs/typedef-disconnect.md`.
+Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run; a queue,
+notifier, user-event or DVR REFNUM whose element is a typedef, `docs/typedef-disconnect.md` §7a0; a class
+object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 with control refnums
+beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field
+can carry a default (`double.Gain=1`) and may be a `path`, or an OBJECT - a class or an array
+of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not authorable" until then). `docs/typedef-disconnect.md`.
 
 ## Which interface to reach for
 
@@ -487,6 +507,13 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
 - Heap text keeps LF line endings; `DefaultData` is MacRoman.
 
 `docs/pylabview-stale-compiled-code.md`.
+
+**A BOOLEAN'S MECHANICAL ACTION AND A VI'S WINDOW BEHAVIOR ARE AUTHORED** (measured 2026-11-29;
+"AIXML cannot carry them" until then): `style` names all six actions on pylabview
+(`switchWhenReleased`, `latchWhenReleased`, ...; `latched` is NI's Latch When Pressed), and
+`<?lvmcp window behavior="modal"?>` after `</VI>` makes a dialog. An existing VI:
+`lvai_set_vi_execution windowBehavior` - VI Server's write of the behavior changes nothing.
+`docs/aixml-reference.md` §9.
 
 **Event structures:**
 - **A user event carries data and the handler reads it** - that is the DEFAULT (the user's rule);
@@ -556,7 +583,9 @@ session that added it**: the client fetched the tool list at session start.
 
 **NO CALL MAY REACH THE CLIENT'S 60 s**: past it the client drops the connection, every call in
 flight fails with `Connection closed`, and a NEW server process takes over (measured 2026-11-22).
-So every tool answers `stillRunning` after 50 s (`LateCalls`) and the SAME call collects it; jobs
+So every tool answers `stillRunning` after 50 s (`LateCalls`) with a `jobId`, and
+`lvai_job_status jobId` collects it (the same call again does too - a field build of 2026-11
+re-sent whole argument sets because it knew only that way); jobs
 go to disk (`JobStore`) so the next process can hand them out, and a server waits for its jobs
 before it exits. `docs/dqmh-scripting.md` §9g.
 

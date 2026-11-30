@@ -228,6 +228,9 @@ internal sealed class TestTools(LvaiConnection connection)
             if (ToleranceFault(cases, terminals) is { } toleranceFault)
                 return Outcome(false, "cases", steps, total, testViPath, null, toleranceFault,
                     route: route);
+            if (RequiredInputFault(cases, terminals) is { } requiredFault)
+                return Outcome(false, "cases", steps, total, testViPath, null, requiredFault,
+                    route: route);
 
             // 2. author and generate against the placeholder
             var aixmlPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
@@ -407,6 +410,9 @@ internal sealed class TestTools(LvaiConnection connection)
         if (ToleranceFault(cases, terminals) is { } toleranceFault)
             return (Outcome(false, "cases", steps, total, testViPath, null, toleranceFault,
                 route: Direct(route)), null);
+        if (RequiredInputFault(cases, terminals) is { } requiredFault)
+            return (Outcome(false, "cases", steps, total, testViPath, null, requiredFault,
+                route: Direct(route)), null);
 
         // 2b. THE SETUP VIs, each read off its own export like the subject, and refused before
         //     anything is opened when it cannot be chained: the error wire is what orders the
@@ -517,10 +523,9 @@ internal sealed class TestTools(LvaiConnection connection)
                 route: Direct(route)), null);
 
         var typedefNote = typedefs is { Count: > 0 }
-            ? $" {typedefs.Count} of the subject's terminals are TYPEDEFS, and the case " +
-              "constants wired into them are the bare type, so each wears a coercion dot. Every " +
-              "constant is named after the terminal it feeds, so lvai_bind_typedef_constants can " +
-              "repair them with the project open."
+            ? $" {typedefs.Count} of the subject's terminals are TYPEDEFS; the case constants " +
+              "wired into them were authored with ctl= and bound to the .ctl by the generator " +
+              "(its controlLook step) - lvai_coercion_dots confirms none is left."
             : "";
         var setupNote = setups.Count > 0
             ? $" {cases.Count(c => c.Calls.Count > 0)} case(s) call {setups.Count} setup VI(s) " +
@@ -1119,6 +1124,21 @@ internal sealed class TestTools(LvaiConnection connection)
     /// constant feeds, as NI's export spells one (ref{UDClassInst}).
     /// </summary>
     internal static string SeedType(bool classSeeds) => classSeeds ? "ref{UDClassInst}" : "path";
+
+    /// <summary>
+    /// The seed constant of a class or method test. On the class-constant route it NAMES its class
+    /// with class="&lt;.lvclass path&gt;": without it the composer took the class of the Call the
+    /// constant feeds - the method's OWN class - so `seedClassPath` naming a child was dropped in
+    /// silence and a test of an override ran the parent's method (integration test of 2026-11-30:
+    /// Fast Worker seeds came out Worker, 3 failures, no warning).
+    /// </summary>
+    internal static string SeedConstant(int uid, bool classSeeds, string seedClassPath, string label)
+    {
+        var line = Constant(uid, SeedType(classSeeds), "", label);
+        return classSeeds && !string.IsNullOrEmpty(seedClassPath)
+            ? line.Replace(" type=\"", $" class=\"{EscapeValue(Path.GetFullPath(seedClassPath))}\" type=\"")
+            : line;
+    }
 
     /// <summary>What a composed test VI calls, read off the reader's export of the saved file.</summary>
     internal async Task<JsonNode?> ComposedCallTargetsAsync(string viPath, string scratch,
@@ -2329,7 +2349,7 @@ internal sealed class TestTools(LvaiConnection connection)
             // The class source. Authored as a PATH constant and named, because lvai_swap_subvis
             // finds it by its block diagram label - AIXML's _name becomes that label.
             var seed = uid++;
-            sb.AppendLine(Constant(seed, SeedType(classSeeds), "", test.SeedLabel));
+            sb.AppendLine(SeedConstant(seed, classSeeds, test.SeedClassPath, test.SeedLabel));
 
             // A DEFAULT CASE writes nothing: the fresh object goes straight into the Read, and the
             // constant is the EXPECTED default rather than a written value.
@@ -2692,6 +2712,7 @@ internal sealed class TestTools(LvaiConnection connection)
 
         var assertions = new List<int>();
         var expectedCount = 0;
+        var typedefLabels = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (test, index) in cases.Select((c, i) => (c, i)))
         {
             // NO XML COMMENT MARKS THE CASE, and it is not for want of trying. A `<!-- case 1 -->`
@@ -2727,9 +2748,17 @@ internal sealed class TestTools(LvaiConnection connection)
                 // NAMED AFTER THE TERMINAL IT FEEDS: that label is how lvai_bind_typedef_constants
                 // finds the constant when the terminal turns out to be a typedef, and with the
                 // direct route the terminal is the subject's own, typedef and all.
+                // A TYPEDEF case constant is bound by its label (controlLook), and a label two
+                // constants share reaches only one of them - measured live 2026-11-30: 2 of 3 `Mode`
+                // constants kept their dots. So the second and later ones are `Mode 2`, `Mode 3`.
                 var constant = uid++;
-                sb.AppendLine(Constant(constant, terminal.Type, ValueFor(terminal.Type, value),
-                                       terminal.Name));
+                string? label = null;
+                if (terminal.TypedefPath is { Length: > 0 })
+                {
+                    var n = typedefLabels[terminal.Name] = typedefLabels.GetValueOrDefault(terminal.Name) + 1;
+                    if (n > 1) label = $"{terminal.Name} {n}";
+                }
+                sb.AppendLine(InputConstant(constant, terminal, value, label));
                 wired.Add($"{terminal.Name}:{constant}.value");
             }
 
@@ -3161,8 +3190,18 @@ internal sealed class TestTools(LvaiConnection connection)
         // instead of a routine three-item repair, and stops the six log lines it cost.
         const int here = UidBase, strip = UidBase + 10, array = UidBase + 40,
                   interactive = UidBase + 50, call = UidBase + 60, errorIn = UidBase + 63;
-        const int nameBase = UidBase + 100, reportName = UidBase + 199,
-                  buildBase = UidBase + 200, reportBuild = UidBase + 299;
+        // TWO SHAPES. Up to LoopRunnerFrom - 1 tests, one name constant and one Build Path per
+        // test into a Build Array: the shape the runner's export was taken from. From
+        // LoopRunnerFrom on, ONE array constant of names and ONE Build Path in a For Loop: the
+        // Strip Path output fanned out to every Build Path is a wire the composer cannot draw past
+        // about 60 ends (wire_tree's joint count is one byte; 150 tests needed 577 joints), and an
+        // Actor Framework build of 2026-11 wrote its runner of more than 100 tests by hand. The
+        // per-test shape grows about 60 px a test: 39 tests composed and ran but laid out 618 x
+        // 2324 px against the 1920 x 1080 budget, so the loop starts at 16 (measured 2026-11-29;
+        // the loop runner of 150 tests: 1102 x 178 px, all 150 passed).
+        int nameBase = UidBase + 100, reportName = UidBase + 199,
+            buildBase = UidBase + 200, reportBuild = UidBase + 299;
+        string paths;
 
         sb.AppendLine($"  <Node _name=\"Current VI's Path\" outputs=\"path:{here}.path\" " +
                       $"uid=\"{here}\" uid_parent=\"root\"/>");
@@ -3170,26 +3209,52 @@ internal sealed class TestTools(LvaiConnection connection)
                       $"outputs=\"stripped path:{strip}.stripped path,name:\" uid=\"{strip}\" " +
                       "uid_parent=\"root\"/>");
 
-        for (var i = 0; i < relativeTestPaths.Count; i++)
-            sb.AppendLine(Constant(nameBase + i, "string", relativeTestPaths[i],
-                                   $"name or relative path {i + 1}"));
-        sb.AppendLine(Constant(reportName, "string", reportFileName, "report file name"));
+        if (relativeTestPaths.Count >= LoopRunnerFrom)
+        {
+            const int loop = UidBase + 70, inNames = UidBase + 71, inBase = UidBase + 72,
+                      build = UidBase + 73, outPaths = UidBase + 74;
+            sb.AppendLine($"  <Constant _name=\"names or relative paths\" outputs=\"value:{nameBase}.value\" " +
+                          $"type=\"array{{string}}\" uid=\"{nameBase}\" uid_parent=\"root\" " +
+                          $"value=\"{EscapeValue(NamesLiteral(relativeTestPaths))}\"/>");
+            sb.AppendLine(Constant(reportName, "string", reportFileName, "report file name"));
+            sb.AppendLine($"  <Structure _name=\"For Loop\" count=\"\" maxin=\"\" maxout=\"\" uid=\"{loop}\" " +
+                          "uid_parent=\"root\" label=\"One test path per iteration\">");
+            sb.AppendLine($"    <Tunnel _id=\"In1\" inputs=\"value:{nameBase}.value\" mode=\"index\" " +
+                          $"outputs=\"value:{inNames}.value\" uid=\"{inNames}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine($"    <Tunnel _id=\"In2\" inputs=\"value:{strip}.stripped path\" " +
+                          $"outputs=\"value:{inBase}.value\" uid=\"{inBase}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine($"    <Node _name=\"Build Path\" inputs=\"base path:{inBase}.value," +
+                          $"name or relative path:{inNames}.value\" " +
+                          $"outputs=\"appended path:{build}.appended path\" uid=\"{build}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine($"    <Tunnel _id=\"Out1\" inputs=\"value:{build}.appended path\" mode=\"index\" " +
+                          $"outputs=\"value:{outPaths}.value\" uid=\"{outPaths}\" uid_parent=\"{loop}\"/>");
+            sb.AppendLine("  </Structure>");
+            paths = $"{outPaths}.value";
+        }
+        else
+        {
+            for (var i = 0; i < relativeTestPaths.Count; i++)
+                sb.AppendLine(Constant(nameBase + i, "string", relativeTestPaths[i],
+                                       $"name or relative path {i + 1}"));
+            sb.AppendLine(Constant(reportName, "string", reportFileName, "report file name"));
 
-        for (var i = 0; i < relativeTestPaths.Count; i++)
-            sb.AppendLine($"  <Node _name=\"Build Path\" inputs=\"base path:{strip}.stripped path," +
-                          $"name or relative path:{nameBase + i}.value\" " +
-                          $"outputs=\"appended path:{buildBase + i}.appended path\" " +
-                          $"uid=\"{buildBase + i}\" uid_parent=\"root\"/>");
+            for (var i = 0; i < relativeTestPaths.Count; i++)
+                sb.AppendLine($"  <Node _name=\"Build Path\" inputs=\"base path:{strip}.stripped path," +
+                              $"name or relative path:{nameBase + i}.value\" " +
+                              $"outputs=\"appended path:{buildBase + i}.appended path\" " +
+                              $"uid=\"{buildBase + i}\" uid_parent=\"root\"/>");
+
+            var elements = string.Join(",", Enumerable.Range(0, relativeTestPaths.Count)
+                .Select(i => $"element:{buildBase + i}.appended path"));
+            sb.AppendLine($"  <Node _name=\"Build Array\" inputs=\"{elements}\" " +
+                          $"outputs=\"appended array:{array}.appended array\" uid=\"{array}\" " +
+                          "uid_parent=\"root\"/>");
+            paths = $"{array}.appended array";
+        }
         sb.AppendLine($"  <Node _name=\"Build Path\" inputs=\"base path:{strip}.stripped path," +
                       $"name or relative path:{reportName}.value\" " +
                       $"outputs=\"appended path:{reportBuild}.appended path\" " +
                       $"uid=\"{reportBuild}\" uid_parent=\"root\"/>");
-
-        var elements = string.Join(",", Enumerable.Range(0, relativeTestPaths.Count)
-            .Select(i => $"element:{buildBase + i}.appended path"));
-        sb.AppendLine($"  <Node _name=\"Build Array\" inputs=\"{elements}\" " +
-                      $"outputs=\"appended array:{array}.appended array\" uid=\"{array}\" " +
-                      "uid_parent=\"root\"/>");
 
         sb.AppendLine(Constant(interactive, "bool", "false", "Interactive (T)"));
 
@@ -3206,7 +3271,7 @@ internal sealed class TestTools(LvaiConnection connection)
         // working runner's own export has, and a Call that lists only some of a polymorphic
         // instance's terminals is not one this generator will accept.
         sb.AppendLine($"  <Call adapt=\"true\" inputs=\"Interactive (T):{interactive}.value," +
-                      $"Paths:{array}.appended array,Inspect Recursively (T):,error in:{errorIn}.value," +
+                      $"Paths:{paths},Inspect Recursively (T):,error in:{errorIn}.value," +
                       $"Report Path:{reportBuild}.appended path,Test Report:,Verbose:," +
                       $"timeout (2000 ms):\" instance=\"{RunTestArrayPath}\" " +
                       $"outputs=\"Test Results:,error out:{call}.error out\" target=\"{RunTests}\" " +
@@ -3227,6 +3292,15 @@ internal sealed class TestTools(LvaiConnection connection)
         sb.AppendLine("</VI>");
         return sb.ToString();
     }
+
+    /// <summary>From this many tests on the runner builds its paths in a For Loop over one array
+    /// constant (see <see cref="CarayaRunnerAixml"/>).</summary>
+    internal const int LoopRunnerFrom = 16;
+
+    /// <summary>The names as an AIXML string-array literal, a comma inside a name escaped as `\2C`
+    /// (which <see cref="EscapeValue"/> passes through) so it is text, not structure.</summary>
+    internal static string NamesLiteral(IEnumerable<string> names) =>
+        "[" + string.Join(",", names.Select(n => n.Replace(",", "\\2C"))) + "]";
 
     /// <summary>
     /// A test VI's path as the runner must spell it: relative to the runner's own directory, with
@@ -3367,6 +3441,24 @@ internal sealed class TestTools(LvaiConnection connection)
     /// <summary>A setup VI as the test calls it: its Call target and its own terminals.</summary>
     internal sealed record SetupShape(string Target, IReadOnlyList<Terminal> Terminals);
 
+    /// <summary>
+    /// A case that leaves a REQUIRED input of the subject unwired: the test VI would be written and
+    /// broken ("required input 'Text' is not wired"), reported only after LabVIEW read it. Refused
+    /// before anything is written, naming case and terminal (loop re-test of 2026-11-30). `error in`
+    /// is left out - the generator wires a no-error constant into it.
+    /// </summary>
+    internal static string? RequiredInputFault(IReadOnlyList<Case> cases, IReadOnlyList<Terminal> terminals)
+    {
+        var missing = cases.SelectMany(c => terminals
+                .Where(t => t.IsInput && t.Required && !ConnectorPane.IsErrorIn(t.Name) && !c.Inputs.ContainsKey(t.Name))
+                .Select(t => $"case '{c.Label}' leaves '{t.Name}' unwired"))
+            .ToList();
+        return missing.Count == 0
+            ? null
+            : "The subject marks these inputs REQUIRED, and a call that leaves one unwired is broken: " +
+              string.Join("; ", missing) + ". Give each case a value for them.";
+    }
+
     internal sealed record Case(string Label, Dictionary<string, string> Inputs,
                                Dictionary<string, string> Expect,
                                IReadOnlyList<SetupCall>? Setup = null, double? Tolerance = null)
@@ -3494,7 +3586,8 @@ internal sealed class TestTools(LvaiConnection connection)
         }
     }
 
-    internal sealed record Terminal(string Name, string Type, bool IsInput, string? Connection = null)
+    internal sealed record Terminal(string Name, string Type, bool IsInput, string? Connection = null,
+                                    string? TypedefPath = null)
     {
         /// <summary>An omitted `connection` is how LabVIEW writes REQUIRED.</summary>
         public bool Required => Connection is null ||
@@ -3505,7 +3598,23 @@ internal sealed class TestTools(LvaiConnection connection)
                 t!["name"]!.GetValue<string>(),
                 t["type"]!.GetValue<string>(),
                 t["direction"]!.GetValue<string>() == "input",
-                t["connection"]?.GetValue<string>()))];
+                t["connection"]?.GetValue<string>(),
+                t["typedefPath"]?.GetValue<string>()))];
+    }
+
+    /// <summary>
+    /// A case's input constant, named after the terminal it feeds - and, when that terminal is a
+    /// TYPEDEF, bound to it with ctl= so lvai_generate_vi replaces it from the .ctl (step
+    /// controlLook). Before 2026-11-30 every case's constant was the bare type and carried the
+    /// same label, so lvai_bind_typedef_constants - which finds a constant by label - reached only
+    /// the first, and the dots on the others stayed (integration test, F7: three `Mode` constants).
+    /// </summary>
+    internal static string InputConstant(int uid, Terminal terminal, string value, string? label = null)
+    {
+        var line = Constant(uid, terminal.Type, ValueFor(terminal.Type, value), label ?? terminal.Name);
+        return terminal.TypedefPath is { Length: > 0 } ctl && File.Exists(ctl)
+            ? line.Replace(" type=\"", $" ctl=\"{EscapeValue(Path.GetFullPath(ctl))}\" type=\"")
+            : line;
     }
 
     /// <summary>
@@ -3703,8 +3812,19 @@ internal sealed class TestTools(LvaiConnection connection)
     /// own `\0A` spelling would come out of the backslash rule above as `\5C0A`.
     /// </summary>
     internal static string EscapeValue(string value) =>
-        AuthoredEscape.Replace(Escape(value), "\\5C")
-                     .Replace("\r", "&#13;").Replace("\n", "&#10;").Replace("\t", "&#9;");
+        ControlCharacter.Replace(
+            AuthoredEscape.Replace(Escape(value), "\\5C")
+                         .Replace("\r", "&#13;").Replace("\n", "&#10;").Replace("\t", "&#9;"),
+            m => $"\\{(int)m.Value[0]:X2}");
+
+    /// <summary>
+    /// Any other CONTROL CHARACTER (ESC, ETB, ...) is written as AIXML's `\1B`: raw in an attribute
+    /// it is not XML at all, and a test case with ESC in a string - the 2026-11-28 request's point
+    /// 15 - made the whole test document "not well-formed XML" and wrote no test VI (loop
+    /// re-test of 2026-11-30). Replaced AFTER the backslash rule, so its own backslash stays.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex ControlCharacter =
+        new("[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]");
 
     /// <summary>
     /// A backslash that does NOT already start AIXML's `\2C` (comma) or `\5C` (backslash). Those two

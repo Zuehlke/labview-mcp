@@ -149,6 +149,54 @@ internal static class DefaultIcon
         return step;
     }
 
+    /// <summary>
+    /// The `icon` step that puts a KEPT icon back (lvai_generate_vi over an existing VI, request of
+    /// 2026-11-28 point 9): the 32x32 PNG read out of the old file before it was overwritten, set
+    /// with lvai_set_vi_icon's image route; a VI that was source-only stays so.
+    /// </summary>
+    internal static async Task<JsonObject> ApplyImageAsync(LvaiConnection connection, string viPath, string png,
+        string? backend, int timeoutSeconds, CancellationToken ct)
+    {
+        var step = new JsonObject { ["step"] = "icon", ["viPath"] = viPath, ["fromImage"] = png };
+        try
+        {
+            var compiledBefore = BulkTools.ContainsCompiledCode(viPath);
+            var answer = await new IconTools(connection).SetViIconAsync(viPath, iconImagePath: png,
+                timeoutSeconds: timeoutSeconds, ct: ct, backend: backend);
+            var parsed = JsonNode.Parse(answer) as JsonObject;
+            var ok = parsed?["ok"]?.GetValue<bool>() == true;
+            step["ok"] = ok;
+            if (!ok) step["answer"] = parsed;
+            if (ok && !compiledBefore && BulkTools.ContainsCompiledCode(viPath))
+            {
+                await new DiagramCleanup(connection).StripCompiledAsync(viPath, timeoutSeconds, ct);
+                step["stripCompiled"] = !BulkTools.ContainsCompiledCode(viPath);
+            }
+        }
+        catch (Exception e)
+        {
+            step["ok"] = false;
+            step["error"] = e.Message;
+        }
+        if (step["ok"]?.GetValue<bool>() != true)
+            step["note"] = "THE PREVIOUS ICON WAS NOT PUT BACK - the VI is written and otherwise unaffected. " +
+                           "Set it with lvai_set_vi_icon.";
+        return step;
+    }
+
+    /// <summary>
+    /// Whether a 32x32 icon PNG is the composer's own default - the skeleton's icon every VI carries
+    /// until an icon is drawn - so a regeneration draws a derived one instead of keeping it.
+    /// </summary>
+    internal static bool IsBlankIcon(string png)
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return false;
+        var blank = Path.Combine(setup.PartsDirectory, "skeleton", "skeleton_icl8.png");
+        if (!File.Exists(blank)) return false;
+        try { return PngPixels.Compare(png, blank).Status == "OK"; }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException) { return false; }
+    }
+
     /// <summary>Append the icon step to a tool answer that has `steps`; ok is not changed.</summary>
     internal static string AppendTo(string answer, JsonObject step)
     {

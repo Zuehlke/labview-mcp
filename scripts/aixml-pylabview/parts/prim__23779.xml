@@ -1,0 +1,81 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/23779" source="&lt;labview&gt;\examples/Data Communication/Shared Variable/Shared Variable Client - Variable API.vi"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="Refnum" RefType="UsrDefndTag" Ident="Variable" FirstClient="1" TypeName="Variable" Format="inline"><TypeDesc Type="Tag" Prop1="0xFFFFFFFF" TagType="UserDefined" Format="inline"><Ident>Variable</Ident>
+        <LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          <Attributes>
+            <LVVariant Name="NI_VAR_DATATYPE" HasVarItem2="1" VarType2="0" Version="auto">
+              <DataType Index="0" Type="NumFloat64" Prop1="0" Format="inline" Label="DBL" />
+              <DataFill>
+                <DBL>0</DBL>
+                </DataFill>
+              </LVVariant>
+            </Attributes>
+          </LVVariant>
+        </TypeDesc><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="DBL" /><TypeDesc Type="Cluster" Format="inline" Label="Shared Variable Dynamic Access"><TypeDesc Type="UnitUInt8" Prop1="0" Format="inline" Label="Read Access"><EnumLabel>Allowed</EnumLabel>
+        <EnumLabel>Required</EnumLabel>
+        <EnumLabel>None</EnumLabel>
+        </TypeDesc><TypeDesc Type="UnitUInt8" Prop1="0" Format="inline" Label="Write Access"><EnumLabel>Allowed</EnumLabel>
+        <EnumLabel>Required</EnumLabel>
+        <EnumLabel>None</EnumLabel>
+        </TypeDesc></TypeDesc></types><heap><SL__arrayElement class="sharedVariableDynamicOpen" uid="2431">
+        <objFlags>512</objFlags>
+        <termList elements="6">
+          <SL__arrayElement class="term" uid="2435">
+            <objFlags>32768</objFlags>
+            <dco class="sharedVariableDynamicDCO" uid="2433">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(13)</typeDesc>
+              <termBounds>(0, 0, 8, 8)</termBounds>
+              <terminal_ID>0B</terminal_ID>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2438">
+            <dco class="sharedVariableDynamicDCO" uid="2436">
+              <objFlags>513</objFlags>
+              <typeDesc>TypeID(14)</typeDesc>
+              <termBounds>(0, 24, 8, 32)</termBounds>
+              <terminal_ID>03</terminal_ID>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2441">
+            <dco class="sharedVariableDynamicDCO" uid="2439">
+              <objFlags>512</objFlags>
+              <typeDesc>TypeID(15)</typeDesc>
+              <termBounds>(24, 0, 32, 8)</termBounds>
+              <terminal_ID>08</terminal_ID>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2444">
+            <dco class="sharedVariableDynamicDCO" uid="2442">
+              <objFlags>513</objFlags>
+              <typeDesc>TypeID(16)</typeDesc>
+              <termBounds>(24, 24, 32, 32)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2447">
+            <objFlags>32768</objFlags>
+            <dco class="sharedVariableDynamicDCO" uid="2445">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(17)</typeDesc>
+              <termBounds>(8, 0, 16, 8)</termBounds>
+              <terminal_ID>0A</terminal_ID>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2450">
+            <dco class="sharedVariableDynamicDCO" uid="2448">
+              <objFlags>512</objFlags>
+              <typeDesc>TypeID(18)</typeDesc>
+              <termBounds>(16, 8, 32, 16)</termBounds>
+              <terminal_ID>06</terminal_ID>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(238, 266, 270, 298)</bounds>
+        <shortCount>4</shortCount>
+        <clumpNum>458755</clumpNum>
+        <SharedVariableDynamicResID>5CE3</SharedVariableDynamicResID>
+        </SL__arrayElement>
+      </heap></part>

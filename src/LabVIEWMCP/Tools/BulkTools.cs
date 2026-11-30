@@ -56,6 +56,9 @@ internal sealed class BulkTools(LvaiConnection connection)
         A `.vim` target is refused (use lvai_make_malleable). A fault LabVIEW would accept silently
         and that cannot be repaired (`danglingParent`, `uidParentContradictsNesting`,
         `noRequiredInput`) stops it before anything is written.
+        REGENERATING AN EXISTING VI (export, edit, generate): its icon is kept when no `icon` is
+        given (`keptFromPreviousVi`), and the reader's export names every bound typedef instance
+        with ctl=, so the bindings - and the controls' descriptions - come back.
         `ok` is false when the pane breaches NI's style guide; the corrected conIdx values come back
         to paste into the AIXML. `ok: false` with `paneViolations` > 0 or `failedAtStep:
         execState` still means the .vi WAS WRITTEN. `diagramSize.withinBudget: false` (over
@@ -161,6 +164,11 @@ internal sealed class BulkTools(LvaiConnection connection)
                 new { aiXmlFilePath, nothingWritten = true }), choice);
         }
         var cleanDiagram = cleanUpDiagram ?? measureDiagram;
+        // A REGENERATION KEEPS THE VI'S ICON: an existing VI's 32x32 icon is read out (pylabview, no
+        // LabVIEW) before it is overwritten and put back instead of a derived one - unless an `icon`
+        // was asked for. An AF build (request of 2026-11-28, point 9) lost every icon on each edit.
+        var keptIcon = icon is null && measureDiagram && !openVI
+            ? await SaveExistingIconAsync(viPath, timeoutSeconds, ct) : null;
         string answer;
         try
         {
@@ -177,9 +185,48 @@ internal sealed class BulkTools(LvaiConnection connection)
                                                        : WithExecTrailerIgnored(answer, aiXmlFilePath);
         if (xnodes.Count > 0)
             answer = await WithXNodesPlacedAsync(answer, viPath, xnodes, timeoutSeconds, ct);
-        return await WithIconAsync(answer, viPath, icon, measureDiagram && !openVI && KeptForOlderLabView(viPath) is null,
-                                   choice.Name,
-                                   timeoutSeconds, ct);
+        try
+        {
+            return await WithIconAsync(answer, viPath, icon, measureDiagram && !openVI && KeptForOlderLabView(viPath) is null,
+                                       choice.Name,
+                                       timeoutSeconds, ct, keptIcon);
+        }
+        finally
+        {
+            if (keptIcon is not null)
+                try { Directory.Delete(Path.GetDirectoryName(keptIcon)!, recursive: true); }
+                catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// The 32x32 icon of a VI that is about to be overwritten, as a PNG in a temp folder - read with
+    /// pylabview, no LabVIEW - or null when there is no VI, no pylabview, or the VI carries LabVIEW's
+    /// blank default (nothing worth keeping).
+    /// </summary>
+    internal async Task<string?> SaveExistingIconAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!File.Exists(viPath) || PyLabview.Locate() is null) return null;
+        var dir = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "kept-icons", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var answer = await new PyLabviewTools(connection).ExtractAsync(viPath, dir, annotate: false,
+                                                                            Math.Min(timeoutSeconds, 45), ct: ct);
+            var png = Directory.Exists(dir)
+                ? Directory.EnumerateFiles(dir, "*_icl8.png").FirstOrDefault() : null;
+            if (png is null || DefaultIcon.IsBlankIcon(png))
+            {
+                try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+                return null;
+            }
+            var kept = Path.Combine(dir, "kept-icon.png");
+            if (!IconImage.WritePylabviewIcl8AsLabview(png, kept)) File.Copy(png, kept, overwrite: true);
+            return kept;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -226,10 +273,17 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// whose class seed is still a path, repaired later by a Replace that keeps the icon).
     /// </summary>
     internal async Task<string> WithIconAsync(string answer, string viPath, string? icon, bool wanted,
-                                              string backend, int timeoutSeconds, CancellationToken ct)
+                                              string backend, int timeoutSeconds, CancellationToken ct,
+                                              string? keptIcon = null)
     {
         if (!wanted || !File.Exists(viPath) || Parsed(answer) is not JsonObject o) return answer;
         if (!IconWanted(o)) return answer;
+        if (keptIcon is not null && File.Exists(keptIcon))
+        {
+            var kept = await DefaultIcon.ApplyImageAsync(connection, viPath, keptIcon, backend, timeoutSeconds, ct);
+            kept["keptFromPreviousVi"] = true;
+            return DefaultIcon.AppendTo(answer, kept);
+        }
         var step = await DefaultIcon.ApplyAsync(connection, viPath, icon, DefaultIcon.Kind.Plain,
                                                 owner: null, backend, timeoutSeconds, ct);
         return DefaultIcon.AppendTo(answer, step);
@@ -265,7 +319,9 @@ internal sealed class BulkTools(LvaiConnection connection)
         try { text = File.ReadAllText(aiXmlFilePath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (aiXmlFilePath, null); }
         if (string.IsNullOrWhiteSpace(controlStyle)
-            && !System.Text.RegularExpressions.Regex.IsMatch(text, @"<(Control|Indicator)\b[^>]*\sctl\s*="))
+            // a Constant too: a document whose only ctl= sat on a Constant skipped the step and
+            // left the constant unbound, in silence (found 2026-11-29 on a queue's element type)
+            && !System.Text.RegularExpressions.Regex.IsMatch(text, @"<(Control|Indicator|Constant)\b[^>]*\sctl\s*="))
             return (aiXmlFilePath, null);
         var plan = ControlLook.Rewrite(text, controlStyle, LabViewContext.Resolve(aiXmlFilePath).Root);
         if (plan.Refusal is not null || plan.Aixml == text) return (aiXmlFilePath, plan);
@@ -372,12 +428,32 @@ internal sealed class BulkTools(LvaiConnection connection)
         try { text = File.ReadAllText(aiXmlFilePath); }
         catch (IOException) { return answer; }
         catch (UnauthorizedAccessException) { return answer; }
-        if (!AsksForReentrancy(text) || Parsed(answer) is not JsonObject o) return answer;
-        o["execTrailerIgnored"] = true;
-        o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp exec?> trailer asks for a " +
-                    "REENTRANT VI, and NI's converter ignores everything after </VI>: this VI is NOT " +
-                    "reentrant. Generate it on the pylabview backend, which writes the trailer.";
+        var reentrant = AsksForReentrancy(text);
+        var window = AsksForWindowBehavior(text);
+        if (!(reentrant || window) || Parsed(answer) is not JsonObject o) return answer;
+        if (reentrant)
+        {
+            o["execTrailerIgnored"] = true;
+            o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp exec?> trailer asks for a " +
+                        "REENTRANT VI, and NI's converter ignores everything after </VI>: this VI is NOT " +
+                        "reentrant. Generate it on the pylabview backend, which writes the trailer.";
+        }
+        if (window)
+        {
+            o["windowTrailerIgnored"] = true;
+            o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp window?> trailer asks for a " +
+                        "window behavior NI's converter does not write (it ignores everything after </VI>): " +
+                        "set it with lvai_set_vi_execution windowBehavior, or generate on pylabview.";
+        }
         return o.ToJsonString(Indented);
+    }
+
+    /// <summary>A <c>&lt;?lvmcp window behavior?&gt;</c> trailer asking for anything but the default.</summary>
+    internal static bool AsksForWindowBehavior(string aixml)
+    {
+        var end = aixml.LastIndexOf("</VI>", StringComparison.Ordinal);
+        return end >= 0 && System.Text.RegularExpressions.Regex.IsMatch(aixml[end..],
+            @"<\?lvmcp\s+window\s+behavior=""(?!default"")[^""]+""");
     }
 
     internal static bool AsksForReentrancy(string aixml)
@@ -532,10 +608,19 @@ internal sealed class BulkTools(LvaiConnection connection)
             }
 
             var composed = choice.Name == AixmlBackend.PyLabview;
-            var convert = await aixml.ConvertAixmlToViAsync(throwaway?.Path ?? aiXmlFilePath,
+            // ON pylabview THE PATTERN IS COMPOSED IN, not only repaired afterwards (see
+            // AixmlComposer.DefaultPane); the repair below then finds it in place
+            var paneBefore = AixmlComposer.DefaultPane.Value;
+            if (composed && panePattern is { } composePane) AixmlComposer.DefaultPane.Value = composePane;
+            string convert;
+            try
+            {
+                convert = await aixml.ConvertAixmlToViAsync(throwaway?.Path ?? aiXmlFilePath,
                                                             viPath, openVI, timeoutSeconds,
                                                             checkExecutable: composed,
                                                             backend: choice.Name, ct: ct);
+            }
+            finally { AixmlComposer.DefaultPane.Value = paneBefore; }
             steps.Add(Step("convert", convert));
             // A WRITTEN but BROKEN VI answers ok:false too, which Failed() reads as a failure, so
             // this is decided first: until 2026-10-14 such a VI was reported as "the composer
@@ -1241,6 +1326,10 @@ internal sealed class BulkTools(LvaiConnection connection)
         // made into the copy, and the pane's warnings when there are any
         var preCheck = (Named("validate")?["answer"] as JsonObject)?["preCheck"] ?? convertAnswer?["preCheck"];
         if (preCheck is not null) compact["preCheck"] = preCheck.DeepClone();
+        // a class method composed as its member: the class file was edited, which the caller
+        // must know (ClassMemberListing)
+        if (convertAnswer?["classMembership"] is JsonObject classMembership)
+            compact["classMembership"] = classMembership.DeepClone();
         if ((Named("repair")?["answer"] as JsonObject)?["repairs"] is { } repairs)
             compact["repairs"] = repairs.DeepClone();
         if (full["paneWarnings"] is JsonValue pw && pw.TryGetValue<int>(out var paneWarnings)

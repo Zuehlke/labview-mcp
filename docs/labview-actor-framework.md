@@ -331,7 +331,9 @@ omits that step, which is sound here: it only matters when the actor lives in a 
 
 ### The complete pipeline, payload and Send VI included
 
-**This is `lvai_create_message_class`.** It takes the actor's `.lvclass` and a method NAME — the
+**This is `lvai_create_message_class`.** (Since 2026-11-29 it opens the project again after
+listing the class ONLY if the project was active before the call; one it opened itself is left
+closed, `projectLeftClosed` - an AF build found it left open, request of 2026-11-28, point 1.) It takes the actor's `.lvclass` and a method NAME — the
 extension is optional — and defaults everything else: the class is `<method> Msg`, the folder sits
 beside the actor's own, and the template and `Message.lvclass` come from the LabVIEW installation
 the actor's **own parent links** land in, so they can never be from a different install than the

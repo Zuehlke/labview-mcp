@@ -14,7 +14,7 @@ namespace LabVIEWMcp.Infra;
 ///     and silently ignored, the control stays 0;
 ///   * a 2D array crosses as ONE rectangular array, and enumerating it flattens the rows.
 /// An ARRAY OF CLUSTERS crosses as object[] of object[] (measured 2026-11-01).
-/// What is not covered is refused by name rather than guessed: a waveform, a timestamp, a
+/// What is not covered is refused by name rather than guessed: a waveform, a
 /// refnum, a variant, a 2D array of clusters. A NAMED session (IVI, VISA, a DAQmx task) is not
 /// refused but marked, <see cref="NamedSession"/>, and set by a composed helper instead.
 /// </summary>
@@ -62,11 +62,24 @@ internal static class ComValues
         if (Floats.Contains(type))
         {
             if (double.TryParse(text.Trim(), NumberStyles.Float, Invariant, out var d)) return d;
-            problem = $"'{text}' is not a number (write it with a decimal point, not a comma)";
+            if (NonFinite(text) is { } special) return special;
+            problem = $"'{text}' is not a number (write it with a decimal point, not a comma; " +
+                      "infinity as inf, -inf or Infinity, not-a-number as NaN)";
             return null;
         }
 
         if (Integers.TryGetValue(type, out var range)) return Integer(text, type, range, out problem);
+
+        // A TIMESTAMP crosses COM as a DATE, which LabVIEW reads as LOCAL time: written as ISO
+        // 8601 or LabVIEW seconds since 1904 (the composer's literal), set as a local DateTime.
+        // Refused until 2026-11-29 (request of 2026-11-28, point 7).
+        if (type == "timestamp")
+        {
+            if (Timestamp(text) is { } utc) return utc.ToLocalTime();
+            problem = $"'{text}' is not a timestamp - write ISO 8601 (2026-11-29T12:34:56.789Z) or " +
+                      "LabVIEW seconds since 1904 (3847000000.5)";
+            return null;
+        }
 
         // An enum or ring: the base type with its item names, `uint16{Off,On,Auto}`. An item name
         // is matched exactly, an index is taken as it is - and text that is neither is refused,
@@ -292,7 +305,19 @@ internal static class ComValues
     {
         problem = null;
         System.Xml.Linq.XElement root;
-        try { root = System.Xml.Linq.XElement.Parse(xml.Trim()); }
+        // CheckCharacters off: a string element may hold ESC or ETB, raw or as &#x1B; - which is how
+        // this tool's own `xml` output writes them (LvNativeValue.ToXmlText). Refused before
+        // 2026-11-30, so a value read back could not be sent in again.
+        // A RAW control character is refused by the reader whatever CheckCharacters says; as a
+        // character reference it is read (measured with the test below), so raw ones become those.
+        var text = System.Text.RegularExpressions.Regex.Replace(xml.Trim(), "[\u0000-\u0008\u000B\u000C\u000E-\u001F]",
+            m => $"&#x{(int)m.Value[0]:X2};");
+        try
+        {
+            using var reader = System.Xml.XmlReader.Create(new StringReader(text),
+                new System.Xml.XmlReaderSettings { CheckCharacters = false });
+            root = System.Xml.Linq.XElement.Load(reader);
+        }
         catch (System.Xml.XmlException e)
         {
             problem = $"not well-formed XML: {e.Message}";
@@ -408,11 +433,42 @@ internal static class ComValues
         return null;
     }
 
+    /// <summary>LabVIEW's epoch: 1904-01-01 00:00:00 UTC.</summary>
+    internal static readonly DateTime LabviewEpoch = new(1904, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// A timestamp literal as the composer reads it (aixml2vi.timestamp_hex): ISO 8601 - an offset
+    /// or Z, none read as UTC - or LabVIEW seconds since 1904. Null when it is neither.
+    /// </summary>
+    internal static DateTime? Timestamp(string text)
+    {
+        var s = text.Trim();
+        if (s.Length == 0) return null;
+        if (decimal.TryParse(s, NumberStyles.Float, Invariant, out var seconds))
+            return LabviewEpoch.AddTicks((long)decimal.Round(seconds * TimeSpan.TicksPerSecond));
+        return DateTimeOffset.TryParse(s, Invariant, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                                       out var parsed) && s.Contains('-')
+            ? parsed.UtcDateTime : null;
+    }
+
+    /// <summary>
+    /// A timestamp read over COM - a DATE, LOCAL time with no zone - as an ISO 8601 UTC literal the
+    /// composer and FromText take back. It read `01/01/2000 01:00:00` (local, culture-shaped) until
+    /// 2026-11-29. A DATE carries about a microsecond at today's dates.
+    /// </summary>
+    internal static string FormatTimestamp(DateTime value)
+    {
+        var utc = value.Kind == DateTimeKind.Utc ? value
+            : DateTime.SpecifyKind(value, DateTimeKind.Local).ToUniversalTime();
+        return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", Invariant).TrimEnd('.') + "Z";
+    }
+
     /// <summary>A .NET value from GetControlValue, written as an AIXML literal.</summary>
     public static string Format(object? value) => value switch
     {
         null => "",
         string s => s,
+        DateTime t => FormatTimestamp(t),
         bool b => b ? "true" : "false",
         double d => d.ToString("R", Invariant),
         float f => f.ToString("R", Invariant),
@@ -720,6 +776,19 @@ internal static class ComValues
         }
         return null;
     }
+
+    /// <summary>
+    /// LabVIEW's and the usual spellings of a non-finite number, any case: `inf`, `+inf`, `-inf`,
+    /// `Infinity`, `-Infinity`, `NaN`. Only `Infinity` passed before (request of 2026-11-28, point
+    /// 15: "an infinite DBL input must be written `Infinity`").
+    /// </summary>
+    internal static double? NonFinite(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "inf" or "+inf" or "infinity" or "+infinity" or "∞" or "+∞" => double.PositiveInfinity,
+        "-inf" or "-infinity" or "-∞" => double.NegativeInfinity,
+        "nan" or "+nan" or "-nan" => double.NaN,
+        _ => null,
+    };
 
     private static string Unescape(string text) =>
         System.Text.RegularExpressions.Regex.Replace(text, @"\\([0-9A-Fa-f]{2})",

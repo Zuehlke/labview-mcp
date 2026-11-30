@@ -1,0 +1,90 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/23781" source="&lt;labview&gt;\examples/Data Communication/Shared Variable/Shared Variable Client - Variable API.vi"><types><TypeDesc Type="Refnum" RefType="UsrDefndTag" Ident="Variable" FirstClient="1" TypeName="Variable" Format="inline"><TypeDesc Type="Tag" Prop1="0xFFFFFFFF" TagType="UserDefined" Format="inline"><Ident>Variable</Ident>
+        <LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          <Attributes>
+            <LVVariant Name="NI_VAR_DATATYPE" HasVarItem2="1" VarType2="0" Version="auto">
+              <DataType Index="0" Type="NumFloat64" Prop1="0" Format="inline" Label="DBL" />
+              <DataFill>
+                <DBL>0</DBL>
+                </DataFill>
+              </LVVariant>
+            </Attributes>
+          </LVVariant>
+        </TypeDesc><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Refnum" RefType="UsrDefndTag" Ident="Variable" FirstClient="1" TypeName="Variable" Format="inline"><TypeDesc Type="Tag" Prop1="0xFFFFFFFF" TagType="UserDefined" Format="inline"><Ident>Variable</Ident>
+        <LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          <Attributes>
+            <LVVariant Name="NI_VAR_DATATYPE" HasVarItem2="1" VarType2="0" Version="auto">
+              <DataType Index="0" Type="NumFloat64" Prop1="0" Format="inline" Label="DBL" />
+              <DataFill>
+                <DBL>0</DBL>
+                </DataFill>
+              </LVVariant>
+            </Attributes>
+          </LVVariant>
+        </TypeDesc><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="DBL" /><TypeDesc Type="MeasureData" Flavor="TimeStamp" Format="inline" /></types><heap><SL__arrayElement class="sharedVariableDynamicRead" uid="2690">
+                <objFlags>512</objFlags>
+                <termList elements="6">
+                  <SL__arrayElement class="term" uid="2697">
+                    <objFlags>32768</objFlags>
+                    <dco class="sharedVariableDynamicDCO" uid="2695">
+                      <objFlags>128</objFlags>
+                      <typeDesc>TypeID(53)</typeDesc>
+                      <termBounds>(0, 0, 8, 8)</termBounds>
+                      <terminal_ID>0B</terminal_ID>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2700">
+                    <dco class="sharedVariableDynamicDCO" uid="2698">
+                      <objFlags>513</objFlags>
+                      <typeDesc>TypeID(54)</typeDesc>
+                      <termBounds>(0, 24, 8, 32)</termBounds>
+                      <terminal_ID>03</terminal_ID>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2703">
+                    <objFlags>32768</objFlags>
+                    <dco class="sharedVariableDynamicDCO" uid="2701">
+                      <objFlags>512</objFlags>
+                      <typeDesc>TypeID(55)</typeDesc>
+                      <termBounds>(24, 0, 32, 8)</termBounds>
+                      <terminal_ID>08</terminal_ID>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2706">
+                    <dco class="sharedVariableDynamicDCO" uid="2704">
+                      <objFlags>513</objFlags>
+                      <typeDesc>TypeID(56)</typeDesc>
+                      <termBounds>(24, 24, 32, 32)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2712">
+                    <dco class="sharedVariableDynamicDCO" uid="2710">
+                      <objFlags>513</objFlags>
+                      <typeDesc>TypeID(57)</typeDesc>
+                      <termBounds>(8, 24, 16, 32)</termBounds>
+                      <terminal_ID>02</terminal_ID>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2715">
+                    <dco class="sharedVariableDynamicDCO" uid="2713">
+                      <objFlags>1</objFlags>
+                      <typeDesc>TypeID(58)</typeDesc>
+                      <termBounds>(16, 16, 32, 24)</termBounds>
+                      <terminal_ID>01</terminal_ID>
+                      </dco>
+                    </SL__arrayElement>
+                  </termList>
+                <bounds>(164, 62, 196, 94)</bounds>
+                <shortCount>2</shortCount>
+                <clumpNum>589827</clumpNum>
+                <SharedVariableDynamicResID>5CE5</SharedVariableDynamicResID>
+                </SL__arrayElement>
+              </heap></part>

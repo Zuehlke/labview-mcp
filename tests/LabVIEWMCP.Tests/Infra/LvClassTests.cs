@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
@@ -773,4 +774,72 @@ public class LvClassTests : IDisposable
         Assert.Equal(1, LvClass.FieldsWithAccessors(withControl, 2));
     }
 
+
+    // ---------------------------------------------------------------- object fields
+
+    private string ClassFile(string folder, string name, string? library = null)
+    {
+        var dir = Path.Combine(_tree, folder);
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name + ".lvclass");
+        var lib = library is null ? "" : $"<Property Name=\"NI.Lib.ContainingLib\" Type=\"Str\">{library}</Property>";
+        File.WriteAllText(path, $"<?xml version='1.0' encoding='UTF-8'?><LVClass LVVersion=\"26008000\" Version=\"1.0\">{lib}</LVClass>");
+        return path;
+    }
+
+    /// <summary>An object field names its class by FILE; the qualified name, library first, is read
+    /// from that file and goes into the carrier's classes trailer, one per control. Requested by
+    /// an Actor Framework build (2026-11-28) whose actor could not hold its child enqueuers.</summary>
+    [Fact]
+    public void AnObjectFieldIsAClassTypedCarrierControlNamedInTheTrailer()
+    {
+        var own = ClassFile("Root", "Root Actor");
+        var enq = ClassFile("Enq", "Message Enqueuer", "Actor Framework.lvlib");
+        var json = "[{\"name\":\"Enqueuer\",\"class\":" + System.Text.Json.JsonSerializer.Serialize(enq) + "}," +
+                   "{\"name\":\"Children\",\"class\":" + System.Text.Json.JsonSerializer.Serialize(enq) + ",\"array\":true}]";
+        var objects = LvClass.ParseClassFields(json, own);
+
+        Assert.Equal("Actor Framework.lvlib:Message Enqueuer.lvclass", objects[0].QualifiedName);
+        Assert.False(objects[0].IsArray);
+        Assert.True(objects[1].IsArray);
+
+        var aixml = LvClass.CarrierAixml("Root Actor", LvClass.ParseFields("int32.Count"), objects);
+        Assert.Contains("_name=\"Enqueuer\" outputs=\"value:\" type=\"ref{UDClassInst}\" uid=\"4210\"", aixml);
+        Assert.Contains("_name=\"Children\" outputs=\"value:\" type=\"array{ref{UDClassInst}}\" uid=\"4220\"", aixml);
+        Assert.Contains("<?lvmcp classes uid=\"4210\" names=\"Actor Framework.lvlib:Message Enqueuer.lvclass\"?>", aixml);
+        // the controls are inside <VI>, the trailer after it - the composer reads it only there
+        Assert.True(aixml.IndexOf("Children", StringComparison.Ordinal) < aixml.IndexOf("</VI>", StringComparison.Ordinal));
+        Assert.True(aixml.IndexOf("<?lvmcp", StringComparison.Ordinal) > aixml.IndexOf("</VI>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnObjectFieldOfTheClassItselfOrWithoutAFileIsRefused()
+    {
+        var own = ClassFile("Root", "Root Actor");
+        var self = "[{\"name\":\"Me\",\"class\":" + System.Text.Json.JsonSerializer.Serialize(own) + "}]";
+        Assert.Contains("OWN type", Assert.Throws<ArgumentException>(() => LvClass.ParseClassFields(self, own)).Message);
+
+        var missing = "[{\"name\":\"X\",\"class\":" +
+                      System.Text.Json.JsonSerializer.Serialize(Path.Combine(_tree, "Gone.lvclass")) + "}]";
+        Assert.Contains("no .lvclass", Assert.Throws<ArgumentException>(() => LvClass.ParseClassFields(missing, own)).Message);
+        var relative = "[{\"name\":\"X\",\"class\":\"Gone.lvclass\"}]";
+        Assert.Contains("ABSOLUTE", Assert.Throws<ArgumentException>(() => LvClass.ParseClassFields(relative, own)).Message);
+        var unknownKey = "[{\"name\":\"X\",\"klass\":\"a\"}]";
+        Assert.Contains("klass", Assert.Throws<ArgumentException>(() => LvClass.ParseClassFields(unknownKey, own)).Message);
+    }
+
+    /// <summary>The class an Actor Framework request asked for, as LabVIEW saved it (2026-11-29):
+    /// no parent, and object fields of Message Enqueuer and an array of Child. Its Geneology also
+    /// carries the private data's type, and the reader read those two classes as ANCESTORS -
+    /// inheritsFrom Message Enqueuer.</summary>
+    [Fact]
+    public void AnObjectFieldsClassIsNotReadAsAnAncestor()
+    {
+        var info = LvClass.Read(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures",
+                                             "object-fields", "Root Actor.lvclass"));
+
+        Assert.DoesNotContain("Message Enqueuer.lvclass", info.Ancestors);
+        Assert.DoesNotContain("Child.lvclass", info.Ancestors);
+        Assert.Null(info.BaseClass);
+    }
 }

@@ -19,6 +19,7 @@ public sealed class ViExecutionSettingsTests
               <Execution2 InlinableDiagram="1" SourceOnly="1" InlineIfPossible="0" ShouldInline="0" ClearIndMask="0" DefaultErrorHandling="0" />
               <Instrument Type="Standard" DebugCapable="1" InStBit13="0" />
               <Flags0C AutoHndlMenus="1" />
+              <Flags12 WndFloatUnk1="0" WndBit2="1" WndCanClose="1" WndCanResize="1" WndCanMinimize="1" WndTransparent="0" WndFloatUnk9="0" />
               <Unknown Flags10="3" InlineStg="1" Field8C="4294967295" />
             </Section>
           </LVSR>
@@ -130,6 +131,30 @@ public sealed class ViExecutionSettingsTests
     {
         var plan = ViExecutionSettings.Resolve(new(Priority: "urgent", ExecutionSystem: "gpu", Reentrancy: "pooled"));
         Assert.Equal(3, plan.Problems.Count);
+    }
+
+    /// <summary>
+    /// Window behavior, Flags12 (measured 2026-11-29, request point 14 of 2026-11-28): WndBit0 modal,
+    /// WndFloatUnk1 floating/auto-hide, plus WndBit10 floating. pylabview writes no attribute for
+    /// an unnamed bit that is 0 - the fixture's record is MA Target.vi's as pylv_extract wrote it - so
+    /// the patch ADDS WndBit0 and WndBit10 rather than reporting them missing.
+    /// </summary>
+    [Theory]
+    [InlineData("modal", "modal", "1", "0", "0")]
+    [InlineData("Floating", "floating", "0", "1", "1")]
+    [InlineData("floating auto hide", "floating/auto-hide", "0", "1", "0")]
+    [InlineData("default", "default", "0", "0", "0")]
+    public void Window_behavior_sets_the_measured_Flags12_bits(string asked, string reads, string bit0, string float1, string bit10)
+    {
+        Assert.Equal("default", (string?)ViExecutionSettings.Read(Bundle)["windowBehavior"]);
+        var text = Apply(new(WindowBehavior: asked));
+        var flags12 = System.Text.RegularExpressions.Regex.Match(text, "<Flags12 [^>]*>").Value;
+        Assert.Contains($"WndBit0=\"{bit0}\"", flags12);
+        Assert.Contains($"WndFloatUnk1=\"{float1}\"", flags12);
+        Assert.Contains($"WndBit10=\"{bit10}\"", flags12);
+        Assert.EndsWith(" />", flags12);
+        Assert.Equal(reads, (string?)ViExecutionSettings.Read(text)["windowBehavior"]);
+        Assert.Single(ViExecutionSettings.Resolve(new(WindowBehavior: "dialog")).Problems);
     }
 
     [Fact]

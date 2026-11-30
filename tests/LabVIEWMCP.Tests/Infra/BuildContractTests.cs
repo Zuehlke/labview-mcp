@@ -63,6 +63,27 @@ public class BuildContractTests
             Doc("{\"path\": \"A.vi\", \"inputs\": [{\"name\": \"S\", \"type\": \"@Nope\", \"conIdx\": 0}]}"));
     }
 
+    /// <summary>A NESTED `@Name` - inside an array or cluster, and inside another named type - is
+    /// expanded too; until 2026-11-29 only a whole-type `@Name` was (field report 2026-11-28).</summary>
+    [Fact]
+    public void ANestedNamedTypeIsExpanded()
+    {
+        var types = "\"types\": {\"Range\": \"cluster{double.Min,double.Max}\", " +
+                    "\"Range Set\": \"array{@Range}\", \"Config\": \"cluster{@Range.range,int32.n}\"},";
+        var doc = Doc("{\"path\": \"A.vi\", \"kind\": \"existing\", \"inputs\": [" +
+                      "{\"name\": \"C\", \"type\": \"@Config\", \"conIdx\": 0}," +
+                      "{\"name\": \"R\", \"type\": \"@Range Set\", \"conIdx\": 1}," +
+                      "{\"name\": \"L\", \"type\": \"array{@Range}\", \"conIdx\": 2}]}", types);
+
+        Assert.Equal("cluster{cluster{double.Min,double.Max}.range,int32.n}", doc.Vis[0].Inputs[0].Type);
+        Assert.Equal("array{cluster{double.Min,double.Max}}", doc.Vis[0].Inputs[1].Type);
+        Assert.Equal("array{cluster{double.Min,double.Max}}", doc.Vis[0].Inputs[2].Type);
+
+        var e = Assert.Throws<ArgumentException>(() =>
+            Doc("{\"path\": \"A.vi\", \"inputs\": [{\"name\": \"S\", \"type\": \"array{@Nope}\", \"conIdx\": 0}]}"));
+        Assert.Contains("@Nope", e.Message);
+    }
+
     [Fact]
     public void ALooseVIBesideAModuleVIOfTheSameNameIsNamedAndABareCallIsAmbiguous()
     {

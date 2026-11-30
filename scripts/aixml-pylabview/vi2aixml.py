@@ -431,13 +431,35 @@ def _flat_decode(tree, b, pos):
         return escape_value(lvheap.value_text(b[pos + 4:pos + 4 + n])), pos + 4 + n
     if t == "MeasureData" and lvheap.type_key(tree) == "MeasureData.TimeStamp":
         # a TIMESTAMP in a cluster: 16 bytes, written EMPTY by NI as on its own (`[0,Doe,John,]`,
-        # the Channels sorting examples, 2026-11-06) - the cluster was left undecoded until then
-        return "", pos + 16
+        # the Channels sorting examples, 2026-11-06); a non-zero one as the composer's literal
+        return timestamp_text(b[pos:pos + 16]), pos + 16
     if t == "LVVariant":
         if b[pos + 4:pos + 20] == EMPTY_VARIANT_TAIL:
             return "", pos + 20
         raise ValueError("a variant holding data")
     raise ValueError("no flattened form known for %s" % t)
+
+
+def timestamp_text(b):
+    """16 flattened timestamp bytes -> the literal aixml2vi.timestamp_hex writes back to the same
+    bytes: "" for zero, ISO 8601 UTC where whole microseconds reproduce them exactly, else LabVIEW
+    seconds since 1904 as a decimal (a timestamp LabVIEW took from the clock)."""
+    import datetime
+    import decimal
+    if len(b) < 16 or not any(b[:16]):
+        return ""
+    whole, frac = struct.unpack(">qQ", bytes(b[:16]))
+    total = decimal.Decimal(whole) + decimal.Decimal(frac) / decimal.Decimal(1 << 64)
+    micros = (total * 1000000).to_integral_value(rounding=decimal.ROUND_HALF_EVEN)
+    epoch = datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)
+    try:
+        dt = epoch + datetime.timedelta(microseconds=int(micros))
+        iso = dt.strftime("%Y-%m-%dT%H:%M:%S") + (".%06d" % dt.microsecond).rstrip("0").rstrip(".") + "Z"
+        if aixml2vi.timestamp_hex(iso) == bytes(b[:16]).hex().upper():
+            return escape_value(iso)
+    except (OverflowError, ValueError):
+        pass
+    return format(total.normalize(), "f")
 
 
 def _unwrap(tree):
@@ -527,11 +549,10 @@ def _decode_value(tree, hexstr):
         # 139 VIs of the vi.lib sweep that noted one (2026-11-08); one holding data still raises
         return _flat_decode(tree, bytes.fromhex(hexstr) if hexstr else b"", 0)[0]
     if tree.get("Type") == "MeasureData" and lvheap.type_key(tree) == "MeasureData.TimeStamp":
-        # a TIMESTAMP constant: AIXML carries none and NI writes it empty. The ZERO time is that
-        # empty value, so it is no loss (11 of 12 sampled, vi.lib sweep 2026-11-08); any other
-        # stays undecoded and noted - the composer would write zero
+        # a TIMESTAMP constant: NI writes it empty, the ZERO time. Any other is written as the
+        # composer's literal since 2026-11-29 (timestamp_text; it stayed undecoded until then)
         b = bytes.fromhex(hexstr) if hexstr else b""
-        return "" if not any(b[:16]) else None
+        return timestamp_text(b[:16])
     t = tree.get("Type")
     if t and t.startswith("Unit"):
         t = "Num" + t[4:]   # a ring or enum holds its base number
@@ -742,6 +763,36 @@ def link_file(path, caller_file):
     return m if m and os.path.isfile(m) else None
 
 
+def dispatch_owner(class_file, vi_name, depth=0):
+    """A dynamic dispatch call's link names the class of the object WIRED to it and the method by
+    name (DyOM `Fast Worker.lvclass` + `Run Job.vi`, path to the .lvclass) - and the method may be
+    an ANCESTOR's: Run Job.vi is a member of Worker.lvclass only. Walks the class file's `Parent`
+    item up to the class that lists the VI and answers its qualified name, or None when the chain
+    leaves what can be read. Writing the wired class's name made a target that does not exist, and
+    composing it CRASHED LabVIEW on load (integration test of 2026-11-30, Check Dispatch.vi)."""
+    if depth > 32 or not class_file or not os.path.isfile(class_file):
+        return None
+    try:
+        with open(class_file, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    members = {html.unescape(m) for m in re.findall(r'<Item Name="([^"]+)" Type="VI"', text)}
+    if vi_name in members:
+        lib = re.search(r'<Property Name="NI\.Lib\.ContainingLib"[^>]*>([^<]+)<', text)
+        return ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(class_file)])
+    parent = re.search(r'<Item Name="[^"]+" Type="Parent" URL="([^"]+)"', text)
+    if not parent:
+        return None
+    url = html.unescape(parent.group(1))
+    if url.startswith("/<"):
+        comps = url.lstrip("/").split("/")
+        nxt = link_file((1, comps), None)
+    else:
+        nxt = os.path.normpath(os.path.join(class_file, *url.split("/")))
+    return dispatch_owner(nxt, vi_name, depth + 1)
+
+
 def callee_slots(path):
     """A VI file -> {conIdx: terminal label}, read off its front panel heap: the pane's `cons`
     array (sparse - an element carries `index=` only where it jumps) names each slot's fPDCO, and
@@ -891,6 +942,57 @@ def link_target_text(path, caller_file):
             where = os.path.dirname(where) if c == "" else os.path.join(where, c)
         return where
     return "\\".join(comps)
+
+
+def typedef_links_by_uid(main, vi_file):
+    """Heap uid -> absolute .ctl path of every TYPEDEF instance the VI links (TDCC in LIfp and
+    LIbd): a link's LinkOffsetList names the uids of the objects bound to it - 0x78 = 120 for a
+    control exported as uid="120" (measured 2026-11-29) - and its LinkSavePathRef the file,
+    relative to the VI (an empty component is one level up) or absolute."""
+    out = {}
+    for sec in ("LIfp", "LIbd"):
+        block = main.find(sec)
+        if block is None:
+            continue
+        for tdcc in block.iter("TDCC"):
+            pref = tdcc.find("LinkSavePathRef")
+            if pref is None:
+                continue
+            comps = [s.text or "" for s in pref.findall("String")]
+            kind = int(pref.get("TpVal") or 0)
+            path = link_target_text((kind, comps), vi_file)
+            if not path.lower().endswith(".ctl"):
+                continue
+            if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
+                path = comps[0] + ":\\" + "\\".join(comps[1:])
+            for off in tdcc.findall("LinkOffsetList/Offset"):
+                try:
+                    out[str(int(off.text, 16))] = os.path.normpath(path)
+                except (TypeError, ValueError):
+                    pass
+    return out
+
+
+def set_typedef_ctls(root, main, vi_file):
+    """`ctl=` on every exported Control, Indicator and labelled Constant that is a typedef
+    instance in the file, so export -> edit -> lvai_generate_vi binds it again (controlLook)
+    instead of composing an unbound copy (request of 2026-11-28, point 9: "drops typedef
+    bindings on panes"). A Constant only with a label no other Constant carries - it is found by
+    its label - and only where the .ctl exists."""
+    links = typedef_links_by_uid(main, vi_file)
+    if not links:
+        return
+    import collections
+    labels = collections.Counter(e.get("_name") for e in root.iter("Constant") if e.get("_name"))
+    for el in root.iter():
+        if el.tag not in ("Control", "Indicator", "Constant") or el.get("ctl"):
+            continue
+        path = links.get(el.get("uid") or "")
+        if not path or not el.get("_name") or not os.path.isfile(path):
+            continue
+        if el.tag == "Constant" and labels[el.get("_name")] != 1:
+            continue
+        el.set("ctl", path.replace("\\", "\\5C"))
 
 
 def read_files_at_once(files, read):
@@ -1120,6 +1222,27 @@ INT_MIN, INT_MAX = -2 ** 31, 2 ** 31 - 1
 # with '#' too (`# of Refs`, `# of taps`: 35 Call terminals over NI's examples were dropped as
 # internal until 2026-11-06)
 # the LVSR Execution attributes carried after </VI> (`exec`) and set back by the composer
+# a Boolean's mechanical action from its ddo objFlags bits 16-18, by the name aixml2vi composes
+# (MECHANICAL_ACTIONS there; measured 2026-11-29); None for the default Switch When Pressed
+_MECH_NAMES = {0x40000: "switchWhenReleased", 0x10000: "switchUntilReleased", 0x20000: "latched",
+               0x60000: "latchWhenReleased", 0x30000: "latchUntilReleased"}
+
+
+def mechanical_action(obj_flags):
+    return _MECH_NAMES.get(obj_flags & 0x70000)
+
+
+# the front panel window behavior from LVSR Flags12 (aixml2vi.WINDOW_BEHAVIORS); None for default
+def window_behavior(flags12):
+    if flags12 is None:
+        return None
+    if flags12.get("WndBit0") == "1":
+        return "modal"
+    if flags12.get("WndFloatUnk1") == "1":
+        return "floating" if flags12.get("WndBit10") == "1" else "floating/auto-hide"
+    return None
+
+
 EXEC_KEPT = ("IsReentrant", "PooledReentrancy", "IsSubroutine", "Priority", "PrefExecSyst", "SaveParallel")
 INTERNAL_TERMS = {"#cond", "#count", "#maxin", "#maxout", "#selectin", "#selectout", "#timeoutin"}
 IGNORED, MISSING = object(), object()     # term_owner sentinels: an end AIXML has no terminal for
@@ -1763,8 +1886,10 @@ class Reader:
                         if inner is not ddo and inner.get("class") == "stdBool":
                             self.bool_actions.append((top + "." + label_text(inner),
                                                       bool(int(inner.findtext("objFlags") or 0) & 0x20000)))
-            if cls == "stdBool" and not ind and int(ddo.findtext("objFlags") or 0) & 0x20000:
-                el.set("style", "latched")
+            if cls == "stdBool" and not ind and mechanical_action(int(ddo.findtext("objFlags") or 0)):
+                # the mechanical action by name (aixml2vi.MECHANICAL_ACTIONS); NI's own spelling
+                # `latched` for 0x20000, which is all NI's export writes
+                el.set("style", mechanical_action(int(ddo.findtext("objFlags") or 0)))
             elif cls == "stdRing" and t is not None and "{" not in t:
                 self._ring(el, ring, t)
             elif cls == "tableControl":
@@ -2750,9 +2875,18 @@ class Reader:
             if pref == "FF":
                 el.set("adapt", "true")
             el.set("instance", recs["IUVI"])
+        cpath = self.call_paths.get(node.get("uid")) or (self.call_paths.get(link.get("uid")) if link is not None else None)
+        if link is not None and target.lower().endswith(".vi") and ":" in target:
+            # a DYNAMIC DISPATCH call names the WIRED object's class; the method may be its parent's
+            cls_file = link_file(cpath, self.vi_path) if cpath else None
+            if cls_file and cls_file.lower().endswith(".lvclass"):
+                owner = dispatch_owner(cls_file, target.rsplit(":", 1)[1])
+                if owner and owner != target.rsplit(":", 1)[0]:
+                    self.notes.append("call node %s: the link names %s; the method is %s's, written as its target"
+                                      % (node.get("uid"), target, owner))
+                    target = owner + ":" + target.rsplit(":", 1)[1]
         el.set("target", target)
         slots = None
-        cpath = self.call_paths.get(node.get("uid")) or (self.call_paths.get(link.get("uid")) if link is not None else None)
         disk, changes, seen = None, [], set()
         cfile = None if target in self.instance_names.values() or target.lower().endswith(".vim") \
             else self._checked_callee(cpath)
@@ -4803,6 +4937,8 @@ def main(argv):
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+    if not src.lower().endswith(".xml"):
+        set_typedef_ctls(root, reader.b.main, os.path.abspath(src))
     escape_illegal_xml_chars(root)
     ET.indent(root, "  ")
     text = ET.tostring(root, encoding="unicode")
@@ -4856,6 +4992,9 @@ def main(argv):
             keep.append(("InStBit4", ins.get("InStBit4")))
         if keep:
             text += '\n<?lvmcp exec %s?>' % " ".join('%s="%s"' % kv for kv in keep)
+    wb = window_behavior(reader.b.main.find("LVSR/Section/Flags12"))
+    if wb:
+        text += '\n<?lvmcp window behavior="%s"?>' % wb
     for el, names in getattr(reader, "class_refs", []):
         # the CLASS of each ref{UDClassInst} in that element's type, in the order the type writes
         # them - AIXML names none, and without it no class-typed terminal could be composed

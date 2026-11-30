@@ -49,6 +49,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
     {
         if (!AixmlBackend.TryResolve(backend, "lvai_convert_vi_to_aixml", out var choice, out var badBackend))
             return AixmlBackend.Refusal(badBackend);
+        if (CtlRefusal(viPath) is { } ctl) return ctl;
         return choice.Name == AixmlBackend.PyLabview
             ? await ReadWithComposerAsync(viPath, aiXmlFilePath, returnContent, maxContentChars,
                                           timeoutSeconds, choice, ct, refresh)
@@ -56,6 +57,21 @@ internal sealed class AixmlTools(LvaiConnection connection)
                                                           maxContentChars, timeoutSeconds, refresh,
                                                           roots: null, ct), choice);
     }
+
+    /// <summary>
+    /// A `.ctl` has no diagram to export: the convert answered an EMPTY document for one, which a
+    /// field build read as "the type is empty" (report 2026-11-28). Refused by name instead, with
+    /// the tool that does read a control's type.
+    /// </summary>
+    internal static string? CtlRefusal(string viPath) =>
+        string.Equals(Path.GetExtension(viPath), ".ctl", StringComparison.OrdinalIgnoreCase)
+            ? Json.Error("ctlNotConvertible",
+                "A .ctl is a control, not a VI: AIXML export answers an empty document for it. " +
+                "Read its type with lvai_describe_ctl (fields, enum items, array element types); " +
+                "to use it in AIXML, write the type literal and bind the instance afterwards " +
+                "(ctl= on a Control/Indicator, lvai_bind_typedef_constants for a constant).",
+                new { viPath })
+            : null;
 
     /// <summary>
     /// The body of <see cref="ConvertViToAixmlAsync"/>, with the installation roots left open.
@@ -1032,6 +1048,10 @@ internal sealed class AixmlTools(LvaiConnection connection)
         var result = await AixmlComposer.ComposeAsync(setup, membership.PathForComposer, viPath,
                                                       SearchFolders(aixmlPath, viPath), timeoutSeconds, ct);
 
+        // A CLASS METHOD COMPOSED AS ITS MEMBER (`X.lvclass\3AM.vi`) is listed in that class BEFORE
+        // LabVIEW reads it - otherwise it loads as "the library does not claim to own this VI"
+        var classListing = result.Written ? ClassMemberListing.Ensure(viPath) : null;
+
         // EXECUTABILITY NEEDS LabVIEW, and today the only road to it is NI's service. So it is
         // attempted, and when it cannot be read the answer says why instead of guessing: the
         // composer wrote a file, which is not the same as a working VI.
@@ -1086,6 +1106,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
              ("viPath", JsonValue.Create(Path.GetFullPath(viPath))),
              ("viExisted", JsonValue.Create(existedBefore)),
              ("libraryMembership", membership.Fact()),
+             ("classMembership", classListing?.Fact()),
              ("viExistsNow", JsonValue.Create(File.Exists(viPath))),
              ("viBytes", JsonValue.Create(File.Exists(viPath) ? new FileInfo(viPath).Length : 0)),
              ("sourceOnly", result.Written ? JsonValue.Create(!compiled) : null),

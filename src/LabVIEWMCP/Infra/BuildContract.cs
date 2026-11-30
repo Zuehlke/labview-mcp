@@ -176,16 +176,51 @@ internal static class BuildContract
             var name = Str(t, "name", at);
             if (string.IsNullOrEmpty(name)) throw new ArgumentException($"{at} has no \"name\".");
 
-            var type = Str(t, "type", at) ?? "";
-            if (type.StartsWith('@'))
-                type = types.TryGetValue(type[1..], out var named)
-                    ? named
-                    : throw new ArgumentException($"{at} ('{name}') names type \"{type}\", which \"types\" does not define.");
+            var type = ExpandNamed(Str(t, "type", at) ?? "", types, $"{at} ('{name}')");
 
             list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput));
         }
         return list;
     }
+
+    /// <summary>
+    /// Every `@Name` in a type literal replaced by its entry in "types" - ANYWHERE in it, and in
+    /// the entries themselves: `array{@Sample}`, `cluster{@Range.range,int32.n}`. Until
+    /// 2026-11-29 only a type that WAS `@Name` was resolved, and verify compared a nested one as
+    /// text (field report 2026-11-28). The longest defined name wins, so `@Range` and
+    /// `@Range Limits` can both exist.
+    /// </summary>
+    internal static string ExpandNamed(string type, IReadOnlyDictionary<string, string> types,
+                                       string where, int depth = 0)
+    {
+        if (!type.Contains('@')) return type;
+        if (depth > 16)
+            throw new ArgumentException($"{where}: the named types refer to each other in a cycle.");
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < type.Length; i++)
+        {
+            if (type[i] != '@') { sb.Append(type[i]); continue; }
+            var rest = type.AsSpan(i + 1);
+            string? hit = null;
+            foreach (var key in types.Keys)
+                if (rest.StartsWith(key, StringComparison.Ordinal) && (hit is null || key.Length > hit.Length)
+                    && (rest.Length == key.Length || !IsNameChar(rest[key.Length])))
+                    hit = key;
+            if (hit is null)
+            {
+                var end = 0;
+                while (end < rest.Length && IsNameChar(rest[end])) end++;
+                throw new ArgumentException(
+                    $"{where} names type \"@{rest[..end].ToString()}\", which \"types\" does not define.");
+            }
+            sb.Append(ExpandNamed(types[hit], types, where, depth + 1));
+            i += hit.Length;
+        }
+        return sb.ToString();
+    }
+
+    // a name ends at the type grammar's punctuation: `.label`, `,`, `{`, `}`
+    private static bool IsNameChar(char c) => c is not ('.' or ',' or '{' or '}' or '[' or ']');
 
     private static List<string> Calls(JsonObject v, string where)
     {
