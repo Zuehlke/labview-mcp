@@ -2706,6 +2706,7 @@ internal sealed class TestTools(LvaiConnection connection)
 
         var assertions = new List<int>();
         var expectedCount = 0;
+        var typedefLabels = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (test, index) in cases.Select((c, i) => (c, i)))
         {
             // NO XML COMMENT MARKS THE CASE, and it is not for want of trying. A `<!-- case 1 -->`
@@ -2741,8 +2742,17 @@ internal sealed class TestTools(LvaiConnection connection)
                 // NAMED AFTER THE TERMINAL IT FEEDS: that label is how lvai_bind_typedef_constants
                 // finds the constant when the terminal turns out to be a typedef, and with the
                 // direct route the terminal is the subject's own, typedef and all.
+                // A TYPEDEF case constant is bound by its label (controlLook), and a label two
+                // constants share reaches only one of them - measured live 2026-11-30: 2 of 3 `Mode`
+                // constants kept their dots. So the second and later ones are `Mode 2`, `Mode 3`.
                 var constant = uid++;
-                sb.AppendLine(InputConstant(constant, terminal, value));
+                string? label = null;
+                if (terminal.TypedefPath is { Length: > 0 })
+                {
+                    var n = typedefLabels[terminal.Name] = typedefLabels.GetValueOrDefault(terminal.Name) + 1;
+                    if (n > 1) label = $"{terminal.Name} {n}";
+                }
+                sb.AppendLine(InputConstant(constant, terminal, value, label));
                 wired.Add($"{terminal.Name}:{constant}.value");
             }
 
@@ -3575,9 +3585,9 @@ internal sealed class TestTools(LvaiConnection connection)
     /// same label, so lvai_bind_typedef_constants - which finds a constant by label - reached only
     /// the first, and the dots on the others stayed (integration test, F7: three `Mode` constants).
     /// </summary>
-    internal static string InputConstant(int uid, Terminal terminal, string value)
+    internal static string InputConstant(int uid, Terminal terminal, string value, string? label = null)
     {
-        var line = Constant(uid, terminal.Type, ValueFor(terminal.Type, value), terminal.Name);
+        var line = Constant(uid, terminal.Type, ValueFor(terminal.Type, value), label ?? terminal.Name);
         return terminal.TypedefPath is { Length: > 0 } ctl && File.Exists(ctl)
             ? line.Replace(" type=\"", $" ctl=\"{EscapeValue(Path.GetFullPath(ctl))}\" type=\"")
             : line;

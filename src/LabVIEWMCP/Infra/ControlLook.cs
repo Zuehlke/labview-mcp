@@ -138,6 +138,14 @@ internal static class ControlLook
             }
             return m.Value;
         });
+        // A CONSTANT IS FOUND BY ITS LABEL, and the helper replaces ONE per label: two ctl=
+        // constants sharing a label left the other one bare, in silence - 2 of 3 `Mode` constants
+        // of a generated test kept their coercion dots (measured 2026-11-30). Refused by name.
+        if (refusal is null && replacements.Where(r => r.IsConstant).GroupBy(r => r.Label, StringComparer.Ordinal)
+                .FirstOrDefault(g => g.Count() > 1) is { } twice)
+            refusal = $"{twice.Count()} constants with ctl= share the label '{twice.Key}': a constant is found by " +
+                      "its label and only one of them would be bound. Give each a _name of its own " +
+                      $"('{twice.Key}', '{twice.Key} 2', ...).";
         return refusal is not null
             ? new Plan(aixml, [], [], refusal)
             : new Plan(rewritten, replacements, skipped, null);

@@ -47,6 +47,37 @@ public sealed class SeedConstantTests
         finally { File.Delete(ctl); }
     }
 
+    /// <summary>
+    /// The live re-check of F7: three `Mode` constants with ctl= - the bind helper finds a constant
+    /// by label and replaced one, two kept their dots. Two ctl= constants sharing a label are
+    /// refused now, and the test generator labels them `Mode`, `Mode 2`, `Mode 3`.
+    /// </summary>
+    [Fact]
+    public void Two_ctl_constants_sharing_a_label_are_refused()
+    {
+        var ctl = Path.Combine(Path.GetTempPath(), "Mode-" + Guid.NewGuid().ToString("n")[..8] + ".ctl");
+        File.WriteAllText(ctl, "");
+        try
+        {
+            var path = ctl.Replace("\\", "\\5C");
+            var doc = $"""
+                <VI _name="t.vi" description="x">
+                  <Constant _name="Mode" ctl="{path}" type="uint16{"{"}A,B{"}"}" value="0" uid="4200" uid_parent="root" outputs="value:4200.value"/>
+                  <Constant _name="Mode" ctl="{path}" type="uint16{"{"}A,B{"}"}" value="1" uid="4201" uid_parent="root" outputs="value:4201.value"/>
+                </VI>
+                """;
+            var plan = LabVIEWMcp.Infra.ControlLook.Rewrite(doc, null, null);
+            Assert.NotNull(plan.Refusal);
+            Assert.Contains("share the label 'Mode'", plan.Refusal);
+
+            var unique = LabVIEWMcp.Infra.ControlLook.Rewrite(doc.Replace("_name=\"Mode\" ctl=\"" + path + "\" type=\"uint16{A,B}\" value=\"1\"",
+                                                                       "_name=\"Mode 2\" ctl=\"" + path + "\" type=\"uint16{A,B}\" value=\"1\""), null, null);
+            Assert.Null(unique.Refusal);
+            Assert.Equal(2, unique.Replacements.Count);
+        }
+        finally { File.Delete(ctl); }
+    }
+
     [Fact]
     public void A_path_seed_carries_no_class()
     {
