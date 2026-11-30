@@ -228,6 +228,9 @@ internal sealed class TestTools(LvaiConnection connection)
             if (ToleranceFault(cases, terminals) is { } toleranceFault)
                 return Outcome(false, "cases", steps, total, testViPath, null, toleranceFault,
                     route: route);
+            if (RequiredInputFault(cases, terminals) is { } requiredFault)
+                return Outcome(false, "cases", steps, total, testViPath, null, requiredFault,
+                    route: route);
 
             // 2. author and generate against the placeholder
             var aixmlPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
@@ -406,6 +409,9 @@ internal sealed class TestTools(LvaiConnection connection)
                 refused.Message("casesJson"), route: Direct(route), refusal: refused.ToJson()), null);
         if (ToleranceFault(cases, terminals) is { } toleranceFault)
             return (Outcome(false, "cases", steps, total, testViPath, null, toleranceFault,
+                route: Direct(route)), null);
+        if (RequiredInputFault(cases, terminals) is { } requiredFault)
+            return (Outcome(false, "cases", steps, total, testViPath, null, requiredFault,
                 route: Direct(route)), null);
 
         // 2b. THE SETUP VIs, each read off its own export like the subject, and refused before
@@ -3435,6 +3441,24 @@ internal sealed class TestTools(LvaiConnection connection)
     /// <summary>A setup VI as the test calls it: its Call target and its own terminals.</summary>
     internal sealed record SetupShape(string Target, IReadOnlyList<Terminal> Terminals);
 
+    /// <summary>
+    /// A case that leaves a REQUIRED input of the subject unwired: the test VI would be written and
+    /// broken ("required input 'Text' is not wired"), reported only after LabVIEW read it. Refused
+    /// before anything is written, naming case and terminal (loop re-test of 2026-11-30). `error in`
+    /// is left out - the generator wires a no-error constant into it.
+    /// </summary>
+    internal static string? RequiredInputFault(IReadOnlyList<Case> cases, IReadOnlyList<Terminal> terminals)
+    {
+        var missing = cases.SelectMany(c => terminals
+                .Where(t => t.IsInput && t.Required && !ConnectorPane.IsErrorIn(t.Name) && !c.Inputs.ContainsKey(t.Name))
+                .Select(t => $"case '{c.Label}' leaves '{t.Name}' unwired"))
+            .ToList();
+        return missing.Count == 0
+            ? null
+            : "The subject marks these inputs REQUIRED, and a call that leaves one unwired is broken: " +
+              string.Join("; ", missing) + ". Give each case a value for them.";
+    }
+
     internal sealed record Case(string Label, Dictionary<string, string> Inputs,
                                Dictionary<string, string> Expect,
                                IReadOnlyList<SetupCall>? Setup = null, double? Tolerance = null)
@@ -3788,8 +3812,19 @@ internal sealed class TestTools(LvaiConnection connection)
     /// own `\0A` spelling would come out of the backslash rule above as `\5C0A`.
     /// </summary>
     internal static string EscapeValue(string value) =>
-        AuthoredEscape.Replace(Escape(value), "\\5C")
-                     .Replace("\r", "&#13;").Replace("\n", "&#10;").Replace("\t", "&#9;");
+        ControlCharacter.Replace(
+            AuthoredEscape.Replace(Escape(value), "\\5C")
+                         .Replace("\r", "&#13;").Replace("\n", "&#10;").Replace("\t", "&#9;"),
+            m => $"\\{(int)m.Value[0]:X2}");
+
+    /// <summary>
+    /// Any other CONTROL CHARACTER (ESC, ETB, ...) is written as AIXML's `\1B`: raw in an attribute
+    /// it is not XML at all, and a test case with ESC in a string - the 2026-11-28 request's point
+    /// 15 - made the whole test document "not well-formed XML" and wrote no test VI (loop
+    /// re-test of 2026-11-30). Replaced AFTER the backslash rule, so its own backslash stays.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex ControlCharacter =
+        new("[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]");
 
     /// <summary>
     /// A backslash that does NOT already start AIXML's `\2C` (comma) or `\5C` (backslash). Those two

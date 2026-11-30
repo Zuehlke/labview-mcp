@@ -78,6 +78,41 @@ public sealed class SeedConstantTests
         finally { File.Delete(ctl); }
     }
 
+    /// <summary>Loop re-test of 2026-11-30: ESC in a case value made the test document no XML.</summary>
+    [Fact]
+    public void A_control_character_in_a_value_is_written_as_an_AIXML_escape()
+    {
+        var line = TestTools.Constant(4300, "string", "a\u001bb\u0017c", "Text");
+        var el = XElement.Parse(line.Trim());
+        Assert.Equal(@"a\1Bb\17c", (string?)el.Attribute("value"));
+        // the backslash rule still holds around it
+        Assert.Equal(@"x\5Cy\1B", TestTools.EscapeValue("x\\y\u001b"));
+    }
+
+    /// <summary>Loop re-test of 2026-11-30: a case leaving a required input unwired wrote a broken VI.</summary>
+    [Fact]
+    public void A_case_leaving_a_required_input_unwired_is_refused_by_name()
+    {
+        var terminals = new[]
+        {
+            new TestTools.Terminal("Text", "string", true, "required"),
+            new TestTools.Terminal("Number", "double", true, "recommended"),
+            new TestTools.Terminal("error in", "cluster{bool.status,int32.code,string.source}", true, "required"),
+        };
+        var cases = new[]
+        {
+            new TestTools.Case("plus infinity", new() { ["Number"] = "inf" }, new() { ["Number out"] = "inf" }),
+            new TestTools.Case("text given", new() { ["Text"] = "x" }, new() { ["Text out"] = "x" }),
+        };
+
+        var fault = TestTools.RequiredInputFault(cases, terminals);
+
+        Assert.NotNull(fault);
+        Assert.Contains("case 'plus infinity' leaves 'Text' unwired", fault);
+        Assert.DoesNotContain("text given", fault);
+        Assert.DoesNotContain("error in", fault);
+    }
+
     [Fact]
     public void A_path_seed_carries_no_class()
     {
