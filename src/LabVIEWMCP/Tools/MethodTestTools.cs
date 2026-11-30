@@ -1177,7 +1177,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
             var accessor = accessors?[index];
 
             var seed = uid++;
-            sb.AppendLine(TestTools.Constant(seed, TestTools.SeedType(classSeeds), "", test.SeedLabel));
+            sb.AppendLine(TestTools.SeedConstant(seed, classSeeds, test.SeedClassPath, test.SeedLabel));
 
             var objectIn = $"{seed}.value";
 

@@ -517,10 +517,9 @@ internal sealed class TestTools(LvaiConnection connection)
                 route: Direct(route)), null);
 
         var typedefNote = typedefs is { Count: > 0 }
-            ? $" {typedefs.Count} of the subject's terminals are TYPEDEFS, and the case " +
-              "constants wired into them are the bare type, so each wears a coercion dot. Every " +
-              "constant is named after the terminal it feeds, so lvai_bind_typedef_constants can " +
-              "repair them with the project open."
+            ? $" {typedefs.Count} of the subject's terminals are TYPEDEFS; the case constants " +
+              "wired into them were authored with ctl= and bound to the .ctl by the generator " +
+              "(its controlLook step) - lvai_coercion_dots confirms none is left."
             : "";
         var setupNote = setups.Count > 0
             ? $" {cases.Count(c => c.Calls.Count > 0)} case(s) call {setups.Count} setup VI(s) " +
@@ -1119,6 +1118,21 @@ internal sealed class TestTools(LvaiConnection connection)
     /// constant feeds, as NI's export spells one (ref{UDClassInst}).
     /// </summary>
     internal static string SeedType(bool classSeeds) => classSeeds ? "ref{UDClassInst}" : "path";
+
+    /// <summary>
+    /// The seed constant of a class or method test. On the class-constant route it NAMES its class
+    /// with class="&lt;.lvclass path&gt;": without it the composer took the class of the Call the
+    /// constant feeds - the method's OWN class - so `seedClassPath` naming a child was dropped in
+    /// silence and a test of an override ran the parent's method (integration test of 2026-11-30:
+    /// Fast Worker seeds came out Worker, 3 failures, no warning).
+    /// </summary>
+    internal static string SeedConstant(int uid, bool classSeeds, string seedClassPath, string label)
+    {
+        var line = Constant(uid, SeedType(classSeeds), "", label);
+        return classSeeds && !string.IsNullOrEmpty(seedClassPath)
+            ? line.Replace(" type=\"", $" class=\"{EscapeValue(Path.GetFullPath(seedClassPath))}\" type=\"")
+            : line;
+    }
 
     /// <summary>What a composed test VI calls, read off the reader's export of the saved file.</summary>
     internal async Task<JsonNode?> ComposedCallTargetsAsync(string viPath, string scratch,
@@ -2329,7 +2343,7 @@ internal sealed class TestTools(LvaiConnection connection)
             // The class source. Authored as a PATH constant and named, because lvai_swap_subvis
             // finds it by its block diagram label - AIXML's _name becomes that label.
             var seed = uid++;
-            sb.AppendLine(Constant(seed, SeedType(classSeeds), "", test.SeedLabel));
+            sb.AppendLine(SeedConstant(seed, classSeeds, test.SeedClassPath, test.SeedLabel));
 
             // A DEFAULT CASE writes nothing: the fresh object goes straight into the Read, and the
             // constant is the EXPECTED default rather than a written value.
@@ -2728,8 +2742,7 @@ internal sealed class TestTools(LvaiConnection connection)
                 // finds the constant when the terminal turns out to be a typedef, and with the
                 // direct route the terminal is the subject's own, typedef and all.
                 var constant = uid++;
-                sb.AppendLine(Constant(constant, terminal.Type, ValueFor(terminal.Type, value),
-                                       terminal.Name));
+                sb.AppendLine(InputConstant(constant, terminal, value));
                 wired.Add($"{terminal.Name}:{constant}.value");
             }
 
@@ -3539,7 +3552,8 @@ internal sealed class TestTools(LvaiConnection connection)
         }
     }
 
-    internal sealed record Terminal(string Name, string Type, bool IsInput, string? Connection = null)
+    internal sealed record Terminal(string Name, string Type, bool IsInput, string? Connection = null,
+                                    string? TypedefPath = null)
     {
         /// <summary>An omitted `connection` is how LabVIEW writes REQUIRED.</summary>
         public bool Required => Connection is null ||
@@ -3550,7 +3564,23 @@ internal sealed class TestTools(LvaiConnection connection)
                 t!["name"]!.GetValue<string>(),
                 t["type"]!.GetValue<string>(),
                 t["direction"]!.GetValue<string>() == "input",
-                t["connection"]?.GetValue<string>()))];
+                t["connection"]?.GetValue<string>(),
+                t["typedefPath"]?.GetValue<string>()))];
+    }
+
+    /// <summary>
+    /// A case's input constant, named after the terminal it feeds - and, when that terminal is a
+    /// TYPEDEF, bound to it with ctl= so lvai_generate_vi replaces it from the .ctl (step
+    /// controlLook). Before 2026-11-30 every case's constant was the bare type and carried the
+    /// same label, so lvai_bind_typedef_constants - which finds a constant by label - reached only
+    /// the first, and the dots on the others stayed (integration test, F7: three `Mode` constants).
+    /// </summary>
+    internal static string InputConstant(int uid, Terminal terminal, string value)
+    {
+        var line = Constant(uid, terminal.Type, ValueFor(terminal.Type, value), terminal.Name);
+        return terminal.TypedefPath is { Length: > 0 } ctl && File.Exists(ctl)
+            ? line.Replace(" type=\"", $" ctl=\"{EscapeValue(Path.GetFullPath(ctl))}\" type=\"")
+            : line;
     }
 
     /// <summary>
