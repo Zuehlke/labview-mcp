@@ -96,8 +96,19 @@ those types use in turn, by the same longest-name rule as `ExpandNamed`. Test:
 before/after counts jumped between calls (1/2, 1/1, 2/2) and a dot stayed.
 
 **Fix.** When the subject's terminal is a typedef, the case constant is written with
-`ctl="<.ctl>"`, and `lvai_generate_vi`'s `controlLook` step binds it from the file. There is no
-label search and no project. Test: `SeedConstantTests.A_case_constant_for_a_typedef_terminal_names_the_ctl`.
+`ctl="<.ctl>"`, and `lvai_generate_vi`'s `controlLook` step binds it from the file, with no
+project needed. Test: `SeedConstantTests.A_case_constant_for_a_typedef_terminal_names_the_ctl`.
+
+**The live re-check showed that this was not enough.** `controlLook` also finds a constant by its
+label, and its helper replaces one constant per label, so 2 of the 3 `Mode` constants kept their
+dots.
+- The generator now labels them `Mode`, `Mode 2`, `Mode 3`.
+- `controlLook` refuses two `ctl=` constants that share a label, by name, instead of binding one
+  of them in silence.
+
+Measured afterwards: every `Mode` terminal is free of dots (`coerced: 0`). The only dots left are
+the six on Caraya's Variant inputs, which every assertion has. The suite passes: Test Fast Seed 1
+of 1 (the F6 re-check), Test Mode Live 3 of 3.
 
 ## F8 - a project close reported "REWROTE" for a save that only sorted
 
