@@ -291,6 +291,32 @@ public sealed class BatchCallTests
     }
 
     [Fact]
+    public void TheSliceCarriesTheNamedTypesItsNamedTypesUse()
+    {
+        // `Job Batch` uses @Job inside an array; the slice held Job Batch without Job until
+        // 2026-11-30, so its builder could not resolve it (integration test, F5)
+        var contract = $$"""
+            {
+              "root": "C:\\Build",
+              "types": { "Job": "cluster{string.Name,int32.Count}",
+                         "Job Batch": "cluster{string.Batch,array{@Job}.Jobs}",
+                         "Unused": "cluster{bool.X}" },
+              "vis": [
+                { "path": "Batch Size.vi", "builder": "checks",
+                  "inputs": [ {"name":"Batch","type":"@Job Batch","conIdx":11,"connection":"required"},
+                              {"name":"error in","type":"{{Err}}","conIdx":8,"connection":"required"} ],
+                  "outputs": [ {"name":"Jobs","type":"int32","conIdx":3,"connection":"recommended"},
+                               {"name":"error out","type":"{{Err}}","conIdx":0,"connection":"recommended"} ] }
+              ]
+            }
+            """;
+        var doc = BuildContract.Parse(contract, @"C:\Build\build-contract.json");
+        var slice = Obj(BuildContractTools.Plan(doc, @"C:\Build\build-contract.json", null, "checks", contract))["slice"]!;
+
+        Assert.Equal(["Job", "Job Batch"], slice["types"]!.AsObject().Select(t => t.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void TheSliceCarriesACallForEveryCallee()
     {
         var slice = Slice("MAIN")["slice"]!;   // the builder is matched without regard to case

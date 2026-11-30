@@ -43,9 +43,8 @@ internal static class BuildContractSlice
             foreach (var side in new[] { "inputs", "outputs" })
                 if (entry[side] is JsonArray terminals)
                     foreach (var terminal in terminals)
-                        if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type)
-                            && type.StartsWith('@'))
-                            typeNames.Add(type[1..]);
+                        if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type))
+                            Collect(type, rawTypes, typeNames, 0);
             entries.Add(entry);
         }
 
@@ -89,5 +88,28 @@ internal static class BuildContractSlice
             ["callSkeletons"] = skeletons,
             ["waves"] = myWaves,
         }, names);
+    }
+
+    /// <summary>
+    /// Every named type a type literal uses - anywhere in it (`array{@Job}`), and the types THOSE
+    /// use, as BuildContract.ExpandNamed reads them: the longest defined name wins. Only a type
+    /// that WAS the whole terminal type was collected until 2026-11-30, so a slice held
+    /// `Job Batch` = `cluster{...,array{@Job}.Jobs}` without `Job` and its builder could not
+    /// resolve it (integration test, F5).
+    /// </summary>
+    private static void Collect(string type, JsonObject? rawTypes, SortedSet<string> into, int depth)
+    {
+        if (rawTypes is null || depth > 16 || !type.Contains('@')) return;
+        for (var i = type.IndexOf('@'); i >= 0; i = type.IndexOf('@', i + 1))
+        {
+            var rest = type.AsSpan(i + 1);
+            string? hit = null;
+            foreach (var (key, _) in rawTypes)
+                if (rest.StartsWith(key, StringComparison.Ordinal) && (hit is null || key.Length > hit.Length))
+                    hit = key;
+            if (hit is null || !into.Add(hit)) continue;
+            if (rawTypes[hit] is JsonValue v && v.TryGetValue<string>(out var literal))
+                Collect(literal, rawTypes, into, depth + 1);
+        }
     }
 }
