@@ -26,6 +26,28 @@ public sealed class ComValuesTests
         return problem!;
     }
 
+    /// <summary>
+    /// A cluster input as LabVIEW XML holding ESC - raw, or as `&amp;#x1B;`, the way the run tool's
+    /// own `xml` output writes it - was refused "not well-formed XML" until 2026-11-30, so a value
+    /// read back could not be sent in again (integration test, F2).
+    /// </summary>
+    [Theory]
+    [InlineData("e\u001bsc")]
+    [InlineData("e&#x1B;sc")]
+    public void A_cluster_in_LabVIEW_XML_may_carry_a_control_character(string a)
+    {
+        var xml = "<Cluster><Name>Pair</Name><NumElts>2</NumElts>" +
+                  $"<String><Name>A</Name><Val>{a}</Val></String>" +
+                  "<String><Name>B</Name><Val> two </Val></String></Cluster>";
+
+        var value = ComValues.FromLabviewXml(xml, "cluster{string.A,string.B}", out var problem);
+
+        Assert.True(problem is null, problem);
+        var fields = Assert.IsType<object[]>(value);
+        Assert.Equal("e\u001bsc", fields[0]);
+        Assert.Equal(" two ", fields[1]);
+    }
+
     /// <summary>"An infinite DBL input must be written `Infinity`" (request of 2026-11-28, point 15):
     /// the usual spellings pass now, in any case; ESC and ETB in a string pass untouched.
     /// Measured live 2026-11-29 on both run routes (untimed and runForMs).</summary>

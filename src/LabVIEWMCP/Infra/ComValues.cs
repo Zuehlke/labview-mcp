@@ -305,7 +305,19 @@ internal static class ComValues
     {
         problem = null;
         System.Xml.Linq.XElement root;
-        try { root = System.Xml.Linq.XElement.Parse(xml.Trim()); }
+        // CheckCharacters off: a string element may hold ESC or ETB, raw or as &#x1B; - which is how
+        // this tool's own `xml` output writes them (LvNativeValue.ToXmlText). Refused before
+        // 2026-11-30, so a value read back could not be sent in again.
+        // A RAW control character is refused by the reader whatever CheckCharacters says; as a
+        // character reference it is read (measured with the test below), so raw ones become those.
+        var text = System.Text.RegularExpressions.Regex.Replace(xml.Trim(), "[\u0000-\u0008\u000B\u000C\u000E-\u001F]",
+            m => $"&#x{(int)m.Value[0]:X2};");
+        try
+        {
+            using var reader = System.Xml.XmlReader.Create(new StringReader(text),
+                new System.Xml.XmlReaderSettings { CheckCharacters = false });
+            root = System.Xml.Linq.XElement.Load(reader);
+        }
         catch (System.Xml.XmlException e)
         {
             problem = $"not well-formed XML: {e.Message}";
