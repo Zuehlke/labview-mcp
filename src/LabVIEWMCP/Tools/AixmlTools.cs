@@ -759,7 +759,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         var (folders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
         if (searchProblem is not null)
             return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs, nothingWritten = true });
-        using var search = ComposerSearch.Use(folders);
+        using var search = ComposerSearch.Use(folders, projectPath);
         return WithBackend(await Rpc.GuardAsync(async () =>
         {
             // BEFORE THE RPC, because after it there may be no LabVIEW left to answer: the preCheck

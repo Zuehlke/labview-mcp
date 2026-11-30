@@ -18,6 +18,32 @@ public sealed class LvNativeValueTests
         return value;
     }
 
+    /// <summary>The fix test of 2026-11-30: Counter.lvclass:Increment.vi's `Counter out`, read back
+    /// through the read-back helper, came with this XML and `value: null`.</summary>
+    [Fact]
+    public void A_class_object_decodes_to_its_class_and_each_level_of_private_data()
+    {
+        var value = Decode("""
+            <Object>
+            <Name>Counter out</Name>
+            <NumLevels>1</NumLevels>
+            <Class>Counter.lvclass</Class>
+            <Version>1.0.0.1</Version>
+            <Cluster>
+            <Name>Counter.lvclass</Name>
+            <NumElts>1</NumElts>
+            <I32>
+            <Name>Count</Name>
+            <Val>3</Val>
+            </I32>
+            </Cluster>
+            </Object>
+            """);
+
+        Assert.Equal("Counter.lvclass", value!["class"]!.GetValue<string>());
+        Assert.Equal(3, value["data"]!["Counter.lvclass"]!["Count"]!.GetValue<long>());
+    }
+
     /// <summary>A value holding ESC or ETB is a legal LabVIEW string and an illegal XML character:
     /// XElement.ToString threw on it and failed the whole run (request of 2026-11-28, point 15).
     /// The answer's XML is written without the character check, the same shape otherwise.</summary>

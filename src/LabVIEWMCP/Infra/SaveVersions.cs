@@ -133,15 +133,19 @@ internal static class SaveVersions
     }
 
     /// <summary>
-    /// For a file no project lists YET - a VI about to be generated: the pin that EVERY project in its
-    /// folder and up to <see cref="ProjectMembership.LevelsUp"/> folders above agrees on. One project
-    /// that saves in the editor's version, or two that pin different versions, and there is none.
+    /// For a file no project lists YET - a VI about to be generated: the pin that every project in the
+    /// NEAREST folder holding one - its own, or up to <see cref="ProjectMembership.LevelsUp"/> above -
+    /// agrees on. One project there that saves in the editor's version, or two that pin different
+    /// versions, and there is none.
     /// </summary>
     internal static (string Project, string Version)? PinAbove(string filePath)
     {
+        // THE NEAREST FOLDER WITH A PROJECT decides: a project in the VI's own folder governs it
+        // more than one further up. Until 2026-11-30 every level up to LevelsUp had to agree, and
+        // the week test's Legacy2020 project (20.0) lost to the 26.0 project one folder above it.
         var projects = new List<string>();
         var folder = Path.GetDirectoryName(Path.GetFullPath(filePath));
-        for (var level = 0; level <= ProjectMembership.LevelsUp && folder is not null; level++)
+        for (var level = 0; level <= ProjectMembership.LevelsUp && folder is not null && projects.Count == 0; level++)
         {
             try { projects.AddRange(Directory.GetFiles(folder, "*.lvproj")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

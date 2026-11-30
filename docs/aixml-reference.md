@@ -2824,6 +2824,22 @@ Author the plain type of the typedef in `type` and the default in `value` as for
 every `ctl=` constant a label of its own (it is found by label). A refnum TERMINAL whose element is a
 typedef (a subVI taking such a queue) needs a `.ctl` of that refnum type, which no tool makes yet.
 
+**On an ARRAY Control or Indicator, `ctl=` names the ELEMENT's typedef** (since 2026-11-30): the
+array's element is replaced (`{LV.Array}` `Array Element` -> `{LV.Control}` `Replace`,
+`scripts/lvai_replace_array_element.xml`), so `array{cluster{...}}` with `ctl=".../Sample.ctl"`
+becomes an array of the bound `Sample.ctl`. Until that day the WHOLE array control was replaced from
+the element typedef: the week test's `Process Samples.vi` came out with the scalar cluster on its
+pane, `execState 0` ("You have connected two terminals of different types"), and
+`lvai_generate_vi` answered `ok: true` because `executable` was read before the replace. Now any
+replace that changes a terminal's type (`typeKept: false`) fails the call at `failedAtStep:
+controlLook` with the state read again (`execStateAfterControlLook`). An ARRAY CONSTANT with `ctl=`
+is refused before anything is written - no element route is built for constants.
+
+A control replaced this way comes back from the reader with LabVIEW's own heap uid (`uid="99"`
+for `Reading` in the fix test of 2026-11-30), not the AIXML's. Measured harmless: that export
+regenerated with `uid="99"` left LabVIEW's log untouched (no `non-reserved UID` DWarn), and the
+VI was executable. 99 lies above the check's measured reserved floor (42), so nothing renumbers it.
+
 ### A waveform indicator is not a graph, and a wrong `style` is dropped in silence
 
 `type="doublewaveform"` alone produces the **cluster** display — t0, dt and the Y array as

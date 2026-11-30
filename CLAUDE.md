@@ -428,7 +428,10 @@ binding" and constants had no route. An AIXML EDIT - export, edit, `lvai_generat
 them since 2026-11-29: the reader writes `ctl=` for every bound instance (from the file's TDCC
 links), the replace keeps each control's description, and the VI's icon is carried over
 (`keptFromPreviousVi`; `docs/in-place-edits.md` §10). An AIXML written by hand without `ctl=`
-still de-links in silence - check with `pylv_extract` first. For EXISTING code,
+still de-links in silence - check with `pylv_extract` first. On an ARRAY control or indicator
+`ctl=` names the ELEMENT's typedef (since 2026-11-30; it replaced the whole array with the scalar
+typedef and answered ok on a broken VI until then); a replace that changes a terminal's type now
+fails the call (`failedAtStep: controlLook`). For EXISTING code,
 bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing;
@@ -554,7 +557,9 @@ LabVIEW dialogs yourself with the least-change button and report it.
 
 **A PROJECT KEPT FOR AN OLDER LabVIEW PINS ITS SAVE VERSION** (`NI.LV.All.SaveVersion`;
 `lvai_describe_project` answers `saveVersion`). The composer writes the pinned version (LabVIEW
-2019 at the oldest) and `lvai_generate_vi` then skips the steps that would save through the
+2019 at the oldest) - for a VI no project lists yet the pin of the `projectPath` the call names,
+else of the NEAREST folder holding a project (since 2026-11-30; a VI generated before the
+orchestrator listed it came out in the running version until then) and `lvai_generate_vi` then skips the steps that would save through the
 running LabVIEW (`savingStepsSkipped`: tidy, clean-ups, icon). Every tool answer gets
 `saveVersionCheck` when the call saved a file NEWER than it was or than its pin - report-only,
 read from the files. `lvai_save_for_previous` saves such files back in place (project CLOSED;

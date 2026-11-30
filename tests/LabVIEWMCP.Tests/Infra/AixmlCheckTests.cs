@@ -1285,4 +1285,26 @@ public sealed class ShippedHelperAixmlTests
               <Node _name="Property Node" fields="read+Label.Text" type="{LV.String}" inputs="reference:4201.Msg,error in (no error):" outputs="Label.Text:,reference out:,error out:" uid="4202" uid_parent="root"/>
             </VI>
             """), f => f.Code == "webBrowserReferenceNotAuthorable");
+
+    /// <summary>The week test of 2026-11-30: four warnings for class property nodes that composed and ran.</summary>
+    [Theory]
+    [InlineData(2026, "Info")]
+    [InlineData(2025, "Warning")]
+    [InlineData(null, "Warning")]
+    public void A_class_property_node_is_only_info_where_it_composes(int? release, string expected)
+    {
+        var before = AixmlCheck.ReleaseInUse;
+        AixmlCheck.ReleaseInUse = () => release;
+        try
+        {
+            var xml = """
+                <VI _name="p.vi" description="x">
+                  <Node _name="Property Node" type="{Counter.lvclass}" fields="read+Count" inputs="reference:" outputs="Count:" uid="4200" uid_parent="root"/>
+                </VI>
+                """;
+            var finding = Assert.Single(AixmlCheck.Check(xml), f => f.Code == "classPropertyNodeNotComposable");
+            Assert.Equal(expected, finding.Severity.ToString());
+        }
+        finally { AixmlCheck.ReleaseInUse = before; }
+    }
 }

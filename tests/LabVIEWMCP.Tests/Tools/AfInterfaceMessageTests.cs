@@ -146,7 +146,10 @@ public sealed class AfInterfaceMessageTests
             Assert.Null(refusal);
             Assert.Equal(tree.InterfaceMethod, plan!.ParentVi);
             Assert.Equal(tree.Interface, plan.ParentClassPath);
+            // its answer names the one-pass body route (the week test of 2026-11-30)
+            Assert.True(plan.ParentIsInterface);
         }
+        Assert.False(AfOverrideTools.PlanCreate(tree.MessageChild, "Do.vi", null).Plan!.ParentIsInterface);
         // a class that does not implement the interface still cannot override its method
         Assert.Equal("notADescendant", Kind(AfOverrideTools.PlanCreate(tree.MessageChild, tree.InterfaceMethod, null).Refusal!));
     }

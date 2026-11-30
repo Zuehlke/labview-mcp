@@ -548,7 +548,7 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 else names.Add(null);
 
                 types.Add(new FieldType(labels[position], (string?)resolved.Attribute("Type"),
-                                        Distinguishing(resolved)));
+                                        Distinguishing(resolved, flat)));
                 position++;
             }
 
@@ -594,14 +594,28 @@ internal sealed class ClassBindTools(LvaiConnection connection)
         /// does not distinguish a DAQmx task handle from a queue, and that distinction is the whole
         /// answer when someone asks what a field carries.
         /// </summary>
-        private static string? Distinguishing(XElement descriptor)
+        internal static string? Distinguishing(XElement descriptor, List<XElement>? flat = null, int depth = 0)
         {
             var parts = new[] { "RefType", "Ident", "TypeName", "TagType" }
                 .Select(a => (Name: a, Value: (string?)descriptor.Attribute(a)))
                 .Where(p => p.Value is { Length: > 0 })
                 .Select(p => $"{p.Name}={p.Value}")
-                .ToArray();
-            return parts.Length == 0 ? null : string.Join(" ", parts);
+                .ToList();
+            // A CLASS OBJECT names its class in <Item Text="..."/> (library first, class last), and
+            // an ARRAY names nothing itself: its ELEMENT is described. An array of Counter objects
+            // read `type: Array, detail: null` until 2026-11-30 (the week test's Counter Bank).
+            if ((string?)descriptor.Attribute("RefType") == "UDClassInst"
+                && descriptor.Elements("Item").Select(i => (string?)i.Attribute("Text"))
+                       .Where(t => t is { Length: > 0 }).ToList() is { Count: > 0 } names)
+                parts.Add("class=" + string.Join(":", names));
+            if ((string?)descriptor.Attribute("Type") == "Array" && depth < 4
+                && descriptor.Element("TypeDesc") is { } child)
+            {
+                var element = flat is null ? child : Resolve(flat, child);
+                var inner = Distinguishing(element, flat, depth + 1);
+                parts.Add("element=" + (string?)element.Attribute("Type") + (inner is null ? "" : " " + inner));
+            }
+            return parts.Count == 0 ? null : string.Join(" ", parts);
         }
 
         /// <summary>

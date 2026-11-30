@@ -78,6 +78,31 @@ public class ExampleIndexStoreTests : IDisposable
         Assert.Null(second.RequiredSoftware);
     }
 
+    /// <summary>The cache names the server that built it (2026-11-30), for tracing a stale index.</summary>
+    [Fact]
+    public void A_saved_index_names_the_server_that_built_it()
+    {
+        ExampleIndexStore.Save(_key, Sample());
+
+        Assert.Equal(ServerVersion.Current.Display, ExampleIndexStore.BuiltBy(_key));
+    }
+
+    /// <summary>
+    /// A cache of format 1 - written before example projects were read from their .lvproj - is a
+    /// miss, so the first start of the new server rebuilds it once by itself (2026-11-30).
+    /// </summary>
+    [Fact]
+    public void A_cache_of_the_previous_format_is_rebuilt_rather_than_served()
+    {
+        ExampleIndexStore.Save(_key, Sample());
+        var path = ExampleIndexStore.PathFor(_key);
+        File.WriteAllText(path, System.Text.RegularExpressions.Regex.Replace(
+            File.ReadAllText(path), "^\\{\"Version\":\\d+", "{\"Version\":1"));
+
+        Assert.Null(ExampleIndexStore.TryLoad(_key));
+        Assert.Null(ExampleIndexStore.BuiltBy(_key));
+    }
+
     [Fact]
     public void A_cache_that_was_never_written_is_a_miss() =>
         Assert.Null(ExampleIndexStore.TryLoad("test|never-written-" + Guid.NewGuid()));

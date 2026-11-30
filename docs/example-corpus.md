@@ -80,6 +80,16 @@ only a hash, so collisions are possible), and it carries a format version bumped
 records change shape. A cache failing either test is rebuilt — a wrong index is worse than a slow
 one.
 
+**The format version is also bumped when the SCAN starts finding what an older one missed.** It
+went to 2 on 2026-11-30, when example projects were read from their own `.lvproj` (§1). A user's
+cache of version 1 is then a miss, so the server's start-up warm rebuilds it once, by itself, on
+the first start of the new release - no `refresh` needed.
+
+Since that day the cache also records **which server built it** (`BuiltBy`, as `--version`
+prints it), and the answer's header names it: "Index cached 2026-11-30 10:40 UTC by server 1.4.0
+(e08bf939)". This is informative only. Keying the rebuild to the server version would cost every
+user the minute-long scan on every release, whether the scan changed or not.
+
 ### Reading an example costs more than finding it
 
 Finding an example is the cheap half. **Exporting one to AIXML is a median of 331 ms, a p99 of
@@ -92,8 +102,20 @@ account — key, invalidation, why user code is excluded — is in §10 of `docs
 
 **An example can be a whole project.** 37 of the external registrations point at a `.lvproj` rather
 than a VI — `Active Noise Control (cRIO).lvproj` is an FPGA/RT application, not a diagram. Those
-need `lvai_describe_project`; `lvai_convert_vi_to_aixml` is the wrong follow-up for them. No
-`.lvproj` carries an in-VI block, so this is the only way they appear at all.
+need `lvai_describe_project`; `lvai_convert_vi_to_aixml` is the wrong follow-up for them.
+
+**A project also carries the block itself** (2026-11-30). It is the `NI.LV.ExampleFinder`
+property of the `.lvproj`, XML-escaped. **71 of the 200 `.lvproj` under `<LabVIEW>\examples`**
+carry it - Channels, Network Streams, TCP/UDP, DataSocket, Shared Variable, Actor Framework
+Fundamentals, Malleable VIs, ... - and their VIs usually carry none.
+
+This text said until that day "No `.lvproj` carries an in-VI block, so this is the only way they
+appear at all", and the index read only `.vi` files and the exbins. So a search for the Shared
+Variable API answered "no NI example", while `Data Communication\Shared Variable\Shared
+Variable.lvproj` sat on disk: its six VIs have no block. `ExampleIndex.ProjectBlock` reads the
+property, unescapes it, and cuts the block out with the same tolerant extractor. NI's own
+`<nidna:ExampleProgram` start tag there is left unclosed, so the block opens at `<Title>`. The
+cache format went to version 2, so an older index is rebuilt by itself.
 
 ## 2. The in-VI metadata block
 
@@ -123,8 +145,9 @@ known closing tag.
 
 Other observations worth keeping:
 
-- Only `.vi` carries the block. Never `.lvproj`, `.lvclass`, `.lvlib`, `.vim` or `.ctl` — checked
-  on all five.
+- As PLAIN TEXT, only a `.vi` carries the block - never `.lvclass`, `.lvlib`, `.vim` or `.ctl`. A
+  `.lvproj` carries it ESCAPED, in its `NI.LV.ExampleFinder` property (71 of 200; §1). This line
+  said "never `.lvproj`" until 2026-11-30: a search for the raw tag cannot see an escaped one.
 - Fields are individually optional: 498 files have `<Description>`, 497 have `<Keywords>`, 397 have
   `<FileType>`.
 - Keywords repeat verbatim — NI's own blocks list `files` twice — so de-duplicate.

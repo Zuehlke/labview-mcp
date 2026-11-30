@@ -90,7 +90,10 @@ internal sealed class ExampleTools
         // index after a LabVIEW upgrade looks like the installation lost its examples.
         if (ExampleIndexStore.BuiltUtc(ExampleIndex.KeyFor(installRoot, addonsRoot)) is { } built)
             header += Environment.NewLine +
-                      $"Index cached {built:yyyy-MM-dd HH:mm} UTC; pass refresh=true to rebuild " +
+                      $"Index cached {built:yyyy-MM-dd HH:mm} UTC" +
+                      (ExampleIndexStore.BuiltBy(ExampleIndex.KeyFor(installRoot, addonsRoot)) is { } by
+                          ? $" by server {by}" : "") +
+                      "; pass refresh=true to rebuild " +
                       "it (about a minute) after installing or upgrading LabVIEW or an add-on.";
         // Never a silent cap: a hidden two thirds would read as "this station has few examples".
         if (heldBack > 0)

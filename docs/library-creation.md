@@ -33,6 +33,13 @@ open, our own file edits need it closed:
 
 The icon stays a separate call, `lvai_set_owner_icon` with the project closed (`class-icons.md`).
 
+**A typedef `.ctl` is an item of type `VI`**, derived from the extension like `.vi` (since
+2026-11-30). Until then `lvai_create_library` with `Mode.ctl` and `Sample.ctl` in `itemsJson`
+created the library and answered `ok: false`, `typeNotDerivable`, with no member added; the same
+items through `lvai_add_to_library` with `"type":"VI"` were added, the `.lvlib` read
+`<Item Name="Mode.ctl" Type="VI" .../>`, and `Sample.ctl`'s nested Mode element relinked to
+`Shared.lvlib:Mode.ctl` (the week test, `C:	emp\LVMCP_Wochentest_2026-11-30`).
+
 ## 2. `lvai_add_vis_to_project targetLevel=true`
 
 Without it every VI goes into a folder, deliberately: an entry at target level is also what

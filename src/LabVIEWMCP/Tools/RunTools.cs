@@ -701,10 +701,18 @@ internal sealed class RunTools(LvaiConnection connection)
         // 2026-10-27), so a panel carrying one gets the composed read-back helper, which flattens
         // the values in LabVIEW. Composed once and cached; a refusal leaves the old answer, flagged.
         string? readBack = null, readBackProblem = null;
-        if (panel.Any(i => i.Indicator && i.Type.Contains("waveform", StringComparison.OrdinalIgnoreCase)))
+        // A CLASS OBJECT likewise: GetControlValue answers E_INVALIDARG for one (the week test of
+        // 2026-11-30 - every class output read `problem` and nothing else)
+        if (panel.Any(i => i.Indicator && (i.Type.Contains("waveform", StringComparison.OrdinalIgnoreCase)
+                                           || i.Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))))
             (readBack, readBackProblem) = await ComposedHelpers.EnsureAsync(ReadValuesHelperFileName, timeoutSeconds, ct);
         LabViewCom.RunResult run;
         try { run = await LabViewCom.RunAsync(full, inputs, names, runForMs, timeoutSeconds, ct, readBack, namedSetHelper); }
+        catch (LabViewCom.ComException e) when (OutOfScope(e.Message))
+        {
+            return Json.Error("privateLibraryMember", PrivateMemberNote + " LabVIEW: " + e.Message,
+                new { viPath = full, via = "ActiveX" });
+        }
         catch (LabViewCom.ComException e)
         {
             return Json.Error(e.Kind, e.Message, new { viPath = full, via = "ActiveX" });
@@ -737,7 +745,8 @@ internal sealed class RunTools(LvaiConnection connection)
         foreach (var reading in run.Values)
         {
             var aixmlType = types.GetValueOrDefault(reading.Name) ?? "";
-            if (LabViewCom.IsOpaque(reading.Raw))
+            if (LabViewCom.IsOpaque(reading.Raw)
+                || (reading.Problem is not null && flattened.ContainsKey(reading.Name)))
             {
                 // read through the helper in LabVIEW's own XML, or say plainly why it is missing
                 var hit = flattened.TryGetValue(reading.Name, out var v);
@@ -749,7 +758,7 @@ internal sealed class RunTools(LvaiConnection connection)
                     ["literal"] = null,
                     ["problem"] = hit ? null
                         : "LabVIEW's ActiveX server cannot marshal this value (a waveform arrives as an " +
-                          "opaque COM object), and the read-back helper " +
+                          "opaque COM object, a class object as E_INVALIDARG), and the read-back helper " +
                           (readBackProblem is null ? "did not return it." : "is unavailable: " + readBackProblem),
                 };
                 if (nativeValues) LvNativeValue.Fill(opaque, hit ? v.Element : null, includeXml);
@@ -1140,6 +1149,21 @@ internal sealed class RunTools(LvaiConnection connection)
     /// <summary>Name of the timed runner's AIXML source inside the scripts folder.</summary>
     internal const string TimedHelperAixmlFileName = "lvai_run_for_ms.xml";
     internal const string ReadValuesHelperFileName = "lvai_read_values.xml";
+
+    /// <summary>
+    /// LabVIEW's 0x56E (1390) for a VI its library keeps PRIVATE: no VI outside the library may
+    /// open a reference to it, and ActiveX is outside (measured 2026-11-30, Signal.lvlib:Accumulate.vi
+    /// of the week test answered comCallFailed with that text and nothing else).
+    /// </summary>
+    internal static bool OutOfScope(string message) =>
+        message.Contains("out-of-scope VI", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("0x56E", StringComparison.OrdinalIgnoreCase);
+
+    internal const string PrivateMemberNote =
+        "The VI is a PRIVATE member of its library, and LabVIEW opens no reference to a private VI " +
+        "from outside the library - ActiveX included - so it cannot be run or read from here. Run a " +
+        "PUBLIC member of the library that calls it, or test it from a VI that is itself a member " +
+        "of the library. Nothing ran.";
 
     /// <summary>The composed helper that sets a named session (IVI, VISA, a DAQmx task) on a held VI.</summary>
     internal const string NamedSetHelperFileName = "lvai_set_named_refnum.xml";

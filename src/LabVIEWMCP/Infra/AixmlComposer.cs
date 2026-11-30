@@ -295,7 +295,15 @@ internal static class AixmlComposer
     /// </summary>
     internal static (int? Release, string? Note) PinnedTarget(string viPath, int? wouldWrite)
     {
-        var pin = SaveVersions.PinFor(viPath) ?? (File.Exists(viPath) ? null : SaveVersions.PinAbove(viPath));
+        var pin = SaveVersions.PinFor(viPath);
+        if (pin is null && TargetProject.Value is { } named && File.Exists(named))
+        {
+            // the project the caller named decides for a VI it does not list (yet) - also one that
+            // exists already, since a regeneration of an unlisted VI is the same case
+            if (SaveVersions.Pinned(named) is not { } own) return (null, null);
+            pin = (named, own);
+        }
+        pin ??= File.Exists(viPath) ? null : SaveVersions.PinAbove(viPath);
         if (pin is not { } p || SaveVersions.Release(p.Version) is not { } release) return (null, null);
         if (wouldWrite is { } would && release >= would) return (null, null);
         return release >= OldestTargetRelease
@@ -426,6 +434,14 @@ internal static class AixmlComposer
     /// of opening anything.
     /// </summary>
     public static readonly AsyncLocal<string[]?> ExtraSearch = new();
+
+    /// <summary>
+    /// The .lvproj the CALLER named for this VI (a generating tool's projectPath) in this async
+    /// flow. A VI no project lists yet takes ITS pin before the folders' (<see cref="PinnedTarget"/>):
+    /// the week test of 2026-11-30 generated into a project pinned to 20.0 and got a 26.0 file,
+    /// because the VI was listed only afterwards and the project above it pinned 26.0.
+    /// </summary>
+    public static readonly AsyncLocal<string?> TargetProject = new();
 
     /// <summary>
     /// The connector pane PATTERN a new VI is composed on in this async flow (`--default-pane`),
