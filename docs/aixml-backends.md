@@ -475,6 +475,24 @@ the path's text as LabVIEW XML). Both answers still said `ok: true`. Measured on
 | parts | `LABVIEWMCP_AIXML_PARTS`, else `<composer>\parts` (what ships), else `aixml-parts` in the cache directory |
 | a `Call` target's installation | `LABVIEW_ROOT`, else the newest `LabVIEW 20*` with a `LabVIEW.exe`; then `%ProgramFiles%\NI\LVAddons` - per add-on ONE version folder (below) |
 
+**OFF WINDOWS, `lvheap.py` STARTS pylabview WITH THE COMPOSER'S OWN INTERPRETER** (issue #166,
+taken from a contributor's fork 2026-11-30). Until then it ran the bundle's `python.exe` - which a
+checkout carries on every platform, so macOS answered `PermissionError` - else `cmd /c`, and a
+timeout called `taskkill`. Off Windows it now runs `readRSRC.py` with `sys.executable`, puts the
+bundle's `app` folder on `PYTHONPATH` (the bundle's `python314._pth` does that only for its own
+interpreter) and ends a timed-out child with `kill()`; on Windows argv, environment and
+`taskkill /F /T` are unchanged (`test_lvheap_launch.py`). The contributor's measurement, NOT
+repeated here (no Mac): LabVIEW 2026 Q3 Community for macOS (26.3.1, Apple Silicon), Python 3.12
+with Pillow, `LABVIEW_ROOT` set by hand - `aixml2vi.py` composed VIs with Sound Input/Output,
+Butterworth Filter, a While Loop and a For Loop with a shift register, `vi2aixml.py` read them
+back, LabVIEW loaded them at Execution State 1 and they ran; the parts harvested on Windows were
+used as they are. Still Windows-only: `resolve.py`'s search for an installation (so
+`LABVIEW_ROOT`), and everything over ActiveX - running and checking a VI. Seen there, not
+investigated: `{LV.VI} Get Errors` empty for a broken VI while the Error List showed the error;
+`Save.For Previous` answering error 0 without writing the file once, a second call wrote it; a VI
+with Array Size beside Replace Array Subset or Initialize Array, the index from To Long Integer,
+sometimes broken ("source long, sink 1D array of long"), not every time.
+
 **ONE VERSION PER ADD-ON, as LabVIEW loads them - since 2026-10-26 (issue #99).** The resolver
 searched every `<addon>\<version>` folder until then, so `lvai\1`, `lvai\26.1` and `lvai\26.3` were
 all roots of `<resource>`, and `nidaqmx64` sat beside a 32-bit LabVIEW. Measured the same day on
