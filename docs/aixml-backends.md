@@ -155,6 +155,21 @@ things went wrong, each handled now:
   (LabVIEW's own 2025 save of the crashing VI, the control), both linking `..\Sensor\Sensor.lvclass`.
   If the control aborts too, the composer's file is not what LabVIEW 2025 fails on.
 
+  **A class on the FRONT PANEL was left out of that layout until 2026-11-30 (issue #169).** The
+  older-layout branch of `write_class_links` returned after the `DyOM`s and the class constants'
+  `FPPI`s, before the front-panel links, so every class-typed control and indicator of a file for a
+  LabVIEW below 2026 was unlinked: composed into a project pinned to 25.0, `Box Pass.vi` (a `Box`
+  control into `Box.lvclass:Write Width.vi`, out to a `Box` indicator) was execState 0 with
+  "LabVIEW Object 'Box in': Refers to a missing LabVIEW class" for both terminals, and execState 1
+  composed unpinned. LabVIEW 2026's `Save for Previous` to 25.0 of the unpinned file writes ONE
+  `FPPI` in LIfp/FPHP per class, its cache list the `udClassDDO` objects (`0x1068`, `0x109A`, the
+  same as in the 2026 file), and **no `DDPI`** - the 2026 file has both. That is what the branch
+  writes since; the pinned VI then composed as a 25.0 file with execState 1 in LabVIEW 2026
+  (`ComposerFrontPanelClassOlderTests`). LabVIEW's save also wrote `APILinkLibVersion` 1.0.0.0
+  where the class is 1.0.0.1; the composer keeps the class's version, as for the `DyOM`s, which
+  loaded that way before. Not measured: a `TCPI` (a class flowing into a STATIC call declared with
+  an ancestor), which the older branch still does not write, and a load in LabVIEW 2025 itself.
+
   **The user's third test answered that, and moved the question from the FILE to the RENDER.**
   In LabVIEW 2025 both files load (`execState 1`), show their diagram in the IDE and print as
   HTML from the IDE's own File - Print - and the server's render of the composed one still
