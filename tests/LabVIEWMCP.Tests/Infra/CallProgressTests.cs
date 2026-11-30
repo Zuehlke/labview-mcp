@@ -91,6 +91,29 @@ public sealed class CallProgressTests : IDisposable
         release.SetResult(Ok("{}"));
     }
 
+    /// <summary>
+    /// A tool that BLOCKS before its first await - the ActiveX run, a COM call waiting for the VI -
+    /// returned no Task until it was done, so a 58 s run answered after 58 s instead of
+    /// stillRunning at 50 s (integration test of 2026-11-30, F9).
+    /// </summary>
+    [Fact]
+    public async Task A_call_that_blocks_its_thread_still_answers_in_time()
+    {
+        LateCalls.AnswerWithin = TimeSpan.FromMilliseconds(100);
+        using var gate = new ManualResetEventSlim(false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var first = Parse(await LateCalls.RunAsync("lvai_run_vi_and_read_values", "k-blocking", _ =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(10));       // synchronous, no await before it
+            return Task.FromResult(Ok("{\"ok\":true}"));
+        }, new Hold(), CancellationToken.None));
+        clock.Stop();
+        gate.Set();
+
+        Assert.Equal("stillRunning", (string?)first["errorKind"]);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"answered after {clock.Elapsed}");
+    }
+
     [Fact]
     public async Task Job_status_collects_the_answer_by_id_alone_and_only_once()
     {

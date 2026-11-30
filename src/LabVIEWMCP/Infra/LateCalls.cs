@@ -106,7 +106,13 @@ internal static class LateCalls
         Task<CallToolResult> task;
         try
         {
-            task = work(cts.Token);
+            // ON THE THREAD POOL, not on this one: a tool that BLOCKS before its first await - the
+            // ActiveX run of lvai_run_vi_and_read_values, a COM call that waits for the VI - did
+            // not hand a Task back until it was done, so the 50 s answer below never came. A 58 s
+            // run answered after 58 s (integration test of 2026-11-30, F9; exec_state, async,
+            // answered stillRunning at 50 s in the same session). Task.Run carries the execution
+            // context - CallProgress and the backend choice flow in as before.
+            task = Task.Run(() => work(cts.Token));
         }
         catch
         {
