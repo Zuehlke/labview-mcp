@@ -186,6 +186,54 @@ public class ExampleToolsTests : IDisposable
         Assert.Equal("Scale TDMS Data.vi", index.Examples[0].Name);
     }
 
+    /// <summary>
+    /// An example PROJECT whose metadata sits in the .lvproj (2026-11-30): NI's `Data
+    /// Communication\Shared Variable` example - six VIs without a block, the project carrying it
+    /// XML-escaped in `NI.LV.ExampleFinder`, its start tag left unclosed as NI wrote it. 71 of
+    /// LabVIEW's 200 example projects were invisible to the index until then.
+    /// </summary>
+    [Fact]
+    public void AnExampleProjectIsListedFromTheBlockInItsLvproj()
+    {
+        WriteExample("Data Communication/Shared Variable/Shared Variable Client - Variable API.vi", block: null);
+        var project = Path.Combine(_root, "examples", "Data Communication", "Shared Variable", "Shared Variable.lvproj");
+        File.WriteAllText(project, """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="17008000">
+            	<Property Name="NI.LV.All.SaveVersion" Type="Str">17.0</Property>
+            	<Property Name="NI.LV.ExampleFinder" Type="Str">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+            &lt;nidna:ExampleProgram
+                xmlns:nidna="http://www.ni.com/Schemas/DNA/1.0"
+                SchemaVersion="1.0"
+                ContentType="EXAMPLE"
+            &lt;Title&gt;
+            	&lt;Text Locale="US"&gt;Shared Variable.lvproj&lt;/Text&gt;
+            &lt;/Title&gt;
+            &lt;Description&gt;
+            	&lt;Text Locale="US"&gt; Reads shared variable values from a server in several ways.&lt;/Text&gt;
+            &lt;/Description&gt;
+            &lt;Keywords&gt;
+             &lt;Item&gt;shared&lt;/Item&gt;
+             &lt;Item&gt;variable&lt;/Item&gt;
+            &lt;/Keywords&gt;
+            &lt;RequiredSoftware&gt;
+            &lt;NiSoftware MinVersion="13.0"&gt;LabVIEW&lt;/NiSoftware&gt;
+            &lt;/RequiredSoftware&gt;</Property>
+            	<Item Name="My Computer" Type="My Computer"/>
+            </Project>
+            """);
+        var plain = Path.Combine(_root, "examples", "Data Communication", "Shared Variable", "Not An Example.lvproj");
+        File.WriteAllText(plain, "<?xml version='1.0'?><Project Type=\"Project\"/>");
+
+        var example = ExampleIndex.Build(_root, refresh: true).Examples.Single();
+
+        Assert.Equal("Shared Variable.lvproj", example.Name);
+        Assert.Equal(Path.Combine("Data Communication", "Shared Variable"), example.Category);
+        Assert.Equal("Reads shared variable values from a server in several ways.", example.Description);
+        Assert.Equal(["shared", "variable"], example.Keywords);
+        Assert.Equal("LabVIEW >= 13.0", example.RequiredSoftware);
+    }
+
     [Fact]
     public void CategoryIsTheFolderPathBelowTheExamplesRoot()
     {

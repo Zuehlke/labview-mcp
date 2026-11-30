@@ -270,6 +270,27 @@ internal static class ExampleIndex
                 if (read[i].Value is { } example) found.TryAdd(example.Relative, example.Vi);
             }
 
+            // EXAMPLE PROJECTS carry the same block in the .lvproj itself, XML-escaped in the
+            // `NI.LV.ExampleFinder` property - and their VIs carry none. Not read until 2026-11-30:
+            // 71 of LabVIEW's 200 example projects were invisible, `Data Communication\Shared
+            // Variable` among them (its six VIs have no block), so a search for the Shared Variable
+            // API answered "no NI example" while the example sat on disk.
+            foreach (var project in EnumerateFilesSafely(source.ExamplesFolder, "*.lvproj")
+                         .Where(IsListable)
+                         .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            {
+                string text;
+                try { text = File.ReadAllText(project); }
+                catch { unreadable.Add(project); continue; }
+
+                if (ProjectBlock(text) is not { } block) continue;
+                var relative = Path.GetRelativePath(source.ExamplesFolder, project);
+                var parsed = Parse(block);
+                found.TryAdd(relative, new ExampleVi(
+                    Path.GetFileName(project), project, Path.GetDirectoryName(relative) ?? "",
+                    source.Label, parsed.Description, parsed.Keywords, parsed.RequiredSoftware));
+            }
+
             // Examples that carry no in-VI block and register through an external index instead.
             // Read AFTER the VIs of the same source, so where both describe an example the in-VI
             // block wins - it is the authoritative one and the only one carrying RequiredSoftware.
@@ -338,6 +359,24 @@ internal static class ExampleIndex
     /// because the file system still matches 8.3 short names - and an external exbins index can
     /// simply register one, which is what LUnit does with five `.vit` templates.
     /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex ExampleFinderProperty = new(
+        "<Property Name=\"NI\\.LV\\.ExampleFinder\"[^>]*>(?<value>.*?)</Property>",
+        System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    /// <summary>
+    /// The Example Finder block of an example PROJECT: the `NI.LV.ExampleFinder` property,
+    /// unescaped, then cut out by the same tolerant extractor the VIs go through - NI's own
+    /// Shared Variable.lvproj leaves its &lt;nidna:ExampleProgram&gt; start tag unclosed, so the
+    /// block opens at &lt;Title&gt;. Null for a project that carries none.
+    /// </summary>
+    internal static string? ProjectBlock(string lvprojText)
+    {
+        var m = ExampleFinderProperty.Match(lvprojText);
+        if (!m.Success) return null;
+        var xml = System.Net.WebUtility.HtmlDecode(m.Groups["value"].Value);
+        return ExtractBlock(Encoding.Latin1.GetBytes(xml));   // ExtractBlock decodes Latin1
+    }
+
     private static bool IsListable(string path)
     {
         var extension = Path.GetExtension(path);
