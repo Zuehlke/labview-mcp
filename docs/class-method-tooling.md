@@ -327,6 +327,13 @@ Result: method and override `execState 1` on 4815; `Check Three.vi` calling
 to the override, which called the parent. `lvai_add_class_method` stays for the grpc backend and for
 making an EXISTING VI a member.
 
+**A child object wired into a parent's method** (2026-11-30): the reader names such a call by the
+class that OWNS the method, not by the wired object's class, which LabVIEW's link record carries
+and which named a method that does not exist and crashed LabVIEW on regeneration. A class
+constant keeps the class `class=` or the `<?lvmcp classes?>` trailer names, even where the Call it
+feeds takes the parent - it silently became the parent until then. The test generators name a
+`seedClassPath` the same way. `docs/integration-test-af-branch.md` F3, F4, F6.
+
 ## 4. The orchestration rule
 
 **One agent, one output directory.** Two agents were given `C:\temp\HAL_Daq\Tests\` and overwrote

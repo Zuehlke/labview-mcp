@@ -763,6 +763,36 @@ def link_file(path, caller_file):
     return m if m and os.path.isfile(m) else None
 
 
+def dispatch_owner(class_file, vi_name, depth=0):
+    """A dynamic dispatch call's link names the class of the object WIRED to it and the method by
+    name (DyOM `Fast Worker.lvclass` + `Run Job.vi`, path to the .lvclass) - and the method may be
+    an ANCESTOR's: Run Job.vi is a member of Worker.lvclass only. Walks the class file's `Parent`
+    item up to the class that lists the VI and answers its qualified name, or None when the chain
+    leaves what can be read. Writing the wired class's name made a target that does not exist, and
+    composing it CRASHED LabVIEW on load (integration test of 2026-11-30, Check Dispatch.vi)."""
+    if depth > 32 or not class_file or not os.path.isfile(class_file):
+        return None
+    try:
+        with open(class_file, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    members = {html.unescape(m) for m in re.findall(r'<Item Name="([^"]+)" Type="VI"', text)}
+    if vi_name in members:
+        lib = re.search(r'<Property Name="NI\.Lib\.ContainingLib"[^>]*>([^<]+)<', text)
+        return ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(class_file)])
+    parent = re.search(r'<Item Name="[^"]+" Type="Parent" URL="([^"]+)"', text)
+    if not parent:
+        return None
+    url = html.unescape(parent.group(1))
+    if url.startswith("/<"):
+        comps = url.lstrip("/").split("/")
+        nxt = link_file((1, comps), None)
+    else:
+        nxt = os.path.normpath(os.path.join(class_file, *url.split("/")))
+    return dispatch_owner(nxt, vi_name, depth + 1)
+
+
 def callee_slots(path):
     """A VI file -> {conIdx: terminal label}, read off its front panel heap: the pane's `cons`
     array (sparse - an element carries `index=` only where it jumps) names each slot's fPDCO, and
@@ -2845,9 +2875,18 @@ class Reader:
             if pref == "FF":
                 el.set("adapt", "true")
             el.set("instance", recs["IUVI"])
+        cpath = self.call_paths.get(node.get("uid")) or (self.call_paths.get(link.get("uid")) if link is not None else None)
+        if link is not None and target.lower().endswith(".vi") and ":" in target:
+            # a DYNAMIC DISPATCH call names the WIRED object's class; the method may be its parent's
+            cls_file = link_file(cpath, self.vi_path) if cpath else None
+            if cls_file and cls_file.lower().endswith(".lvclass"):
+                owner = dispatch_owner(cls_file, target.rsplit(":", 1)[1])
+                if owner and owner != target.rsplit(":", 1)[0]:
+                    self.notes.append("call node %s: the link names %s; the method is %s's, written as its target"
+                                      % (node.get("uid"), target, owner))
+                    target = owner + ":" + target.rsplit(":", 1)[1]
         el.set("target", target)
         slots = None
-        cpath = self.call_paths.get(node.get("uid")) or (self.call_paths.get(link.get("uid")) if link is not None else None)
         disk, changes, seen = None, [], set()
         cfile = None if target in self.instance_names.values() or target.lower().endswith(".vim") \
             else self._checked_callee(cpath)

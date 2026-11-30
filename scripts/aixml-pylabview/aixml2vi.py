@@ -710,6 +710,14 @@ def refnum_type(inner, plain_class=False):
         p = os.path.join(OWN_PARTS, "class-ids-learned.json")
         learned = json.load(open(p, encoding="utf-8")).get("classes", {}) if os.path.exists(p) else {}
         flags = next((f for f, c in learned.items() if c == inner), None)
+        if flags is None and inner == "UDClassInst":
+            # a CLASS OBJECT whose class nothing named - inside a cluster above all, where no
+            # class= reaches it. It composes once named; "not composable yet" sent an author of
+            # the 2026-11-30 integration test looking for a missing feature
+            raise Unsupported("type 'ref{UDClassInst}': a class object needs its class named - class=\"X.lvclass\" "
+                              "(or the .lvclass path) on a Control, Indicator or Constant of that type, or after "
+                              "</VI> <?lvmcp classes uid=\"<uid>\" names=\"X.lvclass\"?> with one name per "
+                              "ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer)")
         if flags is None:
             raise Unsupported("type 'ref{%s}' is not composable yet" % inner)
         row = ("0x%04X" % int(flags, 16), "")
@@ -3320,8 +3328,14 @@ class Composer:
             except OSError:
                 lib = None
             explicit = ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(explicit_owner)])
+        # A class NAMED for this constant - class= or the reader's `<?lvmcp classes?>` trailer -
+        # wins over the Call it feeds: a Fast Worker object wired into Worker.lvclass:Run Job.vi
+        # is a CHILD of the terminal's class, and taking the terminal's class turned it into a
+        # Worker in silence on every export -> regenerate (integration test of 2026-11-30: Done
+        # 3 instead of 6). The Call names the class only when nothing else does.
+        named = explicit or (getattr(self, "class_names", {}).get(el.get("uid")) or [None])[0]
         for e in self._elements:
-            if explicit or e.tag != "Call" or cls_tree is not None:
+            if named or e.tag != "Call" or cls_tree is not None:
                 continue
             for tname, net in pairs(e.get("inputs")):
                 if net in nets:
@@ -3329,7 +3343,7 @@ class Composer:
                     if t is not None and t.get("RefType") == "UDClassInst":
                         cls_tree, res = t, r
                         break
-        known = explicit or (getattr(self, "class_names", {}).get(el.get("uid")) or [None])[0]
+        known = named
         if cls_tree is None and not known:
             # ...or the class terminal of the Call BEHIND A CAST: the constant is the `target class`
             # of a To More Specific Class (`target object` of a Preserve Run-Time Class) and the
@@ -3372,6 +3386,17 @@ class Composer:
             elif explicit:
                 raise Unsupported("Constant %r %s: class=%r - no such .lvclass in the installation or near "
                                   "the VI; write the .lvclass path instead" % (name, el.get("uid"), explicit))
+        if (cls_tree is None or not res or not res.get("owner")) and named and not explicit:
+            # the trailer named a class this composer cannot find: the Call it feeds, as before
+            for e in self._elements:
+                if e.tag != "Call" or (cls_tree is not None and res and res.get("owner")):
+                    continue
+                for tname, net in pairs(e.get("inputs")):
+                    if net in nets:
+                        t, r = self._callee_terminal(e, tname)
+                        if t is not None and t.get("RefType") == "UDClassInst":
+                            cls_tree, res = t, r
+                            break
         if cls_tree is None or not res or not res.get("owner"):
             raise Unsupported("Constant %r %s: a class constant (ref{UDClassInst}) must feed a "
                               "class terminal of a Call, which names its class - directly or through a "
