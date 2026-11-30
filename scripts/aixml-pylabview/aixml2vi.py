@@ -8620,6 +8620,13 @@ class Composer:
                        call_parent=2 if link.get("call_parent") else 0)
             for owner, c in self.class_consts.items():
                 record(bdhp, "FPPI", owner, self._lit(b"\x07\x00"), 0, zero, cache=c["uids"])
+            # a class on the FRONT PANEL: FPPI in LIfp naming the udClassDDO objects, and NO DDPI -
+            # LabVIEW 2026's Save for Previous to 25.0 of a VI with a class control and indicator
+            # (2026-11-30, issue #169). Without it every class control "refers to a missing
+            # LabVIEW class"; until that day this branch returned before writing any LIfp link.
+            fphp = self.main.find("LIfp/Section/FPHP")
+            for owner, c in fp_classes.items():
+                record(fphp, "FPPI", owner, self._lit(b"\x07\x00"), 0, zero, cache=c["fp"])
             return
         for i, owner in enumerate(classes):
             record(lvin, "VIPI", owner, self._lit(b"\x07\x00"), 0, zero, at=i)
