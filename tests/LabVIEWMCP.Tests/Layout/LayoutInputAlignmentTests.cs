@@ -99,7 +99,20 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
         Assert.True(gap >= DiagramLayout.RowGap, $"{gap} px between two fanning inputs");
     }
 
-    /// <summary>Over every fixture: 45 of 71 input wires bent before 2026-12-01, 24 after (of 74 with Verify Session Account). What
+    /// <summary>An input that alone feeds a tunnel or selector runs straight even where the
+    /// inputs over it cannot: Build ATM Message's First Name and Last Name go into Concatenate's
+    /// terminals 8 px apart, and stacked top down they pushed Message Name 5 px off the case
+    /// selector (the user's review, 2026-12-01, docs/diagram-layout.md 7m).</summary>
+    [Fact]
+    public void An_input_into_a_selector_runs_straight_under_a_tight_pair()
+    {
+        var model = Load("atm-build-atm-message-ours.txt");
+        var wire = InputWires(model, DiagramLayout.Plan(model)).Single(w => w.Name == "Message Name");
+        output.WriteLine($"Message Name: {wire.From} -> {wire.To}");
+        Assert.InRange(wire.To - wire.From, -1, 1);
+    }
+
+    /// <summary>Over every fixture: 45 of 71 input wires bent before 2026-12-01, 24 after (of 74 with Verify Session Account), 25 of 81 with Build ATM Message and Terminate Session. What
     /// is left feeds subVIs, whose terminals stand 6 px apart (docs/diagram-layout.md 7j).</summary>
     [Fact]
     public void Print_bent_inputs_over_all_fixtures()
@@ -118,6 +131,6 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
                                  + string.Join(", ", b.Select(w => $"{w.Name} {w.From}->{w.To}")));
         }
         output.WriteLine($"TOTAL {bent}/{all} bent");
-        Assert.True(bent <= 24, $"{bent} of {all} input wires bent; 24 on 2026-12-01");
+        Assert.True(bent <= 25, $"{bent} of {all} input wires bent; 25 of 81 on 2026-12-01");
     }
 }

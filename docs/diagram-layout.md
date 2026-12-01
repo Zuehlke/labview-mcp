@@ -1925,3 +1925,40 @@ neighbouring control terminals that BOTH fan out to free nodes (none a structure
 `RowGap`. Into a structure (Handle Enter's `Controls` and `Session in`) the tunnels take the pitch
 with them, so `TerminalGap` stays. Test `Two_fanning_inputs_keep_a_row_gap`: 18 px, 8 px without
 the rule.
+
+### 7m. A fan constant stands off and centred; an input stack fits in sum, 2026-12-01
+
+Two remarks from the user's second review round (the rebuilt review page).
+
+**K. A constant feeding several terminals sat too close.**
+- Symptom: in `Terminate Session.vi` the empty string feeding five elements of a Bundle By Name
+  stood `ConstantGap` (10 px) from the node, its five wires hardly visible.
+- Cause: placed at its first terminal, it was stacked over the `False` of `Card Inserted`.
+  Another rule then lifted it over the whole node: a constant keeps clear of the rows of the
+  node's wired inputs, and the Bundle's cluster input, as tall as the node, blocked every row.
+  Its fan came down as one trunk that the Session wire crossed.
+- Now (`FanTerms`): such a constant stands `ColumnGap` off the node, at the middle of the
+  terminals it feeds. A top-entered input (`IsTopEntered`) blocks no row; its wire comes down
+  onto the node's top.
+- Measured: test `LayoutFanConstantTests` on the real dump, 24 px (10 without the rule); a
+  constant into one terminal keeps `ConstantGap`.
+- Live: the constant sits centred before its five terminals and `False` sits by `Card Inserted`.
+  The VI is 172 instead of 215 px high, with 8 bends instead of 13.
+
+**I. A needless bend into a case selector.**
+- Symptom: in `Build ATM Message.vi` the `Message Name` wire bent 5 px before the case selector
+  it alone feeds.
+- Cause: the inputs over it, `First Name` and `Last Name`, go into Concatenate's terminals 8 px
+  apart. The column was filled top down, so each wish the stack could not meet pushed everything
+  below it.
+- Now: a column of control terminals takes the heights nearest their wishes IN SUM. That is the L1
+  isotonic fit (`Pooled`: pool adjacent violators, a pool at its median) of the wishes less the
+  gaps before each.
+- Kept to columns of terminals: over nodes it lifted DQMH Main's Start Measurement code into the
+  band its frame note takes (`A_frame_note_sits_at_the_top_left_of_its_frame`).
+- Measured: test `An_input_into_a_selector_runs_straight_under_a_tight_pair`, 164 -> 164 (169 ->
+  164 without). Over every fixture, 25 of 81 input wires bent. Stop Module of the DQMH bank now
+  bends `Timeout` instead of `Origin`.
+
+Over all six projects (126 VIs), laid out fresh: only the scratch VI `lvai_set_vi_description.vi`
+falls back to NI's Clean Up, as before.

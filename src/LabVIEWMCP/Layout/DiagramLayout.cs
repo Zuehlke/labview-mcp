@@ -1715,6 +1715,34 @@ internal static class DiagramLayout
     /// what feeds it for a node that feeds nothing further right. A column keeps its nodes apart and
     /// above the rail, and the node on the rail does not move.
     /// </summary>
+    /// <summary>Heights as near <paramref name="wish"/> as they can be in sum of distances, each at
+    /// least <paramref name="gap"/>[i] below the one before: the L1 isotonic fit (pool adjacent
+    /// violators, a pool at its median) of the wishes less the gaps accumulated up to each.</summary>
+    internal static List<int> Pooled(List<int> wish, List<int> gap)
+    {
+        var off = new int[wish.Count];
+        for (var i = 1; i < wish.Count; i++) off[i] = off[i - 1] + gap[i];
+        var pools = new List<List<int>>();
+        foreach (var z in wish.Select((w, i) => w - off[i]))
+        {
+            pools.Add([z]);
+            while (pools.Count > 1 && Median(pools[^2]) > Median(pools[^1]))
+            {
+                pools[^2].AddRange(pools[^1]);
+                pools.RemoveAt(pools.Count - 1);
+            }
+        }
+        var result = new List<int>();
+        foreach (var pool in pools) result.AddRange(Enumerable.Repeat(Median(pool), pool.Count));
+        return result.Select((z, i) => z + off[i]).ToList();
+
+        static int Median(List<int> v)
+        {
+            var o = v.OrderBy(x => x).ToList();
+            return o[(o.Count - 1) / 2];
+        }
+    }
+
     private static void AlignToNeighbours(Context ctx, Graph g, List<(List<DObject> Above, DObject? OnRail)> cols,
                                           Dictionary<DObject, Block> blocks, Dictionary<DObject, (int X, int Y)> pos,
                                           int? railY)
@@ -1751,6 +1779,17 @@ internal static class DiagramLayout
         {
             var onRail = cols[c].OnRail;
             var placed = new List<(DObject N, int Y)>();
+            // the heights nearest their wishes IN SUM, not top down: filled greedily, every wish
+            // the stack could not meet pushed all below it - Build ATM Message's First Name and
+            // Last Name, into Concatenate's terminals 8 px apart, pushed Message Name 5 px off the
+            // case selector it alone feeds (the user's review, 2026-12-01, 7m). Pool adjacent
+            // violators with medians over the heights less the gaps before each. In a column of
+            // terminals only: over nodes it lifted DQMH Main's Start Measurement code up into the
+            // band its frame note takes
+            if (order.Count > 1 && order.All(o => o.N.IsControlTerminal))
+                order = order.Zip(Pooled(order.Select(o => o.Y).ToList(),
+                                     order.Select((o, i) => i == 0 ? 0 : Clearance(blocks[order[i - 1].N], blocks[o.N])).ToList()),
+                              (o, y) => (o.N, y, o.X)).ToList();
             foreach (var (n, y0, _) in order)
             {
                 var y = placed.Count == 0 ? y0 : Math.Max(y0, placed.Max(p => p.Y + Clearance(blocks[p.N], blocks[n])));
@@ -1930,6 +1969,16 @@ internal static class DiagramLayout
         return need;
     }
 
+    /// <summary>The terminals of <paramref name="n"/> the wire from constant <paramref name="c"/>
+    /// ends on.</summary>
+    private static List<Term> FanTerms(Context ctx, DObject c, DObject n)
+    {
+        if (!ctx.Model.Diagrams.TryGetValue(n.DiagramId, out var d)) return [];
+        return d.Wires.Where(w => w.Ends.Any(e => c.Box.Contains(e.X, e.Y, 2)))
+            .SelectMany(w => w.Ends.SelectMany(e => n.Terms.Where(t => t.Box.L == e.X && t.Box.T == e.Y)))
+            .Distinct().ToList();
+    }
+
     private static Block MakeBlock(Context ctx, DObject n, List<(DObject C, Term? To)>? constants, List<DObject>? labels,
                                    bool onRail = false, List<Term>? wired = null)
     {
@@ -1965,9 +2014,20 @@ internal static class DiagramLayout
             }
             var port = to is not null && ctx.Shapes.TryGetValue(n, out var ns) ? PortOf(ns, to.Box.L, to.Box.T) : null;
             var ty = port is not null ? port.RelY : to is null ? h / 2 : to.Box.T + to.Box.H / 2 - n.Box.T;
+            // a constant feeding several terminals stands at the middle of them, its fan spread
+            // evenly up and down: at the first one Terminate Session's empty string went over the
+            // False of Card Inserted, and its fan came down as one trunk the Session wire crossed
+            var fan = FanTerms(ctx, c, n);
+            if (port is null && fan.Count > 1)
+                ty = (fan.Min(t => t.Box.T + t.Box.H / 2) + fan.Max(t => t.Box.T + t.Box.H / 2)) / 2 - n.Box.T;
             // the constant's label comes along: a numeric with its label on the left reaches far
             var (cL, cT, cR, cB) = c.Overhang;
-            wanted.Add((c, new Box(-c.Box.W - cR - ConstantGap - cL, ty - c.Box.H / 2 - cT,
+            // a constant that feeds SEVERAL of the node's terminals stands a column gap off: at
+            // ConstantGap the empty string feeding five elements of Terminate Session's Bundle By
+            // Name stood 10 px from the node, its five wires hardly visible (the user's review,
+            // 2026-12-01, docs/diagram-layout.md 7m)
+            var cGap = fan.Count > 1 ? ColumnGap : ConstantGap;
+            wanted.Add((c, new Box(-c.Box.W - cR - cGap - cL, ty - c.Box.H / 2 - cT,
                                    c.Box.W + cL + cR, c.Box.H + cT + cB), cL, cT));
         }
         // constants that would cover each other stack one above the other, in their terminals'
@@ -1989,7 +2049,9 @@ internal static class DiagramLayout
         // back into every assert of Test Find Account (2026-10-18). Lifted above them instead.
         // Not on a structure: its border is ports, which Ports places - lifted, the ATM command
         // loop's shift-register constants stood over the loop with two wires turning back
-        var rows = (wired ?? []).Select(t => (T: t.Box.T - n.Box.T, B: t.Box.B - n.Box.T)).ToList();
+        // a Bundle's cluster input is entered from the top: as tall as the node, it blocked every
+        // row and lifted Terminate Session's empty string over the whole node (7m)
+        var rows = (wired ?? []).Where(t => !IsTopEntered(n, t)).Select(t => (T: t.Box.T - n.Box.T, B: t.Box.B - n.Box.T)).ToList();
         if (!n.IsStructure && stacked.Count > 0 && rows.Count > 0)
         {
             bool Covers(int dl) => stacked.Any(x => rows.Any(r => x.B.T - dl < r.B + WireClear && x.B.B - dl > r.T - WireClear));
