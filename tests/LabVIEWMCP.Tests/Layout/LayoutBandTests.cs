@@ -39,7 +39,9 @@ public class LayoutBandTests(ITestOutputHelper output)
         var before = DiagramLayout.DataCrossings(Load(fixture), columns);
         var after = DiagramLayout.DataCrossings(model, bands);
         output.WriteLine($"{fixture}: {before} -> {after} crossings, {columns.PredictedTop.W} -> {bands.PredictedTop.W} px wide");
-        Assert.True(before > 0, "the fixture shows the defect");
+        // the column plan of the sensor test crosses nothing either since 7p, where Merge Errors
+        // meets the rail on the input the rail feeds: 5 before. The others still show the defect
+        Assert.True(before > 0 || fixture == "test-sensor-generated.txt", "the fixture shows the defect");
         Assert.Equal(0, after);
         Assert.True(bands.PredictedTop.W <= columns.PredictedTop.W, "and it is no wider");
     }

@@ -133,6 +133,7 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
         output.WriteLine($"TOTAL {bent}/{all} bent");
         // 26 since 7o: the taller Main Menu frame moved Build ATM Message's case selector, and
         // Message Name keeps its straight wire at the cost of Last Name, into Concatenate
-        Assert.True(bent <= 26, $"{bent} of {all} input wires bent; 26 of 81 on 2026-12-01");
+        // 27 of 83 since 7p: DQMH's Close Module, its fixture new then, brings two of its own
+        Assert.True(bent <= 27, $"{bent} of {all} input wires bent; 27 of 83 on 2026-12-01");
     }
 }

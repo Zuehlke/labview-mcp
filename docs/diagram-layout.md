@@ -2010,3 +2010,53 @@ feeds, and its wire climbed 34 px within `ConstantGap` (10 px).
   gave way to Message Name.
 - Live: Main Menu and Deposit Complete read as drawn by hand. Over all six projects (126 VIs)
   only the scratch VI falls back to NI's Clean Up, as before.
+
+### 7p. The top-level rail is the error path through the lower loop; Merge Errors meets it on the fed input, 2026-12-01
+
+**Symptom (the user's review, remark H).** In the ATM main VI, the right side had kinks:
+- the rail came from Release Queue into the SECOND input of Merge Errors and stepped down 18 px;
+- Stop Module stood on the rail line in the column between, with the rail wire running under it;
+- the consumer loop's error, into Merge's first input, ran along Release Queue's top.
+
+**Cause.** The rail was not one wire. Each column put on it whichever of its error nodes had the
+most error wires, chosen alone:
+- in one column the font property node, whose error goes straight to Merge Errors;
+- in another Stop Module, fed by the property node above;
+- and Merge Errors was placed by its FIRST error input, whatever fed it.
+
+**Tried and dropped first.**
+- "Only what the rail's error reaches goes on it" broke the rail wherever the error passes an
+  unnamed tunnel (DQMH's Close Module) or a node beside it. The user saw the results: Prompt For
+  Amount's `error in` dropped 32 px off its `error out`, and Close Module's Module Did Stop went
+  to the top.
+- "Keep the rail free where its wire passes" followed the wrong node (the font property node)
+  and broke the ATM's rail.
+- The rail path for every top level with a structure, with bands allowed, made the ATM main
+  2129 x 841: NI's Clean Up was kept.
+
+**Change.**
+- Where TWO structures or more are on the top-level chain, the rail is the error path through the
+  lowest one (`RailPath`): what leads into it and what follows it to `error out`. It applies from
+  that structure's column on. Left of it, the column choice stands: it put Obtain Queue and
+  Enqueue Initialize side by side on the rail, and held to the path, Enqueue (whose error goes to
+  the consumer) went up and its error wire ran backwards. No bands then.
+- With one structure (Close Module, Error Reported) nothing changes.
+- A NODE on the rail with several error inputs meets the rail on the input the rail before it
+  feeds, level with that node's error output (`railPlace`, at placement only; `railOf` still
+  makes the rail height). Release Queue's error out sits 7 px under its error in.
+- Not for a structure: its ports are planned by `Ports`. Error Reported's case structure, with an
+  `Error` and an `error in` tunnel, went 50 px under its rail until it was excluded.
+
+**Measured.**
+- Tests `LayoutMergeRailTests`: Release Queue's error out and its Merge Errors input both at 484,
+  Stop Module above the rail; and Close Module keeps Module Did Stop level with `error in`.
+  Negative control: without the rail path, 476 against 484.
+- `LayoutTopRailTests` now reads the Merge input Release Queue feeds.
+- `LayoutBandTests`: the sensor test's column plan crosses nothing any more (5 before), so its
+  "the fixture shows the defect" precondition is waived for it.
+- Live: the ATM main keeps our layout. Before it had 252 bends and 1 backward wire; now 234 bends,
+  2 backward wires, wires 1 100 px shorter. On the right the rail runs straight from the producer
+  loop through Release Queue into Merge Errors.
+- Over all six projects (126 VIs) only the scratch VI falls back to NI's Clean Up. 23 VIs
+  changed by a few pixels, mostly DQMH VIs whose Merge Errors now meets the fed input; Error
+  Reported got 12 px lower.

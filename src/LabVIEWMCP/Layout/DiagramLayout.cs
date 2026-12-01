@@ -323,12 +323,21 @@ internal static class DiagramLayout
         }
 
         var mainChain = graph.MainErrorChain(layoutNodes);
+        // on the top level, where TWO structures or more are on the chain, the rail is the error
+        // PATH through the lowest one - what leads into it and what follows it - not one node per
+        // column chosen alone: by column the ATM main put the font property node and Stop Module
+        // on the rail, and Release Queue's error ran under Stop Module into Merge Errors' second
+        // input, 18 px down (the user's review, 2026-12-01, docs/diagram-layout.md 7p). With one
+        // structure the column choice stands: DQMH's Close Module lost Module Did Stop off its rail
+        var railPath = d.Owner is null ? RailPath(graph, mainChain) : null;
+        var railFrom = 0;
         // independent chains each keep a band of their own, in the order they meet the rail; a
         // node of a chain of two or more then stays in its band rather than going on the rail,
         // which keeps only the pure error chain (Merge Errors, the test's Define Test)
         // TOP LEVEL ONLY: inside a frame a band moved DQMH Main's frame notes off the frame's top,
         // and a frame's contents were never the case that needed it
-        var possible = d.Owner is null ? Bands(graph, layoutNodes, mainChain) : null;
+        // nor bands then: they are for a test's independent cases and give the rail up
+        var possible = d.Owner is null && railPath is null ? Bands(graph, layoutNodes, mainChain) : null;
         bandsPossible = possible is not null;
         chains = possible is not null
                  && possible.GroupBy(kv => kv.Value).Count(gr => gr.Count(kv => !kv.Key.IsConstant) >= 3
@@ -373,6 +382,8 @@ internal static class DiagramLayout
         var layer = Layers(graph, layoutNodes, isTop);
         if (inBand.Count > 0) CollectAfterBands(graph, layoutNodes, layer, inBand);
         var columns =layoutNodes.GroupBy(n => layer[n]).OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
+        if (railPath is not null)
+            railFrom = layer[railPath.Where(n => n.IsStructure).OrderByDescending(n => n.Box.B).First()];
 
         // ---- the rail
         var railOf = new Dictionary<DObject, int>();
@@ -383,7 +394,12 @@ internal static class DiagramLayout
         var colPlans = new List<(List<DObject> Above, DObject? OnRail)>();
         (List<DObject> Above, DObject? OnRail) ColumnPlan(List<DObject> col)
         {
-            var candidates = col.Where(n => railOf.ContainsKey(n) && !inBand.Contains(n)).ToList();
+            // from the lowest structure's column on: left of it the column choice put Obtain Queue
+            // and Enqueue Initialize side by side on the ATM's rail, the way the user liked it;
+            // held to the path, Enqueue (whose error goes to the consumer) went up and its error
+            // wire ran backwards (7p)
+            var candidates = col.Where(n => railOf.ContainsKey(n) && !inBand.Contains(n)
+                                            && (railPath is null || railPath.Contains(n) || layer[n] < railFrom)).ToList();
             var onRail = candidates.OrderByDescending(n => graph.ErrorDegree(n))
                                    .ThenByDescending(n => n.Box.T).FirstOrDefault();
             var above = col.Where(n => n != onRail)
@@ -405,6 +421,26 @@ internal static class DiagramLayout
             else colPlans.Add(plan);
         }
         var anyRail = colPlans.Any(c => c.OnRail is not null);
+        // a node on the rail with SEVERAL error inputs - Merge Errors - meets it on the input the
+        // rail before feeds, level with that node's error OUTPUT, not on its first input
+        var railPlace = new Dictionary<DObject, int>();
+        var railSoFar = new List<DObject>();
+        foreach (var (_, on) in colPlans)
+        {
+            if (on is null) continue;
+            // a node, not a structure: a structure's ports are planned by Ports, and Error Reported's
+            // case structure, with an `Error` and an `error in` tunnel, went 50 px under its rail
+            if (!on.IsStructure && on.Terms.Count(t => !t.Source && IsError(t.Name)) > 1
+                && graph.In(on).Where(e => e.Error && e.ToTerm is not null && railSoFar.Contains(e.From))
+                       .OrderByDescending(e => railSoFar.IndexOf(e.From)).FirstOrDefault() is { } fed)
+            {
+                var src = fed.From;
+                var outOff = fed.FromTerm is { } ft && !ctx.Shapes.ContainsKey(src)
+                    ? ft.Box.T + ft.Box.H / 2 - src.Box.T - railOf[src] : 0;
+                railPlace[on] = fed.ToTerm!.Box.T + fed.ToTerm.Box.H / 2 - on.Box.T - outOff;
+            }
+            railSoFar.Add(on);
+        }
 
         // a gap is as wide as the wires crossing it need: 28 px carried eight wires from the ATM
         // consumer loop's shift registers past three subVIs, and CleanUpWire knotted them above
@@ -452,7 +488,7 @@ internal static class DiagramLayout
                 var lower = new List<DObject>();
                 if (onRail is not null)
                 {
-                    var bt = railY - railOf[onRail];               // node top
+                    var bt = railY - railPlace.GetValueOrDefault(onRail, railOf[onRail]);   // node top
                     a.Pos[onRail] = (nx, bt);
                     lower.Add(onRail);
                 }
@@ -2556,6 +2592,37 @@ internal static class DiagramLayout
                     }
             }
             return g;
+        }
+    }
+
+    /// <summary>
+    /// The error path through the LOWEST structure on the chain - what leads into it and what
+    /// follows it - when two structures or more are on the chain and it holds more than that one
+    /// path; null otherwise.
+    /// </summary>
+    private static HashSet<DObject>? RailPath(Graph g, HashSet<DObject> chain)
+    {
+        if (chain.Count(n => n.IsStructure) < 2) return null;
+        var lowest = chain.Where(n => n.IsStructure).OrderByDescending(n => n.Box.B).First();
+        var path = Reach(lowest, forward: false);
+        path.UnionWith(Reach(lowest, forward: true));
+        path.Add(lowest);
+        return path.Count < chain.Count ? path : null;
+
+        HashSet<DObject> Reach(DObject n, bool forward)
+        {
+            var seen = new HashSet<DObject>();
+            var stack = new Stack<DObject>([n]);
+            while (stack.Count > 0)
+            {
+                var x = stack.Pop();
+                foreach (var e in (forward ? g.Out(x) : g.In(x)).Where(e => e.Error && e.From != e.To))
+                {
+                    var y = forward ? e.To : e.From;
+                    if (chain.Contains(y) && seen.Add(y)) stack.Push(y);
+                }
+            }
+            return seen;
         }
     }
 

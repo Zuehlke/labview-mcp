@@ -30,6 +30,14 @@ public sealed class LayoutTopRailTests(ITestOutputHelper output)
             var t = o.Terms.First(x => x.Name == term);
             return plan.Predicted[o.Key].T + t.Box.T - o.Box.T + t.Box.H / 2;
         }
+        int MergeInputFedBy(int source)
+        {
+            var src = top.Objects.Single(o => o.Index == source);
+            var merge = top.Objects.Single(o => o.Index == 8);
+            var wire = top.Wires.Single(w => w.Ends.Any(e => src.Terms.Any(t => t.Name == "error out" && t.Box.L == e.X && t.Box.T == e.Y)));
+            var t = merge.Terms.Single(t => !t.Source && wire.Ends.Any(e => e.X == t.Box.L && e.Y == t.Box.T));
+            return plan.Predicted[merge.Key].T + t.Box.T - merge.Box.T + t.Box.H / 2;
+        }
         var producer = top.Objects.Single(o => o.Index == 36);
         var register = plan.Tunnels.Single(t => t.ApplyPath == "T" && t.Index == 36 && t.ShiftRegister);
         var ys = new Dictionary<string, int>
@@ -37,7 +45,8 @@ public sealed class LayoutTopRailTests(ITestOutputHelper output)
             ["Obtain Queue"] = ErrorY(21, "error out"),
             ["producer loop"] = register.Y + producer.ShiftRegs[register.Tunnel].H / 2,
             ["Release Queue"] = ErrorY(9, "error out"),
-            ["Merge Errors"] = ErrorY(8, "error in"),
+            // the input Release Queue feeds - Merge Errors' second (7p)
+            ["Merge Errors"] = MergeInputFedBy(9),
         };
         foreach (var (k, v) in ys) output.WriteLine($"{k}: {v}");
         Assert.True(ys.Values.Max() - ys.Values.Min() <= 2, string.Join(", ", ys.Select(kv => $"{kv.Key} {kv.Value}")));
