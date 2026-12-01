@@ -1799,6 +1799,39 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
     return findings
 
 
+#: visible= / disabled= on a Control or Indicator - the pylabview composer's extension (measured
+#: 2026-12-01, docs/aixml-reference.md "Visible and disabled"); kept equal to
+#: FrontPanelState.Values on the C# side and aixml2vi.FP_VISIBLE / FP_DISABLED.
+FRONT_PANEL_STATE_VALUES = {"visible": ("true", "false"), "disabled": ("false", "true", "grayed")}
+
+
+def check_front_panel_state(elements: list[_El]) -> list[Finding]:
+    """An unknown `visible=` / `disabled=` value on a Control or Indicator - the composer refuses
+    the whole document for it - and either attribute on a Constant, where the composer ignores it.
+    Kept equal to AixmlCheck.CheckFrontPanelState."""
+    findings: list[Finding] = []
+    for e in elements:
+        if e.tag not in ("Control", "Indicator", "Constant"):
+            continue
+        for attr, allowed in FRONT_PANEL_STATE_VALUES.items():
+            value = e.el.get(attr)
+            if value is None:
+                continue
+            if e.tag == "Constant":
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'{attr}="{value}" on a Constant: a diagram constant has no front-panel state, '
+                    "and the composer ignores it. Remove it."))
+            elif value not in allowed:
+                findings.append(Finding(
+                    "error", "front-panel-state-unknown", e.uid, e.label(), e.path,
+                    f'{attr}="{value}" is not one of ' + ", ".join(f'"{a}"' for a in allowed)
+                    + ' - the composer refuses the whole document. disabled="true" is Disabled, '
+                    'disabled="grayed" Disabled and Grayed Out, visible="false" hidden; omit either '
+                    "for the default (visible, enabled)."))
+    return findings
+
+
 def check_non_finite_constants(elements: list[_El]) -> list[Finding]:
     """A double Constant whose value is NaN or infinity. NI's ValidateAIXML refuses it,
     "Unrecognized or unsupported attribute set in Constant" - measured 2026-10-27 for `nan`,
@@ -2068,6 +2101,7 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
     findings += check_indicator_values(elements)
     findings += check_timestamp_values(elements)
     findings += check_non_finite_constants(elements)
+    findings += check_front_panel_state(elements)
     findings += check_comment_length(elements)
     findings += check_control_read_before_wait(elements)
     findings += check_web_browser_reference(elements)

@@ -126,6 +126,88 @@ WINDOW_BEHAVIORS = {
 }
 MECHANICAL_ACTION_MASK = 0x70000
 
+# A front-panel control's VISIBLE and DISABLED state, as `visible=` and `disabled=` on Control and
+# Indicator - NI's AIXML has neither (its schema is closed; lvai_generate_vi strips both on grpc and
+# reports `frontPanelStateIgnored`). Measured on LabVIEW 2026, 2026-12-01 (docs/aixml-reference.md,
+# "Visible and disabled"): the bits live in the CONTROL RECORD's own objFlags - the fPDCO's child
+# `ddo` (stdNum, stdBool, stdString, ...), never the fPDCO's objFlags, which hold the pane bits
+# 0x10000/0x200/0x80. 0x8 = not visible, 0x200 = Disabled, 0x280 = Disabled and Grayed Out. A
+# TYPEDEF instance (ddo class typeDef, the holder) carries 0x8 on the HOLDER and 0x200/0x80 on its
+# BODY - the element of the holder's partsList that is neither label nor annex: written on the
+# holder LabVIEW reads them right, but its next save MOVES the disable bits to the body. Evidence:
+# 316 shipping example VIs scanned, the 7 with bits agree with VI Server (Resizable Panel with
+# Splitter Bars.vi three hidden strings 0x8; AF Worker Actor Core.vi Worker Type 0x200 -> Disabled 1;
+# AF Customer Actor Core.vi Make Order 0x280 -> 2), and a patched VI loaded executable, read back
+# as written, and kept every bit through LabVIEW's save (experiments/fp-state-measure).
+FP_DISABLED = {"false": 0x000, "true": 0x200, "grayed": 0x280}
+FP_VISIBLE = {"true": 0x000, "false": 0x008}
+FP_DISABLED_MASK = 0x280
+FP_HIDDEN_BIT = 0x008
+
+
+def fp_state_wanted(el):
+    """(hidden bits, disabled bits) an AIXML Control or Indicator asks for, None for an attribute
+    it does not carry; refuses an unknown value by name (lvai_check_aixml refuses it first)."""
+    out = []
+    for attr, table in (("visible", FP_VISIBLE), ("disabled", FP_DISABLED)):
+        v = el.get(attr)
+        if v is None:
+            out.append(None)
+        elif v not in table:
+            raise Unsupported("%s %r: %s=%r is not one of %s" % (el.tag, unescape(el.get("_name") or ""), attr, v,
+                                                                 ", ".join('"%s"' % k for k in table)))
+        else:
+            out.append(table[v])
+    return tuple(out)
+
+
+def typedef_body(holder):
+    """The BODY of a typedef holder (ddo class typeDef): the element of its own partsList that is
+    neither its label nor its annex - a DBL typedef's stdNum, partID 8010 (measured 2026-12-01)."""
+    parts = holder.find("partsList")
+    for p in (parts if parts is not None else []):
+        if p.get("class") not in (None, "label", "annex"):
+            return p
+    return None
+
+
+def _set_obj_flags(rec, mask, bits):
+    f = rec.find("objFlags")
+    if f is None:
+        if not bits:
+            return
+        # created as the record's FIRST child, where LabVIEW writes it (as the mechanical action)
+        f = ET.Element("objFlags")
+        rec.insert(0, f)
+    f.text = str((int(f.text or 0) & ~mask) | bits)
+
+
+def set_fp_state(ddo, hidden=None, disabled=None):
+    """Write the visible/disabled bits onto a control record (FP_DISABLED above): 0x8 on the
+    record itself, 0x200/0x80 on the record - or on a typedef holder's BODY, where LabVIEW's own
+    save puts them. None leaves that state as the record has it; every other bit is kept."""
+    if hidden is not None:
+        _set_obj_flags(ddo, FP_HIDDEN_BIT, hidden)
+    if disabled is not None:
+        body = typedef_body(ddo) if ddo.get("class") == "typeDef" else None
+        if body is not None:
+            # the holder's own disable bits go: LabVIEW would read them, but its save moves them
+            _set_obj_flags(ddo, FP_DISABLED_MASK, 0)
+        _set_obj_flags(body if body is not None else ddo, FP_DISABLED_MASK, disabled)
+
+
+def read_fp_state(ddo):
+    """(visible, disabled) as AIXML spells them, None for the default (visible, enabled): 0x8 on
+    the record; 0x200/0x80 on the record or, for a typedef holder, on its body - LabVIEW reads both."""
+    flags = int(ddo.findtext("objFlags") or 0)
+    dis = flags & FP_DISABLED_MASK
+    if ddo.get("class") == "typeDef":
+        body = typedef_body(ddo)
+        if body is not None:
+            dis |= int(body.findtext("objFlags") or 0) & FP_DISABLED_MASK
+    disabled = "grayed" if dis == 0x280 else "true" if dis == 0x200 else None
+    return ("false" if flags & FP_HIDDEN_BIT else None), disabled
+
 COMBO_BOX_STYLES = ("Combo Box", "ComboBox")
 IMAGE_DISPLAY_STYLES = {
     "Image Display": "Image Display.ctl",
@@ -3131,6 +3213,8 @@ class Composer:
                 f = ET.Element("objFlags")
                 ddo.insert(0, f)
             f.text = str((int(f.text or 0) & ~MECHANICAL_ACTION_MASK) | MECHANICAL_ACTIONS[style])
+        # visible= / disabled=: the control record's own objFlags (FP_DISABLED says where)
+        set_fp_state(ddo, *fp_state_wanted(el))
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)

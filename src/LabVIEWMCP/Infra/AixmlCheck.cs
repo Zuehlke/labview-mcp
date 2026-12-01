@@ -150,6 +150,7 @@ internal static class AixmlCheck
         CheckWebBrowserReference(root, findings);
         CheckXNodeWrittenAsNode(root, findings);
         CheckExecTrailer(xml, findings);
+        CheckFrontPanelState(root, findings);
         CheckPrimitiveForConstant(root, findings);
         CheckErrorStatusUnbundled(root, findings);
         CheckReservedRange(elements, findings);
@@ -1388,6 +1389,37 @@ internal static class AixmlCheck
                         $"{key}=\"{value}\" in <?lvmcp exec?> is not an integer, and the composer drops a "
                         + $"value it cannot read without a word - the VI would keep the default. Write "
                         + $"{key}=\"1\" or \"0\"."));
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>visible=</c> / <c>disabled=</c> on a Control or Indicator (<see cref="FrontPanelState"/>,
+    /// measured 2026-12-01). The composer REFUSES a value it does not know, which costs a round trip
+    /// - so it is named here first, as an error. On a Constant both are ignored by the composer: a
+    /// warning. Kept equal to aixml_lint.check_front_panel_state.
+    /// </summary>
+    private static void CheckFrontPanelState(XElement root, List<Finding> findings)
+    {
+        foreach (var el in root.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" or "Constant"))
+        {
+            foreach (var (attribute, allowed) in FrontPanelState.Values)
+            {
+                if ((string?)el.Attribute(attribute) is not { } value) continue;
+                var label = UnescapeAixml((string?)el.Attribute("_name") ?? "");
+                if (el.Name.LocalName == "Constant")
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{label}' carries {attribute}=\"{value}\": a diagram constant has no front-panel "
+                        + "state, and the composer ignores it. Remove it.",
+                        (string?)el.Attribute("uid")));
+                else if (!allowed.Contains(value, StringComparer.Ordinal))
+                    findings.Add(new Finding(Severity.Error, "frontPanelStateUnknown",
+                        $"{el.Name.LocalName} '{label}': {attribute}=\"{value}\" is not one of "
+                        + string.Join(", ", allowed.Select(a => $"\"{a}\""))
+                        + " - the composer refuses the whole document. disabled=\"true\" is Disabled, "
+                        + "disabled=\"grayed\" Disabled and Grayed Out, visible=\"false\" hidden; omit either for the "
+                        + "default (visible, enabled).",
+                        (string?)el.Attribute("uid")));
             }
         }
     }

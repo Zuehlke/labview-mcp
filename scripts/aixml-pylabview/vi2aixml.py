@@ -1928,6 +1928,14 @@ class Reader:
                             if pt.get("class") == "annex" and pt.findtext("rsrcID")), None)
                 if rid:
                     el.set("style", "graph" + rid)
+            # VISIBLE and DISABLED, from the control record's own objFlags (aixml2vi.FP_DISABLED:
+            # 0x8 hidden; 0x200 disabled, 0x280 grayed - for a typedef on the holder or its body,
+            # LabVIEW reads both). NI's export writes neither; measured 2026-12-01
+            visible, disabled = aixml2vi.read_fp_state(ddo)
+            if visible is not None:
+                el.set("visible", visible)
+            if disabled is not None:
+                el.set("disabled", disabled)
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")

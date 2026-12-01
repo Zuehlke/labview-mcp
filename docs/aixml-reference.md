@@ -438,7 +438,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -463,6 +463,9 @@ Enumerated values observed:
 - `Tunnel.cond`: `true` seen on an event-structure border tunnel
 - `Control.style`: `latched` (mechanical action of a boolean, NI's spelling of Latch When Pressed);
   on pylabview all six actions by name - see "Mechanical action and window behavior" in §9
+- `Control.visible` / `Indicator.visible`: `false` hides it (absent or `true`: visible);
+  `disabled`: `true` Disabled, `grayed` Disabled and Grayed Out (absent or `false`: enabled) -
+  pylabview only, see "Visible and disabled" in §9
 - `Condition.value`: `stop` for **Stop if True**; ABSENT for **Continue if True**. Measured
   2026-10-15: NI's exports carry 428 `value="stop"` and a handful with no `value`, and every
   value-less one checked (`SB_WriteINIVal.vi`, `picktime.vi`, `Add Abstract Message to Actor.vi`)
@@ -3471,6 +3474,52 @@ letters). It sets LVSR `Flags12`: `WndBit0` modal, `WndFloatUnk1` floating/auto-
 (values 2, 3, 4 and 9 all read back 1), so the file is the route; an EXISTING VI gets it from
 `lvai_set_vi_execution windowBehavior`. NI's converter ignores the trailer, and on grpc
 `lvai_generate_vi` says so (`windowTrailerIgnored`).
+
+### Visible and disabled (measured 2026-12-01)
+
+A control's or indicator's state is authored as attributes on pylabview:
+
+```xml
+<Control _name="Advanced" type="double" visible="false" ... />
+<Control _name="Apply" type="bool" disabled="grayed" style="latchWhenReleased" ... />
+```
+
+| attribute | values | ddo `objFlags` | VI Server |
+|---|---|---|---|
+| `visible` | absent / `true`, `false` | `0x8` set = not visible | `Visible` |
+| `disabled` | absent / `false`, `true`, `grayed` | none, `0x200`, `0x280` | `Disabled` 0, 1, 2 |
+
+**Where the bits live.** In the CONTROL RECORD's own `objFlags`: the fPDCO wrapper's child `ddo`
+(class `stdNum`, `stdBool`, `stdString`, ...). Never the fPDCO's own `objFlags` - those hold the
+connector-pane bits `0x10000`/`0x200`/`0x80`, the same numbers with another meaning. Every other
+bit of the field is kept; a record without `objFlags` gets one as its first child.
+
+**A typedef instance** (ddo class `typeDef`, the HOLDER) carries `0x8` on the holder and
+`0x200`/`0x80` on its BODY - the element of the holder's own `partsList` that is neither `label`
+nor `annex` (a DBL typedef's `stdNum`, partID 8010). Written on the holder, LabVIEW READS the
+disable bits right, but its next save MOVES them to the body - so the composer writes them on the
+body, and the reader accepts both. A `ctl=` typedef control is composed plain and REPLACED from the
+`.ctl` afterwards (step `controlLook`): measured on `State Num.ctl`, `{LV.Control} Replace` kept
+hidden, Disabled and Disabled and Grayed Out and saved them in LabVIEW's own layout (holder `0x8`,
+body `0x200`/`0x280`), so nothing is set again after the replace.
+
+**Evidence.** (a) 316 shipping example VIs scanned; the 7 that carry any of the bits match VI
+Server: `Resizable Panel with Splitter Bars.vi` three hidden strings `0x8`; AF Worker
+`Actor Core.vi` Worker Type `0x200` -> Disabled 1; Registration Map `Cleaning Service.vi` Hotel
+`0x200` -> 1; AF Customer `Actor Core.vi` Make Order `0x280` -> 2. (b) A composed fixture patched
+with numerics, Booleans, strings at `0x8`/`0x200`/`0x280`/`0x288` and typedefs (holder `0x8`, body
+`0x200`, holder `0x280`) loaded executable, VI Server read every value as written, and after
+LabVIEW's Save Instrument every bit stayed - except the holder's `0x280`, which moved to the body.
+(c) The same states composed from AIXML (`State Composed.vi`) read back identically through VI
+Server, executable. Fixtures and the reading helper: `tests\LabVIEWMCP.Tests\Fixtures\reader\fp-state`,
+`experiments\fp-state-measure`, `experiments\mech-action-measure\Read Control States.vi`.
+
+An unknown value (`disabled="yes"`) is refused by the composer and named first by
+`lvai_check_aixml` (`frontPanelStateUnknown`); on a `Constant` either attribute is ignored
+(`frontPanelStateOnConstant`, a warning). NI's schema has neither attribute and an undeclared
+one refuses the whole document (Error -2628), so on grpc `lvai_generate_vi` strips both and names
+the controls under `frontPanelStateIgnored`. Only top-level controls: an element INSIDE a cluster
+has its own record, which AIXML cannot address.
 
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 

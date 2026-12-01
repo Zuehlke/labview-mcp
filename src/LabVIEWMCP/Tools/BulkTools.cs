@@ -163,6 +163,10 @@ internal sealed class BulkTools(LvaiConnection connection)
             return AixmlTools.WithBackend(Json.Error("controlLookRefused", lookRefusal,
                 new { aiXmlFilePath, nothingWritten = true }), choice);
         }
+        // visible= / disabled= ON grpc: NI's schema is closed (Error -2628 for the whole document), so
+        // they are stripped and the answer says which controls lose their state - never in silence
+        var (stateless, stateIgnored) = choice.Name == AixmlBackend.PyLabview
+            ? (looked, (IReadOnlyList<string>)[]) : FrontPanelStateStripped(looked);
         var cleanDiagram = cleanUpDiagram ?? measureDiagram;
         // A REGENERATION KEEPS THE VI'S ICON: an existing VI's 32x32 icon is read out (pylabview, no
         // LabVIEW) before it is overwritten and put back instead of a derived one - unless an `icon`
@@ -173,16 +177,18 @@ internal sealed class BulkTools(LvaiConnection connection)
         try
         {
             answer = AixmlTools.WithBackend(await GenerateViCoreAsync(
-                looked, viPath, openVI, measurePane, panePattern, timeoutSeconds, measureDiagram,
+                stateless, viPath, openVI, measurePane, panePattern, timeoutSeconds, measureDiagram,
                 choice, cleanDiagram, cleanUpPanel ?? cleanDiagram, ct, look), choice);
         }
         finally
         {
+            if (stateless != looked && File.Exists(stateless)) File.Delete(stateless);
             if (looked != source && File.Exists(looked)) File.Delete(looked);
             if (source != aiXmlFilePath && File.Exists(source)) File.Delete(source);
         }
         answer = choice.Name == AixmlBackend.PyLabview ? WithUnmeasuredExecutability(answer)
                                                        : WithExecTrailerIgnored(answer, aiXmlFilePath);
+        answer = WithFrontPanelStateIgnored(answer, stateIgnored);
         if (xnodes.Count > 0)
             answer = await WithXNodesPlacedAsync(answer, viPath, xnodes, timeoutSeconds, ct);
         try
@@ -445,6 +451,39 @@ internal sealed class BulkTools(LvaiConnection connection)
                         "window behavior NI's converter does not write (it ignores everything after </VI>): " +
                         "set it with lvai_set_vi_execution windowBehavior, or generate on pylabview.";
         }
+        return o.ToJsonString(Indented);
+    }
+
+    /// <summary>
+    /// The document to hand NI's converter: <paramref name="aiXmlFilePath"/> itself, or a copy
+    /// beside it with every <c>visible</c>/<c>disabled</c> attribute removed (<see cref="FrontPanelState"/>),
+    /// which the caller deletes; and the labels that asked for a non-default state.
+    /// </summary>
+    internal static (string Source, IReadOnlyList<string> Ignored) FrontPanelStateStripped(string aiXmlFilePath)
+    {
+        string text;
+        try { text = File.ReadAllText(aiXmlFilePath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (aiXmlFilePath, []); }
+        var (aixml, ignored, stripped) = FrontPanelState.Strip(text);
+        if (!stripped) return (aiXmlFilePath, []);
+        var copy = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(aiXmlFilePath))!,
+                                Path.GetFileNameWithoutExtension(aiXmlFilePath) + $".fpstate-{Guid.NewGuid():N}.xml");
+        File.WriteAllText(copy, aixml);
+        return (copy, ignored);
+    }
+
+    /// <summary>
+    /// On grpc: <c>frontPanelStateIgnored</c> naming each control whose visible/disabled state NI's
+    /// converter cannot write - the attributes were stripped so the document is not refused whole.
+    /// </summary>
+    internal static string WithFrontPanelStateIgnored(string answer, IReadOnlyList<string> ignored)
+    {
+        if (ignored.Count == 0 || Parsed(answer) is not JsonObject o) return answer;
+        o["frontPanelStateIgnored"] = new JsonArray([.. ignored.Select(l => (JsonNode)l)]);
+        o["note"] = (o["note"]?.GetValue<string>() ?? "") + " visible=/disabled= on " + ignored.Count +
+                    " control(s) were STRIPPED: NI's schema has neither attribute (an undeclared one refuses " +
+                    "the whole document), so these controls are visible and enabled. Generate on the " +
+                    "pylabview backend, which writes them.";
         return o.ToJsonString(Indented);
     }
 

@@ -401,6 +401,29 @@ def test_type_checks(directory: str) -> None:
     check("parent-not-a-container" in codes, "uid_parent naming a Constant is an error", str(codes))
 
 
+def test_front_panel_state(directory: str) -> None:
+    print("\n[4b] visible= / disabled= on a Control or Indicator (measured 2026-12-01)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Control _name="ok" type="double" visible="false" disabled="grayed" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:4200.value"/>'
+        '<Indicator _name="on" type="double" disabled="true" visible="true" value="0"'
+        ' uid="4210" uid_parent="root" inputs="value:4200.value"/>'
+        '<Control _name="bad" type="bool" disabled="yes" value="false"'
+        ' uid="4220" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="k" type="double" visible="false" value="0"'
+        ' uid="4230" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "fpstate.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = [(f.code, f.uid) for f in lint.lint_file(path) if f.code.startswith("front-panel-state")]
+    check(sorted(found) == [("front-panel-state-on-constant", "4230"), ("front-panel-state-unknown", "4220")],
+          "an unknown disabled= value is an error, a state on a Constant a warning, the known ones pass",
+          str(found))
+
+
 def test_escapes_and_required_outputs(directory: str) -> None:
     print("\n[5] a raw backslash in a value, and an explicitly required output")
 
@@ -781,6 +804,7 @@ def main() -> int:
     try:
         test_splitter()
         test_type_checks(directory)
+        test_front_panel_state(directory)
         test_escapes_and_required_outputs(directory)
         test_case_tunnel_completeness(directory)
         test_measured_against_labview(directory)
