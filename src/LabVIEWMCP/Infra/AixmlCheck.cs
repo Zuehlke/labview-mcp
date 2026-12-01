@@ -1394,10 +1394,11 @@ internal static class AixmlCheck
     }
 
     /// <summary>
-    /// <c>visible=</c> / <c>disabled=</c> on a Control or Indicator (<see cref="FrontPanelState"/>,
-    /// measured 2026-12-01). The composer REFUSES a value it does not know, which costs a round trip
-    /// - so it is named here first, as an error. On a Constant both are ignored by the composer: a
-    /// warning. Kept equal to aixml_lint.check_front_panel_state.
+    /// <c>visible=</c> / <c>disabled=</c> / <c>captionVisible=</c> on a Control or Indicator
+    /// (<see cref="FrontPanelState"/>, measured 2026-12-01), and <c>caption=</c>: empty, or a
+    /// captionVisible without it, is an error. The composer REFUSES a value it does not know, which
+    /// costs a round trip - so it is named here first, as an error. On a Constant every one of them
+    /// is ignored by the composer: a warning. Kept equal to aixml_lint.check_front_panel_state.
     /// </summary>
     private static void CheckFrontPanelState(XElement root, List<Finding> findings)
     {
@@ -1416,11 +1417,34 @@ internal static class AixmlCheck
                     findings.Add(new Finding(Severity.Error, "frontPanelStateUnknown",
                         $"{el.Name.LocalName} '{label}': {attribute}=\"{value}\" is not one of "
                         + string.Join(", ", allowed.Select(a => $"\"{a}\""))
-                        + " - the composer refuses the whole document. disabled=\"true\" is Disabled, "
-                        + "disabled=\"grayed\" Disabled and Grayed Out, visible=\"false\" hidden; omit either for the "
-                        + "default (visible, enabled).",
+                        + " - the composer refuses the whole document. " + (attribute == "captionVisible"
+                            ? "captionVisible=\"false\" keeps the caption hidden; omit it for a shown caption."
+                            : "disabled=\"true\" is Disabled, disabled=\"grayed\" Disabled and Grayed Out, "
+                              + "visible=\"false\" hidden; omit either for the default (visible, enabled)."),
                         (string?)el.Attribute("uid")));
             }
+            // caption= is free TEXT: a Constant has none, an empty one and a captionVisible
+            // without it are refused by the composer (aixml2vi.caption_wanted)
+            var uid = (string?)el.Attribute("uid");
+            var name = UnescapeAixml((string?)el.Attribute("_name") ?? "");
+            var caption = (string?)el.Attribute(FrontPanelState.CaptionAttribute);
+            if (el.Name.LocalName == "Constant")
+            {
+                if (caption is not null)
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{name}' carries caption=\"{caption}\": a diagram constant has no caption, and "
+                        + "the composer ignores it. Remove it.", uid));
+                continue;
+            }
+            if (caption is { Length: 0 })
+                findings.Add(new Finding(Severity.Error, "captionEmpty",
+                    $"{el.Name.LocalName} '{name}': caption=\"\" - the composer refuses the whole document. A "
+                    + "caption needs text; omit caption= for none (the label is shown).", uid));
+            else if (caption is null && el.Attribute("captionVisible") is not null)
+                findings.Add(new Finding(Severity.Error, "captionVisibleWithoutCaption",
+                    $"{el.Name.LocalName} '{name}': captionVisible= without caption= - the composer refuses the "
+                    + "whole document. caption=\"text\" is a shown caption (label hidden); add "
+                    + "captionVisible=\"false\" for a hidden caption with its own text.", uid));
         }
     }
 

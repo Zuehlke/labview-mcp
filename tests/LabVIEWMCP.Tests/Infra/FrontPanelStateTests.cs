@@ -150,7 +150,8 @@ public sealed class FrontPanelStateTests
         var lint = File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", "aixml_lint.py"));
         Assert.Contains("front-panel-state-unknown", lint);
         Assert.Contains("front-panel-state-on-constant", lint);
-        Assert.Contains("""{"visible": ("true", "false"), "disabled": ("false", "true", "grayed")}""", lint);
+        // captionVisible follows on the next line since 2026-12-01 (CaptionTests checks it)
+        Assert.Contains("""{"visible": ("true", "false"), "disabled": ("false", "true", "grayed"),""", lint);
         Assert.Equal(["true", "false"], FrontPanelState.Values["visible"]);
         Assert.Equal(["false", "true", "grayed"], FrontPanelState.Values["disabled"]);
     }

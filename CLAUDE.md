@@ -519,6 +519,8 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
 `lvai_set_vi_execution windowBehavior` - VI Server's write of the behavior changes nothing.
 A control's state is authored too (2026-12-01): `visible="false"`, `disabled="true"|"grayed"` on
 Control/Indicator, the ddo's own objFlags (a typedef: 0x8 on the holder, disable bits on its body);
+so is a CAPTION: `caption="text"` shows it and hides the label, `captionVisible="false"` keeps it
+hidden - a caption part (partID 82) before the label part, a typedef holder grown to contain it;
 stripped and reported on grpc (`frontPanelStateIgnored`). `docs/aixml-reference.md` §9.
 
 **Event structures:**

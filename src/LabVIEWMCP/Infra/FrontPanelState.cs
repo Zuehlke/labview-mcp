@@ -13,6 +13,12 @@ namespace LabVIEWMcp.Infra;
 /// Measured on LabVIEW 2026, 2026-12-01 (docs/aixml-reference.md, "Visible and disabled"): the
 /// bits sit in the control record's own objFlags - 0x8 not visible, 0x200 Disabled, 0x280 Disabled
 /// and Grayed Out; a typedef instance carries 0x8 on its holder and the disable bits on its body.
+///
+/// The CAPTION goes the same way (measured 2026-12-01, docs/aixml-reference.md "Caption"):
+/// <c>caption="text"</c> is a SHOWN caption with the label hidden, <c>captionVisible="false"</c>
+/// beside it a hidden caption with its own text - a caption part (partID 82) before the label
+/// part in the control record, which aixml2vi.set_caption writes. Both are stripped on grpc and
+/// the control named in <c>frontPanelStateIgnored</c> like a visible/disabled state.
 /// </summary>
 internal static class FrontPanelState
 {
@@ -21,14 +27,18 @@ internal static class FrontPanelState
     {
         ["visible"] = ["true", "false"],
         ["disabled"] = ["false", "true", "grayed"],
+        ["captionVisible"] = ["true", "false"],
     };
 
+    /// <summary>The caption's TEXT attribute; any non-empty text (an empty one is refused).</summary>
+    internal const string CaptionAttribute = "caption";
+
     private static readonly Regex Tag = new(@"<(Control|Indicator)\b[^>]*?/?>", RegexOptions.Compiled);
-    private static readonly Regex StateAttr = new(@"\s(visible|disabled)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
+    private static readonly Regex StateAttr = new(@"\s(visible|disabled|caption|captionVisible)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
     private static readonly Regex NameAttr = new(@"\s_name\s*=\s*""([^""]*)""", RegexOptions.Compiled);
 
     /// <summary>
-    /// The document with every <c>visible</c>/<c>disabled</c> attribute of a Control or Indicator
+    /// The document with every <c>visible</c>/<c>disabled</c>/<c>caption</c>/<c>captionVisible</c> attribute of a Control or Indicator
     /// removed, and the labels that asked for a state other than the default - those are what NI's
     /// converter would not write. Nothing else in the text changes.
     /// </summary>
@@ -48,6 +58,10 @@ internal static class FrontPanelState
         return (text, asked, stripped);
     }
 
-    private static bool IsDefault(string attribute, string value) =>
-        attribute == "visible" ? value == "true" : value == "false";
+    private static bool IsDefault(string attribute, string value) => attribute switch
+    {
+        "visible" or "captionVisible" => value == "true",
+        "caption" => false,         // a caption always asks for something NI's converter cannot write
+        _ => value == "false",
+    };
 }

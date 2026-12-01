@@ -424,6 +424,35 @@ def test_front_panel_state(directory: str) -> None:
           str(found))
 
 
+def test_caption(directory: str) -> None:
+    print("\n[4c] caption= / captionVisible= on a Control or Indicator (measured 2026-12-01)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Control _name="ok" type="double" caption="Speed [m/s], 1: x" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:4200.value"/>'
+        '<Indicator _name="hid" type="double" caption="prompt" captionVisible="false" value="0"'
+        ' uid="4210" uid_parent="root" inputs="value:4200.value"/>'
+        '<Control _name="empty" type="bool" caption="" value="false"'
+        ' uid="4220" uid_parent="root" outputs="value:"/>'
+        '<Control _name="alone" type="bool" captionVisible="false" value="false"'
+        ' uid="4225" uid_parent="root" outputs="value:"/>'
+        '<Control _name="odd" type="bool" caption="c" captionVisible="no" value="false"'
+        ' uid="4226" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="k" type="double" caption="c" value="0"'
+        ' uid="4230" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "caption.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = sorted((f.code, f.uid) for f in lint.lint_file(path)
+                   if f.code.startswith(("front-panel-state", "caption")))
+    check(found == [("caption-empty", "4220"), ("caption-visible-without-caption", "4225"),
+                    ("front-panel-state-on-constant", "4230"), ("front-panel-state-unknown", "4226")],
+          "an empty caption, a lone captionVisible and an unknown value are errors, a caption on a "
+          "Constant a warning, the rest passes", str(found))
+
+
 def test_escapes_and_required_outputs(directory: str) -> None:
     print("\n[5] a raw backslash in a value, and an explicitly required output")
 
@@ -805,6 +834,7 @@ def main() -> int:
         test_splitter()
         test_type_checks(directory)
         test_front_panel_state(directory)
+        test_caption(directory)
         test_escapes_and_required_outputs(directory)
         test_case_tunnel_completeness(directory)
         test_measured_against_labview(directory)

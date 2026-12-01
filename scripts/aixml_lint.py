@@ -1799,15 +1799,18 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
     return findings
 
 
-#: visible= / disabled= on a Control or Indicator - the pylabview composer's extension (measured
-#: 2026-12-01, docs/aixml-reference.md "Visible and disabled"); kept equal to
-#: FrontPanelState.Values on the C# side and aixml2vi.FP_VISIBLE / FP_DISABLED.
-FRONT_PANEL_STATE_VALUES = {"visible": ("true", "false"), "disabled": ("false", "true", "grayed")}
+#: visible= / disabled= / captionVisible= on a Control or Indicator - the pylabview composer's
+#: extension (measured 2026-12-01, docs/aixml-reference.md "Visible and disabled", "Caption"); kept
+#: equal to FrontPanelState.Values on the C# side and aixml2vi.FP_VISIBLE / FP_DISABLED /
+#: CAPTION_VISIBLE. caption= itself is free text.
+FRONT_PANEL_STATE_VALUES = {"visible": ("true", "false"), "disabled": ("false", "true", "grayed"),
+                            "captionVisible": ("true", "false")}
 
 
 def check_front_panel_state(elements: list[_El]) -> list[Finding]:
-    """An unknown `visible=` / `disabled=` value on a Control or Indicator - the composer refuses
-    the whole document for it - and either attribute on a Constant, where the composer ignores it.
+    """An unknown `visible=` / `disabled=` / `captionVisible=` value on a Control or Indicator - the
+    composer refuses the whole document for it - an empty `caption=` or a `captionVisible=` without
+    one (refused too), and any of them on a Constant, where the composer ignores it.
     Kept equal to AixmlCheck.CheckFrontPanelState."""
     findings: list[Finding] = []
     for e in elements:
@@ -1826,9 +1829,31 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
                 findings.append(Finding(
                     "error", "front-panel-state-unknown", e.uid, e.label(), e.path,
                     f'{attr}="{value}" is not one of ' + ", ".join(f'"{a}"' for a in allowed)
-                    + ' - the composer refuses the whole document. disabled="true" is Disabled, '
-                    'disabled="grayed" Disabled and Grayed Out, visible="false" hidden; omit either '
-                    "for the default (visible, enabled)."))
+                    + " - the composer refuses the whole document. "
+                    + ('captionVisible="false" keeps the caption hidden; omit it for a shown caption.'
+                       if attr == "captionVisible" else
+                       'disabled="true" is Disabled, disabled="grayed" Disabled and Grayed Out, '
+                       'visible="false" hidden; omit either for the default (visible, enabled).')))
+        # caption= is free TEXT (aixml2vi.caption_wanted): none on a Constant, never empty, and
+        # captionVisible= only beside it - kept equal to AixmlCheck.CheckFrontPanelState
+        caption = e.el.get("caption")
+        if e.tag == "Constant":
+            if caption is not None:
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'caption="{caption}" on a Constant: a diagram constant has no caption, and the '
+                    "composer ignores it. Remove it."))
+        elif caption == "":
+            findings.append(Finding(
+                "error", "caption-empty", e.uid, e.label(), e.path,
+                'caption="" - the composer refuses the whole document. A caption needs text; omit '
+                "caption= for none (the label is shown)."))
+        elif caption is None and e.el.get("captionVisible") is not None:
+            findings.append(Finding(
+                "error", "caption-visible-without-caption", e.uid, e.label(), e.path,
+                'captionVisible= without caption= - the composer refuses the whole document. '
+                'caption="text" is a shown caption (label hidden); add captionVisible="false" for a '
+                "hidden caption with its own text."))
     return findings
 
 

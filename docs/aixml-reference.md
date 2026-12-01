@@ -438,7 +438,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled`, `caption`, `captionVisible` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -466,6 +466,9 @@ Enumerated values observed:
 - `Control.visible` / `Indicator.visible`: `false` hides it (absent or `true`: visible);
   `disabled`: `true` Disabled, `grayed` Disabled and Grayed Out (absent or `false`: enabled) -
   pylabview only, see "Visible and disabled" in §9
+- `Control.caption` / `Indicator.caption`: a SHOWN caption with this text, the label hidden;
+  with `captionVisible="false"` a hidden caption with its own text, the label as it is - text
+  escaped like `description`, never empty; pylabview only, see "Caption" in §9
 - `Condition.value`: `stop` for **Stop if True**; ABSENT for **Continue if True**. Measured
   2026-10-15: NI's exports carry 428 `value="stop"` and a handful with no `value`, and every
   value-less one checked (`SB_WriteINIVal.vi`, `picktime.vi`, `Add Abstract Message to Actor.vi`)
@@ -3520,6 +3523,71 @@ An unknown value (`disabled="yes"`) is refused by the composer and named first b
 one refuses the whole document (Error -2628), so on grpc `lvai_generate_vi` strips both and names
 the controls under `frontPanelStateIgnored`. Only top-level controls: an element INSIDE a cluster
 has its own record, which AIXML cannot address.
+
+### Caption (measured 2026-12-01)
+
+A control's or indicator's caption is authored as attributes on pylabview:
+
+```xml
+<Control _name="speed" type="double" caption="Speed [m/s]" ... />
+<Control _name="prompt" type="string" caption="Enter a name" captionVisible="false" ... />
+```
+
+| AIXML | caption part | label part | VI Server |
+|---|---|---|---|
+| no `caption` | none | as it is | `Caption.Text` = the label, `Caption.Visible` false |
+| `caption="T"` | text T, shown | hidden (`0x8`) | `Caption.Visible` true, `Label.Visible` false |
+| `caption="T" captionVisible="false"` | text T, hidden (`0x8`) | as it is | `Caption.Text` T, `Caption.Visible` false |
+
+**Why this form.** A shown caption replaces the label on the panel; every SHOWN caption in the
+vi.lib scan has its label hidden (3 of 3: `Create Directory Recursive.vi` "maximum path length"
+captioned "unused", `Append Numeric Table to Report.vi` "measurement system", ...), so one
+attribute says both. A hidden caption with its own text exists too (4 in the scan, File Dialog -
+LabVIEW Files.vi "prompt"), hence `captionVisible="false"`. A shown caption beside a shown label is
+not authorable - the reader writes such a control as `caption=` and a regeneration hides its label.
+`caption` is independent of `visible="false"` (the whole control) and of `disabled`. An empty
+`caption=""` is refused (`captionEmpty`), and so is `captionVisible` without `caption`
+(`captionVisibleWithoutCaption`); on a `Constant` it is ignored (`frontPanelStateOnConstant`).
+
+**Where it lives.** A caption is a PART of the control record's `partsList` (the fPDCO's `ddo`;
+for a typedef instance the HOLDER's own `partsList`): class `label`, partID 82, a copy of the label
+part (partID 16: masterPart, howGrow, image, colours, `textRec` with its flags and mode) with its
+own text and bounds, placed IMMEDIATELY BEFORE the label part - 7 of 7 LabVIEW-saved captions in
+500 vi.lib and example VIs (caption index 0, label index 1); `partsList elements=` counts it.
+Visibility is `0x8` in each part's own `objFlags`. The box sits at the label's top-left with the
+LABEL's height and the width of a panel label of that text (advances + 4). An ordinary control
+keeps its own bounds: LabVIEW's save left a 100 px string under its 185 px caption unchanged.
+
+**A typedef holder must contain its caption.** A caption box reaching beyond the holder's bounds
+loads, VI Server reads it, and LabVIEW logs `Nonfatal insanity ... Insane Type Definition(102) ...
+{graphics} (0x80)` (`Caption TD.vi`); the same VI with the HOLDER's bounds grown to the caption's
+right edge loads and reads clean (`Caption TD3.vi`), and `{LV.Control} Replace` of a captioned
+control with `State Num.ctl` makes exactly that: it KEPT the caption (shown, label hidden) and
+left the holder as wide as the caption's right edge (`Caption Replaced.vi`). So the composer grows
+a holder the same way, and a `ctl=` control's caption needs nothing after the replace.
+
+**A new part's uid comes from the composer's own allocation, over BOTH heaps.** A first
+hand-written caption took max(front-panel uids)+1, collided with a diagram signal and a zPlane
+object, and LabVIEW died on load ("Insane Diagram(3) in BDHP ... {sub}", DAbort, minidump).
+
+**Noise the reader leaves out.** Reading `Caption.Text` through VI Server CREATES a hidden caption
+part equal to the label on every control it reads, and the next save writes it (`Caption Saved.vi`
+has one on every control). The reader writes `caption` for a SHOWN caption, and a hidden one only
+when its text differs from the label.
+
+**Contradicted: "`error in (no error)` carries a caption in every vi.lib VI".** A front-panel
+recipe said so; on LabVIEW 2026 the scan found 264 `error in (no error)` controls and 0 with a
+caption part - probably files once read through VI Server, as above.
+
+**Evidence.** (a) The vi.lib/example scan (`experiments\fp-state-measure\scan_captions.py`) and VI
+Server agree on every caption read. (b) Captions patched into a composed VI (`Caption Patched.vi`)
+loaded clean, read back as written, and LabVIEW's save kept text, flags, bounds and part order
+(`Caption Saved.vi`). (c) `Caption Composed.vi`, composed from AIXML - three shown captions, a
+hidden one, one beside `disabled="true"`, an indicator - is executable, VI Server reads every
+caption and visibility as written, LabVIEW's log has no insanity line for it, and the reader
+writes the attributes back. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\caption`; reading
+helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute: on
+grpc both are stripped and the control named under `frontPanelStateIgnored`.
 
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 

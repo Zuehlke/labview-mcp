@@ -72,8 +72,9 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `disabled="grayed"` disables and grays it out. The pylabview export writes them for a hidden or
   disabled control, so an edit-and-regenerate keeps them - leave them as exported unless the
   request changes them, and author them for a control the change adds instead of a Property Node
-  at start-up. NI's gRPC route strips both (`frontPanelStateIgnored`).
-  docs/aixml-reference.md §9 "Visible and disabled".
+  at start-up. A CAPTION comes back the same way - `caption="text"` (shown, label hidden) or with
+  `captionVisible="false"` - keep it as exported. NI's gRPC route strips all of them
+  (`frontPanelStateIgnored`). docs/aixml-reference.md §9 "Visible and disabled", "Caption".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel

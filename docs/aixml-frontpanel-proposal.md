@@ -1,6 +1,6 @@
 # Proposal: a front-panel section in AIXML
 
-Status: PROPOSAL, 2026-10-24. Implemented since (in their own form, not as an `fp:` section): `disabled` and `visible` (2026-12-01, attributes on `Control`/`Indicator`, pylabview; `docs/aixml-reference.md` §9 "Visible and disabled"). Nothing else here is implemented. It builds on two measurements:
+Status: PROPOSAL, 2026-10-24. Implemented since (in their own form, not as an `fp:` section): `disabled` and `visible` (2026-12-01, attributes on `Control`/`Indicator`, pylabview; `docs/aixml-reference.md` §9 "Visible and disabled") and the CAPTION (2026-12-01, `caption=` shown with the label hidden, `captionVisible="false"` hidden; §9 "Caption"). Nothing else here is implemented. It builds on two measurements:
 `docs/aixml-frontpanel-extension.md` (what NI's gRPC route tolerates) and
 `docs/frontpanel-picture-controls.md` (what a front panel object is made of, and what can be
 rebuilt from LabVIEW's base controls).
@@ -76,7 +76,7 @@ bounds (`docs/frontpanel-picture-controls.md`).
 |---|---|---|
 | `fp:FrontPanel window=… background=… origin=…` | panel window bounds, colour, scroll origin | 1 |
 | `fp:Object uid bounds` | where the object sits and how big it is | 1 |
-| `label="hidden"`, `caption="…"`, `labelBounds` | label visibility and position, caption | 1 |
+| `label="hidden"`, `caption="…"`, `labelBounds` | label visibility and position, caption - `caption` IMPLEMENTED 2026-12-01 as attributes on `Control`/`Indicator` (`caption="text"` shown, label hidden; `captionVisible="false"`; composer writes a caption part, level 2, not VI Server); `label="hidden"` alone and `labelBounds` not | 1 |
 | `colors="…"`, `font="Segoe UI" size="15" bold=…` | the object's colours and font (a FONT is a name and size, never an index - the file's font table is ours to build) | 1 |
 | `disabled`, `visible`, `tabOrder` | state and key navigation - `disabled`/`visible` IMPLEMENTED 2026-12-01 as attributes on `Control`/`Indicator` (composer writes the ddo objFlags; level 2, not VI Server); `tabOrder` not | 1 |
 | `ctl="path\X.ctl"` | the object is an INSTANCE of that `.ctl` (typedef or strict typedef, linked) - **the reuse case** | 1 |

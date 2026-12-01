@@ -1936,6 +1936,14 @@ class Reader:
                 el.set("visible", visible)
             if disabled is not None:
                 el.set("disabled", disabled)
+            # CAPTION, from the record's caption part (aixml2vi.CAPTION_PART_ID): a shown one as
+            # caption=, a hidden one only when its text is not the label's (VI Server leaves hidden
+            # copies of the label behind) as caption= captionVisible="false"; measured 2026-12-01
+            caption, caption_visible = aixml2vi.read_caption(ddo, label_text(ddo))
+            if caption is not None:
+                el.set("caption", escape_description(caption))
+            if caption_visible is not None:
+                el.set("captionVisible", caption_visible)
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")
