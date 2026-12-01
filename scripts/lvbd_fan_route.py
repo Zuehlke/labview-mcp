@@ -29,6 +29,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "aixml-pylabview"))
+sys.path.insert(0, HERE)            # lvbd_tree_route: python -I leaves the script's folder out
 import xml.etree.ElementTree as ET  # noqa: E402
 import wire_route  # noqa: E402
 
@@ -83,6 +84,138 @@ def _bounds_of(x):
     return wire_route._bounds(b) if b else None
 
 
+def diag_objects(diag):
+    """[(element, bounds)] of everything a wire must keep off in one diagram: its objects, and
+    its CONSTANTS. LabVIEW keeps a diagram's objects in zPlaneList (the composer in nodeList), but
+    a constant in a file LabVIEW saved is no object there: it is a term of the diagram's own sRN
+    node, its ddo carrying the bounds. Left out until 2026-12-01, a rewritten wire ran straight
+    through the message constant in Main.vi's Error frame (ATM_20261118_kalt2)."""
+    objects = []
+    for lst in (diag.find("zPlaneList"), diag.find("nodeList")):
+        for x in lst if lst is not None else []:
+            b = _bounds_of(x) if x.get("class") not in (None, "signal") else None
+            if b is not None and all(x is not o for o, _ in objects):
+                objects.append((x, b))
+    nl = diag.find("nodeList")
+    for srn in nl if nl is not None else []:
+        if srn.get("class") != "sRN" or srn.find("termList") is None:
+            continue
+        for t in srn.find("termList"):
+            dco = t.find("dco")
+            ddo = dco.find("ddo") if dco is not None and dco.get("class") == "bDConstDCO" else None
+            b = ddo.findtext("bounds") if ddo is not None else None
+            if b and all(ddo is not o for o, _ in objects):
+                objects.append((ddo, wire_route._bounds(b)))
+    return objects
+
+
+def crosses(segs, src, snk, blocked):
+    """True when the drawn two-ended route runs THROUGH an object (blocked(a, b) on a segment
+    from point a to point b, (y, x)). The last segment's length is implied by the sink. Found on
+    ATM_20261118_kalt2's Main.vi, 2026-12-01: a plain step this pass had written while it did not
+    see constants ran straight through the Error frame's message constant."""
+    y, x = src
+    pts = [(y, x)]
+    for k, (d, L) in enumerate(segs):
+        if L is None:
+            L = abs(snk[1] - x) if d in (E, W) else abs(snk[0] - y)
+        y, x = y + d[0] * L, x + d[1] * L
+        pts.append((y, x))
+    return any(blocked(a, b) for a, b in zip(pts, pts[1:]))
+
+
+ALONG = 5       # px: two parallel centre lines this close read as one (an error cluster wire is ~5 px wide)
+ALONG_MIN = 4   # px of shared run that counts as one wire drawn ON another
+
+
+def _path(segs, src, snk):
+    """The points of a two-ended route from src, the last length implied by the sink."""
+    y, x = src
+    pts = [(y, x)]
+    for d, L in segs:
+        if L is None:
+            L = abs(snk[1] - x) if d in (E, W) else abs(snk[0] - y)
+        y, x = y + d[0] * L, x + d[1] * L
+        pts.append((y, x))
+    return pts
+
+
+def wire_lines(diag, geo, hot):
+    """{signal uid: [((y1, x1), (y2, x2))]} - where every wire of the diagram is drawn, read
+    from its table: a two-ended wire from its first end's hotpoint, a fan-out placed by matching
+    its ends to their terminals (lvbd_tree_route.match). Wires whose ends are unknown are left out."""
+    import lvbd_tree_route as tr
+    out = {}
+    sl = diag.find("signalList")
+    for sig in sl if sl is not None else []:
+        tl, t = sig.find("termList"), (sig.findtext("compressedWireTable") or "").strip()
+        if tl is None or not t:
+            continue
+        rects = [geo.rect(x.get("uid")) for x in tl]
+        if None in rects:
+            continue
+        lines = None
+        if len(tl) == 2:
+            segs = _segments(t)
+            if segs:
+                pts = _path(segs, hot.of(*rects[0]), hot.of(*rects[1]))
+                lines = list(zip(pts, pts[1:]))
+        else:
+            found = tree_lines(t, [hot.of(*r) for r in rects])
+            lines = found
+        if lines:
+            out[sig.get("uid")] = lines
+    return out
+
+
+def tree_lines(table, ests):
+    """Absolute segments of a fan-out table, placed by its ends' estimated hotpoints, or None."""
+    import lvbd_tree_route as tr
+    import lvbd_fanout_audit as audit
+    found = audit.tree_points(table)
+    sinks = wire_route.wire_tree.walk(table)
+    if not found or not sinks:
+        return None
+    m = tr.match(None, sinks, ests)
+    if m is None:
+        return None
+    ay, ax = m[2]
+    return [((a[0] + ay, a[1] + ax), (b[0] + ay, b[1] + ax)) for a, b in found[0] if a != b]
+
+
+EXTRA_MAX = 30  # px: how much longer than the plain step a route round an object may be
+ON_WIRE = 1     # px: an EXISTING route this close to another wire, over ON_WIRE_RUN px, lies ON it
+ON_WIRE_RUN = 20
+# what an EXISTING route may not run through: a constant, a node, a subVI. Not an Event Data Node
+# (LabVIEW takes border wires over it), a structure (a wire across a sequence) or a label - on
+# ATM_20261118_kalt2 those were 32 of 60 hits and their reroutes only added bends (2026-12-01)
+SOLID = ("bDConstDCO", "stdString", "stdNum", "stdBool", "stdClust", "indArr", "stdPath", "prim",
+         "iUse", "polyIUse", "propNode", "invokeNode", "typeDef", "nMux", "mux", "dynIUse")
+
+
+def along(a, b, lines, own, tol=ALONG, run=ALONG_MIN):
+    """True when the segment a-b runs ON a segment of another wire: parallel, within ALONG px,
+    sharing more than ALONG_MIN px. Crossings are allowed (the rule of 2026-10-19); a wire laid
+    on another reads as one wire - a purple refnum on Main.vi's error wire, 2026-12-01."""
+    (y1, x1), (y2, x2) = a, b
+    horiz = y1 == y2
+    lo, hi = (min(x1, x2), max(x1, x2)) if horiz else (min(y1, y2), max(y1, y2))
+    for uid, segs in lines.items():
+        if uid == own:
+            continue
+        for (p, q) in segs:
+            if horiz and p[0] == q[0] and abs(p[0] - y1) <= tol:
+                if min(hi, max(p[1], q[1])) - max(lo, min(p[1], q[1])) > run:
+                    return True
+            if not horiz and p[1] == q[1] and abs(p[1] - x1) <= tol:
+                if min(hi, max(p[0], q[0])) - max(lo, min(p[0], q[0])) > run:
+                    return True
+    return False
+
+
+WHY = collections.Counter()      # why the detour pass rewrote each wire
+
+
 def detours(root, geo, hot, skip):
     """{signal uid: table} for every two-ended wire drawn the long way that a plain step reaches."""
     parent = {c: p for p in root.iter() for c in p}
@@ -94,13 +227,8 @@ def detours(root, geo, hot, skip):
         sl = diag.find("signalList")
         if sl is None:
             continue
-        # LabVIEW keeps a diagram's objects in zPlaneList, the composer in nodeList
-        objects = []
-        for lst in (diag.find("zPlaneList"), diag.find("nodeList")):
-            for x in lst if lst is not None else []:
-                b = _bounds_of(x) if x.get("class") not in (None, "signal") else None
-                if b is not None and all(x is not o for o, _ in objects):
-                    objects.append((x, b))
+        objects = diag_objects(diag)
+        lines = wire_lines(diag, geo, hot)
         for sig in sl:
             uid = sig.get("uid")
             tl = sig.find("termList")
@@ -114,33 +242,59 @@ def detours(root, geo, hot, skip):
             (sy, sx), (ky, kx) = hot.of(*ends[0]), hot.of(*ends[1])
             known = sum(L for _, L in segs if L is not None)
             west = any(d == W for d, _ in segs)
-            if not west and known - (abs(kx - sx) + abs(ky - sy)) < DETOUR:
-                continue
-            if kx - sx < 2 * MARGIN + 6:
-                continue
             # the ends' own objects - a wire leaves its source and enters its sink there - are
             # the ones holding an end's terminal
             def holds(b, r):
                 return b[0] - 2 <= r[0] and b[1] - 2 <= r[1] and r[2] <= b[2] + 2 and r[3] <= b[3] + 2
             boxes = [b for x, b in objects if not any(holds(b, e[0]) for e in ends)]
 
-            def blocked(x1, y1, x2, y2):
+            def on_box(x1, y1, x2, y2, margin=MARGIN):
                 lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
-                return any(t - MARGIN < hi_y and lo_y < bb + MARGIN and l - MARGIN < hi_x and lo_x < r + MARGIN
+                return any(t - margin < hi_y and lo_y < bb + margin and l - margin < hi_x and lo_x < r + margin
                            for t, l, bb, r in boxes)
+
+            def blocked(x1, y1, x2, y2):
+                # a NEW segment keeps off objects and off the run of other wires
+                return on_box(x1, y1, x2, y2) or along((y1, x1), (y2, x2), lines, uid)
+            solid = [b for x, b in objects if (x.get("class") or x.tag) in SOLID
+                     and not any(holds(b, e[0]) for e in ends)]
+
+            def in_solid(a, b):
+                (y1, x1), (y2, x2) = a, b
+                lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+                return any(t + 1 < hi_y and lo_y < bb - 1 and l + 1 < hi_x and lo_x < r - 1 for t, l, bb, r in solid)
+            on_obj = crosses(segs, (sy, sx), (ky, kx), in_solid)
+            on_wire = crosses(segs, (sy, sx), (ky, kx),
+                              lambda a, b: along(a, b, lines, uid, tol=ON_WIRE, run=ON_WIRE_RUN))
+            through = on_obj or on_wire
+            reason = "through an object" if on_obj else "on a wire" if on_wire else "the long way"
+
+            def accept(table):
+                tables[uid] = table
+                WHY[reason] += 1
+                pts = _path(_segments(table), (sy, sx), (ky, kx))
+                lines[uid] = list(zip(pts, pts[1:]))
+            long_way = west or known - (abs(kx - sx) + abs(ky - sy)) >= DETOUR
+            if not long_way and not through:
+                continue
+            if kx - sx < 2 * MARGIN + 6:
+                continue
             if ky == sy:
                 if not blocked(sx + 1, sy, kx - 1, sy):
-                    tables[uid] = "0208"
-                continue
+                    accept("0208")
+                    continue
+                if not through:
+                    continue
             mid = (sx + kx) // 2
             best = None
-            for vx in sorted(range(sx + MARGIN + 3, kx - MARGIN - 2), key=lambda v: abs(v - mid)):
+            for vx in (sorted(range(sx + MARGIN + 3, kx - MARGIN - 2), key=lambda v: abs(v - mid))
+                       if ky != sy else []):
                 if not blocked(sx + 1, sy, vx, sy) and not blocked(vx, sy, vx, ky) and not blocked(vx, ky, kx - 1, ky):
                     best = vx
                     break
             dy = ky - sy
             if best is not None:
-                tables[uid] = "0408%02X00%s%s" % (1 if dy < 0 else 0, wire_route._len(best - sx), wire_route._len(abs(dy)))
+                accept("0408%02X00%s%s" % (1 if dy < 0 else 0, wire_route._len(best - sx), wire_route._len(abs(dy))))
                 continue
             # two verticals: out, to a height between, along it, to the sink's height, in - the
             # least vertical travel first
@@ -164,12 +318,69 @@ def detours(root, geo, hot, skip):
             v1, ym, v2 = found
             # only where it is shorter than what LabVIEW drew: over a column of nodes LabVIEW's
             # own route is the short way (Apply ATM UI State, 2026-10-20)
-            if (kx - sx) + abs(ym - sy) + abs(ky - ym) > known - DETOUR:
+            if not through and (kx - sx) + abs(ym - sy) + abs(ky - ym) > known - DETOUR:
                 continue
-            tables[uid] = "0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
-                                                       wire_route._len(v1 - sx), wire_route._len(abs(ym - sy)),
-                                                       wire_route._len(v2 - v1), wire_route._len(abs(ky - ym)))
+            # a wire rerouted only because it ran through an object or on a wire takes a short way
+            # round or none: a loop round a constant laid on its run is the PLACEMENT's to fix
+            # (Handle Menu Button's message constants, 2026-12-01)
+            if through and not long_way and abs(ym - sy) + abs(ky - ym) - abs(ky - sy) > EXTRA_MAX:
+                continue
+            accept("0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
+                                                wire_route._len(v1 - sx), wire_route._len(abs(ym - sy)),
+                                                wire_route._len(v2 - v1), wire_route._len(abs(ky - ym))))
     return tables
+
+
+def _holds(b, r):
+    return b[0] - 2 <= r[0] and b[1] - 2 <= r[1] and r[2] <= b[2] + 2 and r[3] <= b[3] + 2
+
+
+def trees(root, geo, hot, skip):
+    """{signal uid: table} for every FAN-OUT wire (three ends or more) lvbd_tree_route draws
+    better than LabVIEW did: no stub past its ends, no detour (docs/diagram-layout.md 7d)."""
+    import lvbd_tree_route as tr
+    tables, why = {}, collections.Counter()
+    for diag in root.iter():
+        if diag.get("class") != "diag":
+            continue
+        sl = diag.find("signalList")
+        if sl is None:
+            continue
+        objects = diag_objects(diag)
+        boxes = [b for _, b in objects]
+        lines = wire_lines(diag, geo, hot)
+        for sig in sl:
+            uid = sig.get("uid")
+            tl = sig.find("termList")
+            cw = sig.find("compressedWireTable")
+            if uid in skip or tl is None or len(tl) < 3 or cw is None or not (cw.text or "").strip():
+                continue
+            current = cw.text.strip()
+            sinks = wire_route.wire_tree.walk(current)
+            rects = [geo.rect(x.get("uid")) for x in tl]
+            if not sinks or None in rects or len(sinks) != len(rects) - 1:
+                why["ends unknown"] += 1
+                continue
+            if any(r[3] in wire_route.EXIT_WEST + wire_route.ENTER_FROM_BELOW for r in rects):
+                why["feedback node"] += 1
+                continue
+            m = tr.match(None, sinks, [hot.of(*r) for r in rects])
+            if m is None:
+                why["ends not matched"] += 1
+                continue
+            s, assign, anchor = m
+            own = {(0, 0): {i for i, b in enumerate(boxes) if _holds(b, rects[s][0])}}
+            for off, k in zip(sinks, assign):
+                own[off] = {i for i, b in enumerate(boxes) if _holds(b, rects[k][0])}
+            table, reason = tr.route(current, anchor, boxes, own,
+                                     extra=lambda a, b, u=uid: along(a, b, lines, u))
+            why[reason.split(" ")[0] if table is None else "rewritten"] += 1
+            if table is not None:
+                tables[uid] = table
+                placed = tree_lines(table, [hot.of(*r) for r in rects])
+                if placed:
+                    lines[uid] = placed
+    return tables, why
 
 
 def main(argv):
@@ -224,8 +435,17 @@ def main(argv):
                 tables[uid] = "0208"
     detoured = detours(root, geo, hot, set(tables))
     tables.update(detoured)
+    if os.environ.get("LVBD_ONLY_TREES") == "1":
+        # measurement switch: the tree pass alone, on a VI the older passes already went over
+        # once (docs/diagram-layout.md 7d) - run again they rewrite tables LabVIEW then repairs
+        tables, detoured = {}, {}
+    routed, why = (({}, collections.Counter()) if os.environ.get("LVBD_NO_TREES") == "1"
+                   else trees(root, geo, hot, set(tables)))
+    tables.update(routed)
     if not tables:
         print("fans %d, wires rewritten 0" % sum(1 for w in fans.values() if len(w) >= 2))
+        print("detours 0")
+        print("trees 0 (%s)" % ", ".join("%s %d" % kv for kv in sorted(why.items())))
         return 0
     text = open(heap_path, encoding="utf-8", newline="").read()
     for uid, table in tables.items():
@@ -235,7 +455,8 @@ def main(argv):
             raise SystemExit("signal %s: table not found" % uid)
     open(heap_path, "w", encoding="utf-8", newline="").write(text)
     print("fans %d, wires rewritten %d" % (sum(1 for w in fans.values() if len(w) >= 2), len(tables)))
-    print("detours %d" % len(detoured))
+    print("detours %d (%s)" % (len(detoured), ", ".join("%s %d" % kv for kv in sorted(WHY.items()))))
+    print("trees %d (%s)" % (len(routed), ", ".join("%s %d" % kv for kv in sorted(why.items()))))
     for uid, table in tables.items():
         print("  signal %s -> %s" % (uid, table))
     return 0

@@ -1440,3 +1440,267 @@ events, its handlers, a Flat Sequence VI, a graft, an AF actor with an override)
 - **`codeNeededTextsBefore: 0`** was suspected of missing Delacor 7.x's texts. Measured: an event's
   frame carries none; the module's three `#DQMH_CodeNeeded` texts sit in the template's Initialize,
   front-panel and exit frames. The count was right; nothing changed but the comment.
+
+## 7. Where the layout stands, and what pylabview can take over, 2026-12-01
+
+**The user's complaints, 2026-12-01:** wires branch where they need not; the error wire does not
+run straight through the diagram (it should, and below the code unless vertically stacked loops
+make that impossible); and a diagram is sometimes packed so tightly that it looks overloaded. The
+user wants the layout optimised for the pylabview backend; the rule that sends some VIs to NI's
+Clean Up (sections 6p, 6q) is to be revisited AFTER our own engine is better.
+
+### 7a. Who decides what today
+
+| what | decided by |
+|---|---|
+| where an object goes, a structure's size, a tunnel's height | our plan (`DiagramLayout.cs`), written by VI Server moves (`lvbd_layout_apply`) |
+| the shape of EVERY wire | LabVIEW's `CleanUpWire`, three passes over every wire (section 3) |
+| afterwards, rewritten in the heap by pylabview | only constant fans of TWO-ended wires and two-ended detours (`lvbd_fan_route.py`, sections 6g, 6m) |
+| a fan-out wire (three ends or more) - its junctions and branches | LabVIEW alone; nothing of ours touches it |
+
+So every branch the user sees is `CleanUpWire`'s, and so is every bend in an error wire whose
+terminals the plan put 1-3 px apart.
+
+### 7b. Measured
+
+Renders of `C:\Temp\OvenMonitor\Oven Main.vi`, `DosingLine\Dosing Main.vi`,
+`MixerControl\Mixer Main.vi` (all generated and laid out on pylabview) and
+`LVMCP_Wochentest_2026-11-30\Signal\Process Samples.vi`:
+
+- **Branches.** In Oven and Mixer Main the `Limits` cluster wire branches into the subVIs and
+  each branch runs on DOWN past the error rail to the frame's bottom - a dead stub of 42-49 px.
+  In Dosing Main the same wire loops round the subVIs.
+- **Error wire.** On the top level of the three Main VIs it is straight. In Process Samples it
+  enters the For Loop on the rail and then climbs to the second subVI and back down: inside that
+  loop the second error node is not on the rail. Cause not yet traced in the plan.
+- **Density.** Dosing Main: the `Start` label sits on a wire, `Disabled and greyed 2` and
+  `Enabled 0` crowd the Select; Oven Main: `Heat` touches its wire. The gaps are the tightest
+  the tests allow (section 3, set so on 2026-10-18 at the user's request for SMALLER diagrams),
+  and they are global constants, not a function of how many wires and labels a gap carries.
+
+`scripts/lvbd_fanout_audit.py` (new) measures fan-out wires from the saved file: a branch more
+than 6 px past the box its ends span, or a drawn length over 1.4 times a Manhattan spanning tree
+of its ends, counts as suspicious.
+
+| corpus | fan-outs | suspicious | stub >= 10 px |
+|---|---|---|---|
+| our generated builds (DosingLine, MixerControl, OvenMonitor, TankFill, Wochentest 2026-11-30: 54 VIs) | 59 | 27 (46 %) | 11 (19 %) |
+| `ATM_DQMH_Cold_10` (DQMH, laid out by us) | 165 | 39 (24 %) | 17 (10 %) |
+| 60 NI shipping examples, drawn by hand | 132 | 10 (8 %) | 4 (3 %) |
+
+### 7c. What pylabview makes possible
+
+1. **Our own wire router for every wire, written into `compressedWireTable`** instead of
+   `CleanUpWire`. Both table formats are decoded (two-ended, and the fan-out tree with branch
+   codes and passed-through marks - `wire_tree.py`, measured 2026-11-21 on 6 500 fan-outs), the
+   composer already writes routed combs, and `lvbd_fan_route.py` already rewrites two-ended
+   tables after the layout's save. Extended to trees it gives:
+   - a fan-out as a trunk with taps, the junction where the branches part, no stubs;
+   - the error wire as ONE straight segment wherever the plan levels its terminals, with no
+     repair of a 1-3 px offset by a bend;
+   - the same result on every run - the engine is not idempotent on Delacor's VIs today
+     (section 6s), and `CleanUpWire` is part of that;
+   - time: the three `CleanUpWire` passes are part of the apply step (15 s over 76 VIs,
+     section 6i).
+   The risk is a hotpoint a pixel off, which LabVIEW repairs on load (the composer: 96 repairs
+   down to 12 with exact hotpoints). On a SAVED VI that risk is lower than at compose time: every
+   table LabVIEW saved gives the exact offsets between its ends, so the hotpoints of that very VI
+   can be calibrated from its own file before rewriting.
+2. **Placement that knows the routes.** With our own router the plan can reserve a channel per
+   wire between columns and rows, so the space a gap gets follows the wires and labels in it -
+   the answer to "too dense" without growing every diagram again.
+3. **Things VI Server could not do, through the heap:** a shift register's label following its
+   register, terminals shown as icons or not, an Event Data Node's height (section 2: VI Server
+   moves are refused) - each still to be measured.
+4. **Reading without LabVIEW.** The dump could come from the heap (pylabview extract) instead of
+   `lvbd_layout_dump`. Section 6k rejected planning at COMPOSE time because LabVIEW resizes
+   things on load; a VI LabVIEW has saved once does not have that problem. Not measured.
+
+**Order proposed:** 1 first (router for fan-outs and the error wire, after the layout's save,
+calibrated from the file, `lvbd_fanout_audit.py` and `lvbd_wire_metrics.py` as the gate against
+the NI-example baseline), then the error rail inside loops, then 2. The NI Clean Up fallback is
+judged again once 1 has changed the bend counts it is decided on (section 6q).
+
+### 7d. Fan-out wires get a tree of our own, 2026-12-01
+
+**Built** (the user's go-ahead for 7c point 1): `scripts/lvbd_tree_route.py`, run as the third
+pass of `lvbd_fan_route.py` - so inside `lvai_layout_diagram`'s fan routing step, after the
+layout's save, on every VI without compiled code. The answer's `fanRouting.trees` counts the
+wires it rewrote; `LVBD_NO_TREES=1` switches the pass off.
+
+**Where the ends are comes from the file, not from a model.** The table LabVIEW saved, walked,
+gives every end's offset from the source to the pixel - LabVIEW wrote it for the positions the
+objects have now. The tree is planned in those offsets; the hotpoint model only places it in the
+diagram (to keep it off objects) and matches ends to terminals. Every table written is walked
+back and must reach the same ends exactly, or it is dropped.
+
+**What it draws:** each sink entered from the west, the source left eastwards; the cheapest
+(length + 12 px per bend) of
+- a COMB - east to a spine, the spine through every sink row, east into each sink;
+- a BUS - a trunk at one height, a tap 8-24 px west of each sink, the trunk ending in the farthest
+  (one cluster into subVIs along the rail);
+
+that keeps 3 px off every object but its own ends'. LabVIEW's tree stays unless ours is at least
+10 px cheaper. Crossing another wire is allowed (the rule of 2026-10-19). A second run changes
+nothing.
+
+**Measured on copies of the 54 VIs of section 7b**, extract - route - rebuild:
+
+| | before | after |
+|---|---|---|
+| suspicious fan-outs (`lvbd_fanout_audit.py`) | 27 of 59 | 6 of 59 |
+| stubs of 10 px or more | 11 | 4 |
+| wire length, all 744 wires (`lvbd_wire_metrics.py`) | 58 571 px | 50 995 px |
+| bends | 973 | 947 |
+| backward segments | 4 | 0 |
+
+Of the six left, four reach 11-22 px past their ends' band (a bus trunk run outside it to clear
+a node, as far as the renders show - not checked one by one) and two are four-ended trees where
+ours was not 10 px cheaper than LabVIEW's. 21 VIs with rewritten trees,
+Dosing/Mixer/Oven/Tank Main among them, loaded executable (`lvai_exec_state`), and the renders
+show the `Limits` wire as a bus into the subVIs with no branch past the rail.
+
+**Does LabVIEW repair our trees? No - measured the third time, on fresh paths** (2026-12-01; two
+readings of the same day said otherwise and are withdrawn below). On copies of
+`C:\Temp\ATM_20261118_kalt2` (72 VIs), the tree pass alone (`LVBD_ONLY_TREES=1`):
+
+| measurement | result |
+|---|---|
+| the 23 VIs with rewritten trees loaded (`lvai_exec_state`), a copy no LabVIEW had loaded before | 0 `Wiring insanity` in NI's log |
+| the 43 changed VIs loaded and SAVED by LabVIEW (`lvai_set_vi_descriptions`), saved tables compared with ours | 64 of 64 kept byte for byte, 20 of them with their ends in another walk order than LabVIEW's own |
+| the same save: a table we did NOT touch that LabVIEW changed | 1 (`Scratch\main\ATM Test.vi`, a two-ended wire) |
+| the untouched original, loaded the same way | 0 |
+
+So a rewritten tree only has to reach the same ENDS; their order is free. LabVIEW's own fan-outs
+do not follow `termList` order either (10 of 17 two-sink trees in ATM and 150 examples walk the
+sinks against it), and a signal stores nothing else that could tie an end to a joint - the
+terminals are matched by geometry.
+
+**Withdrawn:** "LabVIEW repaired none of our trees", read off a log whose `Loading:` lines name only
+some VIs; and "a tree must keep LabVIEW's walk order", from counts of 11 repairs (order free) and 1
+(order kept). Those copies were laid out three times in a row under the SAME folder
+(`atm\after`), so LabVIEW's log mixed loads of earlier versions; the order rule they suggested,
+shipped for an hour, removed 20 of 66 trees and the Oven Main fix. **Measure a LabVIEW load on a
+path LabVIEW has not seen in this session, and prefer LabVIEW's SAVE over its log**: a repaired
+table comes back changed in the file, and the file names the VI and the signal.
+
+What else that day established:
+
+- **The older passes must run once.** Run a SECOND time over files they had already rewritten, the
+  constant-fan and detour passes caused 21 log repairs. In `lvai_layout_diagram` they run once,
+  after LabVIEW's save; `LVBD_ONLY_TREES=1` measures the tree pass alone on such files.
+- **Constants are obstacles too** (`diag_objects`): in a file LabVIEW saved, a constant is no
+  object of `zPlaneList` but a term of the diagram's `sRN` node; both passes missed every
+  constant until then.
+- Main.vi's Error frame: explained in 7e.
+- On ATM, the tree pass alone (66 trees rewritten): suspicious fan-outs 26 -> 14 of 151, stubs of
+  10 px or more 13 -> 8, bends 2 500 -> 2 477, wire length 260 520 -> 255 991 px, backward
+  segments 12 -> 12. All changed VIs stayed executable.
+
+Tests: `TreeRouteTests` runs `Python/test_tree_route.py` - the encoder against `wire_tree.encode`,
+refusals (a sink on the trunk, a cycle), and on the real Oven and Mixer Main (fixtures
+`Fixtures/layout/tree-route`, as laid out on 2026-11-27): every rewritten tree reaches the same
+ends, the 42-49 px stub is gone, a second run changes nothing.
+
+**Not done yet:** the error wire inside loops (7b); placement that reserves
+wire channels (7c point 2).
+
+### 7e. Why ANY pylabview edit changes how LabVIEW draws some wires, 2026-12-01
+
+**Symptom.** On a copy of `ATM_20261118_kalt2`'s `Main.vi` routed by the tree pass, the Error
+frame's `MODULE NAME` wire was drawn straight through the frame's message constant, though no
+table of that frame had changed.
+
+**Measured, one variable at a time** (each variant in a full project copy on a fresh path,
+rendered with `lvai_render_diagrams`, compared pixel by pixel with the untouched original):
+
+| variant of Main.vi | frames drawn differently |
+|---|---|
+| one of our seven trees applied (signal 2753, in another frame) | 11 |
+| NO wire touched: one space appended to a free label | the same 11, pixel for pixel |
+| the tree, plus BDPW recomputed (`readRSRC -p ""`) | the same 11 |
+| the label variant after LabVIEW loaded and SAVED it (its saved tables = the original's) | the same 11 |
+| a plain pylabview round trip, nothing changed | 0 (the file is byte-identical) |
+
+The heaps of original and tree variant differ only in that one table and the heap length (and
+pylabview keeps the ORIGINAL BDPW hash - recomputing it changes nothing here). **The original was
+the odd one out, not the variants** (the user's hint: "maybe the VI has to be recompiled"):
+
+| render | frames drawn differently from the no-op variant |
+|---|---|
+| the original, byte for byte, copied to a FRESH folder | 0 |
+| the same file at its own path `C:\Temp\ATM_20261118_kalt2\...` | 11 |
+
+`Main.vi` is source only (no VICD in the file), so LabVIEW keeps its compiled state in its object
+cache, per VI path. At the original path LabVIEW drew 11 wires from that stale state - routes the
+file's tables no longer hold, left from before an earlier pylabview pass rewrote them; at any new
+path, or once the heap changes, it compiles afresh and draws the tables. On its save LabVIEW
+also flips terminal `objFlags` bits (0x4000 -> 0x8000) and sets `state` 1 -> 33 or 17 on 60 of
+294 signals; what those mean is not measured.
+
+**Consequence for every before/after in this section:** a render of a file at the path LabVIEW
+has compiled before can show the cache, not the file. The "before" pictures of 7d's ATM
+comparison were taken at `C:\Temp` and may show such stale routes; the numbers of 7b/7d
+(`lvbd_fanout_audit.py`, `lvbd_wire_metrics.py`) read the tables and are not affected. **Render
+"before" from a byte-identical copy in a fresh folder.**
+
+**And the stored table through the constant was ours:** the DETOUR pass (6m) had written that
+plain step at an earlier layout, when it did not see constants (fixed in 7d, `diag_objects`).
+It rewrote only wires drawn the LONG way, so a short route through an object stayed. Now a
+two-ended route whose stored geometry runs THROUGH an object of its diagram (`crosses`, the
+object shrunk by 1 px so a wire along an edge is no hit) is rerouted too, and a straight wire
+through an object may take the two-vertical shape. On the original `Main.vi` that rewrote 4
+wires: the Error frame's `MODULE NAME` wire now passes the constant and enters `%s` from the left
+(no crossing, no backward run); two other spots look as good as before; at the fourth a purple
+wire now runs ON the frame's error wire - a route along another wire is not yet checked.
+
+Rule for measuring: render the untouched original from a FRESH folder too (or compare against a
+no-op pylabview edit) - at its own path LabVIEW can draw it from a stale compiled state. Test: `ThroughAnObject` in `Python/test_tree_route.py`.
+
+### 7f. No wire laid on another, and what counts as "through", 2026-12-01
+
+**The user's request after 7e:** check wire-on-wire. In `Main.vi` a rerouted refnum ran ON the
+frame's error wire, and two error wires ran side by side down one column.
+
+**Built** (`lvbd_fan_route.py`):
+
+- `wire_lines` reads where every wire of a diagram is drawn from its table (a two-ended one from
+  its first end's hotpoint, a fan-out placed by `lvbd_tree_route.match`).
+- `along`: a segment parallel to a segment of ANOTHER wire, its centre line within `ALONG` = 5 px
+  (an error cluster wire is about 5 px wide; at 2 px the refnum still came out touching the error
+  wire), sharing more than 4 px. Crossings stay allowed.
+- **A new route may not run along another wire** - in the detour pass (`blocked`) and in the tree
+  pass (`lvbd_tree_route.free`, `extra`). A route the pass writes enters `lines` at once, so the
+  next wire keeps off it.
+- **An existing route is rerouted** when it runs the long way (as before), through a SOLID object
+  (constants, primitives, subVIs, property and invoke nodes, bundlers - `SOLID`), or ON another
+  wire (centre lines within 1 px over 20 px or more). Rerouted only for that reason, the new
+  route may be at most `EXTRA_MAX` = 30 px longer than the plain step.
+
+**Measured on ATM_20261118_kalt2, all passes once, copies on fresh paths:**
+
+| variant | suspicious fan-outs | bends | wire length | backward |
+|---|---|---|---|---|
+| original | 26 | 2 500 | 260 520 | 12 |
+| first wire-on-wire version: every object, 2 px, no length cap | 18 | 2 566 | 265 556 | 11 |
+| same, existing routes only "on a wire" within 2 px | 18 | 2 543 | 263 842 | 11 |
+| + cap of 30 px | 18 | 2 542 | 263 017 | 11 |
+| **narrowed triggers (SOLID, 1 px over 20 px), shipped** | **18** | **2 521** | **259 383** | **11** |
+
+The first versions rerouted 58 wires, 54 for the new reasons. Where they went through, by the
+blocking object: 22 Event Data Nodes (LabVIEW takes border wires over them), 10 flat sequences,
+4 labels - reroutes that only added bends; and "on a wire" within 2 px hit 65 times, mostly the
+hotpoint estimate's own 1-3 px. Seen on the renders: around the message constants of
+`Handle Menu Button.vi` the wires became boxy loops, and in the ATM's consumer loop a wire was
+taken along the loop's bottom border. Narrowed: 24 reroutes (12 through a solid object, 8 on a
+wire, 4 the long way) and 50 trees; 0 load-time repairs.
+
+What the renders show now (fresh original vs routed): the Error frame's wire beside the constant
+instead of through it; `Main.vi`'s doubled error wire one line with a junction (a tree); `Fast
+Cash 50`'s wire over its constant instead of behind it. **Left for the placement, not the
+router:** in `Handle Menu Button.vi`'s Deposit frame a wire still runs behind the second message
+constant, and in `Main.vi` a refnum behind a cluster constant - each way round would be more than
+30 px longer; the constants stand on the run of a wire from the frame's left border, which
+`ClearCorridors` (section 6l) is meant to prevent.
+
+Tests: `OnAnotherWire` and `ThroughAnObject` in `Python/test_tree_route.py`.

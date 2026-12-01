@@ -576,6 +576,8 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             answer["wiresRewritten"] = rewritten;
             // wires LabVIEW drew the long way, given the plain step (docs/diagram-layout.md 6m)
             answer["detours"] = ParseDetours(run["stdout"]?.GetValue<string>());
+            // fan-out wires given a tree of our own instead of Clean Up Wire's (docs/diagram-layout.md 7d)
+            answer["trees"] = ParseTrees(run["stdout"]?.GetValue<string>());
             if (rewritten == 0)
             {
                 answer["ok"] = true;
@@ -719,6 +721,13 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     internal static int ParseDetours(string? stdout)
     {
         var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"detours (\d+)");
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
+    /// <summary>The script's "trees N (...)" line: fan-out wires given a tree of our own.</summary>
+    internal static int ParseTrees(string? stdout)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"(?m)^trees (\d+)");
         return m.Success ? int.Parse(m.Groups[1].Value) : 0;
     }
 
