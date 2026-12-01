@@ -1807,6 +1807,34 @@ FRONT_PANEL_STATE_VALUES = {"visible": ("true", "false"), "disabled": ("false", 
                             "captionVisible": ("true", "false")}
 
 
+#: format= on a Control or Indicator - a numeric's display format string (measured 2026-12-01,
+#: docs/aixml-reference.md "Display format"); kept equal to FrontPanelState.FormatTypes /
+#: FormatConversion on the C# side and aixml2vi.FORMAT_INT_TYPES / FORMAT_FLOAT_TYPES /
+#: FORMAT_CONVERSION. A floating-point type may carry a unit (double{m}); an integer with braces is
+#: an enum.
+FORMAT_TYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
+                "single", "double", "extended")
+FORMAT_CONVERSION = re.compile(r"%(?:<|[-+#0 ^_]*\d*(?:[._]\d+)?[fegdxobup])", re.IGNORECASE)
+
+
+def format_problem(fmt: str) -> str | None:
+    """Why an (unescaped) format string is refused; None when the composer takes it."""
+    if fmt == "":
+        return 'format="" - a display format needs a conversion such as %.2f; omit format= for the default'
+    if not FORMAT_CONVERSION.search(fmt):
+        return (f'format="{fmt}" has no numeric conversion - it needs % plus one of f e g d x o b u p '
+                "(%.2f, %#.3g, %x, %.2p ...) or a time format %<...>")
+    return None
+
+
+def takes_format(type_: str | None) -> bool:
+    t = (type_ or "").strip()
+    bare = t.split("{", 1)[0]
+    if bare not in FORMAT_TYPES:
+        return False
+    return "{" not in t or bare in ("single", "double", "extended")
+
+
 def check_front_panel_state(elements: list[_El]) -> list[Finding]:
     """An unknown `visible=` / `disabled=` / `captionVisible=` value on a Control or Indicator - the
     composer refuses the whole document for it - an empty `caption=` or a `captionVisible=` without
@@ -1843,7 +1871,29 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
                     "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
                     f'caption="{caption}" on a Constant: a diagram constant has no caption, and the '
                     "composer ignores it. Remove it."))
-        elif caption == "":
+            if e.el.get("format") is not None:
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'format="{e.el.get("format")}" on a Constant: the composer writes a display format on a '
+                    "front-panel Control or Indicator only and ignores it here. Remove it."))
+            continue
+        # format= (aixml2vi.format_wanted): a conversion in it, and a numeric type - kept equal to
+        # AixmlCheck.CheckDisplayFormat
+        fmt = e.el.get("format")
+        if fmt is not None:
+            problem = format_problem(unescape(fmt))
+            if problem:
+                findings.append(Finding(
+                    "error", "format-invalid", e.uid, e.label(), e.path,
+                    problem + " - the composer refuses the whole document."))
+            elif not takes_format(e.el.get("type")):
+                findings.append(Finding(
+                    "error", "format-not-numeric", e.uid, e.label(), e.path,
+                    f'format= on type "{e.el.get("type")}" - a display format is written on a numeric '
+                    "control only (int8 ... uint64, single, double, extended, a floating-point number "
+                    "with a unit); enums, complex and fixed-point are not measured. The composer refuses "
+                    "the whole document. Remove it."))
+        if caption == "":
             findings.append(Finding(
                 "error", "caption-empty", e.uid, e.label(), e.path,
                 'caption="" - the composer refuses the whole document. A caption needs text; omit '

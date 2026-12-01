@@ -73,8 +73,11 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   later, an advanced field shown on demand. Write it into the AIXML instead of a Property Node at
   start-up; the VI then changes it at run time through a reference as usual. A spec's display
   text that differs from the control's name is `caption="Speed [m/s]"` (shown, label hidden;
-  `captionVisible="false"` keeps it hidden) - never a renamed label. NI's gRPC route strips all
-  of them (`frontPanelStateIgnored`). docs/aixml-reference.md §9 "Visible and disabled", "Caption".
+  `captionVisible="false"` keeps it hidden) - never a renamed label. A spec's number display -
+  two decimals, hex, SI prefix, a unit text - is `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) on a
+  numeric, never a Property Node at start-up; on a STRICT `ctl=` typedef the `.ctl`'s format wins.
+  NI's gRPC route strips all of them (`frontPanelStateIgnored`). docs/aixml-reference.md §9
+  "Visible and disabled", "Caption", "Display format".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel

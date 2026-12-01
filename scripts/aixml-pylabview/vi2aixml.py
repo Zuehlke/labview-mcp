@@ -1944,6 +1944,11 @@ class Reader:
                 el.set("caption", escape_description(caption))
             if caption_visible is not None:
                 el.set("captionVisible", caption_visible)
+            # DISPLAY FORMAT, the number label's format string (aixml2vi.FORMAT_DEFAULTS): only on
+            # a plain numeric, and only when it is not the composer's default; measured 2026-12-01
+            fmt = aixml2vi.read_format(ddo, tree)
+            if fmt is not None:
+                el.set("format", escape_description(fmt))
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")

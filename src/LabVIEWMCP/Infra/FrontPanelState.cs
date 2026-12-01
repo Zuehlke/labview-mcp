@@ -19,6 +19,11 @@ namespace LabVIEWMcp.Infra;
 /// beside it a hidden caption with its own text - a caption part (partID 82) before the label
 /// part in the control record, which aixml2vi.set_caption writes. Both are stripped on grpc and
 /// the control named in <c>frontPanelStateIgnored</c> like a visible/disabled state.
+///
+/// So does a numeric's DISPLAY FORMAT (measured 2026-12-01, docs/aixml-reference.md "Display
+/// format"): <c>format="%.2f"</c> is the format string of the number label (numLabel, partID 10),
+/// which aixml2vi.set_format writes - VI Server's Numeric Text.Format String, from which LabVIEW
+/// derives Format and Precision. Only on a plain numeric of <see cref="FormatTypes"/>.
 /// </summary>
 internal static class FrontPanelState
 {
@@ -33,12 +38,46 @@ internal static class FrontPanelState
     /// <summary>The caption's TEXT attribute; any non-empty text (an empty one is refused).</summary>
     internal const string CaptionAttribute = "caption";
 
+    /// <summary>The display format's TEXT attribute: a numeric format string such as %.2f.</summary>
+    internal const string FormatAttribute = "format";
+
+    /// <summary>
+    /// The AIXML types a display format is written on - kept equal to aixml2vi.FORMAT_INT_TYPES /
+    /// FORMAT_FLOAT_TYPES and aixml_lint.FORMAT_TYPES. A floating-point type may carry a unit
+    /// (<c>double{m}</c>); an integer with braces is an ENUM, refused.
+    /// </summary>
+    internal static readonly string[] FormatTypes =
+        ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "single", "double", "extended"];
+
+    /// <summary>A conversion LabVIEW's numeric format takes; searched, not matched whole (aixml2vi.FORMAT_CONVERSION).</summary>
+    private static readonly Regex FormatConversion = new(@"%(?:<|[-+#0 ^_]*\d*(?:[._]\d+)?[fegdxobup])",
+                                                         RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Why a (unescaped) format string is refused; null when the composer takes it.</summary>
+    internal static string? FormatProblem(string format) =>
+        format.Length == 0
+            ? "format=\"\" - a display format needs a conversion such as %.2f; omit format= for the default"
+            : !FormatConversion.IsMatch(format)
+                ? $"format=\"{format}\" has no numeric conversion - it needs % plus one of f e g d x o b u p " +
+                  "(%.2f, %#.3g, %x, %.2p ...) or a time format %<...>"
+                : null;
+
+    /// <summary>True when an AIXML type literal takes format= (<see cref="FormatTypes"/>).</summary>
+    internal static bool TakesFormat(string? type)
+    {
+        var t = (type ?? "").Trim();
+        var brace = t.IndexOf('{');
+        var bare = brace < 0 ? t : t[..brace];
+        if (!FormatTypes.Contains(bare, StringComparer.Ordinal)) return false;
+        return brace < 0 || bare is "single" or "double" or "extended";
+    }
+
     private static readonly Regex Tag = new(@"<(Control|Indicator)\b[^>]*?/?>", RegexOptions.Compiled);
-    private static readonly Regex StateAttr = new(@"\s(visible|disabled|caption|captionVisible)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
+    private static readonly Regex StateAttr = new(@"\s(visible|disabled|caption|captionVisible|format)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
     private static readonly Regex NameAttr = new(@"\s_name\s*=\s*""([^""]*)""", RegexOptions.Compiled);
 
     /// <summary>
-    /// The document with every <c>visible</c>/<c>disabled</c>/<c>caption</c>/<c>captionVisible</c> attribute of a Control or Indicator
+    /// The document with every <c>visible</c>/<c>disabled</c>/<c>caption</c>/<c>captionVisible</c>/<c>format</c> attribute of a Control or Indicator
     /// removed, and the labels that asked for a state other than the default - those are what NI's
     /// converter would not write. Nothing else in the text changes.
     /// </summary>
@@ -61,7 +100,7 @@ internal static class FrontPanelState
     private static bool IsDefault(string attribute, string value) => attribute switch
     {
         "visible" or "captionVisible" => value == "true",
-        "caption" => false,         // a caption always asks for something NI's converter cannot write
+        "caption" or "format" => false,   // always something NI's converter cannot write
         _ => value == "false",
     };
 }

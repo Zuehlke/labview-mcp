@@ -1,6 +1,6 @@
 # Proposal: a front-panel section in AIXML
 
-Status: PROPOSAL, 2026-10-24. Implemented since (in their own form, not as an `fp:` section): `disabled` and `visible` (2026-12-01, attributes on `Control`/`Indicator`, pylabview; `docs/aixml-reference.md` §9 "Visible and disabled") and the CAPTION (2026-12-01, `caption=` shown with the label hidden, `captionVisible="false"` hidden; §9 "Caption"). Nothing else here is implemented. It builds on two measurements:
+Status: PROPOSAL, 2026-10-24. Implemented since (in their own form, not as an `fp:` section): `disabled` and `visible` (2026-12-01, attributes on `Control`/`Indicator`, pylabview; `docs/aixml-reference.md` §9 "Visible and disabled") and the CAPTION (2026-12-01, `caption=` shown with the label hidden, `captionVisible="false"` hidden; §9 "Caption") and a numeric's DISPLAY FORMAT (2026-12-01, `format="%.2f"`; §9 "Display format"). Nothing else here is implemented. It builds on two measurements:
 `docs/aixml-frontpanel-extension.md` (what NI's gRPC route tolerates) and
 `docs/frontpanel-picture-controls.md` (what a front panel object is made of, and what can be
 rebuilt from LabVIEW's base controls).

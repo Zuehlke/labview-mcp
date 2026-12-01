@@ -453,6 +453,39 @@ def test_caption(directory: str) -> None:
           "Constant a warning, the rest passes", str(found))
 
 
+def test_format(directory: str) -> None:
+    print("\n[4d] format= on a Control or Indicator (measured 2026-12-01)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Control _name="ok" type="int32" format="%x" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:"/>'
+        '<Indicator _name="unit" type="double" format="%.1f VA, max: 9" value="0"'
+        ' uid="4210" uid_parent="root" inputs="value:"/>'
+        '<Control _name="empty" type="double" format="" value="0"'
+        ' uid="4220" uid_parent="root" outputs="value:"/>'
+        '<Control _name="noconv" type="double" format="abc" value="0"'
+        ' uid="4225" uid_parent="root" outputs="value:"/>'
+        '<Control _name="text" type="string" format="%.2f" value=""'
+        ' uid="4226" uid_parent="root" outputs="value:"/>'
+        '<Control _name="enum" type="uint16{a,b}" format="%d" value="0"'
+        ' uid="4227" uid_parent="root" outputs="value:"/>'
+        '<Control _name="metres" type="double{m}" format="%.2f" value="0"'
+        ' uid="4228" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="k" type="double" format="%.2f" value="0"'
+        ' uid="4230" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "format.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = sorted((f.code, f.uid) for f in lint.lint_file(path)
+                   if f.code.startswith(("front-panel-state", "format")))
+    check(found == [("format-invalid", "4220"), ("format-invalid", "4225"), ("format-not-numeric", "4226"),
+                    ("format-not-numeric", "4227"), ("front-panel-state-on-constant", "4230")],
+          "an empty or conversion-less format and one on a string or enum are errors, one on a Constant "
+          "a warning, an integer, a unit text and a double with a unit pass", str(found))
+
+
 def test_escapes_and_required_outputs(directory: str) -> None:
     print("\n[5] a raw backslash in a value, and an explicitly required output")
 
@@ -835,6 +868,7 @@ def main() -> int:
         test_type_checks(directory)
         test_front_panel_state(directory)
         test_caption(directory)
+        test_format(directory)
         test_escapes_and_required_outputs(directory)
         test_case_tunnel_completeness(directory)
         test_measured_against_labview(directory)

@@ -325,6 +325,111 @@ def read_caption(ddo, label):
         return text, None
     return (text, "false") if text != label else (None, None)
 
+
+# A numeric control's DISPLAY FORMAT, as `format="%.2f"` on a Control or Indicator; NI's AIXML has
+# no such attribute (stripped on grpc, `frontPanelStateIgnored`). Measured on LabVIEW 2026,
+# 2026-12-01 (docs/aixml-reference.md, "Display format"): the whole Display Format is ONE string,
+# the `<format>` of the number-label part (class numLabel, partID 10) in the control record's
+# partsList - for a typedef instance in its BODY's partsList (typedef_body). VI Server's
+# `Numeric Text.Format String` equals the file's string on every top-level numeric compared (16
+# VIs), and Format/Precision are derived from it (%.2f -> 0/2, %.2p -> 8/2 SI, %#.3g -> 9/3; text
+# around the conversion such as `%.1f VA` is kept and maps onto neither). Strings patched in -
+# %.2f, %.2p, %.1f VA, %#.3g, and %.3f, %_4g on typedef instances - loaded as written and LabVIEW's
+# own save kept every one, no line in its log. 602 numerics in 232 vi.lib/example VIs carry 21
+# distinct strings (%.0f 208, %#_g 135, %d 133, %#.6g 45, ...). Without `format` the composer
+# keeps what it always wrote (adapt_numeric): %.0f for an integer, %#_g for floating point - the
+# reader leaves exactly those out, so a plain export stays clean.
+# Only a plain numeric (record class stdNum) of a real type takes it: an integer, single, double,
+# extended, or a floating-point number with a unit. Complex, fixed-point, enums, rings, slides and
+# knobs carry number labels of their own that were NOT measured, and are refused by name.
+FORMAT_INT_TYPES = ("NumInt8", "NumInt16", "NumInt32", "NumInt64",
+                    "NumUInt8", "NumUInt16", "NumUInt32", "NumUInt64")
+FORMAT_FLOAT_TYPES = ("NumFloat32", "NumFloat64", "NumFloatExt")
+FORMAT_DEFAULTS = {"int": "%.0f", "float": "%#_g"}
+# a conversion LabVIEW's numeric format takes: flags, width, precision, then f e g d x o b u p - or
+# a time format %<...>. Searched, not matched whole: LabVIEW keeps free text around it (`%.1f VA`)
+FORMAT_CONVERSION = re.compile(r"%(?:<|[-+#0 ^_]*\d*(?:[._]\d+)?[fegdxobup])", re.IGNORECASE)
+NUM_LABEL_PART_ID = "10"
+
+
+def format_kind(tree):
+    """"int" or "float" for a type that takes `format=`, None otherwise (a typedef by what it wraps)."""
+    tree = typedef_inner(tree)
+    t = (tree.get("Type") or "") if tree is not None else ""
+    if t.startswith("Unit"):
+        if tree.find("EnumLabel") is not None:
+            return None         # an enum: a ring's number label, not measured
+        t = "Num" + t[4:]
+    return "int" if t in FORMAT_INT_TYPES else "float" if t in FORMAT_FLOAT_TYPES else None
+
+
+def format_problem(fmt):
+    """Why a format string is refused, None when it is taken. Deliberately minimal: a conversion
+    must be in it, anything around it is LabVIEW's business."""
+    if fmt == "":
+        return 'format="" - a display format needs a conversion such as %.2f; omit format= for the default'
+    if not FORMAT_CONVERSION.search(fmt):
+        return ("format=%r has no numeric conversion - it needs %% plus one of f e g d x o b u p "
+                "(%%.2f, %%#.3g, %%x, %%.2p ...) or a time format %%<...>" % fmt)
+    return None
+
+
+def format_wanted(el, tree):
+    """The display format string an AIXML Control or Indicator asks for, None without `format`.
+    Refuses an empty or conversion-less string and a type that has none (lvai_check_aixml names
+    both first). A TEXT attribute: raw comma and colon, \\XX read as in a description."""
+    fmt = el.get("format")
+    if fmt is None:
+        return None
+    fmt = unescape(fmt)
+    name = unescape(el.get("_name") or "")
+    bad = format_problem(fmt)
+    if bad:
+        raise Unsupported("%s %r: %s" % (el.tag, name, bad))
+    if format_kind(tree) is None:
+        raise Unsupported("%s %r: format= is for a numeric control (integer, single, double, extended) - "
+                          "a %s has no display format the composer writes" % (el.tag, name, el.get("type")))
+    return fmt
+
+
+def _num_label(ddo):
+    """The number-label part of a plain numeric record (or a typedef holder's stdNum body), None
+    for any other record."""
+    owner = typedef_body(ddo) if ddo.get("class") == "typeDef" else ddo
+    if owner is None or owner.get("class") != "stdNum":
+        return None
+    parts = owner.find("partsList")
+    return next((p for p in (parts if parts is not None else [])
+                 if p.get("class") == "numLabel" and p.findtext("partID") == NUM_LABEL_PART_ID), None)
+
+
+def set_format(ddo, fmt, name=""):
+    """Write a display format string into a numeric record's number label (FORMAT_DEFAULTS above)."""
+    nl = _num_label(ddo)
+    if nl is None:
+        raise Unsupported("%r: format= needs a plain numeric control - this one is a %s, whose display "
+                          "format is not measured (a slide, knob or ring)" % (name, ddo.get("class")))
+    f = nl.find("format")
+    if f is None:
+        f = ET.SubElement(nl, "format")
+    f.text = '"%s"' % lv_text(fmt)
+
+
+def read_format(ddo, tree):
+    """The display format as AIXML spells it, None for none: only for a type format_wanted takes,
+    and only when it differs from what the composer writes without one (FORMAT_DEFAULTS)."""
+    kind = format_kind(tree)
+    nl = _num_label(ddo) if kind else None
+    if nl is None:
+        return None
+    t = nl.findtext("format")
+    if t and len(t) > 1 and t.startswith('"') and t.endswith('"'):
+        t = t[1:-1]
+    text = "" if t in (None, "[NULL]") else lvheap.pylv_to_text(t)
+    # a string the composer would refuse is left out: a regeneration then falls back to the default
+    # instead of failing whole
+    return None if not text or text == FORMAT_DEFAULTS[kind] or format_problem(text) else text
+
 COMBO_BOX_STYLES = ("Combo Box", "ComboBox")
 IMAGE_DISPLAY_STYLES = {
     "Image Display": "Image Display.ctl",
@@ -3332,6 +3437,11 @@ class Composer:
             f.text = str((int(f.text or 0) & ~MECHANICAL_ACTION_MASK) | MECHANICAL_ACTIONS[style])
         # visible= / disabled=: the control record's own objFlags (FP_DISABLED says where)
         set_fp_state(ddo, *fp_state_wanted(el))
+        # format=: the number label's format string (FORMAT_DEFAULTS says where), over the default
+        # adapt_numeric wrote
+        fmt = format_wanted(el, tree)
+        if fmt is not None:
+            set_format(ddo, fmt, name)
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)

@@ -64,6 +64,14 @@ internal static class ControlLook
     /// <summary>The key a constant's type is kept under in <see cref="TypesOf"/>, apart from the panel's labels.</summary>
     internal static string ConstantKey(string label) => "constant:" + label;
 
+    /// <summary>
+    /// The key a control's DISPLAY FORMAT (format=, as the reader writes it - absent for the
+    /// default) is kept under in <see cref="TypesOf"/>. Measured 2026-12-01: {LV.Control} Replace
+    /// from a PLAIN typedef keeps the format the control had; from a STRICT typedef the control
+    /// takes the .ctl's (docs/aixml-reference.md "Display format") - reported, never set back.
+    /// </summary>
+    internal static string FormatKey(string label) => "format:" + label;
+
     /// <summary>The document to compose and what to replace afterwards; Refusal when nothing may be written.</summary>
     internal sealed record Plan(string Aixml, IReadOnlyList<Replacement> Replacements,
                                 IReadOnlyList<JsonObject> Skipped, string? Refusal);
@@ -299,6 +307,7 @@ internal static class ControlLook
         var coloursAfter = (await ColoursAsync(setup, [full], timeoutSeconds, ct)).GetValueOrDefault(full);
         var vi0 = coloursBefore.GetValueOrDefault(full);
         var typeChanged = 0;
+        var formatChanged = 0;
         foreach (var entry in results.OfType<JsonObject>())
         {
             var isConstant = entry["constant"] is not null;
@@ -328,6 +337,16 @@ internal static class ControlLook
                     entry["typeBefore"] = before;
                 }
                 else entry["typeKept"] = true;
+                // a display format the control had before the Replace and lost in it: a STRICT
+                // typedef brings the .ctl's own (measured 2026-12-01) - report-only
+                if (!isConstant && typesBefore.GetValueOrDefault(FormatKey(label)) is { } formatBefore
+                    && typesAfter.GetValueOrDefault(FormatKey(label)) is var formatAfter && formatAfter != formatBefore)
+                {
+                    formatChanged++;
+                    entry["formatKept"] = false;
+                    entry["formatBefore"] = formatBefore;
+                    entry["formatAfter"] = formatAfter;
+                }
             }
             if (!isConstant && vi0 is not null && coloursAfter is not null && coloursBefore.GetValueOrDefault(ctl) is { } own)
             {
@@ -360,6 +379,11 @@ internal static class ControlLook
         step["note"] = $"{replacements.Count} control(s) replaced from their .ctl and the VI saved in place, " +
                        "source only; every data type is unchanged. `lookColoursArrived` counts the .ctl's own " +
                        "colours found in the saved panel.";
+        if (formatChanged > 0)
+            step["formatNote"] = $"{formatChanged} replaced control(s) did NOT keep their format= (`formatKept: false`, " +
+                                 "`formatAfter` null is the default): a STRICT typedef takes its .ctl's display " +
+                                 "format on Replace. Set the format in the .ctl, or use a plain typedef, which keeps " +
+                                 "the control's own.";
         return step;
     }
 
@@ -387,6 +411,9 @@ internal static class ControlLook
           .Select(e => (Label: (e.Name.LocalName == "Constant" ? "constant:" : "") +
                                ConstantTools.Unescape((string?)e.Attribute("_name") ?? "", keepSeparators: false),
                         Type: (string?)e.Attribute("type") ?? ""))
+          .Concat(vi.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" && e.Attribute("format") is not null)
+                    .Select(e => (Label: FormatKey(ConstantTools.Unescape((string?)e.Attribute("_name") ?? "", keepSeparators: false)),
+                                  Type: ConstantTools.Unescape((string?)e.Attribute("format")!, keepSeparators: false))))
           .Where(p => p.Label.Length > 0)
           .GroupBy(p => p.Label).ToDictionary(g => g.Key, g => g.First().Type);
 

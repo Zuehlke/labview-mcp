@@ -163,7 +163,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             return AixmlTools.WithBackend(Json.Error("controlLookRefused", lookRefusal,
                 new { aiXmlFilePath, nothingWritten = true }), choice);
         }
-        // visible= / disabled= / caption= ON grpc: NI's schema is closed (Error -2628 for the whole document), so
+        // visible= / disabled= / caption= / format= ON grpc: NI's schema is closed (Error -2628 for the whole document), so
         // they are stripped and the answer says which controls lose their state - never in silence
         var (stateless, stateIgnored) = choice.Name == AixmlBackend.PyLabview
             ? (looked, (IReadOnlyList<string>)[]) : FrontPanelStateStripped(looked);
@@ -456,7 +456,7 @@ internal sealed class BulkTools(LvaiConnection connection)
 
     /// <summary>
     /// The document to hand NI's converter: <paramref name="aiXmlFilePath"/> itself, or a copy
-    /// beside it with every <c>visible</c>/<c>disabled</c>/<c>caption</c>/<c>captionVisible</c> attribute removed (<see cref="FrontPanelState"/>),
+    /// beside it with every <c>visible</c>/<c>disabled</c>/<c>caption</c>/<c>captionVisible</c>/<c>format</c> attribute removed (<see cref="FrontPanelState"/>),
     /// which the caller deletes; and the labels that asked for a non-default state.
     /// </summary>
     internal static (string Source, IReadOnlyList<string> Ignored) FrontPanelStateStripped(string aiXmlFilePath)
@@ -473,17 +473,17 @@ internal sealed class BulkTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// On grpc: <c>frontPanelStateIgnored</c> naming each control whose visible/disabled state or caption NI's
+    /// On grpc: <c>frontPanelStateIgnored</c> naming each control whose visible/disabled state, caption or display format NI's
     /// converter cannot write - the attributes were stripped so the document is not refused whole.
     /// </summary>
     internal static string WithFrontPanelStateIgnored(string answer, IReadOnlyList<string> ignored)
     {
         if (ignored.Count == 0 || Parsed(answer) is not JsonObject o) return answer;
         o["frontPanelStateIgnored"] = new JsonArray([.. ignored.Select(l => (JsonNode)l)]);
-        o["note"] = (o["note"]?.GetValue<string>() ?? "") + " visible=/disabled=/caption= on " + ignored.Count +
+        o["note"] = (o["note"]?.GetValue<string>() ?? "") + " visible=/disabled=/caption=/format= on " + ignored.Count +
                     " control(s) were STRIPPED: NI's schema has none of them (an undeclared attribute refuses " +
-                    "the whole document), so these controls are visible, enabled and show their label with no " +
-                    "caption. Generate on the pylabview backend, which writes them.";
+                    "the whole document), so these controls are visible, enabled, show their label with no " +
+                    "caption and keep the default display format. Generate on the pylabview backend, which writes them.";
         return o.ToJsonString(Indented);
     }
 

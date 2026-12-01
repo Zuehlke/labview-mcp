@@ -438,7 +438,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled`, `caption`, `captionVisible` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled`, `caption`, `captionVisible`, `format` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -469,6 +469,9 @@ Enumerated values observed:
 - `Control.caption` / `Indicator.caption`: a SHOWN caption with this text, the label hidden;
   with `captionVisible="false"` a hidden caption with its own text, the label as it is - text
   escaped like `description`, never empty; pylabview only, see "Caption" in §9
+- `Control.format` / `Indicator.format`: a numeric's display format string (`%.2f`, `%x`,
+  `%.2p`, `%.1f VA`) - text escaped like `description`, a `<` as `&lt;`; pylabview only, see
+  "Display format" in §9
 - `Condition.value`: `stop` for **Stop if True**; ABSENT for **Continue if True**. Measured
   2026-10-15: NI's exports carry 428 `value="stop"` and a handful with no `value`, and every
   value-less one checked (`SB_WriteINIVal.vi`, `picktime.vi`, `Add Abstract Message to Actor.vi`)
@@ -3588,6 +3591,81 @@ caption and visibility as written, LabVIEW's log has no insanity line for it, an
 writes the attributes back. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\caption`; reading
 helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute: on
 grpc both are stripped and the control named under `frontPanelStateIgnored`.
+
+### Display format (measured 2026-12-01)
+
+A numeric control's or indicator's display format is authored as one attribute on pylabview:
+
+```xml
+<Control _name="Register" type="uint16" format="%x" ... />
+<Indicator _name="Power" type="double" format="%.1f VA" ... />
+<Control _name="Gain" type="double" format="%.2f, max: 10" ... />
+```
+
+**Why this form.** The whole Display Format of a numeric - Format, Precision, Digits, SI/hex,
+the text around the number - is ONE string in the file, and LabVIEW derives the rest from it:
+VI Server's `Numeric Text.Format String` equals the file's string on every top-level numeric
+compared (16 VIs, helper `experiments\mech-action-measure\Read Numeric Formats.vi`), and
+`Format`/`Precision` follow (`%.2f` -> 0/2, `%.2p` -> 8/2 SI, `%#.3g` -> 9/3, `%x` -> 5,
+`%b` -> 3, `%o` -> 4, `%.3e` -> 1/3; `%.1f VA` -> 9/0 - the unit text maps onto neither, the
+string is what counts). So the attribute is the string, spelled as LabVIEW's own Format String.
+NI's AIXML has no such attribute (none on 7 911 controls of the cached exports); its schema is
+closed, so on grpc `format` is stripped and the control named under `frontPanelStateIgnored`.
+The value is TEXT like `description`: a raw comma and colon (the reader writes `\2C`, `\3A`), and
+a `<` - LabVIEW's time format `%<...>` - as `&lt;` like any XML attribute.
+
+**Where it lives.** The `<format>` of the control record's number-label part (class `numLabel`,
+partID 10) in its `partsList`; for a typedef instance the BODY's number label (the holder's
+`partsList` element that is neither `label` nor `annex`). pylabview writes it quoted (`"%.2f"`);
+a 4-character and a longer string round-tripped alike. Without `format` the composer writes what
+it always wrote - `%.0f` on an integer, `%#_g` on floating point (`adapt_numeric`, the donor
+parts) - and the reader writes `format` only when the string differs from that default, so a
+plain export stays clean. The default is per type: `%.0f` on a double is written back as `format="%.0f"`.
+
+**What takes it.** A plain numeric (record class `stdNum`) of `int8` ... `uint64`, `single`,
+`double`, `extended`, and a floating-point number with a unit (`double{m}`). An enum, a complex or
+fixed-point number, a slide, knob or ring carries a number label of its own that was NOT
+measured: `format` there is refused (`formatNotNumeric` in `lvai_check_aixml`, by name in the
+composer), and so is an empty string or one with no conversion (`formatInvalid`). The check is
+deliberately minimal: a `%` followed by flags, width, precision and one of `f e g d x o b u p`,
+or `%<`, somewhere in the string - LabVIEW keeps free text around it. On a `Constant` it is
+ignored (`frontPanelStateOnConstant`). A string the composer would refuse is never exported.
+Units are not touched: NI's `Numeric with Units.vi` keeps them out of the format string (`%.1f`),
+and `%.1f VA` is text, not a unit.
+
+**Integers.** `%x`, `%b`, `%o`, `%d` on int32/uint8/int16 composed, loaded executable, and VI
+Server read them as written (Format 5, 3, 4, and 9 for `%d`). The corpus carries `%d` 133 times,
+`%.0x`, `%.0b`, `%.0u`.
+
+**Typedefs.** A `ctl=` control is composed plain with its format and REPLACED from the `.ctl`
+afterwards (step `controlLook`):
+
+| `.ctl` | format after `{LV.Control} Replace` |
+|---|---|
+| plain typedef (`State Num.ctl`, `%#_g`) | the control's OWN (`%.3f`, `%.2p` kept) |
+| STRICT typedef (`State Num Strict.ctl`, `%.4f`) | the `.ctl`'s (`%.1f` and `%.2f` became `%.4f`) |
+
+So on a strict `ctl=` instance `format` is lost; `controlLook` names it (`formatKept: false`,
+`formatBefore`, `formatAfter`, `formatNote`) and sets nothing back - set the format in the strict
+`.ctl`. **Contradicted: "a strict typedef instance takes its `.ctl`'s format and LabVIEW replaces
+any other on load".** A strict instance patched to `%.2f` beside its `.ctl`'s `%.4f`
+(`Format Strict Saved.vi`) loaded executable, VI Server read `%.2f`, LabVIEW's save kept `%.2f`,
+no line in its log - LabVIEW 2026 does not re-sync a strict instance's format on load; only the
+Replace brings the `.ctl`'s. A plain typedef instance with its own format (`%.3f`, `%_4g` on
+`State Num.ctl` instances) loads and saves as written too. The reader writes a strict instance's
+format as it finds it.
+
+**Evidence.** (a) 602 numerics in 232 vi.lib/example VIs carry 21 distinct strings (`%.0f` 208,
+`%#_g` 135, `%d` 133, `%#.6g` 45, `%0.0f` 16, ...; `experiments\fp-state-measure\scan_formats.py`).
+(b) Formats patched into a composed VI (`Format Patched.vi`: `%.2f`, `%.2p`, `%.1f VA`, `%#.3g`,
+typedef instances `%.3f`, `%_4g`; `patch_format.py`) loaded as written and LabVIEW's Save
+Instrument kept every one (`Format Saved.vi`). (c) `Format Composed.vi`, composed from AIXML - int32
+`%x`, uint8 `%b`, int16 `%o`, int32 `%d`, double `%.2p`, `%.1f VA`, `%.2f A, max: 9`, an indicator
+`%#.4g`, single `%.3e`, extended `%.5f`, and two numerics with no format - is executable, VI Server
+read every string as written (the two without: `%#_g`, `%.0f`), and the reader writes back exactly
+the twelve formats. (d) `Format Composed TD.vi`: the same after the Replace in the table above.
+LabVIEW's log has no line at all for any of these loads, saves and replaces. Fixtures:
+`tests\LabVIEWMCP.Tests\Fixtures\reader\format`.
 
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 

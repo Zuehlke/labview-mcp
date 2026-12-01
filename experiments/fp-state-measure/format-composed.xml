@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Format Composed.vi" description="Display format probe: numerics composed with format=.">
+  <Control _name="hex" type="int32" format="%x" outputs="value:" uid="4200" uid_parent="root" value="255"/>
+  <Control _name="bin" type="uint8" format="%b" outputs="value:" uid="4201" uid_parent="root" value="5"/>
+  <Control _name="oct" type="int16" format="%o" outputs="value:" uid="4202" uid_parent="root" value="8"/>
+  <Control _name="dec" type="int32" format="%d" outputs="value:" uid="4203" uid_parent="root" value="-7"/>
+  <Control _name="si" type="double" format="%.2p" outputs="value:4204.value" uid="4204" uid_parent="root" value="0.00123"/>
+  <Control _name="va" type="double" format="%.1f VA" outputs="value:" uid="4205" uid_parent="root" value="12.5"/>
+  <Indicator _name="out" type="double" format="%#.4g" inputs="value:4204.value" uid="4206" uid_parent="root" value="0"/>
+  <Control _name="txt" type="double" format="%.2f A, max: 9" outputs="value:" uid="4207" uid_parent="root" value="1"/>
+  <Control _name="td" type="double" format="%.3f" outputs="value:" uid="4208" uid_parent="root" value="2"/>
+  <Control _name="tds" type="double" format="%.1f" outputs="value:" uid="4209" uid_parent="root" value="3"/>
+  <Control _name="sgl" type="single" format="%.3e" outputs="value:" uid="4210" uid_parent="root" value="4"/>
+  <Control _name="ext" type="extended" format="%.5f" outputs="value:" uid="4211" uid_parent="root" value="5"/>
+  <Control _name="plain" type="double" outputs="value:" uid="4212" uid_parent="root" value="0"/>
+  <Control _name="count" type="int32" outputs="value:" uid="4213" uid_parent="root" value="0"/>
+</VI>

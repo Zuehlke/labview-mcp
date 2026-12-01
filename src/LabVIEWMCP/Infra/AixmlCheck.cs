@@ -1434,8 +1434,13 @@ internal static class AixmlCheck
                     findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
                         $"Constant '{name}' carries caption=\"{caption}\": a diagram constant has no caption, and "
                         + "the composer ignores it. Remove it.", uid));
+                if ((string?)el.Attribute(FrontPanelState.FormatAttribute) is { } constantFormat)
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{name}' carries format=\"{constantFormat}\": the composer writes a display format "
+                        + "on a front-panel Control or Indicator only and ignores it here. Remove it.", uid));
                 continue;
             }
+            CheckDisplayFormat(el, name, uid, findings);
             if (caption is { Length: 0 })
                 findings.Add(new Finding(Severity.Error, "captionEmpty",
                     $"{el.Name.LocalName} '{name}': caption=\"\" - the composer refuses the whole document. A "
@@ -1446,6 +1451,27 @@ internal static class AixmlCheck
                     + "whole document. caption=\"text\" is a shown caption (label hidden); add "
                     + "captionVisible=\"false\" for a hidden caption with its own text.", uid));
         }
+    }
+
+    /// <summary>
+    /// <c>format=</c> on a Control or Indicator (<see cref="FrontPanelState.FormatTypes"/>, measured
+    /// 2026-12-01): the composer REFUSES an empty string, one with no numeric conversion and a
+    /// non-numeric type - each named here first, as an error. Deliberately minimal: text around the
+    /// conversion (<c>%.1f VA</c>) is LabVIEW's. Kept equal to aixml_lint.check_front_panel_state.
+    /// </summary>
+    private static void CheckDisplayFormat(XElement el, string name, string? uid, List<Finding> findings)
+    {
+        if ((string?)el.Attribute(FrontPanelState.FormatAttribute) is not { } raw) return;
+        var format = UnescapeAixml(raw);
+        if (FrontPanelState.FormatProblem(format) is { } problem)
+            findings.Add(new Finding(Severity.Error, "formatInvalid",
+                $"{el.Name.LocalName} '{name}': {problem} - the composer refuses the whole document.", uid));
+        else if (!FrontPanelState.TakesFormat((string?)el.Attribute("type")))
+            findings.Add(new Finding(Severity.Error, "formatNotNumeric",
+                $"{el.Name.LocalName} '{name}': format= on type \"{(string?)el.Attribute("type")}\" - a display format "
+                + "is written on a numeric control only (int8 ... uint64, single, double, extended, a floating-point "
+                + "number with a unit); enums, complex and fixed-point are not measured. The composer refuses the "
+                + "whole document. Remove it.", uid));
     }
 
     /// <summary>The longest diagram comment measured rendering whole; kept equal to the lint's.</summary>

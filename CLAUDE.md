@@ -521,6 +521,9 @@ A control's state is authored too (2026-12-01): `visible="false"`, `disabled="tr
 Control/Indicator, the ddo's own objFlags (a typedef: 0x8 on the holder, disable bits on its body);
 so is a CAPTION: `caption="text"` shows it and hides the label, `captionVisible="false"` keeps it
 hidden - a caption part (partID 82) before the label part, a typedef holder grown to contain it;
+so is a numeric's DISPLAY FORMAT: `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) is the number label's
+format string, from which LabVIEW derives Format and Precision - a STRICT `ctl=` typedef takes its
+`.ctl`'s on Replace (`formatKept: false`), a plain one keeps it;
 stripped and reported on grpc (`frontPanelStateIgnored`). `docs/aixml-reference.md` §9.
 
 **Event structures:**
