@@ -77,6 +77,11 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   the default (`format="%.2f"`, `%x`, `%.1f VA`) - keep it, and author it for a numeric the change
   adds. NI's gRPC route strips all of them (`frontPanelStateIgnored`). docs/aixml-reference.md §9
   "Visible and disabled", "Caption", "Display format".
+- **The panel WINDOW comes back in the export's trailer** (pylabview, 2026-12-01):
+  `<?lvmcp window left= top= width= height= [scrollBars="false"] [behavior=]?>` after `</VI>` -
+  VI Server's Panel Bounds. Keep it as exported (regenerated without it, the VI gets the composer's
+  default window), change it only when the request does; `lvai_generate_vi` then skips the panel
+  clean-up, which would move and resize the window. docs/aixml-reference.md §9 "Panel window".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel

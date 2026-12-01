@@ -5018,9 +5018,13 @@ def main(argv):
             keep.append(("InStBit4", ins.get("InStBit4")))
         if keep:
             text += '\n<?lvmcp exec %s?>' % " ".join('%s="%s"' % kv for kv in keep)
-    wb = window_behavior(reader.b.main.find("LVSR/Section/Flags12"))
-    if wb:
-        text += '\n<?lvmcp window behavior="%s"?>' % wb
+    # the front panel WINDOW: behavior (LVSR Flags12) and its place, size and scroll bars (VI Server's
+    # Panel Bounds, read from the FPHb root and its top-level pane) - one trailer, left out when both
+    # are the composer's defaults (aixml2vi.window_trailer)
+    wt = aixml2vi.window_trailer(aixml2vi.read_panel_window(reader.b.fp),
+                                 window_behavior(reader.b.main.find("LVSR/Section/Flags12")))
+    if wt:
+        text += "\n" + wt
     for el, names in getattr(reader, "class_refs", []):
         # the CLASS of each ref{UDClassInst} in that element's type, in the order the type writes
         # them - AIXML names none, and without it no class-typed terminal could be composed

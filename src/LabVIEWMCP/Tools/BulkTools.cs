@@ -436,7 +436,8 @@ internal sealed class BulkTools(LvaiConnection connection)
         catch (UnauthorizedAccessException) { return answer; }
         var reentrant = AsksForReentrancy(text);
         var window = AsksForWindowBehavior(text);
-        if (!(reentrant || window) || Parsed(answer) is not JsonObject o) return answer;
+        var layout = AsksForWindowLayout(text);
+        if (!(reentrant || window || layout) || Parsed(answer) is not JsonObject o) return answer;
         if (reentrant)
         {
             o["execTrailerIgnored"] = true;
@@ -450,6 +451,14 @@ internal sealed class BulkTools(LvaiConnection connection)
             o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp window?> trailer asks for a " +
                         "window behavior NI's converter does not write (it ignores everything after </VI>): " +
                         "set it with lvai_set_vi_execution windowBehavior, or generate on pylabview.";
+        }
+        if (layout)
+        {
+            o["windowTrailerIgnored"] = true;
+            o["note"] = (o["note"]?.GetValue<string>() ?? "") + " The <?lvmcp window?> trailer asks for the " +
+                        "panel window's place, size or scroll bars, and NI's converter ignores everything " +
+                        "after </VI>: the panel has the converter's default window. Generate on the pylabview " +
+                        "backend, which writes them.";
         }
         return o.ToJsonString(Indented);
     }
@@ -487,12 +496,38 @@ internal sealed class BulkTools(LvaiConnection connection)
         return o.ToJsonString(Indented);
     }
 
-    /// <summary>A <c>&lt;?lvmcp window behavior?&gt;</c> trailer asking for anything but the default.</summary>
+    /// <summary>A <c>&lt;?lvmcp window behavior?&gt;</c> trailer asking for anything but the default
+    /// (behavior= anywhere in the window trailer, beside left/top/width/height/scrollBars).</summary>
     internal static bool AsksForWindowBehavior(string aixml)
     {
         var end = aixml.LastIndexOf("</VI>", StringComparison.Ordinal);
         return end >= 0 && System.Text.RegularExpressions.Regex.IsMatch(aixml[end..],
-            @"<\?lvmcp\s+window\s+behavior=""(?!default"")[^""]+""");
+            @"<\?lvmcp\s+window\s[^?]*\bbehavior=""(?!default"")[^""]+""");
+    }
+
+    /// <summary>A <c>&lt;?lvmcp window?&gt;</c> trailer naming the panel window's place or size
+    /// (left, top, width, height) - what LabVIEW's Clean Up Panel would move.</summary>
+    internal static bool AsksForWindowGeometry(string aixml) => WindowTrailerKeys(aixml)
+        .Any(k => k is "left" or "top" or "width" or "height");
+
+    /// <summary>A <c>&lt;?lvmcp window?&gt;</c> trailer naming scroll bars, place or size.</summary>
+    internal static bool AsksForWindowLayout(string aixml) => WindowTrailerKeys(aixml)
+        .Any(k => k is "left" or "top" or "width" or "height" or "scrollBars");
+
+    private static IEnumerable<string> WindowTrailerKeys(string aixml)
+    {
+        var end = aixml.LastIndexOf("</VI>", StringComparison.Ordinal);
+        if (end < 0) return [];
+        return System.Text.RegularExpressions.Regex.Matches(aixml[end..], @"<\?lvmcp\s+window\s+([^?]*)\?>")
+            .SelectMany(m => System.Text.RegularExpressions.Regex.Matches(m.Groups[1].Value, @"(\w+)=""")
+                                 .Select(p => p.Groups[1].Value))
+            .ToList();
+    }
+
+    private static string ReadTextOrEmpty(string path)
+    {
+        try { return File.ReadAllText(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
 
     internal static bool AsksForReentrancy(string aixml)
@@ -959,7 +994,25 @@ internal sealed class BulkTools(LvaiConnection connection)
                     cleanNote += " The block diagram constants were NOT tidied - labels may show: " +
                                  tidied["note"]?.GetValue<string>();
             }
-            if (cleanUpPanel && !openVI && savingStepsAllowed)
+            // AN AUTHORED PANEL WINDOW (<?lvmcp window left/top/width/height?>) is not handed to the
+            // panel clean-up: LabVIEW's Arrange FP MOVES AND RESIZES the window to fit the controls -
+            // measured 2026-12-01 on a composed 503 x 323 panel at (300, 200): 663 x 86 at (25, 94)
+            // after the step. The diagram layout, the constant tidy, a control Replace and the icon
+            // kept Panel Bounds and Show Scroll Bars exactly (docs/aixml-reference.md "Panel window").
+            if (cleanUpPanel && !openVI && savingStepsAllowed && composed && AsksForWindowGeometry(ReadTextOrEmpty(sourceAixml)))
+            {
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "cleanUpPanel",
+                    ["ok"] = true,
+                    ["skipped"] = true,
+                    ["reason"] = "windowAuthored",
+                    ["note"] = "The AIXML authors the panel window's place or size (<?lvmcp window?>), and " +
+                               "LabVIEW's Clean Up Panel would move and resize that window to fit the " +
+                               "controls - so the panel was left as composed.",
+                });
+            }
+            else if (cleanUpPanel && !openVI && savingStepsAllowed)
             {
                 // the FRONT PANEL first, for every VI but the main one (the user's rule of
                 // 2026-10-12); a LabVIEW save like the diagram's, so it too precedes the size

@@ -74,7 +74,7 @@ bounds (`docs/frontpanel-picture-controls.md`).
 
 | element / attribute | meaning | level |
 |---|---|---|
-| `fp:FrontPanel window=… background=… origin=…` | panel window bounds, colour, scroll origin | 1 |
+| `fp:FrontPanel window=… background=… origin=…` | panel window bounds, colour, scroll origin - the window IMPLEMENTED 2026-12-01 as the `<?lvmcp window left= top= width= height= scrollBars=?>` trailer (VI Server Panel Bounds; composer writes FPHb origin, pBounds, the pane and its four parts, level 2, not VI Server; scroll origin always (0, 0)); background and a scroll origin not | 1 |
 | `fp:Object uid bounds` | where the object sits and how big it is | 1 |
 | `label="hidden"`, `caption="…"`, `labelBounds` | label visibility and position, caption - `caption` IMPLEMENTED 2026-12-01 as attributes on `Control`/`Indicator` (`caption="text"` shown, label hidden; `captionVisible="false"`; composer writes a caption part, level 2, not VI Server); `label="hidden"` alone and `labelBounds` not | 1 |
 | `colors="…"`, `font="Segoe UI" size="15" bold=…` | the object's colours and font (a FONT is a name and size, never an index - the file's font table is ours to build) | 1 |

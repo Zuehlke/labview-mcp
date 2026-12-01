@@ -126,6 +126,144 @@ WINDOW_BEHAVIORS = {
 }
 MECHANICAL_ACTION_MASK = 0x70000
 
+# The front panel WINDOW's place, size and scroll bars, as `<?lvmcp window left= top= width= height=
+# scrollBars=?>` after </VI> (beside `behavior=`). left/top/width/height are VI Server's
+# `Front Panel Window:Panel Bounds` - the content area a user sees; Window Bounds adds a frame
+# LabVIEW draws and stores nowhere. Measured on LabVIEW 2026, 2026-12-01 (docs/aixml-reference.md,
+# "Panel window"; experiments/fp-state-measure/patch_window.py, Read Panel Window.vi): the FPHb root's
+# `origin` is the content's top-left on screen, written (LEFT, TOP); its `pBounds` is the panel area
+# INCLUDING scroll bars that show - only its SIZE counts; Panel Bounds = origin + that size, less 17 px
+# per dimension while the scroll bars show (10 NI VIs, 6 shown and 4 hidden, all exact). The top-level
+# pane's `paneFlags` 0xC hides the scroll bars (VI Server Show Scroll Bars false; 396 of 400 NI VIs
+# have neither bit, 4 both, none one); its parts 28 (content), 39 (vertical bar), 38 (horizontal) and
+# 44 (corner) are laid out W' x H' = the pane less 17 where the bars show, the whole pane where they
+# do not, and a hidden bar carries objFlags 0x8. With the bars hidden LabVIEW takes the panel size
+# from part 28 - patching pBounds alone left the old size and LabVIEW's save wrote it back - so every
+# one is written. LabVIEW's save also writes LVSR FrontPanel ShowScrollBar 0 (hidden) / 3 (shown).
+WINDOW_GEOMETRY_KEYS = ("left", "top", "width", "height", "scrollBars")
+WINDOW_KEYS = WINDOW_GEOMETRY_KEYS + ("behavior",)
+WINDOW_SCROLL_BAR = 17          # px a shown scroll bar takes from the panel (Windows, LabVIEW 2026)
+WINDOW_SCROLL_HIDDEN = 0xC      # paneFlags bits: both scroll bars hidden
+WINDOW_MAX_SIZE = 16384         # px; pBounds is a 16-bit rectangle - a larger panel is a typo
+WINDOW_MAX_POS = 16384          # |left|, |top| on any screen arrangement
+
+
+def parse_window_trailer(attrs):
+    """{key: value} of a `<?lvmcp window ...?>` trailer, checked: (behavior, geometry dict). Raises
+    Unsupported naming the key - an unknown key or a value the composer cannot write is refused,
+    never dropped (aixml_lint.py and AixmlCheck.cs refuse the same before the composer runs)."""
+    behavior, geo = None, {}
+    for k, v in attrs.items():
+        if k == "behavior":
+            behavior = next((b for b in WINDOW_BEHAVIORS if re.sub("[^a-z]", "", b) == re.sub("[^a-z]", "", v.lower())), None)
+            if behavior is None:
+                raise Unsupported("<?lvmcp window behavior=%r?>: not one of %s" % (v, ", ".join(sorted(WINDOW_BEHAVIORS))))
+        elif k == "scrollBars":
+            if v not in ("true", "false"):
+                raise Unsupported('<?lvmcp window scrollBars=%r?>: write "true" or "false"' % v)
+            geo[k] = v == "true"
+        elif k in WINDOW_GEOMETRY_KEYS:
+            if not re.fullmatch(r"-?\d+", v):
+                raise Unsupported("<?lvmcp window %s=%r?>: not an integer (pixels)" % (k, v))
+            n = int(v)
+            if k in ("width", "height") and not 1 <= n <= WINDOW_MAX_SIZE:
+                raise Unsupported("<?lvmcp window %s=%r?>: the panel's %s must be 1..%d px" % (k, v, k, WINDOW_MAX_SIZE))
+            if k in ("left", "top") and abs(n) > WINDOW_MAX_POS:
+                raise Unsupported("<?lvmcp window %s=%r?>: beyond +-%d px" % (k, v, WINDOW_MAX_POS))
+            geo[k] = n
+        else:
+            raise Unsupported("<?lvmcp window %s=...?>: not a window setting the composer writes - known: %s"
+                              % (k, ", ".join(WINDOW_KEYS)))
+    return behavior, geo
+
+
+def read_panel_window(fp):
+    """The panel window of a front-panel heap as VI Server reads it: {left, top, width, height,
+    scrollBars} (Panel Bounds; see WINDOW_GEOMETRY_KEYS above), or None when the heap has no top-level
+    pane. With only ONE scroll bar hidden (no NI VI scanned has it) the size is not known: left/top only."""
+    if fp is None:
+        return None
+    pane = fp.find("root/paneHierarchy")
+    org, pb = fp.findtext("origin"), fp.findtext("pBounds")
+    if pane is None or org is None or pb is None:
+        return None
+    left, top = [int(x) for x in org.strip("() ").split(",")][:2]
+    t, l, b, r = lvheap.parse_bounds(pb)
+    bits = int(pane.findtext("paneFlags") or 0) & WINDOW_SCROLL_HIDDEN
+    win = {"left": left, "top": top}
+    if bits in (0, WINDOW_SCROLL_HIDDEN):
+        shown = bits == 0
+        sb = WINDOW_SCROLL_BAR if shown else 0
+        win.update(width=r - l - sb, height=b - t - sb, scrollBars=shown)
+    return win
+
+
+_SKELETON_WINDOW = []
+
+
+def skeleton_window():
+    """The panel window every composed VI gets without a trailer (the skeleton's: left 466, top 209,
+    817 x 520, scroll bars shown). The reader leaves a window equal to it out of an export."""
+    if not _SKELETON_WINDOW:
+        path = os.path.join(OWN_PARTS, "skeleton", "skeleton_FPHb.xml")
+        _SKELETON_WINDOW.append(read_panel_window(ET.parse(path).getroot()) if os.path.isfile(path) else None)
+    return _SKELETON_WINDOW[0]
+
+
+def window_trailer(win, behavior):
+    """The `<?lvmcp window ...?>` trailer text for a read window and behavior, or "" when both are
+    the composer's defaults - so an export of a composed VI that asked for neither carries none."""
+    parts = []
+    if win and win != skeleton_window():
+        for k in ("left", "top", "width", "height"):
+            if k in win:
+                parts.append('%s="%d"' % (k, win[k]))
+        if win.get("scrollBars") is False:
+            parts.append('scrollBars="false"')
+    if behavior:
+        parts.append('behavior="%s"' % behavior)
+    return "<?lvmcp window %s?>" % " ".join(parts) if parts else ""
+
+
+def set_panel_window(fp, main, geo):
+    """Write a panel window (left/top/width/height as Panel Bounds, scrollBars) into a front-panel heap
+    and the LVSR record; a key geo leaves out keeps what the heap has. The pane's scroll position goes
+    back to (0, 0), where the composer lays out the controls. Returns the window as written."""
+    now = read_panel_window(fp)
+    pane = fp.find("root/paneHierarchy")
+    if now is None or pane is None:
+        raise Unsupported("<?lvmcp window?>: the front panel has no top-level pane to size")
+    win = dict(now)
+    win.update(geo)
+    if "width" not in win or "height" not in win:
+        raise Unsupported("<?lvmcp window?>: the panel shows one scroll bar only - give width, height and scrollBars")
+    shown = win["scrollBars"]
+    sb = WINDOW_SCROLL_BAR if shown else 0
+    W, H = win["width"] + sb, win["height"] + sb
+    fp.find("origin").text = "(%d, %d)" % (win["left"], win["top"])
+    rect = "(0, 0, %d, %d)" % (H, W)
+    fp.find("pBounds").text = rect
+    pane.find("bounds").text = rect
+    pf = pane.find("paneFlags")
+    pf.text = str((int(pf.text) | WINDOW_SCROLL_HIDDEN) if not shown else (int(pf.text) & ~WINDOW_SCROLL_HIDDEN))
+    if pane.find("origin") is not None:
+        pane.find("origin").text = "(0, 0)"
+    w, h = win["width"], win["height"]
+    S = WINDOW_SCROLL_BAR
+    layout = {"28": (0, 0, h, w), "39": (0, w, h, w + S), "38": (h, 0, h + S, w), "44": (h, w, h + S, w + S)}
+    for p in pane.find("partsList"):
+        pid = p.findtext("partID")
+        if pid not in layout or p.find("bounds") is None:
+            continue
+        p.find("bounds").text = lvheap.fmt_bounds(layout[pid])
+        of = p.find("objFlags")
+        if pid != "28" and of is not None:
+            of.text = str((int(of.text) & ~0x8) if shown else (int(of.text) | 0x8))
+    lvfp = main.find("LVSR/Section/FrontPanel") if main is not None else None
+    if lvfp is not None and lvfp.get("ShowScrollBar") is not None:
+        lvfp.set("ShowScrollBar", "3" if shown else "0")
+    return win
+
 # A front-panel control's VISIBLE and DISABLED state, as `visible=` and `disabled=` on Control and
 # Indicator - NI's AIXML has neither (its schema is closed; lvai_generate_vi strips both on grpc and
 # reports `frontPanelStateIgnored`). Measured on LabVIEW 2026, 2026-12-01 (docs/aixml-reference.md,
@@ -12482,14 +12620,17 @@ class Composer:
         if me:
             self.exec_given = dict(re.findall(r'(\w+)="([^"]*)"', me.group(1)))
         # the front panel WINDOW BEHAVIOR (`<?lvmcp window behavior="modal"?>`) - AIXML has none
-        mw = re.search(r'<\?lvmcp\s+window\s+behavior="([^"]*)"\s*\?>', tail[1]) if len(tail) == 2 else None
-        self.window_behavior = None
-        if mw:
-            wb = next((k for k in WINDOW_BEHAVIORS if re.sub("[^a-z]", "", k) == re.sub("[^a-z]", "", mw.group(1).lower())), None)
-            if wb is None:
-                raise Unsupported("<?lvmcp window behavior=%r?>: not one of %s"
-                                  % (mw.group(1), ", ".join(sorted(WINDOW_BEHAVIORS))))
-            self.window_behavior = wb
+        # and the panel WINDOW's place, size and scroll bars in the same trailer (left= top= width=
+        # height= scrollBars=, VI Server's Panel Bounds; set_panel_window)
+        self.window_behavior, self.window_geometry = None, {}
+        for mw in re.finditer(r'<\?lvmcp\s+window\s+([^?]*)\?>', tail[1] if len(tail) == 2 else ""):
+            body = mw.group(1)
+            attrs = dict(re.findall(r'(\w+)="([^"]*)"', body))
+            if re.sub(r'\w+="[^"]*"', "", body).strip():
+                raise Unsupported("<?lvmcp window %s?>: write every setting as key=\"value\"" % body.strip())
+            wb, geo = parse_window_trailer(attrs)
+            self.window_behavior = wb or self.window_behavior
+            self.window_geometry.update(geo)
         self._inline_xnodes(vi, tail[1] if len(tail) == 2 else "")
         self.class_names = {}
         for mc in re.finditer(r'<\?lvmcp\s+classes\s+uid="([^"]*)"\s+names="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
@@ -13260,6 +13401,11 @@ class Composer:
             of = pane.find("objFlags")
             if of is not None:
                 of.text = str(int(of.text) & ~0x4)
+        if getattr(self, "window_geometry", None):
+            # the panel window as the trailer asks - after the facade's pane, which it may override
+            win = set_panel_window(self.fp, self.main, self.window_geometry)
+            self.report.append("panel window left %(left)d top %(top)d width %(width)d height %(height)d "
+                               "scrollBars %(scrollBars)s" % win)
         fit_heap_text(self.fp)
         fit_heap_text(self.bd)
         ET.ElementTree(self.fp).write(os.path.join(out_dir, base + "_FPHb.xml"),

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Window Composed NoScroll.vi" description="Panel window probe: position, size, scroll bars hidden.">
+  <FreeLabel comment="Pass the number through" uid="4200" uid_parent="root"/>
+  <Control _name="x" type="double" outputs="value:4201.value" uid="4201" uid_parent="root" value="0"/>
+  <Indicator _name="y" type="double" inputs="value:4201.value" uid="4202" uid_parent="root" value="0"/>
+</VI>
+<?lvmcp window left="120" top="150" width="400" height="260" scrollBars="false" behavior="modal"?>

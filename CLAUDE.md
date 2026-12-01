@@ -524,7 +524,12 @@ hidden - a caption part (partID 82) before the label part, a typedef holder grow
 so is a numeric's DISPLAY FORMAT: `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) is the number label's
 format string, from which LabVIEW derives Format and Precision - a STRICT `ctl=` typedef takes its
 `.ctl`'s on Replace (`formatKept: false`), a plain one keeps it;
-stripped and reported on grpc (`frontPanelStateIgnored`). `docs/aixml-reference.md` §9.
+stripped and reported on grpc (`frontPanelStateIgnored`). The panel WINDOW too (2026-12-01):
+`<?lvmcp window left= top= width= height= scrollBars="false"?>` beside `behavior=`, VI Server's
+Panel Bounds (the content area) - the composer writes origin, pBounds, the pane's bounds, flags and
+four parts (with hidden scroll bars LabVIEW sizes from part 28); `lvai_generate_vi` skips the panel
+clean-up for it (Arrange FP moves and resizes the window); ignored and reported on grpc
+(`windowTrailerIgnored`). `docs/aixml-reference.md` §9.
 
 **Event structures:**
 - **A user event carries data and the handler reads it** - that is the DEFAULT (the user's rule);

@@ -486,6 +486,26 @@ def test_format(directory: str) -> None:
           "a warning, an integer, a unit text and a double with a unit pass", str(found))
 
 
+def test_window_trailer(directory: str) -> None:
+    print("\n[4e] <?lvmcp window?> place, size, scroll bars and behavior (measured 2026-12-01)")
+    body = ('<VI _name="probe.vi" description="d">'
+            '<Control _name="x" type="double" value="0" uid="4200" uid_parent="root" outputs="value:"/>'
+            "</VI>\n")
+    good = body + '<?lvmcp window left="-300" top="200" width="503" height="323" scrollBars="false" behavior="Modal"?>\n'
+    bad = body + ('<?lvmcp window left="1.5" top="20000" width="0" height="x" scrollBars="no" '
+                  'behavior="dialog" size="3"?>\n')
+    found = []
+    for name, doc in (("good", good), ("bad", bad)):
+        path = os.path.join(directory, "window-%s.xml" % name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(doc)
+        found.append(sorted((f.code, f.element) for f in lint.lint_file(path) if f.code.startswith("window-")))
+    check(found[0] == [], "a known window trailer passes", str(found[0]))
+    check(found[1] == [("window-trailer-unknown-key", "size")] + [
+        ("window-trailer-value-invalid", k) for k in ("behavior", "height", "left", "scrollBars", "top", "width")],
+          "every bad key and value of the window trailer is an error", str(found[1]))
+
+
 def test_escapes_and_required_outputs(directory: str) -> None:
     print("\n[5] a raw backslash in a value, and an explicitly required output")
 
@@ -869,6 +889,7 @@ def main() -> int:
         test_front_panel_state(directory)
         test_caption(directory)
         test_format(directory)
+        test_window_trailer(directory)
         test_escapes_and_required_outputs(directory)
         test_case_tunnel_completeness(directory)
         test_measured_against_labview(directory)

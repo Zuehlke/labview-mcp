@@ -3481,6 +3481,76 @@ letters). It sets LVSR `Flags12`: `WndBit0` modal, `WndFloatUnk1` floating/auto-
 `lvai_set_vi_execution windowBehavior`. NI's converter ignores the trailer, and on grpc
 `lvai_generate_vi` says so (`windowTrailerIgnored`).
 
+### Panel window: place, size and scroll bars (measured 2026-12-01)
+
+The same trailer carries the front panel WINDOW (pylabview only), every key optional and
+independent of `behavior`:
+
+```xml
+</VI>
+<?lvmcp window left="300" top="200" width="503" height="323" scrollBars="false" behavior="modal"?>
+```
+
+`left`/`top`/`width`/`height` are VI Server's `Front Panel Window:Panel Bounds` - the content
+area a user sees, on screen coordinates; `Window Bounds` adds a frame LabVIEW draws (10/79/27/27
+px for a normal window here, other values for a dialog) and stores nowhere, so it is not
+authorable. `scrollBars` is `true` (default) or `false` (`Show Scroll Bars`). A key left out keeps
+the composer's default: left 466, top 209, 817 x 520, scroll bars shown. `scrollBars="false"`
+alone keeps that visible size. The scroll position (`FP Origin`) is always (0, 0), where the
+composer lays out the controls. `lvai_check_aixml` and `scripts/aixml_lint.py` refuse an unknown key
+(`windowTrailerUnknownKey`) and a value the composer cannot write (`windowTrailerValueInvalid`:
+not an integer, width/height outside 1..16384, |left|/|top| over 16384, scrollBars not
+true/false, an unknown behavior); the composer refuses the same.
+
+**Where it lives in the file** (front-panel heap FPHb, as pylabview writes it):
+- the heap root's `origin` is the content's top-left on screen, written `(LEFT, TOP)` - NI's
+  Simple Error Handler.vi `(890, 210)`, Panel Bounds left 890 top 210 (a recipe wrote it
+  (top, left));
+- the root's `pBounds` is the panel area INCLUDING the scroll bars that show; only its SIZE counts
+  (NI files carry (0,0,..), (46,0,..), even (-322,0,-146,332)). **Panel Bounds = origin + pBounds
+  size, less 17 px per dimension while the scroll bars show** - exact on 10 NI VIs, 6 with scroll
+  bars shown and 4 hidden (Simple Dual Mode Thermometer Facade.vi, Three Button Dialog CORE.vi,
+  Details Display Dialog.vi, ...);
+- the top-level pane `root/paneHierarchy`: `bounds` (usually = pBounds; 15 of 129 NI VIs differ,
+  error.llb's (31,-12,431,502) against pBounds (0,0,400,514) - LabVIEW goes by pBounds), `origin` =
+  the NEGATED scroll position (pane origin (50, 0) -> FP Origin Horizontal -50), `paneFlags` (0xC
+  set: both scroll bars hidden - 396 of 400 NI VIs scanned have neither bit, 4 both, none one), and
+  the parts 28 (content), 39 (vertical bar), 38 (horizontal bar), 44 (corner). With W' x H' = the
+  panel less 17 where the bars show, the whole panel where they do not: 28 (0,0,H',W'),
+  39 (0,W',H',W'+17), 38 (H',0,H'+17,W'), 44 (H',W',H'+17,W'+17); a hidden bar carries objFlags 0x8;
+- LVSR `FrontPanel ShowScrollBar` 3 (shown) / 0 (hidden) - LabVIEW's save writes it.
+
+**Why every field is written.** Patching origin, pBounds and the pane's bounds ONLY was exact while
+the scroll bars showed (Window Patched.vi: 300,200,803,523 for 520 x 340), but with them hidden
+LabVIEW took the size from the STALE part 28 (the fixture's old 663 x 746) and its save wrote
+pBounds back to it. With the four parts laid out as above it was exact and survived LabVIEW's save
+(Window NoScroll2 Saved.vi: 120,150,520,410, Show Scroll Bars false). No line in LabVIEW's log.
+
+**Composed and read back** (`experiments/fp-state-measure/window-composed*.xml`, `Read Panel
+Window.vi` over VI Server, Save? false and then true on a copy):
+
+| composed | Panel Bounds | Show Scroll Bars | after LabVIEW's save |
+|---|---|---|---|
+| `left="300" top="200" width="503" height="323"` | 300, 200, 803, 523 | true | the same |
+| `left="120" top="150" width="400" height="260" scrollBars="false" behavior="modal"` | 120, 150, 520, 410 | false | the same |
+
+Both executable, no `insan` line in LabVIEW's log. **The reader** writes the trailer for any VI
+whose window or behavior is not the composer's default (`aixml2vi.window_trailer`): left, top,
+width, height, `scrollBars="false"` only when hidden, then `behavior`. A composed VI that asked for
+neither exports none, so its export stays as it was; an NI VI almost always has one now. A panel
+with ONE scroll bar hidden (no NI VI scanned) exports its place only. An AIXML edit therefore keeps
+the window.
+
+**What `lvai_generate_vi` does after composing** (each step run on a copy of both VIs above, Panel
+Bounds read before and after): the constant tidy, `lvai_layout_diagram`, a `{LV.Control}` Replace
+(controlLook, `lvai_replace_controls` fuse) and the icon kept Panel Bounds and Show Scroll Bars
+EXACTLY. **LabVIEW's Clean Up Panel (Arrange FP) moves and resizes the window to fit the
+controls**: 300,200 503 x 323 became 25,94 663 x 86; 120,150 400 x 260 became 23,92 701 x 124 (scroll
+bars kept). So `lvai_generate_vi` SKIPS the panel clean-up when the trailer names `left`, `top`,
+`width` or `height` (step `cleanUpPanel`, `skipped: true`, `reason: windowAuthored`); scroll bars or
+behavior alone do not skip it. On grpc the trailer is ignored and the answer says so
+(`windowTrailerIgnored`).
+
 ### Visible and disabled (measured 2026-12-01)
 
 A control's or indicator's state is authored as attributes on pylabview:

@@ -150,6 +150,7 @@ internal static class AixmlCheck
         CheckWebBrowserReference(root, findings);
         CheckXNodeWrittenAsNode(root, findings);
         CheckExecTrailer(xml, findings);
+        CheckWindowTrailer(xml, findings);
         CheckFrontPanelState(root, findings);
         CheckPrimitiveForConstant(root, findings);
         CheckErrorStatusUnbundled(root, findings);
@@ -1391,6 +1392,66 @@ internal static class AixmlCheck
                         + $"{key}=\"1\" or \"0\"."));
             }
         }
+    }
+
+    /// <summary>
+    /// The keys of the front panel window trailer, <c>&lt;?lvmcp window ...?&gt;</c> after
+    /// <c>&lt;/VI&gt;</c> (aixml2vi.py WINDOW_KEYS): VI Server's Panel Bounds as left/top/width/height,
+    /// scrollBars and the window behavior. The composer REFUSES any other key or a value it cannot
+    /// write, which costs a round trip - so both are named here first.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> WindowTrailerKeys =
+        ["left", "top", "width", "height", "scrollBars", "behavior"];
+
+    /// <summary>The window behaviors the composer writes (aixml2vi.py WINDOW_BEHAVIORS).</summary>
+    internal static readonly IReadOnlyList<string> WindowBehaviors = ["default", "floating", "floating/auto-hide", "modal"];
+
+    /// <summary>Largest panel width/height and |left|, |top| the composer takes (aixml2vi.py WINDOW_MAX_SIZE/POS).</summary>
+    internal const int WindowMaxSize = 16384, WindowMaxPos = 16384;
+
+    private static readonly Regex WindowTrailer = new(@"<\?lvmcp\s+window\s+([^?]*)\?>", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The window trailer (docs/aixml-reference.md "Panel window", measured 2026-12-01): every key
+    /// known, left/top/width/height integers (width and height 1..16384 px, the content area a
+    /// user sees), scrollBars true or false, behavior one of <see cref="WindowBehaviors"/>.
+    /// </summary>
+    private static void CheckWindowTrailer(string xml, List<Finding> findings)
+    {
+        var end = xml.LastIndexOf("</VI>", StringComparison.Ordinal);
+        if (end < 0) return;
+        foreach (Match trailer in WindowTrailer.Matches(xml, end))
+        {
+            foreach (Match pair in ExecPair.Matches(trailer.Groups[1].Value))
+            {
+                var (key, value) = (pair.Groups[1].Value, pair.Groups[2].Value);
+                string? problem = key switch
+                {
+                    "left" or "top" => !Regex.IsMatch(value, @"^-?\d+$") ? "is not an integer (pixels)"
+                        : Math.Abs(Pixels(value)) > WindowMaxPos
+                            ? $"lies beyond +-{WindowMaxPos} px" : null,
+                    "width" or "height" => !Regex.IsMatch(value, @"^-?\d+$") ? "is not an integer (pixels)"
+                        : Pixels(value) is < 1 or > WindowMaxSize
+                            ? $"must be 1..{WindowMaxSize} px - the panel's visible content area" : null,
+                    "scrollBars" => value is "true" or "false" ? null : "is not \"true\" or \"false\"",
+                    "behavior" => WindowBehaviors.Any(b => Squash(b) == Squash(value)) ? null
+                        : "is not one of " + string.Join(", ", WindowBehaviors),
+                    _ => null,
+                };
+                if (!WindowTrailerKeys.Contains(key))
+                    findings.Add(new Finding(Severity.Error, "windowTrailerUnknownKey",
+                        $"`{key}` in <?lvmcp window?> is not a window setting the composer writes, and it refuses " +
+                        "the whole document. Known: " + string.Join(", ", WindowTrailerKeys) + " - left/top/width/height " +
+                        "are VI Server's Panel Bounds (the content area, without the window frame)."));
+                else if (problem is not null)
+                    findings.Add(new Finding(Severity.Error, "windowTrailerValueInvalid",
+                        $"{key}=\"{value}\" in <?lvmcp window?> {problem}; the composer refuses the document."));
+            }
+        }
+
+        static string Squash(string s) => Regex.Replace(s.ToLowerInvariant(), "[^a-z]", "");
+        static long Pixels(string v) => long.TryParse(v, System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : long.MaxValue;
     }
 
     /// <summary>

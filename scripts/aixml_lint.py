@@ -1907,6 +1907,52 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
     return findings
 
 
+# The front panel window trailer, `<?lvmcp window ...?>` after </VI> (aixml2vi.WINDOW_KEYS):
+# left/top/width/height are VI Server's Panel Bounds (the content area a user sees), scrollBars
+# true|false, behavior one of WINDOW_BEHAVIORS. The composer REFUSES any other key or value - kept
+# equal to AixmlCheck.CheckWindowTrailer (measured 2026-12-01, docs/aixml-reference.md "Panel window").
+WINDOW_TRAILER_KEYS = ("left", "top", "width", "height", "scrollBars", "behavior")
+WINDOW_BEHAVIORS = ("default", "floating", "floating/auto-hide", "modal")
+WINDOW_MAX_SIZE = 16384
+WINDOW_MAX_POS = 16384
+
+
+def check_window_trailer(text: str) -> list[Finding]:
+    """An unknown key or a value the composer cannot write in the window trailer."""
+    findings: list[Finding] = []
+    end = text.rfind("</VI>")
+    if end < 0:
+        return findings
+    squash = lambda s: re.sub("[^a-z]", "", s.lower())  # noqa: E731
+    for m in re.finditer(r'<\?lvmcp\s+window\s+([^?]*)\?>', text[end:]):
+        for key, value in re.findall(r'(\w+)="([^"]*)"', m.group(1)):
+            problem = None
+            if key not in WINDOW_TRAILER_KEYS:
+                findings.append(Finding(
+                    "error", "window-trailer-unknown-key", None, key, "<?lvmcp window?>",
+                    f"`{key}` in <?lvmcp window?> is not a window setting the composer writes, and it "
+                    "refuses the whole document. Known: " + ", ".join(WINDOW_TRAILER_KEYS)
+                    + " - left/top/width/height are VI Server's Panel Bounds (the content area, without "
+                    "the window frame)."))
+                continue
+            if key in ("left", "top", "width", "height"):
+                if not re.fullmatch(r"-?\d+", value):
+                    problem = "is not an integer (pixels)"
+                elif key in ("width", "height") and not 1 <= int(value) <= WINDOW_MAX_SIZE:
+                    problem = f"must be 1..{WINDOW_MAX_SIZE} px - the panel's visible content area"
+                elif key in ("left", "top") and abs(int(value)) > WINDOW_MAX_POS:
+                    problem = f"lies beyond +-{WINDOW_MAX_POS} px"
+            elif key == "scrollBars" and value not in ("true", "false"):
+                problem = 'is not "true" or "false"'
+            elif key == "behavior" and squash(value) not in {squash(b) for b in WINDOW_BEHAVIORS}:
+                problem = "is not one of " + ", ".join(WINDOW_BEHAVIORS)
+            if problem:
+                findings.append(Finding(
+                    "error", "window-trailer-value-invalid", None, key, "<?lvmcp window?>",
+                    f'{key}="{value}" in <?lvmcp window?> {problem}; the composer refuses the document.'))
+    return findings
+
+
 def check_non_finite_constants(elements: list[_El]) -> list[Finding]:
     """A double Constant whose value is NaN or infinity. NI's ValidateAIXML refuses it,
     "Unrecognized or unsupported attribute set in Constant" - measured 2026-10-27 for `nan`,
@@ -2177,6 +2223,11 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
     findings += check_timestamp_values(elements)
     findings += check_non_finite_constants(elements)
     findings += check_front_panel_state(elements)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            findings += check_window_trailer(f.read())
+    except OSError:
+        pass
     findings += check_comment_length(elements)
     findings += check_control_read_before_wait(elements)
     findings += check_web_browser_reference(elements)
