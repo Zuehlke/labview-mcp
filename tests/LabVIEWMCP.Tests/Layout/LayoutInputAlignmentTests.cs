@@ -84,7 +84,22 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
         Assert.Empty(bent);
     }
 
-    /// <summary>Over every fixture: 45 of 71 input wires bent before 2026-12-01, 24 after. What
+    /// <summary>Two neighbouring inputs that BOTH fan out to free nodes keep RowGap apart. At
+    /// TerminalGap, Verify Session Account's Session in and Account Number, each feeding two nodes
+    /// above, stood so close that LabVIEW took their wires back round the terminals: 4 backward
+    /// wires against 1, and NI's Clean Up kept (2026-12-01, docs/diagram-layout.md 7j).</summary>
+    [Fact]
+    public void Two_fanning_inputs_keep_a_row_gap()
+    {
+        var model = Load("atm-verify-session-account-ours.txt");
+        var plan = DiagramLayout.Plan(model);
+        Box P(string name) => plan.Predicted[model.Top.Objects.Single(o => o.OwnName == name).Key];
+        var gap = P("Account Number").T - P("Session in").B;
+        output.WriteLine($"Session in to Account Number: {gap} px");
+        Assert.True(gap >= DiagramLayout.RowGap, $"{gap} px between two fanning inputs");
+    }
+
+    /// <summary>Over every fixture: 45 of 71 input wires bent before 2026-12-01, 24 after (of 74 with Verify Session Account). What
     /// is left feeds subVIs, whose terminals stand 6 px apart (docs/diagram-layout.md 7j).</summary>
     [Fact]
     public void Print_bent_inputs_over_all_fixtures()

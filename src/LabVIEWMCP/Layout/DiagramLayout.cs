@@ -355,6 +355,20 @@ internal static class DiagramLayout
                                                         .Where(le => le.Node == n && le.Term.Term is not null)
                                                         .Select(le => le.Term.Term!)).ToList());
 
+        // control terminals stack TerminalGap apart, so each can stand level with what it feeds -
+        // but two that BOTH fan out to free nodes keep RowGap (into a structure, Handle Enter's
+        // Controls and Session in, their tunnels take the pitch with them): at TerminalGap
+        // Verify Session Account's Session in
+        // and Account Number, each feeding two nodes above, stood so close that LabVIEW took their
+        // wires back round the terminals (4 backward wires against 1, and NI's Clean Up kept;
+        // 2026-12-01, docs/diagram-layout.md 7j)
+        foreach (var n in layoutNodes.Where(n => n.IsControlTerminal))
+        {
+            blocks[n].Terminal = true;
+            var to = graph.Out(n).Where(e => e.To != n).Select(e => e.To).Distinct().ToList();
+            blocks[n].Fans = to.Count > 1 && !to.Any(t => t.IsStructure);
+        }
+
         // ---- columns
         var layer = Layers(graph, layoutNodes, isTop);
         if (inBand.Count > 0) CollectAfterBands(graph, layoutNodes, layer, inBand);
@@ -1178,7 +1192,8 @@ internal static class DiagramLayout
         shape.PortTop = shape.Top;
         shape.H = Math.Max(shape.Top + contentH + ib, 50);
         shape.Rail = rail >= 0 ? shape.Top + rail : null;
-        if (shape.Rail is null && s.Terms.Any(t => IsError(t.Name)))
+        if (shape.Rail is null && (s.Terms.Any(t => IsError(t.Name))
+                                   || s.Tunnels.Concat(s.ShiftRegs).Any(b => OuterIsError(ctx, s, b))))
             shape.Rail = shape.H - ib - 8;      // an error tunnel with no rail inside: low, where one would be
         // a border holds its ports: five shift registers and two tunnels on the ATM's consumer
         // loop, no taller than its code, were pushed onto each other at the top. The room goes
@@ -1476,7 +1491,10 @@ internal static class DiagramLayout
             if (left == right) continue;                    // top or bottom border: left alone
             p.Left = left;
             var outer = s.Terms.FirstOrDefault(t => p.Old.Contains(t.Box.L, t.Box.T, 1));
-            p.Error = outer is not null && IsError(outer.Name);
+            // or where its outside wire ends on an error terminal: the dump names a tunnel only
+            // after a control terminal that feeds it, so the ATM's loops, fed by Obtain Queue's
+            // `error out`, had unnamed error tunnels and the producer loop no rail at all
+            p.Error = (outer is not null && IsError(outer.Name)) || OuterIsError(ctx, s, p.Old);
             p.Inner = p.Dynamic ? null : InnerY(ctx, s, shape, p.Old, p.ShiftRegister);
             p.RelY = p.Dynamic ? shape.PortTop + 2 + p.Old.H / 2 : p.Inner ?? (shape.PortTop + 6 + p.Old.H / 2);
             (p.OuterNode, p.OuterOffset) = OuterEnd(ctx, s, p.Old);
@@ -1608,6 +1626,23 @@ internal static class DiagramLayout
     /// <summary>The node a port's OUTSIDE wire runs to, in the structure's own diagram, and the
     /// middle of that terminal below the node's top; (null, 0) for a wire to another border or to
     /// nothing.</summary>
+    /// <summary>Whether a port's OUTSIDE wire ends on an error terminal of a node. A shift
+    /// register on the right border counts with its left partner at the same height: Shift
+    /// Registers[] lists only the right one, and the ATM's producer loop takes its error in by
+    /// the left.</summary>
+    private static bool OuterIsError(Context ctx, DObject s, Box port)
+    {
+        if (!ctx.Model.Diagrams.TryGetValue(s.DiagramId, out var d)) return false;
+        var boxes = port.L > s.Box.L + s.Box.W / 2 ? new[] { port, port with { L = s.Box.L } } : [port];
+        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => boxes.Any(b => b.Contains(e.X, e.Y, 1)))))
+            foreach (var (ex, ey) in w.Ends.Where(e => !boxes.Any(b => b.Contains(e.X, e.Y, 1))))
+                foreach (var o in d.Objects.Where(o => o != s && !o.IsStructure))
+                    if (o.Terms.Any(t => t.Box.L == ex && t.Box.T == ey && IsError(t.Name))
+                        || (o.IsControlTerminal && o.Box.L == ex && o.Box.T == ey && IsError(o.OwnName)))
+                        return true;
+        return false;
+    }
+
     private static (DObject? Node, int Offset) OuterEnd(Context ctx, DObject s, Box port)
     {
         if (!ctx.Model.Diagrams.TryGetValue(s.DiagramId, out var d)) return (null, 0);
@@ -1864,8 +1899,11 @@ internal static class DiagramLayout
         public List<Box> Parts { get; } = [];
         /// <summary>Constants hung OVER the node: a Bundle's cluster constant.</summary>
         public HashSet<DObject> OverNode { get; } = [];
-        /// <summary>A control terminal: two of them stack TerminalGap apart, not RowGap.</summary>
+        /// <summary>A control terminal: two of them stack TerminalGap apart, not RowGap, unless both
+        /// <see cref="Fans"/>.</summary>
         public bool Terminal;
+        /// <summary>A control terminal whose wire goes to more than one node, none a structure.</summary>
+        public bool Fans;
     }
 
     /// <summary>
@@ -1877,7 +1915,7 @@ internal static class DiagramLayout
     /// </summary>
     private static int Clearance(Block upper, Block lower)
     {
-        var rowGap = upper.Terminal && lower.Terminal ? TerminalGap : RowGap;
+        var rowGap = upper.Terminal && lower.Terminal && !(upper.Fans && lower.Fans) ? TerminalGap : RowGap;
         var need = upper.Parts[0].B + rowGap - lower.Parts[0].T;      // node over node, always
         // a part BESIDE its node - a constant hanging left, a comment right - is wired into the
         // node across that row, so it counts as reaching over the node: slid beside another
@@ -1896,7 +1934,7 @@ internal static class DiagramLayout
                                    bool onRail = false, List<Term>? wired = null)
     {
         var (w, h) = Size(ctx, n);
-        var block = new Block { Terminal = n.IsControlTerminal };
+        var block = new Block();
         // the node's own label (DQMH_REG_EVENTS above a node) takes room too
         var (oL, oT, oR, oB) = n.Overhang;
         var parts = new List<Box> { new(-oL, -oT, w + oL + oR, h + oT + oB) };
@@ -2335,7 +2373,6 @@ internal static class DiagramLayout
             return pick.ToHashSet();
         }
         public int ErrorDegree(DObject n) => Out(n).Count(e => e.Error) + In(n).Count(e => e.Error);
-
         public static Graph Build(Diagram d, List<DObject> nodes)
         {
             var g = new Graph();

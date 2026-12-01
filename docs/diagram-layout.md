@@ -1876,3 +1876,52 @@ behind it.
   the cluster top left, from `Build Array` to `Initialize ATM Session` and into the loop.
 - NI's Clean Up has 147 bends against our 223 to 230, and 0 west segments. So NI's result is kept.
 - That cluster is the user's remark A (the error chain on the top level), next.
+
+### 7l. A structure's error tunnel is told by its outside wire, 2026-12-01
+
+**Symptom (the user's remark A, on the rendered ATM project).** In the ATM's main VI the error
+rail ran along the very bottom, under both loops:
+- `Initialize ATM Session` stood at the top left;
+- `Release Queue` and the `Value (Signaling)` property node stood at the top right;
+- `Stop Module` and `Merge Errors` stood at the bottom right;
+- the error wire climbed to each and dropped back across the diagram.
+
+The user chose "the rail at the lower loop".
+
+**Cause.** The producer loop had no rail height at all. The dump names a tunnel only after a
+control terminal that feeds it, and our rules knew an error port only by an `error …` name. In
+DosingLine the tunnels are fed by `error in` and so are named. In the ATM they are fed by `Obtain
+Queue`'s `error out` and are unnamed. Without a rail height the loop could not stand on the rail,
+and the five error chains that meet only in `Merge Errors` were laid out in bands.
+
+**Change.** `OuterIsError`: a tunnel or shift register is an error port too when its OUTSIDE wire
+ends on an error terminal of a node, or on an `error …` control terminal. A shift register counts
+with its left partner, because `Shift Registers[]` lists only the right one and the producer loop
+takes its error in by the left. A structure with such a port and no rail inside gets the low rail
+it would get for a named one.
+
+**Measured.**
+- Test `LayoutTopRailTests` on the real dump: `Obtain Queue`, the producer loop's shift
+  register, `Release Queue` and `Merge Errors` all at 477; the consumer loop stays over the
+  producer. Negative control: without `OuterIsError` they spread from 149 to 865.
+- Live on a fresh copy: 1535 x 521 instead of 1503 x 889, our layout kept (252 bends, 1 backward;
+  NI's Clean Up 151 and 0).
+- Over all six projects (126 VIs) the only one falling back to NI is the scratch VI
+  `lvai_set_vi_description.vi`, as before today's changes.
+
+**Tried and dropped.**
+- A RAIL PATH (only the error path through the lowest structure may take the rail) and a LINE per
+  side chain over the rail. Both reached the same rail. The lines put `Initialize ATM Session` down
+  by the rail, as the user's arrow asked, but tangled the left: 266 bends and 4 backward wires, so
+  NI's Clean Up won. With the rail path alone it came to 237 bends and 2 backward.
+- The tunnel rule alone reads better: `Obtain Queue` and `Enqueue Initialize` sit side by side on
+  the rail at the bottom left. `Initialize ATM Session` stays by the consumer loop it feeds, and
+  `Start Module` → `Sync` climb to it in two steps.
+
+**And a correction to 7j, found by the same run.** `Verify Session Account.vi` fell back to NI
+since 7j: 4 backward wires against 1. Its `Session in` and `Account Number` each feed two nodes
+above them, and at `TerminalGap` LabVIEW took both wires back round the terminals. Two
+neighbouring control terminals that BOTH fan out to free nodes (none a structure) now keep
+`RowGap`. Into a structure (Handle Enter's `Controls` and `Session in`) the tunnels take the pitch
+with them, so `TerminalGap` stays. Test `Two_fanning_inputs_keep_a_row_gap`: 18 px, 8 px without
+the rule.
