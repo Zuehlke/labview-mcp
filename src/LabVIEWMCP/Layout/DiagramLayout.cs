@@ -330,6 +330,13 @@ internal static class DiagramLayout
         // input, 18 px down (the user's review, 2026-12-01, docs/diagram-layout.md 7p). With one
         // structure the column choice stands: DQMH's Close Module lost Module Did Stop off its rail
         var railPath = d.Owner is null ? RailPath(graph, mainChain) : null;
+        // in a FRAME the rail is the error wire from the left port: only what it reaches goes on
+        // it. By column, Error Reported's Error frame put Broadcast Error Reported and the node
+        // after it on the rail - both with their error in unwired - and the wire from the port ran
+        // under both and climbed 16 px into Merge Errors at the end (the user's review,
+        // 2026-12-01, docs/diagram-layout.md 7q). Where the port's wire reaches no node, as it
+        // stands; on the top level the same rule broke rails at unnamed tunnels (7p)
+        var frameRail = d.Owner is not null ? FrameRail(graph, mainChain) : null;
         var railFrom = 0;
         // independent chains each keep a band of their own, in the order they meet the rail; a
         // node of a chain of two or more then stays in its band rather than going on the rail,
@@ -399,7 +406,11 @@ internal static class DiagramLayout
             // held to the path, Enqueue (whose error goes to the consumer) went up and its error
             // wire ran backwards (7p)
             var candidates = col.Where(n => railOf.ContainsKey(n) && !inBand.Contains(n)
-                                            && (railPath is null || railPath.Contains(n) || layer[n] < railFrom)).ToList();
+                                            && (railPath is null || railPath.Contains(n) || layer[n] < railFrom)
+                                            // a structure stays a candidate: its unnamed tunnels do
+                                            // not tell the graph where its error goes, and DQMH
+                                            // Main's event structure fell off its rail, 26 px higher
+                                            && (frameRail is null || n.IsStructure || frameRail.Contains(n))).ToList();
             var onRail = candidates.OrderByDescending(n => graph.ErrorDegree(n))
                                    .ThenByDescending(n => n.Box.T).FirstOrDefault();
             var above = col.Where(n => n != onRail)
@@ -2410,6 +2421,12 @@ internal static class DiagramLayout
         if (!g.OnErrorChain(n)) return null;
         if (ctx.Shapes.TryGetValue(n, out var s)) return s.Rail;
         if (n.IsControlTerminal) return IsError(n.OwnName) ? n.Box.H / 2 : null;
+        // a Merge Errors whose error leaves by the right border is on the rail by its OUTPUT,
+        // which sits at the node's middle: by its first input Wait on Event Sync's True frame had
+        // its right port, and the wire outside to error out, 8 px off the rail (7q)
+        if (g.FeedsRight.Contains(n) && n.Terms.Count(t => !t.Source && IsError(t.Name)) > 1
+            && n.Terms.FirstOrDefault(t => t.Source && IsError(t.Name)) is { } output)
+            return output.Box.T + output.Box.H / 2 - n.Box.T;
         var t = n.Terms.Where(t => IsError(t.Name)).OrderBy(t => t.Source).FirstOrDefault();
         return t is null ? null : t.Box.T + t.Box.H / 2 - n.Box.T;
     }
@@ -2593,6 +2610,19 @@ internal static class DiagramLayout
             }
             return g;
         }
+    }
+
+    /// <summary>The chain nodes the error wire from a frame's left port reaches: fed by it, and
+    /// on from those along error wires. Null when it reaches none.</summary>
+    private static HashSet<DObject>? FrameRail(Graph g, HashSet<DObject> chain)
+    {
+        var seen = chain.Where(n => g.In(n).Any(e => e.Error && e.From == n && e.To == n)).ToHashSet();
+        if (seen.Count == 0) return null;
+        var stack = new Stack<DObject>(seen);
+        while (stack.Count > 0)
+            foreach (var e in g.Out(stack.Pop()).Where(e => e.Error && e.From != e.To))
+                if (chain.Contains(e.To) && seen.Add(e.To)) stack.Push(e.To);
+        return seen;
     }
 
     /// <summary>

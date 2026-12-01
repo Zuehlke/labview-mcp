@@ -2060,3 +2060,38 @@ most error wires, chosen alone:
 - Over all six projects (126 VIs) only the scratch VI falls back to NI's Clean Up. 23 VIs
   changed by a few pixels, mostly DQMH VIs whose Merge Errors now meets the fed input; Error
   Reported got 12 px lower.
+
+### 7q. In a frame the rail is the wire from the left port, 2026-12-01
+
+**Symptom (the user's review).** In DQMH's Error Reported (ATM), the error wire in the Error frame
+was not straight:
+- from the left error port it ran under Broadcast Error Reported and the node after it, both
+  standing on the rail line;
+- it climbed 16 px into Merge Errors at the end;
+- Merge's output dropped 17 px to the right port.
+
+**Cause.** As on the top level (7p), each column of a frame put an error node on the rail by
+itself. Broadcast Error Reported and the node after it have their `error in` unwired. They are
+sources of their own, not stations of the wire from the port. And a Merge Errors was on the rail
+by its first input, while its output, which carries the error on, sits at the node's middle.
+
+**Change.**
+- `FrameRail`: in a frame, only what the error wire from the left port reaches - the nodes it
+  feeds and what follows them along error wires - goes on the rail. Where it reaches none, the
+  column choice stands.
+- Structures stay candidates. Their unnamed tunnels do not tell the graph where their error goes,
+  and DQMH Main's event structure fell off its rail and grew 26 px (guard
+  `A_dqmh_main_vi_is_not_planned_larger_than_after_the_2026_10_18_reviews`).
+- A Merge Errors whose error leaves by the right border is on the rail by its OUTPUT. By its first
+  input, Wait on Event Sync's right port and the wire to `error out` stood 8 px off the rail.
+
+**Measured.**
+- Test `LayoutFrameRailTests` on the real dump: left port 273, Merge's output 273, the input the
+  port feeds 265. One step of 8 px remains, because the output sits at the node's middle; there
+  were steps of 16 and 17 px. Negative control: without `FrameRail`, 273 -> 257 -> 265.
+- DQMH Main is planned 1124 px high again and 23 px narrower.
+- Live over all six projects (126 VIs): only the scratch VI falls back to NI's Clean Up.
+- Nine DQMH VIs changed size. The four request wrappers (Deposit, Get Balance, Verify Account,
+  Withdraw) and Stop Module are about 24 px higher. Wait on Event Sync is 22 px higher, its rail
+  straight with NOSYNC above it.
+- Error Reported: `error in`, the frame and `error out` on one line.
