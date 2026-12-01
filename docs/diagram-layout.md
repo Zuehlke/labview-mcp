@@ -2161,3 +2161,40 @@ closer than 12 px side by side over more than 20 px.
 | wires through a visible label | 39 | 39 |
 
   Only the scratch VI falls back to NI's Clean Up.
+
+### 7s. A terminal into a Bundle's cluster stands where its wire runs; terminals are obstacles, 2026-12-01
+
+**Symptom (the user's review).** In `Start Session.vi` (ATM), Session in stood level with the
+Bundle By Name it feeds. A Bundle's cluster input is entered from ABOVE (`IsTopEntered`), so the
+wire went up round the True constant hung over the node and came back down. With the terminal
+moved up, a second problem showed: the `error in` wire climbed straight through Session in.
+
+**Change, planner.** A control terminal whose only wire goes into a Bundle's cluster input moves
+up to the height that wire runs at:
+- the run is a Lane over the node and over what starts above its top between the terminal and the
+  strip (the True constant);
+- if something stands in the run, the run goes over it, up to `MaxRunLift` (40 px). In Start
+  Session the Index Array's 0 stood there;
+- only where the terminal lands on nothing and its run passes nothing; it never moves down.
+It is a step of its own at the end of the arrangement. Aiming the terminal in AlignToNeighbours
+was tried first: the arrangement without bands placed Session in elsewhere and won the score.
+
+**Change, router.** `diag_objects` now has the control terminals. In LabVIEW's file a terminal
+is a term (`fPTerm`) of the diagram's own sRN node, as a constant is. Before, the detour pass
+never saw a wire through a terminal. They are `SOLID`, with their body: whether a wire runs
+through one, and where a new route may go. Only the spread step keeps `TERM_CLEAR` (6) px off
+them. Widened in the detour pass too, the wire from one terminal counted as running through the
+next one, which shares its right edge, and Test Account Manager API's four terminal wires into a
+column of subVIs found no lanes; LabVIEW repaired one rewritten route into a backward wire.
+
+**Measured.**
+- Test `LayoutTopEnteredTests` on the real dump: Session in runs at 189, the bundle starts at 233,
+  nothing in the run. Negative control: without the step, 241, level with the bundle.
+- `LayoutInputAlignmentTests` no longer counts a Bundle's cluster input as a bent input: it has
+  no height to be level with. 28 of 86 bent; the 28th is Start Session's `error in`, bent before.
+- Live, Start Session: Session in runs straight and comes down onto the strip. The error wire,
+  rerouted as running through an object, climbs 7 px beside the terminals.
+- Live over all six projects (126 VIs), against 7r: close pairs 523 -> 505, backward wires 12 ->
+  11, wires through a visible label 39 -> 34, bends 4721 -> 4642. The tree pass keeps leaving the
+  terminals out: with them Oven Main's Limits tree found no shape (`test_tree_route.py`). Test Account Manager API now
+  falls back to NI's Clean Up (ours: 3 backward wires; NI measured better), the scratch VI as before.

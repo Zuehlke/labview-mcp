@@ -103,6 +103,8 @@ internal static class DiagramLayout
     /// <summary>How far apart the wires run that pass a column along the rail: closer, two wires
     /// read as one (the user's review of 2026-12-01, docs/diagram-layout.md 7r).</summary>
     public const int PassLane = 12;
+    /// <summary>How far a terminal into a Bundle's cluster input rises over what stands in its run (7s).</summary>
+    public const int MaxRunLift = 40;
 
     private static readonly HashSet<string> Arrangeable = new(StringComparer.Ordinal)
         { "WhileLoop", "ForLoop", "CaseStructure", "EventStructure", "DisableStructure" };
@@ -846,6 +848,46 @@ internal static class DiagramLayout
                     continue;
                 foreach (var o in group) a.Pos[o] = (a.Pos[o].X, a.Pos[o].Y + dy);
             }
+
+        // a control terminal that only feeds a Bundle's cluster input stands where that wire runs:
+        // a Lane over the bundle and what hangs over it, so it goes straight and comes down onto
+        // the strip. Level with the bundle, Start Session's Session in wired up round the True
+        // constant over the node and down (the user's review of 2026-12-01, 7s). Only where the
+        // terminal lands on nothing and its run passes nothing
+        foreach (var k in layoutNodes.Where(o => o.IsControlTerminal && a.Pos.ContainsKey(o)).ToList())
+        {
+            var outs = graph.Out(k).Where(e => e.To != k).ToList();
+            if (outs.Count != 1 || !graph.In(k).All(e => e.From == k)) continue;
+            var (n, into) = (outs[0].To, outs[0].ToTerm);
+            if (into is null || !IsTopEntered(n, into) || !a.Pos.ContainsKey(n)) continue;
+            var nodeBox = Extent(ctx, n, a.Pos[n].X, a.Pos[n].Y);
+            var stripX = a.Pos[n].X + into.Box.L - n.Box.L + into.Box.W / 2;
+            var kBox = Extent(ctx, k, a.Pos[k].X, a.Pos[k].Y);
+            if (kBox.R >= stripX) continue;
+            // what stands over the node's top, between the terminal and the strip, the run passes over
+            var overNode = a.Pos.Where(kv => kv.Key != k && kv.Key != n && !kv.Key.IsText)
+                .Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y))
+                .Where(b => b.T < nodeBox.T && b.B > nodeBox.T - RowGap && b.L < stripX && b.R > kBox.R)
+                .ToList();
+            var first = Math.Min(nodeBox.T, overNode.Count > 0 ? overNode.Min(b => b.T) : nodeBox.T) - Lane;
+            var others = a.Pos.Where(kv => kv.Key != k && !kv.Key.IsText)
+                .Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
+            // over what stands in the run, up to MaxRunLift: in Start Session the Index Array's 0
+            // stood there, between the terminal and the bundle
+            int? found = null;
+            for (var run = first; run >= first - MaxRunLift && found is null;)
+            {
+                var lane = new Box(kBox.R, run - Corridor, stripX - kBox.R, 2 * Corridor);
+                var hit = others.Where(b => b != nodeBox && b.Overlaps(lane, 0)).ToList();
+                var risen = kBox.Offset(0, run - (a.Pos[k].Y + TermY(ctx, k, null)));
+                if (hit.Count == 0 && !others.Any(b => b.Overlaps(risen, StackGap))) found = run;
+                else run = hit.Count > 0 ? hit.Min(b => b.T) - Lane : run - 2;
+            }
+            if (found is not { } at) continue;
+            var dy = at - (a.Pos[k].Y + TermY(ctx, k, null));
+            if (dy >= 0) continue;
+            a.Pos[k] = (a.Pos[k].X, a.Pos[k].Y + dy);
+        }
 
         var dataWires = layoutNodes.SelectMany(n => graph.Out(n))
             .Where(e => !e.Error && e.From != e.To && a.Pos.ContainsKey(e.From) && a.Pos.ContainsKey(e.To))

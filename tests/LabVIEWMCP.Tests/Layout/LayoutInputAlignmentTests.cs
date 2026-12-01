@@ -52,6 +52,8 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
                 foreach (var t in o.Terms)
                     if (!o.IsStructure && t.Box.L == x && t.Box.T == y)
                     {
+                        // a Bundle's cluster input is entered from above: no height to be level with (7s)
+                        if (DiagramLayout.IsTopEntered(o, t)) return null;
                         owner = o;
                         return PlannedT(o) + t.Box.T - o.Box.T + t.Box.H / 2;
                     }
@@ -134,6 +136,8 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
         // 26 since 7o: the taller Main Menu frame moved Build ATM Message's case selector, and
         // Message Name keeps its straight wire at the cost of Last Name, into Concatenate
         // 27 of 83 since 7p: DQMH's Close Module, its fixture new then, brings two of its own
-        Assert.True(bent <= 27, $"{bent} of {all} input wires bent; 27 of 83 on 2026-12-01");
+        // 28 of 86 since 7s: Start Session's fixture brings its error in, bent before 7s too; a
+        // Bundle's cluster input, entered from above, is no longer counted
+        Assert.True(bent <= 28, $"{bent} of {all} input wires bent; 28 of 86 on 2026-12-01");
     }
 }

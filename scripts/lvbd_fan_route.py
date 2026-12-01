@@ -41,6 +41,8 @@ CLEAR = 6
 DETOUR = 40
 # how far a rerouted wire keeps off every object of its diagram
 MARGIN = 3
+# and how much farther off a control terminal (7s)
+TERM_CLEAR = 6
 
 E, S, W, N = (0, 1), (1, 0), (0, -1), (-1, 0)          # (dy, dx), as lvbd_backward_wires.py
 START = {0x08: E, 0x02: W, 0x01: N, 0x04: S}
@@ -101,12 +103,30 @@ def diag_objects(diag):
         if srn.get("class") != "sRN" or srn.find("termList") is None:
             continue
         for t in srn.find("termList"):
+            # a control terminal is a term of the diagram's sRN too, with bounds of its own: left
+            # out until 2026-12-01, Start Session's error in wire climbed straight through Session
+            # in (the user's review, docs/diagram-layout.md 7s)
+            if t.get("class") == "fPTerm" and t.findtext("bounds") and all(t is not o for o, _ in objects):
+                objects.append((t, wire_route._bounds(t.findtext("bounds"))))
+                continue
             dco = t.find("dco")
             ddo = dco.find("ddo") if dco is not None and dco.get("class") == "bDConstDCO" else None
             b = ddo.findtext("bounds") if ddo is not None else None
             if b and all(ddo is not o for o, _ in objects):
                 objects.append((ddo, wire_route._bounds(b)))
     return objects
+
+
+def clear_of(x, b):
+    """The box the SPREAD step keeps a wire off: a control terminal's counts TERM_CLEAR px
+    wider, since a wire 3 px beside one still read as touching it. The detour pass uses the
+    terminal's body, for "through" and for new routes alike: terminals of one column share a
+    right edge and the wire from one climbs past the next on it. Widened there, Test Account
+    Manager API's four terminal wires into a column of subVIs found no lanes, and LabVIEW
+    repaired one rewritten route into a backward wire (2026-12-01)."""
+    if (x.get("class") or x.tag) != "fPTerm":
+        return b
+    return (b[0] - TERM_CLEAR, b[1] - TERM_CLEAR, b[2] + TERM_CLEAR, b[3] + TERM_CLEAR)
 
 
 def label_boxes(diag):
@@ -211,7 +231,7 @@ ON_WIRE_RUN = 20
 # what an EXISTING route may not run through: a constant, a node, a subVI. Not an Event Data Node
 # (LabVIEW takes border wires over it), a structure (a wire across a sequence) or a label - on
 # ATM_20261118_kalt2 those were 32 of 60 hits and their reroutes only added bends (2026-12-01)
-SOLID = ("bDConstDCO", "stdString", "stdNum", "stdBool", "stdClust", "indArr", "stdPath", "prim",
+SOLID = ("bDConstDCO", "fPTerm", "stdString", "stdNum", "stdBool", "stdClust", "indArr", "stdPath", "prim",
          "iUse", "polyIUse", "propNode", "invokeNode", "typeDef", "nMux", "mux", "dynIUse")
 
 
@@ -346,7 +366,7 @@ def spread(diag, parent, objects, lines, wires, tables):
 
     def blocker(uid, others):
         ends = wires[uid][0]
-        boxes = [b for _, b in objects if not any(_holds(b, e[0]) for e in ends)] + labels
+        boxes = [clear_of(x, b) for x, b in objects if not any(_holds(b, e[0]) for e in ends)] + labels
 
         def blocked(x1, y1, x2, y2):
             lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
@@ -577,7 +597,9 @@ def trees(root, geo, hot, skip):
         if sl is None:
             continue
         objects = diag_objects(diag)
-        boxes = [b for _, b in objects]
+        # without the control terminals, as before 7s: with them Oven Main's Limits tree found
+        # no shape and kept its 49 px stub past the rail
+        boxes = [b for x, b in objects if (x.get("class") or x.tag) != "fPTerm"]
         lines = wire_lines(diag, geo, hot)
         for sig in sl:
             uid = sig.get("uid")
