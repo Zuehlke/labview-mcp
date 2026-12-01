@@ -17,12 +17,23 @@ public sealed class LayoutDensityTests(ITestOutputHelper output)
     private static DiagramModel Load(string name) =>
         DiagramModel.Parse(File.ReadAllLines(RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "layout", name)));
 
-    /// <summary>An object's planned box with its label (the dump's total box, moved with it).</summary>
-    internal static Box Whole(LayoutPlan plan, DObject o)
+    /// <summary>An object's planned box with its label (the dump's total box, moved with it). One
+    /// the plan does not move - an Event Data Node, which LabVIEW keeps on its border - moves with
+    /// the structure it sits in.</summary>
+    internal static Box Whole(DiagramModel model, LayoutPlan plan, DObject o)
     {
-        var b = plan.Predicted.TryGetValue(o.Key, out var p) ? p : o.Box;
+        var b = plan.Predicted.TryGetValue(o.Key, out var p) ? p : o.Box.Offset(Shift(model, plan, o.DiagramId).X, Shift(model, plan, o.DiagramId).Y);
         var (l, t, r, bb) = o.Overhang;
         return new Box(b.L - l, b.T - t, b.W + l + r, b.H + t + bb);
+    }
+
+    /// <summary>How far the plan moves a diagram: its owner's move, owners up the tree included.</summary>
+    private static (int X, int Y) Shift(DiagramModel model, LayoutPlan plan, string id)
+    {
+        var owner = model.Diagrams[id].Owner;
+        if (owner is null) return (0, 0);
+        if (plan.Predicted.TryGetValue(owner.Key, out var p)) return (p.L - owner.Box.L, p.T - owner.Box.T);
+        return Shift(model, plan, owner.DiagramId);
     }
 
     /// <summary>Pairs of objects (with their labels) of one diagram that sit closer than
@@ -33,12 +44,14 @@ public sealed class LayoutDensityTests(ITestOutputHelper output)
         var tight = new List<(DObject, DObject, int)>();
         foreach (var d in model.Diagrams.Values)
         {
-            var objs = d.Objects.Where(o => !o.IsText && !o.IsDecoration && !o.IsLoopTerminal && !o.IsStructure).ToList();
+            // an Event Data Node or a filter node is LabVIEW's to place, on its border: not planned
+            var objs = d.Objects.Where(o => !o.IsText && !o.IsDecoration && !o.IsLoopTerminal && !o.IsStructure
+                                            && !DiagramLayout.IsBorderNode(d, o)).ToList();
             for (var i = 0; i < objs.Count; i++)
                 for (var j = i + 1; j < objs.Count; j++)
                 {
-                    var a = Whole(plan, objs[i]);
-                    var b = Whole(plan, objs[j]);
+                    var a = Whole(model, plan, objs[i]);
+                    var b = Whole(model, plan, objs[j]);
                     var dx = Math.Max(a.L, b.L) - Math.Min(a.R, b.R);    // < 0: overlap in x
                     var dy = Math.Max(a.T, b.T) - Math.Min(a.B, b.B);    // < 0: overlap in y
                     var gap = dx < 0 && dy < 0 ? -1 : dx < 0 ? dy : dy < 0 ? dx : int.MaxValue;

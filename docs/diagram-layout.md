@@ -1795,3 +1795,46 @@ is `StackGap` (nodes keep `RowGap / 2`, as before).
 
 The global gaps (`StackGap` 6, `ColumnGap` 24, `RowGap` 18) are unchanged. More air everywhere
 is a separate decision.
+
+### 7j. An input stands level with the tunnel it feeds, 2026-12-01
+
+**Symptom (the user's review of the rendered ATM project).** In `Handle ATM Command.vi` the five
+inputs stood 34 px apart in pane order, the case structure's tunnels 15 px apart; every wire but
+the error one bent on its way in. `Handle Enter.vi` and the For Loop of `Process Samples.vi` the
+same.
+
+**Cause.** `AlignToNeighbours` already asks for each control terminal at the height of the tunnel
+it feeds. But two terminals stacked `RowGap` apart (34 px from top to top) cannot follow tunnels
+`StackGap` apart: the stack was pushed up off the error terminal and every wanted height was missed.
+
+**Change.**
+- Two control terminals stack `TerminalGap` (8 px) apart, 24 px from top to top. Their labels sit
+  beside them, so nothing else needs the room.
+- A port fed by a control terminal outside (`OuterEnd` now finds control terminals, which list no
+  terminal of their own) takes the terminals' pitch as its room. The error port under it is
+  stacked by its room too, not by its bare height: otherwise the port above it stood 5 px nearer
+  than its terminal stood to `error in`.
+- In the right column, a wire counts as LEVEL only where no node stands across it. With the
+  tighter pitch, Evaluate TDMS File's `Channel Names` came level with its source. It went under
+  the other indicators, its wire through the two subVIs between.
+
+**Measured in the planner** (`LayoutInputAlignmentTests`, real dumps of the ATM VIs as our layout
+left them):
+- Over every layout fixture, 45 of 71 input wires bent before and 24 after.
+- Handle ATM Command, Handle Enter and Process Samples: none.
+- Negative control: without the port rule all four tests fail.
+- What is left feeds subVIs, whose terminals stand 6 px apart (Deposit To File, Prompt For
+  Amount). Prompt For Amount's `error in` climbs to `Build ATM Message`, which is off the rail
+  (section 7k, to come).
+
+**Live** on fresh copies, laid out and rendered: all five inputs of Handle ATM Command run straight.
+Diagrams grow by about 30 px in height, because the inputs stand where their tunnels are instead
+of packed against the top. One wire got worse in a way the planner does not decide.
+`Controls` of Handle Enter feeds `Clear Focus` behind the case structure. LabVIEW's router took it
+over the top before and takes it under the case now, across the error wire twice, because the
+terminal now stands low. That is the same with or without our fan routing.
+
+`LayoutDensityTests` moves an object the plan does not move with the structure it sits in. It
+leaves out LabVIEW's border nodes (Event Data Node, filter node). Without that, the Event Data
+Node of LayoutCheck Main stood still while its event structure moved 18 px down, and the test
+reported an overlap that LabVIEW never draws.

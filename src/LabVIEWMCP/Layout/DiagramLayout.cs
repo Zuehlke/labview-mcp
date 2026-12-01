@@ -64,6 +64,11 @@ internal static class DiagramLayout
     /// <summary>Between constants stacked on one node, and between ports on one border: the same
     /// gap, so a constant stays level with the port it feeds.</summary>
     public const int StackGap = 6;
+    /// <summary>Between two control terminals stacked in one column, and so the pitch of the
+    /// tunnels they feed: at RowGap the five inputs of Handle ATM Command stood 34 px apart while
+    /// the case structure's tunnels were 15 px apart, and every wire but the error one bent
+    /// (the user's review, 2026-12-01, docs/diagram-layout.md 7j).</summary>
+    public const int TerminalGap = 8;
     public const int LabelGap = 8;
     public const int AnchorReach = 220;
     /// <summary>A comment further than this from every node, or wider than NoteWidth, describes
@@ -1486,11 +1491,14 @@ internal static class DiagramLayout
             // the nearest to the rail lowest
             var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).First();
             keeper.RelY = rail;
-            var top = rail - keeper.Old.H / 2;
+            // by their ROOM, as the ports above them are: by the bare tunnel height the port over
+            // Handle ATM Command's error tunnel stood 5 px nearer it than its control terminal
+            // stood to `error in`, and that wire bent
+            var top = rail - keeper.Room / 2;
             foreach (var p in errors.Where(p => p != keeper).OrderByDescending(p => p.Inner ?? int.MinValue))
             {
-                top -= StackGap + p.Old.H;
-                p.RelY = top + p.Old.H / 2;
+                top -= StackGap + p.Room;
+                p.RelY = top + p.Room / 2;
             }
             errTop[side] = top;
         }
@@ -1542,8 +1550,14 @@ internal static class DiagramLayout
         return Math.Max(left, right) + 4;
     }
 
-    private static int PortRoom(Box port, DObject? outer) =>
-        outer is { IsConstant: true } c ? Math.Max(port.H, c.Box.H + c.Overhang.T + c.Overhang.B) : port.H;
+    private static int PortRoom(Box port, DObject? outer) => outer switch
+    {
+        { IsConstant: true } c => Math.Max(port.H, c.Box.H + c.Overhang.T + c.Overhang.B),
+        // a port fed by a control terminal takes the terminals' pitch, so each can stand level
+        // with its port: 15 px apart, Handle ATM Command's tunnels left every input wire bent
+        { IsControlTerminal: true } t => Math.Max(port.H, t.Box.H + TerminalGap - StackGap),
+        _ => port.H,
+    };
 
     /// <summary>The node a port's OUTSIDE wire runs to, in the structure's own diagram, and the
     /// middle of that terminal below the node's top; (null, 0) for a wire to another border or to
@@ -1557,9 +1571,12 @@ internal static class DiagramLayout
                 foreach (var o in d.Objects.Where(o => o != s && !o.IsStructure))
                     if (o.Terms.FirstOrDefault(t => t.Box.L == ex && t.Box.T == ey) is { } t)
                         return (o, t.Box.T + t.Box.H / 2 - o.Box.T);
-                // a constant lists no terminal: its wire ends on its body
+                // a constant lists no terminal: its wire ends on its body; nor does a control
+                // terminal, whose wire ends at its top-left corner
                 if (d.Objects.FirstOrDefault(o => o.IsConstant && o.Box.Contains(ex, ey, 2)) is { } c)
                     return (c, c.Box.H / 2);
+                if (d.Objects.FirstOrDefault(o => o.IsControlTerminal && o.Box.L == ex && o.Box.T == ey) is { } ct)
+                    return (ct, ct.Box.H / 2);
             }
         return (null, 0);
     }
@@ -1692,7 +1709,18 @@ internal static class DiagramLayout
                     while (j + 1 < placed.Count && placed[j + 1].Y + blocks[placed[j + 1].N].Box.T
                            - (placed[j].Y + blocks[placed[j].N].Box.B) <= RowGap) j++;
                     var run = target.Skip(i).Take(j - i + 1).ToList();
-                    var rising = run.Where(t => t.X is not null && at[t.N] < t.Y - 2).OrderBy(t => t.X).ThenBy(t => t.Y);
+                    // a LEVEL wire is level only where no node stands across it: with terminals
+                    // TerminalGap apart Evaluate TDMS File's Channel Names came level with its
+                    // source and went below the others, its wire through the two subVIs between
+                    // (2026-12-01); one that has to go round climbs like the rising ones
+                    bool Blocked((DObject N, int Y, int? X) t)
+                    {
+                        var wy = at[t.N] + Size(ctx, t.N).H / 2;
+                        return pos.Any(kv => kv.Key != t.N && !kv.Key.IsText && kv.Value.X >= t.X && kv.Value.X < pos[t.N].X
+                                             && kv.Value.Y <= wy && wy <= kv.Value.Y + Size(ctx, kv.Key).H);
+                    }
+                    var rising = run.Where(t => t.X is not null && (at[t.N] < t.Y - 2 || (at[t.N] <= t.Y + 2 && Blocked(t))))
+                                    .OrderBy(t => t.X).ThenBy(t => t.Y).ToList();
                     var falling = run.Where(t => t.X is not null && at[t.N] > t.Y + 2).OrderByDescending(t => t.X).ThenBy(t => t.Y);
                     var level = run.Except(rising).Except(falling);
                     order.AddRange(rising.Concat(level).Concat(falling));
@@ -1790,6 +1818,8 @@ internal static class DiagramLayout
         public List<Box> Parts { get; } = [];
         /// <summary>Constants hung OVER the node: a Bundle's cluster constant.</summary>
         public HashSet<DObject> OverNode { get; } = [];
+        /// <summary>A control terminal: two of them stack TerminalGap apart, not RowGap.</summary>
+        public bool Terminal;
     }
 
     /// <summary>
@@ -1801,7 +1831,8 @@ internal static class DiagramLayout
     /// </summary>
     private static int Clearance(Block upper, Block lower)
     {
-        var need = upper.Parts[0].B + RowGap - lower.Parts[0].T;      // node over node, always
+        var rowGap = upper.Terminal && lower.Terminal ? TerminalGap : RowGap;
+        var need = upper.Parts[0].B + rowGap - lower.Parts[0].T;      // node over node, always
         // a part BESIDE its node - a constant hanging left, a comment right - is wired into the
         // node across that row, so it counts as reaching over the node: slid beside another
         // block's node, a Caraya test's label constant sat on that node's error in row
@@ -1811,7 +1842,7 @@ internal static class DiagramLayout
         foreach (var pu in Reach(upper))
             foreach (var pl in Reach(lower))
                 if (pu.L < pl.R + LabelGap && pl.L < pu.R + LabelGap)
-                    need = Math.Max(need, pu.B + RowGap - pl.T);
+                    need = Math.Max(need, pu.B + rowGap - pl.T);
         return need;
     }
 
@@ -1819,7 +1850,7 @@ internal static class DiagramLayout
                                    bool onRail = false, List<Term>? wired = null)
     {
         var (w, h) = Size(ctx, n);
-        var block = new Block();
+        var block = new Block { Terminal = n.IsControlTerminal };
         // the node's own label (DQMH_REG_EVENTS above a node) takes room too
         var (oL, oT, oR, oB) = n.Overhang;
         var parts = new List<Box> { new(-oL, -oT, w + oL + oR, h + oT + oB) };
