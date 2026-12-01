@@ -1718,14 +1718,14 @@ internal static class DiagramLayout
     /// <summary>Heights as near <paramref name="wish"/> as they can be in sum of distances, each at
     /// least <paramref name="gap"/>[i] below the one before: the L1 isotonic fit (pool adjacent
     /// violators, a pool at its median) of the wishes less the gaps accumulated up to each.</summary>
-    internal static List<int> Pooled(List<int> wish, List<int> gap)
+    internal static List<int> Pooled(List<int> wish, List<int> gap, List<int>? weight = null)
     {
         var off = new int[wish.Count];
         for (var i = 1; i < wish.Count; i++) off[i] = off[i - 1] + gap[i];
-        var pools = new List<List<int>>();
-        foreach (var z in wish.Select((w, i) => w - off[i]))
+        var pools = new List<List<(int Z, int W)>>();
+        foreach (var (z, i) in wish.Select((w, i) => (w - off[i], i)))
         {
-            pools.Add([z]);
+            pools.Add([(z, weight?[i] ?? 1)]);
             while (pools.Count > 1 && Median(pools[^2]) > Median(pools[^1]))
             {
                 pools[^2].AddRange(pools[^1]);
@@ -1736,10 +1736,22 @@ internal static class DiagramLayout
         foreach (var pool in pools) result.AddRange(Enumerable.Repeat(Median(pool), pool.Count));
         return result.Select((z, i) => z + off[i]).ToList();
 
-        static int Median(List<int> v)
+        // the weighted median: the least value with at least half the weight at or below it,
+        // the heavier side winning a tie
+        static int Median(List<(int Z, int W)> v)
         {
-            var o = v.OrderBy(x => x).ToList();
-            return o[(o.Count - 1) / 2];
+            var o = v.OrderBy(x => x.Z).ThenByDescending(x => x.W).ToList();
+            var total = o.Sum(x => x.W);
+            var acc = 0;
+            for (var i = 0; i < o.Count; i++)
+            {
+                acc += o[i].W;
+                // exactly half: every value up to the next one is as good - the heavier of the two
+                // takes it (Message Name's selector against First Name's Concatenate, 7o)
+                if (2 * acc == total && i + 1 < o.Count) return o[i + 1].W > o[i].W ? o[i + 1].Z : o[i].Z;
+                if (2 * acc > total) return o[i].Z;
+            }
+            return o[^1].Z;
         }
     }
 
@@ -1787,8 +1799,12 @@ internal static class DiagramLayout
             // terminals only: over nodes it lifted DQMH Main's Start Measurement code up into the
             // band its frame note takes
             if (order.Count > 1 && order.All(o => o.N.IsControlTerminal))
+                // a terminal into or out of a STRUCTURE counts twice: a tunnel or selector can be met
+                // exactly, a subVI's terminals 8 px apart cannot all be. Even-handed, Build ATM
+                // Message's Message Name and First Name tied and the median took First Name's
                 order = order.Zip(Pooled(order.Select(o => o.Y).ToList(),
-                                     order.Select((o, i) => i == 0 ? 0 : Clearance(blocks[order[i - 1].N], blocks[o.N])).ToList()),
+                                     order.Select((o, i) => i == 0 ? 0 : Clearance(blocks[order[i - 1].N], blocks[o.N])).ToList(),
+                                     order.Select(o => g.Out(o.N).Concat(g.In(o.N)).Any(e => e.From.IsStructure || e.To.IsStructure) ? 2 : 1).ToList()),
                               (o, y) => (o.N, y, o.X)).ToList();
             foreach (var (n, y0, _) in order)
             {
@@ -2062,10 +2078,35 @@ internal static class DiagramLayout
         // a Bundle's cluster input is entered from the top: as tall as the node, it blocked every
         // row and lifted Terminate Session's empty string over the whole node (7m)
         var rows = (wired ?? []).Where(t => !IsTopEntered(n, t)).Select(t => (T: t.Box.T - n.Box.T, B: t.Box.B - n.Box.T)).ToList();
+        var split = new Dictionary<DObject, int>();
         if (!n.IsStructure && stacked.Count > 0 && rows.Count > 0)
         {
             bool Covers(int dl) => stacked.Any(x => rows.Any(r => x.B.T - dl < r.B + WireClear && x.B.B - dl > r.T - WireClear));
-            if (Covers(lift))
+            // constants whose terminals lie on BOTH sides of the wired rows split there, each part
+            // as near its terminals as the rows allow: moved under the wired middle input as one
+            // stack, Build ATM Message's "Welcome to Acme Bank" stood 22 px below the top input it
+            // feeds and its wire climbed past the constant's corner (the user's review, 7o)
+            var top = rows.Min(r => r.T) - WireClear;
+            var bottom = rows.Max(r => r.B) + WireClear;
+            var mid = (top + bottom) / 2;
+            var aboveRows = stacked.Where(x => wanted.First(w => w.C == x.C).B is var wb && wb.T + wb.H / 2 < mid).ToList();
+            var belowRows = stacked.Except(aboveRows).ToList();
+            if (Covers(lift) && aboveRows.Count > 0 && belowRows.Count > 0)
+            {
+                // each part as its own stack, centred on its terminals and then off the rows
+                void Part(List<(DObject C, Box B, int L, int T)> part, bool above)
+                {
+                    var want = part.Sum(x => wanted.First(w => w.C == x.C).B.T) / part.Count;
+                    var dy = part.Sum(x => x.B.T) / part.Count - want;                 // its own lift
+                    var limit = above ? part.Max(x => x.B.B) - top : bottom - part.Min(x => x.B.T);
+                    if (above) dy = Math.Max(dy, limit);
+                    else dy = Math.Min(dy, -limit);
+                    foreach (var x in part) split[x.C] = dy;
+                }
+                Part(aboveRows, above: true);
+                Part(belowRows, above: false);
+            }
+            else if (Covers(lift))
             {
                 // above the wired rows or below them, whichever is the shorter way: an Index
                 // Array's index constants belong UNDER its wired array input - lifted over the
@@ -2079,7 +2120,11 @@ internal static class DiagramLayout
         }
         foreach (var (c, b0, cL, cT) in stacked)
         {
-            var cb = b0.Offset(0, -lift);
+            // a part moved off its terminals' rows climbs to them: a column gap gives that climb
+            // room - at ConstantGap the Welcome wire ran past the constant's corner
+            var cb = split.TryGetValue(c, out var sl)
+                ? b0.Offset(-(ColumnGap - ConstantGap), -sl)
+                : b0.Offset(0, -lift);
             parts.Add(cb);
             widthParts.Add(cb);
             block.Members.Add((c, cb.L + cL, cb.T + cT));

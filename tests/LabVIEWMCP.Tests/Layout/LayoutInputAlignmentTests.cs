@@ -131,6 +131,8 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
                                  + string.Join(", ", b.Select(w => $"{w.Name} {w.From}->{w.To}")));
         }
         output.WriteLine($"TOTAL {bent}/{all} bent");
-        Assert.True(bent <= 25, $"{bent} of {all} input wires bent; 25 of 81 on 2026-12-01");
+        // 26 since 7o: the taller Main Menu frame moved Build ATM Message's case selector, and
+        // Message Name keeps its straight wire at the cost of Last Name, into Concatenate
+        Assert.True(bent <= 26, $"{bent} of {all} input wires bent; 26 of 81 on 2026-12-01");
     }
 }

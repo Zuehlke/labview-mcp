@@ -1982,3 +1982,31 @@ of one kind and the node is not a structure:
 **Measured.** Test `LayoutStackedConstantTests` on the real dump: left edges 99, 99, 99, 99, and
 99, 108, 112, 117 without the rule. Live on a fresh copy the four references stand flush. Over all
 six projects (126 VIs) only the scratch VI falls back to NI's Clean Up, as before.
+
+### 7o. Constants split around a wired input, 2026-12-01
+
+**Symptom (the user's review, remark J).** In Build ATM Message's Main Menu frame, "Welcome to
+Acme Bank" feeds Concatenate's top input and "Please select transaction..." its bottom one; the
+middle input is wired from the border. The wire from Welcome grazed the constant's corner.
+
+**Cause.** A constant keeps clear of the rows of the node's wired inputs. The whole stack of
+constants moved, as one, under the wired middle row. Welcome stood 22 px below the top input it
+feeds, and its wire climbed 34 px within `ConstantGap` (10 px).
+
+**Change.**
+- Where the constants' terminals lie on BOTH sides of the wired rows, the stack splits there.
+  Each part is centred on its own terminals, then moved just off the rows.
+- A split part stands `ColumnGap` off the node, so its wire has room to climb.
+- `Pooled` (7m) now weighs a terminal into or out of a structure twice. An exact median tie goes
+  to the heavier side. Without that, the taller Main Menu frame moved the case selector, and the
+  tie between Message Name (into the selector) and First Name (into Concatenate) went to First
+  Name.
+
+**Measured.**
+- Test `LayoutSplitStackTests` on the real dump: Welcome ends above the wired input, Please select
+  starts under it, 24 px from the node. Without the rule Welcome stands under the wired row.
+- `An_input_into_a_selector_runs_straight_under_a_tight_pair` still holds (129 -> 129).
+- Over every fixture, 26 of 81 input wires bent: Last Name of Build ATM Message, into Concatenate,
+  gave way to Message Name.
+- Live: Main Menu and Deposit Complete read as drawn by hand. Over all six projects (126 VIs)
+  only the scratch VI falls back to NI's Clean Up, as before.
