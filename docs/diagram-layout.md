@@ -1765,3 +1765,33 @@ both border wires, so it looked like a sink and was stacked over the rail. Now a
 `LayoutLoopRailTests`): Scale Sample's and Classify Value's `error in` planned at 150 and 128 px
 before, at 150 and 150 now. All 161 layout tests pass, the `error out` local rule
 (`An_error_local_the_chain_only_branches_into_sits_above_the_rail`) among them.
+
+### 7i. No object closer to another than stacked constants keep, 2026-12-01
+
+**Symptom (the user's review: "packed too tightly, looks overloaded").** In DosingLine's
+`Dosing Main.vi` the Timeout frame put three subVIs, a Select, a property node, four indicators
+and four labelled constants into about 300 px. The label of the `Start` reference constant hung
+2 px under the Select of the column before it, and a wire ran over the label.
+
+**Measure.** "Tight pairs" (`LayoutDensityTests.TightPairs`): two objects of one diagram, each with
+its label (the dump's total box, moved with the planned box), that sit side by side in height
+with a horizontal gap below N px, or one over the other in width with a vertical gap below N.
+Most pairs sit at exactly `StackGap` (6 px). That is stacked constants, by design. The outliers
+sat at 2 to 5 px.
+
+**Cause.** The compaction's `Clear()` kept a constant only 2 px off whatever sat beside it in
+height in ANOTHER column, while stacked constants keep `StackGap` off each other. Now the margin
+is `StackGap` (nodes keep `RowGap / 2`, as before).
+
+**Measured.**
+- Test `No_two_objects_sit_closer_than_stacked_constants` runs over every layout fixture and
+  finds no pair below `StackGap`.
+- Negative control: with the old 2 px it fails with 7 pairs in 5 fixtures (Dosing Main 2 px,
+  LayoutCheck Main 3, MP3 Synthesize 4, Read CSV 4 and 5, Test Pump Event Log 2 and 3).
+- Size: Dosing Main 1010 to 1033 px wide, LayoutCheck Main 1325 x 465 to 1370 x 439.
+- Live renders of Dosing Main and Oven Main, laid out on fresh copies: the labels `Start`,
+  `Trim Offset`, `Heat Count` and `Heat` are free of wires. Oven Main is 37 px wider.
+- All 162 layout tests pass.
+
+The global gaps (`StackGap` 6, `ColumnGap` 24, `RowGap` 18) are unchanged. More air everywhere
+is a separate decision.

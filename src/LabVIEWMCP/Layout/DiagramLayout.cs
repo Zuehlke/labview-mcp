@@ -496,7 +496,10 @@ internal static class DiagramLayout
             {
                 // the least x at which rel, placed at (x, y), keeps clear of what is settled
                 var x = Math.Max(fromX, floorX - rel.L);
-                var m = node ? RowGap / 2 : 2;
+                // a constant keeps StackGap off what is beside it in height, as stacked constants
+                // keep off each other: at 2 px the label of Dosing Main's Start reference hung 2 px
+                // under the Select of the column before it (2026-12-01, docs/diagram-layout.md 7i)
+                var m = node ? RowGap / 2 : StackGap;
                 foreach (var (b, col, text) in obstacles)
                     // with room to spare a constant stays right of the columns before it, whatever
                     // its height: lifted over the Bundle before it, the Get Balance frame's string
