@@ -438,7 +438,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled`, `caption`, `captionVisible`, `format` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -463,6 +463,15 @@ Enumerated values observed:
 - `Tunnel.cond`: `true` seen on an event-structure border tunnel
 - `Control.style`: `latched` (mechanical action of a boolean, NI's spelling of Latch When Pressed);
   on pylabview all six actions by name - see "Mechanical action and window behavior" in §9
+- `Control.visible` / `Indicator.visible`: `false` hides it (absent or `true`: visible);
+  `disabled`: `true` Disabled, `grayed` Disabled and Grayed Out (absent or `false`: enabled) -
+  pylabview only, see "Visible and disabled" in §9
+- `Control.caption` / `Indicator.caption`: a SHOWN caption with this text, the label hidden;
+  with `captionVisible="false"` a hidden caption with its own text, the label as it is - text
+  escaped like `description`, never empty; pylabview only, see "Caption" in §9
+- `Control.format` / `Indicator.format`: a numeric's display format string (`%.2f`, `%x`,
+  `%.2p`, `%.1f VA`) - text escaped like `description`, a `<` as `&lt;`; pylabview only, see
+  "Display format" in §9
 - `Condition.value`: `stop` for **Stop if True**; ABSENT for **Continue if True**. Measured
   2026-10-15: NI's exports carry 428 `value="stop"` and a handful with no `value`, and every
   value-less one checked (`SB_WriteINIVal.vi`, `picktime.vi`, `Add Abstract Message to Actor.vi`)
@@ -3436,6 +3445,25 @@ an export keeps a Stop button `latchWhenReleased` - until 2026-11-29 it wrote `l
 three latch variants and a regenerated Stop button came back Latch When Pressed. On a control
 that is not a boolean, or on an indicator, a mechanical-action style is refused.
 
+**Re-measured 2026-11-30 against a contradicting recipe.** A note on LabVIEW 2025 files (format
+25.0) gave another table - Switch When Released `0x10000`, Switch Until Released `0x20000`, Latch
+When Pressed `0x30000`, Latch When Released `0x40000`, Latch Until Released `0x60000` - and said it
+matched VI Server on 190 Booleans. It uses the same six bit patterns as the table above but gives
+them other names, and LabVIEW 2026 contradicts it twice:
+- NI's example `examples\Controls and Indicators\Boolean\Mechanical Action.vi` has six buttons
+  LABELLED with their action. Their objFlags as saved: `switch when released button` `0x40000`,
+  `switch until released button` `0x10000`, `latch when pressed button` `0x20000`,
+  `latch when released button` `0x60000`, `latch until released button` `0x30000` - the table above.
+- 132 Booleans over 56 shipping examples (Booleans, Controls and Indicators, Dialog and User
+  Interface, Structures, Design Patterns) were read twice: objFlags from the file through pylabview,
+  and VI Server `Mechanical Action` through a helper VI that opens each VI. Every top-level Boolean
+  agreed with the table above: `0x0` -> 0, `0x40000` -> 1 (`Hide Page 2?`, `Plot Images Property.vi`
+  Front/Middle/Back), `0x60000` -> 4 (all 40 Stop buttons). Under the recipe, `0x40000` would be a
+  latch and every Stop button Latch Until Released.
+The helper and the scan script are in `experiments/mech-action-measure/`. The recipe's 25.0 files
+were not available to check, so whether 2025 numbers the bits differently was not measured. Only
+2026 is installed here.
+
 **The front panel window behavior is a trailer after `</VI>`:**
 
 ```xml
@@ -3452,6 +3480,262 @@ letters). It sets LVSR `Flags12`: `WndBit0` modal, `WndFloatUnk1` floating/auto-
 (values 2, 3, 4 and 9 all read back 1), so the file is the route; an EXISTING VI gets it from
 `lvai_set_vi_execution windowBehavior`. NI's converter ignores the trailer, and on grpc
 `lvai_generate_vi` says so (`windowTrailerIgnored`).
+
+### Panel window: place, size and scroll bars (measured 2026-12-01)
+
+The same trailer carries the front panel WINDOW (pylabview only), every key optional and
+independent of `behavior`:
+
+```xml
+</VI>
+<?lvmcp window left="300" top="200" width="503" height="323" scrollBars="false" behavior="modal"?>
+```
+
+`left`/`top`/`width`/`height` are VI Server's `Front Panel Window:Panel Bounds` - the content
+area a user sees, on screen coordinates; `Window Bounds` adds a frame LabVIEW draws (10/79/27/27
+px for a normal window here, other values for a dialog) and stores nowhere, so it is not
+authorable. `scrollBars` is `true` (default) or `false` (`Show Scroll Bars`). A key left out keeps
+the composer's default: left 466, top 209, 817 x 520, scroll bars shown. `scrollBars="false"`
+alone keeps that visible size. The scroll position (`FP Origin`) is always (0, 0), where the
+composer lays out the controls. `lvai_check_aixml` and `scripts/aixml_lint.py` refuse an unknown key
+(`windowTrailerUnknownKey`) and a value the composer cannot write (`windowTrailerValueInvalid`:
+not an integer, width/height outside 1..16384, |left|/|top| over 16384, scrollBars not
+true/false, an unknown behavior); the composer refuses the same.
+
+**Where it lives in the file** (front-panel heap FPHb, as pylabview writes it):
+- the heap root's `origin` is the content's top-left on screen, written `(LEFT, TOP)` - NI's
+  Simple Error Handler.vi `(890, 210)`, Panel Bounds left 890 top 210 (a recipe wrote it
+  (top, left));
+- the root's `pBounds` is the panel area INCLUDING the scroll bars that show; only its SIZE counts
+  (NI files carry (0,0,..), (46,0,..), even (-322,0,-146,332)). **Panel Bounds = origin + pBounds
+  size, less 17 px per dimension while the scroll bars show** - exact on 10 NI VIs, 6 with scroll
+  bars shown and 4 hidden (Simple Dual Mode Thermometer Facade.vi, Three Button Dialog CORE.vi,
+  Details Display Dialog.vi, ...);
+- the top-level pane `root/paneHierarchy`: `bounds` (usually = pBounds; 15 of 129 NI VIs differ,
+  error.llb's (31,-12,431,502) against pBounds (0,0,400,514) - LabVIEW goes by pBounds), `origin` =
+  the NEGATED scroll position (pane origin (50, 0) -> FP Origin Horizontal -50), `paneFlags` (0xC
+  set: both scroll bars hidden - 396 of 400 NI VIs scanned have neither bit, 4 both, none one), and
+  the parts 28 (content), 39 (vertical bar), 38 (horizontal bar), 44 (corner). With W' x H' = the
+  panel less 17 where the bars show, the whole panel where they do not: 28 (0,0,H',W'),
+  39 (0,W',H',W'+17), 38 (H',0,H'+17,W'), 44 (H',W',H'+17,W'+17); a hidden bar carries objFlags 0x8;
+- LVSR `FrontPanel ShowScrollBar` 3 (shown) / 0 (hidden) - LabVIEW's save writes it.
+
+**Why every field is written.** Patching origin, pBounds and the pane's bounds ONLY was exact while
+the scroll bars showed (Window Patched.vi: 300,200,803,523 for 520 x 340), but with them hidden
+LabVIEW took the size from the STALE part 28 (the fixture's old 663 x 746) and its save wrote
+pBounds back to it. With the four parts laid out as above it was exact and survived LabVIEW's save
+(Window NoScroll2 Saved.vi: 120,150,520,410, Show Scroll Bars false). No line in LabVIEW's log.
+
+**Composed and read back** (`experiments/fp-state-measure/window-composed*.xml`, `Read Panel
+Window.vi` over VI Server, Save? false and then true on a copy):
+
+| composed | Panel Bounds | Show Scroll Bars | after LabVIEW's save |
+|---|---|---|---|
+| `left="300" top="200" width="503" height="323"` | 300, 200, 803, 523 | true | the same |
+| `left="120" top="150" width="400" height="260" scrollBars="false" behavior="modal"` | 120, 150, 520, 410 | false | the same |
+
+Both executable, no `insan` line in LabVIEW's log. **The reader** writes the trailer for any VI
+whose window or behavior is not the composer's default (`aixml2vi.window_trailer`): left, top,
+width, height, `scrollBars="false"` only when hidden, then `behavior`. A composed VI that asked for
+neither exports none, so its export stays as it was; an NI VI almost always has one now. A panel
+with ONE scroll bar hidden (no NI VI scanned) exports its place only. An AIXML edit therefore keeps
+the window.
+
+**What `lvai_generate_vi` does after composing** (each step run on a copy of both VIs above, Panel
+Bounds read before and after): the constant tidy, `lvai_layout_diagram`, a `{LV.Control}` Replace
+(controlLook, `lvai_replace_controls` fuse) and the icon kept Panel Bounds and Show Scroll Bars
+EXACTLY. **LabVIEW's Clean Up Panel (Arrange FP) moves and resizes the window to fit the
+controls**: 300,200 503 x 323 became 25,94 663 x 86; 120,150 400 x 260 became 23,92 701 x 124 (scroll
+bars kept). So `lvai_generate_vi` SKIPS the panel clean-up when the trailer names `left`, `top`,
+`width` or `height` (step `cleanUpPanel`, `skipped: true`, `reason: windowAuthored`); scroll bars or
+behavior alone do not skip it. On grpc the trailer is ignored and the answer says so
+(`windowTrailerIgnored`).
+
+### Visible and disabled (measured 2026-12-01)
+
+A control's or indicator's state is authored as attributes on pylabview:
+
+```xml
+<Control _name="Advanced" type="double" visible="false" ... />
+<Control _name="Apply" type="bool" disabled="grayed" style="latchWhenReleased" ... />
+```
+
+| attribute | values | ddo `objFlags` | VI Server |
+|---|---|---|---|
+| `visible` | absent / `true`, `false` | `0x8` set = not visible | `Visible` |
+| `disabled` | absent / `false`, `true`, `grayed` | none, `0x200`, `0x280` | `Disabled` 0, 1, 2 |
+
+**Where the bits live.** In the CONTROL RECORD's own `objFlags`: the fPDCO wrapper's child `ddo`
+(class `stdNum`, `stdBool`, `stdString`, ...). Never the fPDCO's own `objFlags` - those hold the
+connector-pane bits `0x10000`/`0x200`/`0x80`, the same numbers with another meaning. Every other
+bit of the field is kept; a record without `objFlags` gets one as its first child.
+
+**A typedef instance** (ddo class `typeDef`, the HOLDER) carries `0x8` on the holder and
+`0x200`/`0x80` on its BODY - the element of the holder's own `partsList` that is neither `label`
+nor `annex` (a DBL typedef's `stdNum`, partID 8010). Written on the holder, LabVIEW READS the
+disable bits right, but its next save MOVES them to the body - so the composer writes them on the
+body, and the reader accepts both. A `ctl=` typedef control is composed plain and REPLACED from the
+`.ctl` afterwards (step `controlLook`): measured on `State Num.ctl`, `{LV.Control} Replace` kept
+hidden, Disabled and Disabled and Grayed Out and saved them in LabVIEW's own layout (holder `0x8`,
+body `0x200`/`0x280`), so nothing is set again after the replace.
+
+**Evidence.** (a) 316 shipping example VIs scanned; the 7 that carry any of the bits match VI
+Server: `Resizable Panel with Splitter Bars.vi` three hidden strings `0x8`; AF Worker
+`Actor Core.vi` Worker Type `0x200` -> Disabled 1; Registration Map `Cleaning Service.vi` Hotel
+`0x200` -> 1; AF Customer `Actor Core.vi` Make Order `0x280` -> 2. (b) A composed fixture patched
+with numerics, Booleans, strings at `0x8`/`0x200`/`0x280`/`0x288` and typedefs (holder `0x8`, body
+`0x200`, holder `0x280`) loaded executable, VI Server read every value as written, and after
+LabVIEW's Save Instrument every bit stayed - except the holder's `0x280`, which moved to the body.
+(c) The same states composed from AIXML (`State Composed.vi`) read back identically through VI
+Server, executable. Fixtures and the reading helper: `tests\LabVIEWMCP.Tests\Fixtures\reader\fp-state`,
+`experiments\fp-state-measure`, `experiments\mech-action-measure\Read Control States.vi`.
+
+An unknown value (`disabled="yes"`) is refused by the composer and named first by
+`lvai_check_aixml` (`frontPanelStateUnknown`); on a `Constant` either attribute is ignored
+(`frontPanelStateOnConstant`, a warning). NI's schema has neither attribute and an undeclared
+one refuses the whole document (Error -2628), so on grpc `lvai_generate_vi` strips both and names
+the controls under `frontPanelStateIgnored`. Only top-level controls: an element INSIDE a cluster
+has its own record, which AIXML cannot address.
+
+### Caption (measured 2026-12-01)
+
+A control's or indicator's caption is authored as attributes on pylabview:
+
+```xml
+<Control _name="speed" type="double" caption="Speed [m/s]" ... />
+<Control _name="prompt" type="string" caption="Enter a name" captionVisible="false" ... />
+```
+
+| AIXML | caption part | label part | VI Server |
+|---|---|---|---|
+| no `caption` | none | as it is | `Caption.Text` = the label, `Caption.Visible` false |
+| `caption="T"` | text T, shown | hidden (`0x8`) | `Caption.Visible` true, `Label.Visible` false |
+| `caption="T" captionVisible="false"` | text T, hidden (`0x8`) | as it is | `Caption.Text` T, `Caption.Visible` false |
+
+**Why this form.** A shown caption replaces the label on the panel; every SHOWN caption in the
+vi.lib scan has its label hidden (3 of 3: `Create Directory Recursive.vi` "maximum path length"
+captioned "unused", `Append Numeric Table to Report.vi` "measurement system", ...), so one
+attribute says both. A hidden caption with its own text exists too (4 in the scan, File Dialog -
+LabVIEW Files.vi "prompt"), hence `captionVisible="false"`. A shown caption beside a shown label is
+not authorable - the reader writes such a control as `caption=` and a regeneration hides its label.
+`caption` is independent of `visible="false"` (the whole control) and of `disabled`. An empty
+`caption=""` is refused (`captionEmpty`), and so is `captionVisible` without `caption`
+(`captionVisibleWithoutCaption`); on a `Constant` it is ignored (`frontPanelStateOnConstant`).
+
+**Where it lives.** A caption is a PART of the control record's `partsList` (the fPDCO's `ddo`;
+for a typedef instance the HOLDER's own `partsList`): class `label`, partID 82, a copy of the label
+part (partID 16: masterPart, howGrow, image, colours, `textRec` with its flags and mode) with its
+own text and bounds, placed IMMEDIATELY BEFORE the label part - 7 of 7 LabVIEW-saved captions in
+500 vi.lib and example VIs (caption index 0, label index 1); `partsList elements=` counts it.
+Visibility is `0x8` in each part's own `objFlags`. The box sits at the label's top-left with the
+LABEL's height and the width of a panel label of that text (advances + 4). An ordinary control
+keeps its own bounds: LabVIEW's save left a 100 px string under its 185 px caption unchanged.
+
+**A typedef holder must contain its caption.** A caption box reaching beyond the holder's bounds
+loads, VI Server reads it, and LabVIEW logs `Nonfatal insanity ... Insane Type Definition(102) ...
+{graphics} (0x80)` (`Caption TD.vi`); the same VI with the HOLDER's bounds grown to the caption's
+right edge loads and reads clean (`Caption TD3.vi`), and `{LV.Control} Replace` of a captioned
+control with `State Num.ctl` makes exactly that: it KEPT the caption (shown, label hidden) and
+left the holder as wide as the caption's right edge (`Caption Replaced.vi`). So the composer grows
+a holder the same way, and a `ctl=` control's caption needs nothing after the replace.
+
+**A new part's uid comes from the composer's own allocation, over BOTH heaps.** A first
+hand-written caption took max(front-panel uids)+1, collided with a diagram signal and a zPlane
+object, and LabVIEW died on load ("Insane Diagram(3) in BDHP ... {sub}", DAbort, minidump).
+
+**Noise the reader leaves out.** Reading `Caption.Text` through VI Server CREATES a hidden caption
+part equal to the label on every control it reads, and the next save writes it (`Caption Saved.vi`
+has one on every control). The reader writes `caption` for a SHOWN caption, and a hidden one only
+when its text differs from the label.
+
+**Contradicted: "`error in (no error)` carries a caption in every vi.lib VI".** A front-panel
+recipe said so; on LabVIEW 2026 the scan found 264 `error in (no error)` controls and 0 with a
+caption part - probably files once read through VI Server, as above.
+
+**Evidence.** (a) The vi.lib/example scan (`experiments\fp-state-measure\scan_captions.py`) and VI
+Server agree on every caption read. (b) Captions patched into a composed VI (`Caption Patched.vi`)
+loaded clean, read back as written, and LabVIEW's save kept text, flags, bounds and part order
+(`Caption Saved.vi`). (c) `Caption Composed.vi`, composed from AIXML - three shown captions, a
+hidden one, one beside `disabled="true"`, an indicator - is executable, VI Server reads every
+caption and visibility as written, LabVIEW's log has no insanity line for it, and the reader
+writes the attributes back. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\caption`; reading
+helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute: on
+grpc both are stripped and the control named under `frontPanelStateIgnored`.
+
+### Display format (measured 2026-12-01)
+
+A numeric control's or indicator's display format is authored as one attribute on pylabview:
+
+```xml
+<Control _name="Register" type="uint16" format="%x" ... />
+<Indicator _name="Power" type="double" format="%.1f VA" ... />
+<Control _name="Gain" type="double" format="%.2f, max: 10" ... />
+```
+
+**Why this form.** The whole Display Format of a numeric - Format, Precision, Digits, SI/hex,
+the text around the number - is ONE string in the file, and LabVIEW derives the rest from it:
+VI Server's `Numeric Text.Format String` equals the file's string on every top-level numeric
+compared (16 VIs, helper `experiments\mech-action-measure\Read Numeric Formats.vi`), and
+`Format`/`Precision` follow (`%.2f` -> 0/2, `%.2p` -> 8/2 SI, `%#.3g` -> 9/3, `%x` -> 5,
+`%b` -> 3, `%o` -> 4, `%.3e` -> 1/3; `%.1f VA` -> 9/0 - the unit text maps onto neither, the
+string is what counts). So the attribute is the string, spelled as LabVIEW's own Format String.
+NI's AIXML has no such attribute (none on 7 911 controls of the cached exports); its schema is
+closed, so on grpc `format` is stripped and the control named under `frontPanelStateIgnored`.
+The value is TEXT like `description`: a raw comma and colon (the reader writes `\2C`, `\3A`), and
+a `<` - LabVIEW's time format `%<...>` - as `&lt;` like any XML attribute.
+
+**Where it lives.** The `<format>` of the control record's number-label part (class `numLabel`,
+partID 10) in its `partsList`; for a typedef instance the BODY's number label (the holder's
+`partsList` element that is neither `label` nor `annex`). pylabview writes it quoted (`"%.2f"`);
+a 4-character and a longer string round-tripped alike. Without `format` the composer writes what
+it always wrote - `%.0f` on an integer, `%#_g` on floating point (`adapt_numeric`, the donor
+parts) - and the reader writes `format` only when the string differs from that default, so a
+plain export stays clean. The default is per type: `%.0f` on a double is written back as `format="%.0f"`.
+
+**What takes it.** A plain numeric (record class `stdNum`) of `int8` ... `uint64`, `single`,
+`double`, `extended`, and a floating-point number with a unit (`double{m}`). An enum, a complex or
+fixed-point number, a slide, knob or ring carries a number label of its own that was NOT
+measured: `format` there is refused (`formatNotNumeric` in `lvai_check_aixml`, by name in the
+composer), and so is an empty string or one with no conversion (`formatInvalid`). The check is
+deliberately minimal: a `%` followed by flags, width, precision and one of `f e g d x o b u p`,
+or `%<`, somewhere in the string - LabVIEW keeps free text around it. On a `Constant` it is
+ignored (`frontPanelStateOnConstant`). A string the composer would refuse is never exported.
+Units are not touched: NI's `Numeric with Units.vi` keeps them out of the format string (`%.1f`),
+and `%.1f VA` is text, not a unit.
+
+**Integers.** `%x`, `%b`, `%o`, `%d` on int32/uint8/int16 composed, loaded executable, and VI
+Server read them as written (Format 5, 3, 4, and 9 for `%d`). The corpus carries `%d` 133 times,
+`%.0x`, `%.0b`, `%.0u`.
+
+**Typedefs.** A `ctl=` control is composed plain with its format and REPLACED from the `.ctl`
+afterwards (step `controlLook`):
+
+| `.ctl` | format after `{LV.Control} Replace` |
+|---|---|
+| plain typedef (`State Num.ctl`, `%#_g`) | the control's OWN (`%.3f`, `%.2p` kept) |
+| STRICT typedef (`State Num Strict.ctl`, `%.4f`) | the `.ctl`'s (`%.1f` and `%.2f` became `%.4f`) |
+
+So on a strict `ctl=` instance `format` is lost; `controlLook` names it (`formatKept: false`,
+`formatBefore`, `formatAfter`, `formatNote`) and sets nothing back - set the format in the strict
+`.ctl`. **Contradicted: "a strict typedef instance takes its `.ctl`'s format and LabVIEW replaces
+any other on load".** A strict instance patched to `%.2f` beside its `.ctl`'s `%.4f`
+(`Format Strict Saved.vi`) loaded executable, VI Server read `%.2f`, LabVIEW's save kept `%.2f`,
+no line in its log - LabVIEW 2026 does not re-sync a strict instance's format on load; only the
+Replace brings the `.ctl`'s. A plain typedef instance with its own format (`%.3f`, `%_4g` on
+`State Num.ctl` instances) loads and saves as written too. The reader writes a strict instance's
+format as it finds it.
+
+**Evidence.** (a) 602 numerics in 232 vi.lib/example VIs carry 21 distinct strings (`%.0f` 208,
+`%#_g` 135, `%d` 133, `%#.6g` 45, `%0.0f` 16, ...; `experiments\fp-state-measure\scan_formats.py`).
+(b) Formats patched into a composed VI (`Format Patched.vi`: `%.2f`, `%.2p`, `%.1f VA`, `%#.3g`,
+typedef instances `%.3f`, `%_4g`; `patch_format.py`) loaded as written and LabVIEW's Save
+Instrument kept every one (`Format Saved.vi`). (c) `Format Composed.vi`, composed from AIXML - int32
+`%x`, uint8 `%b`, int16 `%o`, int32 `%d`, double `%.2p`, `%.1f VA`, `%.2f A, max: 9`, an indicator
+`%#.4g`, single `%.3e`, extended `%.5f`, and two numerics with no format - is executable, VI Server
+read every string as written (the two without: `%#_g`, `%.0f`), and the reader writes back exactly
+the twelve formats. (d) `Format Composed TD.vi`: the same after the Replace in the table above.
+LabVIEW's log has no line at all for any of these loads, saves and replaces. Fixtures:
+`tests\LabVIEWMCP.Tests\Fixtures\reader\format`.
 
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 

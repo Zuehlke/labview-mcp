@@ -401,6 +401,111 @@ def test_type_checks(directory: str) -> None:
     check("parent-not-a-container" in codes, "uid_parent naming a Constant is an error", str(codes))
 
 
+def test_front_panel_state(directory: str) -> None:
+    print("\n[4b] visible= / disabled= on a Control or Indicator (measured 2026-12-01)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Control _name="ok" type="double" visible="false" disabled="grayed" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:4200.value"/>'
+        '<Indicator _name="on" type="double" disabled="true" visible="true" value="0"'
+        ' uid="4210" uid_parent="root" inputs="value:4200.value"/>'
+        '<Control _name="bad" type="bool" disabled="yes" value="false"'
+        ' uid="4220" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="k" type="double" visible="false" value="0"'
+        ' uid="4230" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "fpstate.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = [(f.code, f.uid) for f in lint.lint_file(path) if f.code.startswith("front-panel-state")]
+    check(sorted(found) == [("front-panel-state-on-constant", "4230"), ("front-panel-state-unknown", "4220")],
+          "an unknown disabled= value is an error, a state on a Constant a warning, the known ones pass",
+          str(found))
+
+
+def test_caption(directory: str) -> None:
+    print("\n[4c] caption= / captionVisible= on a Control or Indicator (measured 2026-12-01)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Control _name="ok" type="double" caption="Speed [m/s], 1: x" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:4200.value"/>'
+        '<Indicator _name="hid" type="double" caption="prompt" captionVisible="false" value="0"'
+        ' uid="4210" uid_parent="root" inputs="value:4200.value"/>'
+        '<Control _name="empty" type="bool" caption="" value="false"'
+        ' uid="4220" uid_parent="root" outputs="value:"/>'
+        '<Control _name="alone" type="bool" captionVisible="false" value="false"'
+        ' uid="4225" uid_parent="root" outputs="value:"/>'
+        '<Control _name="odd" type="bool" caption="c" captionVisible="no" value="false"'
+        ' uid="4226" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="k" type="double" caption="c" value="0"'
+        ' uid="4230" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "caption.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = sorted((f.code, f.uid) for f in lint.lint_file(path)
+                   if f.code.startswith(("front-panel-state", "caption")))
+    check(found == [("caption-empty", "4220"), ("caption-visible-without-caption", "4225"),
+                    ("front-panel-state-on-constant", "4230"), ("front-panel-state-unknown", "4226")],
+          "an empty caption, a lone captionVisible and an unknown value are errors, a caption on a "
+          "Constant a warning, the rest passes", str(found))
+
+
+def test_format(directory: str) -> None:
+    print("\n[4d] format= on a Control or Indicator (measured 2026-12-01)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Control _name="ok" type="int32" format="%x" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:"/>'
+        '<Indicator _name="unit" type="double" format="%.1f VA, max: 9" value="0"'
+        ' uid="4210" uid_parent="root" inputs="value:"/>'
+        '<Control _name="empty" type="double" format="" value="0"'
+        ' uid="4220" uid_parent="root" outputs="value:"/>'
+        '<Control _name="noconv" type="double" format="abc" value="0"'
+        ' uid="4225" uid_parent="root" outputs="value:"/>'
+        '<Control _name="text" type="string" format="%.2f" value=""'
+        ' uid="4226" uid_parent="root" outputs="value:"/>'
+        '<Control _name="enum" type="uint16{a,b}" format="%d" value="0"'
+        ' uid="4227" uid_parent="root" outputs="value:"/>'
+        '<Control _name="metres" type="double{m}" format="%.2f" value="0"'
+        ' uid="4228" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="k" type="double" format="%.2f" value="0"'
+        ' uid="4230" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "format.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = sorted((f.code, f.uid) for f in lint.lint_file(path)
+                   if f.code.startswith(("front-panel-state", "format")))
+    check(found == [("format-invalid", "4220"), ("format-invalid", "4225"), ("format-not-numeric", "4226"),
+                    ("format-not-numeric", "4227"), ("front-panel-state-on-constant", "4230")],
+          "an empty or conversion-less format and one on a string or enum are errors, one on a Constant "
+          "a warning, an integer, a unit text and a double with a unit pass", str(found))
+
+
+def test_window_trailer(directory: str) -> None:
+    print("\n[4e] <?lvmcp window?> place, size, scroll bars and behavior (measured 2026-12-01)")
+    body = ('<VI _name="probe.vi" description="d">'
+            '<Control _name="x" type="double" value="0" uid="4200" uid_parent="root" outputs="value:"/>'
+            "</VI>\n")
+    good = body + '<?lvmcp window left="-300" top="200" width="503" height="323" scrollBars="false" behavior="Modal"?>\n'
+    bad = body + ('<?lvmcp window left="1.5" top="20000" width="0" height="x" scrollBars="no" '
+                  'behavior="dialog" size="3"?>\n')
+    found = []
+    for name, doc in (("good", good), ("bad", bad)):
+        path = os.path.join(directory, "window-%s.xml" % name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(doc)
+        found.append(sorted((f.code, f.element) for f in lint.lint_file(path) if f.code.startswith("window-")))
+    check(found[0] == [], "a known window trailer passes", str(found[0]))
+    check(found[1] == [("window-trailer-unknown-key", "size")] + [
+        ("window-trailer-value-invalid", k) for k in ("behavior", "height", "left", "scrollBars", "top", "width")],
+          "every bad key and value of the window trailer is an error", str(found[1]))
+
+
 def test_escapes_and_required_outputs(directory: str) -> None:
     print("\n[5] a raw backslash in a value, and an explicitly required output")
 
@@ -781,6 +886,10 @@ def main() -> int:
     try:
         test_splitter()
         test_type_checks(directory)
+        test_front_panel_state(directory)
+        test_caption(directory)
+        test_format(directory)
+        test_window_trailer(directory)
         test_escapes_and_required_outputs(directory)
         test_case_tunnel_completeness(directory)
         test_measured_against_labview(directory)

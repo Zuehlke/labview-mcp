@@ -456,6 +456,7 @@ of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not a
 | create a NEW VI | AIXML (`lvai_generate_vi`) |
 | edit an EXISTING VI | `pylv_route` first; an AIXML edit is a FULL REGENERATION |
 | widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated |
+| a terminal's required/recommended/optional in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"connection"}` - in place; LabVIEW reads the wrapper flag; callers named (`docs/connector-pane-repair.md`) |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
 | a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |
@@ -516,7 +517,19 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
 (`switchWhenReleased`, `latchWhenReleased`, ...; `latched` is NI's Latch When Pressed), and
 `<?lvmcp window behavior="modal"?>` after `</VI>` makes a dialog. An existing VI:
 `lvai_set_vi_execution windowBehavior` - VI Server's write of the behavior changes nothing.
-`docs/aixml-reference.md` §9.
+A control's state is authored too (2026-12-01): `visible="false"`, `disabled="true"|"grayed"` on
+Control/Indicator, the ddo's own objFlags (a typedef: 0x8 on the holder, disable bits on its body);
+so is a CAPTION: `caption="text"` shows it and hides the label, `captionVisible="false"` keeps it
+hidden - a caption part (partID 82) before the label part, a typedef holder grown to contain it;
+so is a numeric's DISPLAY FORMAT: `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) is the number label's
+format string, from which LabVIEW derives Format and Precision - a STRICT `ctl=` typedef takes its
+`.ctl`'s on Replace (`formatKept: false`), a plain one keeps it;
+stripped and reported on grpc (`frontPanelStateIgnored`). The panel WINDOW too (2026-12-01):
+`<?lvmcp window left= top= width= height= scrollBars="false"?>` beside `behavior=`, VI Server's
+Panel Bounds (the content area) - the composer writes origin, pBounds, the pane's bounds, flags and
+four parts (with hidden scroll bars LabVIEW sizes from part 28); `lvai_generate_vi` skips the panel
+clean-up for it (Arrange FP moves and resizes the window); ignored and reported on grpc
+(`windowTrailerIgnored`). `docs/aixml-reference.md` §9.
 
 **Event structures:**
 - **A user event carries data and the handler reads it** - that is the DEFAULT (the user's rule);

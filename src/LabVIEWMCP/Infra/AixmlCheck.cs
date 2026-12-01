@@ -150,6 +150,8 @@ internal static class AixmlCheck
         CheckWebBrowserReference(root, findings);
         CheckXNodeWrittenAsNode(root, findings);
         CheckExecTrailer(xml, findings);
+        CheckWindowTrailer(xml, findings);
+        CheckFrontPanelState(root, findings);
         CheckPrimitiveForConstant(root, findings);
         CheckErrorStatusUnbundled(root, findings);
         CheckReservedRange(elements, findings);
@@ -1390,6 +1392,147 @@ internal static class AixmlCheck
                         + $"{key}=\"1\" or \"0\"."));
             }
         }
+    }
+
+    /// <summary>
+    /// The keys of the front panel window trailer, <c>&lt;?lvmcp window ...?&gt;</c> after
+    /// <c>&lt;/VI&gt;</c> (aixml2vi.py WINDOW_KEYS): VI Server's Panel Bounds as left/top/width/height,
+    /// scrollBars and the window behavior. The composer REFUSES any other key or a value it cannot
+    /// write, which costs a round trip - so both are named here first.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> WindowTrailerKeys =
+        ["left", "top", "width", "height", "scrollBars", "behavior"];
+
+    /// <summary>The window behaviors the composer writes (aixml2vi.py WINDOW_BEHAVIORS).</summary>
+    internal static readonly IReadOnlyList<string> WindowBehaviors = ["default", "floating", "floating/auto-hide", "modal"];
+
+    /// <summary>Largest panel width/height and |left|, |top| the composer takes (aixml2vi.py WINDOW_MAX_SIZE/POS).</summary>
+    internal const int WindowMaxSize = 16384, WindowMaxPos = 16384;
+
+    private static readonly Regex WindowTrailer = new(@"<\?lvmcp\s+window\s+([^?]*)\?>", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The window trailer (docs/aixml-reference.md "Panel window", measured 2026-12-01): every key
+    /// known, left/top/width/height integers (width and height 1..16384 px, the content area a
+    /// user sees), scrollBars true or false, behavior one of <see cref="WindowBehaviors"/>.
+    /// </summary>
+    private static void CheckWindowTrailer(string xml, List<Finding> findings)
+    {
+        var end = xml.LastIndexOf("</VI>", StringComparison.Ordinal);
+        if (end < 0) return;
+        foreach (Match trailer in WindowTrailer.Matches(xml, end))
+        {
+            foreach (Match pair in ExecPair.Matches(trailer.Groups[1].Value))
+            {
+                var (key, value) = (pair.Groups[1].Value, pair.Groups[2].Value);
+                string? problem = key switch
+                {
+                    "left" or "top" => !Regex.IsMatch(value, @"^-?\d+$") ? "is not an integer (pixels)"
+                        : Math.Abs(Pixels(value)) > WindowMaxPos
+                            ? $"lies beyond +-{WindowMaxPos} px" : null,
+                    "width" or "height" => !Regex.IsMatch(value, @"^-?\d+$") ? "is not an integer (pixels)"
+                        : Pixels(value) is < 1 or > WindowMaxSize
+                            ? $"must be 1..{WindowMaxSize} px - the panel's visible content area" : null,
+                    "scrollBars" => value is "true" or "false" ? null : "is not \"true\" or \"false\"",
+                    "behavior" => WindowBehaviors.Any(b => Squash(b) == Squash(value)) ? null
+                        : "is not one of " + string.Join(", ", WindowBehaviors),
+                    _ => null,
+                };
+                if (!WindowTrailerKeys.Contains(key))
+                    findings.Add(new Finding(Severity.Error, "windowTrailerUnknownKey",
+                        $"`{key}` in <?lvmcp window?> is not a window setting the composer writes, and it refuses " +
+                        "the whole document. Known: " + string.Join(", ", WindowTrailerKeys) + " - left/top/width/height " +
+                        "are VI Server's Panel Bounds (the content area, without the window frame)."));
+                else if (problem is not null)
+                    findings.Add(new Finding(Severity.Error, "windowTrailerValueInvalid",
+                        $"{key}=\"{value}\" in <?lvmcp window?> {problem}; the composer refuses the document."));
+            }
+        }
+
+        static string Squash(string s) => Regex.Replace(s.ToLowerInvariant(), "[^a-z]", "");
+        static long Pixels(string v) => long.TryParse(v, System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : long.MaxValue;
+    }
+
+    /// <summary>
+    /// <c>visible=</c> / <c>disabled=</c> / <c>captionVisible=</c> on a Control or Indicator
+    /// (<see cref="FrontPanelState"/>, measured 2026-12-01), and <c>caption=</c>: empty, or a
+    /// captionVisible without it, is an error. The composer REFUSES a value it does not know, which
+    /// costs a round trip - so it is named here first, as an error. On a Constant every one of them
+    /// is ignored by the composer: a warning. Kept equal to aixml_lint.check_front_panel_state.
+    /// </summary>
+    private static void CheckFrontPanelState(XElement root, List<Finding> findings)
+    {
+        foreach (var el in root.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" or "Constant"))
+        {
+            foreach (var (attribute, allowed) in FrontPanelState.Values)
+            {
+                if ((string?)el.Attribute(attribute) is not { } value) continue;
+                var label = UnescapeAixml((string?)el.Attribute("_name") ?? "");
+                if (el.Name.LocalName == "Constant")
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{label}' carries {attribute}=\"{value}\": a diagram constant has no front-panel "
+                        + "state, and the composer ignores it. Remove it.",
+                        (string?)el.Attribute("uid")));
+                else if (!allowed.Contains(value, StringComparer.Ordinal))
+                    findings.Add(new Finding(Severity.Error, "frontPanelStateUnknown",
+                        $"{el.Name.LocalName} '{label}': {attribute}=\"{value}\" is not one of "
+                        + string.Join(", ", allowed.Select(a => $"\"{a}\""))
+                        + " - the composer refuses the whole document. " + (attribute == "captionVisible"
+                            ? "captionVisible=\"false\" keeps the caption hidden; omit it for a shown caption."
+                            : "disabled=\"true\" is Disabled, disabled=\"grayed\" Disabled and Grayed Out, "
+                              + "visible=\"false\" hidden; omit either for the default (visible, enabled)."),
+                        (string?)el.Attribute("uid")));
+            }
+            // caption= is free TEXT: a Constant has none, an empty one and a captionVisible
+            // without it are refused by the composer (aixml2vi.caption_wanted)
+            var uid = (string?)el.Attribute("uid");
+            var name = UnescapeAixml((string?)el.Attribute("_name") ?? "");
+            var caption = (string?)el.Attribute(FrontPanelState.CaptionAttribute);
+            if (el.Name.LocalName == "Constant")
+            {
+                if (caption is not null)
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{name}' carries caption=\"{caption}\": a diagram constant has no caption, and "
+                        + "the composer ignores it. Remove it.", uid));
+                if ((string?)el.Attribute(FrontPanelState.FormatAttribute) is { } constantFormat)
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{name}' carries format=\"{constantFormat}\": the composer writes a display format "
+                        + "on a front-panel Control or Indicator only and ignores it here. Remove it.", uid));
+                continue;
+            }
+            CheckDisplayFormat(el, name, uid, findings);
+            if (caption is { Length: 0 })
+                findings.Add(new Finding(Severity.Error, "captionEmpty",
+                    $"{el.Name.LocalName} '{name}': caption=\"\" - the composer refuses the whole document. A "
+                    + "caption needs text; omit caption= for none (the label is shown).", uid));
+            else if (caption is null && el.Attribute("captionVisible") is not null)
+                findings.Add(new Finding(Severity.Error, "captionVisibleWithoutCaption",
+                    $"{el.Name.LocalName} '{name}': captionVisible= without caption= - the composer refuses the "
+                    + "whole document. caption=\"text\" is a shown caption (label hidden); add "
+                    + "captionVisible=\"false\" for a hidden caption with its own text.", uid));
+        }
+    }
+
+    /// <summary>
+    /// <c>format=</c> on a Control or Indicator (<see cref="FrontPanelState.FormatTypes"/>, measured
+    /// 2026-12-01): the composer REFUSES an empty string, one with no numeric conversion and a
+    /// non-numeric type - each named here first, as an error. Deliberately minimal: text around the
+    /// conversion (<c>%.1f VA</c>) is LabVIEW's. Kept equal to aixml_lint.check_front_panel_state.
+    /// </summary>
+    private static void CheckDisplayFormat(XElement el, string name, string? uid, List<Finding> findings)
+    {
+        if ((string?)el.Attribute(FrontPanelState.FormatAttribute) is not { } raw) return;
+        var format = UnescapeAixml(raw);
+        if (FrontPanelState.FormatProblem(format) is { } problem)
+            findings.Add(new Finding(Severity.Error, "formatInvalid",
+                $"{el.Name.LocalName} '{name}': {problem} - the composer refuses the whole document.", uid));
+        else if (!FrontPanelState.TakesFormat((string?)el.Attribute("type")))
+            findings.Add(new Finding(Severity.Error, "formatNotNumeric",
+                $"{el.Name.LocalName} '{name}': format= on type \"{(string?)el.Attribute("type")}\" - a display format "
+                + "is written on a numeric control only (int8 ... uint64, single, double, extended, a floating-point "
+                + "number with a unit); enums, complex and fixed-point are not measured. The composer refuses the "
+                + "whole document. Remove it.", uid));
     }
 
     /// <summary>The longest diagram comment measured rendering whole; kept equal to the lint's.</summary>

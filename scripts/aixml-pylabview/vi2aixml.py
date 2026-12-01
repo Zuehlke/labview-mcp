@@ -1928,6 +1928,27 @@ class Reader:
                             if pt.get("class") == "annex" and pt.findtext("rsrcID")), None)
                 if rid:
                     el.set("style", "graph" + rid)
+            # VISIBLE and DISABLED, from the control record's own objFlags (aixml2vi.FP_DISABLED:
+            # 0x8 hidden; 0x200 disabled, 0x280 grayed - for a typedef on the holder or its body,
+            # LabVIEW reads both). NI's export writes neither; measured 2026-12-01
+            visible, disabled = aixml2vi.read_fp_state(ddo)
+            if visible is not None:
+                el.set("visible", visible)
+            if disabled is not None:
+                el.set("disabled", disabled)
+            # CAPTION, from the record's caption part (aixml2vi.CAPTION_PART_ID): a shown one as
+            # caption=, a hidden one only when its text is not the label's (VI Server leaves hidden
+            # copies of the label behind) as caption= captionVisible="false"; measured 2026-12-01
+            caption, caption_visible = aixml2vi.read_caption(ddo, label_text(ddo))
+            if caption is not None:
+                el.set("caption", escape_description(caption))
+            if caption_visible is not None:
+                el.set("captionVisible", caption_visible)
+            # DISPLAY FORMAT, the number label's format string (aixml2vi.FORMAT_DEFAULTS): only on
+            # a plain numeric, and only when it is not the composer's default; measured 2026-12-01
+            fmt = aixml2vi.read_format(ddo, tree)
+            if fmt is not None:
+                el.set("format", escape_description(fmt))
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")
@@ -4997,9 +5018,13 @@ def main(argv):
             keep.append(("InStBit4", ins.get("InStBit4")))
         if keep:
             text += '\n<?lvmcp exec %s?>' % " ".join('%s="%s"' % kv for kv in keep)
-    wb = window_behavior(reader.b.main.find("LVSR/Section/Flags12"))
-    if wb:
-        text += '\n<?lvmcp window behavior="%s"?>' % wb
+    # the front panel WINDOW: behavior (LVSR Flags12) and its place, size and scroll bars (VI Server's
+    # Panel Bounds, read from the FPHb root and its top-level pane) - one trailer, left out when both
+    # are the composer's defaults (aixml2vi.window_trailer)
+    wt = aixml2vi.window_trailer(aixml2vi.read_panel_window(reader.b.fp),
+                                 window_behavior(reader.b.main.find("LVSR/Section/Flags12")))
+    if wt:
+        text += "\n" + wt
     for el, names in getattr(reader, "class_refs", []):
         # the CLASS of each ref{UDClassInst} in that element's type, in the order the type writes
         # them - AIXML names none, and without it no class-typed terminal could be composed

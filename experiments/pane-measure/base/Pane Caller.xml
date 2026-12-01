@@ -1,0 +1,7 @@
+<VI _name="Pane Caller.vi" description="Fixture caller; leaves B and X of Pane Subject.vi unwired.">
+  <FreeLabel comment="Fixture: B and X left unwired" uid="cmt" uid_parent="root"/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from the caller; chained through Pane Subject.vi." outputs="value:ein.value" type="cluster{bool.status,int32.code,string.source}" uid="ein" uid_parent="root" value="[false,0,]"/>
+  <Constant _name="A" outputs="value:ca.value" type="double" uid="ca" uid_parent="root" value="1"/>
+  <Call target="Pane Subject.vi" inputs="A:ca.value,error in:ein.value" outputs="error out:sub.error out" uid="sub" uid_parent="root"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="Error out of Pane Subject.vi." inputs="value:sub.error out" type="cluster{bool.status,int32.code,string.source}" uid="eout" uid_parent="root" value="[false,0,]"/>
+</VI>

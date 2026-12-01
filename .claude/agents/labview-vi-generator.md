@@ -67,6 +67,23 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `latchUntilReleased`; a dialog VI gets `<?lvmcp window behavior="modal"?>` after `</VI>`
   (`floating`, `floating/auto-hide` too). An EXISTING VI: `lvai_set_vi_execution windowBehavior`.
   VI Server's write of `Front Panel Window:Behavior` changes nothing. docs/aixml-reference.md §9.
+  A spec's panel PLACE, SIZE or hidden scroll bars go into the same trailer (pylabview,
+  2026-12-01): `<?lvmcp window left="300" top="200" width="503" height="323" scrollBars="false"
+  behavior="modal"?>` - left/top/width/height are VI Server's Panel Bounds, the content area
+  without the frame; every key optional. `lvai_generate_vi` then skips the panel clean-up
+  (`reason: windowAuthored`), which would move and resize the window - arrange the controls inside
+  it yourself. Never a Property Node at start-up for it. docs/aixml-reference.md §9 "Panel window".
+- **A control's start-up state is AUTHORED too** (pylabview, measured 2026-12-01): on a
+  `<Control>` or `<Indicator>`, `visible="false"` hides it and `disabled="true"` (disabled) or
+  `disabled="grayed"` (disabled and grayed out) disables it - a button the spec enables only
+  later, an advanced field shown on demand. Write it into the AIXML instead of a Property Node at
+  start-up; the VI then changes it at run time through a reference as usual. A spec's display
+  text that differs from the control's name is `caption="Speed [m/s]"` (shown, label hidden;
+  `captionVisible="false"` keeps it hidden) - never a renamed label. A spec's number display -
+  two decimals, hex, SI prefix, a unit text - is `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) on a
+  numeric, never a Property Node at start-up; on a STRICT `ctl=` typedef the `.ctl`'s format wins.
+  NI's gRPC route strips all of them (`frontPanelStateIgnored`). docs/aixml-reference.md §9
+  "Visible and disabled", "Caption", "Display format".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel

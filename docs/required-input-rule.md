@@ -9,6 +9,10 @@ The reason is the user's: a VI nobody has to wire can be dropped on a diagram an
 required input forces it into the data flow, or a constant in front of it where that is the
 logical implementation.
 
+An existing VI's flag changes only when the user asks for exactly that (2026-12-01): then in place
+with `pylv_apply` `{"op":"connection"}`, never as part of another edit and never to retrofit this
+rule - `docs/connector-pane-repair.md`, "Required / recommended / optional, changed in place".
+
 ## Where it is enforced
 
 | | new VI | existing VI |

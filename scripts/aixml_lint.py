@@ -1799,6 +1799,160 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
     return findings
 
 
+#: visible= / disabled= / captionVisible= on a Control or Indicator - the pylabview composer's
+#: extension (measured 2026-12-01, docs/aixml-reference.md "Visible and disabled", "Caption"); kept
+#: equal to FrontPanelState.Values on the C# side and aixml2vi.FP_VISIBLE / FP_DISABLED /
+#: CAPTION_VISIBLE. caption= itself is free text.
+FRONT_PANEL_STATE_VALUES = {"visible": ("true", "false"), "disabled": ("false", "true", "grayed"),
+                            "captionVisible": ("true", "false")}
+
+
+#: format= on a Control or Indicator - a numeric's display format string (measured 2026-12-01,
+#: docs/aixml-reference.md "Display format"); kept equal to FrontPanelState.FormatTypes /
+#: FormatConversion on the C# side and aixml2vi.FORMAT_INT_TYPES / FORMAT_FLOAT_TYPES /
+#: FORMAT_CONVERSION. A floating-point type may carry a unit (double{m}); an integer with braces is
+#: an enum.
+FORMAT_TYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
+                "single", "double", "extended")
+FORMAT_CONVERSION = re.compile(r"%(?:<|[-+#0 ^_]*\d*(?:[._]\d+)?[fegdxobup])", re.IGNORECASE)
+
+
+def format_problem(fmt: str) -> str | None:
+    """Why an (unescaped) format string is refused; None when the composer takes it."""
+    if fmt == "":
+        return 'format="" - a display format needs a conversion such as %.2f; omit format= for the default'
+    if not FORMAT_CONVERSION.search(fmt):
+        return (f'format="{fmt}" has no numeric conversion - it needs % plus one of f e g d x o b u p '
+                "(%.2f, %#.3g, %x, %.2p ...) or a time format %<...>")
+    return None
+
+
+def takes_format(type_: str | None) -> bool:
+    t = (type_ or "").strip()
+    bare = t.split("{", 1)[0]
+    if bare not in FORMAT_TYPES:
+        return False
+    return "{" not in t or bare in ("single", "double", "extended")
+
+
+def check_front_panel_state(elements: list[_El]) -> list[Finding]:
+    """An unknown `visible=` / `disabled=` / `captionVisible=` value on a Control or Indicator - the
+    composer refuses the whole document for it - an empty `caption=` or a `captionVisible=` without
+    one (refused too), and any of them on a Constant, where the composer ignores it.
+    Kept equal to AixmlCheck.CheckFrontPanelState."""
+    findings: list[Finding] = []
+    for e in elements:
+        if e.tag not in ("Control", "Indicator", "Constant"):
+            continue
+        for attr, allowed in FRONT_PANEL_STATE_VALUES.items():
+            value = e.el.get(attr)
+            if value is None:
+                continue
+            if e.tag == "Constant":
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'{attr}="{value}" on a Constant: a diagram constant has no front-panel state, '
+                    "and the composer ignores it. Remove it."))
+            elif value not in allowed:
+                findings.append(Finding(
+                    "error", "front-panel-state-unknown", e.uid, e.label(), e.path,
+                    f'{attr}="{value}" is not one of ' + ", ".join(f'"{a}"' for a in allowed)
+                    + " - the composer refuses the whole document. "
+                    + ('captionVisible="false" keeps the caption hidden; omit it for a shown caption.'
+                       if attr == "captionVisible" else
+                       'disabled="true" is Disabled, disabled="grayed" Disabled and Grayed Out, '
+                       'visible="false" hidden; omit either for the default (visible, enabled).')))
+        # caption= is free TEXT (aixml2vi.caption_wanted): none on a Constant, never empty, and
+        # captionVisible= only beside it - kept equal to AixmlCheck.CheckFrontPanelState
+        caption = e.el.get("caption")
+        if e.tag == "Constant":
+            if caption is not None:
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'caption="{caption}" on a Constant: a diagram constant has no caption, and the '
+                    "composer ignores it. Remove it."))
+            if e.el.get("format") is not None:
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'format="{e.el.get("format")}" on a Constant: the composer writes a display format on a '
+                    "front-panel Control or Indicator only and ignores it here. Remove it."))
+            continue
+        # format= (aixml2vi.format_wanted): a conversion in it, and a numeric type - kept equal to
+        # AixmlCheck.CheckDisplayFormat
+        fmt = e.el.get("format")
+        if fmt is not None:
+            problem = format_problem(unescape(fmt))
+            if problem:
+                findings.append(Finding(
+                    "error", "format-invalid", e.uid, e.label(), e.path,
+                    problem + " - the composer refuses the whole document."))
+            elif not takes_format(e.el.get("type")):
+                findings.append(Finding(
+                    "error", "format-not-numeric", e.uid, e.label(), e.path,
+                    f'format= on type "{e.el.get("type")}" - a display format is written on a numeric '
+                    "control only (int8 ... uint64, single, double, extended, a floating-point number "
+                    "with a unit); enums, complex and fixed-point are not measured. The composer refuses "
+                    "the whole document. Remove it."))
+        if caption == "":
+            findings.append(Finding(
+                "error", "caption-empty", e.uid, e.label(), e.path,
+                'caption="" - the composer refuses the whole document. A caption needs text; omit '
+                "caption= for none (the label is shown)."))
+        elif caption is None and e.el.get("captionVisible") is not None:
+            findings.append(Finding(
+                "error", "caption-visible-without-caption", e.uid, e.label(), e.path,
+                'captionVisible= without caption= - the composer refuses the whole document. '
+                'caption="text" is a shown caption (label hidden); add captionVisible="false" for a '
+                "hidden caption with its own text."))
+    return findings
+
+
+# The front panel window trailer, `<?lvmcp window ...?>` after </VI> (aixml2vi.WINDOW_KEYS):
+# left/top/width/height are VI Server's Panel Bounds (the content area a user sees), scrollBars
+# true|false, behavior one of WINDOW_BEHAVIORS. The composer REFUSES any other key or value - kept
+# equal to AixmlCheck.CheckWindowTrailer (measured 2026-12-01, docs/aixml-reference.md "Panel window").
+WINDOW_TRAILER_KEYS = ("left", "top", "width", "height", "scrollBars", "behavior")
+WINDOW_BEHAVIORS = ("default", "floating", "floating/auto-hide", "modal")
+WINDOW_MAX_SIZE = 16384
+WINDOW_MAX_POS = 16384
+
+
+def check_window_trailer(text: str) -> list[Finding]:
+    """An unknown key or a value the composer cannot write in the window trailer."""
+    findings: list[Finding] = []
+    end = text.rfind("</VI>")
+    if end < 0:
+        return findings
+    squash = lambda s: re.sub("[^a-z]", "", s.lower())  # noqa: E731
+    for m in re.finditer(r'<\?lvmcp\s+window\s+([^?]*)\?>', text[end:]):
+        for key, value in re.findall(r'(\w+)="([^"]*)"', m.group(1)):
+            problem = None
+            if key not in WINDOW_TRAILER_KEYS:
+                findings.append(Finding(
+                    "error", "window-trailer-unknown-key", None, key, "<?lvmcp window?>",
+                    f"`{key}` in <?lvmcp window?> is not a window setting the composer writes, and it "
+                    "refuses the whole document. Known: " + ", ".join(WINDOW_TRAILER_KEYS)
+                    + " - left/top/width/height are VI Server's Panel Bounds (the content area, without "
+                    "the window frame)."))
+                continue
+            if key in ("left", "top", "width", "height"):
+                if not re.fullmatch(r"-?\d+", value):
+                    problem = "is not an integer (pixels)"
+                elif key in ("width", "height") and not 1 <= int(value) <= WINDOW_MAX_SIZE:
+                    problem = f"must be 1..{WINDOW_MAX_SIZE} px - the panel's visible content area"
+                elif key in ("left", "top") and abs(int(value)) > WINDOW_MAX_POS:
+                    problem = f"lies beyond +-{WINDOW_MAX_POS} px"
+            elif key == "scrollBars" and value not in ("true", "false"):
+                problem = 'is not "true" or "false"'
+            elif key == "behavior" and squash(value) not in {squash(b) for b in WINDOW_BEHAVIORS}:
+                problem = "is not one of " + ", ".join(WINDOW_BEHAVIORS)
+            if problem:
+                findings.append(Finding(
+                    "error", "window-trailer-value-invalid", None, key, "<?lvmcp window?>",
+                    f'{key}="{value}" in <?lvmcp window?> {problem}; the composer refuses the document.'))
+    return findings
+
+
 def check_non_finite_constants(elements: list[_El]) -> list[Finding]:
     """A double Constant whose value is NaN or infinity. NI's ValidateAIXML refuses it,
     "Unrecognized or unsupported attribute set in Constant" - measured 2026-10-27 for `nan`,
@@ -2068,6 +2222,12 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
     findings += check_indicator_values(elements)
     findings += check_timestamp_values(elements)
     findings += check_non_finite_constants(elements)
+    findings += check_front_panel_state(elements)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            findings += check_window_trailer(f.read())
+    except OSError:
+        pass
     findings += check_comment_length(elements)
     findings += check_control_read_before_wait(elements)
     findings += check_web_browser_reference(elements)

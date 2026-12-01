@@ -45,6 +45,27 @@ costs a regeneration. This script does the half that regeneration CANNOT do.
 usage:
   pylv-conpane.py <bundle|main.xml> --show
   pylv-conpane.py <bundle|main.xml> --pattern <conId>      change pattern, keep every conIdx
+  pylv-conpane.py <bundle|main.xml> --connection=<required|recommended|optional>=<label> [...]
+                                                           change a terminal's connection in place
+
+--connection, MEASURED on LabVIEW 2026, 2026-12-01 (experiments/pane-measure/). A pane terminal's
+Required / Recommended / Optional is held in THREE places, which agree in every file LabVIEW saved -
+2638 pane terminals in 477 NI VIs (vi.lib Utility, AdvancedString, Analysis and the Design Patterns
+examples): 2157 recommended, 365 required, 116 optional, all three places identical:
+  1. the control's fPDCO wrapper `objFlags` on the front-panel heap: 0x80 required, 0x200
+     recommended, neither optional (other bits kept: 0x10000 on the pane, 0x1 indicator, 0x1000
+     dynamic dispatch, ...);
+  2. the slot `Flags` of the Function TypeDesc CONP names (CONP -> consolidated TypeID -> VCTP
+     TopLevel -> FlatTypeID): 0x1000 required, 0x0800 recommended (other bits kept: 0x0100 output,
+     0x0200, 0x0400, ...);
+  3. the same slot of the Function TypeDesc CPC2 names - a DIFFERENT flat type in 2636 of 2638.
+LabVIEW READS ONLY THE WRAPPER: a caller wiring only A went broken ("required input 'B' is not
+wired") with B required in all three places AND with only the wrapper changed, stayed executable
+with only the two slot words changed, and an output made required broke it with "required output
+'X' is not wired". LabVIEW's own save makes the slot words follow the wrapper. The caller's copy of
+the callee's flags plays no part. All three are written anyway, so the file reads as LabVIEW saves
+it. BDPW's password salt uses the CPC2 type's terminal COUNTS, not flags - but a password-protected
+VI is refused all the same. Only on an explicit request: an existing VI keeps its flags otherwise.
 
 `--show` is read-only. `--pattern` rewrites the bundle in place; run `pylv_rebuild` afterwards,
 and remember that `pylv_rebuild` reporting `ok` verifies nothing - measure the result with
@@ -59,6 +80,7 @@ HOW FAR EACH MODE IS VERIFIED, 2026-08-24:
 """
 
 import argparse
+import html
 import os
 import re
 import sys
@@ -519,13 +541,162 @@ def show(pane, slots):
 
 # --------------------------------------------------------------------------- main
 
+# --------------------------------------------------------------------------- connection
+
+# wrapper objFlags (front-panel heap) and slot Flags (both Function types), per connection
+WRAPPER_BITS = {"required": 0x80, "recommended": 0x200, "optional": 0}
+WRAPPER_MASK = 0x80 | 0x200
+SLOT_BITS = {"required": REQUIRED, "recommended": RECOMMENDED, "optional": 0}
+SLOT_MASK = REQUIRED | RECOMMENDED
+WRAPPER_DYNAMIC = 0x1000    # a dynamic dispatch terminal: its connection is fixed by dispatch
+
+
+def wrapper_word(value):
+    return "required" if value & 0x80 else "recommended" if value & 0x200 else "optional"
+
+
+def slot_word(value):
+    return "required" if value & REQUIRED else "recommended" if value & RECOMMENDED else "optional"
+
+
+def password_state(main_text):
+    """None when the block diagram carries no password, else what the BDPW block says.
+
+    pylabview writes `Text=` when it recognised the password (an empty one is `Text=""`) and
+    `Hash=` when it did not."""
+    m = re.search(r"<BDPW>.*?<Password([^>]*)/>", main_text, re.S)
+    if not m:
+        return None
+    attrs = m.group(1)
+    if re.search(r'\sText=""', attrs):
+        return None
+    return "a password is set (%s)" % attrs.strip()
+
+
+def pane_flat_id(main_text, block):
+    """The flat type id of the Function TypeDesc that CONP or CPC2 names."""
+    m = re.search(r"<%s>.*?<TypeDesc TypeID=\"(\d+)\"" % block, main_text, re.S)
+    if not m:
+        raise SystemExit("no %s block - this VI has no connector pane type" % block)
+    top = re.search(r'<TypeDesc Index="%s" FlatTypeID="(\d+)" />' % m.group(1), main_text)
+    if not top:
+        raise SystemExit("%s names consolidated type %s, which VCTP's TopLevel does not list"
+                         % (block, m.group(1)))
+    return int(top.group(1))
+
+
+def slot_span(main_text, flat_id, idx):
+    """(start, end, flags) of slot idx's Flags value in flat Function type flat_id."""
+    start, _, _, children = locate_flat_function(main_text, flat_id)
+    if idx >= len(children):
+        raise SystemExit("FlatTypeID %d has %d slots; conIdx %d is not one of them"
+                         % (flat_id, len(children), idx))
+    pos = FUNC_OPEN_RE.search(main_text, start).end()
+    for _ in range(idx):
+        pos = CHILD_RE.match(main_text, pos).end()
+    child = CHILD_RE.match(main_text, pos)
+    a, b = child.span("flags")
+    return a, b, int(child.group("flags"), 0)
+
+
+def set_connections(bundle, requests):
+    """Write each (label, connection) into all three places; every other bit kept."""
+    state = password_state(bundle.main)
+    if state:
+        raise SystemExit("REFUSED: the block diagram is password-protected - %s. This tool does "
+                         "not edit a password-protected VI." % state)
+    if bundle.fp is None:
+        raise SystemExit("no front-panel heap in the bundle - nothing carries a connector pane")
+
+    _, cons, _ = read_conpane(bundle.fp)
+    names = {uid: html.unescape(n) for uid, n in read_dco_names(bundle.fp).items()}
+    by_label = {}
+    for idx, uid in sorted(cons.items()):
+        by_label.setdefault(names.get(uid, "?"), []).append((idx, uid))
+    on_pane = ", ".join("'%s'" % n for n in sorted(by_label))
+
+    plan = []
+    for label, need in requests:
+        if need not in WRAPPER_BITS:
+            raise SystemExit("'%s' is not a connection - it is required, recommended or optional"
+                             % need)
+        hits = by_label.get(label)
+        if not hits:
+            raise SystemExit("no terminal labelled '%s' on the connector pane. The pane carries: %s"
+                             % (label, on_pane))
+        if len(hits) > 1:
+            raise SystemExit("'%s' is ambiguous: %d pane terminals carry that label (conIdx %s). "
+                             "Nothing was changed." % (label, len(hits),
+                                                      ", ".join(str(i) for i, _ in hits)))
+        idx, uid = hits[0]
+        m = re.search(r'<SL__arrayElement class="fPDCO" uid="%d">\s*<objFlags>(\d+)</objFlags>'
+                      % uid, bundle.fp)
+        if not m:
+            raise SystemExit("terminal '%s' (fPDCO uid %d) carries no objFlags - not a pane "
+                             "terminal as LabVIEW writes one; nothing was changed" % (label, uid))
+        if int(m.group(1)) & WRAPPER_DYNAMIC:
+            raise SystemExit("REFUSED: '%s' is a DYNAMIC DISPATCH terminal - its connection is "
+                             "fixed by dispatch and is not changed here. Nothing was changed."
+                             % label)
+        plan.append((label, need, idx, uid))
+
+    flats = {"CONP": pane_flat_id(bundle.main, "CONP"), "CPC2": pane_flat_id(bundle.main, "CPC2")}
+    for label, need, idx, uid in plan:
+        m = re.search(r'<SL__arrayElement class="fPDCO" uid="%d">\s*<objFlags>(\d+)</objFlags>'
+                      % uid, bundle.fp)
+        old = int(m.group(1))
+        new = (old & ~WRAPPER_MASK) | WRAPPER_BITS[need]
+        bundle.fp = bundle.fp[:m.start(1)] + str(new) + bundle.fp[m.end(1):]
+        parts = ["wrapper objFlags 0x%X -> 0x%X" % (old, new)]
+        was = wrapper_word(old)
+        done = set()
+        for block in ("CONP", "CPC2"):
+            flat = flats[block]
+            a, b, old_slot = slot_span(bundle.main, flat, idx)
+            new_slot = (old_slot & ~SLOT_MASK) | SLOT_BITS[need]
+            if flat not in done:
+                bundle.main = bundle.main[:a] + "0x%04X" % new_slot + bundle.main[b:]
+                done.add(flat)
+            parts.append("%s slot (flat %d) 0x%04X -> 0x%04X%s"
+                         % (block, flat, old_slot, new_slot,
+                            "" if slot_word(old_slot) == was else
+                            " (was %s here, %s in the wrapper)" % (slot_word(old_slot), was)))
+        kind = "output" if slot_span(bundle.main, flats["CONP"], idx)[2] & IS_OUTPUT else "input"
+        print("%s (conIdx %d, %s): %s -> %s%s; %s"
+              % (label, idx, kind, was, need, " (unchanged)" if was == need else "",
+                 "; ".join(parts)))
+    bundle.save()
+    if any(need == "required" for _, need, _, _ in plan):
+        print("WARNING: a caller that leaves a now-REQUIRED terminal unwired is BROKEN after this "
+              "(LabVIEW: \"required input/output '<label>' is not wired\"). Check every caller with "
+              "lvai_exec_state.")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(add_help=True, description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("bundle")
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--pattern", type=int)
+    ap.add_argument("--connection", action="append", default=[],
+                    metavar="CONNECTION=LABEL",
+                    help="required|recommended|optional, '=', the terminal's label; repeatable. "
+                         "Pass it as --connection=required=B so a label may start with '-'.")
     args = ap.parse_args(argv)
+
+    if args.connection:
+        if args.show or args.pattern:
+            raise SystemExit("--connection is a mode of its own; do not combine it with "
+                             "--show or --pattern")
+        requests = []
+        for spec in args.connection:
+            need, sep, label = spec.partition("=")
+            if not sep or not label:
+                raise SystemExit("--connection takes CONNECTION=LABEL, e.g. --connection=required=B;"
+                                 " got '%s'" % spec)
+            requests.append((label, need.strip().lower()))
+        set_connections(Bundle(args.bundle), requests)
+        return 0
 
     geometry = load_geometry()
     bundle = Bundle(args.bundle)
