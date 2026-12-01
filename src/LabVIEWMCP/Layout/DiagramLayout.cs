@@ -1730,7 +1730,11 @@ internal static class DiagramLayout
         // by the SOURCE's terminal too: a local variable's own terminal carries no error name, so
         // the edge into DQMH's `error out` local is not an error edge by its sink
         static bool Err(Edge e) => e.Error || (e.FromTerm is { } t && IsError(t.Name));
-        return g.Out(n).Count == 0
+        // "no border" as well: a node whose wire leaves by the RIGHT border passes something on.
+        // Unchecked until 2026-12-01, the For Loop of Process Samples.vi took Classify Value - its
+        // error out to the shift register, its Mode to an output tunnel - for a sink, put it 22 px
+        // over the rail, and the error wire climbed to it and dropped back (docs/diagram-layout.md 7h)
+        return g.Out(n).Count == 0 && !g.FeedsRight.Contains(n)
                && g.In(n).Where(e => e.From != n && Err(e)).ToList() is { Count: > 0 } ins
                // carried on elsewhere: to another node, or out by the right border
                && ins.All(e => g.FeedsRight.Contains(e.From) || g.Out(e.From).Any(o => Err(o) && o.To != n));

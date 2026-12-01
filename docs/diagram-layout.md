@@ -1747,3 +1747,21 @@ Button.vi` 799 x 183 -> 799 x 190 px, its message constants now stand over the s
 Session and Controls wires run free below them in all three frames; `Main.vi` 2001 x 1043 -> 2001
 x 990, the Error frame's wire into `%s` crossing nothing; the ATM main VI unchanged in size. All
 objects where planned, all three VIs executable; the whole test gate 4809 of 4809.
+
+### 7h. A node that passes its error out by the border is on the rail, 2026-12-01
+
+**Symptom (7b).** In `Process Samples.vi`'s For Loop the error wire entered on the shift
+register, ran through Scale Sample and then climbed 22 px to Classify Value and dropped back to the
+right register.
+
+**Cause.** `IsErrorBranchSink` - meant for a node that only READS the error, such as DQMH's
+`error out` local (section 6i) - asked whether the node had wires out to other NODES, not whether
+it had wires out by the right border, as its own comment says ("no wire out, no border").
+Classify Value sends its error to the right shift register and its Mode to an output tunnel,
+both border wires, so it looked like a sink and was stacked over the rail. Now a node in
+`FeedsRight` is no sink.
+
+**Measured in the planner** on the real dump `process-samples-ours.txt` (test
+`LayoutLoopRailTests`): Scale Sample's and Classify Value's `error in` planned at 150 and 128 px
+before, at 150 and 150 now. All 161 layout tests pass, the `error out` local rule
+(`An_error_local_the_chain_only_branches_into_sits_above_the_rail`) among them.
