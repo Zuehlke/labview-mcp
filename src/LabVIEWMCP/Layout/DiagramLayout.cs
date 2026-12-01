@@ -521,6 +521,30 @@ internal static class DiagramLayout
                         x = Math.Max(x, pp.X + Size(ctx, e.From).W + gap + (pc == c - 1 ? Lanes(c - 1) : 0));
                 return x;
             }
+            // the least x at which the constants hanging left of n leave a lane free for each wire
+            // that climbs or drops into n from an earlier column, beside its source: hung over
+            // that gap, Spreadsheet String To Array's three constants in Read Accounts File stood
+            // where the text from Read from Text File, 120 px lower, had to climb, and LabVIEW
+            // took the wire back left round them (the user's review, 2026-12-01, 7k)
+            int ClimbLane(DObject n, int c, int py)
+            {
+                var x = int.MinValue;
+                var held = Parts(n).Where(p => !p.Node).Select(p => p.B).ToList();
+                if (held.Count == 0) return x;
+                foreach (var e in graph.In(n))
+                {
+                    if (e.From == n || e.From.IsConstant || !colOf.TryGetValue(e.From, out var sc) || sc >= c
+                        || !a.Pos.TryGetValue(e.From, out var sp)) continue;
+                    var y1 = sp.Y + TermY(ctx, e.From, e.FromTerm);
+                    var y2 = py + TermY(ctx, n, e.ToTerm);
+                    if (Math.Abs(y1 - y2) <= Lane) continue;
+                    var (lo, hi) = (Math.Min(y1, y2), Math.Max(y1, y2));
+                    var srcR = sp.X + Size(ctx, e.From).W;
+                    foreach (var b in held.Where(b => py + b.T < hi && lo < py + b.B))
+                        x = Math.Max(x, srcR + Lane - b.L);
+                }
+                return x;
+            }
             void Settle(DObject n, int c)
             {
                 var (x, y) = a.Pos[n];
@@ -583,6 +607,7 @@ internal static class DiagramLayout
                             break;
                         }
                     }
+                    nx = Math.Max(nx, ClimbLane(n, c, py));
                     a.Pos[n] = (Math.Min(px, nx), py);
                     if (!indicators.Contains(n)) Settle(n, c);
                 }
@@ -1482,6 +1507,14 @@ internal static class DiagramLayout
         // register of a pair that was only ever sorted on the right
         var maxBottom = Math.Max(shape.PortTop, shape.H - bottomInset);
         bool[] SidesOf(Port p) => p.ShiftRegister ? [true, false] : [p.Left];
+        // an event frame's Event Data Node covers the left border where it stands, and a wire
+        // from a left port at that height runs BEHIND it: the error and queue wires of the ATM's
+        // Right Buttons frame did (the user's review, 2026-12-01, docs/diagram-layout.md 7k).
+        // LabVIEW does not move it - it stays where it was and only rises with a bottom that
+        // shrinks past it - so the left ports stay above it
+        // only one in the LOWER half: where it stands at the top (DosingLine's event frames) the
+        // ports are below it already, and pushed over it they would pile up under the label
+        var dataTop = DataNodeTop(s, shape, bottomInset) is { } dn && dn >= (shape.PortTop + maxBottom) / 2 ? dn : (int?)null;
         var errTop = new Dictionary<bool, int> { [true] = int.MaxValue, [false] = int.MaxValue };
         foreach (var side in new[] { true, false })
         {
@@ -1490,11 +1523,12 @@ internal static class DiagramLayout
             // the one whose wire comes from the rail keeps it; the rest stack above it,
             // the nearest to the rail lowest
             var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).First();
-            keeper.RelY = rail;
+            keeper.RelY = side && dataTop is { } dt0 && rail + keeper.Room / 2 + StackGap > dt0
+                ? Math.Max(shape.PortTop + keeper.Room / 2, dt0 - StackGap - keeper.Room / 2) : rail;
             // by their ROOM, as the ports above them are: by the bare tunnel height the port over
             // Handle ATM Command's error tunnel stood 5 px nearer it than its control terminal
             // stood to `error in`, and that wire bent
-            var top = rail - keeper.Room / 2;
+            var top = keeper.RelY - keeper.Room / 2;
             foreach (var p in errors.Where(p => p != keeper).OrderByDescending(p => p.Inner ?? int.MinValue))
             {
                 top -= StackGap + p.Room;
@@ -1516,7 +1550,7 @@ internal static class DiagramLayout
         }
         var limit = new Dictionary<bool, int>
         {
-            [true] = Math.Min(maxBottom, errTop[true] - StackGap),
+            [true] = Math.Min(dataTop is { } dt ? Math.Min(maxBottom, dt - StackGap) : maxBottom, errTop[true] - StackGap),
             [false] = Math.Min(maxBottom, errTop[false] - StackGap),
         };
         for (var i = rest.Count - 1; i >= 0; i--)
@@ -1527,6 +1561,18 @@ internal static class DiagramLayout
             if (p.RelY - p.Room / 2 + p.Room > lim) p.RelY = Math.Max(shape.PortTop, lim - p.Room) + p.Room / 2;
             foreach (var sd in sides) limit[sd] = p.RelY - p.Room / 2 - StackGap;
         }
+    }
+
+    /// <summary>Where the highest Event Data Node of an event structure's frames will stand once the
+    /// structure has its planned height, below the structure's top: where it stood, or higher where
+    /// the planned bottom comes up past it (measured on the ATM's main VI: after our layout every
+    /// data node of the event structure sat exactly on its frame's bottom, 40 px higher than before).
+    /// Null for anything without one.</summary>
+    private static int? DataNodeTop(DObject s, StructShape shape, int bottomInset)
+    {
+        var tops = s.Frames.SelectMany(f => f.Objects.Where(o => IsBorderNode(f, o) && IsEventDataNode(o)))
+            .Select(o => Math.Min(o.Box.T - s.Box.T, shape.H - bottomInset - o.Box.H)).ToList();
+        return tops.Count == 0 ? null : tops.Min();
     }
 
     /// <summary>The height the busier side border needs to hold its ports one above the other:

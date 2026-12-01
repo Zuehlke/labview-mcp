@@ -1838,3 +1838,41 @@ terminal now stands low. That is the same with or without our fan routing.
 leaves out LabVIEW's border nodes (Event Data Node, filter node). Without that, the Event Data
 Node of LayoutCheck Main stood still while its event structure moved 18 px down, and the test
 reported an overlap that LabVIEW never draws.
+
+### 7k. A lane for a climbing wire, and no port behind an Event Data Node, 2026-12-01
+
+Two more remarks from the user's review of the rendered ATM project.
+
+**F. A wire ran backwards in `Read Accounts File.vi`.** `Read from Text File` stood at the bottom
+and `Spreadsheet String To Array` 120 px higher, 24 px to its right. The compaction let the three
+constants of `Spreadsheet String To Array` (the array type, the format, the delimiter) hang left
+into that gap: exactly where the text wire had to climb. LabVIEW found no way up there and took
+the wire back left round the constants.
+Now `ClimbLane`: for every wire into a node from an earlier column that climbs or drops more than
+`Lane`, the constants hanging left of the node stay right of the source plus `Lane`, where they
+overlap the wire's vertical span. Test `LayoutClimbLaneTests` on the real dump. Before: the
+constants started at 202, 231 and 240 against a lane ending at 248. Negative control: without the
+rule the test fails with exactly those numbers. Live: the wire climbs straight beside its source.
+
+**B. Wires ran behind an Event Data Node.** In the ATM's Right Buttons frame the error wire and
+the queue wire came in level with the data node's rows (`Source`, `Type`, `Time`) and passed
+behind it.
+- Measured over every fixture: LabVIEW leaves a data node where it was. After a resize it only
+  rises with a bottom that shrinks past it. In the ATM's event structure all five sat exactly on
+  their frames' bottom after our layout, 40 px higher than before. In DosingLine they sit near the
+  top.
+- So the rail cannot go above the node; the planner cannot move it down.
+- Now `DataNodeTop` predicts where the highest one will stand: where it was, or lifted by the
+  planned bottom. When that is in the lower half of the border, the left ports stay above it: the
+  error port as well, whose wire then drops to the rail right of the node. That is the route the
+  user drew.
+- Test `LayoutEventDataNodeTests` on the real dump of the ATM's main VI. Negative control: without
+  the rule, two left ports reach 16 and 39 px into the data node.
+- Live: both tunnels stand above the node in every frame.
+
+**Not yet fixed: the ATM's main VI now falls back to NI's Clean Up.** The tangled check
+(`TangledBackward` = 3) counts the wire segments that run west in the saved file.
+- Our layout of the main VI had 2 such wires at 51c4ab0b and has 3 since section 7j: one more in
+  the cluster top left, from `Build Array` to `Initialize ATM Session` and into the loop.
+- NI's Clean Up has 147 bends against our 223 to 230, and 0 west segments. So NI's result is kept.
+- That cluster is the user's remark A (the error chain on the top level), next.
