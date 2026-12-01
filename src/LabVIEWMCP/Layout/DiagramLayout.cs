@@ -100,6 +100,9 @@ internal static class DiagramLayout
     public const int MaxLift = 120;
     /// <summary>Half the height a wire's run keeps clear of nodes and constants.</summary>
     public const int Corridor = 5;
+    /// <summary>How far apart the wires run that pass a column along the rail: closer, two wires
+    /// read as one (the user's review of 2026-12-01, docs/diagram-layout.md 7r).</summary>
+    public const int PassLane = 12;
 
     private static readonly HashSet<string> Arrangeable = new(StringComparer.Ordinal)
         { "WhileLoop", "ForLoop", "CaseStructure", "EventStructure", "DisableStructure" };
@@ -473,6 +476,15 @@ internal static class DiagramLayout
             return WireLane * Math.Max(0, crossing - 2);
         }
 
+        var onRailSet = colPlans.Select(c => c.OnRail).OfType<DObject>().ToHashSet();
+        // the wires that pass column i along the rail without touching it - from a column before
+        // it, or the left border, to one after it - other than the rail's own
+        int Passing(int i) =>
+            nets.Count(g => colOf[g.Key.From] < i && g.Any(e => colOf[e.To] > i)
+                            && !(onRailSet.Contains(g.Key.From) && g.All(e => onRailSet.Contains(e.To))))
+            + graph.LeftWires.Count(w => w.Any(k => colOf.TryGetValue(k, out var c) && c > i)
+                                         && !w.All(onRailSet.Contains));
+
         int railY = 0;
         if (anyRail)
         {
@@ -789,6 +801,51 @@ internal static class DiagramLayout
             if (d.Owner is not null)
                 foreach (var (t, _) in order) a.Pinned.Add(t);
         }
+
+        // the lowest node of a column over the rail leaves the wires that pass the column a lane
+        // each, PassLane apart (7r). In DQMH's Error Reported every node stood RowGap over the
+        // rail, and the five wires between them ran 4 and 6 px apart across the Error frame. In
+        // a frame only: on the top level the wires passing a column run between its nodes, and
+        // lifted for them Deposit To File's nodes crossed 24 data wires instead of 5
+        if (anyRail && d.Owner is not null)
+            for (var col = 0; col < colPlans.Count; col++)
+            {
+                var lowest = colPlans[col].Above.Where(n => a.Pos.ContainsKey(n) && !n.IsText)
+                    .Select(n => (N: n, B: Extent(ctx, n, a.Pos[n].X, a.Pos[n].Y)))
+                    .Where(t => t.B.B <= railY + RowGap)
+                    .OrderByDescending(t => t.B.B).FirstOrDefault();
+                if (lowest.N is null) continue;
+                var need = railY - Math.Max(RowGap, PassLane * (Passing(col) + 1));
+                if (lowest.B.B <= need) continue;
+                var dy = need - lowest.B.B;
+                // it rises with what stands over it; anything beside it or on the rail holds it
+                var group = new HashSet<DObject> { lowest.N };
+                if (blocks.TryGetValue(lowest.N, out var lb)) foreach (var m in lb.Members) group.Add(m.O);
+                var ok = true;
+                for (var grew = true; grew && ok;)
+                {
+                    grew = false;
+                    var risen = group.Select(o => Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y + dy)).ToList();
+                    foreach (var o in a.Pos.Keys.Where(o => !o.IsText && !group.Contains(o)).ToList())
+                    {
+                        var ob = Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y);
+                        if (!risen.Any(r => r.Overlaps(ob, StackGap))) continue;
+                        if (ob.B > lowest.B.T || onRailSet.Contains(o)) { ok = false; break; }
+                        group.Add(o);
+                        grew = true;
+                    }
+                }
+                // a straight wire to what stays keeps it: lifted, the Initialize frame's Status
+                // bundle left the module data's straight wire, and LabVIEW took it over the top
+                int Y(DObject o, Term? t) => a.Pos[o].Y + TermY(ctx, o, t);
+                if (!ok || group.Where(o => a.Pos.ContainsKey(o) && !o.IsStructure).Any(o =>
+                        graph.Out(o).Any(e => e.To != o && a.Pos.ContainsKey(e.To) && !group.Contains(e.To)
+                                              && Math.Abs(Y(o, e.FromTerm) - Y(e.To, e.ToTerm)) <= 1)
+                        || graph.In(o).Any(e => e.From != o && a.Pos.ContainsKey(e.From) && !group.Contains(e.From)
+                                                && Math.Abs(Y(e.From, e.FromTerm) - Y(o, e.ToTerm)) <= 1)))
+                    continue;
+                foreach (var o in group) a.Pos[o] = (a.Pos[o].X, a.Pos[o].Y + dy);
+            }
 
         var dataWires = layoutNodes.SelectMany(n => graph.Out(n))
             .Where(e => !e.Error && e.From != e.To && a.Pos.ContainsKey(e.From) && a.Pos.ContainsKey(e.To))

@@ -2095,3 +2095,69 @@ by its first input, while its output, which carries the error on, sits at the no
   Withdraw) and Stop Module are about 24 px higher. Wait on Event Sync is 22 px higher, its rail
   straight with NOSYNC above it.
 - Error Reported: `error in`, the frame and `error out` on one line.
+
+### 7r. Wires that pass along the rail keep 12 px apart, 2026-12-01
+
+**Symptom (the user's review).** In DQMH's Error Reported (ATM), Broadcast Error Reported's
+`error out` ran 6 px over the error rail across the whole Error frame. The two wires read as one
+doubled wire. The user decided that wires side by side keep at least 12 px apart.
+
+**Cause.** Two causes together:
+- **No room.** In the frame the inner case, Broadcast Error Reported and the Bundle By Name all
+  stood RowGap (18 px) over the rail. Five wires ran in the 35-40 px under the case, 4 and 6 px
+  apart. With 12 px each they need about 50 px.
+- **LabVIEW's route.** Clean Up Wire dropped Broadcast's error to Merge Errors' second input right
+  after the node and then ran it beside the rail. The rail went down beside it.
+
+**Change, planner.** In a FRAME, the lowest node of each column over the rail moves up until it
+stands `PassLane` (12 px) times (wires passing the column + 1) over the rail, never less than
+RowGap. What stands over it rises with it.
+- **Wires passing a column:** from a column before it, or from the left border, to a column after
+  it, other than the rail's own.
+- **Blocked:** it does not rise when something beside it, or on the rail, is in the way. It also
+  does not rise when a non-structure node would leave a straight data wire to something that stays.
+  A structure rises anyway, because its tunnels are placed afterwards.
+
+**Change, router.** The spread step of `lvbd_fan_route.py` reroutes two-ended wires that run
+closer than 12 px side by side over more than 20 px.
+- **Pairs:** only pairs that also CROSS. Two wires that keep their order are a bus or a
+  staircase. Spread apart, the nine error wires of Destroy Request Events into Merge Errors came
+  apart into a knot.
+- **Search:** each pair is rerouted in both orders, the first wire with the second out of the way,
+  then the second round it. It takes the order with the least close run, then the one that no
+  longer crosses.
+- **Limits:** it must remove 40 px of close run, add at most two bends to the pair, and let no
+  wire grow by more than 60 px.
+- **Obstacles:** a rerouted wire keeps off objects, other wires and VISIBLE labels, including the
+  labels of terminals, which are terms of the diagram's own sRN node. Before that, the ATM
+  consumer loop's Right Menu wire ran through its label. `LVBD_NO_SPREAD=1` switches the step off.
+
+**What did not work.**
+- **Router alone:** without the planner's room, the step only moved the doubling. Broadcast's error
+  then ran 6 px over the frame's lowest wire.
+- **Lifting only the inner case:** LabVIEW still ran the wires close over the rail, because their
+  ends (Bundle By Name, Merge Errors) stand there.
+- **On the top level:** Deposit To File's data nodes rose up to 100 px, and its plan crossed 24
+  data wires instead of 5 (NI's Clean Up took over).
+- **Without the straight-wire guard:** the Status bundle in Main's Initialize frame rose, and
+  LabVIEW took the module data's wire over the top.
+
+**Measured.**
+- Test `LayoutRailLaneTests` on the real dump: the inner case, Broadcast and Bundle By Name stand
+  at least 36 px over the rail. Negative control: without the rule, 18 px.
+- `test_spread.py` (`SpreadTests`) on Error Reported as the layout leaves it with the step off:
+  the worst crossing pair runs 730 px side by side, and 24 px with the step (where both enter Merge
+  Errors at inputs 8 px apart). Destroy Request Events' staircase is not touched.
+- `FanRouteTests`: the probe's outputs to B and C ran 6 px apart and crossed. Now they are 12 px
+  apart, with the lower output turning first.
+- Live over all six projects (126 VIs), compared with the state before both changes:
+
+| | before | after |
+|---|---|---|
+| close pairs (under 12 px, over 20 px) | 603 | 523 |
+| backward wires | 14 | 12 |
+| bends | 4694 | 4721 |
+| summed height | | +0.3 % |
+| wires through a visible label | 39 | 39 |
+
+  Only the scratch VI falls back to NI's Clean Up.

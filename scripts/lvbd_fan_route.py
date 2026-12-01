@@ -109,6 +109,28 @@ def diag_objects(diag):
     return objects
 
 
+def label_boxes(diag):
+    """Bounds of the VISIBLE labels of a diagram's objects - a terminal's name, a subVI's label.
+    A label's bounds are relative to its owner's corner; objFlags bit 0x8 hides it. The spread
+    pass ran the ATM consumer loop's Right Menu wire through its indicator's label (2026-12-01)."""
+    out = []
+    items = [x for lst in (diag.find("zPlaneList"), diag.find("nodeList")) for x in (lst if lst is not None else [])]
+    # a terminal is a term of the diagram's own sRN node, as a constant is (diag_objects)
+    items += [t for srn in items if srn.get("class") == "sRN" and srn.find("termList") is not None
+              for t in srn.find("termList") if t.get("class") == "fPTerm"]
+    for x in items:
+        lab, b = x.find("label"), _bounds_of(x)
+        if lab is None or b is None or not lab.findtext("bounds"):
+            continue
+        if int(lab.findtext("objFlags") or "0") & 0x8:
+            continue
+        t, l, bb, r = wire_route._bounds(lab.findtext("bounds"))
+        box = (b[0] + t, b[1] + l, b[0] + bb, b[1] + r)
+        if box not in out:
+            out.append(box)
+    return out
+
+
 def crosses(segs, src, snk, blocked):
     """True when the drawn two-ended route runs THROUGH an object (blocked(a, b) on a segment
     from point a to point b, (y, x)). The last segment's length is implied by the sink. Found on
@@ -214,6 +236,199 @@ def along(a, b, lines, own, tol=ALONG, run=ALONG_MIN):
 
 
 WHY = collections.Counter()      # why the detour pass rewrote each wire
+
+# Two wires drawn closer than CLOSE px side by side over more than CLOSE_RUN px read as a doubled
+# wire (the user's rule of 2026-12-01, Error Reported's Error frame: Broadcast's error out dropped
+# to Merge Errors' second input right after its node and ran 6 px over the error rail across the
+# whole frame, and LabVIEW took the rail down beside it). A straight wire is never moved for it:
+# terminals stacked at the 8 px terminal pitch give straight wires 8 px apart, a bus on purpose.
+CLOSE = 12
+CLOSE_RUN = 20
+CLOSE_GAIN = 40     # px of close run a reroute has to remove
+CLOSE_EXTRA = 60    # px a wire may grow for it
+
+
+def close_run(pts, lines, skip):
+    """px of the route through pts that runs beside another wire, closer than CLOSE px, counting
+    only side-by-side stretches longer than CLOSE_RUN. skip: wire uids left out."""
+    total = 0
+    for (y1, x1), (y2, x2) in zip(pts, pts[1:]):
+        horiz = y1 == y2
+        if (y1, x1) == (y2, x2):
+            continue
+        lo, hi = (min(x1, x2), max(x1, x2)) if horiz else (min(y1, y2), max(y1, y2))
+        for uid, segs in lines.items():
+            if uid in skip:
+                continue
+            for p, q in segs:
+                if horiz and p[0] == q[0] and abs(p[0] - y1) < CLOSE:
+                    run = min(hi, max(p[1], q[1])) - max(lo, min(p[1], q[1]))
+                elif not horiz and p[1] == q[1] and p[0] != q[0] and abs(p[1] - x1) < CLOSE:
+                    run = min(hi, max(p[0], q[0])) - max(lo, min(p[0], q[0]))
+                else:
+                    continue
+                if run > CLOSE_RUN:
+                    total += run
+    return total
+
+
+def interior(objects, lines):
+    """(top, bottom) a rerouted wire stays between: what the diagram already holds, objects and
+    wires. A frame's contRect does not give it - wires of ATM's Error frame ran 5 px below its
+    height - and past what is there a run may leave the frame."""
+    ys = [b[0] for _, b in objects] + [b[2] for _, b in objects]
+    ys += [p[0] for segs in lines.values() for s in segs for p in s]
+    return (min(ys), max(ys)) if ys else None
+
+
+def routes(sx, sy, kx, ky, blocked, limits):
+    """Every plain route from (sy, sx) to (ky, kx) that blocked() lets through, as (table, points):
+    straight, one vertical at any column, or two verticals with a run at another height between,
+    each vertical as near its own end as it may stand."""
+    if ky == sy and not blocked(sx + 1, sy, kx - 1, sy):
+        yield "0208", [(sy, sx), (ky, kx)]
+    dy = ky - sy
+    if ky != sy:
+        for vx in range(sx + MARGIN + 3, kx - MARGIN - 2):
+            if not blocked(sx + 1, sy, vx, sy) and not blocked(vx, sy, vx, ky) and not blocked(vx, ky, kx - 1, ky):
+                yield ("0408%02X00%s%s" % (1 if dy < 0 else 0, wire_route._len(vx - sx), wire_route._len(abs(dy))),
+                       [(sy, sx), (sy, vx), (ky, vx), (ky, kx)])
+    lo, hi = min(sy, ky) - 80, max(sy, ky) + 80
+    if limits:
+        lo, hi = max(lo, limits[0]), min(hi, limits[1])
+    for ym in range(lo, hi + 1, 2):
+        if ym in (sy, ky):
+            continue
+        v1 = next((v for v in range(sx + MARGIN + 3, kx - MARGIN - 6)
+                   if not blocked(sx + 1, sy, v, sy) and not blocked(v, sy, v, ym)), None)
+        if v1 is None:
+            continue
+        v2 = next((v for v in range(kx - MARGIN - 2, v1 + 3, -1)
+                   if not blocked(v1, ym, v, ym) and not blocked(v, ym, v, ky) and not blocked(v, ky, kx - 1, ky)), None)
+        if v2 is None:
+            continue
+        yield ("0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
+                                            wire_route._len(v1 - sx), wire_route._len(abs(ym - sy)),
+                                            wire_route._len(v2 - v1), wire_route._len(abs(ky - ym))),
+               [(sy, sx), (sy, v1), (ym, v1), (ym, v2), (ky, v2), (ky, kx)])
+
+
+def _cross(pa, pb):
+    """True when the routes through pa and pb cross: a horizontal of one passes through a
+    vertical of the other, away from both segments' ends."""
+    def segs(p):
+        return [(a, b) for a, b in zip(p, p[1:]) if a != b]
+    for s, t in ((segs(pa), segs(pb)), (segs(pb), segs(pa))):
+        for (h1, h2) in s:
+            if h1[0] != h2[0]:
+                continue
+            for (v1, v2) in t:
+                if v1[1] != v2[1]:
+                    continue
+                if (min(h1[1], h2[1]) < v1[1] < max(h1[1], h2[1])
+                        and min(v1[0], v2[0]) < h1[0] < max(v1[0], v2[0])):
+                    return True
+    return False
+
+
+def _length(pts):
+    return sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:]))
+
+
+def spread(diag, parent, objects, lines, wires, tables):
+    """Move apart two two-ended wires that run closer than CLOSE px side by side. wires: {uid:
+    (ends, source point, sink point)}. Each close pair is rerouted in both orders - the first
+    wire with the second out of the way, then the second round it - and the order that leaves
+    the least close run is taken, when it removes CLOSE_GAIN px, adds no bend to the pair and
+    lets neither wire grow by more than CLOSE_EXTRA px. Bends count as in a table."""
+    limits = interior(objects, lines)
+    labels = label_boxes(diag)
+
+    def blocker(uid, others):
+        ends = wires[uid][0]
+        boxes = [b for _, b in objects if not any(_holds(b, e[0]) for e in ends)] + labels
+
+        def blocked(x1, y1, x2, y2):
+            lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+            if any(t - MARGIN < hi_y and lo_y < bb + MARGIN and l - MARGIN < hi_x and lo_x < r + MARGIN
+                   for t, l, bb, r in boxes):
+                return True
+            return along((y1, x1), (y2, x2), others, uid)
+        return blocked
+
+    def best(uid, others):
+        (sy, sx), (ky, kx) = wires[uid][1], wires[uid][2]
+        if kx - sx < 2 * MARGIN + 6:
+            return None
+        found = None
+        for table, pts in routes(sx, sy, kx, ky, blocker(uid, others), limits):
+            # then the fewest crossings: spread apart, the two outputs of the fan probe's Index
+            # Array crossed, the lower one's vertical turning right of the upper one's
+            crossing = sum(1 for u, sg in others.items() if u != uid
+                           and _cross(pts, [sg[0][0]] + [q for _, q in sg]))
+            key = (close_run(pts, others, {uid}), crossing, len(pts), _length(pts))
+            if found is None or key < found[0]:
+                found = (key, table, pts)
+        return found
+
+    done = set()
+    current = {u: [s[0] for s in lines[u]] + [lines[u][-1][1]] for u in wires if lines.get(u)}
+
+    def cost(uid, _=None):
+        return close_run(current[uid], lines, {uid})
+
+    for _ in range(2):
+        moved = False
+        order = sorted(current, key=lambda u: -cost(u))
+        for a in order:
+            if a in done or cost(a, current) < CLOSE_GAIN:
+                continue
+            # the wires a runs beside AND crosses: two wires that keep their order side by side
+            # are a bus - the staircase of nine error wires into Destroy Request Events' Merge
+            # Errors came apart into a knot when it was spread
+            partners = [b for b in current if b != a and b not in done
+                        and close_run(current[a], {b: lines[b]}, set()) > 0
+                        and _cross(current[a], current[b])]
+            options = []
+            for b in partners:
+                if len(current[a]) == 2 and len(current[b]) == 2:
+                    continue                                    # two straight wires: a bus
+                before = cost(a, current) + cost(b, current)
+                bends = len(current[a]) + len(current[b])
+                for first, second in ((a, b), (b, a)):
+                    if len(current[first]) == 2:
+                        continue                                # a straight wire stays
+                    rest = {u: s for u, s in lines.items() if u not in (first, second)}
+                    f = best(first, rest)
+                    if f is None:
+                        continue
+                    with_first = dict(rest)
+                    with_first[first] = list(zip(f[2], f[2][1:]))
+                    s = best(second, with_first)
+                    if s is None:
+                        continue
+                    after_lines = dict(with_first)
+                    after_lines[second] = list(zip(s[2], s[2][1:]))
+                    after = close_run(f[2], after_lines, {first}) + close_run(s[2], after_lines, {second})
+                    grown = max(_length(f[2]) - _length(current[first]), _length(s[2]) - _length(current[second]))
+                    if before - after >= CLOSE_GAIN and len(f[2]) + len(s[2]) <= bends + 2 and grown <= CLOSE_EXTRA:
+                        options.append((after, _cross(f[2], s[2]), len(f[2]) + len(s[2]), {first: f, second: s}))
+            if not options:
+                continue
+            # the least close run, then a pair that no longer crosses: in the fan probe both
+            # orders parted the Index Array's outputs, and only the one with the lower output's
+            # vertical first kept them from crossing
+            _, _, _, chosen = min(options, key=lambda o: (o[0], o[1], o[2]))
+            for u, (_, table, pts) in chosen.items():
+                if table != tables.get(u, wires[u][3]):
+                    tables[u] = table
+                    WHY["beside a wire"] += 1
+                lines[u] = list(zip(pts, pts[1:]))
+                current[u] = pts
+                done.add(u)
+            moved = True
+        if not moved:
+            break
 
 
 def detours(root, geo, hot, skip):
@@ -328,6 +543,21 @@ def detours(root, geo, hot, skip):
             accept("0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
                                                 wire_route._len(v1 - sx), wire_route._len(abs(ym - sy)),
                                                 wire_route._len(v2 - v1), wire_route._len(abs(ky - ym))))
+        if os.environ.get("LVBD_NO_SPREAD") == "1":
+            continue
+        wires = {}
+        for sig in sl:
+            uid, tl = sig.get("uid"), sig.find("termList")
+            table = tables.get(uid) or (sig.findtext("compressedWireTable") or "").strip()
+            if uid in skip or tl is None or len(tl) != 2 or not table or not _segments(table):
+                continue
+            ends = [geo.rect(x.get("uid")) for x in tl]
+            if None in ends:
+                continue
+            src, snk = hot.of(*ends[0]), hot.of(*ends[1])
+            if snk[1] > src[1]:
+                wires[uid] = (ends, src, snk, table)
+        spread(diag, parent, objects, lines, wires, tables)
     return tables
 
 
