@@ -67,6 +67,12 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `latchUntilReleased`; a dialog VI gets `<?lvmcp window behavior="modal"?>` after `</VI>`
   (`floating`, `floating/auto-hide` too). An EXISTING VI: `lvai_set_vi_execution windowBehavior`.
   VI Server's write of `Front Panel Window:Behavior` changes nothing. docs/aixml-reference.md §9.
+- **A control's start-up state is AUTHORED too** (pylabview, measured 2026-12-01): on a
+  `<Control>` or `<Indicator>`, `visible="false"` hides it and `disabled="true"` (disabled) or
+  `disabled="grayed"` (disabled and grayed out) disables it - a button the spec enables only
+  later, an advanced field shown on demand. Write it into the AIXML instead of a Property Node at
+  start-up; the VI then changes it at run time through a reference as usual. NI's gRPC route
+  strips both (`frontPanelStateIgnored`). docs/aixml-reference.md §9 "Visible and disabled".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel

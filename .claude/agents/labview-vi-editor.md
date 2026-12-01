@@ -67,6 +67,13 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `docs/aixml-backends.md`.
 - **Which booleans latch: `lvai_describe_vi` answers `booleanActions`** (`latched` / `switch`,
   a button inside a cluster as `Cluster.Element`) - never read the panel heap for it.
+- **A control's start-up state is AUTHORED in the AIXML** (pylabview, measured 2026-12-01): on a
+  `<Control>` or `<Indicator>`, `visible="false"` hides it, `disabled="true"` disables it and
+  `disabled="grayed"` disables and grays it out. The pylabview export writes them for a hidden or
+  disabled control, so an edit-and-regenerate keeps them - leave them as exported unless the
+  request changes them, and author them for a control the change adds instead of a Property Node
+  at start-up. NI's gRPC route strips both (`frontPanelStateIgnored`).
+  docs/aixml-reference.md §9 "Visible and disabled".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
   needs nothing special: the tool gives it the key focus and posts a space bar to the panel
@@ -385,6 +392,31 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
 What is not measured is listed in the document (a map constant of the typedef is EMPTIED,
 growable nodes, a class's private data): say so in the report when the request touches one, and
 show what LabVIEW answered.
+
+### Phase 0e — Only a terminal's REQUIRED / RECOMMENDED / OPTIONAL changes? In place
+
+**ONLY when the request EXPLICITLY asks to change a terminal's required/recommended/optional**
+("make B required", "the input Gain should be optional"). Never as part of another edit, never to
+"fix" an existing VI to the house rule (`error in` required, outputs recommended): an extended or
+revised VI keeps every flag as it was, and that rule does not retrofit existing VIs unasked. A
+regeneration that happens anyway keeps the flags as exported.
+
+When it is asked for, nothing is regenerated - panel, layout, icon and typedef links stay:
+
+1. `pylv_apply viPath=<abs> operationsJson=[]` (read-only): the `connectorPane` listing names
+   every pane terminal with its current connection. Use those labels exactly.
+2. `pylv_apply viPath=<abs> operationsJson=[{"op":"connection","terminal":"B","connection":"required"}]`
+   - one entry per terminal, `required`, `recommended` or `optional`. It closes the active project
+   first. It REFUSES a label not on the pane (and names the ones that are), a label two terminals
+   share, a DYNAMIC DISPATCH terminal and a password-protected VI - report the refusal, do not
+   work around it.
+3. Read the `connection` step's stdout (per terminal: before -> after in the control's wrapper and
+   both pane type slots) and the `callerCheck` step. **A terminal made REQUIRED breaks every
+   caller that leaves it unwired** ("required input 'B' is not wired", measured 2026-12-01):
+   run `lvai_exec_state` with `viPaths` over every `possibleCallers` entry (a byte search of the
+   VI's folder - callers elsewhere are not seen; say so) and REPORT each broken caller. Do not wire
+   or change a caller unless the request covers it.
+4. Report the change per terminal and the callers' state. docs/connector-pane-repair.md.
 
 ### Phase 1 — What exactly changes?
 

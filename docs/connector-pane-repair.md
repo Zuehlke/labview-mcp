@@ -64,6 +64,7 @@ trustworthy paired with the geometry harvested beside it.
 ```bash
 python scripts/pylv-conpane.py <bundle> --show
 python scripts/pylv-conpane.py <bundle> --pattern 4815
+python scripts/pylv-conpane.py <bundle> --connection=required=B     # only on an explicit request
 ```
 
 `<bundle>` is the directory `pylv_extract` wrote, or its main `.xml`. `--show` is read-only;
@@ -82,6 +83,75 @@ op on an LUnit test method. The slots are now matched one by one, either shape, 
 content is written back verbatim: `ThrallSources` names a conIdx, and the script never moves one.
 Measured on that method's real bundle: 4815 -> 4833 -> 4815 comes back byte-identical
 (`ConpaneThrallTests`, whose fixture is that bundle).
+
+## Required / recommended / optional, changed in place - measured 2026-12-01
+
+**ONLY ON AN EXPLICIT REQUEST** (the user's rule of 2026-12-01): an existing VI keeps every flag
+as it was (CLAUDE.md, error clusters), so no tool issues this edit on its own - not a generation,
+not a swap, not a repair. It runs only as the `connection` operation of `pylv_apply`:
+
+```json
+[{"op":"connection","terminal":"B","connection":"required"}]
+```
+
+or by hand on a bundle: `python scripts/pylv-conpane.py <bundle> --connection=required=B`
+(repeatable; the connection word first, so a label may hold `=` or start with `-`). It was put into
+`pylv-conpane.py` rather than a script of its own because everything it needs is already there:
+the bundle reader, the `cons` array, the labels, and the CONP -> flat Function type walk.
+
+**WHERE THE FLAG LIVES.** In THREE places, which agree in every file LabVIEW saved: 2638 pane
+terminals in 477 NI VIs (vi.lib Utility, AdvancedString, Analysis and the Design Patterns
+examples) - 2157 recommended, 365 required, 116 optional, all three places identical:
+
+| place | required | recommended | other bits kept |
+|---|---|---|---|
+| the control's fPDCO wrapper `objFlags` (front-panel heap) | `0x80` | `0x200` | `0x10000` on the pane, `0x1` indicator, `0x1000` dynamic dispatch |
+| slot `Flags` of the Function TypeDesc CONP names (CONP -> consolidated TypeID -> VCTP TopLevel -> FlatTypeID) | `0x1000` | `0x0800` | `0x0100` output, `0x0200`, `0x0400` |
+| the same slot of the Function TypeDesc CPC2 names | `0x1000` | `0x0800` | as above - a DIFFERENT flat type in 2636 of 2638 terminals, and its other bits differ (`0x0D00` in CONP, `0x0900` in CPC2 for the same output) |
+
+Optional is neither bit.
+
+**LabVIEW READS ONLY THE WRAPPER.** Fixture `experiments/pane-measure/`: `Pane Subject.vi` (A
+required, B recommended, output X recommended) and `Pane Caller.vi`, which wires only A. Variants
+patched by `experiments/fp-state-measure/patch_pane.py`, the caller read with `lvai_exec_state`:
+
+| variant | caller |
+|---|---|
+| base | executable |
+| v1: B required in all three places | broken, "required input 'B' is not wired" |
+| v2: B required in the wrapper only | broken, the same |
+| v3: B required in CONP + CPC2 only | executable |
+| v4: output X required in all three | broken, "required output 'X' is not wired" |
+
+LabVIEW's SAVE makes the slot words follow the wrapper: v2 after Save -> both slots `0x1000`; v3
+after Save -> back to `0x0800` (the pre-save copies are the `.vi.bak` files in v2/v3). The
+CALLER's own copy of the callee's flags plays no part: `Pane Caller.vi` was built against B
+recommended and is broken against v1 and v2. BDPW's password salt uses the CPC2 type's terminal
+COUNTS (`aixml2vi.py`, the `SaltFlatTypeID` comment), not its flags - v1 to v4 loaded fine.
+
+**WHAT THE OPERATION DOES.** It writes all three places, every other bit kept, so the file reads as
+LabVIEW's save writes it: applied to the base VI, B -> required gives exactly the wrapper and slot
+words of v2 after LabVIEW's save, and on a file whose places disagree (the `.vi.bak` copies) it
+gives those of the saved v2 and v3 (`PaneConnectionTests`). B -> optional with X -> required and
+back is byte-identical. It answers per terminal `B (conIdx 5, input): recommended -> required;
+wrapper objFlags 0x10200 -> 0x10080; CONP slot (flat 9) 0x0800 -> 0x1000; CPC2 slot (flat 10)
+0x0800 -> 0x1000`, and names a disagreement it repaired (`was required here, recommended in the
+wrapper`). It REFUSES, with nothing written: a label not on the pane (naming the labels that are),
+a label two pane terminals share, a dynamic dispatch terminal (wrapper `0x1000` - its connection
+follows dispatch), an unknown connection word, and a password-protected VI (BDPW with a
+`Hash=`, or a non-empty `Text=`).
+
+**CALLERS.** A caller that leaves a now-required terminal unwired is BROKEN, and nothing in the
+edited VI's own verify shows it. `pylv_apply` adds a `callerCheck` step: `possibleCallers` are the
+`.vi`/`.vim`/`.vit` files under the VI's folder whose bytes hold the VI's file name as link info
+writes it (a length byte, then the name), `madeRequired` and a `warning` when something became
+required. It is a byte search: a caller outside the folder is not seen, and a renamed COPY of the
+VI matches too (a VI holds its own name). Check each with `lvai_exec_state`.
+
+**END TO END, 2026-12-01.** `experiments/pane-measure/v5-op/` (base copied, the route of
+`pylv_apply` run by hand with `run_op.py`: extract, `--connection`, strip compiled code, rebuild):
+B -> required, `Pane Caller.vi` broken with "SubVI 'Pane Subject.vi': required input 'B' is not
+wired"; then B -> optional, the caller executable, the subject executable.
 
 ## Moving terminals kills LabVIEW, so the script does not offer it
 

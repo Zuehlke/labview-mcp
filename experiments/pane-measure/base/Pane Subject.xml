@@ -1,0 +1,9 @@
+<VI _name="Pane Subject.vi" description="Fixture for connector-pane Required/Recommended measurements.">
+  <FreeLabel comment="Fixture: X is A plus B" uid="cmt" uid_parent="root"/>
+  <Control _name="A" conIdx="0" connection="required" description="First summand." outputs="value:a.value" type="double" uid="a" uid_parent="root" value="0"/>
+  <Control _name="B" conIdx="5" connection="recommended" description="Second summand." outputs="value:b.value" type="double" uid="b" uid_parent="root" value="0"/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from the caller; passed through to error out." outputs="value:ein.value" type="cluster{bool.status,int32.code,string.source}" uid="ein" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Add" inputs="x:a.value,y:b.value" outputs="x+y:add.x+y" uid="add" uid_parent="root"/>
+  <Indicator _name="X" conIdx="4" connection="recommended" description="A plus B." inputs="value:add.x+y" type="double" uid="x" uid_parent="root" value="0"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, passed through." inputs="value:ein.value" type="cluster{bool.status,int32.code,string.source}" uid="eout" uid_parent="root" value="[false,0,]"/>
+</VI>

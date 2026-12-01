@@ -1762,6 +1762,13 @@ internal sealed class BulkTools(LvaiConnection connection)
               CALLER not executable.
           {"op":"placeLabels","place":"9001:130,9002:140","side":"auto","gap":20}
               move diagram comments onto nodes; `side` auto|above|below.
+          {"op":"connection","terminal":"B","connection":"required"}
+              ONLY ON AN EXPLICIT REQUEST: set a pane terminal's required|recommended|optional
+              IN PLACE (panel, layout, icon kept). Writes the control's wrapper flags - the one
+              place LabVIEW reads - and both pane type slots. Refuses a label not on the pane, an
+              ambiguous label, a dynamic dispatch terminal and a password-protected VI. A caller
+              that leaves a now-required terminal unwired is BROKEN: the answer names the VIs in
+              the VI's folder that link to it (`possibleCallers`) - check them with lvai_exec_state.
         Every edit strips compiled code (`stripCompiled`); a VICD block left in the rebuilt file
         fails the call. The pylabview half needs no LabVIEW; closeProject and verify do, and are
         reported as skipped when LabVIEW is unreachable.
@@ -1908,6 +1915,12 @@ internal sealed class BulkTools(LvaiConnection connection)
                     "run the VI as it was before the edit - measured as a silently wrong result " +
                     "on 32-bit and reported as a crash on 64-bit. Do not use this VI; the bundle " +
                     "is kept.");
+
+            // 4b. a terminal made REQUIRED breaks every caller that leaves it unwired (measured
+            //     2026-12-01: "required input 'B' is not wired"), and nothing in this VI's own
+            //     verify shows that - so the callers are named here, from the files.
+            if (operations.Any(o => o.Op == "connection"))
+                steps.Add(CallerCheckStep(viPath, operations));
 
             // 5. verify - the third gate pylv_rebuild names and cannot check
             JsonObject? verifyStep = null;
@@ -2064,6 +2077,84 @@ internal sealed class BulkTools(LvaiConnection connection)
     }
 
     /// <summary>
+    /// After a <c>connection</c> operation: the VIs under the edited VI's folder that link to it,
+    /// and - when a terminal was made required - the warning that each one leaving it unwired is
+    /// now broken. LabVIEW reads only the CALLEE's flags (measured 2026-12-01: a caller built
+    /// against B recommended was broken once B was required), so a caller's own copy protects
+    /// nothing.
+    /// </summary>
+    private static JsonObject CallerCheckStep(string viPath, IReadOnlyList<Operation> operations)
+    {
+        var required = operations.Where(o => o.Op == "connection")
+            .Select(o => o.Tail[0]["--connection=".Length..])
+            .Where(spec => spec.StartsWith("required=", StringComparison.Ordinal))
+            .Select(spec => spec["required=".Length..])
+            .ToList();
+        var (callers, scanned, truncated) = PossibleCallers(viPath);
+        var list = new JsonArray();
+        foreach (var c in callers) list.Add(c);
+        return new JsonObject
+        {
+            ["step"] = "callerCheck",
+            ["madeRequired"] = new JsonArray([.. required.Select(r => (JsonNode)r)]),
+            ["possibleCallers"] = list,
+            ["scannedFiles"] = scanned,
+            ["scanTruncated"] = truncated,
+            ["warning"] = required.Count == 0
+                ? null
+                : $"{string.Join(", ", required.Select(r => $"'{r}'"))} is now REQUIRED: every " +
+                  "caller that leaves it unwired is BROKEN (LabVIEW: \"required input '<label>' is not " +
+                  "wired\"). Check each possibleCaller with lvai_exec_state. The list is a byte " +
+                  "search of the VI's folder for its file name - callers elsewhere are not seen.",
+        };
+    }
+
+    /// <summary>
+    /// Files under the VI's folder whose bytes hold the VI's file name as LabVIEW's link info
+    /// writes it: a length byte, then the name (measured on Pane Caller.vi, 2026-12-01). A byte
+    /// search, so it is "possible": a same-named VI elsewhere matches too, and so does a renamed
+    /// COPY of the VI, which holds its own original name the same way.
+    /// </summary>
+    internal static (List<string> Callers, int Scanned, bool Truncated) PossibleCallers(
+        string viPath, int maxFiles = 3000)
+    {
+        var full = Path.GetFullPath(viPath);
+        var name = Path.GetFileName(full);
+        var nameBytes = System.Text.Encoding.Latin1.GetBytes(name);
+        if (nameBytes.Length > 255) return ([], 0, false);
+        byte[] needle = [(byte)nameBytes.Length, .. nameBytes];
+
+        var callers = new List<string>();
+        var scanned = 0;
+        var truncated = false;
+        IEnumerable<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(Path.GetDirectoryName(full)!, "*.*",
+                    SearchOption.AllDirectories)
+                .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".vi" or ".vim" or ".vit");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { return ([], 0, false); }
+
+        foreach (var file in files)
+        {
+            if (string.Equals(Path.GetFullPath(file), full, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (scanned >= maxFiles) { truncated = true; break; }
+            scanned++;
+            try
+            {
+                if (new FileInfo(file).Length > 64L << 20) continue;
+                if (File.ReadAllBytes(file).AsSpan().IndexOf(needle) >= 0) callers.Add(file);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        callers.Sort(StringComparer.OrdinalIgnoreCase);
+        return (callers, scanned, truncated);
+    }
+
+    /// <summary>
     /// Whether a saved .vi still carries compiled code. The resource map names each block by its
     /// four-character type, so a VICD block leaves the ASCII bytes <c>VICD</c> in the file. Measured
     /// 2026-09-29: present in a VI converted while its callee was loaded, absent after
@@ -2115,7 +2206,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             Op switch
             {
                 // conpane reads the whole bundle; the other two are diagram edits and need the heap.
-                "conpane" => [directory, .. Tail],
+                "conpane" or "connection" => [directory, .. Tail],
                 "retarget" => [mainXml, heapXml!, .. Tail],
                 _ => [heapXml!, .. Tail],
             };
@@ -2174,10 +2265,24 @@ internal sealed class BulkTools(LvaiConnection connection)
                     if (o["gap"] is { } gap) place.AddRange(["--gap", gap.GetValue<int>().ToString()]);
                     return new Operation(op, "pylv-place-labels.py", true, place);
 
+                case "connection":
+                    // Only on an explicit request (the user's rule of 2026-12-01): an existing
+                    // VI keeps its flags otherwise, so no tool issues this op on its own.
+                    var terminal = Text(o, "terminal", index, op);
+                    var connection = Text(o, "connection", index, op);
+                    if (connection is not ("required" or "recommended" or "optional"))
+                        throw new ArgumentException(
+                            $"operationsJson[{index}] \"connection\" is '{connection}'; it must be " +
+                            "required, recommended or optional.");
+                    // One argument, `=` form, so a label that starts with '-' is not read as an
+                    // option; the connection word comes first, so a label may hold '='.
+                    return new Operation(op, "pylv-conpane.py", false,
+                        [$"--connection={connection}={terminal}"]);
+
                 default:
                     throw new ArgumentException(
                         $"operationsJson[{index}] has op '{op}', which this build does not know. " +
-                        "The three are conpane, retarget and placeLabels.");
+                        "The four are conpane, connection, retarget and placeLabels.");
             }
         }
 
