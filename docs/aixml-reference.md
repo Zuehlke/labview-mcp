@@ -3436,6 +3436,25 @@ an export keeps a Stop button `latchWhenReleased` - until 2026-11-29 it wrote `l
 three latch variants and a regenerated Stop button came back Latch When Pressed. On a control
 that is not a boolean, or on an indicator, a mechanical-action style is refused.
 
+**Re-measured 2026-11-30 against a contradicting recipe.** A note on LabVIEW 2025 files (format
+25.0) gave another table - Switch When Released `0x10000`, Switch Until Released `0x20000`, Latch
+When Pressed `0x30000`, Latch When Released `0x40000`, Latch Until Released `0x60000` - and said it
+matched VI Server on 190 Booleans. It uses the same six bit patterns as the table above but gives
+them other names, and LabVIEW 2026 contradicts it twice:
+- NI's example `examples\Controls and Indicators\Boolean\Mechanical Action.vi` has six buttons
+  LABELLED with their action. Their objFlags as saved: `switch when released button` `0x40000`,
+  `switch until released button` `0x10000`, `latch when pressed button` `0x20000`,
+  `latch when released button` `0x60000`, `latch until released button` `0x30000` - the table above.
+- 132 Booleans over 56 shipping examples (Booleans, Controls and Indicators, Dialog and User
+  Interface, Structures, Design Patterns) were read twice: objFlags from the file through pylabview,
+  and VI Server `Mechanical Action` through a helper VI that opens each VI. Every top-level Boolean
+  agreed with the table above: `0x0` -> 0, `0x40000` -> 1 (`Hide Page 2?`, `Plot Images Property.vi`
+  Front/Middle/Back), `0x60000` -> 4 (all 40 Stop buttons). Under the recipe, `0x40000` would be a
+  latch and every Stop button Latch Until Released.
+The helper and the scan script are in `experiments/mech-action-measure/`. The recipe's 25.0 files
+were not available to check, so whether 2025 numbers the bits differently was not measured. Only
+2026 is installed here.
+
 **The front panel window behavior is a trailer after `</VI>`:**
 
 ```xml
