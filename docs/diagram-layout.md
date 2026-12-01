@@ -1962,3 +1962,23 @@ Two remarks from the user's second review round (the rebuilt review page).
 
 Over all six projects (126 VIs), laid out fresh: only the scratch VI `lvai_set_vi_description.vi`
 falls back to NI's Clean Up, as before.
+
+### 7n. Stacked constants of one kind share a left edge, 2026-12-01
+
+**Symptom (the user's review, remark G).** The ATM main VI's four control references (`User
+Input`, `Enter`, `Left Buttons`, `Right Buttons`) feed one Build Array. Their left edges stood
+ragged.
+
+**Cause.** Constants hung before a node were placed by the right edge of body AND label. These
+labels sit ABOVE the references and are of four widths (overhang right 0 to 19 px). The bodies
+therefore ended at 155, 164, 167 and 174 and started at 99, 108, 112 and 117.
+
+**Change.** Constants stacked before one node share the left edge of their bodies when they are
+of one kind and the node is not a structure:
+- a `False` beside a fan constant (Terminate Session, 7m) would run a long wire;
+- constants before a structure's border keep one right edge on their ports
+  (`Constants_in_front_of_a_border_stack_with_one_right_edge`).
+
+**Measured.** Test `LayoutStackedConstantTests` on the real dump: left edges 99, 99, 99, 99, and
+99, 108, 112, 117 without the rule. Live on a fresh copy the four references stand flush. Over all
+six projects (126 VIs) only the scratch VI falls back to NI's Clean Up, as before.

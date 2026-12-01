@@ -2042,6 +2042,16 @@ internal static class DiagramLayout
             stacked.Add((x.C, b, x.L, x.T));
             prevBottom = b.B;
         }
+        // stacked one above the other, their BODIES share a left edge: by the right edge of
+        // label and body the ATM's four control references, labels above and of four widths,
+        // stood ragged at both ends (the user's review, 2026-12-01, docs/diagram-layout.md 7n)
+        // Constants of ONE kind before a node only: a False beside a fan constant would run a
+        // long wire, and constants before a structure's border keep one right edge, on its ports
+        if (stacked.Count > 1 && !n.IsStructure && stacked.Select(x => x.C.Class).Distinct().Count() == 1)
+        {
+            var bodyL = stacked.Min(x => x.B.L + x.L);
+            stacked = stacked.Select(x => (x.C, x.B with { L = bodyL - x.L }, x.L, x.T)).ToList();
+        }
         var lift = stacked.Count == 0 ? 0 : (stacked.Sum(x => x.B.T) - wanted.Sum(x => x.B.T)) / stacked.Count;
         // the stack keeps the rows of the node's OTHER inputs clear, those a wire feeds: an
         // assert's Label constant, stacked under its Expected, sat on the rows of Actual and of
