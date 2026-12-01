@@ -152,4 +152,11 @@ class OnLabVIEWsOwnFiles(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
+    # script through exec, so sys.modules["__main__"] is the WORKER and main() finds no tests -
+    # TreeRouteTests answered "Ran 0 tests" through it (2026-12-01)
+    loader = unittest.TestLoader()
+    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c)
+                               for c in (Encoder, ThroughAnObject, OnAnotherWire, OnLabVIEWsOwnFiles))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

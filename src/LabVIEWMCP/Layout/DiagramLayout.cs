@@ -337,13 +337,16 @@ internal static class DiagramLayout
         foreach (var n in layoutNodes)
             blocks[n] = MakeBlock(ctx, n, attached.GetValueOrDefault(n), anchored.GetValueOrDefault(n),
                                   onRail: d.Owner is not null && mainChain.Contains(n) && RailOffset(ctx, n, graph) is not null,
-                                  // and, where the frame has room, the inputs fed from its left border: the
-                                  // Message Queue into DQMH's Enqueue Message ran into the Verify Account
-                                  // constant over its row. Everywhere it lifted the constants of every
-                                  // Enqueue and made DQMH's Main 80 px higher, so only with room to spare
+                                  // and the inputs fed from the frame's left border: the Message Queue into
+                                  // DQMH's Enqueue Message ran into the Verify Account constant over its row.
+                                  // Until 2026-12-01 only where the frame had room to spare (everywhere it
+                                  // had lifted every Enqueue's constants and made DQMH's Main 80 px higher):
+                                  // then Handle Menu Button's Session and Controls wires ran BEHIND its two
+                                  // message constants, and once our wire router draws what the tables say
+                                  // that shows (docs/diagram-layout.md 7g)
                                   wired: graph.In(n).Where(e => e.From != n && !e.From.IsConstant && e.ToTerm is not null)
                                                     .Select(e => e.ToTerm!)
-                                                    .Concat(extraGap == 0 ? [] : graph.LeftEdges
+                                                    .Concat(graph.LeftEdges
                                                         .Where(le => le.Node == n && le.Term.Term is not null)
                                                         .Select(le => le.Term.Term!)).ToList());
 
@@ -1292,9 +1295,13 @@ internal static class DiagramLayout
             {
                 // no room at this width: a frame as tall as the code and a little wider may hold
                 // them beside it - taken where widening costs less area than growing would
-                var wide = Fit(ctx, a.Notes, code, contentW + a.Notes.Max(t => Extent(ctx, t, 0, 0).W), contentH, contentW);
                 var stackH = a.Notes.Sum(t => Extent(ctx, t, 0, 0).H + RowGap);
                 var codeTop0 = code.Count == 0 ? contentH : code.Min(b => b.T);
+                // widened, the note goes BESIDE the code at the frame's top, never lower: the first
+                // free spot scanning down put Start Measurement's #CodeNeeded block at the bottom
+                // right once a constant over a Bundle raised that frame's code (2026-12-01)
+                var wide = Fit(ctx, a.Notes, code, contentW + a.Notes.Max(t => Extent(ctx, t, 0, 0).W), contentH, contentW,
+                               maxTop: codeTop0);
                 // the cost of each way out, in area: growing by the stack's shortfall above the code
                 var best = (long)Math.Max(0, stackH - codeTop0) * contentW;
                 var extraW = 0;
@@ -1316,7 +1323,10 @@ internal static class DiagramLayout
                 // over the Stop Module frame's Bundle By Name raised its code 7 px, the note under
                 // it no longer fitted, and went beside it at 174 px more width (2026-10-19)
                 var extraH = 0;
-                for (var k = 4; k <= 3 * RowGap && (long)k * contentW < best; k += 4)
+                // ... counted double as well, since it takes the note off the frame's top: at par,
+                // Start Measurement's #CodeNeeded block went under its code for 28 px of height
+                // rather than beside it at the top for 32 px of width (2026-12-01)
+                for (var k = 4; k <= 3 * RowGap && 2L * k * contentW < best; k += 4)
                 {
                     if (Fit(ctx, a.Notes, code, contentW, contentH + k, contentW) is not { } tall) continue;
                     spots = tall;
@@ -1370,7 +1380,8 @@ internal static class DiagramLayout
     /// <summary>Spots for every note of a frame, top-left first, clear of its code and of each
     /// other within width x height; null when one does not fit. A spot past
     /// <paramref name="preferredW"/> is taken only where nothing inside it fits.</summary>
-    private static Dictionary<DObject, Box>? Fit(Context ctx, List<DObject> notes, List<Box> code, int width, int height, int preferredW)
+    private static Dictionary<DObject, Box>? Fit(Context ctx, List<DObject> notes, List<Box> code, int width, int height, int preferredW,
+                                                int maxTop = int.MaxValue)
     {
         var taken = code.ToList();
         var spots = new Dictionary<DObject, Box>();
@@ -1380,7 +1391,7 @@ internal static class DiagramLayout
             Box? spot = null;
             foreach (var limit in width > preferredW ? new[] { preferredW, width } : [width])
             {
-                for (var y = 0; y + e.H <= height && spot is null; y += 4)
+                for (var y = 0; y + e.H <= height && y <= maxTop && spot is null; y += 4)
                     for (var x = 0; x + e.W <= limit; x += 8)
                     {
                         var c = new Box(x, y, e.W, e.H);

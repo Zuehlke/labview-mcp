@@ -1704,3 +1704,46 @@ constant, and in `Main.vi` a refnum behind a cluster constant - each way round w
 `ClearCorridors` (section 6l) is meant to prevent.
 
 Tests: `OnAnotherWire` and `ThroughAnObject` in `Python/test_tree_route.py`.
+
+### 7g. Constants keep the rows of left-border wires clear, 2026-12-01
+
+**Symptom (7f's leftover).** In `Handle Menu Button.vi`'s Deposit and Withdraw frames the Session
+and Controls wires from the frame's left border ran BEHIND the two message constants hung in front
+of the subVI; no route round them was within the router's 30 px.
+
+**Cause.** `MakeBlock` lifts a node's hanging constants off the rows of its inputs a WIRE feeds,
+but counted a wire from the frame's LEFT border only in `UseTheRoom`'s spread variant: everywhere,
+it had made DQMH's Main 80 px higher (section 6l). The ports of a case structure are shared by all
+its frames and cannot sit at every frame's terminal height, so the constants stood across the
+wire's way from its port to its terminal.
+
+**Changed, the user's choice of height over compactness** (asked the same day: "accept the
+height"): the inputs fed from the left border always count. `LayoutDqmhFrameworkTests`' guard for
+Delacor's Main.vi goes from 1060 to 1130 px (it plans 1124; 1044 before).
+
+**And a frame note stays at the top.** With the code of `dqmh-main-ni-cleanup.txt`'s Start
+Measurement frame raised by its lifted constants, `FitNotes` weighed the note beside the code at
+the top (32 px wider, width counted double) against under it (28 px taller) and took the second.
+Height that takes a note off the frame's top now counts double too, and a widened frame offers
+only spots at the code's top (`Fit` `maxTop`). The 2026-10-19 Stop Module case (8 px taller
+against 174 px wider) still goes under the code.
+
+**Tests.** `LayoutLeftBorderTests` on the real dump `atm-handle-menu-button-ours.txt`: in the
+Deposit, Withdraw and Fast Cash 50 frames every left-border wire has a plain step - out of its
+planned port, one vertical, into its terminal - that no constant stands in. With the old rule all
+three fail (negative control run), with the new one they pass; ports now plan at 180/195, the
+constants at 149-166 and 172-189. All 160 layout tests pass.
+
+**Found on the way, from 7d's commit (its C# was never compiled then):**
+- `TreeRouteTests` answered "Ran 0 tests": the server's resident Python worker runs a script
+  through `exec`, so `unittest.main()` finds the worker's module; `test_tree_route.py` now loads
+  its classes by name, as `test_window.py` does.
+- `FanRouteTests`' probe now rewrites 4 wires, not 3: the composer stacks the verticals of two
+  output wires on one line over 32 px, and the detour pass takes the one laid on the other off it.
+
+**Measured live** (a fresh copy of `ATM_20261118_kalt2`, `lvai_layout_diagrams` from the built
+tree, renders compared with the original rendered from a fresh folder too): `Handle Menu
+Button.vi` 799 x 183 -> 799 x 190 px, its message constants now stand over the subVI and the
+Session and Controls wires run free below them in all three frames; `Main.vi` 2001 x 1043 -> 2001
+x 990, the Error frame's wire into `%s` crossing nothing; the ATM main VI unchanged in size. All
+objects where planned, all three VIs executable; the whole test gate 4809 of 4809.
