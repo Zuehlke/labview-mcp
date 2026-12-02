@@ -2438,3 +2438,9 @@ Measured on ATM_DQMH_Cold_10 (82 VIs, the user's test project from now on): summ
 main diagrams 29.65 Mpx before any layout, 26.03 Mpx with 7z's first version, 24.95 Mpx now
 (-15.8 %). 67 VIs smaller and 15 larger than before any layout. DQMH Main's banner stands wrapped
 in four lines in the free top left corner.
+
+**Open (found that day).** In Cold_10's DQMH Main, frame "Simulate MHL Error", a string constant
+in a column of its own stands 1 px above the selector band of the polymorphic subVI it feeds.
+That band lies under the icon and reaches 34 px further left. The compaction counts a label
+above or below a node only `ColumnGap - LabelGap` into the gap (`reachL`), so it moves the node
+up to the constant. This was already there before 7y and 7z.
