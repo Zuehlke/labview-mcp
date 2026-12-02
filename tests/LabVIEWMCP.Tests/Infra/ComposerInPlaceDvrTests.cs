@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
@@ -152,6 +153,37 @@ public sealed class ComposerInPlaceDvrTests : IDisposable
         Assert.Matches(@"^value:4310\.value,value:\S+$", (string?)left.Attribute("outputs"));
         Assert.Equal("value:4320.x+y", (string?)right.Attribute("inputs"));
         Assert.Matches(@"^value:4330\.value,value:\S+$", (string?)right.Attribute("outputs"));
+    }
+
+    /// <summary>
+    /// A DVR of a CLASS (Counter.lvclass:Bump.vi in C:\temp\Gaps2Demo, 2026-12-02): composed with
+    /// class= it ran, but the reader named no class for `ref{DataValue}{ref{UDClassInst}}`, so the
+    /// VI's own export could not be composed again ("a class object needs its class named").
+    /// </summary>
+    [Fact]
+    public async Task The_reader_names_the_class_inside_a_data_value_reference()
+    {
+        var src = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "classprop", "Motor");
+        Directory.CreateDirectory(Path.Combine(_dir, "Motor"));
+        foreach (var f in Directory.EnumerateFiles(src))
+            File.Copy(f, Path.Combine(_dir, "Motor", Path.GetFileName(f)));
+        var cls = Path.Combine(_dir, "Motor", "Motor.lvclass").Replace("\\", "\\5C");
+        var got = await ComposeAsync($"""
+            <VI _name="Probe.vi" description="x">
+              <Control _name="motor ref" class="{cls}" outputs="value:4200.value" type="ref{"{"}DataValue{"}"}{"{"}ref{"{"}UDClassInst{"}"}{"}"}" uid="4200" uid_parent="root" value=""/>
+              <Indicator _name="motor ref out" class="{cls}" inputs="value:4200.value" type="ref{"{"}DataValue{"}"}{"{"}ref{"{"}UDClassInst{"}"}{"}"}" uid="4400" uid_parent="root" value=""/>
+            </VI>
+            """);
+        if (got is not { } g) return;
+        Assert.True(g.Result.Written, g.Result.Message);
+
+        var setup = AixmlComposer.Locate(out _)!;
+        var xml = Path.Combine(_dir, "read.xml");
+        var read = await AixmlComposer.ReadAsync(setup, g.Vi, xml, 300, default);
+        Assert.True(read.Written, read.Message);
+        var text = await File.ReadAllTextAsync(xml);
+        Assert.Contains("<?lvmcp classes uid=\"4200\" names=\"Motor.lvclass\"?>", text);
+        Assert.Contains("<?lvmcp classes uid=\"4400\" names=\"Motor.lvclass\"?>", text);
     }
 
     [Fact]

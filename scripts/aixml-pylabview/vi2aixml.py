@@ -92,7 +92,10 @@ def class_names(tree):
     if t == "TypeDef":
         return class_names(kids[0]) if kids else []
     if t in ("Array", "Cluster") or (t == "Refnum" and tree.get("RefType") in
-                                     ("LVObjCtl", "DataLog", "Notifier", "Queue", "UserEvent", "EventReg", "Occurrence")):
+                                     ("LVObjCtl", "DataLog", "Notifier", "Queue", "UserEvent", "EventReg", "Occurrence",
+                                                       "DataValueRef")):
+        # a DVR of a class (ref{DataValue}{ref{UDClassInst}}) carried no class until 2026-12-02,
+        # and its VI could not be composed again from its own export
         return [n for k in kids for n in class_names(k)]
     return []
 

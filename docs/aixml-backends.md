@@ -4282,3 +4282,22 @@ out through a tunnel - count 41 came back 42 with the name kept. Both executable
 new DWarn in LabVIEW's log. The reader gives the donor's pair back line for line as NI's cached
 export has it, and t232 read back and composed again ran with the same results.
 `ComposerInPlaceDvrTests` holds the heap shape, the read-back and the refusal.
+
+**Other element types** (measured the same day, `C:	emp\Gaps2Demo` - outside the repository):
+
+| element | inside the pair | result |
+|---|---|---|
+| enum `uint16{Idle,Run,Stop}` | `Increment` | Idle -> Run, Run -> Stop, Stop -> Idle (wraps); an incoming error passes through |
+| `array{double}` | `Add` with a scalar through a tunnel | [1,2,3] + 0.5 = [1.5,2.5,3.5]; an empty array stays empty |
+| `cluster{enum.mode,array{int32}.samples,string.name}` | nested `Unbundle / Bundle Elements` on `mode` | mode stepped, samples and name unchanged |
+| a CLASS, `ref{DataValue}{ref{UDClassInst}}` with `class=` | `Unbundle By Name` / `Bundle By Name` in a member (`Counter.lvclass:Bump.vi`) | created by a member (`New Ref.vi`), bumped twice, released by a member: 40 -> 42, name kept |
+| the same class, OUTSIDE the class | a `Call` of the member `Add One.vi` by value inside the pair | 10 -> 11: LabVIEW lets a non-member open the reference; creating and deleting it stays with the members |
+
+All executable on the pane they were asked for (4833, class members 4815).
+
+**The reader lost the class of a DVR** (found by that run): `class_names` descended into queue,
+notifier and user-event refnums but not into `DataValueRef`, so `Bump.vi`'s export carried no
+`<?lvmcp classes?>` for its two `ref{DataValue}{ref{UDClassInst}}` terminals and could not be
+composed again ("a class object needs its class named"). It descends into `DataValueRef` now;
+read again, `Bump.vi` composed over itself, was executable and the caller still read 42.
+`ComposerInPlaceDvrTests.The_reader_names_the_class_inside_a_data_value_reference`.
