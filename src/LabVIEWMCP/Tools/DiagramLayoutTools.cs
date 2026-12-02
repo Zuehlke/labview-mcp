@@ -40,9 +40,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         their anchor, loops and Case/Event structures are sized to their contents. Structure kinds
         not yet handled (sequences, timed loops, in-place, disable) move whole and are named in the
         answer. A DQMH Main.vi IS laid out when named here (only the automatic post-generation
-        clean-up skips it). A plan too dense for our engine (`tooDense`: a crossing or more per data
-        wire) is also tried with LabVIEW's Clean Up Diagram, and NI's is kept when it crosses fewer
-        (`layoutEngine`, `niCleanup`); so is a saved result whose wires come out tangled (`tangledFallback`).
+        clean-up skips it). Our layout is always kept: a plan too dense for our engine is reported as
+        `tooDense`, a saved result whose wires come out tangled as `tangled`. LabVIEW's Clean Up Diagram
+        is no longer tried for them (switched off, LABVIEWMCP_NI_FALLBACK=1 on the server turns it back on).
         Needs no project open; for many VIs use lvai_layout_diagrams.
         """)]
     public async Task<string> LayoutDiagramAsync(
@@ -305,7 +305,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 answer["ok"] = true;
                 answer["dryRun"] = true;
                 answer["note"] = "Nothing was changed. Run again without dryRun to apply the plan." +
-                                 (dense ? " The plan crosses " + plannedCrossings + " data wires on " + dataWires +
+                                 (dense && NiFallbackEnabled ? " The plan crosses " + plannedCrossings + " data wires on " + dataWires +
                                           ": a real run also tries LabVIEW's Clean Up Diagram and keeps the one " +
                                           "that crosses fewer." : "");
                 return Json.Document(answer);
@@ -323,7 +323,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // ahead -> keep it and stop here; otherwise our plan is applied over it - every move,
             // size and tunnel in the plan is an absolute position, so where NI left things does
             // not matter (verify says so if it did)
-            if (dense)
+            if (dense && NiFallbackEnabled)
             {
                 var kept = await TryNiCleanupAsync(vi, scripts, plannedCrossings, answer, timeoutSeconds, ct);
                 Lap("niCleanup");
@@ -427,12 +427,31 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 Lap("stripCompiled");
             }
 
+            // ---- 5b-5d in one extraction, one process and one rebuild (docs/diagram-layout.md 7aa):
+            // router, window view and wire metrics. NI's Clean Up, when switched on, needs the
+            // steps apart - it measures, runs NI's clean-up and measures again
+            if (hold is not null) { await hold.DisposeAsync(); hold = null; }
+            if (!NiFallbackEnabled
+                && await new DiagramCleanup(connection).PostLayoutAsync(vi, routeFans, plan.CommentSizes, timeoutSeconds, ct) is { } post)
+            {
+                if (routeFans) answer["fanRouting"] = post.Routing;
+                answer["windowView"] = post.View;
+                if (post.Metrics is { } m)
+                {
+                    answer["wireMetrics"] = m.ToJson();
+                    if (Tangled(m)) answer["tangled"] = true;
+                }
+                else answer["wireMetrics"] = "not read";
+                Lap("postLayout");
+                goto measured;
+            }
+
             // ---- 5b. constant fans: wire geometry of our own, after the save whose Clean Up Wire
             // would replace it (measured on Find Account, docs/diagram-layout.md section 6g)
             if (routeFans)
             {
                 if (hold is not null) { await hold.DisposeAsync(); hold = null; }
-                answer["fanRouting"] = await new DiagramCleanup(connection).FanRouteAsync(vi, timeoutSeconds, ct);
+                answer["fanRouting"] = await new DiagramCleanup(connection).FanRouteAsync(vi, timeoutSeconds, ct, plan.CommentSizes);
                 Lap("fanRouting");
             }
 
@@ -446,6 +465,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // as well, and NI's layout kept where its wires are drawn better (docs/diagram-layout.md 6q)
             await TangledFallbackAsync(vi, scripts, work, answer, timeoutSeconds, ct);
             Lap("tangledCheck");
+
+            measured:
 
             if (render)
             {
@@ -472,6 +493,15 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// <summary>`layoutEngine` in the answer: whose layout the VI was saved with.</summary>
     internal const string LayoutEngineOurs = "lvai_layout_diagram";
     internal const string LayoutEngineNi = "LabVIEW Clean Up Diagram";
+
+    /// <summary>
+    /// Whether LabVIEW's Clean Up Diagram is tried at all - for a plan too dense for us (`tooDense`)
+    /// and for a saved result that came out tangled (`tangledFallback`). OFF since 2026-12-02, the
+    /// user's decision: our layout is kept everywhere, its tangles shown as `tangled` rather than
+    /// handed to NI (docs/diagram-layout.md 7y). The code is kept; LABVIEWMCP_NI_FALLBACK=1 turns
+    /// it back on.
+    /// </summary>
+    internal static bool NiFallbackEnabled => Environment.GetEnvironmentVariable("LABVIEWMCP_NI_FALLBACK") == "1";
 
     /// <summary>At least this many bends per wire in OUR saved result, or this many backward
     /// wires, and the result counts as tangled.</summary>
@@ -507,6 +537,11 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         if (ours is null) { answer["wireMetrics"] = "not read"; return; }
         answer["wireMetrics"] = ours.ToJson();
         if (!Tangled(ours)) return;
+        if (!NiFallbackEnabled)
+        {
+            answer["tangled"] = true;           // reported, not acted on (NiFallbackEnabled)
+            return;
+        }
 
         var report = new JsonObject { ["ours"] = ours.ToJson() };
         answer["tangledFallback"] = report;

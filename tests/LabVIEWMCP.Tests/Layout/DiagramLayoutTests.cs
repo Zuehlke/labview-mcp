@@ -237,6 +237,7 @@ public sealed class DiagramLayoutTests
     [Theory]
     [InlineData("atm-main-original.txt")]
     [InlineData("atm-update-panel-original.txt")]
+    [InlineData("cold10-dqmh-main-original.txt")]
     public void Nothing_overlaps_after_compaction(string fixture)
     {
         var model = Load(fixture);
@@ -253,7 +254,7 @@ public sealed class DiagramLayoutTests
                 }).ToList();
             for (var i = 0; i < boxes.Count; i++)
                 for (var j = i + 1; j < boxes.Count; j++)
-                    if (boxes[i].B.Overlaps(boxes[j].B)) clashes.Add($"{boxes[i].Key} / {boxes[j].Key}");
+                    if (boxes[i].B.Overlaps(boxes[j].B)) clashes.Add($"{boxes[i].Key} {boxes[i].B} / {boxes[j].Key} {boxes[j].B}");
         }
         Assert.True(clashes.Count == 0, string.Join(", ", clashes));
     }
@@ -301,7 +302,8 @@ public sealed class DiagramLayoutTests
         // message loop 50 px lower once a constant no longer shared its indicator's column)
         var above = n.B < code.Min(b => b.T) && n.L <= code.Min(b => b.L);
         var beside = !code.Any(b => b.Overlaps(n)) && n.T <= code.Min(b => b.T);
-        Assert.True(above || beside, $"the note {n} is neither above the code nor beside it at the top");
+        Assert.True(above || beside, $"the note {n} is neither above the code nor beside it at the top " +
+                                     $"(code {string.Join(", ", code)})");
         // and it is the frame's top: the same top as the notes of the other frames
         var other = model.Diagrams["0.14.0.2.0.2.9"].Objects.Single(o => o.IsText && o.Box.H == 71);
         Assert.Equal(plan.Predicted[other.Key].T, n.T);

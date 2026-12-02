@@ -132,7 +132,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         foreach (var key in new[] { "before", "planned", "moves", "structuresSized", "tunnelsMoved",
                                     "structuresKeptAsTheyAre", "heldInMemory", "moveErrors", "sizeErrors",
                                     "tunnelErrors", "compiledCodeStripped", "plannedCrossings", "tooDense",
-                                    "niCleanup", "wireMetrics", "tangledFallback" })
+                                    "niCleanup", "wireMetrics", "tangledFallback", "tangled" })
             if (answer?[key] is { } value) step[key] = value.DeepClone();
         // a diagram too dense for our engine may have been saved with LabVIEW's layout instead
         if (answer?["layoutEngine"]?.GetValue<string>() is { } engine) step["engine"] = engine;
@@ -528,7 +528,8 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// VI is rebuilt only when a table changed. A VI carrying compiled code is left alone, as every
     /// pylabview edit in this repository leaves it (CLAUDE.md, "close the project").
     /// </summary>
-    internal async Task<JsonObject> FanRouteAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    internal async Task<JsonObject> FanRouteAsync(string viPath, int timeoutSeconds, CancellationToken ct,
+                                                 IReadOnlyList<LabVIEWMcp.Layout.LayoutCommentSize>? comments = null)
     {
         var answer = new JsonObject();
         if (BulkTools.ContainsCompiledCode(viPath))
@@ -563,7 +564,19 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
                 answer["note"] = "No block-diagram heap in the file.";
                 return answer;
             }
-            var run = await EventStructureTools.RunScriptAsync(bundle, scripts, FanRouteScript, [heap], "fanRoute",
+            // comments the planner wrapped anew: their size goes into the file with the wires (7z)
+            var args = new List<string> { heap };
+            if (comments is { Count: > 0 })
+            {
+                var sizes = Path.Combine(directory, "comments.json");
+                await File.WriteAllTextAsync(sizes, new JsonArray(comments.Select(c => (JsonNode)new JsonObject
+                {
+                    ["text"] = c.Text, ["w"] = c.W, ["h"] = c.H,
+                }).ToArray()).ToJsonString(), ct);
+                args.Add("--comments");
+                args.Add(sizes);
+            }
+            var run = await EventStructureTools.RunScriptAsync(bundle, scripts, FanRouteScript, args.ToArray(), "fanRoute",
                                                                timeoutSeconds, ct);
             if (run["exitCode"]?.GetValue<int>() != 0)
             {
@@ -576,7 +589,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             answer["wiresRewritten"] = rewritten;
             // wires LabVIEW drew the long way, given the plain step (docs/diagram-layout.md 6m)
             answer["detours"] = ParseDetours(run["stdout"]?.GetValue<string>());
-            if (rewritten == 0)
+            // fan-out wires given a tree of our own instead of Clean Up Wire's (docs/diagram-layout.md 7d)
+            answer["trees"] = ParseTrees(run["stdout"]?.GetValue<string>());
+            var resized = ParseComments(run["stdout"]?.GetValue<string>());
+            if (resized > 0) answer["commentsResized"] = resized;
+            if (rewritten == 0 && resized == 0)
             {
                 answer["ok"] = true;
                 return answer;
@@ -585,6 +602,94 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             answer["ok"] = rebuild?["ok"]?.GetValue<bool>() == true && !BulkTools.ContainsCompiledCode(viPath);
             if (answer["ok"]?.GetValue<bool>() != true) answer["rebuild"] = rebuild?.DeepClone();
             return answer;
+        }
+        finally
+        {
+            try { Directory.Delete(directory, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>"comments N" of lvbd_fan_route.py: the comments it gave the planned size.</summary>
+    internal static int ParseComments(string? stdout)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"^comments (\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
+    internal const string PostLayoutScript = "lvbd_post_layout.py";
+
+    /// <summary>
+    /// The router (<see cref="FanRouteAsync"/>), the window's view (<see cref="FitViewAsync"/>) and
+    /// the wire metrics in ONE extraction, one process and at most one rebuild: each step had its
+    /// own extraction and the first two a rebuild of their own (2026-12-02, docs/diagram-layout.md
+    /// 7aa). Answers the three steps' answers as they did, null where the VI carries compiled code
+    /// or pylabview is missing - the caller then takes the separate steps.
+    /// </summary>
+    internal async Task<(JsonObject Routing, JsonObject View, WireMetrics? Metrics)?> PostLayoutAsync(
+        string viPath, bool route, IReadOnlyList<LabVIEWMcp.Layout.LayoutCommentSize>? comments,
+        int timeoutSeconds, CancellationToken ct)
+    {
+        if (BulkTools.ContainsCompiledCode(viPath)) return null;
+        if (PyLabview.Locate() is not { } bundle || StatusTools.ScriptsDirectory() is not { } scripts) return null;
+        var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "postlayout", Path.GetRandomFileName());
+        try
+        {
+            var pylv = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+            if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml) return null;
+            var heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml");
+            var routing = new JsonObject();
+            var view = new JsonObject();
+            if (!File.Exists(heap))
+            {
+                routing["ok"] = true;
+                routing["wiresRewritten"] = 0;
+                routing["note"] = "No block-diagram heap in the file.";
+                view["ok"] = true;
+                view["fitted"] = false;
+                return (routing, view, null);
+            }
+            var args = new List<string> { heap };
+            if (!route) args.Add("--no-route");
+            if (route && comments is { Count: > 0 })
+            {
+                var sizes = Path.Combine(directory, "comments.json");
+                await File.WriteAllTextAsync(sizes, new JsonArray(comments.Select(c => (JsonNode)new JsonObject
+                {
+                    ["text"] = c.Text, ["w"] = c.W, ["h"] = c.H,
+                }).ToArray()).ToJsonString(), ct);
+                args.Add("--comments");
+                args.Add(sizes);
+            }
+            var run = await EventStructureTools.RunScriptAsync(bundle, scripts, PostLayoutScript, args.ToArray(), "postLayout",
+                                                               timeoutSeconds, ct);
+            if (run["exitCode"]?.GetValue<int>() != 0) return null;
+            var stdout = run["stdout"]?.GetValue<string>();
+            var (fans, rewritten) = ParseFanRoute(stdout);
+            var resized = ParseComments(stdout);
+            if (route)
+            {
+                routing["fans"] = fans;
+                routing["wiresRewritten"] = rewritten;
+                routing["detours"] = ParseDetours(stdout);
+                routing["trees"] = ParseTrees(stdout);
+                if (resized > 0) routing["commentsResized"] = resized;
+            }
+            var fitted = ParseFitView(stdout);
+            view["fitted"] = fitted is not null;
+            if (fitted is not null) view["view"] = fitted;
+            var metricsLine = (stdout ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("metrics "));
+            var metrics = metricsLine is null ? null : ParseWireMetrics(metricsLine["metrics ".Length..]);
+            var ok = true;
+            if (rewritten > 0 || resized > 0 || fitted is not null)
+            {
+                var rebuild = JsonNode.Parse(await pylv.RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct));
+                ok = rebuild?["ok"]?.GetValue<bool>() == true && !BulkTools.ContainsCompiledCode(viPath);
+                if (!ok) routing["rebuild"] = rebuild?.DeepClone();
+            }
+            routing["ok"] = ok;
+            view["ok"] = ok;
+            return (routing, view, metrics);
         }
         finally
         {
@@ -719,6 +824,13 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     internal static int ParseDetours(string? stdout)
     {
         var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"detours (\d+)");
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
+    /// <summary>The script's "trees N (...)" line: fan-out wires given a tree of our own.</summary>
+    internal static int ParseTrees(string? stdout)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"(?m)^trees (\d+)");
         return m.Success ? int.Parse(m.Groups[1].Value) : 0;
     }
 

@@ -55,6 +55,12 @@ def measure(vi, rd):
         if not heaps:
             return {"vi": vi, "error": "no diagram heap"}
         root = ET.parse(heaps[0]).getroot()
+    return measure_root(root, vi)
+
+
+def measure_root(root, vi=None):
+    """The counts of one block-diagram heap already parsed - lvbd_post_layout.py measures the
+    heap it has just routed instead of extracting the VI once more."""
     parent = {c: p for p in root.iter() for c in p}
     out = {"vi": vi, "wires": 0, "bends": 0, "length": 0, "backward": 0, "undecoded": 0}
     for e in root.iter("compressedWireTable"):

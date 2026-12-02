@@ -56,9 +56,15 @@ public sealed class FanRouteTests
             var heap = Directory.GetFiles(Path.Combine(dir, "x"), "*_BDHb.xml").Single();
             var run = await PyLabview.RunAsync(bundle, RepoTree.Path("scripts", "lvbd_fan_route.py"), [heap], 120, default);
             Assert.True(run.ExitCode == 0, run.StdErr + run.StdOut);
-            Assert.Equal((1, 3), DiagramCleanup.ParseFanRoute(run.StdOut));
+            // the fan's three wires - and, since 2026-12-01, the outputs to B and C: the composer
+            // stacks their verticals on one line over 32 px, the detour pass takes one off the
+            // other (7f), and the spread step parts the two, which then ran 6 px apart and
+            // crossed, to 12 px with the lower output turning first (7r)
+            Assert.Equal((1, 5), DiagramCleanup.ParseFanRoute(run.StdOut));
+            Assert.Equal(2, DiagramCleanup.ParseDetours(run.StdOut));
             // each table: 04 08 <dir> 00 <first> <vertical>, single-byte lengths here
-            var tables = Regex.Matches(run.StdOut, @"-> (0408[0-9A-F]+)").Select(m => m.Groups[1].Value).ToList();
+            // the fan's tables are listed first, the detour's after them
+            var tables = Regex.Matches(run.StdOut, @"-> (0408[0-9A-F]+)").Select(m => m.Groups[1].Value).Take(3).ToList();
             Assert.Equal(3, tables.Count);
             var firsts = tables.Select(t => Convert.ToInt32(t.Substring(8, 2), 16)).ToList();
             var verticals = tables.Select(t => Convert.ToInt32(t.Substring(10, 2), 16)).ToList();
