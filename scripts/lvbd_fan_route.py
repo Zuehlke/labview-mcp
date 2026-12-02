@@ -226,6 +226,11 @@ def tree_lines(table, ests):
 
 
 EXTRA_MAX = 30  # px: how much longer than the plain step a route round an object may be
+# A wire's run closer than BORDER px to the bottom of its frame, over more than BORDER_RUN px, runs
+# along the border: the user's rule of 2026-12-02 (7u). The ATM producer's queue and error wires
+# dropped beside the Event Data Node and ran 450 px along the event structure's bottom
+BORDER = 18
+BORDER_RUN = 40
 ON_WIRE = 1     # px: an EXISTING route this close to another wire, over ON_WIRE_RUN px, lies ON it
 ON_WIRE_RUN = 20
 # what an EXISTING route may not run through: a constant, a node, a subVI. Not an Event Data Node
@@ -290,6 +295,21 @@ def close_run(pts, lines, skip):
                 if run > CLOSE_RUN:
                     total += run
     return total
+
+
+def frame_bottom(diag, parent, objects):
+    """The bottom of a frame's content area in the frame's own coordinates, which start at the
+    structure's top: contRect's bottom less the structure's top. Measured 2026-12-02 on the ATM
+    producer's event frame (179; its Event Data Node ends at 172, 7 px over the border) and on
+    Error Reported's case (270; a wire at 269). None for the top level, or where an object
+    reaches below it."""
+    owner = parent.get(parent.get(diag)) if parent.get(diag) is not None else None
+    if owner is None or not owner.findtext("contRect") or not owner.findtext("bounds"):
+        return None
+    bottom = wire_route._bounds(owner.findtext("contRect"))[2] - wire_route._bounds(owner.findtext("bounds"))[0]
+    if any(b[2] > bottom + 2 for _, b in objects):
+        return None
+    return bottom
 
 
 def interior(objects, lines):
@@ -464,6 +484,12 @@ def detours(root, geo, hot, skip):
             continue
         objects = diag_objects(diag)
         lines = wire_lines(diag, geo, hot)
+        bottom = frame_bottom(diag, parent, objects)
+
+        def border_run(pts):
+            if bottom is None:
+                return 0
+            return sum(abs(b[1] - a[1]) for a, b in zip(pts, pts[1:]) if a[0] == b[0] and bottom - a[0] < BORDER)
 
         def attempt(order, lines):
             """Route the wires in this order; returns its tables, the reasons, and the wires
@@ -515,6 +541,23 @@ def detours(root, geo, hot, skip):
                     pts = _path(_segments(table), (sy, sx), (ky, kx))
                     lines[uid] = list(zip(pts, pts[1:]))
                 long_way = west or known - (abs(kx - sx) + abs(ky - sy)) >= DETOUR
+                drawn = _path(segs, (sy, sx), (ky, kx))
+                if (not long_way and not through and border_run(drawn) > BORDER_RUN and kx - sx >= 2 * MARGIN + 6
+                        and os.environ.get("LVBD_NO_BORDER") != "1"):
+                    # along the frame's bottom: the route that runs there least, its runs kept
+                    # BORDER over it - the drop to a terminal down there as late as it may be
+                    options = [(border_run(p), len(p), _length(p), t)
+                               for t, p in routes(sx, sy, kx, ky, blocked, (-10 ** 6, bottom - BORDER))]
+                    if options:
+                        run, _, length, table = min(options)
+                        # a longer way for a long gain: up to a quarter of the run taken off the
+                        # border - the producer's second frame went over its nodes, 104 px longer
+                        # for 427 px off the border
+                        gain = border_run(drawn) - run
+                        if gain >= BORDER_RUN and length - _length(drawn) <= max(CLOSE_EXTRA, gain // 4):
+                            reason = "along the border"
+                            accept(table)
+                    continue
                 if not long_way and not through:
                     continue
                 if kx - sx < 2 * MARGIN + 6:

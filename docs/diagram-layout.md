@@ -2224,3 +2224,47 @@ the second attempt off.
   all six projects (126 VIs): close pairs 522, backward wires 12, bends 4726, wires through a
   visible label 41. These are about the numbers of 7r; the counts of 7s were lower only because
   this VI was NI's. Only the scratch VI falls back to NI's Clean Up.
+
+### 7u. Wires keep off a structure's bottom border, 2026-12-02
+
+**Symptom (the user's review).** In the ATM main, the producer's queue and error wires dropped
+beside the Event Data Node and ran 450 px along the event structure's bottom into Enqueue
+Element. The user's rule: wires do not come down to the bottom border of a case, for or while
+loop.
+
+**Cause.** Two causes:
+- **Too little room.** A case or event frame's bottom inset was 16 px, about 6 of them border.
+  The nodes on a frame's rail ended 10 px over the border, and the rail ran 14 px over it.
+- **LabVIEW's route.** Clean Up Wire drops a wire to a low terminal right after its source, and
+  then runs it along the bottom.
+
+**Change, planner.** `Insets`: cases, disable and event structures and the rest have a bottom
+inset of 24 px (it was 16 and 20). Loops keep their 36.
+
+**Change, router.** `frame_bottom` reads a frame's content bottom from the file: `contRect`'s
+bottom less the structure's top, in the frame's own coordinates. Measured on the producer's event
+frame (179; its Event Data Node ends at 172) and on Error Reported's case (270; a wire at 269).
+Where an object reaches below it, the frame is skipped.
+- A two-ended wire running closer than `BORDER` (18) px to that bottom over more than
+  `BORDER_RUN` (40) px is rerouted along `routes()`. Its middle runs keep `BORDER` over the bottom,
+  and the route that runs there least is chosen, so the drop to a terminal down there comes as
+  late as it can.
+- The reroute must take 40 px off the border. It may grow by 60 px, or by a quarter of what it
+  takes off (the producer's second frame: over its nodes, 104 px longer for 427 px off the border).
+- `LVBD_NO_BORDER=1` switches it off.
+
+**Measured.**
+- `test_border.py` (`BorderTests`) on the ATM main as commit 06607a3a laid it out: a left port's
+  wire ran 458 px along a frame bottom; 22 px with the rule. Wires between two nodes on a frame's
+  rail run straight along it whatever the router does, so the test takes the left ports' wires.
+- `LayoutBottomInsetTests`: the producer's event structure has 24 px under its lowest node, 16
+  without the change.
+- DQMH Main is planned 1172 px high (1124 before). The guard
+  `A_dqmh_main_vi_is_not_planned_larger_than_after_the_2026_10_18_reviews` now allows 1180.
+- Live over all six projects (126 VIs): wires along a frame bottom 100 (23 682 px) -> 11 (6 639
+  px). Summed height 27 957 -> 28 454 (+1.8 %). Close pairs 522 -> 519, backward wires 12 -> 11,
+  wires through a visible label 41 -> 40, bends 4726 -> 4727. Only the scratch VI falls back to
+  NI's Clean Up.
+- **Not solved:** the 11 left are wires under a nested structure to the frame's right port (Stop
+  Module, Deposit, DQMH Main). Under the inner structure only the outer frame's bottom is free,
+  so the room has to come from the planner.

@@ -47,8 +47,10 @@ public class LayoutDqmhFrameworkTests(ITestOutputHelper output)
         Assert.True(plan.PredictedTop.W <= 1780, $"Main.vi planned {plan.PredictedTop.W} px wide (2224 before the reviews)");
         // 1060 until 2026-12-01: then the user chose that constants keep the rows of wires from a
         // frame's left border clear (no wire behind a constant) at the cost of height - 1124 px
-        // (docs/diagram-layout.md 7g)
-        Assert.True(plan.PredictedTop.H <= 1130, $"Main.vi planned {plan.PredictedTop.H} px high (1176 before the reviews)");
+        // (docs/diagram-layout.md 7g). 1130 until 2026-12-02: then the user ruled that wires keep off
+        // a structure's bottom border, and cases and event structures got 8 px more room under
+        // their content - 1172 px over Main's nested structures (7u)
+        Assert.True(plan.PredictedTop.H <= 1180, $"Main.vi planned {plan.PredictedTop.H} px high (1176 before the reviews)");
     }
 
     /// <summary>

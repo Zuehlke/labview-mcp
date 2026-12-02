@@ -111,13 +111,17 @@ internal static class DiagramLayout
 
     /// <summary>Insets from a structure's outer edge to where its contents may start, in px:
     /// left, top, right, bottom. A loop's bottom keeps room for i and the stop terminal.</summary>
+    /// <summary>A structure's border and the room inside it. The bottom keeps the rail's wires off
+    /// the border: at 16 px the error rail of a case or event frame ran 14 px over it, the nodes
+    /// on it 10 px (the user's rule of 2026-12-02, docs/diagram-layout.md 7u). Loops had room
+    /// for their iteration terminal already.</summary>
     private static (int L, int T, int R, int B) Insets(string cls) => cls switch
     {
         "WhileLoop" => (18, 17, 18, 36),
         "ForLoop" => (24, 25, 18, 36),
-        "CaseStructure" or "DisableStructure" => (16, 25, 16, 16),
-        "EventStructure" => (16, 29, 16, 16),
-        _ => (16, 23, 16, 20),
+        "CaseStructure" or "DisableStructure" => (16, 25, 16, 24),
+        "EventStructure" => (16, 29, 16, 24),
+        _ => (16, 23, 16, 24),
     };
 
     private sealed class Arrangement
