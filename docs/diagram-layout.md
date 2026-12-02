@@ -2268,3 +2268,33 @@ Where an object reaches below it, the frame is skipped.
 - **Not solved:** the 11 left are wires under a nested structure to the frame's right port (Stop
   Module, Deposit, DQMH Main). Under the inner structure only the outer frame's bottom is free,
   so the room has to come from the planner.
+
+### 7v. Two small neighbours in a column change places where that untangles them, 2026-12-02
+
+**Symptom (the user's review).** In the ATM consumer loop, the Or stood over the Unbundle By Name.
+The Or is fed from the HNDL ATM CMMND on the rail and feeds the stop terminal at the bottom, so
+its wires crossed the Unbundle's. The user: move it down, and there are far fewer crossings.
+
+**Cause.** A column stacks its nodes in the order they had in the VI (`ColumnPlan`), and the band
+arrangement, which won here, keeps that order.
+
+**Change.** After the arrangement, two neighbours in a column swap their places. The upper takes
+the lower one's bottom, the lower the upper one's top, and the gap between them stays. The swap
+is kept when:
+- it crosses fewer data wires (`OrthogonalCrossings`), or as many while all their wires, error
+  wires too, climb at least `SwapGain` (16) px less. The crossing count sees data wires only, and
+  the Or's are its error input and the stop terminal;
+- the two land on nothing.
+
+Only small loose nodes swap: no control terminal, at most `SwapMaxH` (40) px tall, nothing hanging
+on them. With larger ones, Close Module's Module Did Stop went 265 px up with its note, and Start
+Session's Controls branch went under the bundle. The step runs before 7s raises a terminal into a
+bundle cluster; after it, it undid that.
+
+**Measured.**
+- Test `LayoutColumnSwapTests` on the real dump: the Or 177..193, under the Unbundle at 126..159.
+  Before, it was at 126..142, over it.
+- Live, ATM main: bends 253 -> 248, wire length 17 680 -> 16 113 px.
+- Over all six projects (126 VIs): close pairs 519 -> 508, bends 4727 -> 4728. Backward wires (11),
+  wires through a visible label (40) and heights are unchanged. Only the scratch VI falls back
+  to NI's Clean Up.

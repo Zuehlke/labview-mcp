@@ -105,6 +105,11 @@ internal static class DiagramLayout
     public const int PassLane = 12;
     /// <summary>How far a terminal into a Bundle's cluster input rises over what stands in its run (7s).</summary>
     public const int MaxRunLift = 40;
+    /// <summary>How much less two neighbours' wires must climb for them to change places, where
+    /// they cross as many data wires (7v).</summary>
+    public const int SwapGain = 16;
+    /// <summary>The tallest node that changes places with its neighbour (7v).</summary>
+    public const int SwapMaxH = 40;
 
     private static readonly HashSet<string> Arrangeable = new(StringComparer.Ordinal)
         { "WhileLoop", "ForLoop", "CaseStructure", "EventStructure", "DisableStructure" };
@@ -852,6 +857,56 @@ internal static class DiagramLayout
                     continue;
                 foreach (var o in group) a.Pos[o] = (a.Pos[o].X, a.Pos[o].Y + dy);
             }
+
+        // two neighbours in a column change places where that crosses fewer data wires: the stack
+        // keeps the order the nodes had, and in the ATM consumer the Or, fed from the rail and
+        // feeding the stop terminal, stood over the Unbundle By Name, its wires across the
+        // Unbundle's (the user's review of 2026-12-02, docs/diagram-layout.md 7v)
+        List<((double, double) A, (double, double) B, object, object)> Wires() => layoutNodes.SelectMany(n => graph.Out(n))
+            .Where(e => !e.Error && e.From != e.To && a.Pos.ContainsKey(e.From) && a.Pos.ContainsKey(e.To))
+            .Select(e => (A: ((double)a.Pos[e.From].X + Size(ctx, e.From).W, (double)a.Pos[e.From].Y + TermY(ctx, e.From, e.FromTerm)),
+                          B: ((double)a.Pos[e.To].X, (double)a.Pos[e.To].Y + TermY(ctx, e.To, e.ToTerm)),
+                          (object)e.From, (object)e.To)).ToList();
+        // and, where they cross as many, the one whose wires - error wires too - climb less: the
+        // crossing count sees data wires only, and the Or's are its error input and the stop
+        int Travel() => layoutNodes.SelectMany(n => graph.Out(n))
+            .Where(e => e.From != e.To && a.Pos.ContainsKey(e.From) && a.Pos.ContainsKey(e.To))
+            .Sum(e => Math.Abs(a.Pos[e.From].Y + TermY(ctx, e.From, e.FromTerm) - a.Pos[e.To].Y - TermY(ctx, e.To, e.ToTerm)));
+        foreach (var (above, _) in colPlans)
+        {
+            var stack = above.Where(n => a.Pos.ContainsKey(n) && !n.IsStructure).OrderBy(n => a.Pos[n].Y).ToList();
+            // small loose nodes only: a node with a comment or constants hanging on it moves its
+            // whole block - Close Module's Module Did Stop went 265 px up with its note, Start
+            // Session's Controls branch under the bundle
+            bool Loose(DObject o) => !o.IsControlTerminal && Size(ctx, o).H <= SwapMaxH
+                                     && (!blocks.TryGetValue(o, out var bl) || bl.Members.Count == 0);
+            for (var i = 0; i + 1 < stack.Count; i++)
+            {
+                var (u, l) = (stack[i], stack[i + 1]);
+                if (!Loose(u) || !Loose(l)) continue;
+                List<DObject> Grp(DObject o) => blocks.TryGetValue(o, out var b) ? [o, .. b.Members.Select(m => m.O)] : [o];
+                Box Span(DObject o) => Box.Union(Grp(o).Where(x => !x.IsText && a.Pos.ContainsKey(x)).Select(x => Extent(ctx, x, a.Pos[x].X, a.Pos[x].Y)));
+                var (su, sl) = (Span(u), Span(l));
+                var (du, dl) = (sl.B - su.B, su.T - sl.T);          // u to l's bottom, l to u's top
+                var before = OrthogonalCrossings(Wires());
+                var travel = Travel();
+                void Move(DObject o, int dy) { foreach (var x in Grp(o).Where(a.Pos.ContainsKey)) a.Pos[x] = (a.Pos[x].X, a.Pos[x].Y + dy); }
+                Move(u, du);
+                Move(l, dl);
+                var pair = Grp(u).Concat(Grp(l)).ToHashSet();
+                var clear = pair.Where(x => !x.IsText && a.Pos.ContainsKey(x)).All(x =>
+                    a.Pos.Keys.Where(o => !o.IsText && !pair.Contains(o))
+                        .All(o => !Extent(ctx, o, a.Pos[o].X, a.Pos[o].Y).Overlaps(Extent(ctx, x, a.Pos[x].X, a.Pos[x].Y), StackGap)));
+                var after = OrthogonalCrossings(Wires());
+                if (clear && (after < before || after == before && Travel() <= travel - SwapGain))
+                {
+                    (stack[i], stack[i + 1]) = (l, u);
+                    continue;
+                }
+                Move(u, -du);
+                Move(l, -dl);
+            }
+        }
 
         // a control terminal that only feeds a Bundle's cluster input stands where that wire runs:
         // a Lane over the bundle and what hangs over it, so it goes straight and comes down onto
