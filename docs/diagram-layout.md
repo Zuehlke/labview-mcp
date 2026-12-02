@@ -2298,3 +2298,34 @@ bundle cluster; after it, it undid that.
 - Over all six projects (126 VIs): close pairs 519 -> 508, bends 4727 -> 4728. Backward wires (11),
   wires through a visible label (40) and heights are unchanged. Only the scratch VI falls back
   to NI's Clean Up.
+
+### 7w. A fan-out tree with one spine and a bus for the sinks on one row, 2026-12-02
+
+**Symptom (the user's review).** In `Build ATM Message.vi` (ATM), Amount feeds Round To Nearest,
+Equal? and two Format Into Strings. Its tree ran under the error rail, and Round and Equal? each
+rose from it on a riser of its own across the rail. The user: these wires could be merged, for
+fewer junctions. And Equal? could take its inputs the other way round, since Amount's branch
+crossed Round's output into it.
+
+**Cause.** The tree router (`lvbd_tree_route.candidates`) knows two shapes:
+- a comb, one spine with a row to each sink, which refuses two sinks on one row - the two Format
+  Into Strings;
+- a bus, one trunk with a tap to each sink, which found room only under the rail.
+
+**Change.** A third shape, `comb_bus`: east to a spine. A sink alone on its row is reached
+straight along that row. Sinks sharing a row get a bus `drop` (8 or 12) px under or over it, with
+a tap `tin` px west of each sink. It runs among the candidates and is chosen only where it costs
+least (length plus `BEND_COST` a bend) and runs free of objects and other wires, as every tree
+is. `LVBD_NO_COMB_BUS=1` switches it off.
+
+**Measured.**
+- `test_comb_bus.py` (`CombBusTests`) on the real VI as the layout leaves it with the router off:
+  Amount's tree rose on 2 risers before and rises on 1 now, with its bus at most 12 px under the
+  formats' row.
+- Live: the spine stands beside Amount and crosses the error rail once, and Round's branch leaves
+  it under Equal?'s. Amount's branch comes in over the top, Round's output from below, and they
+  no longer cross. So swapping Equal?'s inputs - a change to the code, which the layout tool
+  otherwise never makes - was not needed here.
+- Over all six projects (126 VIs): close pairs 508 -> 506. Bends (4728), backward wires (11),
+  wires through a visible label (40) and heights are unchanged. Only the scratch VI falls back to
+  NI's Clean Up.

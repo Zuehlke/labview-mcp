@@ -176,6 +176,41 @@ def comb(sinks, xs):
     return segs
 
 
+def comb_bus(sinks, xs, drop, tin):
+    """a comb whose rows with SEVERAL sinks are buses: east to the spine at xs; a sink alone on
+    its row is reached straight along it, the sinks sharing a row by a bus `drop` px under or over
+    it with a tap `tin` px west of each. Build ATM Message's Amount fed Round, = and two Format
+    Into Strings on one row: the plain comb refuses a shared row, and the bus found room only
+    under the error rail, four branches across it (the user's review of 2026-12-02, 7w)."""
+    rows = {}
+    for i, (dy, dx) in enumerate(sinks):
+        rows.setdefault(dy, []).append(i)
+    if all(len(v) == 1 for v in rows.values()) or any(dx <= xs for _, dx in sinks):
+        return None
+    segs = [((0, 0), (0, xs))]
+    stops = {0}
+    for dy, idx in rows.items():
+        if len(idx) == 1:
+            stops.add(dy)
+            segs.append(((dy, xs), (dy, sinks[idx[0]][1])))
+            continue
+        y = dy + drop
+        if any(r == y for r in rows) or y == 0:
+            return None
+        taps = sorted(sinks[i][1] - tin for i in idx)
+        if taps[0] <= xs:
+            return None
+        stops.add(y)
+        segs.append(((y, xs), (y, taps[-1])))
+        for i in idx:
+            tx = sinks[i][1] - tin
+            segs.append(((y, tx), (dy, tx)))
+            segs.append(((dy, tx), (dy, sinks[i][1])))
+    ys = sorted(stops)
+    segs += [((a, xs), (b, xs)) for a, b in zip(ys, ys[1:])]
+    return segs
+
+
 def bus(sinks, y, taps):
     """a trunk at height y: east from the source (stepping to y first, where y != 0), a tap at
     taps[i] down or up to sink i, the trunk ending in the farthest sink"""
@@ -216,6 +251,13 @@ def candidates(sinks):
         segs = comb(sinks, xs)
         if segs:
             yield segs
+    for xs in (sorted(range(4, min_dx - 3), key=lambda v: abs(v - wt_junction(min_dx)))
+               if os.environ.get("LVBD_NO_COMB_BUS") != "1" else []):
+        for drop in (8, -8, 12, -12):
+            for tin in TAP_IN:
+                segs = comb_bus(sinks, xs, drop, tin)
+                if segs:
+                    yield segs
     ys = sorted({dy for dy, _ in sinks})
     lo, hi = min(ys + [0]) - 60, max(ys + [0]) + 60
     for y in sorted(range(lo, hi + 1, 2), key=lambda v: abs(v)):
