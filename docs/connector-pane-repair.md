@@ -69,6 +69,14 @@ CPC2's copy kept the old code (`SharedVariableXMutation` after `--pattern 4833`:
 the front-panel heap unchanged. Still open: `lvai_connector_pane` on pylabview answers the upright
 geometry; with the orientation bits known it could turn it.
 
+**A pattern change breaks every CALLER, although no terminal moves** (measured 2026-12-02 in
+`C:\temp\Gaps2Demo`): `Scale.vi` 4833 -> 4835 by `pylv_apply` `conpane`, both copies `0x118`, the VI
+itself executable and right; its caller `Use Scale.vi`, wired before, was `SubVI 'Scale.vi': Bad
+linkage to subVI` - it keeps its own copy of the callee's pane. Generated again from its AIXML it
+ran (3 x 2.5 = 7.5). The script said "no conIdx changed - no caller has to be touched" until that
+day; it now warns, and `pylv_apply` answers `callerCheck` with `patternChanged` and the
+`possibleCallers` for a pattern change too, as for a move.
+
 ## Usage
 
 ```bash

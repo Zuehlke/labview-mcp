@@ -266,7 +266,8 @@ POSITION and its meaning depends on the pattern. A new VI gets the station's `De
 lacks is put on a larger pattern by the generator (4834 for up to 19). **A class member is
 authored against 4815** (class in 11, more inputs 10/9, `error in` 8, class out 3, more outputs
 2/1, `error out` 0), because the class tools re-pane it. A wrong-looking pane is often the PATTERN,
-not the assignment - fixing the pattern moves no terminal. A wrong assignment is fixed by
+not the assignment - fixing the pattern moves no terminal, but every caller is "Bad linkage to
+subVI" until it is regenerated (measured 2026-12-02). A wrong assignment is fixed by
 regenerating, or IN PLACE on an explicit request with `pylv_apply` `{"op":"move"}` - wrapper
 `conNum`, `cons` and both pane copies, as LabVIEW's own save writes them (measured 2026-12-02;
 "moving terminals through the heap kills LabVIEW" until then: the old move never rewrote

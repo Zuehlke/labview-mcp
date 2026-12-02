@@ -1804,7 +1804,8 @@ internal sealed class BulkTools(LvaiConnection connection)
         from those listings. Nothing is rebuilt and the project is NOT closed.
         operationsJson is a JSON ARRAY, applied IN ORDER:
           {"op":"conpane","pattern":4815}
-              change the pane PATTERN, moving no terminal.
+              change the pane PATTERN, moving no terminal. Every CALLER is still BROKEN ("Bad
+              linkage to subVI") until relinked - regenerate it; `possibleCallers` names them.
           {"op":"move","moves":{"A":7,"B":11}}
               ONLY ON AN EXPLICIT REQUEST: move terminals to other slots of the same pattern IN
               PLACE (panel, layout, icon kept) - wrapper conNum, the pane's cons list and both pane
@@ -1978,7 +1979,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             // 4b. a terminal made REQUIRED breaks every caller that leaves it unwired (measured
             //     2026-12-01: "required input 'B' is not wired"), and nothing in this VI's own
             //     verify shows that - so the callers are named here, from the files.
-            if (operations.Any(o => o.Op is "connection" or "move"))
+            if (operations.Any(o => o.Op is "connection" or "move" or "conpane"))
                 steps.Add(CallerCheckStep(viPath, operations));
 
             // 5. verify - the third gate pylv_rebuild names and cannot check
@@ -2156,6 +2157,11 @@ internal sealed class BulkTools(LvaiConnection connection)
             .Select(spec => spec["--move=".Length..])
             .Select(spec => spec[(spec.IndexOf('=') + 1)..])
             .ToList();
+        // a caller keeps its own copy of the callee's pane: after a PATTERN change it is "Bad
+        // linkage to subVI" although no conIdx moved (4833 -> 4835 under Use Scale.vi, 2026-12-02;
+        // the script told the user no caller had to be touched until then). Regenerating the
+        // caller relinks it.
+        var patternChanged = operations.Any(o => o.Op == "conpane");
         var (callers, scanned, truncated) = PossibleCallers(viPath);
         var list = new JsonArray();
         foreach (var c in callers) list.Add(c);
@@ -2169,11 +2175,16 @@ internal sealed class BulkTools(LvaiConnection connection)
                          "caller binds by SLOT, so every caller wiring a moved terminal still wires " +
                          "the old slot and is BROKEN (LabVIEW: \"You have connected two terminals of " +
                          "different types ... the sink is void\") until that call is rewired.");
+        if (patternChanged)
+            warnings.Add("The PATTERN changed: no terminal moved, but every caller still holds the " +
+                         "old pane and is BROKEN (LabVIEW: \"SubVI '<name>': Bad linkage to subVI\") " +
+                         "until it is relinked - regenerate it, or Relink To SubVI in LabVIEW.");
         return new JsonObject
         {
             ["step"] = "callerCheck",
             ["madeRequired"] = new JsonArray([.. required.Select(r => (JsonNode)r)]),
             ["moved"] = new JsonArray([.. moved.Select(m => (JsonNode)m)]),
+            ["patternChanged"] = patternChanged,
             ["possibleCallers"] = list,
             ["scannedFiles"] = scanned,
             ["scanTruncated"] = truncated,

@@ -898,7 +898,10 @@ def main(argv):
             "terminals with --move, which also rewrites each wrapper's conNum."
             % (len(moved), moved))
 
-    print("pattern %d -> %d, %d slots, no conIdx changed - no caller has to be touched."
+    # "no caller has to be touched" until 2026-12-02: a caller keeps its own copy of the pane and
+    # was "Bad linkage to subVI" after 4833 -> 4835 although no conIdx moved
+    print("pattern %d -> %d, %d slots, no conIdx changed. WARNING: every CALLER still holds the old "
+          "pane and is 'Bad linkage to subVI' until relinked - regenerate it or Relink To SubVI."
           % (pane.con_id, target, slot_count))
     print("Now pylv_rebuild, then measure with lvai_connector_pane - a rebuild verifies nothing.")
     return 0
