@@ -427,6 +427,25 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 Lap("stripCompiled");
             }
 
+            // ---- 5b-5d in one extraction, one process and one rebuild (docs/diagram-layout.md 7aa):
+            // router, window view and wire metrics. NI's Clean Up, when switched on, needs the
+            // steps apart - it measures, runs NI's clean-up and measures again
+            if (hold is not null) { await hold.DisposeAsync(); hold = null; }
+            if (!NiFallbackEnabled
+                && await new DiagramCleanup(connection).PostLayoutAsync(vi, routeFans, plan.CommentSizes, timeoutSeconds, ct) is { } post)
+            {
+                if (routeFans) answer["fanRouting"] = post.Routing;
+                answer["windowView"] = post.View;
+                if (post.Metrics is { } m)
+                {
+                    answer["wireMetrics"] = m.ToJson();
+                    if (Tangled(m)) answer["tangled"] = true;
+                }
+                else answer["wireMetrics"] = "not read";
+                Lap("postLayout");
+                goto measured;
+            }
+
             // ---- 5b. constant fans: wire geometry of our own, after the save whose Clean Up Wire
             // would replace it (measured on Find Account, docs/diagram-layout.md section 6g)
             if (routeFans)
@@ -446,6 +465,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // as well, and NI's layout kept where its wires are drawn better (docs/diagram-layout.md 6q)
             await TangledFallbackAsync(vi, scripts, work, answer, timeoutSeconds, ct);
             Lap("tangledCheck");
+
+            measured:
 
             if (render)
             {

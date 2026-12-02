@@ -260,6 +260,39 @@ def along(a, b, lines, own, tol=ALONG, run=ALONG_MIN):
     return False
 
 
+def seg_index(lines, own):
+    """The segments of every wire but `own`, by their line: horizontals by y, verticals by x, each
+    (lo, hi). along() over this index answers what along() over `lines` answers, looking only at
+    the few lines within its tolerance instead of every segment of the diagram (2026-12-02: 933 000
+    calls of along() took 30 of 60 s on Cold_10's ATM Scaffold.vi)."""
+    h, v = collections.defaultdict(list), collections.defaultdict(list)
+    for uid, segs in lines.items():
+        if uid == own:
+            continue
+        for p, q in segs:
+            if p[0] == q[0]:
+                h[p[0]].append((min(p[1], q[1]), max(p[1], q[1])))
+            if p[1] == q[1]:
+                v[p[1]].append((min(p[0], q[0]), max(p[0], q[0])))
+    return h, v
+
+
+def along_ix(a, b, ix, tol=ALONG, run=ALONG_MIN):
+    """along() over a seg_index."""
+    (y1, x1), (y2, x2) = a, b
+    if y1 == y2:
+        lo, hi = (x1, x2) if x1 <= x2 else (x2, x1)
+        table, at = ix[0], y1
+    else:
+        lo, hi = (y1, y2) if y1 <= y2 else (y2, y1)
+        table, at = ix[1], x1
+    for k in range(at - tol, at + tol + 1):
+        for l, h in table.get(k, ()):
+            if (hi if hi < h else h) - (lo if lo > l else l) > run:
+                return True
+    return False
+
+
 WHY = collections.Counter()      # why the detour pass rewrote each wire
 
 # Two wires drawn closer than CLOSE px side by side over more than CLOSE_RUN px read as a doubled
@@ -321,30 +354,56 @@ def interior(objects, lines):
     return (min(ys), max(ys)) if ys else None
 
 
+def _last_true(lo, hi, ok):
+    """The last v in [lo, hi) with ok(v), where ok holds up to some v and fails from there on;
+    lo - 1 when it holds nowhere. A segment that grows with v is blocked from where it first is."""
+    if lo >= hi or not ok(lo):
+        return lo - 1
+    a, b = lo, hi - 1                  # ok(a); find the last
+    while a < b:
+        m = (a + b + 1) // 2
+        if ok(m):
+            a = m
+        else:
+            b = m - 1
+    return a
+
+
 def routes(sx, sy, kx, ky, blocked, limits):
     """Every plain route from (sy, sx) to (ky, kx) that blocked() lets through, as (table, points):
     straight, one vertical at any column, or two verticals with a run at another height between,
-    each vertical as near its own end as it may stand."""
+    each vertical as near its own end as it may stand.
+    blocked() of a longer segment holds wherever it holds for a part of it, so the first run is
+    free up to some column and the last from some column on: both are found once, by halving, and
+    only the columns between are tried - the same routes in the same order as trying each column
+    (2026-12-02: three blocked() calls a column made the spread step 91 % of the router's time)."""
     if ky == sy and not blocked(sx + 1, sy, kx - 1, sy):
         yield "0208", [(sy, sx), (ky, kx)]
     dy = ky - sy
+    start, end = sx + MARGIN + 3, kx - MARGIN - 2
+    first_max = _last_true(start, end, lambda v: not blocked(sx + 1, sy, v, sy))
+    # the last run is free from some column ON, up to the last column `end` itself, which the
+    # second vertical of a two-vertical route may take: the mirrored test, counted from `end`
+    last_min = end - _last_true(0, end - start + 1, lambda k: not blocked(end - k, ky, kx - 1, ky))
     if ky != sy:
-        for vx in range(sx + MARGIN + 3, kx - MARGIN - 2):
-            if not blocked(sx + 1, sy, vx, sy) and not blocked(vx, sy, vx, ky) and not blocked(vx, ky, kx - 1, ky):
+        for vx in range(max(start, last_min), min(end, first_max + 1)):
+            if not blocked(vx, sy, vx, ky):
                 yield ("0408%02X00%s%s" % (1 if dy < 0 else 0, wire_route._len(vx - sx), wire_route._len(abs(dy))),
                        [(sy, sx), (sy, vx), (ky, vx), (ky, kx)])
     lo, hi = min(sy, ky) - 80, max(sy, ky) + 80
     if limits:
         lo, hi = max(lo, limits[0]), min(hi, limits[1])
+    end1 = kx - MARGIN - 6
     for ym in range(lo, hi + 1, 2):
         if ym in (sy, ky):
             continue
-        v1 = next((v for v in range(sx + MARGIN + 3, kx - MARGIN - 6)
-                   if not blocked(sx + 1, sy, v, sy) and not blocked(v, sy, v, ym)), None)
+        v1 = next((v for v in range(start, min(end1, first_max + 1)) if not blocked(v, sy, v, ym)), None)
         if v1 is None:
             continue
-        v2 = next((v for v in range(kx - MARGIN - 2, v1 + 3, -1)
-                   if not blocked(v1, ym, v, ym) and not blocked(v, ym, v, ky) and not blocked(v, ky, kx - 1, ky)), None)
+        # the run at ym grows to the right: free up to some column
+        mid_max = _last_true(v1 + 4, end + 1, lambda v: not blocked(v1, ym, v, ym))
+        v2 = next((v for v in range(min(end, mid_max), max(v1 + 4, last_min) - 1, -1)
+                   if not blocked(v, ym, v, ky)), None)
         if v2 is None:
             continue
         yield ("0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
@@ -387,13 +446,14 @@ def spread(diag, parent, objects, lines, wires, tables):
     def blocker(uid, others):
         ends = wires[uid][0]
         boxes = [clear_of(x, b) for x, b in objects if not any(_holds(b, e[0]) for e in ends)] + labels
+        ix = seg_index(others, uid)
 
         def blocked(x1, y1, x2, y2):
             lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
             if any(t - MARGIN < hi_y and lo_y < bb + MARGIN and l - MARGIN < hi_x and lo_x < r + MARGIN
                    for t, l, bb, r in boxes):
                 return True
-            return along((y1, x1), (y2, x2), others, uid)
+            return along_ix((y1, x1), (y2, x2), ix)
         return blocked
 
     def best(uid, others):
@@ -519,9 +579,11 @@ def detours(root, geo, hot, skip):
                     return any(t - margin < hi_y and lo_y < bb + margin and l - margin < hi_x and lo_x < r + margin
                                for t, l, bb, r in boxes)
 
+                ix = seg_index(lines, uid)
+
                 def blocked(x1, y1, x2, y2):
                     # a NEW segment keeps off objects and off the run of other wires
-                    return on_box(x1, y1, x2, y2) or along((y1, x1), (y2, x2), lines, uid)
+                    return on_box(x1, y1, x2, y2) or along_ix((y1, x1), (y2, x2), ix)
                 solid = [b for x, b in objects if (x.get("class") or x.tag) in SOLID
                          and not any(holds(b, e[0]) for e in ends)]
 
@@ -531,7 +593,7 @@ def detours(root, geo, hot, skip):
                     return any(t + 1 < hi_y and lo_y < bb - 1 and l + 1 < hi_x and lo_x < r - 1 for t, l, bb, r in solid)
                 on_obj = crosses(segs, (sy, sx), (ky, kx), in_solid)
                 on_wire = crosses(segs, (sy, sx), (ky, kx),
-                                  lambda a, b: along(a, b, lines, uid, tol=ON_WIRE, run=ON_WIRE_RUN))
+                                  lambda a, b: along_ix(a, b, ix, tol=ON_WIRE, run=ON_WIRE_RUN))
                 through = on_obj or on_wire
                 reason = "through an object" if on_obj else "on a wire" if on_wire else "the long way"
 
@@ -689,8 +751,9 @@ def trees(root, geo, hot, skip):
             own = {(0, 0): {i for i, b in enumerate(boxes) if _holds(b, rects[s][0])}}
             for off, k in zip(sinks, assign):
                 own[off] = {i for i, b in enumerate(boxes) if _holds(b, rects[k][0])}
+            ix = seg_index(lines, uid)
             table, reason = tr.route(current, anchor, boxes, own,
-                                     extra=lambda a, b, u=uid: along(a, b, lines, u))
+                                     extra=lambda a, b: along_ix(a, b, ix))
             why[reason.split(" ")[0] if table is None else "rewritten"] += 1
             if table is not None:
                 tables[uid] = table

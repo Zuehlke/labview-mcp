@@ -2444,3 +2444,40 @@ in a column of its own stands 1 px above the selector band of the polymorphic su
 That band lies under the icon and reaches 34 px further left. The compaction counts a label
 above or below a node only `ColumnGap - LabelGap` into the gap (`reachL`), so it moves the node
 up to the constant. This was already there before 7y and 7z.
+
+### 7aa. The steps after LabVIEW's save in one process, and a faster router, 2026-12-02
+
+**The user's request.** Optimise the layout, speed first.
+
+**Measured, where the time went.** After LabVIEW's save, three steps each extracted the VI with
+pylabview: the router (`lvbd_fan_route.py`), the window's view (`lvbd_fit_view.py`) and the wire
+metrics (`lvbd_wire_metrics.py`). The router and the view each rebuilt the VI. In the router,
+`routes()` tried every column for the vertical of a step (and every pair of columns for two
+verticals), and every candidate tested every other wire's segments.
+
+**Change, router.**
+- `seg_index` sorts the other wires' horizontal segments by height and vertical segments by
+  column, once per signal. `along_ix` looks up only the segments at the candidate's height or
+  column, where `along` went through all of them.
+- `routes()` finds the last column the first horizontal can reach and the first column the last
+  horizontal can come from, with `_last_true` (a binary search: a blocked run stays blocked
+  further along). Only columns between them are tried, and only for the vertical itself.
+- The tables it writes are unchanged, measured on a bench over the 82 heaps of Cold_10, laid out
+  with `routeFans: false`. Every table is identical. 95.9 s -> 32.1 s.
+
+**Change, one process.** `lvbd_post_layout.py` runs the router (unless `--no-route`), then the
+view fit, then the metrics on the same heap, and prints all three answers. `PostLayoutAsync`
+extracts once, runs it, and rebuilds once, when any of them changed the file. Its answer fills
+`fanRouting`, `windowView` and `wireMetrics` as before. With compiled code or no pylabview it
+answers nothing and the separate steps run as before.
+
+**Measured on ATM_DQMH_Cold_10 (82 VIs, batch tool):** wall 71.3 s -> 64.9 s; per VI mean
+3.0 s -> 2.5 s, slowest 20.4 s -> 15.2 s (DQMH Main). 214 of 217 rendered diagrams identical
+with the version before.
+
+**Not a difference of the code.** The three diagrams that differed showed Release Module
+Semaphore's and Init Module's resized comment on one line. Their files had the same heap as a
+single run that rendered them wrapped; only LabVIEW's save signature and hashes differed. The
+same bytes copied to a new folder rendered wrapped. LabVIEW keeps state per VI path, and the
+comparison reused one folder for every run. The comparison script now lays out into a new folder
+each time.

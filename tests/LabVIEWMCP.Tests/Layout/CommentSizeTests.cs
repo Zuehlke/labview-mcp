@@ -49,3 +49,24 @@ public sealed class CommentWrapPlanTests(Xunit.Abstractions.ITestOutputHelper ou
         Assert.True(line.Box.H > 15 || LabVIEWMcp.Layout.DiagramLayout.CommentSizes(line).Count() == 1);
     }
 }
+
+/// <summary>
+/// lvbd_post_layout.py writes the heap the router and the view fit wrote as separate steps, and
+/// the router's indexed search answers what its full scan answered (docs/diagram-layout.md 7aa).
+/// Runs against the REAL Status Updated.vi; SKIPS where the bundled interpreter is missing.
+/// </summary>
+public sealed class PostLayoutTests
+{
+    [Fact]
+    public async Task One_process_writes_what_the_separate_steps_wrote()
+    {
+        var bundle = PyLabview.Locate();
+        if (bundle is null) return;
+        var script = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Python", "test_post_layout.py");
+
+        var run = await PyLabview.RunAsync(bundle, script, [RepoTree.Root], 300, CancellationToken.None);
+
+        Assert.True(run.ExitCode == 0, run.StdErr + run.StdOut);
+        Assert.Contains("OK", run.StdErr);
+    }
+}
