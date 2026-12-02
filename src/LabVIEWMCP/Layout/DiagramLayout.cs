@@ -1518,7 +1518,13 @@ internal static class DiagramLayout
         // the structure's width, so it needs the lines its text wraps to THERE, not its old height.
         // Kept at the old height, Delacor's six-line note over the Error frame's inner case made a
         // band of 103 px for three lines of text, and DQMH's Main.vi 1089 px high (2026-10-18)
+        // ... and a frame with NO code needs no band: its label stands over the empty frame, and
+        // takes a band only by what it is taller than the code of the others. The six-line label
+        // of Stop Module's empty False frame over Elapsed Time made that case 100 px taller than
+        // its code, and the loop and every structure round it as much (the user's review of
+        // Cold_10, 2026-12-02, docs/diagram-layout.md 7ae)
         var labelH = s.Frames.Select(f => SubdiagramLabels(f, s).Select(t => LabelBand(t, shape.W) + 4)
+            .Select(b => shape.Frames.TryGetValue(f, out var fr) && fr.A.Pos.Count == 0 ? Math.Max(0, b - contentH) : b)
             .DefaultIfEmpty(0).Max()).DefaultIfEmpty(0).Max();
         shape.Top = it + labelH;
         shape.PortTop = shape.Top;
@@ -1738,6 +1744,18 @@ internal static class DiagramLayout
             var y0 = 0;
             foreach (var t in a.Notes.OrderBy(t => t.Box.T))
             {
+                // each at its FLATTEST size that the frame's width holds: at its own 98 x 107 the
+                // timeout note of Stop Module's "No Error" case made that case, and every structure
+                // round it, 70 px taller than their code (the user's review of Cold_10, 7ae). Only
+                // a text no other comment of the VI has, since the router finds it by its text
+                if (t.Text is { Length: > 0 } text
+                    && ctx.Model.Diagrams.Values.Sum(d => d.Objects.Count(o => o.IsText && o.Text == text)) == 1)
+                {
+                    var own = Extent(ctx, t, 0, 0);
+                    var room = Math.Max(2 * own.W, contentW - dx);
+                    var (fw, fh) = CommentSizes(t).Where(z => z.W <= room).MinBy(z => (z.H, z.W));
+                    if (own.H - fh >= 2 * TextMetrics.LineHeight) ctx.TextSizes[t] = (fw, fh);
+                }
                 var e = Extent(ctx, t, 0, 0);
                 a.Pos[t] = (-e.L, y0 - e.T);
                 y0 += e.H + RowGap;
@@ -3064,7 +3082,25 @@ internal static class DiagramLayout
         var band = new Dictionary<DObject, int>();
         for (var i = 0; i < ranked.Count; i++)
             foreach (var n in ranked[i]) band[n] = i;
-        return Interleaved(g, set, band, ranked) ? null : band;
+        return Interleaved(g, set, band, ranked) || InSeries(g, set, band, ranked) ? null : band;
+    }
+
+    /// <summary>
+    /// True when the error wire runs STRAIGHT from one band of two nodes or more into another:
+    /// the bands are then steps of one sequence, not cases beside each other. DQMH's Start
+    /// Module (Cold_10, 2026-12-02) runs error in, Module Main VI Info and the case structure
+    /// in one data component, and from the case on into Broadcast Events in another; banded,
+    /// only error in and error out stayed on the rail, at the bottom, and the error wire
+    /// climbed 330 px to the first node and dropped again at the end (the user's review,
+    /// docs/diagram-layout.md 7ae). A generated test's cases meet the error wire from the rail
+    /// - Define Test's fan-out - never one case from another.
+    /// </summary>
+    private static bool InSeries(Graph g, HashSet<DObject> nodes, Dictionary<DObject, int> band,
+                                 List<List<DObject>> ranked)
+    {
+        int Of(DObject n) => band.TryGetValue(n, out var b) && ranked[b].Count >= 2 ? b : -1;
+        return nodes.SelectMany(g.Out).Any(e => e.Error && e.From != e.To && nodes.Contains(e.To)
+                                                && Of(e.From) >= 0 && Of(e.To) >= 0 && Of(e.From) != Of(e.To));
     }
 
     /// <summary>

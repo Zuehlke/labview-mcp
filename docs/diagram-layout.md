@@ -2556,3 +2556,45 @@ wires' lanes (three layout tests fail).
 **Measured, after.** User Input's middle stands at y 292, 74 px from Build Array's input instead
 of 230. `A_constant_feeding_two_sinks_stands_by_the_nearer_one` covers it and fails without the
 change. All 241 layout tests pass.
+
+### 7ae. An error wire through chains in series stays on one level; a label over an empty frame takes no band, 2026-12-02
+
+**Symptom (the user's review of Cold_10).**
+- Start Module: `error in` and `error out` stood at the bottom, the error chain 330 px higher.
+  The error wire climbed to Module Main VI Info at the top and dropped back to `error out`.
+- Stop Module: empty room inside and beside the nested structures; the diagram was 667 px high.
+
+**Measured.**
+- Start Module was laid out in BANDS (independent chains, meant for a generated test's cases).
+  `Bands` found three data components: Module Main VI Info with the case structure,
+  Broadcast Events, and Module Name. A band keeps its nodes off the rail, so only `error in`
+  and `error out` stayed on it. But the error wire runs straight from the first band into the
+  second: one sequence, not cases side by side. `Interleaved` only caught a wire that leaves a
+  band and comes back.
+- Stop Module's Elapsed Time case (inside the "Wait for Module Main VI to go idle" loop) has an
+  EMPTY False frame with a six-line subdiagram label. The label band is taken over all frames,
+  at the case's width of 177 px about 100 px, above the code of the True frame too. The case was
+  235 px high for 115 px of code. The loop, and the four structures round it, grew as much.
+- The "No Error" case's timeout note (98 x 107) found no spot beside its code and was stacked
+  over it at its own narrow size.
+
+**Change.**
+- `Bands` returns null also when an error edge runs directly from one band of two nodes or more
+  into another (`InSeries`). A generated test's cases meet the error wire from the rail (Define
+  Test's fan-out), never from each other, so tests keep their bands.
+- A subdiagram label of a frame WITHOUT code takes a band only by what it is taller than the
+  content of the other frames.
+- Where `FitNotes` stacks a frame's notes over its code, each note with a unique text takes its
+  flattest wrapped size up to twice its own width (or the frame's width), when that saves at
+  least two lines.
+
+**Measured, after (planner).**
+- Start Module: `error in`, both subVIs' error terminals and `error out` on one level (y 436),
+  the diagram about 180 px lower.
+- Stop Module: Elapsed Time case 235 -> 164 px, the loop 381 -> 310, the outer case
+  581 -> 510. The "No Error" case 252 -> 207.
+- `LayoutErrorLevelTests` covers the first two; both fail without the change. All 251 layout
+  tests pass.
+- Live, Cold_10 with a fresh LabVIEW: Start Module 1320 x 587 -> 1313 x 401, the error wire
+  straight from `error in` to `error out`; Stop Module 2128 x 667 -> 2128 x 596. All 82 main
+  diagrams together 29.65 -> 24.52 Mpx (-17.3 %, before this step -16.2 %).
