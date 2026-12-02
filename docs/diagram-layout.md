@@ -2439,11 +2439,8 @@ main diagrams 29.65 Mpx before any layout, 26.03 Mpx with 7z's first version, 24
 (-15.8 %). 67 VIs smaller and 15 larger than before any layout. DQMH Main's banner stands wrapped
 in four lines in the free top left corner.
 
-**Open (found that day).** In Cold_10's DQMH Main, frame "Simulate MHL Error", a string constant
-in a column of its own stands 1 px above the selector band of the polymorphic subVI it feeds.
-That band lies under the icon and reaches 34 px further left. The compaction counts a label
-above or below a node only `ColumnGap - LabelGap` into the gap (`reachL`), so it moves the node
-up to the constant. This was already there before 7y and 7z.
+**Open (found that day), closed in 7ab.** In Cold_10's DQMH Main, frame "Simulate MHL Error", a
+string constant stood 1 px above the selector band of the polymorphic subVI it feeds.
 
 ### 7aa. The steps after LabVIEW's save in one process, and a faster router, 2026-12-02
 
@@ -2478,6 +2475,29 @@ with the version before.
 **Not a difference of the code.** The three diagrams that differed showed Release Module
 Semaphore's and Init Module's resized comment on one line. Their files had the same heap as a
 single run that rendered them wrapped; only LabVIEW's save signature and hashes differed. The
-same bytes copied to a new folder rendered wrapped. LabVIEW keeps state per VI path, and the
-comparison reused one folder for every run. The comparison script now lays out into a new folder
-each time.
+same bytes copied to a new folder rendered wrapped. That LabVIEW session had loaded
+Account Manager.lvlib from three folders. A fourth copy made each VI take 22 s instead of 2 s, and
+LabVIEW quit with `DAbort 0xC8211D41` ("FPDCO data is not initialized") loading
+`Account Manager.lvlib:Error Reported.vi`. The comparison now lays out into a new folder, with
+LabVIEW restarted before it (CLAUDE.md: restart between two builds of the same application).
+
+### 7ab. A constant hangs clear of a polymorphic subVI's selector band, 2026-12-02
+
+**Found.** In Cold_10's DQMH Main, frame "Simulate MHL Error", the string constant into Send
+Message stood 1 px above the subVI's selector band and 24 px over it. 7z's note took the band for
+a label the compaction lets into the gap. It is not. The constant hangs on the node, ConstantGap
+left of the ICON, and the stack lifts it off the wired rows down to the band's top.
+
+**Measured.** A polymorphic subVI with its selector shown dumps Bounds 100 x 52 starting at the
+icon (32 x 32, its terminals) and Total Bounds starting 34 px further left: the band, 20 px high,
+under the icon and centred on it. Planned, the constant ended at (613..720, 297..314), the band at
+(696..796, 315..335).
+
+**Change.** `SelectorBand(n)`: for a `PolymorphicSubVI` with a left overhang, the strip below its
+lowest terminal across the Total Bounds' width. A constant hung on the node that comes within
+LabelGap of it, after stacking and lifting, moves left until it ends ConstantGap before the band.
+Its row stays, so its wire stays straight.
+
+**Measured.** The Cold_10 Main fixture (`cold10-dqmh-main-original.txt`, back in the tree) joins
+`Nothing_overlaps_after_compaction`: it failed on that pair before the change and passes after.
+It brings one bent input of its own, Module Admin 2 px off, with or without the change.

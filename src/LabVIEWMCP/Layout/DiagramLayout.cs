@@ -2325,6 +2325,20 @@ internal static class DiagramLayout
             .Distinct().ToList();
     }
 
+    /// <summary>A polymorphic subVI's visible selector, relative to the node's top-left corner:
+    /// the band under the icon (below its lowest terminal) that reaches left past the icon. Its
+    /// Bounds start at the icon; Total Bounds start at the band, 34 px further left on Cold_10's
+    /// Send Message (100 x 52 against a 32 px icon). Null for any other node.</summary>
+    internal static Box? SelectorBand(DObject n)
+    {
+        if (n.Class != "PolymorphicSubVI" || n.Total is not { } t || n.Terms.Count == 0) return null;
+        var (oL, _, _, oB) = n.Overhang;
+        if (oL <= 0) return null;
+        var icon = n.Terms.Max(x => x.Box.B) - n.Box.T;
+        if (icon >= n.Box.H + oB) return null;
+        return new Box(-oL, icon, t.R - t.L, n.Box.H + oB - icon);
+    }
+
     private static Block MakeBlock(Context ctx, DObject n, List<(DObject C, Term? To)>? constants, List<DObject>? labels,
                                    bool onRail = false, List<Term>? wired = null)
     {
@@ -2448,6 +2462,7 @@ internal static class DiagramLayout
                 if (options.Count > 0) lift = options[0];
             }
         }
+        var band = SelectorBand(n);
         foreach (var (c, b0, cL, cT) in stacked)
         {
             // a part moved off its terminals' rows climbs to them: a column gap gives that climb
@@ -2455,6 +2470,11 @@ internal static class DiagramLayout
             var cb = split.TryGetValue(c, out var sl)
                 ? b0.Offset(-(ColumnGap - ConstantGap), -sl)
                 : b0.Offset(0, -lift);
+            // a polymorphic subVI's selector band hangs under its icon and reaches left of it:
+            // hung beside the icon and lifted, Cold_10 Main's string into Send Message stood 1 px
+            // above the band and 24 px over it (docs/diagram-layout.md 7ab). It hangs left of it
+            if (band is { } sb && cb.Overlaps(sb, LabelGap))
+                cb = cb.Offset(sb.L - ConstantGap - cb.R, 0);
             parts.Add(cb);
             widthParts.Add(cb);
             block.Members.Add((c, cb.L + cL, cb.T + cT));
