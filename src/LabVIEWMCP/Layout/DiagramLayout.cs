@@ -75,6 +75,9 @@ internal static class DiagramLayout
     public const int TerminalGap = 8;
     public const int LabelGap = 8;
     public const int AnchorReach = 220;
+    /// <summary>How much higher a free room must be before a free note inside the code moves up
+    /// into it (7ac): less is a shuffle, not a better place.</summary>
+    public const int NoteRise = 100;
     /// <summary>A comment further than this from every node, or wider than NoteWidth, describes
     /// the diagram rather than one node: it goes to the top of the diagram as a note, the way a
     /// DQMH template carries its #CodeNeeded texts above the code of a frame.</summary>
@@ -223,7 +226,7 @@ internal static class DiagramLayout
         plan.PredictedTop = new Box(origin.Item1, origin.Item2, top.W, top.H);
         // comments of the top level placed at another size: the router writes it into the file (7z)
         foreach (var (t, size) in ctx.TextSizes)
-            if (t.Text is { Length: > 0 } text && model.Top.Objects.Contains(t))
+            if (t.Text is { Length: > 0 } text)
                 plan.CommentSizes.Add(new LayoutCommentSize(text, size.W, size.H));
 
         foreach (var d in model.Diagrams.Values.OrderBy(d => d.Depth))
@@ -1056,8 +1059,34 @@ internal static class DiagramLayout
                 var rest = a.Pos.Where(kv => kv.Key != t).Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
                 if (rest.Count == 0) continue;
                 var box = Box.Union(rest);
-                if (e.L >= box.L && e.R <= box.R && e.T >= box.T && e.B <= box.B) continue;
                 var hungOn = anchored.FirstOrDefault(kv => kv.Value.Contains(t)).Key;
+                if (e.L >= box.L && e.R <= box.R && e.T >= box.T && e.B <= box.B)
+                {
+                    // a free note inside the code goes up into free room at the top, where a reader
+                    // starts: Cold_10's "Producer sends commands; consumer runs them" stood under
+                    // the code at the bottom left with the top left empty (the user's review of
+                    // 2026-12-02, docs/diagram-layout.md 7ac)
+                    // One hung on a whole structure or on a constant counts as free: such a note
+                    // describes the program, not that object - the producer note hung on the Right
+                    // Buttons reference only because it sat nearest to it
+                    if (freeNotes.Contains(t) || hungOn is null || hungOn.IsStructure || hungOn.IsConstant)
+                        foreach (var (w, h) in CommentSizes(t, oneLine: true))
+                        {
+                            (int X, int Y)? up = null;
+                            for (var cy = box.T; up is null && cy + h <= e.T - NoteRise; cy += 4)
+                                for (var cx = box.L; up is null && cx + w <= box.R; cx += 8)
+                                {
+                                    var c = new Box(cx, cy, w, h);
+                                    if (!rest.Any(r => r.Overlaps(c, LabelGap)) && !wiresNow.Any(wb => wb.Overlaps(c, LabelGap)))
+                                        up = (cx, cy);
+                                }
+                            if (up is not { } u) continue;
+                            if ((w, h) != (t.Box.W, t.Box.H)) ctx.TextSizes[t] = (w, h);
+                            a.Pos[t] = (a.Pos[t].X + u.X - e.L, a.Pos[t].Y + u.Y - e.T);
+                            break;
+                        }
+                    continue;
+                }
                 Box? region = hungOn is not null && a.Pos.ContainsKey(hungOn) && !freeNotes.Contains(t)
                     ? Extent(ctx, hungOn, a.Pos[hungOn].X, a.Pos[hungOn].Y) is var ob
                         ? new Box(ob.L - AnchorReach, ob.T - AnchorReach, ob.W + 2 * AnchorReach, ob.H + 2 * AnchorReach) : null
@@ -1453,7 +1482,7 @@ internal static class DiagramLayout
             contentH = Math.Max(contentH, a.H + dy);
             contentW = Math.Max(contentW, a.W);
         }
-        FitNotes(ctx, shape, ref contentW, ref contentH, ref rail);
+        FitNotes(ctx, shape, ref contentW, ref contentH, ref rail, f => Math.Max(0, dataNode[f] - il));
         // a lane between a structure inside and this border, where a wire from its port to ours
         // runs up or down: with the plain inset that lane was 7 px wide, and CleanUpWire routed the
         // event loop's error wire backwards round its corner to get down it
@@ -1630,7 +1659,8 @@ internal static class DiagramLayout
     /// its code instead made the frames as tall as the tallest code plus the tallest notes, and
     /// put the code of every short frame at the bottom under an empty field.
     /// </summary>
-    private static void FitNotes(Context ctx, StructShape shape, ref int contentW, ref int contentH, ref int rail)
+    private static void FitNotes(Context ctx, StructShape shape, ref int contentW, ref int contentH, ref int rail,
+                                 Func<Diagram, int> dataDx)
     {
         var all = shape.Frames.Values.SelectMany(v => v.A.Notes).ToList();
         if (all.Count == 0) return;
@@ -1641,7 +1671,11 @@ internal static class DiagramLayout
             if (a.Notes.Count == 0) continue;
             var code = a.Pos.Where(kv => !a.Notes.Contains(kv.Key))
                 .Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y + (a.Pinned.Contains(kv.Key) ? 0 : dy))).ToList();
-            var spots = Fit(ctx, a.Notes, code, contentW, contentH, contentW);
+            // a frame whose code starts right of a wide Event Data Node has that much less width:
+            // fitted into the whole width, the Stop Module frame's note stood 94 px past every
+            // frame's code and widened DQMH Main's event structure by that (7ac)
+            var dx = dataDx(f);
+            var spots = Fit(ctx, a.Notes, code, contentW - dx, contentH, contentW - dx);
             if (spots is null)
             {
                 // no room at this width: a frame as tall as the code and a little wider may hold
@@ -1651,14 +1685,14 @@ internal static class DiagramLayout
                 // widened, the note goes BESIDE the code at the frame's top, never lower: the first
                 // free spot scanning down put Start Measurement's #CodeNeeded block at the bottom
                 // right once a constant over a Bundle raised that frame's code (2026-12-01)
-                var wide = Fit(ctx, a.Notes, code, contentW + a.Notes.Max(t => Extent(ctx, t, 0, 0).W), contentH, contentW,
+                var wide = Fit(ctx, a.Notes, code, contentW - dx + a.Notes.Max(t => Extent(ctx, t, 0, 0).W), contentH, contentW - dx,
                                maxTop: codeTop0);
                 // the cost of each way out, in area: growing by the stack's shortfall above the code
                 var best = (long)Math.Max(0, stackH - codeTop0) * contentW;
                 var extraW = 0;
                 if (wide is not null)
                 {
-                    var w = Math.Max(0, wide.Values.Max(b => b.R) - contentW);
+                    var w = Math.Max(0, wide.Values.Max(b => b.R) + dx - contentW);
                     // width counts double: a diagram runs out of width first (a 1920 px screen,
                     // and the user's goal of about 1600 x 950 for DQMH's Main). Counted alike, the
                     // Error frame's notes went beside its code once the Initialize frame was
@@ -1679,7 +1713,7 @@ internal static class DiagramLayout
                 // rather than beside it at the top for 32 px of width (2026-12-01)
                 for (var k = 4; k <= 3 * RowGap && 2L * k * contentW < best; k += 4)
                 {
-                    if (Fit(ctx, a.Notes, code, contentW, contentH + k, contentW) is not { } tall) continue;
+                    if (Fit(ctx, a.Notes, code, contentW - dx, contentH + k, contentW - dx) is not { } tall) continue;
                     spots = tall;
                     extraW = 0;
                     extraH = k;
@@ -1693,6 +1727,7 @@ internal static class DiagramLayout
                 foreach (var (t, sp) in spots)
                 {
                     var e = Extent(ctx, t, 0, 0);
+                    if ((sp.W, sp.H) != (e.W, e.H)) ctx.TextSizes[t] = (sp.W, sp.H);
                     a.Pos[t] = (sp.L - e.L, sp.T - e.T);
                     a.Pinned.Add(t);
                 }
@@ -1752,6 +1787,24 @@ internal static class DiagramLayout
                     }
                 if (spot is not null) break;
             }
+            // else wrapped to another size, inside the preferred width only: a note at its own size
+            // beside the Stop Module frame's code made the event structure 94 px wider than any
+            // frame's code (7ac). Only a text no other comment of the VI has, since the router
+            // finds the comment by its text
+            if (spot is null && t.Text is { Length: > 0 } text
+                && ctx.Model.Diagrams.Values.Sum(d => d.Objects.Count(o => o.IsText && o.Text == text)) == 1)
+                foreach (var (w, h) in CommentSizes(t).Skip(1).Reverse())
+                {
+                    for (var y = 0; y + h <= height && y <= maxTop && spot is null; y += 4)
+                        for (var x = 0; x + w <= Math.Min(width, preferredW); x += 8)
+                        {
+                            var c = new Box(x, y, w, h);
+                            if (taken.Any(b => b.Overlaps(c, LabelGap))) continue;
+                            spot = c;
+                            break;
+                        }
+                    if (spot is not null) break;
+                }
             if (spot is not { } sp) return null;
             spots[t] = sp;
             taken.Add(sp);
@@ -2085,6 +2138,18 @@ internal static class DiagramLayout
             }
             if (wants.Count == 0) return null;
             wants.Sort((p, q) => p.Y.CompareTo(q.Y));
+            // of two middle wishes a source takes the NEARER sink's: the short wire runs straight
+            // and the long one crosses open diagram. Level with the lower one, Cold_10's User
+            // Input reference stood by Initialize Session at the bottom, and its wire up to the
+            // Build Array beside it ran back left round the other references (the user's review
+            // of 2026-12-02, docs/diagram-layout.md 7ad)
+            // A constant only: for control terminals the lower wish keeps Handle Enter's inputs
+            // level with their tunnels, and nodes over the rail their lanes
+            if (downstream && n.IsConstant && wants.Count % 2 == 0)
+            {
+                var (a, b) = (wants[wants.Count / 2 - 1], wants[wants.Count / 2]);
+                return a.X < b.X ? a : b;
+            }
             return wants[wants.Count / 2];
         }
 

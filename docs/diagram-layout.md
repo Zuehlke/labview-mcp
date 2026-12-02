@@ -2501,3 +2501,58 @@ Its row stays, so its wire stays straight.
 **Measured.** The Cold_10 Main fixture (`cold10-dqmh-main-original.txt`, back in the tree) joins
 `Nothing_overlaps_after_compaction`: it failed on that pair before the change and passes after.
 It brings one bent input of its own, Module Admin 2 px off, with or without the change.
+
+### 7ac. Notes go up into free room; a frame note fits beside its own Event Data Node, 2026-12-02
+
+**The user's review of Cold_10.** "Producer sends commands; consumer runs them" stood under the
+code at the bottom left of the ATM's main VI, with the top left empty: such comments can move. In
+DQMH Main's Event Handling Loop, the Withdraw frame had a wide empty right half: the structure
+could be smaller, unless another event case needs the room.
+
+**Measured.**
+- The producer note is 253 px wide, under `NoteWidth`, so it hung on its nearest node: the Right
+  Buttons reference constant. Inside the code's box, 7y's step left it where it was, at y 495 of
+  581.
+- The event structure was 711 px wide. Its widest code ends at 1131 (Show Diagram's frame). The
+  Stop Module frame's note reached 1225. `FitNotes` fitted it into the structure's width. That
+  frame's code starts 94 px further right, behind the widest Event Data Node (149 px), and the
+  offset is added after the notes are placed.
+
+**Change.**
+- The step that moves comments into the diagram (7y) now also moves a comment that is already
+  inside the code's box: one hung on nothing, on a structure or on a constant. It goes to the
+  topmost free place, off objects and the wires' boxes. It moves only when that place is at least
+  `NoteRise` (100 px) higher. A comment hung on a function or subVI stays in its region.
+- `FitNotes` fits a frame's notes into the width less that frame's Event Data Node offset.
+- `Fit` tries a note's wrapped sizes, widest first, when its own size finds no place inside the
+  preferred width. This is only for a text no other comment of the VI has, since the router finds
+  the comment by its text. `plan.CommentSizes` now carries such frame comments too.
+
+**Measured, after.**
+- ATM main: the note stands at the top left (0, -15), and the diagram is no taller.
+- DQMH Main: the event structure is 617 px wide (-94), the Event Handling Loop 713 (-94). The
+  Stop Module note is wrapped to 355 x 66 under its code.
+- `LayoutNoteRoomTests` covers both. Without the change both tests fail.
+- **Open:** the "External Launch?" case at the right of DQMH Main stays tall. Its Conditional
+  Disable structure shares one size between a frame with FP.Open and a frame holding only a
+  three-line note.
+
+### 7ad. A constant that feeds two sinks stands by the nearer one, 2026-12-02
+
+**Symptom.** In Cold_10's ATM main, the User Input control reference stood alone low on the
+left. Its wire up to the Build Array next to it ran back left round the other references.
+
+**Measured.** The reference feeds two sinks: Build Array (y 218) and Initialize Session (y 488),
+much further right. `AlignToNeighbours.Desired` takes the median of the wanted heights. With two
+wishes that is the lower one, so the reference stood level with Initialize Session (y 447). The
+short wire to Build Array then had to climb against the flow.
+
+**Change.** For a CONSTANT with an even number of downstream wishes, `Desired` takes whichever of
+the two middle wishes belongs to the nearer sink (smaller x). The long wire then makes the bend,
+far from the crowded column. Control terminals and other nodes keep the median: with the rule on
+them, Handle Enter's inputs lost their tunnels' level and nodes over the rail took the passing
+wires' lanes (three layout tests fail).
+
+**Measured, after.** User Input's middle stands at y 292, 74 px from Build Array's input instead
+of 230. `A_constant_feeding_two_sinks_stands_by_the_nearer_one` covers it and fails without the
+change. All 241 layout tests pass.
