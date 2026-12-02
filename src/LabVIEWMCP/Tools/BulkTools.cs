@@ -1804,8 +1804,14 @@ internal sealed class BulkTools(LvaiConnection connection)
         from those listings. Nothing is rebuilt and the project is NOT closed.
         operationsJson is a JSON ARRAY, applied IN ORDER:
           {"op":"conpane","pattern":4815}
-              change the pane PATTERN, moving no terminal. A wrong ASSIGNMENT is not repairable
-              here: regenerate from AIXML.
+              change the pane PATTERN, moving no terminal.
+          {"op":"move","moves":{"A":7,"B":11}}
+              ONLY ON AN EXPLICIT REQUEST: move terminals to other slots of the same pattern IN
+              PLACE (panel, layout, icon kept) - wrapper conNum, the pane's cons list and both pane
+              type copies, as LabVIEW's own save writes them; swaps in one op. Refuses a slot off
+              the pattern, two terminals on one slot, a pane slot with ThrallSources (class
+              in/out) and a password-protected VI. EVERY CALLER wiring a moved terminal is BROKEN
+              until rewired (it binds by slot): `possibleCallers` names those in the VI's folder.
           {"op":"retarget","from":"Old.vi","to":"New.vi","path":"C:\\dir\\New.vi"}
               point a subVI Call at another subVI; give `path` when it is in another folder. A
               POLYMORPHIC target needs TWO entries (instance and wrapper). `from` is the qualified
@@ -1972,7 +1978,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             // 4b. a terminal made REQUIRED breaks every caller that leaves it unwired (measured
             //     2026-12-01: "required input 'B' is not wired"), and nothing in this VI's own
             //     verify shows that - so the callers are named here, from the files.
-            if (operations.Any(o => o.Op == "connection"))
+            if (operations.Any(o => o.Op is "connection" or "move"))
                 steps.Add(CallerCheckStep(viPath, operations));
 
             // 5. verify - the third gate pylv_rebuild names and cannot check
@@ -2143,22 +2149,39 @@ internal sealed class BulkTools(LvaiConnection connection)
             .Where(spec => spec.StartsWith("required=", StringComparison.Ordinal))
             .Select(spec => spec["required=".Length..])
             .ToList();
+        // a caller binds a subVI's terminals BY SLOT: a caller built before a move still wires the
+        // old slots and is broken ("source double, sink void" - measured 2026-12-02)
+        var moved = operations.Where(o => o.Op == "move")
+            .SelectMany(o => o.Tail)
+            .Select(spec => spec["--move=".Length..])
+            .Select(spec => spec[(spec.IndexOf('=') + 1)..])
+            .ToList();
         var (callers, scanned, truncated) = PossibleCallers(viPath);
         var list = new JsonArray();
         foreach (var c in callers) list.Add(c);
+        var warnings = new List<string>();
+        if (required.Count > 0)
+            warnings.Add($"{string.Join(", ", required.Select(r => $"'{r}'"))} is now REQUIRED: every " +
+                         "caller that leaves it unwired is BROKEN (LabVIEW: \"required input '<label>' " +
+                         "is not wired\").");
+        if (moved.Count > 0)
+            warnings.Add($"{string.Join(", ", moved.Select(m => $"'{m}'"))} moved to another slot: a " +
+                         "caller binds by SLOT, so every caller wiring a moved terminal still wires " +
+                         "the old slot and is BROKEN (LabVIEW: \"You have connected two terminals of " +
+                         "different types ... the sink is void\") until that call is rewired.");
         return new JsonObject
         {
             ["step"] = "callerCheck",
             ["madeRequired"] = new JsonArray([.. required.Select(r => (JsonNode)r)]),
+            ["moved"] = new JsonArray([.. moved.Select(m => (JsonNode)m)]),
             ["possibleCallers"] = list,
             ["scannedFiles"] = scanned,
             ["scanTruncated"] = truncated,
-            ["warning"] = required.Count == 0
+            ["warning"] = warnings.Count == 0
                 ? null
-                : $"{string.Join(", ", required.Select(r => $"'{r}'"))} is now REQUIRED: every " +
-                  "caller that leaves it unwired is BROKEN (LabVIEW: \"required input '<label>' is not " +
-                  "wired\"). Check each possibleCaller with lvai_exec_state. The list is a byte " +
-                  "search of the VI's folder for its file name - callers elsewhere are not seen.",
+                : string.Join(" ", warnings) + " Check each possibleCaller with lvai_exec_state. The " +
+                  "list is a byte search of the VI's folder for its file name - callers elsewhere " +
+                  "are not seen.",
         };
     }
 
@@ -2259,7 +2282,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             Op switch
             {
                 // conpane reads the whole bundle; the other two are diagram edits and need the heap.
-                "conpane" or "connection" => [directory, .. Tail],
+                "conpane" or "connection" or "move" => [directory, .. Tail],
                 "retarget" => [mainXml, heapXml!, .. Tail],
                 _ => [heapXml!, .. Tail],
             };
@@ -2332,10 +2355,28 @@ internal sealed class BulkTools(LvaiConnection connection)
                     return new Operation(op, "pylv-conpane.py", false,
                         [$"--connection={connection}={terminal}"]);
 
+                case "move":
+                    // Only on an explicit request, like connection: every caller wiring a moved
+                    // terminal is broken afterwards (measured 2026-12-02, experiments/pane-move).
+                    if (o["moves"] is not JsonObject moves || moves.Count == 0)
+                        throw new ArgumentException(
+                            $"operationsJson[{index}] is a 'move' operation and needs \"moves\": " +
+                            """an object of label -> conIdx, e.g. {"A":7,"B":11}.""");
+                    var specs = new List<string>();
+                    foreach (var (label, slot) in moves)
+                    {
+                        if (slot is not JsonValue v || !v.TryGetValue<int>(out var conIdx) || conIdx < 0)
+                            throw new ArgumentException(
+                                $"operationsJson[{index}] \"moves\": '{label}' must map to a conIdx " +
+                                "(a whole number from 0).");
+                        specs.Add($"--move={conIdx}={label}");
+                    }
+                    return new Operation(op, "pylv-conpane.py", false, specs);
+
                 default:
                     throw new ArgumentException(
                         $"operationsJson[{index}] has op '{op}', which this build does not know. " +
-                        "The four are conpane, connection, retarget and placeLabels.");
+                        "The five are conpane, connection, move, retarget and placeLabels.");
             }
         }
 

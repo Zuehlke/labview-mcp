@@ -459,6 +459,20 @@ public class BulkOperationParsingTests
                 .Arguments(Main, Heap, Dir));
 
     [Fact]
+    public void A_move_operation_passes_every_move_to_one_script_run() =>
+        Assert.Equal([Dir, "--move=7=A", "--move=11=B"],
+            BulkTools.Operation.ParseAll("""[{"op":"move","moves":{"A":7,"B":11}}]""")[0]
+                .Arguments(Main, Heap, Dir));
+
+    [Theory]
+    [InlineData("""[{"op":"move"}]""")]
+    [InlineData("""[{"op":"move","moves":{}}]""")]
+    [InlineData("""[{"op":"move","moves":{"A":"seven"}}]""")]
+    [InlineData("""[{"op":"move","moves":{"A":-1}}]""")]
+    public void A_move_without_whole_slot_numbers_is_refused(string json) =>
+        Assert.Throws<ArgumentException>(() => BulkTools.Operation.ParseAll(json));
+
+    [Fact]
     public void A_retarget_takes_both_xml_files_and_an_optional_path() =>
         Assert.Equal([Main, Heap, "Old.vi", "New.vi", "--path", @"C:\d\New.vi"],
             BulkTools.Operation.ParseAll(

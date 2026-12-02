@@ -426,6 +426,25 @@ When it is asked for, nothing is regenerated - panel, layout, icon and typedef l
    or change a caller unless the request covers it.
 4. Report the change per terminal and the callers' state. docs/connector-pane-repair.md.
 
+### Phase 0f — Only a terminal's SLOT on the connector pane changes? In place
+
+**ONLY when the request EXPLICITLY asks to move a pane terminal** ("put A on the top-left
+terminal", "swap the two inputs on the pane"). Never to "fix" a pane to the style guide unasked.
+Same pattern only - a pattern change is `{"op":"conpane"}`.
+
+1. `pylv_apply viPath=<abs> operationsJson=[]` (read-only): the `connectorPane` listing names
+   every terminal and its conIdx; `lvai_connector_pane pattern=<id>` says which conIdx sits where.
+2. `pylv_apply viPath=<abs> operationsJson=[{"op":"move","moves":{"A":11,"B":7}}]` - every
+   terminal that moves in ONE op (a swap needs both). It rewrites the wrapper's `conNum`, the
+   pane's `cons` list and both pane type copies, as LabVIEW's own save does (measured
+   2026-12-02). It REFUSES a slot off the pattern, two terminals on one slot, a pane slot with
+   ThrallSources (class in/out) and a password-protected VI - report the refusal.
+3. **EVERY CALLER WIRING A MOVED TERMINAL IS BROKEN** - a caller binds by slot ("the sink is
+   void", measured 2026-12-02): run `lvai_exec_state` with `viPaths` over every
+   `callerCheck.possibleCallers` entry and REPORT each broken caller. Rewiring a caller is a
+   change of its own; do it only when the request covers the callers.
+4. Measure with `lvai_connector_pane viPath=` and report. docs/connector-pane-repair.md.
+
 ### Phase 1 — What exactly changes?
 
 State the change as *before → after*, on three axes. Keep it for the report.

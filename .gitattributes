@@ -15,6 +15,7 @@
 # Windows runner has too) the script writes LF back and the round trip can never be identical -
 # green in a checkout that predates the fixture, red in a fresh clone and in the release workflow.
 tests/LabVIEWMCP.Tests/Fixtures/pane/thrall/*.xml  text eol=lf
+tests/LabVIEWMCP.Tests/Fixtures/pane/move/*/*.xml  text eol=lf
 
 # Byte copies of LabVIEW-saved project files. Their BOM and line endings ARE the data under
 # test (LvTextFileTests; ExecStateInterfaceOverrideTests also pins NI's Basic Interfaces

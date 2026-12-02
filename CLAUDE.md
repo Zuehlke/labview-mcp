@@ -267,8 +267,10 @@ lacks is put on a larger pattern by the generator (4834 for up to 19). **A class
 authored against 4815** (class in 11, more inputs 10/9, `error in` 8, class out 3, more outputs
 2/1, `error out` 0), because the class tools re-pane it. A wrong-looking pane is often the PATTERN,
 not the assignment - fixing the pattern moves no terminal. A wrong assignment is fixed by
-regenerating; our heap move killed LabVIEW twice (it never rewrote the wrapper's `conNum`; a
-reported route that rewrites all three places is not measured here). A pane code is
+regenerating, or IN PLACE on an explicit request with `pylv_apply` `{"op":"move"}` - wrapper
+`conNum`, `cons` and both pane copies, as LabVIEW's own save writes them (measured 2026-12-02;
+"moving terminals through the heap kills LabVIEW" until then: the old move never rewrote
+`conNum`). Every caller wiring a moved terminal is BROKEN until rewired - it binds by slot. A pane code is
 `((conId - 4800) << 3) | orientation`, the orientation mirrored by conPane `permutation` (since
 2026-12-02; "the low field is not the orientation" until then). `docs/connector-pane-repair.md`.
 
@@ -460,6 +462,7 @@ of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not a
 | edit an EXISTING VI | `pylv_route` first; an AIXML edit is a FULL REGENERATION |
 | widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated |
 | a terminal's required/recommended/optional in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"connection"}` - in place; LabVIEW reads the wrapper flag; callers named (`docs/connector-pane-repair.md`) |
+| a terminal's SLOT in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"move"}` - in place; callers that wire a moved terminal break and are named (`docs/connector-pane-repair.md`) |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
 | a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |

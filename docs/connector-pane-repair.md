@@ -62,11 +62,12 @@ composer's Call By Reference looked a callee's pane up by its EXACT code, so a t
 geometry (32); the composer computes the code from the conId and takes a callee's pattern from
 the high bits; `--pattern` writes the upright code and removes the heap's `permutation`.
 
-**Still open:** `--pattern` rewrites the pane CONP names, not CPC2's copy (`SharedVariableXMutation`
-after `--pattern 4833`: one Function `0x108`, the other still `0xCE`). LabVIEW loaded such files
-before (4833 -> 4815, 2026-08-24), but a file LabVIEW saves keeps both copies in step.
-`lvai_connector_pane` on pylabview still answers the upright geometry; with the bits known it
-could turn it.
+**The pane's second copy, since 2026-12-02.** `--pattern` rewrote only the pane CONP names;
+CPC2's copy kept the old code (`SharedVariableXMutation` after `--pattern 4833`: one Function
+`0x108`, the other still `0xCE`). It now rewrites both, CPC2's own slot words kept. Measured on
+`experiments/pane-move`: 4815 -> 4833 loaded executable, and LabVIEW's resave kept both copies and
+the front-panel heap unchanged. Still open: `lvai_connector_pane` on pylabview answers the upright
+geometry; with the orientation bits known it could turn it.
 
 ## Usage
 
@@ -74,6 +75,7 @@ could turn it.
 python scripts/pylv-conpane.py <bundle> --show
 python scripts/pylv-conpane.py <bundle> --pattern 4815
 python scripts/pylv-conpane.py <bundle> --connection=required=B     # only on an explicit request
+python scripts/pylv-conpane.py <bundle> --move=7=A --move=11=B      # only on an explicit request
 ```
 
 `<bundle>` is the directory `pylv_extract` wrote, or its main `.xml`. `--show` is read-only;
@@ -89,7 +91,7 @@ self-closing, with `HasThrall` on the Function type. The script ended the Functi
 `</TypeDesc>` and counted self-closing slots only, so it read 3 slots of 12 and stopped with
 `pane disagrees with itself: 12 heap slots, 3 type slots` - seen through `pylv_apply`'s `conpane`
 op on an LUnit test method. The slots are now matched one by one, either shape, and a slot's
-content is written back verbatim: `ThrallSources` names a conIdx, and the script never moves one.
+content is written back verbatim: `ThrallSources` names a conIdx, and `--move` refuses such a pane.
 Measured on that method's real bundle: 4815 -> 4833 -> 4815 comes back byte-identical
 (`ConpaneThrallTests`, whose fixture is that bundle).
 
@@ -162,45 +164,48 @@ VI matches too (a VI holds its own name). Check each with `lvai_exec_state`.
 B -> required, `Pane Caller.vi` broken with "SubVI 'Pane Subject.vi': required input 'B' is not
 wired"; then B -> optional, the caller executable, the subject executable.
 
-## Moving terminals kills LabVIEW, so the script does not offer it
+## Moving terminals: three places, or LabVIEW dies - measured 2026-12-02
 
-An earlier version had two more modes: `--reindex`, which permuted the assignment into NI's order,
-and `--follow`, which permuted a caller's `paramIdx` and `termBounds` to match so its wires kept
-their terminals. Both were built, both produced files that re-extracted cleanly and read back
-exactly as intended — and both **killed LabVIEW on load**. `LabVIEW.exe` gone from the process
-table, twice on 2026-08-24:
+**`--move=<conIdx>=<label>` (repeatable) moves terminals to other slots of the same pattern**, and
+`pylv_apply` runs it as `{"op":"move","moves":{"A":7,"B":11}}` - ONLY ON AN EXPLICIT REQUEST, like
+`connection`. This section was titled "Moving terminals kills LabVIEW, so the script does not offer
+it" until that day.
 
-| # | what was re-indexed | when it died |
-|---|---|---|
-| 1 | a standalone VI, pattern 4833, no caller involved | the probe that measured its pane |
-| 2 | a subVI on 4815 with its caller followed (5 terminals moved, all in range, `--follow` rewrote 12) | the first probe again |
+**WHAT A MOVE REWRITES** - read off LabVIEW's own saves (`experiments/pane-move/`): one VI generated
+twice on 4815, A at conIdx 11 and at 7, each saved by LabVIEW (`SaveInstrument`). The two files
+differ in exactly three places:
 
-The first was written off as circumstantial. The second settled it — and occurrence 1 rules out the
-caller side, because there was no caller. **In between, dozens of `--pattern` changes, subVI
-retargets, comment placements and full runs went through untouched**, so the correlation is with the
-permutation and nothing else.
+| place | what changes |
+|---|---|
+| the terminal's fPDCO wrapper, after `</ddo>` | `conNum` 11 -> 7; LabVIEW leaves it OUT for slot 0 |
+| conPane `cons` | re-sorted into slot order; an entry carries `index=` only where its slot is not the previous entry's + 1 |
+| both pane Function types (CONP's, CPC2's) | the slot's type and flag word move; an output's in-place partner (`0x0400` + the input slot in the low four bits) follows its input: X `0x0D0B` -> `0x0D07` |
 
-What LabVIEW cannot survive in a permuted `cons` array was **not established** here. Both modes
-went through the same renderer; the only difference is that the mapping is not the identity. The
-code now *refuses* a non-identity mapping, in case a later edit reintroduces one.
+and LabVIEW numbers its flat types in pane order (a renumbering, no other content).
 
-**A REPORTED ROUTE, NOT MEASURED HERE (2026-12-02).** An outside report on LabVIEW 2025 rebuilt
-LabVIEW's own move of a terminal (slot 11 -> 7) byte-identically and loaded two moves LabVIEW never
-made. It names THREE places a slot lives, all of which a working move rewrites:
-- the control's wrapper (class 18): `conNum` (`0x044`) is its slot, `ff` unconnected, left out for
-  slot 0 - "removing it crashed LabVIEW". **`--reindex` never touched `conNum`**, which fits both
-  crashes above;
-- conPane `cons` (`0x049`), `elements` = the pattern's slot count, listing only WIRED slots in
-  slot order; an entry carries `index` only where its slot is not the previous entry's + 1 (the
-  first entry's "previous" is -1) - 1 449 of 1 449 entries;
-- both pane copies in VCTP (CONP's and CPC2's): slot type index and flag word move together; the
-  in-place pairing bits (`0x0400` + input slot on outputs, `0x0200`/`0x10000` on inputs) are
-  recomputed by LabVIEW. A pane may name only VCTP entries BEFORE it (else Open Error 2).
-Until a move built that way loads here, regeneration stays the route.
+**MEASURED, 2026-12-02, LabVIEW 2026:**
+- A moved 11 -> 7 in the slot-11 save: the front-panel heap is BYTE-IDENTICAL to LabVIEW's slot-7
+  save; rebuilt (compiled code stripped) it loaded executable and ran (A 2, B 3.5 -> X 5.5);
+  LabVIEW's resave of it equals LabVIEW's own slot-7 save in everything but signature and GUID,
+  flat type numbering included. 7 -> 11 gives the slot-11 file back byte for byte.
+- Two moves LabVIEW never made - X 2->3, B 10->9, A 11->6 at once; error out 0->1 with X 2->0
+  (`conNum` written and dropped) - loaded executable, and LabVIEW's resave kept the heap
+  byte-identical and both pane copies unchanged in meaning (`pane_semantics.py`).
+- A CALLER built against the slot-11 subject, run before the swap (X 5.5), was BROKEN once the
+  moved subject replaced it: "You have connected two terminals of different types ... The type of
+  the sink is void". A caller binds a subVI's terminals by SLOT. So every caller wiring a moved
+  terminal must be rewired; `pylv_apply` names the possible callers in the VI's folder
+  (`callerCheck.moved`). The script does not follow callers.
 
-**The proven route for a genuinely wrong assignment is to regenerate from AIXML** with the `conIdx`
-values `lvai_connector_pane` prints ready to paste. That costs a regeneration and re-links callers,
-which is exactly why this script exists for the *other* half — but it works.
+**WHY THE 2026-08-24 VERSION KILLED LabVIEW.** `--reindex` and `--follow` rewrote `cons` and
+CONP's pane - never the wrappers' `conNum`, never CPC2's copy. LabVIEW died on load twice
+(`LabVIEW.exe` gone; a standalone VI on 4833, then a subVI on 4815 with its caller followed). An
+outside report on LabVIEW 2025 (2026-12-02) named `conNum` and said removing it crashed LabVIEW;
+that is consistent with both crashes but was not reproduced here - no crash was provoked again.
+
+**REFUSED, nothing written:** a slot off the pattern, two terminals on one slot (a swap goes in ONE
+call), a label not on the pane or on two terminals, a pane slot with content (`ThrallSources`,
+a class output tied to its input - moving those is not measured), a password-protected VI.
 
 ## THE PANE CHECKER UNDERCOUNTS A TERMINAL THAT SITS INSIDE A STRUCTURE - measured 2026-09-12
 
@@ -254,6 +259,7 @@ a polymorphic wrapper - and is kept for that, not counted as a reproduction.
 |---|---|
 | `--show` | **proven on two panes.** On `WriteWaveformsToCSV.vi` before the repair it returns `lvai_connector_pane`'s six findings — five violations then one warning, same wording, same target slots — and the same ten-line corrected assignment, terminal for terminal. On the repaired VI both say "Nothing to change". The second pane is the one that earned its place: a first cut warned about all four secondary inputs there, because it flagged any middle-column terminal the guide would have ordered differently. The C# only warns when that terminal's **own edge still has a free slot**, and on 4815 the left edge is full. |
 | `--pattern` | **proven end to end, twice.** 4833 → 4815 on `WriteWaveformsToCSV.vi`, rebuilt, loaded by LabVIEW, measured "Nothing to change" — and the VI then ran as a subVI and wrote its CSV with the right delimiter and header. |
+| `--move` | **proven end to end, 2026-12-02** (section above): LabVIEW's own move reproduced (heap byte for byte), two moves LabVIEW never made loaded, ran or stayed executable through LabVIEW's resave; an old caller breaks, as measured. |
 
 ## Why the rule is not re-derived here
 
