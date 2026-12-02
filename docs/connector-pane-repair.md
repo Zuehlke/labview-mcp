@@ -38,26 +38,35 @@ So: **before re-indexing anything, check whether the assignment is right and the
 wrong.** That repair touches no `conIdx`, which means no caller has to change — and re-pointing
 callers is the whole cost of the other repair.
 
-## The pattern code has to be measured, not derived
+## The pattern code follows from the conId; its low three bits are the ORIENTATION
 
-`conId` and `Pattern` are different encodings of the same choice and the file relates them
-nowhere. `docs/connector-pane-typecodes.tsv` holds the measured pairs — 25 of the 36 patterns,
-harvested from 400 random `vi.lib` VIs. A `conId` missing from it is refused rather than guessed.
+`Pattern == ((conId - 4800) << 3) | orientation`. The low bits: `1` Rotate 90, `2` Flip
+Horizontal, `4` mirrors the slots top to bottom after the turns. The heap says the same thing a
+second time: conPane `permutation` (`0x0E5`), absent when 0. Flip Vertical stores nothing.
 
-Across all 25 rows the codes have a shape: `Pattern == (conId - 4800) * 8 + k`, with `k` ∈ {0, 1, 2}.
-The high bits are the pattern id shifted three places; what the low field means is **not
-established**.
+**Corrected 2026-12-02.** This section was titled "has to be measured, not derived" and said the
+low field `k` was "not the pane's orientation". The argument compared the wrong things: `k` is a
+field of ONE VI (the table held the code of one harvested VI per pattern), and it was set against
+how many orientations the geometry sweep saw per PATTERN. An outside report on LabVIEW 2025 saves
+named the bits (37 839 of 37 839 vi.lib panes); re-measured here on LabVIEW 2026 with
+`pane_census.py` over 244 random vi.lib VIs: low bits == `permutation` on 244 of 244
+(`permutation` 0 on 234, 1 on 4, 2 on 5, 3 on 1). `SharedVariableXMutation.vi`: conId 4825,
+`permutation 06`, Pattern `0xCE`.
 
-**It is not the pane's orientation, and that wrong reading is worth recording.** It looked like
-one — `connector-pane-patterns.tsv` marks eight patterns as having turned up in more than one
-orientation, and the first non-zero codes glanced at were among them. Over the whole table it fails
-in both directions: 4804, 4808, 4809, 4821 and 4831 carry a non-zero `k` on a pattern the sweep saw
-in exactly **one** orientation, and 4802, 4807, 4811, 4815 and 4817 were seen in **two** with `k`
-zero. One row, 4829, has both — which is what a coincidence of two 5-row sets inside 25 looks like.
-`ConnectorPaneTypeCodeTests` asserts the disagreement, so the claim cannot quietly come back.
+**What the wrong reading broke.** Six rows of `connector-pane-typecodes.tsv` (4804, 4808, 4809,
+4821, 4829, 4831) carried their sample VI's turn. `pylv-conpane.py --pattern` and the composer
+stamped that code onto a pane whose heap had no `permutation` - heap and type disagreeing. The
+composer's Call By Reference looked a callee's pane up by its EXACT code, so a turned callee
+(Gaussian surface data.vi's 4811 on its side) matched no row and got no geometry. Since
+2026-12-02: every code in the table is upright and the table lists every pattern with measured
+geometry (32); the composer computes the code from the conId and takes a callee's pattern from
+the high bits; `--pattern` writes the upright code and removes the heap's `permutation`.
 
-The shape is recorded and deliberately **not** used to synthesise a missing row. A code is only
-trustworthy paired with the geometry harvested beside it.
+**Still open:** `--pattern` rewrites the pane CONP names, not CPC2's copy (`SharedVariableXMutation`
+after `--pattern 4833`: one Function `0x108`, the other still `0xCE`). LabVIEW loaded such files
+before (4833 -> 4815, 2026-08-24), but a file LabVIEW saves keeps both copies in step.
+`lvai_connector_pane` on pylabview still answers the upright geometry; with the bits known it
+could turn it.
 
 ## Usage
 
@@ -171,11 +180,23 @@ caller side, because there was no caller. **In between, dozens of `--pattern` ch
 retargets, comment placements and full runs went through untouched**, so the correlation is with the
 permutation and nothing else.
 
-What LabVIEW cannot survive in a permuted `cons` array is **not established**. Both modes went
-through the same renderer; the only difference is that the mapping is not the identity. Finding the
-real cause means more crashes on a working station, and the payoff would be a capability that has a
-proven alternative — so it was removed instead. The code now *refuses* a non-identity mapping rather
-than merely not offering one, in case a later edit reintroduces one.
+What LabVIEW cannot survive in a permuted `cons` array was **not established** here. Both modes
+went through the same renderer; the only difference is that the mapping is not the identity. The
+code now *refuses* a non-identity mapping, in case a later edit reintroduces one.
+
+**A REPORTED ROUTE, NOT MEASURED HERE (2026-12-02).** An outside report on LabVIEW 2025 rebuilt
+LabVIEW's own move of a terminal (slot 11 -> 7) byte-identically and loaded two moves LabVIEW never
+made. It names THREE places a slot lives, all of which a working move rewrites:
+- the control's wrapper (class 18): `conNum` (`0x044`) is its slot, `ff` unconnected, left out for
+  slot 0 - "removing it crashed LabVIEW". **`--reindex` never touched `conNum`**, which fits both
+  crashes above;
+- conPane `cons` (`0x049`), `elements` = the pattern's slot count, listing only WIRED slots in
+  slot order; an entry carries `index` only where its slot is not the previous entry's + 1 (the
+  first entry's "previous" is -1) - 1 449 of 1 449 entries;
+- both pane copies in VCTP (CONP's and CPC2's): slot type index and flag word move together; the
+  in-place pairing bits (`0x0400` + input slot on outputs, `0x0200`/`0x10000` on inputs) are
+  recomputed by LabVIEW. A pane may name only VCTP entries BEFORE it (else Open Error 2).
+Until a move built that way loads here, regeneration stays the route.
 
 **The proven route for a genuinely wrong assignment is to regenerate from AIXML** with the `conIdx`
 values `lvai_connector_pane` prints ready to paste. That costs a regeneration and re-links callers,

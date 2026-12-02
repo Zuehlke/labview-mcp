@@ -267,7 +267,10 @@ lacks is put on a larger pattern by the generator (4834 for up to 19). **A class
 authored against 4815** (class in 11, more inputs 10/9, `error in` 8, class out 3, more outputs
 2/1, `error out` 0), because the class tools re-pane it. A wrong-looking pane is often the PATTERN,
 not the assignment - fixing the pattern moves no terminal. A wrong assignment is fixed by
-regenerating; moving terminals through the heap kills LabVIEW. `docs/connector-pane-repair.md`.
+regenerating; our heap move killed LabVIEW twice (it never rewrote the wrapper's `conNum`; a
+reported route that rewrites all three places is not measured here). A pane code is
+`((conId - 4800) << 3) | orientation`, the orientation mirrored by conPane `permutation` (since
+2026-12-02; "the low field is not the orientation" until then). `docs/connector-pane-repair.md`.
 
 **Every generated VI carries at least one diagram comment, POSITION-INDEPENDENT and under ~45
 characters** ("One iteration per element of Values", never "Scale by 9/5"). A box does not grow,

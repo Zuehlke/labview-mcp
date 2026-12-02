@@ -1054,7 +1054,13 @@ the load-time repairs went **19 -> 0**, LabVIEW's save keeping all 9 changed tab
   the source) where a sink sits ON the wire - passed on a straight run, which is the new code `02`
   (straight on), or at a bend - besides the ends the walk reaches: `03 01 00 08 02 55 74` has sinks
   at 85 and 85 + 116 px east of the source. 223 of the 223 such tables of LabVIEW's own saves whose
-  ends are all exact read that way; k > 1 (11 tables) does not, and is still refused. A two-ended
+  ends are all exact read that way. k > 1 (11 tables) was refused until 2026-12-02: the first
+  mark is a joint index and each LATER one the number of joints between its tap and the one
+  before (an outside report, checked against LabVIEW's `Wire.Joints` on 2025 saves:
+  `05 03 00 00 00 04 02 02 02 33 31 31 31` taps joints 0, 1, 2 of a wire south, sinks at 51, 100,
+  149 and 198 px); `wire_tree.parse` reads them so since. A table whose last tap lies PAST the
+  last joint stores n-2 lengths, the segment to that sink unstored (the report counts 1 558 vi.lib
+  one-sink wires so, e.g. `03 01 01 04 00 04`); those still answer no walk. A two-ended
   table that starts north (`01`) shares that second byte and is told apart by its lengths adding
   up - all 184 369 two-ended corpus tables decode exactly as before. Walkable corpus fan-outs
   19 356 -> 19 625 of 19 653 (`wire_tree.parse`, `lvbd_backward_wires`, `lvbd_wire_metrics`).

@@ -57,6 +57,17 @@ class Encoder(unittest.TestCase):
             self.assertIsNotNone(table, y)
             self.assertEqual(sorted(wt.walk(table)), sorted(sinks))
 
+    def test_several_taps_are_read_as_gaps_after_the_first(self):
+        # a straight wire south through three indicators to a fourth: taps stored 00 00 00 are
+        # joints 0, 1, 2 (LabVIEW's Wire.Joints: Bends with Flags 1 at y 51, 100, 149)
+        table = "05030000000402020233313131"
+        self.assertEqual(wt.parse(table)[4], [0, 1, 2])
+        self.assertEqual(wt.walk(table), [(51, 0), (100, 0), (149, 0), (198, 0)])
+
+    def test_a_tap_past_the_last_joint_leaves_the_lengths_unread(self):
+        # one bend, then the unstored last segment to the sink: n-2 lengths
+        self.assertIsNone(wt.parse("0301010400" + "04")[2])
+
     def test_a_sink_on_the_trunk_is_refused(self):
         # the trunk at the middle sink's own height would run through it: no tree of leaves
         sinks = [(0, 80), (0, 180), (20, 260)]

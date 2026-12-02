@@ -2405,7 +2405,9 @@ def load_pane_tables():
             if l.startswith("#") or not l.strip():
                 continue
             c = l.rstrip("\n").split("\t")
-            codes[int(c[0])] = (int(c[1], 16), int(c[2]))
+            # UPRIGHT, from the conId: the code's low three bits are the pane's orientation and
+            # must agree with conPane `permutation`, which a composed pane never carries
+            codes[int(c[0])] = ((int(c[0]) - 4800) << 3, int(c[2]))
     return codes
 
 
@@ -7719,7 +7721,9 @@ class Composer:
             raise Unsupported("Call By Reference %s: no connector pane (type= or a strictly typed "
                               "VI refnum into reference)" % el.get("uid"))
         code = int(pane.get("Pattern"), 16)
-        con_id = next((c for c, (k, _) in self.pane_codes.items() if k == code), None)
+        # the pattern is the code's high bits, its low three the orientation (a turned callee's
+        # code matched no table row until 2026-12-02, and its geometry was then empty)
+        con_id = 4800 + (code >> 3) if 4800 + (code >> 3) in self.pane_codes else None
         geo = self.pane_geometry.get(con_id, {}) if con_id is not None else {}
         slots = [c for c in pane if c.tag == "TypeDesc"]
         # the pattern does not say how the callee's pane is TURNED: Gaussian surface data.vi's

@@ -105,8 +105,8 @@ Parse the target XML yourself (`Read`, or a small Python one-liner via `Bash` fo
 |---|---|
 | `1` | **Public** |
 | `2` | **Private** |
-| `3` | **Protected** in a class / **Community** in a library |
-| `4` | non-public, exact flavour unverified |
+| `3` | **Protected** (a class; no `.lvlib` of LabVIEW 2026 carries it) |
+| `4` | **Community** (it read "unverified", and `3` read Community in a library, until 2026-12-02) |
 | *absent* | inherit from the containing folder; at root level → **Public** |
 
 - **`.lvlib`: the scope usually sits on the folder** and children inherit it — but 60 non-folder

@@ -130,8 +130,9 @@ def load_geometry():
 def load_pattern_codes():
     """conId -> the two-byte `Pattern` code that the pane's Function TypeDesc carries.
 
-    MEASURED, not derived. Nothing in the file relates the two numbers - 4815 pairs with 0x78 and
-    4833 with 0x108 - so a conId missing from this table is refused rather than guessed.
+    Upright codes, ((conId - 4800) << 3); the low three bits are the pane's orientation, kept
+    in step with conPane `permutation` (docs/connector-pane-typecodes.tsv). The table's rows are
+    the patterns whose geometry is measured; a conId missing from it is refused.
     """
     out = {}
     if not os.path.exists(PATTERN_TSV):
@@ -485,6 +486,10 @@ def write_pane(bundle, pane, cons, children, con_id, pattern_code):
     body = render_cons(cons, len(children))
     bundle.fp = bundle.fp[:block.start()] + body + bundle.fp[block.end():]
     bundle.fp = re.sub(r"<conId>\d+</conId>", "<conId>%d</conId>" % con_id, bundle.fp, count=1)
+    if pattern_code & 7 == 0:
+        # the orientation is stored twice - the code's low bits and conPane `permutation`, absent
+        # when 0 - and the two must agree; an upright code drops a turned pane's permutation
+        bundle.fp = re.sub(r"\n[ \t]*<permutation>[0-9A-Fa-f]*</permutation>", "", bundle.fp, count=1)
 
     old = bundle.main[pane.start:pane.end]
     head = old.split("\n", 1)[0]
@@ -716,11 +721,10 @@ def main(argv):
     pattern_code = pane.pattern
     if args.pattern and args.pattern != pane.con_id:
         if args.pattern not in codes:
-            raise SystemExit(
-                "no measured Pattern code for conId %d. The two numbers are unrelated - 4815 pairs "
-                "with 0x78, 4833 with 0x108 - so this is refused rather than guessed. Add the pair "
-                "to %s once a real VI has been measured." % (args.pattern, PATTERN_TSV))
-        pattern_code = codes[args.pattern]
+            raise SystemExit("conId %d is not a pattern listed in %s" % (args.pattern, PATTERN_TSV))
+        # UPRIGHT: ((conId - 4800) << 3), the orientation bits 0 - the geometry table the checks
+        # use is the upright one, and write_pane drops the heap's `permutation` to match
+        pattern_code = (args.pattern - 4800) << 3
 
     terms = pane.terminals()
     # The assignment is carried over UNCHANGED. Moving terminals is what `--reindex` used to do,

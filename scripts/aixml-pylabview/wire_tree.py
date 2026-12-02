@@ -52,14 +52,25 @@ def parse(hexs):
     k = 1 the mark is the index of a joint (0 = the first after the source) where a terminal sits
     ON the wire - a sink it passes on a straight run (code 02, straight on) or at a bend - besides
     the ends the walk reaches. Measured 2026-11-21: 223 of the 223 such tables of LabVIEW's own saves
-    whose ends are all exact read that way; k > 1 (11 of them) does not, and is refused."""
+    whose ends are all exact read that way.
+
+    With k > 1 the FIRST mark is a joint index and each later one the number of joints BETWEEN
+    its tap and the one before (2026-12-02, from an outside report checked against LabVIEW's
+    `Wire.Joints` on LabVIEW 2025 saves: `05 03 00 00 00 04 02 02 02 33 31 31 31` taps joints 0,
+    1 and 2 of a straight wire south). Until then k > 1 was refused because its marks were read
+    as absolute indices. A table whose last tap lies PAST the last joint stores n-2 lengths - the
+    segment to that sink is not stored - and still answers None for the lengths here."""
     b = bytes.fromhex(hexs)
     if len(b) < 3:
         return None
     n, k = b[0], b[1]
-    if n < 3 or k > 1 or len(b) < 3 + k or starting(b[2 + k]) is None:
+    if n < 3 or len(b) < 3 + k or starting(b[2 + k]) is None:
         return None
-    marks = list(b[2:2 + k])
+    marks = []
+    for m in b[2:2 + k]:
+        marks.append(m if not marks else marks[-1] + 1 + m)
+    if marks and marks[-1] > n - 2:
+        return None             # a tap past every joint: not a tree table (a two-ended one?)
     o = 3 + k
     codes = list(b[o:o + n - 2])
     rest = b[o + n - 2:]
@@ -71,7 +82,11 @@ def parse(hexs):
         else:
             lens.append(rest[i])
             i += 1
-    return n, codes, lens if len(lens) == n - 1 else None, b[2 + k], marks
+    if k > 1 and marks[-1] >= n - 2:
+        # a tap past the last joint goes with n-2 lengths (unread here); with n-1 the reading does
+        # not hold - `05 02 02 00 08 ...` would put a sink twice on one branch end
+        lens = None
+    return n, codes, lens if lens is not None and len(lens) == n - 1 else None, b[2 + k], marks
 
 
 def walk(hexs):

@@ -3461,8 +3461,12 @@ them other names, and LabVIEW 2026 contradicts it twice:
   Front/Middle/Back), `0x60000` -> 4 (all 40 Stop buttons). Under the recipe, `0x40000` would be a
   latch and every Stop button Latch Until Released.
 The helper and the scan script are in `experiments/mech-action-measure/`. The recipe's 25.0 files
-were not available to check, so whether 2025 numbers the bits differently was not measured. Only
-2026 is installed here.
+were not available to check. A second outside report (2026-12-02) settles it the other way: at
+format 25.0 the bits are the SAME as the table above, matched against LabVIEW 2025's
+`MechanicalAction` on 190 of 190 Booleans, all six actions (`0x40000` "when released", `0x20000`
+latch, `0x10000` "until released"). So the first recipe was simply wrong, not a version
+difference. Not re-measured here - only 2026 is installed (a `LabVIEW 2025` folder holds only
+`resource`).
 
 **The front panel window behavior is a trailer after `</VI>`:**
 

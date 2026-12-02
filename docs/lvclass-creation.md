@@ -965,6 +965,20 @@ becomes the wizard's `vi type` - **0 for dynamic, 1 for static** - and the diffe
 > now tried to make this word answer a question it does not answer.
 > `docs/cold-build-weighbridge.md` §3.
 
+**WHAT THE WORD IS - an outside report of 2026-12-02, not re-measured here.** `NI.ClassItem.Flags`
+has the layout of the member VI's own `LVSR` +4 execution-flags word (and `NI.ClassItem.State` of
+its +24 word), as LabVIEW held them when it last recorded that member - a bit census over 19 430
+members of vi.lib and the rest of LabVIEW 2025, formats 8.2 to 25.0. Established bits: `0x20` or
+`0x1000000` reentrant (both are used), `0x80` with reentrant shared clones, `0x20000` subroutine
+priority, `0xF` the VI's broken reasons when it was recorded. Not established: `0x2000000` and
+`0x40000000` among others. Saving the class does not rewrite the word; saving or adding the MEMBER
+with the class does. That reads every value above without a dispatch meaning: NI's override
+`16777344` is `0x1000080`, reentrant with shared clones; `8`, `11` and `0x40000008` carry
+broken-reason bits - members recorded while broken, which is what hand-built members mid-build
+were; the wizard's "static" `0x1000000` is a reentrant accessor. It stays a word NOT to read for
+dispatch or override questions - now with a reason. If a check ever needs a member's reentrancy,
+read the VI's own execution settings, not this cached copy.
+
 **The obvious place to look is the wrong one.** A dynamic dispatch accessor's own
 `Execution.DynamicDispatch` reads `"0"` in its extracted bundle - checked on a confirmed-correct
 one - so that attribute means something else and taking it for the dispatch marker would report

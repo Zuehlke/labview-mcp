@@ -59,9 +59,19 @@ Scope is written as an integer property. Two different property names carry it:
 |---|---|---|
 | `1` | **Public** | folders literally named `Public API` / `Public`; 1 142 class members |
 | `2` | **Private** | folders named `Private`; the DQMH `Main.vi`; 366 + 38 occurrences |
-| `3` | **Protected** (class) / **Community** (library) | 82 members sit in folders named `protected` and carry `MethodScope 3`; in a `.lvlib` the one folder found with `3` is named `Community` |
-| `4` | not public, exact flavour **unverified** | 13 + 2 occurrences, mostly one pre-2015 library |
+| `3` | **Protected** (class) | 82 members sit in folders named `protected` and carry `MethodScope 3`; no `.lvlib` of the LabVIEW 2026 installation carries `NI.LibItem.Scope 3` (searched 2026-12-02) |
+| `4` | **Community** (library) | see below |
 | *absent* | inherit from the containing folder; at root level → **Public** | — |
+
+**`4` IS COMMUNITY - corrected 2026-12-02.** This table said until then "`3` Community in a
+library (one folder found), `4` not public, flavour unverified". An outside report on LabVIEW 2025
+said setting a library VI's scope to Community wrote `4`, and the installation agrees: the seven
+`NI.LibItem.Scope 4` entries in LabVIEW 2026's own `.lvlib` files (vi.lib, resource, user.lib)
+all sit in libraries with a friends list - Community is the scope only friends can call - and one
+is a folder named `Community` (`vi.lib\LabVIEW Icon API\Set Text Icon\Text-Based VI Icon.lvlib`).
+The same report says a folder set Public writes `1`, and that scoping a folder REMOVES its items'
+own `NI.LibItem.Scope` - not re-measured here. `FileDescriptions.ScopeName` (`lvai_describe_project`)
+read `3` as community and `4` as "scope 4" until the same day.
 
 The correlation between the two property names is exact: every class member in a folder scoped `2`
 carries `MethodScope 2`, every member in a folder scoped `3` carries `MethodScope 3`. LabVIEW
