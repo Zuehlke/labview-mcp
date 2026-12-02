@@ -1410,6 +1410,7 @@ are surprising. Verified from exports:
 | `Bundle` | `element`, repeatable, **then** `cluster` | `output cluster` |
 | `Unbundle` | `cluster` | `element`, repeatable |
 | `Unbundle / Bundle Elements` | `input cluster` | `output cluster` — the In Place Element border node |
+| `Data Value Reference Read / Write Element` | left: `value` (the DVR); right (`_id` = left): `value` (the new element) | BY POSITION, all `value`: left `value` (element), `value` (error, inside); right `value` (DVR), `value` (error) — the In Place border pair on a data value reference, pylabview since 2026-12-02 (`aixml-backends.md`, "The DVR In Place pair") |
 | `String To Path` | `string` | `path` |
 | `Path To String` | `path` | `string` |
 | `Number To Decimal String` | `number` | **`decimal integer string`** — not `string` |
@@ -2963,7 +2964,20 @@ Structure kinds over the whole corpus: `Case Structure`, `While Loop`, `For Loop
 `Event Structure`, `In Place Element Structure`, `Flat Sequence Frame`, `Stacked Sequence
 Structure`. The In Place Element Structure is the one to know about beyond §7 — it is how NI
 modifies a cluster or array element without a copy, and its border node is
-`Unbundle / Bundle Elements` (§8).
+`Unbundle / Bundle Elements` (§8). On a data value reference the border pair is
+`Data Value Reference Read / Write Element`, every terminal `value`, by position:
+
+```xml
+<Structure _name="In Place Element Structure" uid="4300" uid_parent="root">
+  <Node _name="Data Value Reference Read / Write Element" inputs="value:4210.data value reference" outputs="value:4310.value,value:" uid="4310" uid_parent="4300"/>
+  <Node _name="Add" inputs="x:4310.value,y:4305.value" outputs="x+y:4320.x+y" uid="4320" uid_parent="4300"/>
+  <Node _id="4310" _name="Data Value Reference Read / Write Element" inputs="value:4320.x+y" outputs="value:4330.value,value:4330.error" uid="4330" uid_parent="4300"/>
+  ...
+</Structure>
+```
+
+The left half's second output is its error, INSIDE the structure; the right half's outputs are
+the reference and its error, outside. Composed and run on pylabview (2026-12-02).
 
 ### The original 13-VI corpus
 

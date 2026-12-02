@@ -1,0 +1,20 @@
+<VI _name="T233 In Place DVR Cluster.vi" description="A data value reference to a cluster, read and written in place: the outer In Place Element Structure opens the reference, an inner one unbundles the count field, increments it and bundles it back, and the outer right border node writes the cluster back. The left border node's error, inside the structure, is read too.">
+  <Control _name="record" conIdx="0" connection="required" outputs="value:4200.value" type="cluster{int32.count,string.name}" uid="4200" uid_parent="root" value="[0,]"/>
+  <Control _name="error in" conIdx="11" connection="required" outputs="value:4208.value" type="cluster{bool.status,int32.code,string.source}" uid="4208" uid_parent="root" value="[false,0,]"/>
+  <Node _name="New Data Value Reference" inputs="data value:4200.value,error in:4208.value" outputs="data value reference:4210.data value reference,error out:4210.error out" uid="4210" uid_parent="root"/>
+  <Structure _name="In Place Element Structure" label="Open the reference, change one field" uid="4300" uid_parent="root">
+    <Node _name="Data Value Reference Read / Write Element" inputs="value:4210.data value reference" outputs="value:4310.value,value:4310.error" uid="4310" uid_parent="4300"/>
+    <Structure _name="In Place Element Structure" label="Increment the count field" uid="4320" uid_parent="4300">
+      <Node _name="Unbundle / Bundle Elements" fields="count" inputs="input cluster:4310.value" outputs="count:4330.count" uid="4330" uid_parent="4320"/>
+      <Node _name="Increment" inputs="x:4330.count" outputs="x+1:4335.x+1" uid="4335" uid_parent="4320"/>
+      <Node _id="4330" _name="Unbundle / Bundle Elements" inputs="count:4335.x+1" outputs="output cluster:4340.output cluster" uid="4340" uid_parent="4320"/>
+    </Structure>
+    <Node _id="4310" _name="Data Value Reference Read / Write Element" inputs="value:4340.output cluster" outputs="value:4350.value,value:4350.error" uid="4350" uid_parent="4300"/>
+    <Tunnel _id="Out1" inputs="value:4310.error" outputs="value:4360.value" uid="4360" uid_parent="4300"/>
+    <FreeLabel comment="The reference stays locked inside" uid="4365" uid_parent="4300"/>
+  </Structure>
+  <Node _name="Merge Errors" inputs="error in:4210.error out,error in:4360.value,error in:4350.error" outputs="error out:4370.error out" uid="4370" uid_parent="root"/>
+  <Node _name="Delete Data Value Reference" inputs="data value reference:4350.value,error in:4370.error out" outputs="data value:4380.data value,error out:4380.error out" uid="4380" uid_parent="root"/>
+  <Indicator _name="record out" conIdx="4" connection="recommended" inputs="value:4380.data value" type="cluster{int32.count,string.name}" uid="4400" uid_parent="root" value="[0,]"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" inputs="value:4380.error out" type="cluster{bool.status,int32.code,string.source}" uid="4410" uid_parent="root" value="[false,0,]"/>
+</VI>
