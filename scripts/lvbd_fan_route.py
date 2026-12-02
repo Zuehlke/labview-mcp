@@ -464,105 +464,127 @@ def detours(root, geo, hot, skip):
             continue
         objects = diag_objects(diag)
         lines = wire_lines(diag, geo, hot)
-        for sig in sl:
-            uid = sig.get("uid")
-            tl = sig.find("termList")
-            cw = sig.find("compressedWireTable")
-            if uid in skip or tl is None or len(tl) != 2 or cw is None or not (cw.text or "").strip():
-                continue
-            segs = _segments(cw.text.strip())
-            ends = [geo.rect(x.get("uid")) for x in tl]
-            if not segs or None in ends:
-                continue
-            (sy, sx), (ky, kx) = hot.of(*ends[0]), hot.of(*ends[1])
-            known = sum(L for _, L in segs if L is not None)
-            west = any(d == W for d, _ in segs)
-            # the ends' own objects - a wire leaves its source and enters its sink there - are
-            # the ones holding an end's terminal
-            def holds(b, r):
-                return b[0] - 2 <= r[0] and b[1] - 2 <= r[1] and r[2] <= b[2] + 2 and r[3] <= b[3] + 2
-            boxes = [b for x, b in objects if not any(holds(b, e[0]) for e in ends)]
 
-            def on_box(x1, y1, x2, y2, margin=MARGIN):
-                lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
-                return any(t - margin < hi_y and lo_y < bb + margin and l - margin < hi_x and lo_x < r + margin
-                           for t, l, bb, r in boxes)
-
-            def blocked(x1, y1, x2, y2):
-                # a NEW segment keeps off objects and off the run of other wires
-                return on_box(x1, y1, x2, y2) or along((y1, x1), (y2, x2), lines, uid)
-            solid = [b for x, b in objects if (x.get("class") or x.tag) in SOLID
-                     and not any(holds(b, e[0]) for e in ends)]
-
-            def in_solid(a, b):
-                (y1, x1), (y2, x2) = a, b
-                lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
-                return any(t + 1 < hi_y and lo_y < bb - 1 and l + 1 < hi_x and lo_x < r - 1 for t, l, bb, r in solid)
-            on_obj = crosses(segs, (sy, sx), (ky, kx), in_solid)
-            on_wire = crosses(segs, (sy, sx), (ky, kx),
-                              lambda a, b: along(a, b, lines, uid, tol=ON_WIRE, run=ON_WIRE_RUN))
-            through = on_obj or on_wire
-            reason = "through an object" if on_obj else "on a wire" if on_wire else "the long way"
-
-            def accept(table):
-                tables[uid] = table
-                WHY[reason] += 1
-                pts = _path(_segments(table), (sy, sx), (ky, kx))
-                lines[uid] = list(zip(pts, pts[1:]))
-            long_way = west or known - (abs(kx - sx) + abs(ky - sy)) >= DETOUR
-            if not long_way and not through:
-                continue
-            if kx - sx < 2 * MARGIN + 6:
-                continue
-            if ky == sy:
-                if not blocked(sx + 1, sy, kx - 1, sy):
-                    accept("0208")
+        def attempt(order, lines):
+            """Route the wires in this order; returns its tables, the reasons, and the wires
+            running back that found no route."""
+            tables, why, failed = {}, collections.Counter(), []
+            for sig in order:
+                uid = sig.get("uid")
+                tl = sig.find("termList")
+                cw = sig.find("compressedWireTable")
+                if uid in skip or tl is None or len(tl) != 2 or cw is None or not (cw.text or "").strip():
                     continue
-                if not through:
+                segs = _segments(cw.text.strip())
+                ends = [geo.rect(x.get("uid")) for x in tl]
+                if not segs or None in ends:
                     continue
-            mid = (sx + kx) // 2
-            best = None
-            for vx in (sorted(range(sx + MARGIN + 3, kx - MARGIN - 2), key=lambda v: abs(v - mid))
-                       if ky != sy else []):
-                if not blocked(sx + 1, sy, vx, sy) and not blocked(vx, sy, vx, ky) and not blocked(vx, ky, kx - 1, ky):
-                    best = vx
+                (sy, sx), (ky, kx) = hot.of(*ends[0]), hot.of(*ends[1])
+                known = sum(L for _, L in segs if L is not None)
+                west = any(d == W for d, _ in segs)
+                # the ends' own objects - a wire leaves its source and enters its sink there - are
+                # the ones holding an end's terminal
+                def holds(b, r):
+                    return b[0] - 2 <= r[0] and b[1] - 2 <= r[1] and r[2] <= b[2] + 2 and r[3] <= b[3] + 2
+                boxes = [b for x, b in objects if not any(holds(b, e[0]) for e in ends)]
+
+                def on_box(x1, y1, x2, y2, margin=MARGIN):
+                    lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+                    return any(t - margin < hi_y and lo_y < bb + margin and l - margin < hi_x and lo_x < r + margin
+                               for t, l, bb, r in boxes)
+
+                def blocked(x1, y1, x2, y2):
+                    # a NEW segment keeps off objects and off the run of other wires
+                    return on_box(x1, y1, x2, y2) or along((y1, x1), (y2, x2), lines, uid)
+                solid = [b for x, b in objects if (x.get("class") or x.tag) in SOLID
+                         and not any(holds(b, e[0]) for e in ends)]
+
+                def in_solid(a, b):
+                    (y1, x1), (y2, x2) = a, b
+                    lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+                    return any(t + 1 < hi_y and lo_y < bb - 1 and l + 1 < hi_x and lo_x < r - 1 for t, l, bb, r in solid)
+                on_obj = crosses(segs, (sy, sx), (ky, kx), in_solid)
+                on_wire = crosses(segs, (sy, sx), (ky, kx),
+                                  lambda a, b: along(a, b, lines, uid, tol=ON_WIRE, run=ON_WIRE_RUN))
+                through = on_obj or on_wire
+                reason = "through an object" if on_obj else "on a wire" if on_wire else "the long way"
+
+                def accept(table):
+                    tables[uid] = table
+                    why[reason] += 1
+                    pts = _path(_segments(table), (sy, sx), (ky, kx))
+                    lines[uid] = list(zip(pts, pts[1:]))
+                long_way = west or known - (abs(kx - sx) + abs(ky - sy)) >= DETOUR
+                if not long_way and not through:
+                    continue
+                if kx - sx < 2 * MARGIN + 6:
+                    continue
+                if ky == sy:
+                    if not blocked(sx + 1, sy, kx - 1, sy):
+                        accept("0208")
+                        continue
+                    if not through:
+                        continue
+                mid = (sx + kx) // 2
+                best = None
+                for vx in (sorted(range(sx + MARGIN + 3, kx - MARGIN - 2), key=lambda v: abs(v - mid))
+                           if ky != sy else []):
+                    if not blocked(sx + 1, sy, vx, sy) and not blocked(vx, sy, vx, ky) and not blocked(vx, ky, kx - 1, ky):
+                        best = vx
+                        break
+                dy = ky - sy
+                if best is not None:
+                    accept("0408%02X00%s%s" % (1 if dy < 0 else 0, wire_route._len(best - sx), wire_route._len(abs(dy))))
+                    continue
+                # two verticals: out, to a height between, along it, to the sink's height, in - the
+                # least vertical travel first
+                lo, hi = min(sy, ky) - 80, max(sy, ky) + 80
+                found = None
+                for ym in sorted(range(lo, hi + 1, 2), key=lambda y: (abs(sy - y) + abs(y - ky), abs(y - (sy + ky) // 2))):
+                    if ym in (sy, ky):
+                        continue
+                    v1 = next((v for v in range(sx + MARGIN + 3, kx - MARGIN - 6)
+                               if not blocked(sx + 1, sy, v, sy) and not blocked(v, sy, v, ym)), None)
+                    if v1 is None:
+                        continue
+                    v2 = next((v for v in range(kx - MARGIN - 2, v1 + 3, -1)
+                               if not blocked(v1, ym, v, ym) and not blocked(v, ym, v, ky) and not blocked(v, ky, kx - 1, ky)), None)
+                    if v2 is None:
+                        continue
+                    found = (v1, ym, v2)
                     break
-            dy = ky - sy
-            if best is not None:
-                accept("0408%02X00%s%s" % (1 if dy < 0 else 0, wire_route._len(best - sx), wire_route._len(abs(dy))))
-                continue
-            # two verticals: out, to a height between, along it, to the sink's height, in - the
-            # least vertical travel first
-            lo, hi = min(sy, ky) - 80, max(sy, ky) + 80
-            found = None
-            for ym in sorted(range(lo, hi + 1, 2), key=lambda y: (abs(sy - y) + abs(y - ky), abs(y - (sy + ky) // 2))):
-                if ym in (sy, ky):
+                if found is None:
+                    if west:
+                        failed.append(sig)
                     continue
-                v1 = next((v for v in range(sx + MARGIN + 3, kx - MARGIN - 6)
-                           if not blocked(sx + 1, sy, v, sy) and not blocked(v, sy, v, ym)), None)
-                if v1 is None:
+                v1, ym, v2 = found
+                # only where it is shorter than what LabVIEW drew: over a column of nodes LabVIEW's
+                # own route is the short way (Apply ATM UI State, 2026-10-20)
+                if not through and (kx - sx) + abs(ym - sy) + abs(ky - ym) > known - DETOUR:
                     continue
-                v2 = next((v for v in range(kx - MARGIN - 2, v1 + 3, -1)
-                           if not blocked(v1, ym, v, ym) and not blocked(v, ym, v, ky) and not blocked(v, ky, kx - 1, ky)), None)
-                if v2 is None:
+                # a wire rerouted only because it ran through an object or on a wire takes a short way
+                # round or none: a loop round a constant laid on its run is the PLACEMENT's to fix
+                # (Handle Menu Button's message constants, 2026-12-01)
+                if through and not long_way and abs(ym - sy) + abs(ky - ym) - abs(ky - sy) > EXTRA_MAX:
                     continue
-                found = (v1, ym, v2)
-                break
-            if found is None:
-                continue
-            v1, ym, v2 = found
-            # only where it is shorter than what LabVIEW drew: over a column of nodes LabVIEW's
-            # own route is the short way (Apply ATM UI State, 2026-10-20)
-            if not through and (kx - sx) + abs(ym - sy) + abs(ky - ym) > known - DETOUR:
-                continue
-            # a wire rerouted only because it ran through an object or on a wire takes a short way
-            # round or none: a loop round a constant laid on its run is the PLACEMENT's to fix
-            # (Handle Menu Button's message constants, 2026-12-01)
-            if through and not long_way and abs(ym - sy) + abs(ky - ym) - abs(ky - sy) > EXTRA_MAX:
-                continue
-            accept("0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
-                                                wire_route._len(v1 - sx), wire_route._len(abs(ym - sy)),
-                                                wire_route._len(v2 - v1), wire_route._len(abs(ky - ym))))
+                accept("0608%02X00%02X00%s%s%s%s" % (1 if ym < sy else 0, 1 if ky < ym else 0,
+                                                    wire_route._len(v1 - sx), wire_route._len(abs(ym - sy)),
+                                                    wire_route._len(v2 - v1), wire_route._len(abs(ky - ym))))
+            return tables, why, failed
+
+        # the wires that found no lane first, once more: in Test Account Manager API three
+        # wires from a column of terminals into a column of subVIs share 30 px, the first ones
+        # took the middle, and the last kept LabVIEW's route back (2026-12-02, 7t)
+        base = {u: list(v) for u, v in lines.items()}
+        got, why, failed = attempt(list(sl), lines)
+        if failed and os.environ.get("LVBD_NO_RETRY") != "1":
+            first = [x for x in failed] + [x for x in sl if all(x is not f for f in failed)]
+            again = {u: list(v) for u, v in base.items()}
+            got2, why2, failed2 = attempt(first, again)
+            if len(failed2) < len(failed):
+                got, why, lines = got2, why2, again
+        tables.update(got)
+        WHY.update(why)
         if os.environ.get("LVBD_NO_SPREAD") == "1":
             continue
         wires = {}

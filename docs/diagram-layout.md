@@ -2198,3 +2198,29 @@ column of subVIs found no lanes; LabVIEW repaired one rewritten route into a bac
   11, wires through a visible label 39 -> 34, bends 4721 -> 4642. The tree pass keeps leaving the
   terminals out: with them Oven Main's Limits tree found no shape (`test_tree_route.py`). Test Account Manager API now
   falls back to NI's Clean Up (ours: 3 backward wires; NI measured better), the scratch VI as before.
+
+### 7t. The detour pass tries once more with the wires that found no lane first, 2026-12-02
+
+**Symptom.** With terminals as obstacles (7s), `Test Account Manager API.vi` (ATM, DQMH) fell back
+to NI's Clean Up: our result had 3 backward wires. In its request frames (Verify Account, Get
+Balance, Deposit) three wires run from a column of terminals into a column of subVIs, through a
+gap of 30 px.
+
+**Cause.** The detour pass routes a diagram's wires in list order, each vertical as near the
+middle of its gap as it may stand. The wires routed first took the middle lanes. The last one
+found no lane clear of the terminals and of the other wires, and kept LabVIEW's route back.
+Before 7s it took a vertical through the terminals below it.
+
+**Change.** When a wire running back finds no route, the diagram is routed once more, those
+wires first. The attempt that leaves fewer of them unrouted is kept. `LVBD_NO_RETRY=1` switches
+the second attempt off.
+
+**Measured.**
+- `test_detour_retry.py` (`DetourRetryTests`) on the real VI as the layout leaves it with the
+  router off: terminal wires running back 2 without the retry, 1 with it. The one left has a west
+  step in LabVIEW's own table that stays right of its source, so the backward-wire count does not
+  see it.
+- Live: Test Account Manager API keeps our layout again, with 1 backward wire as before 7s. Over
+  all six projects (126 VIs): close pairs 522, backward wires 12, bends 4726, wires through a
+  visible label 41. These are about the numbers of 7r; the counts of 7s were lower only because
+  this VI was NI's. Only the scratch VI falls back to NI's Clean Up.
