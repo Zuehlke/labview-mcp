@@ -336,6 +336,7 @@ internal static class DiagramLayout
             }
         }
 
+        var freeNotes = notes.ToHashSet();          // placed as notes, not hung on a node (7y)
         var mainChain = graph.MainErrorChain(layoutNodes);
         // on the top level, where TWO structures or more are on the chain, the rail is the error
         // PATH through the lowest one - what leads into it and what follows it - not one node per
@@ -858,6 +859,39 @@ internal static class DiagramLayout
                 foreach (var o in group) a.Pos[o] = (a.Pos[o].X, a.Pos[o].Y + dy);
             }
 
+        // a node with no inputs - Current VI's Path, a constant-like function - stands just before
+        // what it feeds, level with the input: nothing holds it, and the compaction slid Cold_10's
+        // Current VI's Path to the diagram's left edge, 390 px before its Strip Path (the user's
+        // review of 2026-12-02, docs/diagram-layout.md 7y)
+        foreach (var n in layoutNodes.Where(n => a.Pos.ContainsKey(n) && !n.IsControlTerminal && !n.IsConstant
+                                                 && !n.IsStructure && !n.IsText).ToList())
+        {
+            // fed by nothing: no wire in, none from the frame's border either (a Dequeue fed by a
+            // tunnel went beside Handle ATM Command and squeezed the lanes between them), and small
+            if (graph.In(n).Any(e => e.From != n) || graph.LeftEdges.Any(le => le.Node == n)
+                || Size(ctx, n).W > 32 || Size(ctx, n).H > 32) continue;
+            var outs = graph.Out(n).Where(e => e.To != n && a.Pos.ContainsKey(e.To)).ToList();
+            if (outs.Count == 0 || outs.Select(e => e.To).Distinct().Count() != 1) continue;
+            var (to, into) = (outs[0].To, outs[0].ToTerm);
+            var width = Size(ctx, n).W;
+            var nx = a.Pos[to].X - ColumnGap - width;
+            if (nx <= a.Pos[n].X) continue;
+            var ny = a.Pos[to].Y + TermY(ctx, to, into) - TermY(ctx, n, outs[0].FromTerm);
+            var others = a.Pos.Where(kv => kv.Key != n && !kv.Key.IsText)
+                .Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
+            var spot = new[] { 0, -8, 8, -16, 16, -24, 24, -32, 32 }
+                .Select(dy => (int?)dy).FirstOrDefault(dy => !others.Any(o => o.Overlaps(Extent(ctx, n, nx, ny + dy!.Value), StackGap)));
+            if (spot is not { } sd) continue;
+            // what hangs on it goes along
+            var dxn = nx - a.Pos[n].X;
+            var dyn = ny + sd - a.Pos[n].Y;
+            var along = (blocks.TryGetValue(n, out var bn) ? bn.Members.Select(m => m.O) : [])
+                .Concat(anchored.TryGetValue(n, out var own) ? own : []).Where(a.Pos.ContainsKey).Distinct().ToList();
+            foreach (var m in along)
+                a.Pos[m] = (a.Pos[m].X + dxn, a.Pos[m].Y + dyn);
+            a.Pos[n] = (nx, ny + sd);
+        }
+
         // two neighbours in a column change places where that crosses fewer data wires: the stack
         // keeps the order the nodes had, and in the ATM consumer the Or, fed from the rail and
         // feeding the stop terminal, stood over the Unbundle By Name, its wires across the
@@ -984,6 +1018,37 @@ internal static class DiagramLayout
                         if (!others.Any(b => b.Overlaps(e.Offset(codeL - e.L, y - e.T), LabelGap))) found = y - e.T;
                 }
                 if (found is { } fy) a.Pos[t] = (a.Pos[t].X + codeL - e.L, a.Pos[t].Y + fy);
+            }
+        }
+
+        // a comment that alone makes the diagram larger goes inside it: to the nearest free place
+        // within what the code takes anyway, off every object and the wires' boxes. Cold_10's
+        // "Producer sends commands; consumer runs them" stood at the left edge, 80 px before the
+        // code (the user's review of 2026-12-02, docs/diagram-layout.md 7y)
+        if (d.Owner is null)
+        {
+            var wiresNow = WireBoxes(ctx, graph, nodes, a.Pos).Select(w => w.B).ToList();
+            // a comment hung on a node only: a note went where it costs least already, and the
+            // one over Send Block and Wait's controls came down among their wires
+            foreach (var t in a.Pos.Keys.Where(o => o.IsText && !a.Notes.Contains(o) && !freeNotes.Contains(o)).ToList())
+            {
+                var e = Extent(ctx, t, a.Pos[t].X, a.Pos[t].Y);
+                var rest = a.Pos.Where(kv => kv.Key != t).Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
+                if (rest.Count == 0) continue;
+                var box = Box.Union(rest);
+                if (e.L >= box.L && e.R <= box.R && e.T >= box.T && e.B <= box.B) continue;
+                if (e.W > box.W || e.H > box.H) continue;
+                (int X, int Y)? best = null;
+                var bestD = long.MaxValue;
+                for (var cy = box.T; cy + e.H <= box.B; cy += 4)
+                    for (var cx = box.L; cx + e.W <= box.R; cx += 8)
+                    {
+                        var c = new Box(cx, cy, e.W, e.H);
+                        if (rest.Any(r => r.Overlaps(c, LabelGap)) || wiresNow.Any(w => w.Overlaps(c))) continue;
+                        var dist = (long)(cx - e.L) * (cx - e.L) + (long)(cy - e.T) * (cy - e.T);
+                        if (dist < bestD) { bestD = dist; best = (cx, cy); }
+                    }
+                if (best is { } p) a.Pos[t] = (a.Pos[t].X + p.X - e.L, a.Pos[t].Y + p.Y - e.T);
             }
         }
 

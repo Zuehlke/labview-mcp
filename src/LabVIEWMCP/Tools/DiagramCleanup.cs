@@ -132,7 +132,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         foreach (var key in new[] { "before", "planned", "moves", "structuresSized", "tunnelsMoved",
                                     "structuresKeptAsTheyAre", "heldInMemory", "moveErrors", "sizeErrors",
                                     "tunnelErrors", "compiledCodeStripped", "plannedCrossings", "tooDense",
-                                    "niCleanup", "wireMetrics", "tangledFallback" })
+                                    "niCleanup", "wireMetrics", "tangledFallback", "tangled" })
             if (answer?[key] is { } value) step[key] = value.DeepClone();
         // a diagram too dense for our engine may have been saved with LabVIEW's layout instead
         if (answer?["layoutEngine"]?.GetValue<string>() is { } engine) step["engine"] = engine;

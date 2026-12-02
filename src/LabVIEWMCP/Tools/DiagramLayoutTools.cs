@@ -40,9 +40,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         their anchor, loops and Case/Event structures are sized to their contents. Structure kinds
         not yet handled (sequences, timed loops, in-place, disable) move whole and are named in the
         answer. A DQMH Main.vi IS laid out when named here (only the automatic post-generation
-        clean-up skips it). A plan too dense for our engine (`tooDense`: a crossing or more per data
-        wire) is also tried with LabVIEW's Clean Up Diagram, and NI's is kept when it crosses fewer
-        (`layoutEngine`, `niCleanup`); so is a saved result whose wires come out tangled (`tangledFallback`).
+        clean-up skips it). Our layout is always kept: a plan too dense for our engine is reported as
+        `tooDense`, a saved result whose wires come out tangled as `tangled`. LabVIEW's Clean Up Diagram
+        is no longer tried for them (switched off, LABVIEWMCP_NI_FALLBACK=1 on the server turns it back on).
         Needs no project open; for many VIs use lvai_layout_diagrams.
         """)]
     public async Task<string> LayoutDiagramAsync(
@@ -305,7 +305,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 answer["ok"] = true;
                 answer["dryRun"] = true;
                 answer["note"] = "Nothing was changed. Run again without dryRun to apply the plan." +
-                                 (dense ? " The plan crosses " + plannedCrossings + " data wires on " + dataWires +
+                                 (dense && NiFallbackEnabled ? " The plan crosses " + plannedCrossings + " data wires on " + dataWires +
                                           ": a real run also tries LabVIEW's Clean Up Diagram and keeps the one " +
                                           "that crosses fewer." : "");
                 return Json.Document(answer);
@@ -323,7 +323,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // ahead -> keep it and stop here; otherwise our plan is applied over it - every move,
             // size and tunnel in the plan is an absolute position, so where NI left things does
             // not matter (verify says so if it did)
-            if (dense)
+            if (dense && NiFallbackEnabled)
             {
                 var kept = await TryNiCleanupAsync(vi, scripts, plannedCrossings, answer, timeoutSeconds, ct);
                 Lap("niCleanup");
@@ -473,6 +473,15 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     internal const string LayoutEngineOurs = "lvai_layout_diagram";
     internal const string LayoutEngineNi = "LabVIEW Clean Up Diagram";
 
+    /// <summary>
+    /// Whether LabVIEW's Clean Up Diagram is tried at all - for a plan too dense for us (`tooDense`)
+    /// and for a saved result that came out tangled (`tangledFallback`). OFF since 2026-12-02, the
+    /// user's decision: our layout is kept everywhere, its tangles shown as `tangled` rather than
+    /// handed to NI (docs/diagram-layout.md 7y). The code is kept; LABVIEWMCP_NI_FALLBACK=1 turns
+    /// it back on.
+    /// </summary>
+    internal static bool NiFallbackEnabled => Environment.GetEnvironmentVariable("LABVIEWMCP_NI_FALLBACK") == "1";
+
     /// <summary>At least this many bends per wire in OUR saved result, or this many backward
     /// wires, and the result counts as tangled.</summary>
     internal const double TangledBendsPerWire = 3.0;
@@ -507,6 +516,11 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         if (ours is null) { answer["wireMetrics"] = "not read"; return; }
         answer["wireMetrics"] = ours.ToJson();
         if (!Tangled(ours)) return;
+        if (!NiFallbackEnabled)
+        {
+            answer["tangled"] = true;           // reported, not acted on (NiFallbackEnabled)
+            return;
+        }
 
         var report = new JsonObject { ["ours"] = ours.ToJson() };
         answer["tangledFallback"] = report;

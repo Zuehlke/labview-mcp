@@ -2329,3 +2329,50 @@ is. `LVBD_NO_COMB_BUS=1` switches it off.
 - Over all six projects (126 VIs): close pairs 508 -> 506. Bends (4728), backward wires (11),
   wires through a visible label (40) and heights are unchanged. Only the scratch VI falls back to
   NI's Clean Up.
+
+### 7y. NI's Clean Up switched off; input-less nodes before what they feed; comments inside the diagram, 2026-12-02
+
+**The user's decision.** LabVIEW's Clean Up Diagram is no longer tried. That covers a plan too
+dense for our engine (6p) and a saved result that came out tangled (6q). The code stays:
+- `DiagramLayoutTools.NiFallbackEnabled` is false unless the server runs with
+  `LABVIEWMCP_NI_FALLBACK=1`;
+- the answer still reports `tooDense`, and a tangled result is reported as `tangled: true`.
+
+ATM_DQMH_Cold_10's main had gone to NI's Clean Up: our plan crossed 34 data wires on 30, NI's 9.
+
+**Symptom (the user's review of Cold_10's main).**
+- The Current VI's Path stood at the diagram's left edge, 390 px before the Strip Path it feeds.
+- "Producer sends commands; consumer runs them" stood at the bottom left, far from what it
+  describes.
+- The user: move the constant and the comment, and the layout gets smaller.
+
+**Change, input-less nodes.** A node that nothing feeds goes just before what it feeds,
+`ColumnGap` before it and level with the input it feeds, where the spot is free (searched within
+±32 px). This applies only to small nodes (at most 32 px), with one consumer, and no wire from the
+frame's border. What hangs on the node and the comments anchored to it go along.
+- Cause: the compaction moves every node left as far as nothing stops it, and nothing stops a node
+  without inputs.
+- Fed only through a tunnel, a Dequeue also has no inputs in the graph; moved, it went beside
+  Handle ATM Command and squeezed the lanes between them (`A_gap_crossed_by_many_wires_is_wider`).
+
+**Change, comments.** On the top level, a comment hung on a node that alone makes the diagram
+larger moves to the nearest free place within the box everything else takes. It keeps `LabelGap`
+off every object and out of every wire's box.
+- Notes placed as notes keep their place. Send Block and Wait's note came down among its controls'
+  wires (`A_comment_does_not_hang_on_a_control_into_its_wires`).
+- Tried first and dropped: a comment more than four times as wide as its node became a free note.
+  The note placement then put such comments beside structures, and Read Accounts File and the
+  Logger's Do.vi got about 90 px wider.
+
+**Not done.** Resizing a comment, as the user asked: wrapping it to another width so it fits a
+gap. The apply step can only switch Size to Text on (`lvbd_layout_apply_gen.py`). It needs a pass
+that writes a comment's width and height, or its text with line breaks.
+
+**Measured.**
+- `LayoutSourceNodeTests` on real dumps: Cold_10's Current VI's Path stands 24 px before Strip
+  Path (390 before). Status Updated's comment lies inside the rest (72 px below it before). Both
+  fail without the change. NI's Clean Up is off by default.
+- Over all six projects (126 VIs), against 7w: summed area -1.4 %, 18 VIs smaller, 5 larger. The
+  three DQMH error VIs and Wait on Event Sync grew 11-22 px: their input-less Module Name or
+  Timeout now stands under the input it feeds. Init Module grew 8 px. Backward wires stay at 11,
+  wires through a visible label at 41. With the switch off, no VI goes to NI.
