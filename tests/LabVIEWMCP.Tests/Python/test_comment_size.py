@@ -54,6 +54,12 @@ class CommentSize(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(after, (before[0], before[1], before[0] + 32, before[1] + 340))
 
+    def test_the_files_xml_entities_are_read_as_their_characters(self):
+        # DQMH's banner reads "Tools &gt; DQMH Consortium" in the file; matched raw, its planned
+        # size was never written and LabVIEW drew it one line long over the case (7z)
+        self.assertEqual(fr.comment_text('"used by the Tools &gt; DQMH Consortium &gt; DQMH utilities."'),
+                         "used by the Tools > DQMH Consortium > DQMH utilities.")
+
     def test_a_text_that_matches_no_comment_changes_nothing(self):
         text = heap_text()
         out, count = fr.comment_sizes(text, [{"text": "no such comment", "w": 340, "h": 32}])

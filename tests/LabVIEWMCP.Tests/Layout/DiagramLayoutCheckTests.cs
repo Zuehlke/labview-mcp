@@ -252,7 +252,8 @@ public sealed class DiagramLayoutCheckTests
     /// <summary>
     /// Send Block and Wait's comment hung on the User Event control and lay across the wires that
     /// leave the controls for the subVIs. A control is no anchor on the top level; as a note the
-    /// comment goes above the diagram.
+    /// comment went above the diagram, and since 7z it may sit in free room inside it - but never
+    /// across those wires: off the box each spans from its control to what it feeds.
     /// </summary>
     [Fact]
     public void A_comment_does_not_hang_on_a_control_into_its_wires()
@@ -260,7 +261,15 @@ public sealed class DiagramLayoutCheckTests
         var model = Load("layoutcheck-send-block-raw.txt");
         var plan = DiagramLayout.Plan(model);
         var note = plan.Predicted[model.Top.Objects.Single(o => o.Index == 10).Key];
-        var controls = model.Top.Objects.Where(o => o.IsControlTerminal && o.OwnSource).Select(o => plan.Predicted[o.Key]).ToList();
-        Assert.True(note.B <= controls.Min(c => c.T), $"note ends at {note.B}, the first control starts at {controls.Min(c => c.T)}");
+        var objects = model.Top.Objects.Where(o => plan.Predicted.ContainsKey(o.Key)).ToList();
+        DObject? At(int x, int y) => objects.FirstOrDefault(o => o.Box.Contains(x, y, 2));
+        foreach (var w in model.Top.Wires.Where(w => w.Ends.Count == 2))
+        {
+            var (a, b) = (At(w.Ends[0].X, w.Ends[0].Y), At(w.Ends[1].X, w.Ends[1].Y));
+            if (a is null || b is null || !(a.IsControlTerminal && a.OwnSource || b.IsControlTerminal && b.OwnSource)) continue;
+            var (pa, pb) = (plan.Predicted[a.Key], plan.Predicted[b.Key]);
+            var span = Box.Union([new Box(pa.R, pa.T + pa.H / 2, 1, 1), new Box(pb.L, pb.T + pb.H / 2, 1, 1)]);
+            Assert.False(note.Overlaps(span, 0), $"the note {note} lies across the wire {span}");
+        }
     }
 }

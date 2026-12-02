@@ -2419,3 +2419,22 @@ resized comment it is the comment's old size, at its new place.
   scratch VI `lvai_set_vi_description.vi`.
 - The mechanism is there, the planner uses it sparingly: none of the layout fixtures has a
   comment the planner resizes.
+
+**Addendum, the same day (the user's review of Cold_10).** One-line comments may be wrapped too,
+and moved where they do not make the diagram larger:
+- **Where:** in the step that moves a comment into the diagram (7y), now for every comment on the
+  top level, free notes included.
+- **Which room:** a comment hung on a node stays within `AnchorReach` of that node, because it
+  says something about that code. A free note may go anywhere inside the diagram.
+- **Off limits:** objects and wires' boxes. The note placement beside a structure still keeps a
+  one-line comment on one line.
+- **Router fix:** the router compares a comment's text with its XML entities decoded. DQMH's
+  banner reads "Tools &gt; DQMH Consortium" in the file; matched raw, its planned size was never
+  written, and LabVIEW drew it one line long over the outer case (`test_comment_size.py`).
+- **Test rewritten:** `A_comment_does_not_hang_on_a_control_into_its_wires` checks that the note
+  lies across none of the control wires, instead of above all controls.
+
+Measured on ATM_DQMH_Cold_10 (82 VIs, the user's test project from now on): summed area of the
+main diagrams 29.65 Mpx before any layout, 26.03 Mpx with 7z's first version, 24.95 Mpx now
+(-15.8 %). 67 VIs smaller and 15 larger than before any layout. DQMH Main's banner stands wrapped
+in four lines in the free top left corner.

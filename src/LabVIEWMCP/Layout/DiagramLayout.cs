@@ -1046,17 +1046,24 @@ internal static class DiagramLayout
         if (d.Owner is null)
         {
             var wiresNow = WireBoxes(ctx, graph, nodes, a.Pos).Select(w => w.B).ToList();
-            // a comment hung on a node only: a note went where it costs least already, and the
-            // one over Send Block and Wait's controls came down among their wires
-            foreach (var t in a.Pos.Keys.Where(o => o.IsText && !a.Notes.Contains(o) && !freeNotes.Contains(o)).ToList())
+            // a comment hung on a node stays in that node's region, within AnchorReach of it - it
+            // says something about that code; a free note may go anywhere inside (the user's
+            // review of 2026-12-02, 7z). A note over Send Block and Wait's controls came down
+            // among their wires, so wires' boxes stay out of bounds for every comment
+            foreach (var t in a.Pos.Keys.Where(o => o.IsText && !a.Notes.Contains(o)).ToList())
             {
                 var e = Extent(ctx, t, a.Pos[t].X, a.Pos[t].Y);
                 var rest = a.Pos.Where(kv => kv.Key != t).Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
                 if (rest.Count == 0) continue;
                 var box = Box.Union(rest);
                 if (e.L >= box.L && e.R <= box.R && e.T >= box.T && e.B <= box.B) continue;
+                var hungOn = anchored.FirstOrDefault(kv => kv.Value.Contains(t)).Key;
+                Box? region = hungOn is not null && a.Pos.ContainsKey(hungOn) && !freeNotes.Contains(t)
+                    ? Extent(ctx, hungOn, a.Pos[hungOn].X, a.Pos[hungOn].Y) is var ob
+                        ? new Box(ob.L - AnchorReach, ob.T - AnchorReach, ob.W + 2 * AnchorReach, ob.H + 2 * AnchorReach) : null
+                    : null;
                 // at its own size first, else wrapped to another width (7z)
-                foreach (var (w, h) in CommentSizes(t))
+                foreach (var (w, h) in CommentSizes(t, oneLine: true))
                 {
                     if (w > box.W || h > box.H) continue;
                     (int X, int Y)? best = null;
@@ -1065,6 +1072,7 @@ internal static class DiagramLayout
                         for (var cx = box.L; cx + w <= box.R; cx += 8)
                         {
                             var c = new Box(cx, cy, w, h);
+                            if (region is { } rg && !(c.L >= rg.L && c.R <= rg.R && c.T >= rg.T && c.B <= rg.B)) continue;
                             if (rest.Any(r => r.Overlaps(c, LabelGap)) || wiresNow.Any(wb => wb.Overlaps(c))) continue;
                             var dist = (long)(cx - e.L) * (cx - e.L) + (long)(cy - e.T) * (cy - e.T);
                             if (dist < bestD) { bestD = dist; best = (cx, cy); }
@@ -2229,19 +2237,20 @@ internal static class DiagramLayout
     /// LabVIEW wraps a comment whose box is not sized to its text (measured 2026-12-02 on Status
     /// Updated's comment, 164 x 72 in four lines, set to 340 x 32 in the file: two lines). The
     /// margins are the comment's own: what its box holds beyond its lines.</summary>
-    internal static IEnumerable<(int W, int H)> CommentSizes(DObject t)
+    internal static IEnumerable<(int W, int H)> CommentSizes(DObject t, bool oneLine = false)
     {
         yield return (t.Box.W, t.Box.H);
         if (t.Text is not { Length: > 0 } text || t.Box.W < 40) yield break;
-        // a one-line comment stays one line: wrapped into three, DQMH's banner "Note: Do not modify
-        // or remove the DQMH labels" went beside the request VIs' code and LabVIEW took four of
-        // their wires back. Only a block of several lines is wrapped anew
-        if (t.Box.H <= TextMetrics.LineHeight + 6) yield break;
+        // a one-line comment is wrapped only into FREE room inside the diagram (oneLine): placed
+        // beside the code in three lines, DQMH's banner "Note: Do not modify or remove the DQMH
+        // labels" sat where the request VIs' wires ran, and LabVIEW took four of them back
+        var single = t.Box.H <= TextMetrics.LineHeight + 6;
+        if (single && !oneLine) yield break;
         var own = TextMetrics.WrappedLines(text, Math.Max(1, t.Box.W - CommentPadW));
         var padH = Math.Max(6, t.Box.H - own * TextMetrics.LineHeight);
         var widest = TextMetrics.Lines(text).Max(l => TextMetrics.Width(l)) + CommentPadW;
         var seen = new HashSet<int> { own };
-        for (var w = Math.Max(80, t.Box.W / 2); w <= Math.Min(widest, Math.Max(2 * t.Box.W, 480)); w += 16)
+        for (var w = Math.Max(100, single ? t.Box.W / 4 : t.Box.W / 2); w <= Math.Min(widest, Math.Max(2 * t.Box.W, 480)); w += 16)
         {
             var lines = TextMetrics.WrappedLines(text, w - CommentPadW);
             if (!seen.Add(lines)) continue;

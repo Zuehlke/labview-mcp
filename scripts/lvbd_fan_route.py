@@ -705,7 +705,10 @@ def comment_text(raw):
     t = (raw or "").strip()
     if len(t) >= 2 and t[0] == '"' and t[-1] == '"':
         t = t[1:-1]
-    # an escaped quote or line break as pylabview writes it, and a real one
+    # XML entities (DQMH's banner reads "Tools &gt; DQMH Consortium" in the file), an escaped
+    # quote or line break as pylabview writes it, and a real one
+    import html
+    t = html.unescape(t)
     t = t.replace('\\"', '"').replace("\\n", " ").replace("\\r", " ")
     return " ".join(t.split())
 
