@@ -1,0 +1,109 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="inplacepair" key="inplacepair/dataValRefPoserInterface" source="&lt;vilib&gt;\net\SFTP\Low Level Connection\Read Packet.vi"><types><TypeDesc Type="Refnum" RefType="DataValueRef" IsExternal="0x00" Format="inline" Label="receive map dvr"><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="116" Nested="True" Format="bin" File="ReadPacket_VCTP_td0010_cli00.bin" HasLabel="1" /><Label Text="NI_SFTP.lvlib" />
+        <Label Text="Low Level Connection.lvclass" />
+        <Label Text="Receive Map.ctl" />
+        </TypeDesc></TypeDesc><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="116" Nested="True" Format="bin" File="ReadPacket_VCTP_td0010_cli00.bin" HasLabel="1" /><Label Text="NI_SFTP.lvlib" />
+        <Label Text="Low Level Connection.lvclass" />
+        <Label Text="Receive Map.ctl" />
+        </TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="116" Nested="True" Format="bin" File="ReadPacket_VCTP_td0010_cli00.bin" HasLabel="1" /><Label Text="NI_SFTP.lvlib" />
+        <Label Text="Low Level Connection.lvclass" />
+        <Label Text="Receive Map.ctl" />
+        </TypeDesc><TypeDesc Type="Refnum" RefType="DataValueRef" IsExternal="0x00" Format="inline" Label="receive map dvr"><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="116" Nested="True" Format="bin" File="ReadPacket_VCTP_td0010_cli00.bin" HasLabel="1" /><Label Text="NI_SFTP.lvlib" />
+        <Label Text="Low Level Connection.lvclass" />
+        <Label Text="Receive Map.ctl" />
+        </TypeDesc></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc></types><heap><pair><SL__arrayElement class="decomposeDataValRefNode" uid="913">
+                                <objFlags>66048</objFlags>
+                                <termList elements="3">
+                                  <SL__arrayElement class="term" uid="917">
+                                    <objFlags>64</objFlags>
+                                    <dco class="decomposeDCO" uid="915">
+                                      <objFlags>8388608</objFlags>
+                                      <termList elements="2">
+                                        <SL__arrayElement uid="917" />
+                                        <SL__arrayElement uid="939" />
+                                        </termList>
+                                      <typeDesc>TypeID(79)</typeDesc>
+                                      <termBounds>(0, 0, 8, 8)</termBounds>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="920">
+                                    <objFlags>64</objFlags>
+                                    <dco class="decomposeDCO" uid="918">
+                                      <objFlags>1</objFlags>
+                                      <typeDesc>TypeID(80)</typeDesc>
+                                      <termBounds>(0, 24, 8, 32)</termBounds>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="923">
+                                    <objFlags>64</objFlags>
+                                    <dco class="decomposeDCO" uid="921">
+                                      <objFlags>1</objFlags>
+                                      <typeDesc>TypeID(81)</typeDesc>
+                                      <termBounds>(24, 24, 32, 32)</termBounds>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  </termList>
+                                <bounds>(63, 0, 95, 32)</bounds>
+                                <shortCount>2</shortCount>
+                                <poser uid="812" />
+                                <dataValRefDCO uid="915" />
+                                <funcName uid="918" />
+                                <errOut uid="921" />
+                                </SL__arrayElement>
+                              <SL__arrayElement class="decomposeDataValRefNode" uid="924">
+                                <objFlags>512</objFlags>
+                                <termList elements="3">
+                                  <SL__arrayElement class="term" uid="928">
+                                    <objFlags>32832</objFlags>
+                                    <dco class="decomposeDCO" uid="926">
+                                      <typeDesc>TypeID(82)</typeDesc>
+                                      <termBounds>(0, 0, 8, 8)</termBounds>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="931">
+                                    <objFlags>64</objFlags>
+                                    <dco class="decomposeDCO" uid="929">
+                                      <objFlags>8388609</objFlags>
+                                      <termList elements="2">
+                                        <SL__arrayElement uid="931" />
+                                        <SL__arrayElement uid="941" />
+                                        </termList>
+                                      <typeDesc>TypeID(83)</typeDesc>
+                                      <termBounds>(0, 24, 8, 32)</termBounds>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="935">
+                                    <objFlags>64</objFlags>
+                                    <dco class="decomposeDCO" uid="933">
+                                      <objFlags>8388609</objFlags>
+                                      <termList elements="2">
+                                        <SL__arrayElement uid="935" />
+                                        <SL__arrayElement uid="942" />
+                                        </termList>
+                                      <typeDesc>TypeID(84)</typeDesc>
+                                      <termBounds>(24, 24, 32, 32)</termBounds>
+                                      </dco>
+                                    </SL__arrayElement>
+                                  </termList>
+                                <bounds>(63, 266, 95, 298)</bounds>
+                                <shortCount>6</shortCount>
+                                <poser uid="812" />
+                                <dataValRefDCO uid="929" />
+                                <funcName uid="926" />
+                                <errOut uid="933" />
+                                </SL__arrayElement>
+                              <SL__arrayElement class="dataValRefPoserInterface" uid="812">
+                            <multiSegPipeFlange1Depth uid="913" />
+                            <multiSegPipeFlange2Depth uid="924" />
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="939">
+                            <objFlags>32768</objFlags>
+                            <dco uid="915" />
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="941">
+                            <dco uid="929" />
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="942">
+                            <dco uid="933" />
+                            </SL__arrayElement>
+                          </pair></heap></part>

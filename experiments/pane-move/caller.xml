@@ -1,0 +1,9 @@
+<VI _name="Pane Move Caller.vi" description="Fixture caller of Pane Move.vi: A is 2 and B is 3.5.">
+  <FreeLabel comment="Fixture: X should read 5.5" uid="4300" uid_parent="root"/>
+  <Control _name="error in" conIdx="8" connection="required" description="Chained through Pane Move.vi." outputs="value:4301.value" type="cluster{bool.status,int32.code,string.source}" uid="4301" uid_parent="root" value="[false,0,]"/>
+  <Constant _name="A" outputs="value:4302.value" type="double" uid="4302" uid_parent="root" value="2"/>
+  <Constant _name="B" outputs="value:4303.value" type="double" uid="4303" uid_parent="root" value="3.5"/>
+  <Call target="Pane Move.vi" inputs="A:4302.value,B:4303.value,error in:4301.value" outputs="X:4304.X,error out:4304.error out" uid="4304" uid_parent="root"/>
+  <Indicator _name="X" conIdx="2" connection="recommended" description="X of Pane Move.vi." inputs="value:4304.X" type="double" uid="4305" uid_parent="root" value="0"/>
+  <Indicator _name="error out" conIdx="0" connection="recommended" description="Error out of Pane Move.vi." inputs="value:4304.error out" type="cluster{bool.status,int32.code,string.source}" uid="4306" uid_parent="root" value="[false,0,]"/>
+</VI>

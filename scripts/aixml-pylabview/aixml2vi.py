@@ -2405,7 +2405,9 @@ def load_pane_tables():
             if l.startswith("#") or not l.strip():
                 continue
             c = l.rstrip("\n").split("\t")
-            codes[int(c[0])] = (int(c[1], 16), int(c[2]))
+            # UPRIGHT, from the conId: the code's low three bits are the pane's orientation and
+            # must agree with conPane `permutation`, which a composed pane never carries
+            codes[int(c[0])] = ((int(c[0]) - 4800) << 3, int(c[2]))
     return codes
 
 
@@ -7719,7 +7721,9 @@ class Composer:
             raise Unsupported("Call By Reference %s: no connector pane (type= or a strictly typed "
                               "VI refnum into reference)" % el.get("uid"))
         code = int(pane.get("Pattern"), 16)
-        con_id = next((c for c, (k, _) in self.pane_codes.items() if k == code), None)
+        # the pattern is the code's high bits, its low three the orientation (a turned callee's
+        # code matched no table row until 2026-12-02, and its geometry was then empty)
+        con_id = 4800 + (code >> 3) if 4800 + (code >> 3) in self.pane_codes else None
         geo = self.pane_geometry.get(con_id, {}) if con_id is not None else {}
         slots = [c for c in pane if c.tag == "TypeDesc"]
         # the pattern does not say how the callee's pane is TURNED: Gaussian surface data.vi's
@@ -11300,6 +11304,91 @@ class Composer:
                 self.net_type[net] = tree
         self.report.append("In Place element %s (%s)" % (el.get("uid"), "out" if el.get("_id") else "in"))
 
+    INPLACE_DVR = "Data Value Reference Read / Write Element"
+
+    def add_inplace_dvr(self, el):
+        """One half of a Data Value Reference Read / Write Element pair, as NI's export writes it
+        (vi.lib\\net\\SFTP\\Low Level Connection\\Read Packet.vi): every terminal is called
+        `value`, so they go by POSITION - the left half (no _id) `inputs="value:<dvr>"
+        outputs="value:<element>,value:<error>"`, the right half naming it in _id,
+        `inputs="value:<element>" outputs="value:<dvr>,value:<error>"`. In the heap two
+        decomposeDataValRefNodes joined by a dataValRefPoserInterface, each naming its DCOs by
+        role: dataValRefDCO (the reference, on the structure's edge), funcName (the element,
+        inside) and errOut - INSIDE on the left half, on the EDGE on the right one. Part cut from
+        that VI (harvest_parts.py inplacepair/dataValRefPoserInterface), measured 2026-12-02."""
+        name = self.INPLACE_DVR
+        st_el = self._by_uid.get(el.get("uid_parent"))
+        ip = next((x for x in getattr(self, "inplaces", []) if x["diag"].owner is st_el), None)
+        if ip is None:
+            raise Unsupported("Node %s: %r sits outside an In Place Element Structure" % (el.get("uid"), name))
+        node, d, parent = ip["node"], ip["diag"], ip["parent"]
+        self.inplace_dvr = getattr(self, "inplace_dvr", {})
+        err = type_tree(self.ERROR_CLUSTER_TYPE)
+        if not el.get("_id"):
+            src = pairs(el.get("inputs"))[0][1] if pairs(el.get("inputs")) else None
+            tree = self.net_type.get(src)
+            if tree is None:
+                raise Unsupported("Node %s: the type of %r is not known - wire the data value reference "
+                                  "into the left half's `value`" % (el.get("uid"), src))
+            ref = typedef_inner(tree)
+            if ref is None or ref.get("Type") != "Refnum" or ref.get("RefType") != "DataValueRef" or not fields(ref):
+                raise Unsupported("Node %s: %s needs a data value reference (ref{DataValue}{T}), not %s"
+                                  % (el.get("uid"), name, ref.get("Type") if ref is not None else "nothing"))
+            elem = unlabel(fields(ref)[0])
+            got = self.instantiate("inplacepair/dataValRefPoserInterface")
+            if got is None:
+                raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
+            wrap, _, srcpart = got
+            kids = list(wrap)
+            left, right, poser, outers = kids[0], kids[1], kids[2], kids[3:]
+            self._claim_into(left, el.get("uid"), poser.find("multiSegPipeFlange1Depth"))
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            roles = {}
+            for half in (left, right):
+                by_dco = {t.find("dco").get("uid"): t for t in half.find("termList")}
+                for role, ref_tag, typ in (("dvr", "dataValRefDCO", unlabel(tree)), ("element", "funcName", elem),
+                                           ("error", "errOut", err)):
+                    t = by_dco[half.find(ref_tag).get("uid")]
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(typ)
+                    roles[(half is right, role)] = t
+            k = 1 + 2 * len(ip["pairs"])
+            d.nodes.insert(k, left)
+            d.nodes.insert(k + 1, right)
+            node.find("termList").extend(outers)
+            node.find("multiSegPipeFlange2Size").append(poser)
+            ip["pairs"].append((left, right))
+            info = {"right": right, "poser": poser, "roles": roles, "outer": outer_by_dco,
+                    "tree": tree, "elem": elem}
+            self.inplace_dvr[el.get("uid")] = info
+            is_right = False
+            self.report.append("In Place %s <- %s" % (name, srcpart))
+        else:
+            info = self.inplace_dvr.get(el.get("_id"))
+            if info is None:
+                raise Unsupported("Node %s: no left %s %s" % (el.get("uid"), name, el.get("_id")))
+            self._claim_into(info["right"], el.get("uid"), info["poser"].find("multiSegPipeFlange2Depth"))
+            is_right = True
+        roles, outer = info["roles"], info["outer"]
+
+        def end(role):
+            t = roles[(is_right, role)]
+            o = outer.get(t.find("dco").get("uid"))
+            return (o.get("uid"), parent) if o is not None else (t.get("uid"), d)
+        if is_right:
+            ends = {"in": end("element"), "out": end("dvr"), "out#1": end("error")}
+            types = {"out": info["tree"], "out#1": err}
+        else:
+            ends = {"in": end("dvr"), "out": end("element"), "out#1": end("error")}
+            types = {"out": info["elem"], "out#1": err}
+        for key, e in ends.items():
+            self.ends[(el.get("uid"), key)] = e
+        outs = pairs(el.get("outputs"))
+        if len(outs) > 2 or len(pairs(el.get("inputs"))) > 1:
+            raise Unsupported("Node %s: %s has one input and two outputs, all called `value`" % (el.get("uid"), name))
+        for i, (_, net) in enumerate(outs):
+            if net:
+                self.net_type[net] = types["out" if i == 0 else "out#1"]
+
     def add_seq_tunnel(self, el, frame_el):
         """A Flat Sequence frame's tunnel: one AIXML <Tunnel> with both sides, outer half on the
         frame (in the parent diagram), inner half in the frame's diagram."""
@@ -11767,6 +11856,10 @@ class Composer:
         if el.tag in ("Control", "Indicator", "Constant", "FixedConst"):
             return ([(n, (uid, "value")) for _, n in pairs(el.get("outputs")) if n],
                     [(n, (uid, "value")) for _, n in pairs(el.get("inputs")) if n])
+        if el.tag == "Node" and unescape(el.get("_name") or "") == self.INPLACE_DVR:
+            # every terminal is called `value`: by position, the second output out#1 (the error)
+            return ([(n, (uid, "out" if i == 0 else "out#1")) for i, (_, n) in enumerate(pairs(el.get("outputs"))) if n],
+                    [(n, (uid, "in")) for _, n in pairs(el.get("inputs")) if n])
         if el.tag == "Node" and unescape(el.get("_name") or "") in self.INPLACE_PAIRS:
             # both of its terminals are called `value`; one is outside, one inside
             return ([(n, (uid, "out")) for _, n in pairs(el.get("outputs")) if n],
@@ -11889,7 +11982,7 @@ class Composer:
         # stays the source, so the contents start at the structure's left edge.
         def border_of(el):
             # an In Place Element Structure's element pairs sit on its border as tunnels do
-            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI))
+            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR,))
             if el.tag not in ("Tunnel", "Left", "Right") and not pair:
                 return None
             p = el.get("uid_parent")
@@ -12911,6 +13004,8 @@ class Composer:
                     self.add_inplace_node(e)
                 elif e.tag == "Node" and nm in self.INPLACE_MULTI:
                     self.add_inplace_multi(e)
+                elif e.tag == "Node" and nm == self.INPLACE_DVR:
+                    self.add_inplace_dvr(e)
                 elif e.tag == "Node" and nm.startswith("In Place "):
                     raise Unsupported("Node %s: %r is not composable yet" % (e.get("uid"), nm))
                 elif e.tag == "Node" and nm == "Call Parent Class Method":

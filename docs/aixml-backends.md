@@ -1054,7 +1054,13 @@ the load-time repairs went **19 -> 0**, LabVIEW's save keeping all 9 changed tab
   the source) where a sink sits ON the wire - passed on a straight run, which is the new code `02`
   (straight on), or at a bend - besides the ends the walk reaches: `03 01 00 08 02 55 74` has sinks
   at 85 and 85 + 116 px east of the source. 223 of the 223 such tables of LabVIEW's own saves whose
-  ends are all exact read that way; k > 1 (11 tables) does not, and is still refused. A two-ended
+  ends are all exact read that way. k > 1 (11 tables) was refused until 2026-12-02: the first
+  mark is a joint index and each LATER one the number of joints between its tap and the one
+  before (an outside report, checked against LabVIEW's `Wire.Joints` on 2025 saves:
+  `05 03 00 00 00 04 02 02 02 33 31 31 31` taps joints 0, 1, 2 of a wire south, sinks at 51, 100,
+  149 and 198 px); `wire_tree.parse` reads them so since. A table whose last tap lies PAST the
+  last joint stores n-2 lengths, the segment to that sink unstored (the report counts 1 558 vi.lib
+  one-sink wires so, e.g. `03 01 01 04 00 04`); those still answer no walk. A two-ended
   table that starts north (`01`) shares that second byte and is told apart by its lengths adding
   up - all 184 369 two-ended corpus tables decode exactly as before. Walkable corpus fan-outs
   19 356 -> 19 625 of 19 653 (`wire_tree.parse`, `lvbd_backward_wires`, `lvbd_wire_metrics`).
@@ -3133,7 +3139,7 @@ types the reader now names) and 4 are DQMH library members calling private membe
 outside their library, as every census composes them.
 
 **Still different from NI, largest first**: the Timed Loop (NI's own export of it drops the left
-data node and points the inner case's `selectin` at the case itself) and the DVR In Place pair; Set and Map TYPES (`set{string}`, `map{k,v}`, pylabview's raw
+data node and points the inner case's `selectin` at the case itself) and the DVR In Place pair (read and composed since 2026-12-02, "The DVR In Place pair" below); Set and Map TYPES (`set{string}`, `map{k,v}`, pylabview's raw
 0x73/0x74 descriptors); 11 Event Data Nodes NI writes with no `outputs` at all, for a reason not
 found; a handful of primitive slots no observation names. **Kept different on purpose**: a
 one-frame Event Structure, where NI writes no CaseFrame and loses the event; a complex constant,
@@ -4226,3 +4232,72 @@ traps of the measurement itself:** the AIXML's folder is searched too, so an AIX
 three levels below its `.lvproj` reaches the project folder already. Reproduce with the AIXML beside
 the VI and four or more levels down. `lvai_lunit_add_test_method` was not run live (its route is the
 same `ComposerSearch`).
+
+## The DVR In Place pair: Data Value Reference Read / Write Element (2026-12-02)
+
+**Symptom** (a user's report): an agent placed the In Place Element Structure but "couldn't create
+the Value Reference Read/Write terminals", and offered the user other routes. The composer refused
+every `In Place ...` node it did not know (`is not composable yet`), and the reader skipped the pair
+(`decomposeDataValRefNode`, 172 nodes in the reader census above, the largest unread class), with
+every wire through it lost.
+
+**The heap** (LabVIEW's own save, vi.lib's `net\SFTP\Low Level Connection\Read Packet.vi`): two
+`decomposeDataValRefNode`s in the structure's diagram, joined by a `dataValRefPoserInterface` in
+`multiSegPipeFlange2Size`. Each half has three terminals and names their DCOs by role:
+`dataValRefDCO` (the reference), `funcName` (the element) and `errOut`.
+
+| half | termList order | on the structure's edge | inside |
+|---|---|---|---|
+| left (`objFlags` 0x10200) | reference in, element out, error out | the reference (DCO 0x800000) | element, error |
+| right (`objFlags` 0x200) | element in, reference out, error out | reference, error (DCOs 0x800001) | element |
+
+So the LEFT half's error is read INSIDE the structure, and the RIGHT half's error comes out on its
+edge.
+
+**AIXML**, exactly as NI's export writes it - every terminal is called `value`, so they go by
+POSITION:
+
+```xml
+<Node _name="Data Value Reference Read / Write Element" inputs="value:<dvr net>"
+      outputs="value:<element net>,value:<inner error net>" uid="L" uid_parent="<structure>"/>
+<Node _id="L" _name="Data Value Reference Read / Write Element" inputs="value:<new element>"
+      outputs="value:<dvr net>,value:<error net>" uid="R" uid_parent="<structure>"/>
+```
+
+The wire into the left half must be a `ref{DataValue}{T}` (from New Data Value Reference, a
+control, a cluster field); anything else is refused by name ("needs a data value reference"). The
+element keeps its type, a typedef included. An unwired second output is `value:`.
+
+**Composer** (`add_inplace_dvr`): the pair from its own part,
+`parts/inplacepair__dataValRefPoserInterface.xml`, cut by `harvest_parts.py` from Read Packet.vi;
+the reference DCOs typed as the wire, the element DCOs as its element, the error DCOs as the error
+cluster. **Reader**: `dataValRefPoserInterface` in `INPLACE_NAMED`, three `value`s per half.
+
+**Measured in LabVIEW 2026** (pylabview backend; `experiments/aixml-without-grpc/tests/t232` and
+`t233`, VIs in `experiments/dvr-inplace/`): t232 puts a double into a DVR, adds an offset inside
+the structure, writes it back and reads it out with Delete Data Value Reference - 1.5 + 2 = 3.5,
+-4 + 0.25 = -3.75, an incoming error passes through; t233 nests an `Unbundle / Bundle Elements`
+pair inside, on a DVR of `cluster{int32.count,string.name}` with the left half's inner error wired
+out through a tunnel - count 41 came back 42 with the name kept. Both executable, pane clean, no
+new DWarn in LabVIEW's log. The reader gives the donor's pair back line for line as NI's cached
+export has it, and t232 read back and composed again ran with the same results.
+`ComposerInPlaceDvrTests` holds the heap shape, the read-back and the refusal.
+
+**Other element types** (measured the same day, `C:	emp\Gaps2Demo` - outside the repository):
+
+| element | inside the pair | result |
+|---|---|---|
+| enum `uint16{Idle,Run,Stop}` | `Increment` | Idle -> Run, Run -> Stop, Stop -> Idle (wraps); an incoming error passes through |
+| `array{double}` | `Add` with a scalar through a tunnel | [1,2,3] + 0.5 = [1.5,2.5,3.5]; an empty array stays empty |
+| `cluster{enum.mode,array{int32}.samples,string.name}` | nested `Unbundle / Bundle Elements` on `mode` | mode stepped, samples and name unchanged |
+| a CLASS, `ref{DataValue}{ref{UDClassInst}}` with `class=` | `Unbundle By Name` / `Bundle By Name` in a member (`Counter.lvclass:Bump.vi`) | created by a member (`New Ref.vi`), bumped twice, released by a member: 40 -> 42, name kept |
+| the same class, OUTSIDE the class | a `Call` of the member `Add One.vi` by value inside the pair | 10 -> 11: LabVIEW lets a non-member open the reference; creating and deleting it stays with the members |
+
+All executable on the pane they were asked for (4833, class members 4815).
+
+**The reader lost the class of a DVR** (found by that run): `class_names` descended into queue,
+notifier and user-event refnums but not into `DataValueRef`, so `Bump.vi`'s export carried no
+`<?lvmcp classes?>` for its two `ref{DataValue}{ref{UDClassInst}}` terminals and could not be
+composed again ("a class object needs its class named"). It descends into `DataValueRef` now;
+read again, `Bump.vi` composed over itself, was executable and the caller still read 42.
+`ComposerInPlaceDvrTests.The_reader_names_the_class_inside_a_data_value_reference`.

@@ -1,0 +1,23 @@
+<VI _name="T232 In Place DVR.vi" description="Data Value Reference Read / Write Element\3A a number goes into a data value reference\2C an In Place Element Structure reads it through the left border node\2C adds an offset and writes it back through the right one\2C and Delete Data Value Reference hands the new value out. All terminals are called value and go by position\2C as NI's export writes them.">
+  <Control _name="value" type="double" uid="4200" uid_parent="root" value="0" conIdx="0" connection="required" outputs="value:4200.value" />
+  <Control _name="offset" type="double" uid="4205" uid_parent="root" value="0" conIdx="5" connection="recommended" outputs="value:4205.value" />
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" uid="4208" uid_parent="root" value="[false,0,]" conIdx="11" connection="required" outputs="value:4208.value" />
+  <Indicator _name="value out" type="double" uid="4400" uid_parent="root" value="0" conIdx="4" connection="recommended" inputs="value:4360.data value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4410" uid_parent="root" value="[false,0,]" conIdx="15" connection="recommended" inputs="value:4360.error out" />
+  <Structure _name="In Place Element Structure" uid="4300" uid_parent="root" label="Add the offset to the referenced value">
+    <Node _name="Data Value Reference Read / Write Element" uid="4310" uid_parent="4300" inputs="value:4210.data value reference" outputs="value:4310.value,value:" />
+    <Node _name="Add" uid="4320" uid_parent="4300" inputs="y:4305.value,x:4310.value" outputs="x+y:4320.x+y" />
+    <FreeLabel comment="Read\2C change and write back in place" uid="20262" uid_parent="4300" />
+    <Node _id="4310" _name="Data Value Reference Read / Write Element" uid="4330" uid_parent="4300" outputs="value:4330.value,value:4330.value2" inputs="value:4320.x+y" />
+    <Tunnel _id="In1" uid="4305" uid_parent="4300" inputs="value:4205.value" outputs="value:4305.value" />
+  </Structure>
+  <Node _name="New Data Value Reference" uid="4210" uid_parent="root" inputs="error in:,data value:4200.value" outputs="error out:4210.error out,data value reference:4210.data value reference" />
+  <Node _name="Merge Errors" uid="4215" uid_parent="root" inputs="error in:4208.value,error in:4210.error out" outputs="error out:4215.error out" />
+  <Node _name="Merge Errors" uid="4350" uid_parent="root" inputs="error in:4215.error out,error in:4330.value2" outputs="error out:4350.error out" />
+  <Node _name="Delete Data Value Reference" uid="4360" uid_parent="root" inputs="error in:4350.error out,data value reference:4330.value" outputs="error out:4360.error out,data value:4360.data value" />
+</VI>
+<?lvmcp pane="4833"?>
+<?lvmcp booleans latched="" switch="error in.status"?>
+<?lvmcp paneflags="0:1200,4:0900,5:0800,11:1200,15:0D0B"?>
+<?lvmcp exec IsReentrant="0" PooledReentrancy="0" IsSubroutine="0" Priority="1" PrefExecSyst="-1" SaveParallel="0" InStBit4="1"?>
+<?lvmcp window left="25" top="94" width="663" height="373"?>

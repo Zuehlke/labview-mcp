@@ -92,7 +92,10 @@ def class_names(tree):
     if t == "TypeDef":
         return class_names(kids[0]) if kids else []
     if t in ("Array", "Cluster") or (t == "Refnum" and tree.get("RefType") in
-                                     ("LVObjCtl", "DataLog", "Notifier", "Queue", "UserEvent", "EventReg", "Occurrence")):
+                                     ("LVObjCtl", "DataLog", "Notifier", "Queue", "UserEvent", "EventReg", "Occurrence",
+                                                       "DataValueRef")):
+        # a DVR of a class (ref{DataValue}{ref{UDClassInst}}) carried no class until 2026-12-02,
+        # and its VI could not be composed again from its own export
         return [n for k in kids for n in class_names(k)]
     return []
 
@@ -2167,7 +2170,7 @@ class Reader:
                 el = self.flatseq(node, parent_uid)
             elif cls == "decomposeRecomposeStructure":
                 el = self.inplace(node, parent_uid)
-            elif cls in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode"):
+            elif cls in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode", "decomposeDataValRefNode"):
                 continue        # read with its In Place Element Structure
             elif cls == "commentNode":
                 el = self.disable(node, parent_uid)
@@ -3723,6 +3726,12 @@ class Reader:
                       ["map", "value", "key", "key not found?", "default value"],
                       ["map", "value", "key", "key not found?", "action"]),
         "variantPoserInterface": ("Variant To / From Element", None, None),
+        # every terminal `value`, by position: left [reference (edge), element, error (both
+        # inside)], right [element, reference, error (both on the edge)] - NI's export of
+        # vi.lib's SFTP Read Packet.vi; not read at all until 2026-12-02 ("In Place pair not
+        # read"), every wire through it lost
+        "dataValRefPoserInterface": ("Data Value Reference Read / Write Element",
+                                     ["value", "value", "value"], ["value", "value", "value"]),
     }
 
     def _inplace_named_pair(self, el, node, l, r, outer, poser_class):
@@ -3818,7 +3827,8 @@ class Reader:
                 outer[d.get("uid")] = t
         match = {n.get("uid"): n for n in self.node_defs(diag)
                  if n.get("class") in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode",
-                                       "decomposeArraySplitNode", "decomposeVariantNode", "Class017E",
+                                       "decomposeArraySplitNode", "decomposeVariantNode", "decomposeDataValRefNode",
+                                       "Class017E",
                                        "Class018D")} if diag is not None else {}
         rights = []
         posers = node.find("multiSegPipeFlange2Size")

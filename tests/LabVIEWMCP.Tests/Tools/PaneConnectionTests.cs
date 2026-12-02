@@ -242,6 +242,33 @@ public sealed class PaneConnectionTests : IDisposable
         Assert.Equal(Words(labview).Slots, Words(ours).Slots);
     }
 
+    /// <summary>
+    /// A pattern change moves no terminal, yet a caller keeps its own copy of the pane and is "Bad
+    /// linkage to subVI" until relinked (Scale.vi 4833 -> 4835 under Use Scale.vi, 2026-12-02). The
+    /// caller beside the VI is named with that warning, as for a move.
+    /// </summary>
+    [Fact]
+    public async Task Pylv_apply_names_the_callers_of_a_pattern_change()
+    {
+        if (PyLabview.Locate() is null) return;
+        var work = Path.Combine(_dir, "pattern");
+        Directory.CreateDirectory(work);
+        var vi = Path.Combine(work, "Pane Subject.vi");
+        File.Copy(Fixture("base", "Pane Subject.vi"), vi);
+        File.Copy(Fixture("base", "Pane Caller.vi"), Path.Combine(work, "Pane Caller.vi"));
+
+        await using var server = await LvaiTestServer.StartAsync();
+        var answer = JsonNode.Parse(await new BulkTools(server.Connection).PyApplyAsync(
+            vi, """[{"op":"conpane","pattern":4835}]""", closeProject: false, verify: false))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+
+        var check = answer["steps"]!.AsArray().Single(s => s?["step"]?.GetValue<string>() == "callerCheck")!;
+        Assert.True(check["patternChanged"]!.GetValue<bool>());
+        Assert.Equal([Path.Combine(work, "Pane Caller.vi")],
+            check["possibleCallers"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Contains("Bad linkage to subVI", check["warning"]!.GetValue<string>());
+    }
+
     [Fact]
     public void The_operation_drives_the_bundle_with_one_equals_argument() =>
         Assert.Equal([@"C:\b", "--connection=required=-odd label"],

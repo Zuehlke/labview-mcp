@@ -1,0 +1,9 @@
+<VI _name="Pane Move.vi" description="Fixture for moving a connector-pane terminal in the heap.">
+  <FreeLabel comment="Fixture: X is A plus B" uid="4200" uid_parent="root"/>
+  <Control _name="A" conIdx="11" connection="recommended" description="First summand." outputs="value:4201.value" type="double" uid="4201" uid_parent="root" value="0"/>
+  <Control _name="B" conIdx="10" connection="recommended" description="Second summand." outputs="value:4202.value" type="double" uid="4202" uid_parent="root" value="0"/>
+  <Control _name="error in" conIdx="8" connection="required" description="Passed through." outputs="value:4203.value" type="cluster{bool.status,int32.code,string.source}" uid="4203" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Add" inputs="x:4201.value,y:4202.value" outputs="x+y:4204.x+y" uid="4204" uid_parent="root"/>
+  <Indicator _name="X" conIdx="2" connection="recommended" description="A plus B." inputs="value:4204.x+y" type="double" uid="4205" uid_parent="root" value="0"/>
+  <Indicator _name="error out" conIdx="0" connection="recommended" description="error in, passed through." inputs="value:4203.value" type="cluster{bool.status,int32.code,string.source}" uid="4206" uid_parent="root" value="[false,0,]"/>
+</VI>

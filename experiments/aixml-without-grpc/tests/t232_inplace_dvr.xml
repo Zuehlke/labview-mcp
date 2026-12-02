@@ -1,0 +1,18 @@
+<VI _name="T232 In Place DVR.vi" description="Data Value Reference Read / Write Element: a number goes into a data value reference, an In Place Element Structure reads it through the left border node, adds an offset and writes it back through the right one, and Delete Data Value Reference hands the new value out. All terminals are called value and go by position, as NI's export writes them.">
+  <Control _name="value" conIdx="0" connection="required" outputs="value:4200.value" type="double" uid="4200" uid_parent="root" value="0"/>
+  <Control _name="offset" conIdx="5" connection="recommended" outputs="value:4205.value" type="double" uid="4205" uid_parent="root" value="0"/>
+  <Control _name="error in" conIdx="11" connection="required" outputs="value:4208.value" type="cluster{bool.status,int32.code,string.source}" uid="4208" uid_parent="root" value="[false,0,]"/>
+  <Node _name="New Data Value Reference" inputs="data value:4200.value" outputs="data value reference:4210.data value reference,error out:4210.error out" uid="4210" uid_parent="root"/>
+  <Node _name="Merge Errors" inputs="error in:4208.value,error in:4210.error out" outputs="error out:4215.error out" uid="4215" uid_parent="root"/>
+  <Structure _name="In Place Element Structure" label="Add the offset to the referenced value" uid="4300" uid_parent="root">
+    <Node _name="Data Value Reference Read / Write Element" inputs="value:4210.data value reference" outputs="value:4310.value,value:" uid="4310" uid_parent="4300"/>
+    <Tunnel _id="In1" inputs="value:4205.value" outputs="value:4305.value" uid="4305" uid_parent="4300"/>
+    <Node _name="Add" inputs="x:4310.value,y:4305.value" outputs="x+y:4320.x+y" uid="4320" uid_parent="4300"/>
+    <Node _id="4310" _name="Data Value Reference Read / Write Element" inputs="value:4320.x+y" outputs="value:4330.value,value:4330.error" uid="4330" uid_parent="4300"/>
+    <FreeLabel comment="Read, change and write back in place" uid="4340" uid_parent="4300"/>
+  </Structure>
+  <Node _name="Merge Errors" inputs="error in:4215.error out,error in:4330.error" outputs="error out:4350.error out" uid="4350" uid_parent="root"/>
+  <Node _name="Delete Data Value Reference" inputs="data value reference:4330.value,error in:4350.error out" outputs="data value:4360.data value,error out:4360.error out" uid="4360" uid_parent="root"/>
+  <Indicator _name="value out" conIdx="4" connection="recommended" inputs="value:4360.data value" type="double" uid="4400" uid_parent="root" value="0"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" inputs="value:4360.error out" type="cluster{bool.status,int32.code,string.source}" uid="4410" uid_parent="root" value="[false,0,]"/>
+</VI>

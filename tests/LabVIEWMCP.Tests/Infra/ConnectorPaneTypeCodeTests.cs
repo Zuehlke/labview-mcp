@@ -7,8 +7,8 @@ namespace LabVIEWMcp.Tests.Infra;
 /// Guards `docs/connector-pane-typecodes.tsv`, the second half of a connector pane.
 ///
 /// WHY A TABLE NEEDS A TEST. A pane is written into a VI TWICE - `conId` in the front-panel heap
-/// and a two-byte `Pattern` on the pane's own Function type descriptor - and nothing in the file
-/// relates the two numbers. `scripts/pylv-conpane.py` cannot change a pane's pattern without both,
+/// and a two-byte `Pattern` on the pane's own Function type descriptor - and the second is the first
+/// shifted three places, plus the orientation in the low three bits. `scripts/pylv-conpane.py` cannot change a pane's pattern without both,
 /// and a wrong pair produces a VI whose heap and type descriptor disagree, which is the kind of
 /// damage that shows up as a crash rather than a message. The table is harvested, so the risk is
 /// not that it is wrong today but that a re-harvest after a LabVIEW upgrade silently drops rows or
@@ -34,13 +34,14 @@ public class ConnectorPaneTypeCodeTests
 
     /// <summary>
     /// A truncated harvest would pass every other check in this file by having nothing left to
-    /// disagree with. 25 of the 36 patterns were measured on 2026-08-24.
+    /// disagree with. 25 of the 36 patterns were measured on 2026-08-24; since 2026-12-02 a row stands
+    /// for every pattern with measured geometry (32).
     /// </summary>
     [Fact]
     public void TheHarvestIsNotTruncated()
     {
         var rows = TypeCodes();
-        Assert.True(rows.Count >= 25, $"only {rows.Count} pattern codes - was the harvest cut short?");
+        Assert.True(rows.Count >= 32, $"only {rows.Count} pattern codes - was the harvest cut short?");
         Assert.All(rows, c => Assert.InRange(int.Parse(c[0]), 4800, 4835));
         Assert.All(rows, c => Assert.InRange(Convert.ToInt32(c[1], 16), 0, 0xFFFF));
     }
@@ -70,56 +71,22 @@ public class ConnectorPaneTypeCodeTests
     }
 
     /// <summary>
-    /// The shape observed across the whole harvest: `Pattern == (conId - 4800) * 8 + k`, with `k`
-    /// in 0..2. The high bits are the pattern id shifted three places; `k` is a small low-order
-    /// field whose MEANING IS NOT ESTABLISHED - see the test below for what it is not.
+    /// EVERY CODE IS UPRIGHT: `Pattern == (conId - 4800) << 3`. The low three bits of a pane's code
+    /// are its ORIENTATION (1 Rotate 90, 2 Flip Horizontal, 4 mirror top to bottom), mirrored by the
+    /// heap's conPane `permutation` - 244 of 244 random vi.lib VIs agreed on LabVIEW 2026,
+    /// 2026-12-02. The table holds what the composer and `pylv-conpane.py` write onto a pane with no
+    /// `permutation`, so a turned code here would make heap and type disagree.
     ///
-    /// This is asserted rather than USED. `scripts/pylv-conpane.py` refuses a pattern missing from
-    /// the table instead of computing one from this, because a code is only trustworthy paired with
-    /// the geometry harvested beside it. Asserting it here is the cheap way to notice a re-harvest
-    /// that produced codes from a different scheme.
+    /// Until 2026-12-02 this file asserted the opposite ("the low field is not the orientation")
+    /// and the table carried six sample VIs' orientations (4804, 4808, 4809, 4821, 4829, 4831).
     /// </summary>
     [Fact]
-    public void EveryCodeIsTheShiftedPatternIdPlusASmallLowOrderField()
+    public void EveryCodeIsTheUprightShiftedPatternId()
     {
         foreach (var row in TypeCodes())
         {
             var conId = int.Parse(row[0]);
-            var code = Convert.ToInt32(row[1], 16);
-            var low = code - (conId - 4800) * 8;
-
-            Assert.True(low is >= 0 and <= 2,
-                $"pattern {conId} has code 0x{code:X} - that is {low} off the expected "
-                + $"0x{(conId - 4800) * 8:X}, outside the range the harvest saw");
+            Assert.Equal($"0x{(conId - 4800) << 3:X}", row[1]);
         }
-    }
-
-    /// <summary>
-    /// THE LOW FIELD IS NOT THE PANE'S ORIENTATION, and this test exists to keep that from being
-    /// re-asserted. It looked like one: `connector-pane-patterns.tsv` marks eight patterns as having
-    /// turned up in more than one orientation, and the first few non-zero codes were among them.
-    /// Over the whole table the two do not line up in either direction - 4804, 4808, 4809, 4821 and
-    /// 4831 carry a non-zero low field on a pattern the geometry sweep saw in exactly ONE
-    /// orientation, and 4802, 4807, 4811, 4815 and 4817 were seen in two orientations with the low
-    /// field zero. Exactly one row, 4829, has both, which is what a coincidence looks like.
-    ///
-    /// Asserted as a disagreement rather than left as a comment because a comment does not fail.
-    /// </summary>
-    [Fact]
-    public void TheLowFieldDoesNotTrackTheGeometrySweepsOrientationCount()
-    {
-        var variants = Geometry().ToDictionary(c => int.Parse(c[0]), c => int.Parse(c[7]));
-        int agree = 0, disagree = 0;
-
-        foreach (var row in TypeCodes())
-        {
-            var conId = int.Parse(row[0]);
-            var low = Convert.ToInt32(row[1], 16) - (conId - 4800) * 8;
-            if (low > 0 == variants[conId] > 1) agree++; else disagree++;
-        }
-
-        Assert.True(disagree >= 9,
-            $"only {disagree} of {agree + disagree} rows disagree - if the two tables now line up, "
-            + "the low field may after all be the orientation, and both docs say it is not");
     }
 }

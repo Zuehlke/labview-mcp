@@ -669,7 +669,7 @@ class Harvester:
                 diag = e.find("diagramList/SL__arrayElement")
                 nodes = {n.get("uid"): n for n in (diag.find("nodeList") if diag is not None else [])}
                 for poser in (e.find("multiSegPipeFlange2Size") if e.find("multiSegPipeFlange2Size") is not None else []):
-                    if poser.get("class") not in ("arrayPoserInterface", "clusterPoserInterface"):
+                    if poser.get("class") not in ("arrayPoserInterface", "clusterPoserInterface", "dataValRefPoserInterface"):
                         continue
                     halves = [nodes.get(poser.find(t).get("uid")) for t in
                               ("multiSegPipeFlange1Depth", "multiSegPipeFlange2Depth") if poser.find(t) is not None]

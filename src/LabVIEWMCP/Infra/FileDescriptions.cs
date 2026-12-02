@@ -229,8 +229,12 @@ internal static class FileDescriptions
     {
         "1" => "public",
         "2" => "private",
-        "3" => "community",
-        "4" => "scope 4",
+        // 4 is Community (LabVIEW writes it when a library VI is set Community; every scope-4
+        // item in LabVIEW 2026's own .lvlib files sits in a library with a friends list, one in a
+        // folder named Community). 3 is a class's Protected; no .lvlib there carries it. It read
+        // 3 community and 4 "scope 4" until 2026-12-02. docs/lvlib-lvclass-structure.md §2.
+        "3" => "protected",
+        "4" => "community",
         _ => null,
     };
 

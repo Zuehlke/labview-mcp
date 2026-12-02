@@ -23,30 +23,24 @@ touching no terminal turned "5 violations" into "Nothing to change", measured 20
 That is the whole repair this script performs, and it leaves every `conIdx` untouched, so **no
 caller has to change**.
 
-MOVING TERMINALS IS NOT OFFERED, AND THAT IS A MEASUREMENT. An earlier version had `--reindex`,
-which permuted the assignment into NI's order, and `--follow`, which permuted a caller's
-`paramIdx` values to match. Both produced files that re-extracted cleanly and read back exactly
-as intended. Both **killed LabVIEW on load** - `LabVIEW.exe` gone from the process table, twice,
-on 2026-08-24:
-
-  1. a standalone VI re-indexed on pattern 4833, on the probe that measured it;
-  2. a subVI re-indexed on 4815 with its caller followed, again on the first probe.
-
-Between those two, dozens of `--pattern` changes, subVI retargets, comment placements and full
-runs went through untouched, so the correlation is with the permutation and nothing else. The
-first occurrence was written off as circumstantial; the second settled it. What in a permuted
-`cons` array LabVIEW cannot survive is NOT established - the array is re-rendered by the same code
-path in both modes, and the only difference is that the mapping is not the identity.
-
-So: an assignment that is genuinely wrong is fixed by regenerating from AIXML with corrected
-`conIdx` values, which `lvai_connector_pane` prints ready to paste. That route is proven and
-costs a regeneration. This script does the half that regeneration CANNOT do.
+MOVING TERMINALS (--move) WORKS when all three places a slot lives are rewritten: the
+wrapper's `conNum`, conPane `cons`, and BOTH pane copies in VCTP (CONP's and CPC2's), the
+outputs' in-place partner bits following their inputs. MEASURED 2026-12-02
+(experiments/pane-move): A moved 11 -> 7 on 4815 gave LabVIEW's own save of the same VI with A on
+7 - front-panel heap byte for byte, and after LabVIEW's resave the whole file but signature and
+GUID; two moves LabVIEW never made (three terminals at once, a swap across slot 0) loaded,
+ran, and survived LabVIEW's resave unchanged. The earlier `--reindex`/`--follow` (killed
+LabVIEW twice on 2026-08-24) never rewrote `conNum`. A CALLER binds a subVI's terminals by slot:
+one built before the move still wires the old slots and is BROKEN ("the sink is void"), so every
+caller has to be rewired - this script does not follow callers.
 
 usage:
   pylv-conpane.py <bundle|main.xml> --show
   pylv-conpane.py <bundle|main.xml> --pattern <conId>      change pattern, keep every conIdx
   pylv-conpane.py <bundle|main.xml> --connection=<required|recommended|optional>=<label> [...]
                                                            change a terminal's connection in place
+  pylv-conpane.py <bundle|main.xml> --move=<conIdx>=<label> [...]
+                                                           move terminals on the same pattern
 
 --connection, MEASURED on LabVIEW 2026, 2026-12-01 (experiments/pane-measure/). A pane terminal's
 Required / Recommended / Optional is held in THREE places, which agree in every file LabVIEW saved -
@@ -130,8 +124,9 @@ def load_geometry():
 def load_pattern_codes():
     """conId -> the two-byte `Pattern` code that the pane's Function TypeDesc carries.
 
-    MEASURED, not derived. Nothing in the file relates the two numbers - 4815 pairs with 0x78 and
-    4833 with 0x108 - so a conId missing from this table is refused rather than guessed.
+    Upright codes, ((conId - 4800) << 3); the low three bits are the pane's orientation, kept
+    in step with conPane `permutation` (docs/connector-pane-typecodes.tsv). The table's rows are
+    the patterns whose geometry is measured; a conId missing from it is refused.
     """
     out = {}
     if not os.path.exists(PATTERN_TSV):
@@ -485,6 +480,10 @@ def write_pane(bundle, pane, cons, children, con_id, pattern_code):
     body = render_cons(cons, len(children))
     bundle.fp = bundle.fp[:block.start()] + body + bundle.fp[block.end():]
     bundle.fp = re.sub(r"<conId>\d+</conId>", "<conId>%d</conId>" % con_id, bundle.fp, count=1)
+    if pattern_code & 7 == 0:
+        # the orientation is stored twice - the code's low bits and conPane `permutation`, absent
+        # when 0 - and the two must agree; an upright code drops a turned pane's permutation
+        bundle.fp = re.sub(r"\n[ \t]*<permutation>[0-9A-Fa-f]*</permutation>", "", bundle.fp, count=1)
 
     old = bundle.main[pane.start:pane.end]
     head = old.split("\n", 1)[0]
@@ -500,6 +499,20 @@ def write_pane(bundle, pane, cons, children, con_id, pattern_code):
                             % (tid, flags, inner))
     rendered.append("        </TypeDesc>")
     bundle.main = bundle.main[:pane.start] + "\n".join(rendered) + bundle.main[pane.end:]
+
+    # the pane's SECOND copy, the Function CPC2 names (a different flat type in almost every
+    # file LabVIEW saves): same pattern code, same slot count, its own slot words kept. Until
+    # 2026-12-02 only CONP's copy was rewritten, and a pattern change left CPC2 on the old code.
+    if "<CPC2>" in bundle.main:
+        conp, cpc2 = pane_flat_id(bundle.main, "CONP"), pane_flat_id(bundle.main, "CPC2")
+        if cpc2 != conp:
+            old2 = locate_flat_function(bundle.main, cpc2)[3]
+            void = void_type_id(bundle.main)
+            new2 = [(void, 0x0000, None)] * len(children)
+            for idx in cons:
+                if idx < len(old2):
+                    new2[idx] = old2[idx]
+            bundle.main = render_function(bundle.main, cpc2, new2, pattern_code)
 
 
 # --------------------------------------------------------------------------- reporting
@@ -672,6 +685,118 @@ def set_connections(bundle, requests):
               "lvai_exec_state.")
 
 
+# --------------------------------------------------------------------------- moving terminals
+
+INPLACE = 0x0400            # on an output slot: low four bits name the input slot it shares memory with
+
+
+def render_function(main_text, flat_id, children, pattern_code=None):
+    """main_text with flat Function type flat_id's slots (and optionally its Pattern) replaced."""
+    start, end, _, _ = locate_flat_function(main_text, flat_id)
+    head = main_text[start:end].split("\n", 1)[0]
+    if pattern_code is not None:
+        head = re.sub(r'Pattern="0x[0-9A-Fa-f]+"', 'Pattern="0x%X"' % pattern_code, head)
+    rendered = [head]
+    for tid, flags, inner in children:
+        if inner is None:
+            rendered.append('        <TypeDesc TypeID="%d" Flags="0x%04X" />' % (tid, flags))
+        else:
+            rendered.append('        <TypeDesc TypeID="%d" Flags="0x%04X">%s</TypeDesc>'
+                            % (tid, flags, inner))
+    rendered.append("        </TypeDesc>")
+    return main_text[:start] + "\n".join(rendered) + main_text[end:]
+
+
+def permute_slots(children, mapping, slot_count, void):
+    """The slots of one pane copy moved by mapping {old conIdx: new conIdx}; an output's in-place
+    partner (INPLACE + input slot in the low four bits) follows its input, as LabVIEW's save
+    writes it (experiments/pane-move: X 0x0D0B -> 0x0D07 when A moved from 11 to 7)."""
+    out = [(void, 0x0000, None)] * slot_count
+    for old, child in enumerate(children):
+        tid, flags, inner = child
+        if tid == void and flags == 0 and inner is None:
+            continue
+        if old not in mapping:
+            raise SystemExit("slot %d carries a type but no terminal in the heap's cons list - "
+                             "the pane disagrees with itself; nothing was changed" % old)
+        if flags & INPLACE and (flags & 0xF) in mapping:
+            flags = (flags & ~0xF) | mapping[flags & 0xF]
+        out[mapping[old]] = (tid, flags, inner)
+    return out
+
+
+def set_con_num(fp_text, uid, slot):
+    """The fPDCO wrapper's `conNum` set to slot - left out for slot 0, as LabVIEW writes it."""
+    m = re.search(r'<SL__arrayElement class="fPDCO" uid="%d">' % uid, fp_text)
+    if not m:
+        raise SystemExit("no fPDCO wrapper with uid %d" % uid)
+    t = re.compile(r'(?P<close>\n[ \t]*</ddo>)(?P<num>\n[ \t]*<conNum>\d+</conNum>)?'
+                   r'(?P<tll>\n(?P<ind>[ \t]*)<termListLength>)').search(fp_text, m.end())
+    if not t:
+        raise SystemExit("fPDCO %d: no `</ddo>` followed by `termListLength` - not a pane "
+                         "terminal as LabVIEW writes one; nothing was changed" % uid)
+    num = "" if slot == 0 else "\n%s<conNum>%d</conNum>" % (t.group("ind"), slot)
+    return fp_text[:t.end("close")] + num + fp_text[t.start("tll"):]
+
+
+def move_terminals(bundle, moves):
+    """Move terminals to other slots of the SAME pattern, in all three places LabVIEW keeps a
+    slot: the wrapper's `conNum`, conPane `cons`, and both pane copies in VCTP (CONP's, CPC2's).
+    MEASURED 2026-12-02 (experiments/pane-move): A moved 11 -> 7 on 4815 gives LabVIEW's own save
+    of the same VI with A on 7 in all three places. A caller binds a subVI's terminals by slot, so
+    every caller must be re-checked."""
+    state = password_state(bundle.main)
+    if state:
+        raise SystemExit("REFUSED: the block diagram is password-protected - %s." % state)
+    if bundle.fp is None:
+        raise SystemExit("no front-panel heap in the bundle - nothing carries a connector pane")
+    _, cons, slot_count = read_conpane(bundle.fp)
+    names = {uid: html.unescape(n) for uid, n in read_dco_names(bundle.fp).items()}
+    by_label = {}
+    for idx, uid in sorted(cons.items()):
+        by_label.setdefault(names.get(uid, "?"), []).append(idx)
+    mapping = {idx: idx for idx in cons}
+    for label, slot in moves:
+        hits = by_label.get(label)
+        if not hits:
+            raise SystemExit("no terminal labelled '%s' on the connector pane. The pane carries: %s"
+                             % (label, ", ".join("'%s'" % n for n in sorted(by_label))))
+        if len(hits) > 1:
+            raise SystemExit("'%s' is ambiguous: %d pane terminals carry that label; nothing was "
+                             "changed" % (label, len(hits)))
+        if not 0 <= slot < slot_count:
+            raise SystemExit("slot %d is not on this pattern (%d slots)" % (slot, slot_count))
+        mapping[hits[0]] = slot
+    taken = {}
+    for old, new in mapping.items():
+        if new in taken:
+            raise SystemExit("REFUSED: slot %d would hold both '%s' and '%s'; nothing was changed"
+                             % (new, names.get(cons[taken[new]]), names.get(cons[old])))
+        taken[new] = old
+    flats = {"CONP": pane_flat_id(bundle.main, "CONP"), "CPC2": pane_flat_id(bundle.main, "CPC2")}
+    for block, flat in flats.items():
+        if any(inner for _, _, inner in locate_flat_function(bundle.main, flat)[3]):
+            raise SystemExit("REFUSED: a slot of the %s pane carries content of its own "
+                             "(ThrallSources names conIdx values); moving such a pane is not "
+                             "measured. Nothing was changed." % block)
+    void = void_type_id(bundle.main)
+    for flat in dict.fromkeys(flats.values()):
+        children = locate_flat_function(bundle.main, flat)[3]
+        bundle.main = render_function(bundle.main, flat,
+                                      permute_slots(children, mapping, slot_count, void))
+    block = CONS_RE.search(bundle.fp)
+    bundle.fp = (bundle.fp[:block.start()]
+                 + render_cons({mapping[i]: uid for i, uid in cons.items()}, slot_count)
+                 + bundle.fp[block.end():])
+    for old, new in mapping.items():
+        if old != new:
+            bundle.fp = set_con_num(bundle.fp, cons[old], new)
+            print("%s: conIdx %d -> %d" % (names.get(cons[old], "?"), old, new))
+    bundle.save()
+    print("WARNING: a caller binds this VI's terminals by slot - every caller wires the OLD slots "
+          "until it is relinked; check each with lvai_exec_state.")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(add_help=True, description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -682,7 +807,23 @@ def main(argv):
                     metavar="CONNECTION=LABEL",
                     help="required|recommended|optional, '=', the terminal's label; repeatable. "
                          "Pass it as --connection=required=B so a label may start with '-'.")
+    ap.add_argument("--move", action="append", default=[], metavar="SLOT=LABEL",
+                    help="move the labelled terminal to conIdx SLOT on the same pattern; "
+                         "repeatable. Pass it as --move=7=A so a label may start with '-'.")
     args = ap.parse_args(argv)
+
+    if args.move:
+        if args.show or args.pattern or args.connection:
+            raise SystemExit("--move is a mode of its own; do not combine it with --show, "
+                             "--pattern or --connection")
+        moves = []
+        for spec in args.move:
+            slot, sep, label = spec.partition("=")
+            if not sep or not label or not slot.strip().isdigit():
+                raise SystemExit("--move takes SLOT=LABEL, e.g. --move=7=A; got '%s'" % spec)
+            moves.append((label, int(slot)))
+        move_terminals(Bundle(args.bundle), moves)
+        return 0
 
     if args.connection:
         if args.show or args.pattern:
@@ -716,11 +857,10 @@ def main(argv):
     pattern_code = pane.pattern
     if args.pattern and args.pattern != pane.con_id:
         if args.pattern not in codes:
-            raise SystemExit(
-                "no measured Pattern code for conId %d. The two numbers are unrelated - 4815 pairs "
-                "with 0x78, 4833 with 0x108 - so this is refused rather than guessed. Add the pair "
-                "to %s once a real VI has been measured." % (args.pattern, PATTERN_TSV))
-        pattern_code = codes[args.pattern]
+            raise SystemExit("conId %d is not a pattern listed in %s" % (args.pattern, PATTERN_TSV))
+        # UPRIGHT: ((conId - 4800) << 3), the orientation bits 0 - the geometry table the checks
+        # use is the upright one, and write_pane drops the heap's `permutation` to match
+        pattern_code = (args.pattern - 4800) << 3
 
     terms = pane.terminals()
     # The assignment is carried over UNCHANGED. Moving terminals is what `--reindex` used to do,
@@ -748,17 +888,20 @@ def main(argv):
     bundle.save()
 
     # The assignment is the identity by construction, so this can only ever be zero. Asserted
-    # rather than assumed: a permuted `cons` array is what killed LabVIEW twice, so if a future
-    # edit ever reintroduces one, it should stop here rather than reach a rebuild.
+    # rather than assumed: this path rewrites `cons` and the pane types but not the wrappers'
+    # `conNum`, and a permutation written that way killed LabVIEW twice (2026-08-24). Moves go
+    # through --move, which rewrites all three places.
     moved = {o: n for o, n in permutation.items() if o != n}
     if moved:
         raise SystemExit(
-            "REFUSED: this would move %d terminal(s) - %s. Permuting a pane's assignment produced "
-            "a file that killed LabVIEW on load, twice, so this script only ever changes the "
-            "PATTERN. Fix a wrong assignment by regenerating from AIXML with the conIdx values "
-            "lvai_connector_pane prints." % (len(moved), moved))
+            "REFUSED: --pattern would move %d terminal(s) - %s. It changes only the PATTERN; move "
+            "terminals with --move, which also rewrites each wrapper's conNum."
+            % (len(moved), moved))
 
-    print("pattern %d -> %d, %d slots, no conIdx changed - no caller has to be touched."
+    # "no caller has to be touched" until 2026-12-02: a caller keeps its own copy of the pane and
+    # was "Bad linkage to subVI" after 4833 -> 4835 although no conIdx moved
+    print("pattern %d -> %d, %d slots, no conIdx changed. WARNING: every CALLER still holds the old "
+          "pane and is 'Bad linkage to subVI' until relinked - regenerate it or Relink To SubVI."
           % (pane.con_id, target, slot_count))
     print("Now pylv_rebuild, then measure with lvai_connector_pane - a rebuild verifies nothing.")
     return 0

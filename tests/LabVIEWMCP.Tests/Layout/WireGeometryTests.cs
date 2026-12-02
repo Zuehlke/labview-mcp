@@ -53,7 +53,10 @@ public sealed class WireGeometryTests
         t = "030100080216FF0187"
         assert wt.walk(t) == [(0, 22), (0, 413)], wt.walk(t)
         assert [d for d, _ in bw.segments(t)] == [E, E], bw.segments(t)
-        assert wt.parse("0502020008050003233B3F3F") is None        # k > 1 is not decoded
+        # k > 1 is decoded since 2026-12-02, but a last tap past the last joint with n-1 lengths
+        # does not fit that reading and is not walked
+        assert wt.walk("0502020008050003233B3F3F") is None
+        assert wt.walk("05030000000402020233313131") == [(51, 0), (100, 0), (149, 0), (198, 0)]
         # a TWO-ended table that starts north shares that second byte and stays two-ended
         assert [d for d, _ in bw.segments("040101012601")] == [N, W, N], bw.segments("040101012601")
 

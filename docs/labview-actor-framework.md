@@ -114,7 +114,8 @@ Each of these looked right and cost a full regeneration cycle. Recording them so
 
 That last row is the fifth time this repository has been drawn to `NI.ClassItem.Flags` and the fifth
 time it was not the answer. CLAUDE.md's rule holds: it is not a dispatch field, and it is not an
-override marker either.
+override marker either. (An outside report of 2026-12-02 says what it is: the member's cached
+execution flags - `16777344` is reentrant with shared clones; `docs/lvclass-creation.md`.)
 
 **The control is what makes this a finding rather than a guess.** NI's own
 `Increase Count Msg.lvclass:Do.vi` was read with the same tool, in the same LabVIEW session, from the
