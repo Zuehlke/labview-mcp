@@ -1,0 +1,37 @@
+D|0|37|11|1083|286
+O|0|0|Unbundler|380|76|32|9|0|cluster^0^380^76^16^9~Line^1^396^76^16^8~||^0|0^0||380^76^412^85|
+O|0|1|Text|201|189|232|105|0|||^0|0^0||201^189^433^294|The use of two To More Specific nodes, one with the output object unwired and the other with the error unwired, is a trick to avoid creating a copy of the Actor object while still preserving the original Actor object if the To More Specific fails. 
+O|0|2|Text|531|11|547|53|0|||^0|0^0||531^11^1078^64|The case structure is intended to handle instances where the target method has no error input and to handle methods that do not check for error before executing.  It both prevents the operation and protects error throughput back to the actor core.
+O|0|3|CaseStructure|473|64|271|159|2|error IO^0^473^174^8^12~error IO^1^735^176^9^9~Actor in^1^735^152^9^9~Actor in^0^473^84^9^9~Actor in^0^473^126^9^9~Line^0^473^105^9^9~|735^176^9^9~735^152^9^9~473^84^9^9~473^126^9^9~473^105^9^9~|^0|271^159||473^64^744^223|
+O|0|4|LabVIEWClassConstant|113|106|48|48|0|||^0|0^0||113^106^161^154|
+O|0|5|Function|201|168|32|16|0|specific class reference^1^222^168^11^8~error out^1^222^176^11^8~target class^0^212^168^10^16~reference^0^201^168^11^8~error in^0^201^176^11^8~||^0|0^0||201^168^233^184|
+O|0|6|ControlTerminal|1037|148|83|16|0|||Actor out^0|0^0||1037^148^1120^164|
+O|0|7|ControlTerminal|129|53|75|16|0|||Actor in^1|0^0||86^53^161^69|
+O|0|8|ControlTerminal|129|72|103|16|0|||Log Line Msg^1|0^0||58^72^161^88|
+O|0|9|ControlTerminal|1037|172|81|16|0|||error out^0|0^0||1037^172^1118^188|
+O|0|10|ControlTerminal|129|172|124|16|0|||error in (no error)^1|0^0||37^172^161^188|
+W|0|0|396^76~473^105~
+W|0|1|113^106~473^126~212^168~
+W|0|2|129^53~201^168~473^84~
+W|0|3|735^152~1037^148~
+W|0|4|735^176~1037^172~
+W|0|5|222^176~473^174~
+W|0|6|129^172~201^176~
+W|0|7|129^72~380^76~
+D|0.3.0|474|85|268|99
+O|0.3.0|0|DynamicDispatchSubVI|579|152|32|32|0|error out^1^603^176^8^8~^0^603^168^8^8~^0^603^160^8^8~Logger Actor out^1^603^152^8^8~^0^595^168^8^16~^0^595^152^8^16~^0^587^168^8^16~^0^587^152^8^16~error in^0^579^176^8^8~^0^579^168^8^8~Line^0^579^160^8^8~Logger Actor in^0^579^152^8^8~||^0|0^0||579^152^611^184|
+O|0.3.0|1|SubVI|653|152|32|32|0|error out^1^677^176^8^8~^0^677^168^8^8~^0^677^160^8^8~Actor out^1^677^152^8^8~^0^669^168^8^16~^0^669^152^8^16~^0^661^168^8^16~type^0^661^152^8^16~error in (no error)^0^653^176^8^8~^0^653^168^8^8~^0^653^160^8^8~Actor in^0^653^152^8^8~||^0|0^0||653^152^685^184|
+O|0.3.0|2|Function|522|148|32|16|0|specific class reference^1^543^148^11^8~error out^1^543^156^11^8~target class^0^533^148^10^16~reference^0^522^148^11^8~error in^0^522^156^11^8~||^0|0^0||522^148^554^164|
+W|0.3.0|0|473^105~579^160~
+W|0.3.0|1|603^176~653^176~
+W|0.3.0|2|677^176~735^176~
+W|0.3.0|3|677^152~735^152~
+W|0.3.0|4|603^152~653^152~
+W|0.3.0|5|473^84~522^148~661^152~
+W|0.3.0|6|473^126~533^148~
+W|0.3.0|7|543^148~579^152~
+W|0.3.0|8|473^174~579^176~
+D|0.3.1|474|85|268|121
+O|0.3.1|0|Text|522|158|182|45|0|||^0|0^0||522^158^704^203|If type check fails, pass the original object out again.
+W|0.3.1|0|473^84~735^152~
+W|0.3.1|1|473^174~735^176~

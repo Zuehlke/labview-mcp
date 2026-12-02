@@ -432,7 +432,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             if (routeFans)
             {
                 if (hold is not null) { await hold.DisposeAsync(); hold = null; }
-                answer["fanRouting"] = await new DiagramCleanup(connection).FanRouteAsync(vi, timeoutSeconds, ct);
+                answer["fanRouting"] = await new DiagramCleanup(connection).FanRouteAsync(vi, timeoutSeconds, ct, plan.CommentSizes);
                 Lap("fanRouting");
             }
 

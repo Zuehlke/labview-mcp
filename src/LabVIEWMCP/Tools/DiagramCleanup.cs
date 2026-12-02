@@ -528,7 +528,8 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// VI is rebuilt only when a table changed. A VI carrying compiled code is left alone, as every
     /// pylabview edit in this repository leaves it (CLAUDE.md, "close the project").
     /// </summary>
-    internal async Task<JsonObject> FanRouteAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    internal async Task<JsonObject> FanRouteAsync(string viPath, int timeoutSeconds, CancellationToken ct,
+                                                 IReadOnlyList<LabVIEWMcp.Layout.LayoutCommentSize>? comments = null)
     {
         var answer = new JsonObject();
         if (BulkTools.ContainsCompiledCode(viPath))
@@ -563,7 +564,19 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
                 answer["note"] = "No block-diagram heap in the file.";
                 return answer;
             }
-            var run = await EventStructureTools.RunScriptAsync(bundle, scripts, FanRouteScript, [heap], "fanRoute",
+            // comments the planner wrapped anew: their size goes into the file with the wires (7z)
+            var args = new List<string> { heap };
+            if (comments is { Count: > 0 })
+            {
+                var sizes = Path.Combine(directory, "comments.json");
+                await File.WriteAllTextAsync(sizes, new JsonArray(comments.Select(c => (JsonNode)new JsonObject
+                {
+                    ["text"] = c.Text, ["w"] = c.W, ["h"] = c.H,
+                }).ToArray()).ToJsonString(), ct);
+                args.Add("--comments");
+                args.Add(sizes);
+            }
+            var run = await EventStructureTools.RunScriptAsync(bundle, scripts, FanRouteScript, args.ToArray(), "fanRoute",
                                                                timeoutSeconds, ct);
             if (run["exitCode"]?.GetValue<int>() != 0)
             {
@@ -578,7 +591,9 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             answer["detours"] = ParseDetours(run["stdout"]?.GetValue<string>());
             // fan-out wires given a tree of our own instead of Clean Up Wire's (docs/diagram-layout.md 7d)
             answer["trees"] = ParseTrees(run["stdout"]?.GetValue<string>());
-            if (rewritten == 0)
+            var resized = ParseComments(run["stdout"]?.GetValue<string>());
+            if (resized > 0) answer["commentsResized"] = resized;
+            if (rewritten == 0 && resized == 0)
             {
                 answer["ok"] = true;
                 return answer;
@@ -592,6 +607,13 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         {
             try { Directory.Delete(directory, recursive: true); } catch { /* best effort */ }
         }
+    }
+
+    /// <summary>"comments N" of lvbd_fan_route.py: the comments it gave the planned size.</summary>
+    internal static int ParseComments(string? stdout)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"^comments (\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
     }
 
     internal const string WireMetricsScript = "lvbd_wire_metrics.py";

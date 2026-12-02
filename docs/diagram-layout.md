@@ -2376,3 +2376,46 @@ that writes a comment's width and height, or its text with line breaks.
   three DQMH error VIs and Wait on Event Sync grew 11-22 px: their input-less Module Name or
   Timeout now stands under the input it feeds. Init Module grew 8 px. Backward wires stay at 11,
   wires through a visible label at 41. With the switch off, no VI goes to NI.
+
+### 7z. Comments wrapped to another size, written into the file, 2026-12-02
+
+**The user's request.** Comments can change their width and height to fit the layout better.
+
+**Measured.** LabVIEW wraps a comment's text to its box when it loads the VI, if the box is not
+sized to its text. Status Updated's comment, 164 x 72 in four lines, was set to 340 x 32 in the
+file (`bounds` of its `label` element in the block-diagram heap) and came up in two lines,
+rendered. VI Server's `{LV.Text}` lists `Size` but nothing confirms it writable; the file route
+needs no new apply pass.
+
+**Change, planner.**
+- `CommentSizes(t)`: a comment's own size first, then its text wrapped at other widths, from half
+  its width to twice it or its widest line. Each box holds the wrapped lines (`TextMetrics`,
+  15 px a line), plus the comment's own margin, at least 6 px.
+- A ONE-LINE comment keeps its line. Wrapped into three lines, DQMH's banner "Note: Do not modify
+  or remove the DQMH labels" went beside the request VIs' code, and LabVIEW took four of their
+  wires back. Release Module Semaphore's and Init Module's one-line notes went beside their case,
+  the VIs wider for less height.
+- Where a comment is placed, the other sizes are candidates too: in the note placement, 400 per
+  rank of size on top of the growth cost; in 7y's move into the diagram, only when the own size
+  finds no free place.
+- `plan.CommentSizes` carries the top level's resized comments (text, width, height).
+
+**Change, router.** `lvbd_fan_route.py --comments <json>` sets the bounds of each free label whose
+text matches, its top-left corner kept (`comment_text`: quotes off, escapes and white space as
+one blank). `FanRouteAsync` writes the plan's sizes and rebuilds the VI when only comments
+changed; the answer says `commentsResized`.
+
+**Known.** The size `lvai_layout_diagram` reports `after` is measured before the router. For a
+resized comment it is the comment's old size, at its new place.
+
+**Measured.**
+- `test_comment_size.py` (`CommentSizeTests`) on the real Status Updated: the comment's bounds go
+  (79, 180, 151, 344) -> (79, 180, 111, 520). A text that matches no comment changes nothing.
+- `CommentWrapPlanTests` on the Logger's Do.vi: its 232 x 105 block can take nine other sizes,
+  each holding its lines. A one-line comment has only its own.
+- Over all six projects (126 VIs), against 7y: three VIs change. Obtain Broadcast Events for
+  Registration's comment is wrapped into four lines above the code, and the VI is 50 px lower.
+  Hide Panel and Show Panel have their one-line comment moved. Backward wires: one more, in the
+  scratch VI `lvai_set_vi_description.vi`.
+- The mechanism is there, the planner uses it sparingly: none of the layout fixtures has a
+  comment the planner resizes.

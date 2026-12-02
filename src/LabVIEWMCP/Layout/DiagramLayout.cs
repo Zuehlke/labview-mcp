@@ -5,6 +5,7 @@ namespace LabVIEWMcp.Layout;
 internal sealed record LayoutMove(string DiagramId, string ApplyPath, int Index, int X, int Y, int Depth, string Class,
                                   bool Late = false);
 internal sealed record LayoutSize(string DiagramId, string ApplyPath, int Index, int FrameW, int FrameH, int Depth, Box Target);
+internal sealed record LayoutCommentSize(string Text, int W, int H);
 internal sealed record LayoutTunnel(string ApplyPath, int Index, int Tunnel, int X, int Y, bool ShiftRegister,
                                     bool Selector = false, bool Dynamic = false);
 
@@ -19,6 +20,9 @@ internal sealed class LayoutPlan
     /// did not fit the box, and LabVIEW clipped it in silence.</summary>
     public List<string> SizeToText { get; } = [];
     public List<string> Notes { get; } = [];
+    /// <summary>Top-level comments given another size, wrapped anew (docs/diagram-layout.md 7z):
+    /// the router writes it into the saved VI, found by its text.</summary>
+    public List<LayoutCommentSize> CommentSizes { get; } = [];
     /// <summary>Where every moved object is expected to end up, by <see cref="DObject.Key"/>.</summary>
     public Dictionary<string, Box> Predicted { get; } = new(StringComparer.Ordinal);
     /// <summary>The expected outline of the top-level diagram's contents.</summary>
@@ -110,6 +114,8 @@ internal static class DiagramLayout
     public const int SwapGain = 16;
     /// <summary>The tallest node that changes places with its neighbour (7v).</summary>
     public const int SwapMaxH = 40;
+    /// <summary>What a comment's box holds beside its text, left and right together (7z).</summary>
+    public const int CommentPadW = 8;
 
     private static readonly HashSet<string> Arrangeable = new(StringComparer.Ordinal)
         { "WhileLoop", "ForLoop", "CaseStructure", "EventStructure", "DisableStructure" };
@@ -196,6 +202,8 @@ internal static class DiagramLayout
         public LayoutPlan Plan { get; } = plan;
         public Dictionary<DObject, StructShape> Shapes { get; } = [];
         public Dictionary<DObject, Box> Final { get; } = [];
+        /// <summary>Comments placed at another size than they had (7z).</summary>
+        public Dictionary<DObject, (int W, int H)> TextSizes { get; } = [];
     }
 
     public static LayoutPlan Plan(DiagramModel model, bool bands = true)
@@ -213,6 +221,10 @@ internal static class DiagramLayout
             : (movable.Min(o => o.Box.L - o.Overhang.L), movable.Min(o => o.Box.T - o.Overhang.T));
         Place(ctx, model.Top, top, origin.Item1, origin.Item2);
         plan.PredictedTop = new Box(origin.Item1, origin.Item2, top.W, top.H);
+        // comments of the top level placed at another size: the router writes it into the file (7z)
+        foreach (var (t, size) in ctx.TextSizes)
+            if (t.Text is { Length: > 0 } text && model.Top.Objects.Contains(t))
+                plan.CommentSizes.Add(new LayoutCommentSize(text, size.W, size.H));
 
         foreach (var d in model.Diagrams.Values.OrderBy(d => d.Depth))
         {
@@ -747,32 +759,38 @@ internal static class DiagramLayout
                 var placedNow = a.Pos.Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
                 var content = Box.Union(placedNow);
                 var sb = Extent(ctx, s, a.Pos[s].X, a.Pos[s].Y);
-                var e = Extent(ctx, t, 0, 0);
                 var right = t.Box.L + t.Box.W / 2 > s.Box.L + s.Box.W / 2;
-                Box Beside(bool r) => r ? new Box(sb.R + ColumnGap, sb.T, e.W, e.H) : new Box(sb.L - ColumnGap - e.W, sb.T, e.W, e.H);
-                // beside it on its own side, sliding up that side as far as the diagram goes before
-                // the other side is tried: LayoutCheck Main's note found the left of the consumer
-                // loop full of the wires climbing to the producer, and went to the far right of
-                // the diagram while the top left stood empty
-                var candidates = new List<(Box B, int Rank)>();
-                foreach (var (side, rank) in new[] { (right, 0), (!right, 1000) })
-                    for (var k = 0; k == 0 || Beside(side).T - k * 12 >= content.T; k++)
-                        candidates.Add((Beside(side).Offset(0, -k * 12), rank + k));
-                candidates.Add((right ? new Box(sb.R - e.W, sb.T - RowGap - e.H, e.W, e.H) : new Box(sb.L, sb.T - RowGap - e.H, e.W, e.H), 2000));
-                candidates.Add((right ? new Box(sb.L, sb.T - RowGap - e.H, e.W, e.H) : new Box(sb.R - e.W, sb.T - RowGap - e.H, e.W, e.H), 2001));
                 Box? best = null;
+                (int W, int H) bestSize = (t.Box.W, t.Box.H);
                 var bestCost = long.MaxValue;
-                foreach (var (c, rank) in candidates)
+                // its own size and the other widths its text wraps to (7z)
+                foreach (var (size, sizeRank) in CommentSizes(t).Select((z, i) => (z, i)))
                 {
-                    if (placedNow.Any(p => p.Overlaps(c, RowGap))) continue;
-                    var u = Box.Union([content, c]);
-                    // a wire through it first, then growth, then the preference order
-                    var cost = wireBoxes.Count(w => w.B.Overlaps(c)) * 1_000_000_000L
-                             + ((long)u.W * u.H - (long)content.W * content.H) * 4 + rank;
-                    if (cost < bestCost) { bestCost = cost; best = c; }
+                    var e = new Box(0, 0, size.W, size.H);
+                    Box Beside(bool r) => r ? new Box(sb.R + ColumnGap, sb.T, e.W, e.H) : new Box(sb.L - ColumnGap - e.W, sb.T, e.W, e.H);
+                    // beside it on its own side, sliding up that side as far as the diagram goes before
+                    // the other side is tried: LayoutCheck Main's note found the left of the consumer
+                    // loop full of the wires climbing to the producer, and went to the far right of
+                    // the diagram while the top left stood empty
+                    var candidates = new List<(Box B, int Rank)>();
+                    foreach (var (side, rank) in new[] { (right, 0), (!right, 1000) })
+                        for (var k = 0; k == 0 || Beside(side).T - k * 12 >= content.T; k++)
+                            candidates.Add((Beside(side).Offset(0, -k * 12), rank + k));
+                    candidates.Add((right ? new Box(sb.R - e.W, sb.T - RowGap - e.H, e.W, e.H) : new Box(sb.L, sb.T - RowGap - e.H, e.W, e.H), 2000));
+                    candidates.Add((right ? new Box(sb.L, sb.T - RowGap - e.H, e.W, e.H) : new Box(sb.R - e.W, sb.T - RowGap - e.H, e.W, e.H), 2001));
+                    foreach (var (c, rank) in candidates)
+                    {
+                        if (placedNow.Any(p => p.Overlaps(c, RowGap))) continue;
+                        var u = Box.Union([content, c]);
+                        // a wire through it first, then growth, then the preference order
+                        var cost = wireBoxes.Count(w => w.B.Overlaps(c)) * 1_000_000_000L
+                                 + ((long)u.W * u.H - (long)content.W * content.H) * 4 + rank + sizeRank * 400L;
+                        if (cost < bestCost) { bestCost = cost; best = c; bestSize = size; }
+                    }
                 }
                 if (best is not { } b) continue;
-                a.Pos[t] = (b.L - e.L, b.T - e.T);
+                if (bestSize != (t.Box.W, t.Box.H)) ctx.TextSizes[t] = bestSize;
+                a.Pos[t] = (b.L + t.Overhang.L, b.T + t.Overhang.T);
                 notes.Remove(t);
             }
         }
@@ -1037,18 +1055,25 @@ internal static class DiagramLayout
                 if (rest.Count == 0) continue;
                 var box = Box.Union(rest);
                 if (e.L >= box.L && e.R <= box.R && e.T >= box.T && e.B <= box.B) continue;
-                if (e.W > box.W || e.H > box.H) continue;
-                (int X, int Y)? best = null;
-                var bestD = long.MaxValue;
-                for (var cy = box.T; cy + e.H <= box.B; cy += 4)
-                    for (var cx = box.L; cx + e.W <= box.R; cx += 8)
-                    {
-                        var c = new Box(cx, cy, e.W, e.H);
-                        if (rest.Any(r => r.Overlaps(c, LabelGap)) || wiresNow.Any(w => w.Overlaps(c))) continue;
-                        var dist = (long)(cx - e.L) * (cx - e.L) + (long)(cy - e.T) * (cy - e.T);
-                        if (dist < bestD) { bestD = dist; best = (cx, cy); }
-                    }
-                if (best is { } p) a.Pos[t] = (a.Pos[t].X + p.X - e.L, a.Pos[t].Y + p.Y - e.T);
+                // at its own size first, else wrapped to another width (7z)
+                foreach (var (w, h) in CommentSizes(t))
+                {
+                    if (w > box.W || h > box.H) continue;
+                    (int X, int Y)? best = null;
+                    var bestD = long.MaxValue;
+                    for (var cy = box.T; cy + h <= box.B; cy += 4)
+                        for (var cx = box.L; cx + w <= box.R; cx += 8)
+                        {
+                            var c = new Box(cx, cy, w, h);
+                            if (rest.Any(r => r.Overlaps(c, LabelGap)) || wiresNow.Any(wb => wb.Overlaps(c))) continue;
+                            var dist = (long)(cx - e.L) * (cx - e.L) + (long)(cy - e.T) * (cy - e.T);
+                            if (dist < bestD) { bestD = dist; best = (cx, cy); }
+                        }
+                    if (best is not { } p) continue;
+                    if ((w, h) != (t.Box.W, t.Box.H)) ctx.TextSizes[t] = (w, h);
+                    a.Pos[t] = (a.Pos[t].X + p.X - e.L, a.Pos[t].Y + p.Y - e.T);
+                    break;
+                }
             }
         }
 
@@ -2197,7 +2222,33 @@ internal static class DiagramLayout
         frame.Objects.Where(o => o.IsText && o.Box.W >= owner.Box.W * 0.7 && o.Box.T - owner.Box.T < 45).ToHashSet();
 
     private static (int W, int H) Size(Context ctx, DObject o) =>
-        ctx.Shapes.TryGetValue(o, out var s) ? (s.W, s.H) : (o.Box.W, o.Box.H);
+        ctx.Shapes.TryGetValue(o, out var s) ? (s.W, s.H)
+        : ctx.TextSizes.TryGetValue(o, out var ts) ? ts : (o.Box.W, o.Box.H);
+
+    /// <summary>The sizes a comment can take, its own first: its text wrapped at other widths, as
+    /// LabVIEW wraps a comment whose box is not sized to its text (measured 2026-12-02 on Status
+    /// Updated's comment, 164 x 72 in four lines, set to 340 x 32 in the file: two lines). The
+    /// margins are the comment's own: what its box holds beyond its lines.</summary>
+    internal static IEnumerable<(int W, int H)> CommentSizes(DObject t)
+    {
+        yield return (t.Box.W, t.Box.H);
+        if (t.Text is not { Length: > 0 } text || t.Box.W < 40) yield break;
+        // a one-line comment stays one line: wrapped into three, DQMH's banner "Note: Do not modify
+        // or remove the DQMH labels" went beside the request VIs' code and LabVIEW took four of
+        // their wires back. Only a block of several lines is wrapped anew
+        if (t.Box.H <= TextMetrics.LineHeight + 6) yield break;
+        var own = TextMetrics.WrappedLines(text, Math.Max(1, t.Box.W - CommentPadW));
+        var padH = Math.Max(6, t.Box.H - own * TextMetrics.LineHeight);
+        var widest = TextMetrics.Lines(text).Max(l => TextMetrics.Width(l)) + CommentPadW;
+        var seen = new HashSet<int> { own };
+        for (var w = Math.Max(80, t.Box.W / 2); w <= Math.Min(widest, Math.Max(2 * t.Box.W, 480)); w += 16)
+        {
+            var lines = TextMetrics.WrappedLines(text, w - CommentPadW);
+            if (!seen.Add(lines)) continue;
+            // the narrowest width that still fits these lines
+            yield return (w, lines * TextMetrics.LineHeight + padH);
+        }
+    }
 
     /// <summary>What an object covers at (x, y): itself and its label.</summary>
     private static Box Extent(Context ctx, DObject o, int x, int y)

@@ -700,7 +700,47 @@ def trees(root, geo, hot, skip):
     return tables, why
 
 
+def comment_text(raw):
+    """A heap comment's text as the planner reads it: its quotes off, white space as one blank."""
+    t = (raw or "").strip()
+    if len(t) >= 2 and t[0] == '"' and t[-1] == '"':
+        t = t[1:-1]
+    # an escaped quote or line break as pylabview writes it, and a real one
+    t = t.replace('\\"', '"').replace("\\n", " ").replace("\\r", " ")
+    return " ".join(t.split())
+
+
+def comment_sizes(text, sizes):
+    """Give the top-level comments the planner wrapped anew their size: the bounds of each free
+    label whose text matches, its top-left corner kept. LabVIEW wraps a comment's text to its
+    box on load (measured 2026-12-02: Status Updated's 164 x 72 comment set to 340 x 32 came up
+    in two lines). -> (text, count)"""
+    count = 0
+    for size in sizes:
+        want = " ".join(size["text"].split())
+        def bounds(m):
+            t, l, _, _ = (int(v) for v in m.group(2).split(","))
+            return "%s(%d, %d, %d, %d)" % (m.group(1), t, l, t + size["h"], l + size["w"])
+        pattern = (r'(<SL__arrayElement class="label" uid="\d+">\s*<objFlags>\d+</objFlags>\s*'
+                   r'(?:<howGrow>\d+</howGrow>\s*)?<bounds>)\(([-\d, ]+)\)(?=</bounds>(?:(?!</SL__arrayElement>).)*?'
+                   r'<text>(?P<txt>(?:(?!</text>).)*)</text>)')
+        for m in re.finditer(pattern, text, flags=re.S):
+            if comment_text(m.group("txt")) != want:
+                continue
+            text = text[:m.start()] + bounds(m) + text[m.end():]
+            count += 1
+            break
+    return text, count
+
+
 def main(argv):
+    argv = list(argv)
+    comments = []
+    if "--comments" in argv:
+        i = argv.index("--comments")
+        import json
+        comments = json.load(open(argv[i + 1], encoding="utf-8"))
+        del argv[i:i + 2]
     if len(argv) < 2:
         print(__doc__)
         return 2
@@ -759,6 +799,12 @@ def main(argv):
     routed, why = (({}, collections.Counter()) if os.environ.get("LVBD_NO_TREES") == "1"
                    else trees(root, geo, hot, set(tables)))
     tables.update(routed)
+    resized = 0
+    if comments:
+        text, resized = comment_sizes(open(heap_path, encoding="utf-8", newline="").read(), comments)
+        if resized:
+            open(heap_path, "w", encoding="utf-8", newline="").write(text)
+    print("comments %d" % resized)
     if not tables:
         print("fans %d, wires rewritten 0" % sum(1 for w in fans.values() if len(w) >= 2))
         print("detours 0")

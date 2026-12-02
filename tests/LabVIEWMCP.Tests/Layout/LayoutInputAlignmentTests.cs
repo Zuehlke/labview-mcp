@@ -138,6 +138,7 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
         // 27 of 83 since 7p: DQMH's Close Module, its fixture new then, brings two of its own
         // 28 of 86 since 7s: Start Session's fixture brings its error in, bent before 7s too; a
         // Bundle's cluster input, entered from above, is no longer counted
-        Assert.True(bent <= 28, $"{bent} of {all} input wires bent; 28 of 86 on 2026-12-01");
+        // 29 of 90 since 7z: the Logger's Do.vi fixture brings its Log Line Msg, bent before 7z too
+        Assert.True(bent <= 29, $"{bent} of {all} input wires bent; 29 of 90 on 2026-12-02");
     }
 }
