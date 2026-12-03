@@ -200,3 +200,6 @@ run_id,workflow,created_at,event,conclusion,run_attempt,tag
 46592475394,verify-release.yml,2026-12-01T06:42:02Z,schedule,success,1,v3.3.6
 46626882278,release.yml,2026-12-01T10:28:14Z,push,success,1,v3.3.8
 46826640066,verify-release.yml,2026-12-02T06:41:39Z,schedule,success,1,v3.3.8
+46910975543,release.yml,2026-12-02T15:08:38Z,push,success,1,v3.4.0
+46952684499,release.yml,2026-12-02T19:30:32Z,push,success,1,v3.4.2
+47052126770,verify-release.yml,2026-12-03T06:42:44Z,schedule,success,1,v3.4.2
