@@ -67,7 +67,8 @@ public sealed class DiagramLayoutCheckTests
 
     /// <summary>
     /// The TDMS File Path wire runs at its control's height to the consumer loop, past the Samples
-    /// array constant hanging on Create User Event - and was drawn through the constant.
+    /// array constant hanging on Create User Event - and was drawn through the constant. Since 7af
+    /// the control stands just before the loop, so the run is that stretch alone.
     /// </summary>
     [Fact]
     public void A_constant_keeps_out_of_the_run_of_a_wire_passing_it()
@@ -75,10 +76,13 @@ public sealed class DiagramLayoutCheckTests
         var model = Main.Value;
         var plan = DiagramLayout.Plan(model);
         var path = model.Top.Objects.Single(o => o.Index == 17);
+        var loop = model.Top.Objects.Single(o => o.Index == 18);
         var samples = model.Top.Objects.Single(o => o.Index == 8);
-        var y = plan.Predicted[path.Key].T + path.Box.H / 2;
+        var p = plan.Predicted[path.Key];
+        var y = p.T + path.Box.H / 2;
         var s = Extent(samples, plan.Predicted[samples.Key]);
-        Assert.True(s.B <= y - DiagramLayout.Corridor || s.T >= y + DiagramLayout.Corridor,
+        Assert.True(s.R <= p.R || s.L >= plan.Predicted[loop.Key].L
+                    || s.B <= y - DiagramLayout.Corridor || s.T >= y + DiagramLayout.Corridor,
             $"Samples constant {s.T}..{s.B}, the TDMS File Path wire at {y}");
     }
 

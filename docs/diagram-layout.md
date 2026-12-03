@@ -2598,3 +2598,229 @@ change. All 241 layout tests pass.
 - Live, Cold_10 with a fresh LabVIEW: Start Module 1320 x 587 -> 1313 x 401, the error wire
   straight from `error in` to `error out`; Stop Module 2128 x 667 -> 2128 x 596. All 82 main
   diagrams together 29.65 -> 24.52 Mpx (-17.3 %, before this step -16.2 %).
+
+### 7af. Terminals stand by their nodes; ColumnGap 28, measured against hand-made layouts, 2026-12-03
+
+**The user's request.** Tune the engine towards layouts the user rates good to very good: the
+GUI and login-popup libraries of a customer project (167 VIs, DQMH modules, a TestStand
+UI, drawn by hand or by Delacor's scripting). The wires, and where controls and indicators stand,
+matter as much as the size.
+
+**Method.** Every VI was dumped (`lvbd_layout_dump`, `LABVIEWMCP_LAYOUT_DUMP`, dry runs) and the
+reference positions compared with our plan offline, per VI and summed: area of the top level,
+data-wire crossings (`DataCrossings`), the horizontal gap between a node and the next it feeds,
+tight pairs (`LayoutDensityTests.TightPairs`, 8 px) and how far a control stands before its first
+reader (an indicator after its writer). The spacing constants were swept in a scratch copy where
+they were writable. The customer dumps are not committed.
+
+| | reference | before | after |
+|---|---|---|---|
+| summed area (Mpx) | 67.8 | 64.7 | 66.6 |
+| data-wire crossings | 109 | 363 | 183 |
+| median gap node -> next node (px) | 39.5 | 28 | 30 |
+| median gap control -> reader (px) | 69 | 110 | 40 |
+| median gap writer -> indicator (px) | 32 | 24 | 28 |
+
+**What the spacing could not do.** RowGap 18-24, ColumnGap 24-40, TerminalGap 8-12 and
+ConstantGap 10-14 moved the crossings between 350 and 374: none of them is where they come from.
+The crossings came from the controls: on the top level every control had column 0 and every
+indicator the last column, so in `SequenceViewDebugPanel.vi` sixteen controls, each read by one
+Invoke Node of a chain 4000 px long, sent their wires across the whole chain (134 crossings; the
+reference: 1, each control under its Invoke Node). `CheckButtonEvent.vi`: six indicators at the
+right edge, their wires across two large structures; the reference puts each beside its writer.
+
+**Change, terminals.** `TerminalsNearTheirNodes`, after the column swaps: a control stands just
+before its first reader, an indicator just after its writer, when it stood more than
+`ControlReach` (64 px) away. Tried in this order: level with the terminal it is wired to
+(`ColumnGap` off, ±32 px), then under, then over the node with its edge `2 x StackGap` past the
+node's - the reference's control under an Invoke Node. A spot is taken only when it lands on no
+object or comment (`StackGap`), on no straight run of another wire (`Corridor`), its own wire runs
+past no object, and the data wires cross no more than before. `error in` and `error out` stay
+where the rail starts and ends. Notes anchored to the terminal go with it.
+- First tried with comments left out of the obstacles: a control landed in DQMH's note over a
+  frame (`A_label_above_its_node_takes_no_column_width`). With its own wire unchecked: LayoutCheck
+  Main's TDMS File Path ran through the Samples constant.
+
+**Change, ColumnGap 24 -> 28.** At 32 the area matched the reference (68.0 Mpx), but Bank's DQMH
+Main.vi planned 1817 px wide, past the 1780 px of the 2026-10-18 reviews. 28 keeps that budget
+and every other test.
+
+**Measured.**
+- Over the 46 layout fixtures of the tests (at ColumnGap 24): 39 terminals move, crossings fall in 7 fixtures
+  (ATM Update Panel 45 -> 21, LayoutCheck Main 13 -> 7, MP3 Synthesize 529 -> 492) and rise in
+  one (read-csv-baseline 2 -> 3). Update Panel is no longer `tooDense`.
+- `LayoutTerminalPlacementTests` (new): TDMS File Path before the consumer loop (407 px before it
+  until now), New Balance after the Select (455 px after until now); both fail without the change.
+  `A_constant_keeps_out_of_the_run_of_a_wire_passing_it` now takes the wire's x-range into account
+  (the control no longer runs past the constant at all).
+- Whole test suite: 4864 passed.
+
+### 7ag. A layout never leaves a VI LabVIEW cannot load: two defects and a load check, 2026-12-03
+
+Symptom: laying out the GUI and login-popup libraries of a customer project (165 VIs, the reference
+set of 7af), five VIs no longer opened. `lvai_exec_state` answered -1 with "LabVIEW load error
+code 6" for both `Main.vi`s and a process VI (`Process.vi` below), and "load error code 1" for two TestStand VIs
+(`Get Engine Reference.vi`, `Launch_Sequence.vi`). The old engine did the same; the originals open.
+Code 6 went away with `routeFans: false`, code 1 did not.
+
+**Load error code 6 - the constant-fan pass rewrote a wire LabVIEW saved in the TAP form.** Bisected
+offline (extract, run `lvbd_fan_route.py` on the heap, keep a subset of its tables, rebuild, open):
+the tree pass was not involved (`LVBD_NO_TREES=1` still failed), and ONE table of 35 broke
+`Process.vi` - a constant's wire LabVIEW had saved as `04 01 02 08 00 00 35 1B` (four joints,
+k = 1, a tap at joint 2, n-2 lengths: wire_tree.parse) and the fan pass rewrote as the two-ended
+`04 08 00 00 18 1B`. Writing the table by hand settled it is the FORMAT, not the geometry:
+
+| signal 3456 | table | load |
+|---|---|---|
+| LabVIEW's | `040102080000351B` | 1 |
+| our geometry, tap form | `040102080000181B` | 1 |
+| LabVIEW's geometry, two-ended | `04080000351B` | code 6 |
+| a third, two-ended | `04080000301B` | code 6 |
+
+LabVIEW saves many constant wires so (9 in Process.vi, 81 in the GUI's Main.vi, 43 in the login popup's, as
+saved after our layout), with `02 01 00 08` for a straight one. Why it chooses the form is not
+known. The fan pass is the only pass that rewrote a table without decoding it - the detour pass and
+the spread step take only tables `_segments` reads, which a tap table never is (its lengths do not
+add up). The fix gives the fan pass the same rule: a constant's wire is rewritten only when its
+saved table is two-ended and drawn from the constant (termList[0]). With it the three VIs open
+after full routing (fans 10 -> 7 in Process.vi).
+
+**Load error code 1 - pylabview wrote a type descriptor past 0x7FFF bytes with a 2-byte size.** A
+pure extract + rebuild of the untouched original, no step of ours in between, already failed: the
+layout's fit-view rebuild only exposed it. A block dump named the bytes: NI TestStand's "TestStand
+API Numeric Constants" enum (1291 labels, 39 kB) is written by LabVIEW with the 4-byte form of the
+size field (`80 00 9A 17`), upstream wrote `9A 13`, the reader took the high bit for the 4-byte
+flag, and every later descriptor of VCTP came back empty ("TypeDesc 31 type 0x00 data size 0").
+LabVIEW's rule, read off its own save: a main-list descriptor's 4-byte value is its whole length (2
+more than the 2-byte value), a NESTED one's 4 more. `patches.json` `td-size-4byte-main`,
+`-nested` and `-bin` write it so; the rebuilt VCTP is then byte-identical to LabVIEW's, the password
+block matches again, and the VI opens. The composer hit the same defect: `lvai_create_typedef` of a
+1200-label enum failed on its carrier VI with load error code 1 until the patch.
+
+**The load check.** Whatever the next defect is, a layout must not be the step that leaves a file
+LabVIEW refuses. LabVIEW's save of the layout is copied aside before the pylabview steps (strip,
+router, window view); when they changed the file, it is opened (`ExecStateTools.ReadAsync`).
+Refused with a load error: LabVIEW's save goes back (`postLayoutUndone`, the layout kept without
+those steps) and is opened in turn; refused again: the backup goes back, `ok: false`,
+`errorKind: loadFailed`. A VI that opens BROKEN is not this check's business.
+
+Tests: `PylabviewLargeTypeDescriptorTests` round-trips `Fixtures/large-typedesc/Large Enum.ctl` (a
+1200-label typedef LabVIEW 2026 saved itself; its VCTP holds a main-list typedef, the enum nested in
+it and a main-list enum, all past 0x7FFF) and demands a byte-identical VCTP; unpatched it differs.
+The customer VIs that showed both defects are not in the repository.
+
+### 7ah. Columns even out, the rail sits inside the tallest frame, terminal columns move as one, 2026-12-03
+
+Measured against the hand-made layouts of 7af: the GUI library's Main.vi came out at 2949 x 1608
+against NI's clean-up at 1705 x 934. Per frame, two causes stood out:
+
+- **Tall columns.** By longest path every node an event frame only writes the panel with - a Local
+  Variable, a Property Node - took the same column: seven of them stacked 285 px high in one frame,
+  where the reference keeps such frames 40 to 173 px high. `Balance` moves a FREE node (a sink fed
+  by the code, a source feeding it, or one wired to nothing but constants; never on the error chain,
+  never a terminal or what feeds the right border) out of the tallest column into the lowest one
+  within `BalanceReach` (1), a new last column included, while that lowers the tallest column. In
+  frames only, and each frame is arranged both ways and keeps the lower (`LowerOf`): evened out
+  in every frame, DQMH's event structure (NI clean-up fixture) came out 394 px high against 370,
+  a node moved to a new column the rail then had to pass. Main.vi 4559k -> 4376k px2; all 167
+  VIs 65474k -> 64088k, 166 -> 164 data-wire crossings (both with the rest of 7ah-7ak in place).
+- **The rail across all frames.** Every frame's rail at one height made a structure as high as the
+  highest code over a rail plus the deepest under one: 262 + 121 px in the event structure, 497 px
+  against 242. The structure is now as high as its tallest frame, and the rail goes where the most
+  frames meet it inside that; the others come as close as they can and their error wire bends once.
+  Main.vi 4376k -> 4193k; on the DQMH fixture it changes nothing.
+- **Terminal columns.** A column of terminals all wired to one node (12 references into an In Place
+  Element's border nodes) moved one by one by 7af; the ones the node's input pitch had no room for
+  went into a second column. They now move as one block, or stay - only where the node's inputs
+  stand closer than the terminals can stack: everywhere, a login dialog's state machine crossed 6
+  wires more.
+
+### 7ai. The staircase, 2026-12-03
+
+The user's decision of that day, after seeing the comparison: our layout may take the reference's
+denser style, backward wires included. NI's clean-up keeps every frame of the message case about
+500 px wide and puts what follows a wide structure UNDER it, a little right; our columns made the
+same case 1026 px wide. `FoldWide` tries target widths from the widest frame down in `FoldStep`
+(20) steps; each frame wider than the target is folded - its right part, at a cut no node straddles,
+moved left onto an indent (`FoldIndent` 28) of the part before and down only as far as it must
+(`FoldGap` 30) - up to three times; the target with the smallest structure area is kept where it
+saves `FoldPenalty` percent (20). At 0 and 10 DQMH's Initialize frame ran a wire back and a case
+selector lost its free run (`LayoutDqmhFrameworkTests`). DQMH Main (NI clean-up fixture): message
+case 686 -> 558 px wide, top case 942 x 1119 -> 814 x 1083 (`LayoutStaircaseTests`). The GUI's
+Main.vi 4193k -> 3919k px2. All 167 VIs: backward wires 115 -> 173 (the reference has 332).
+Alone, without 7ah, the staircase changes nothing on that Main.vi.
+
+### 7aj. A frame note never goes under its code, 2026-12-03
+
+A frame note goes above the code or beside it at the frame's top, and rather makes the frame
+taller (the user's decision of 2026-12-03). Until then `FitNotes` took the first free spot scanning
+down and, short of room, grew a frame a few px where the note fitted UNDER its code (Stop
+Module 2026-10-19): once the staircase narrowed DQMH Main's message case, Start Measurement's note
+went beside its code 150 px down. Now every `Fit` is capped at the code's top, the "under the code"
+fallback is gone, and when a frame's code moves down for another frame's notes, notes stay at the
+frame's top. Main.vi with all of 7ah-7ak: 2650 x 1479 = 3919k px2 (NI's clean-up 1705 x 934,
+1592k).
+
+### 7ak. Sources and side parts on the top level, 2026-12-03
+
+The GUI's Main.vi set side by side with NI's clean-up, top level only:
+
+- **Sources.** Two static VI references feeding only the big case stood in the first column, and
+  the compaction, finding no wire into them, slid them 740 px left of the case. A top-level node
+  with no input wire at all that feeds the code (`IsTopSource`; not a constant, not a terminal)
+  now takes the column before its earliest consumer, as an off-chain structure already did, and
+  the compaction keeps it right of the column before its own. Main.vi: data-wire crossings 16 -> 9,
+  area 3897k -> 3919k. A node fed only by HANGING constants is no source: counted as one, a Bundle By
+  Name in four DQMH API VIs went down before their case and made each 57 px taller.
+- **Side parts.** A part of the top level wired to nothing else - at most four nodes, no terminal,
+  nothing on the error chain - moves as a whole to the columns where it adds the least width and
+  still fits under the tallest column (`ShiftSideParts`). Main.vi's unwired 215 px disable
+  structure went from the first columns to beside the last case, where NI's clean-up has it too,
+  and a disable structure with the property node it feeds next to the registration call: 2712 ->
+  2636 px wide.
+
+On all 167 VIs only the two Main.vi change. What is left on the top level is the case itself:
+1126 x 1418 against 880 x 904, its frames' insides (the event structure 466 px high against 242).
+
+### 7al. Frames chosen together, parts closed up, wires given room, 2026-12-03
+
+The user's review of a customer GUI's DQMH `Main.vi` against its hand-made original (1705 x 934;
+7ak left it at 2636 px wide). Everything here is a rule of the engine, none names a VI.
+
+- **Shapes are chosen for the whole diagram.** Every structure keeps a Pareto front of its shapes
+  (frame variant x width x shared rail x height); a coordinate descent over those fronts takes the
+  one that makes the TOP level cheapest, where cost is area x (1 + (10 x crossings + 30 x backward
+  wires) / 1000). The diagram the search found is kept with the shapes it was made of: arranged
+  once more, shapes left from rejected trials gave a larger one.
+- **Beside a dominant structure the parts close up** (`CompactSides`), and so does every frame
+  variant (`CompactX`). A gap keeps 8 px per extra wire it carries and is never wider than it was.
+- **What is wired to nothing goes out of the way**: a group on the top level to the top beside the
+  structure, a node in a frame to the column that stays lowest with it.
+- **A feeder stands level with the tunnel it feeds**, its own exclusive feeders with it; a
+  Register For Events node may leave the rail for that. Feeder and consumer of one wire share a row.
+- **Merge Errors sits on the rail by its output**, and a handler the chain only ends in goes below.
+- **Loops**: parallel loops in one column are equally wide, left edges aligned, and keep the order
+  their author gave them (a DQMH Main has its event handling loop on top). A loop is not folded.
+  i and the stop terminal stand in free bottom corners; the node that feeds only the stop terminal
+  stands in the terminals' row.
+- **A comment follows the node it stood at.**
+- **A wire belongs to the constant whose corner it starts at**: of two constants stacked without a
+  gap the lower one's wire starts on the upper one's bottom edge and was given to the upper one.
+- **The fan router keeps 10 px off the node a vertical runs into**, where the gap has the room.
+
+Measured, plan only, on the 167 hand-made VIs of that project: area 59 325k against their 67 757k,
+156 crossings against 109, 219 backward wires against 332, no error. The Main.vi in LabVIEW:
+2062 x 1240, 7 crossings and 3 backward wires on the top level against 9 and 2.
+
+Not gained: height. The message case's height is its six tallest frames (454 px with their labels
+against 371), the event structure's a plateau of frames around 240, and the process loop's its six
+left tunnels. Pair moves in the descent (`DescendPairs`) and moving the code right for i
+(`LoopPush`) gained nothing there and are off.
+
+**16 of the 233 layout tests fail with this engine and are not yet looked at** - some expect what
+a rule above changed on purpose (Merge Errors by its input), the others are open.
+
+Measured the same day: a node moved in the block-diagram heap alone (its `bounds`, no wire table
+touched), rebuilt with pylabview, loads in LabVIEW 2026 with every wire still attached - LabVIEW
+bends the stale wires to the new place. Extract 1.0 s, rebuild 1.9 s, against 4.4 s (median) and
+12.6 s (mean) a VI for the scripted layout, of which planning is 3 %.

@@ -203,6 +203,30 @@
       "replace": "                    identStr = subelem.text\r\n                    self.ident = (identStr or \"\").encode(self.vi.textEncoding)\r\n",
       "why": "A Tag type descriptor whose Ident is the EMPTY string is exported as <Ident /> - ElementTree reads its text as None - and read back with ident None, so the rebuild dies in prepareRSRCData: `strlen = len(self.ident)` -> \"object of type 'NoneType' has no len()\". NI Vision's IMAQ Image refnum carries exactly such a tag (its User Defined Tag Flatten refnum names it as its client). It only became reachable with usrdeftagflt-type-name: before that, no VI holding an IMAQ Image extracted at all. Measured 2026-11-13 on Acquire Single Image (Snap).vi of the NI-IMAQdx examples: extract, rebuild failed with that error; patched, the rebuild goes through.",
       "upstream": "not reported yet. Remove this entry once upstream maps an empty <Ident /> to b'' - the Find spans the two lines such a fix rewrites."
+    },
+    {
+      "id": "td-size-4byte-main",
+      "file": "pylabview/LVdatatype.py",
+      "find": "        data_buf += self.prepareRSRCDataFinish()\r\n\r\n        data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)\r\n",
+      "replace": "        data_buf += self.prepareRSRCDataFinish()\r\n\r\n        data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
+      "why": "A type descriptor whose whole length passes 0x7FFF is written by LabVIEW with the 4-byte form of its size field (top bit set, as readVariableSizeFieldU2p2 reads it), and upstream writes it in 2 bytes whatever the size - the high bit then reads as the 4-byte flag and every later type descriptor of VCTP is lost (\"TypeDesc 31 type 0x00 data size 0\"). NI TestStand's 'TestStand API Numeric Constants' enum (1291 labels, 39 kB) is such a type: a pure extract + rebuild of a VI holding it, nothing edited, failed to load in LabVIEW 2026 with load error code 1 (Get Engine Reference.vi of a customer project, 2026-12-03, lvai_layout_diagram's fit-view rebuild). Measured on LabVIEW's own save: a main-list descriptor's 4-byte value is the whole length (2 more than the 2-byte one), a NESTED one's 4 more (`80 00 9A 17` where upstream wrote `9A 13`); with both entries the rebuilt VCTP is byte-identical to LabVIEW's and the VI loads.",
+      "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
+    },
+    {
+      "id": "td-size-4byte-bin",
+      "file": "pylabview/LVdatatype.py",
+      "find": "                data_buf = bin_fh.read()\r\n            data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)\r\n",
+      "replace": "                data_buf = bin_fh.read()\r\n            data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
+      "why": "The same 4-byte size field for a type descriptor read back from a Format=\"bin\" file (td-size-4byte-main).",
+      "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
+    },
+    {
+      "id": "td-size-4byte-nested",
+      "file": "pylabview/LVdatatype.py",
+      "find": "            norm_obj_len = len(data_buf) + 4\r\n        data_head = int(norm_obj_len).to_bytes(2, byteorder='big', signed=False)\r\n",
+      "replace": "            norm_obj_len = len(data_buf) + 4\r\n        data_head = (int(norm_obj_len).to_bytes(2, byteorder='big', signed=False) if norm_obj_len <= 0x7FFF else int((norm_obj_len + (4 if isGreaterOrEqVersion(ver, 8,0,0,1) else 2)) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
+      "why": "The nested form of td-size-4byte-main: LabVIEW's 4-byte value of a nested type descriptor is 4 more than the 2-byte one would be (measured, file version 25; the pre-8.0 branch takes the main-list rule, unmeasured).",
+      "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
     }
   ]
 }

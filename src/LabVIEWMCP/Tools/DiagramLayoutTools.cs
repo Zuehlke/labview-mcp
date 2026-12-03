@@ -43,6 +43,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         clean-up skips it). Our layout is always kept: a plan too dense for our engine is reported as
         `tooDense`, a saved result whose wires come out tangled as `tangled`. LabVIEW's Clean Up Diagram
         is no longer tried for them (switched off, LABVIEWMCP_NI_FALLBACK=1 on the server turns it back on).
+        The saved file is opened again: one LabVIEW cannot load gets LabVIEW's own save of the
+        layout back (`postLayoutUndone`), or the backup (`errorKind: loadFailed`).
         Needs no project open; for many VIs use lvai_layout_diagrams.
         """)]
     public async Task<string> LayoutDiagramAsync(
@@ -203,6 +205,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                         ["after"] = (answer["after"] ?? answer["planned"])?.DeepClone(),
                         ["landedOff"] = answer["landedOff"]?.DeepClone(), ["layoutEngine"] = answer["layoutEngine"]?.DeepClone(), ["tangledFallback"] = answer["tangledFallback"]?.DeepClone(),
                         ["backupPath"] = answer["backupPath"]?.DeepClone(),
+                        ["postLayoutUndone"] = answer["postLayoutUndone"]?.DeepClone(),
                         ["ms"] = t.ElapsedMilliseconds,
                         ["timingsMs"] = answer["timingsMs"]?.DeepClone(),
                     };
@@ -418,6 +421,12 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 }
                 Lap("verify");
             }
+            // LabVIEW's own save of the layout: what is put back when a later pylabview rewrite of
+            // the file (strip, router, view) leaves one LabVIEW cannot load (step 6)
+            var savedByLabview = Path.Combine(work, "saved-by-labview" + Path.GetExtension(vi));
+            File.Copy(vi, savedByLabview, overwrite: true);
+            var savedStamp = File.GetLastWriteTimeUtc(vi);
+
             // ---- 5. no compiled code may stay in a VI we wrote - and a pylabview edit must not run
             // under a VI LabVIEW holds, or LabVIEW keeps serving the copy it holds
             if (!compiledBefore && BulkTools.ContainsCompiledCode(vi))
@@ -468,6 +477,13 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
 
             measured:
 
+            // ---- 6. the file as left on disk must still LOAD: a pylabview rewrite of it is
+            // checked by opening it (docs/diagram-layout.md 7ag)
+            if (File.GetLastWriteTimeUtc(vi) != savedStamp
+                && !await LoadsAfterRewriteAsync(vi, savedByLabview, backup, answer, timeoutSeconds, ct))
+                return Json.Document(answer);
+            Lap("loadCheck");
+
             if (render)
             {
                 var dir = renderDirectory ?? Path.Combine(work, "render");
@@ -489,6 +505,52 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// <summary>A layout that leaves fewer wires than it found lost some; more is not a loss
     /// (LabVIEW may split a wire at a moved tunnel).</summary>
     internal static bool WiresLost(int before, int after) => after < before;
+
+    /// <summary>LabVIEW refused to OPEN the file - load error code 1 (a VCTP pylabview wrote
+    /// wrong), 6 (a block diagram it could not read) - as against a VI that opens broken.</summary>
+    internal static bool LoadRefused(ExecStateReading? r) =>
+        r is { CouldNotOpen: true } && r.Source.Contains("load error", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A LAYOUT NEVER LEAVES A FILE LabVIEW CANNOT LOAD (2026-12-03, docs/diagram-layout.md 7ag).
+    /// After the pylabview steps rewrote the saved VI, it is opened; refused, LabVIEW's own save of
+    /// the layout is put back (`postLayoutUndone`) and opened in turn, and refused again, the VI as
+    /// it was before the layout (`restored`, ok false). False when the call must end here.
+    /// </summary>
+    private async Task<bool> LoadsAfterRewriteAsync(string vi, string savedByLabview, string backup,
+                                                    JsonObject answer, int timeoutSeconds, CancellationToken ct)
+    {
+        var states = new ExecStateTools(connection);
+        var first = await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+        if (!LoadRefused(first)) return true;
+
+        answer["postLayoutUndone"] = new JsonObject
+        {
+            ["loadErrorAfterRewrite"] = first!.Source,
+            ["note"] = "The file the router, window view or compiled-code strip rewrote did not load in " +
+                       "LabVIEW, so LabVIEW's own save of the layout was put back: the layout is kept, " +
+                       "without what those steps wrote (fanRouting, windowView, compiledCodeStripped). " +
+                       "Report the VI.",
+        };
+        File.Copy(savedByLabview, vi, overwrite: true);
+        if (!LoadRefused(await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct))) return true;
+
+        answer["ok"] = false;
+        answer["errorKind"] = "loadFailed";
+        try
+        {
+            File.Copy(backup, vi, overwrite: true);
+            answer["restored"] = true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            answer["restored"] = false;
+            answer["restoreFailed"] = e.Message;
+        }
+        answer["note"] = "Neither the laid-out VI nor LabVIEW's own save of it loaded, so the VI was put " +
+                         "back as it was before (backupPath). Report the VI.";
+        return false;
+    }
 
     /// <summary>`layoutEngine` in the answer: whose layout the VI was saved with.</summary>
     internal const string LayoutEngineOurs = "lvai_layout_diagram";
