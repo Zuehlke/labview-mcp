@@ -25,8 +25,8 @@ internal static class PythonWorkers
     public const string Variable = "LABVIEWMCP_PYTHON_WORKER";
     private const string WorkerScript = "worker.py";
 
-    /// <summary>At most this many run at once; a fifth caller waits for one to come free.</summary>
-    private const int MaxWorkers = 4;
+    /// <summary>At most this many run at once; a ninth caller waits for one to come free (4 until 2026-12-04: a batch of eight layouts then took 13.4 s for the ATM project, 9.9 s with eight).</summary>
+    private const int MaxWorkers = 8;
 
     /// <summary>A worker is replaced after this many calls: the composer's caches and the
     /// temporary folders of callees it read grow with every distinct VI it meets.</summary>

@@ -41,6 +41,14 @@ CLEAR = 6
 DETOUR = 40
 # how far a rerouted wire keeps off every object of its diagram
 MARGIN = 3
+SINK_CLEAR = 10  # px a vertical keeps from the node it runs into, where the gap has the room
+
+
+def _sink_end(sx, kx):
+    """The last column a vertical may take before the sink at kx: SINK_CLEAR px off it, less
+    where the gap is short (a third of it), never nearer than MARGIN + 2 (the user's review,
+    2026-12-03: the error fan ran 5 px beside the VIs it feeds)."""
+    return kx - max(MARGIN + 2, min(SINK_CLEAR, (kx - sx) // 3))
 # and how much farther off a control terminal (7s)
 TERM_CLEAR = 6
 
@@ -380,7 +388,7 @@ def routes(sx, sy, kx, ky, blocked, limits):
     if ky == sy and not blocked(sx + 1, sy, kx - 1, sy):
         yield "0208", [(sy, sx), (ky, kx)]
     dy = ky - sy
-    start, end = sx + MARGIN + 3, kx - MARGIN - 2
+    start, end = sx + MARGIN + 3, _sink_end(sx, kx)
     first_max = _last_true(start, end, lambda v: not blocked(sx + 1, sy, v, sy))
     # the last run is free from some column ON, up to the last column `end` itself, which the
     # second vertical of a two-vertical route may take: the mirrored test, counted from `end`
@@ -393,7 +401,7 @@ def routes(sx, sy, kx, ky, blocked, limits):
     lo, hi = min(sy, ky) - 80, max(sy, ky) + 80
     if limits:
         lo, hi = max(lo, limits[0]), min(hi, limits[1])
-    end1 = kx - MARGIN - 6
+    end1 = _sink_end(sx, kx) - 4
     for ym in range(lo, hi + 1, 2):
         if ym in (sy, ky):
             continue
@@ -632,7 +640,7 @@ def detours(root, geo, hot, skip):
                         continue
                 mid = (sx + kx) // 2
                 best = None
-                for vx in (sorted(range(sx + MARGIN + 3, kx - MARGIN - 2), key=lambda v: abs(v - mid))
+                for vx in (sorted(range(sx + MARGIN + 3, _sink_end(sx, kx)), key=lambda v: abs(v - mid))
                            if ky != sy else []):
                     if not blocked(sx + 1, sy, vx, sy) and not blocked(vx, sy, vx, ky) and not blocked(vx, ky, kx - 1, ky):
                         best = vx
@@ -648,11 +656,11 @@ def detours(root, geo, hot, skip):
                 for ym in sorted(range(lo, hi + 1, 2), key=lambda y: (abs(sy - y) + abs(y - ky), abs(y - (sy + ky) // 2))):
                     if ym in (sy, ky):
                         continue
-                    v1 = next((v for v in range(sx + MARGIN + 3, kx - MARGIN - 6)
+                    v1 = next((v for v in range(sx + MARGIN + 3, _sink_end(sx, kx) - 4)
                                if not blocked(sx + 1, sy, v, sy) and not blocked(v, sy, v, ym)), None)
                     if v1 is None:
                         continue
-                    v2 = next((v for v in range(kx - MARGIN - 2, v1 + 3, -1)
+                    v2 = next((v for v in range(_sink_end(sx, kx), v1 + 3, -1)
                                if not blocked(v1, ym, v, ym) and not blocked(v, ym, v, ky) and not blocked(v, ky, kx - 1, ky)), None)
                     if v2 is None:
                         continue
@@ -829,6 +837,12 @@ def main(argv):
             continue
         ci = 0 if kinds[0].startswith("const:") else 1
         si = 1 - ci
+        # only a wire LabVIEW saved as a plain two-ended table, drawn from the constant: one it
+        # saved in the tree format with a tap (`04 01 02 08 ...`, a process VI of a customer
+        # project, 2026-12-03) cannot be written two-ended - the VI then fails to load with
+        # LabVIEW load error code 6, whatever the geometry; the detour pass skips such tables too
+        if ci != 0 or not _segments((s.findtext("compressedWireTable") or "").strip()):
+            continue
         sink_owner = geo.owner(geo.terms[ends[si]])
         if sink_owner is None:
             continue

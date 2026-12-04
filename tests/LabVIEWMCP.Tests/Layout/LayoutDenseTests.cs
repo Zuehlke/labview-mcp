@@ -45,11 +45,11 @@ public class LayoutDenseTests(ITestOutputHelper output)
         Assert.True(all - withoutFans > all * 3 / 4, $"the fans make {all - withoutFans} of {all}");
     }
 
-    /// <summary>The two fixtures our plan crosses at least one data wire per data wire: MP3
-    /// Synthesize (522 on 127) and ATM's Update Panel (48 on 25).</summary>
+    /// <summary>The fixture our plan crosses at least one data wire per data wire: MP3 Synthesize
+    /// (522 on 127). ATM's Update Panel was the second (48 on 25) until its two controls, focus input
+    /// and controls, came to stand before the nodes that read them (7af): 21 on 25 since.</summary>
     [Theory]
     [InlineData("mp3-synthesize-original.txt")]
-    [InlineData("atm-update-panel-original.txt")]
     public void A_dense_plan_is_too_dense_for_our_engine_alone(string fixture)
     {
         var model = Load(fixture);
@@ -59,9 +59,10 @@ public class LayoutDenseTests(ITestOutputHelper output)
 
     /// <summary>Every other fixture stays with our engine without asking NI - above all the DQMH
     /// Main.vis, whose layout NI's clean-up spreads over 3805 x 1692 px. The highest of them,
-    /// LayoutCheck's Main, plans 13 crossings on 17 wires.</summary>
+    /// LayoutCheck's Main, plans 13 crossings on 17 wires (7 since 7af).</summary>
     [Theory]
     [InlineData("atm-main-original.txt")] [InlineData("atm-test-session-start-original.txt")]
+    [InlineData("atm-update-panel-original.txt")]
     [InlineData("dqmh-bank-main-original.txt")] [InlineData("dqmh-bank-stop-module-original.txt")]
     [InlineData("dqmh-main-original.txt")] [InlineData("dqmh-main-ni-cleanup.txt")] [InlineData("dqmh-bank-main-ours.txt")]
     [InlineData("find-account-ours.txt")] [InlineData("layoutcheck-evaluate-raw.txt")]

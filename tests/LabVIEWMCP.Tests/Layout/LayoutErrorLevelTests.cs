@@ -36,7 +36,9 @@ public sealed class LayoutErrorLevelTests(ITestOutputHelper output)
 
     /// <summary>The empty False frame of Stop Module's Elapsed Time case carries a six-line
     /// label. Its band over the code made the case 235 px high for 115 px of code, and the loop
-    /// and every structure round it as much; the outer case was 581 px high.</summary>
+    /// and every structure round it as much; the outer case was 581 px high. 526 px since
+    /// 2026-12-04 (510 before): the inner case keeps a 16 px lane under it for the wire that has
+    /// to pass it (BypassLane, docs/diagram-layout.md 8c).</summary>
     [Fact]
     public void A_label_over_an_empty_frame_takes_no_band_over_the_code()
     {
@@ -44,6 +46,6 @@ public sealed class LayoutErrorLevelTests(ITestOutputHelper output)
         var plan = DiagramLayout.Plan(model);
         var outer = plan.Sizes.Single(s => s.ApplyPath == "T");
         output.WriteLine($"outer case {outer.FrameW} x {outer.FrameH}");
-        Assert.True(outer.FrameH <= 520, $"outer case {outer.FrameH} px high");
+        Assert.True(outer.FrameH <= 536, $"outer case {outer.FrameH} px high");
     }
 }

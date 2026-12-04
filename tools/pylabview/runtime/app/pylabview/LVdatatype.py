@@ -431,7 +431,7 @@ class TDObject:
                 bin_fname = td_elem.get("File")
             with open(bin_fname, "rb") as bin_fh:
                 data_buf = bin_fh.read()
-            data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)
+            data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))
             data_head += int(self.oflags).to_bytes(1, byteorder='big', signed=False)
             data_head += int(self.otype).to_bytes(1, byteorder='big', signed=False)
             self.setData(data_head+data_buf)
@@ -609,7 +609,7 @@ class TDObject:
         data_buf = self.prepareRSRCData(avoid_recompute=avoid_recompute)
         data_buf += self.prepareRSRCDataFinish()
 
-        data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)
+        data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))
         data_head += int(self.oflags).to_bytes(1, byteorder='big', signed=False)
         data_head += int(self.otype).to_bytes(1, byteorder='big', signed=False)
 
@@ -962,7 +962,7 @@ class TDObjectContainer(TDObject):
         else:
             # In older versions, size was normal.
             norm_obj_len = len(data_buf) + 4
-        data_head = int(norm_obj_len).to_bytes(2, byteorder='big', signed=False)
+        data_head = (int(norm_obj_len).to_bytes(2, byteorder='big', signed=False) if norm_obj_len <= 0x7FFF else int((norm_obj_len + (4 if isGreaterOrEqVersion(ver, 8,0,0,1) else 2)) | 0x80000000).to_bytes(4, byteorder='big', signed=False))
         data_head += int(clientTD.nested.oflags).to_bytes(1, byteorder='big', signed=False)
         data_head += int(clientTD.nested.otype).to_bytes(1, byteorder='big', signed=False)
 

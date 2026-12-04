@@ -43,6 +43,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         clean-up skips it). Our layout is always kept: a plan too dense for our engine is reported as
         `tooDense`, a saved result whose wires come out tangled as `tangled`. LabVIEW's Clean Up Diagram
         is no longer tried for them (switched off, LABVIEWMCP_NI_FALLBACK=1 on the server turns it back on).
+        The saved file is opened again: one LabVIEW cannot load gets LabVIEW's own save of the
+        layout back (`postLayoutUndone`), or the backup (`errorKind: loadFailed`).
         Needs no project open; for many VIs use lvai_layout_diagrams.
         """)]
     public async Task<string> LayoutDiagramAsync(
@@ -203,6 +205,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                         ["after"] = (answer["after"] ?? answer["planned"])?.DeepClone(),
                         ["landedOff"] = answer["landedOff"]?.DeepClone(), ["layoutEngine"] = answer["layoutEngine"]?.DeepClone(), ["tangledFallback"] = answer["tangledFallback"]?.DeepClone(),
                         ["backupPath"] = answer["backupPath"]?.DeepClone(),
+                        ["postLayoutUndone"] = answer["postLayoutUndone"]?.DeepClone(),
                         ["ms"] = t.ElapsedMilliseconds,
                         ["timingsMs"] = answer["timingsMs"]?.DeepClone(),
                     };
@@ -244,8 +247,37 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// </summary>
     internal async Task<string> LayoutCoreAsync(string viPath, bool dryRun, bool verify, bool render,
                                                 string? renderDirectory, int timeoutSeconds, CancellationToken ct,
-                                                bool routeFans = true)
+                                                bool routeFans = true, bool? fileApply = null)
     {
+        // THE FILE ROUTE, opt-in by environment (docs/diagram-layout.md 8). LABVIEWMCP_LAYOUT_READ=file:
+        // the diagram is read from the file, positions AND wire tables are written into it, and
+        // LabVIEW takes no part; LABVIEWMCP_LAYOUT_CHECK=none drops the load check after it.
+        // LABVIEWMCP_LAYOUT_APPLY=file is the hybrid before it: positions written into the file, checked by the
+        // verify step; a wire lost or an object far off -> the VI as it was, and the scripted apply
+        var readFile = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
+        var noCheck = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CHECK") == "none";
+        if (readFile) fileApply ??= true;
+        if (noCheck) verify = false;
+        if (fileApply is null && !dryRun && verify && Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_APPLY") == "file")
+        {
+            var first = await LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, true);
+            if (JsonNode.Parse(first) is not JsonObject node || node["fileApply"]?["ok"]?.GetValue<bool>() != true) return first;
+            var lost = node["errorKind"]?.GetValue<string>() == "wiresLost";
+            var worst = node["worstOffsetPx"]?.GetValue<int>() ?? 0;
+            if (!lost && worst <= 20 && node["ok"]?.GetValue<bool>() == true)
+            {
+                node["applyRoute"] = "file";
+                return Json.Document(node);
+            }
+            var full = Path.GetFullPath(viPath);
+            if (node["backupPath"]?.GetValue<string>() is { } was && File.Exists(was)) File.Copy(was, full, overwrite: true);
+            var second = await LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, false);
+            if (JsonNode.Parse(second) is not JsonObject again) return second;
+            again["applyRoute"] = "scripted";
+            again["fileApplyFellBack"] = lost ? "wiresLost" : node["ok"]?.GetValue<bool>() != true ? "failed" : $"off {worst} px";
+            again["fileApplyMs"] = node["timingsMs"]?.DeepClone();
+            return Json.Document(again);
+        }
         if (string.IsNullOrWhiteSpace(viPath))
             return Json.Error("badArguments", "viPath is required.");
         var vi = Path.GetFullPath(viPath);
@@ -260,14 +292,19 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         var timings = new JsonObject();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         void Lap(string step) { timings[step] = clock.ElapsedMilliseconds; clock.Restart(); }
-        var hold = await LabViewCom.HoldAsync(vi, timeoutSeconds, ct);
+        var hold = readFile ? null : await LabViewCom.HoldAsync(vi, timeoutSeconds, ct);
         Lap("hold");
         try
         {
-            // ---- 1. read
-            var dump = await DumpAsync(Path.Combine(scripts, DumpHelper), vi, timeoutSeconds, ct);
+            // ---- 1. read. On the file route the VI is extracted ONCE for every step that follows
+            if (readFile && Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_SHARE") != "0")
+                await new DiagramCleanup(connection).ShareAsync(vi, timeoutSeconds, ct);
+            var dump = readFile ? await new DiagramCleanup(connection).FileDumpAsync(vi, timeoutSeconds, ct)
+                : await DumpAsync(Path.Combine(scripts, DumpHelper), vi, timeoutSeconds, ct);
             if (dump.Failure is not null) return dump.Failure;
             var model = DiagramModel.Parse(dump.Lines!);
+            if (Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_DUMPFILE") is { Length: > 0 } dumpTo)
+                File.WriteAllLines(dumpTo, dump.Lines!);
             var before = TopOutline(model);
             Lap("dump");
             var arrows = await ArrowsAsync(vi, timeoutSeconds, ct);
@@ -346,10 +383,42 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 }
             }
 
+            // the file route and the hybrid: the positions go straight into the file,
+            // and LabVIEW is left the wires and the save
+            var applyPlan = plan;
+            if (fileApply == true)
+            {
+                if (hold is not null) { await hold.DisposeAsync(); hold = null; }
+                Lap("release");
+                // the rebuild waits for the post pass where nothing reads the file in between
+                var defer = readFile && !verify && !NiFallbackEnabled && !compiledBefore;
+                var written = await new DiagramCleanup(connection).WritePlanAsync(vi, FilePlan(model, plan), work, timeoutSeconds, ct, defer);
+                answer["fileApply"] = written;
+                Lap("fileApply");
+                if (written["ok"]?.GetValue<bool>() == true)
+                {
+                    applyPlan = new LayoutPlan();
+                    applyPlan.WireDiagrams.AddRange(plan.WireDiagrams);
+                    applyPlan.SizeToText.AddRange(plan.SizeToText);
+                }
+            }
+            // the wires as the file write left them: no helper run at all
+            var ownWires = !ReferenceEquals(applyPlan, plan) && (readFile || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_WIRES") == "file");
+            if (readFile && ReferenceEquals(applyPlan, plan))
+            {
+                answer["ok"] = false;
+                answer["note"] = "The plan could not be written into the file (fileApply); nothing was changed.";
+                return Json.Document(answer);
+            }
+            answer["wiresBy"] = ownWires ? "file" : "labview";
+            JsonObject? run = new JsonObject();
+            if (!ownWires)
+            {
             var helper = await GraftTools.HelperAsync(connection, Path.Combine(scripts, ApplyHelper), timeoutSeconds, ct);
             if (helper.Failure is not null) return helper.Failure;
-            var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(helper.Vi!,
-                ApplyInputs(vi, plan).ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
+            run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(helper.Vi!,
+                ApplyInputs(vi, applyPlan).ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
+            }
             var values = run?["values"] as JsonObject;
             var error = GraftTools.ReadHelperError(run);
             var moveResults = Records(values, "move results");
@@ -383,6 +452,12 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 if (again.Lines is not null)
                 {
                     var after = DiagramModel.Parse(again.Lines);
+                    if (Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_APPLY") == "file")
+                    {
+                        File.WriteAllLines(Path.Combine(work, "after.txt"), again.Lines);
+                        File.WriteAllLines(Path.Combine(work, "before.txt"), dump.Lines!);
+                        File.Copy(vi, Path.Combine(work, "after-apply.vi"), overwrite: true);
+                    }
                     answer["after"] = Outline(TopOutline(after));
                     var (exact, off, worst) = Compare(plan, after);
                     answer["landedExactly"] = exact;
@@ -418,6 +493,12 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 }
                 Lap("verify");
             }
+            // LabVIEW's own save of the layout: what is put back when a later pylabview rewrite of
+            // the file (strip, router, view) leaves one LabVIEW cannot load (step 6)
+            var savedByLabview = Path.Combine(work, "saved-by-labview" + Path.GetExtension(vi));
+            File.Copy(vi, savedByLabview, overwrite: true);
+            var savedStamp = File.GetLastWriteTimeUtc(vi);
+
             // ---- 5. no compiled code may stay in a VI we wrote - and a pylabview edit must not run
             // under a VI LabVIEW holds, or LabVIEW keeps serving the copy it holds
             if (!compiledBefore && BulkTools.ContainsCompiledCode(vi))
@@ -446,6 +527,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 goto measured;
             }
 
+            // the post pass did not run: the plan as written still has to reach the file
+            await new DiagramCleanup(connection).FlushAsync(vi, timeoutSeconds, ct);
+
             // ---- 5b. constant fans: wire geometry of our own, after the save whose Clean Up Wire
             // would replace it (measured on Find Account, docs/diagram-layout.md section 6g)
             if (routeFans)
@@ -463,10 +547,17 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
 
             // ---- 5d. our result as SAVED, measured: a tangled one is given to LabVIEW's Clean Up
             // as well, and NI's layout kept where its wires are drawn better (docs/diagram-layout.md 6q)
-            await TangledFallbackAsync(vi, scripts, work, answer, timeoutSeconds, ct);
+            if (!readFile) await TangledFallbackAsync(vi, scripts, work, answer, timeoutSeconds, ct);
             Lap("tangledCheck");
 
             measured:
+
+            // ---- 6. the file as left on disk must still LOAD: a pylabview rewrite of it is
+            // checked by opening it (docs/diagram-layout.md 7ag)
+            if (!noCheck && File.GetLastWriteTimeUtc(vi) != savedStamp
+                && !await LoadsAfterRewriteAsync(vi, savedByLabview, backup, answer, timeoutSeconds, ct))
+                return Json.Document(answer);
+            Lap("loadCheck");
 
             if (render)
             {
@@ -480,6 +571,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         }
         finally
         {
+            DiagramCleanup.Unshare(vi);
             if (hold is not null) await hold.DisposeAsync();
         }
     }
@@ -489,6 +581,52 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// <summary>A layout that leaves fewer wires than it found lost some; more is not a loss
     /// (LabVIEW may split a wire at a moved tunnel).</summary>
     internal static bool WiresLost(int before, int after) => after < before;
+
+    /// <summary>LabVIEW refused to OPEN the file - load error code 1 (a VCTP pylabview wrote
+    /// wrong), 6 (a block diagram it could not read) - as against a VI that opens broken.</summary>
+    internal static bool LoadRefused(ExecStateReading? r) =>
+        r is { CouldNotOpen: true } && r.Source.Contains("load error", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A LAYOUT NEVER LEAVES A FILE LabVIEW CANNOT LOAD (2026-12-03, docs/diagram-layout.md 7ag).
+    /// After the pylabview steps rewrote the saved VI, it is opened; refused, LabVIEW's own save of
+    /// the layout is put back (`postLayoutUndone`) and opened in turn, and refused again, the VI as
+    /// it was before the layout (`restored`, ok false). False when the call must end here.
+    /// </summary>
+    private async Task<bool> LoadsAfterRewriteAsync(string vi, string savedByLabview, string backup,
+                                                    JsonObject answer, int timeoutSeconds, CancellationToken ct)
+    {
+        var states = new ExecStateTools(connection);
+        var first = await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+        if (!LoadRefused(first)) return true;
+
+        answer["postLayoutUndone"] = new JsonObject
+        {
+            ["loadErrorAfterRewrite"] = first!.Source,
+            ["note"] = "The file the router, window view or compiled-code strip rewrote did not load in " +
+                       "LabVIEW, so LabVIEW's own save of the layout was put back: the layout is kept, " +
+                       "without what those steps wrote (fanRouting, windowView, compiledCodeStripped). " +
+                       "Report the VI.",
+        };
+        File.Copy(savedByLabview, vi, overwrite: true);
+        if (!LoadRefused(await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct))) return true;
+
+        answer["ok"] = false;
+        answer["errorKind"] = "loadFailed";
+        try
+        {
+            File.Copy(backup, vi, overwrite: true);
+            answer["restored"] = true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            answer["restored"] = false;
+            answer["restoreFailed"] = e.Message;
+        }
+        answer["note"] = "Neither the laid-out VI nor LabVIEW's own save of it loaded, so the VI was put " +
+                         "back as it was before (backupPath). Report the VI.";
+        return false;
+    }
 
     /// <summary>`layoutEngine` in the answer: whose layout the VI was saved with.</summary>
     internal const string LayoutEngineOurs = "lvai_layout_diagram";
@@ -632,6 +770,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "arrows", Path.GetRandomFileName());
         try
         {
+            if (DiagramCleanup.Shared.TryGetValue(vi, out var shared))
+                return File.Exists(shared.Heap) ? (CommentArrows.Read(shared.Heap), null) : ([], null);
             var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(vi, directory,
                 annotate: false, timeoutSeconds, ct: ct));
             if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
@@ -674,6 +814,47 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             catch (UnauthorizedAccessException) { }
         }
         return (lines, null);
+    }
+
+    /// <summary>The plan as lvbd_layout_write.py reads it: every object of the dump with the box it
+    /// had and the box it gets, and each structure's border terminals the plan places.</summary>
+    internal static JsonObject FilePlan(DiagramModel model, LayoutPlan plan)
+    {
+        static JsonArray Arr(params int[] v) => new(v.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
+        var ports = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
+        var byPath = model.Diagrams.Values.GroupBy(d => d.ApplyPath).ToDictionary(g => g.Key, g => g.First());
+        foreach (var t in plan.Tunnels)
+        {
+            if (!byPath.TryGetValue(t.ApplyPath, out var d) || d.Objects.FirstOrDefault(o => o.Index == t.Index) is not { } o)
+                continue;
+            Box? was = t.Selector ? o.Selector?.Box
+                : t.Dynamic ? o.DynamicTerms.Where(x => (x.Box.L <= o.Box.L + 4) == (t.Tunnel == 0)).Select(x => (Box?)x.Box).FirstOrDefault()
+                : t.ShiftRegister ? (t.Tunnel < o.ShiftRegs.Count ? o.ShiftRegs[t.Tunnel] : null)
+                : (t.Tunnel < o.Tunnels.Count ? o.Tunnels[t.Tunnel] : null);
+            if (was is not { } b) continue;
+            if (!ports.TryGetValue(o.Key, out var list)) ports[o.Key] = list = [];
+            list.Add(new JsonObject
+            {
+                ["k"] = t.Selector ? "sel" : t.Dynamic ? "dyn" : t.ShiftRegister ? "sr" : "t",
+                ["o"] = Arr(b.L, b.T, b.W, b.H),
+                ["n"] = Arr(t.X, t.Y),
+            });
+        }
+        var objects = new JsonArray();
+        foreach (var d in model.Diagrams.Values)
+            foreach (var o in d.Objects)
+            {
+                var row = new JsonObject
+                {
+                    ["d"] = d.Id, ["i"] = o.Index, ["c"] = o.Class,
+                    ["o"] = Arr(o.Box.L, o.Box.T, o.Box.W, o.Box.H),
+                };
+                if (plan.Predicted.TryGetValue(o.Key, out var n)) row["n"] = Arr(n.L, n.T, n.W, n.H);
+                if (o.IsSubdiagramLabel) row["sub"] = true;
+                if (ports.TryGetValue(o.Key, out var mine)) row["ports"] = mine;
+                objects.Add(row);
+            }
+        return new JsonObject { ["objects"] = objects };
     }
 
     /// <summary>The apply helper's inputs: one op string per move, size, tunnel, shift register,

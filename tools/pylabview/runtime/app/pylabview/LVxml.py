@@ -199,6 +199,10 @@ def et_escape_cdata_mind_binary(text):
 
 #ET._escape_cdata = LVmisc.et_escape_cdata_mind_binary
 
+import re as _re
+_CONTROL_CHARS = _re.compile("[\x00-\x1f]")
+_CONTROL_NOT_WS = _re.compile("[\x00-\x08\x0b-\x1f]")
+
 def escape_cdata_custom_chars(text, ccList):
     """ escape character data
     """
@@ -231,12 +235,16 @@ def unescape_cdata_custom_chars(text, ccList):
 def escape_cdata_control_chars(text):
     """ escape control characters
     """
+    if isinstance(text, str) and _CONTROL_CHARS.search(text) is None:
+        return text
     ccList = ( i for i in range(0,32) if i not in (ord("\n"), ord("\t"),) )
     return escape_cdata_custom_chars(text, ccList)
 
 def unescape_cdata_control_chars(text):
     """ un-escape control characters
     """
+    if isinstance(text, str) and "&#x" not in text:
+        return text
     ccList = ( i for i in range(0,32) if i not in (ord("\n"), ord("\t"),) )
     return unescape_cdata_custom_chars(text, ccList)
 
@@ -286,7 +294,7 @@ ET._original_escape_cdata = ET._escape_cdata
 def _escape_cdata(text):
     # escape character data
     try:
-        if any(chr(c) in text for c in [c for c in range(0,32) if c not in (ord("\n"), ord("\t"),)]):
+        if _CONTROL_NOT_WS.search(text) is not None:
             return "<![CDATA[" + escape_cdata_control_chars(text) + "]]>"
     except (TypeError, AttributeError):
         ET._raise_serialization_error(text)
@@ -312,7 +320,7 @@ def _escape_attrib(text):
         if "\"" in text:
             text = text.replace("\"", "&quot;")
         # Additionally, change control chars to entity numbers
-        if any(chr(c) in text for c in [c for c in range(0,32)]):
+        if _CONTROL_CHARS.search(text) is not None:
             return escape_attribute_control_chars(text)
     except (TypeError, AttributeError):
         ET._raise_serialization_error(text)

@@ -190,7 +190,9 @@ public sealed class DiagramLayoutTests
         var control = placed.Single(o => o.IsControlTerminal && o.OwnSource);
         var indicator = placed.Single(o => o.IsControlTerminal && !o.OwnSource);
         Assert.Equal(placed.Min(o => plan.Predicted[o.Key].L), plan.Predicted[control.Key].L);
-        Assert.Equal(placed.Max(o => plan.Predicted[o.Key].R), plan.Predicted[indicator.Key].R);
+        // the last COLUMN, since 2026-12-03: what stands right of the dominant structure is set in
+        // rows (7al), and the error case stacked over `error out` is wider than the terminal
+        Assert.Equal(placed.Max(o => plan.Predicted[o.Key].L), plan.Predicted[indicator.Key].L);
     }
 
     [Fact]
