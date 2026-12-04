@@ -609,6 +609,150 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         }
     }
 
+    /// <summary>ONE EXTRACTION OF A VI SHARED BY THE STEPS OF A FILE LAYOUT: the dump, the comment
+    /// arrows, the plan write and the post pass each extracted the VI, and the last two each
+    /// rebuilt it - four extractions and two rebuilds, 8.0 of the 8.2 s the layout of a DQMH
+    /// Main.vi took (measured 2026-12-04: one extraction 1.0 s, one rebuild 2.0 s). Dirty: the heap
+    /// holds changes the file does not have yet.</summary>
+    internal sealed class SharedExtract
+    {
+        public required string Directory { get; init; }
+        public required string MainXml { get; init; }
+        public required string Heap { get; init; }
+        public bool Dirty { get; set; }
+    }
+
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SharedExtract> Shared =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    internal async Task<SharedExtract?> ShareAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "shared", Path.GetRandomFileName());
+        var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+        if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
+        {
+            try { Directory.Delete(directory, recursive: true); } catch { /* best effort */ }
+            return null;
+        }
+        var shared = new SharedExtract
+        {
+            Directory = directory, MainXml = mainXml,
+            Heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml"),
+        };
+        Shared[viPath] = shared;
+        return shared;
+    }
+
+    /// <summary>Writes what the shared heap holds into the file, if it holds more than the file.</summary>
+    internal async Task<bool> FlushAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!Shared.TryGetValue(viPath, out var shared) || !shared.Dirty) return true;
+        var rebuild = JsonNode.Parse(await new PyLabviewTools(connection).RebuildAsync(shared.MainXml, viPath, timeoutSeconds, ct: ct));
+        shared.Dirty = false;
+        return rebuild?["ok"]?.GetValue<bool>() == true;
+    }
+
+    internal static void Unshare(string viPath)
+    {
+        if (!Shared.TryRemove(viPath, out var shared)) return;
+        try { Directory.Delete(shared.Directory, recursive: true); } catch { /* best effort */ }
+    }
+
+    internal const string LayoutWriteScript = "lvbd_layout_write.py";
+    internal const string FileDumpScript = "lvbd_file_dump.py";
+
+    /// <summary>THE FILE ROUTE (LABVIEWMCP_LAYOUT_READ=file): the layout dump read from the file - extract, lvbd_file_dump.py - with no
+    /// LabVIEW.</summary>
+    internal async Task<(List<string>? Lines, string? Failure)> FileDumpAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle || StatusTools.ScriptsDirectory() is not { } scripts)
+            return (null, Json.Error("noPylabview", "pylabview or the scripts folder is not available."));
+        var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "filedump", Path.GetRandomFileName());
+        try
+        {
+            string heap;
+            if (Shared.TryGetValue(viPath, out var shared))
+            {
+                Directory.CreateDirectory(directory);
+                heap = shared.Heap;
+            }
+            else
+            {
+                var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+                if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
+                    return (null, Json.Error("extractFailed", "The VI could not be extracted.", new { viPath }));
+                heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml");
+            }
+            var output = Path.Combine(directory, "dump.txt");
+            var run = await EventStructureTools.RunScriptAsync(bundle, scripts, FileDumpScript, [heap, output], "fileDump", timeoutSeconds, ct);
+            if (run["exitCode"]?.GetValue<int>() != 0 || !File.Exists(output))
+                return (null, Json.Error("fileDumpFailed", run.ToJsonString()));
+            return ((await File.ReadAllLinesAsync(output, ct)).ToList(), null);
+        }
+        finally
+        {
+            try { Directory.Delete(directory, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>THE FILE ROUTE: extract, lvbd_layout_write.py, rebuild - the plan's positions written into
+    /// the block-diagram heap. The VI must not be held by LabVIEW.</summary>
+    internal async Task<JsonObject> WritePlanAsync(string viPath, JsonObject filePlan, string work,
+                                                  int timeoutSeconds, CancellationToken ct, bool defer = false)
+    {
+        var answer = new JsonObject { ["ok"] = false };
+        if (PyLabview.Locate() is not { } bundle || StatusTools.ScriptsDirectory() is not { } scripts)
+        {
+            answer["note"] = "pylabview or the scripts folder is not available.";
+            return answer;
+        }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var directory = Path.Combine(work, "write");
+        Directory.CreateDirectory(directory);
+        var planPath = Path.Combine(work, "plan.json");
+        await File.WriteAllTextAsync(planPath, filePlan.ToJsonString(), ct);
+        answer["planPath"] = planPath;
+        var pylv = new PyLabviewTools(connection);
+        string mainXml, heap;
+        Shared.TryGetValue(viPath, out var shared);
+        if (shared is not null) (mainXml, heap) = (shared.MainXml, shared.Heap);
+        else
+        {
+            var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+            if (extract?["mainXml"]?.GetValue<string>() is not { } extracted)
+            {
+                answer["extract"] = extract?.DeepClone();
+                return answer;
+            }
+            mainXml = extracted;
+            heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml");
+        }
+        answer["extractMs"] = clock.ElapsedMilliseconds;
+        var run = await EventStructureTools.RunScriptAsync(bundle, scripts, LayoutWriteScript, [heap, planPath], "layoutWrite",
+                                                           timeoutSeconds, ct);
+        answer["scriptMs"] = clock.ElapsedMilliseconds;
+        try { answer["write"] = JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "null"); }
+        catch (System.Text.Json.JsonException) { answer["write"] = run.DeepClone(); }
+        if (run["exitCode"]?.GetValue<int>() != 0)
+        {
+            answer["run"] = run.DeepClone();
+            return answer;
+        }
+        if (shared is not null && defer)
+        {
+            // the post pass works on the same heap and rebuilds once for both
+            shared.Dirty = true;
+            answer["rebuildDeferred"] = true;
+            answer["ok"] = true;
+            return answer;
+        }
+        var rebuild = JsonNode.Parse(await pylv.RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct));
+        answer["rebuildMs"] = clock.ElapsedMilliseconds;
+        answer["ok"] = rebuild?["ok"]?.GetValue<bool>() == true;
+        if (answer["ok"]?.GetValue<bool>() != true) answer["rebuild"] = rebuild?.DeepClone();
+        return answer;
+    }
+
     /// <summary>"comments N" of lvbd_fan_route.py: the comments it gave the planned size.</summary>
     internal static int ParseComments(string? stdout)
     {
@@ -635,9 +779,20 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         try
         {
             var pylv = new PyLabviewTools(connection);
-            var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
-            if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml) return null;
-            var heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml");
+            string mainXml, heap;
+            Shared.TryGetValue(viPath, out var shared);
+            if (shared is not null)
+            {
+                Directory.CreateDirectory(directory);
+                (mainXml, heap) = (shared.MainXml, shared.Heap);
+            }
+            else
+            {
+                var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+                if (extract?["mainXml"]?.GetValue<string>() is not { } extracted) return null;
+                mainXml = extracted;
+                heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml");
+            }
             var routing = new JsonObject();
             var view = new JsonObject();
             if (!File.Exists(heap))
@@ -681,9 +836,10 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             var metricsLine = (stdout ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("metrics "));
             var metrics = metricsLine is null ? null : ParseWireMetrics(metricsLine["metrics ".Length..]);
             var ok = true;
-            if (rewritten > 0 || resized > 0 || fitted is not null)
+            if (rewritten > 0 || resized > 0 || fitted is not null || shared is { Dirty: true })
             {
                 var rebuild = JsonNode.Parse(await pylv.RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct));
+                if (shared is not null) shared.Dirty = false;
                 ok = rebuild?["ok"]?.GetValue<bool>() == true && !BulkTools.ContainsCompiledCode(viPath);
                 if (!ok) routing["rebuild"] = rebuild?.DeepClone();
             }

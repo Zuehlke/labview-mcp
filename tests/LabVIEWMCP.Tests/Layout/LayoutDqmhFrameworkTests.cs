@@ -261,6 +261,9 @@ public class LayoutDqmhFrameworkTests(ITestOutputHelper output)
     /// has 250 px of code in a structure 770 px wide; squeezed, its string constant was lifted over
     /// the Bundle, where the Event Data Node's Account Number wire had to come down, and LabVIEW
     /// took that wire round the far side and back. With room, it keeps level with what it feeds.
+    /// Since 2026-12-03 the frames of a structure choose their shape together (7al) and this frame
+    /// is no wider than its code: the constant stands UNDER the Bundle, beside the Enqueue it
+    /// feeds. What the review asked for holds - it is not over the Bundle, in that wire's way.
     /// </summary>
     [Fact]
     public void A_short_frame_spreads_into_the_room_its_structure_has()
@@ -270,7 +273,8 @@ public class LayoutDqmhFrameworkTests(ITestOutputHelper output)
         var text = plan.Predicted["0.11.0.1.0.1.9#2"];
         var enqueue = plan.Predicted["0.11.0.1.0.1.9#3"];
         output.WriteLine($"bundle {bundle}, string {text}, enqueue {enqueue}");
-        Assert.True(text.L >= bundle.R, $"the string constant starts at {text.L}, left of the bundle's end at {bundle.R}");
+        Assert.True(text.L >= bundle.R || text.T >= bundle.B,
+            $"the string constant at {text.L},{text.T} stands over the bundle ending at {bundle.R},{bundle.B}");
         Assert.True(text.T > bundle.T, $"the string constant at {text.T} is lifted over the bundle at {bundle.T}");
     }
 

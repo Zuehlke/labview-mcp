@@ -2819,8 +2819,199 @@ left tunnels. Pair moves in the descent (`DescendPairs`) and moving the code rig
 
 **16 of the 233 layout tests fail with this engine and are not yet looked at** - some expect what
 a rule above changed on purpose (Merge Errors by its input), the others are open.
+(Looked at on 2026-12-04, section 8d: eight defects fixed, three expectations updated, none open.)
 
 Measured the same day: a node moved in the block-diagram heap alone (its `bounds`, no wire table
 touched), rebuilt with pylabview, loads in LabVIEW 2026 with every wire still attached - LabVIEW
 bends the stale wires to the new place. Extract 1.0 s, rebuild 1.9 s, against 4.4 s (median) and
 12.6 s (mean) a VI for the scripted layout, of which planning is 3 %.
+
+A case structure moved 40 px and made 30 px taller the same way (`bounds` and `contRect`) loads
+too: what is inside moves with it - inner coordinates are relative to the structure - its tunnels
+stay on its border, and every wire outside stays attached. Nothing is routed anew: a wire the
+structure grew over runs through it. So positions and sizes can be written into the file; the
+wires then need one routing pass, LabVIEW's Clean Up Wire or tables of our own.
+
+## 8. The layout through the file, 2026-12-04
+
+What 7al's last two paragraphs measured - a box moved in the heap loads - made a route of its
+own: the diagram is READ from the VI file and the plan is WRITTEN into it, positions, sizes and
+wire tables. LabVIEW takes no part in the layout, and no VI Server call is made.
+
+| step | scripted route (the default) | file route |
+|---|---|---|
+| read | `lvbd_layout_dump` through VI Server | pylabview extract, `scripts/lvbd_file_dump.py` |
+| plan | `DiagramLayout.Plan` | the same |
+| apply | a generated helper VI moves every object | `scripts/lvbd_layout_write.py` patches the heap |
+| wires | LabVIEW's Clean Up Wire, then our fan router | tables of our own, written with the positions |
+| check | load in LabVIEW, verify step | the same load check, or none |
+
+**It is opt-in by environment, and not a tool parameter yet.** Symptom that keeps it there: the
+route writes wire tables LabVIEW never saw, and what was checked is that the 82 VIs of the ATM
+test project load and render in LabVIEW 2026 after it - not that each is still executable
+(`lvai_exec_state` over all of them is not run). Until that is measured the scripted route stays
+the default.
+
+| variable | effect |
+|---|---|
+| `LABVIEWMCP_LAYOUT_READ=file` | the whole file route: read, write and wires from the file |
+| `LABVIEWMCP_LAYOUT_CHECK=none` | no load check in LabVIEW after the write |
+| `LABVIEWMCP_LAYOUT_APPLY=file` | the hybrid before it: read through VI Server, positions written into the file, checked by the verify step; a wire lost or an object far off puts the VI back and applies by script |
+| `LABVIEWMCP_LAYOUT_SHARE=0` | one extract per step again (see 8e) |
+| `LABVIEWMCP_LAYOUT_DUMPFILE=<file>` | the dump read from the file, kept |
+| `LVBD_WRITE_KEEP=<folder>` | heap and plan of every VI written, kept (the test fixtures in `Fixtures/layout/file-route` came from it) |
+| `LVBD_WIRE_DEBUG=1` | the writer says on stderr how each wire was drawn |
+| `LVBD_CHANNELS=0`, `LVBD_UNSTACK=0` | the writer's two passes over all wires, off |
+| `LO_SET="Name=value;..."` | any public switch of `DiagramLayout`, for a measurement |
+| `LO_DBG=<file>` | the planner's trace appended to a file |
+
+Everything was measured on the ATM test project (82 VIs, `Cold_10`), copied afresh before every
+run. Last run of the day: 82 of 82 laid out, none failed, 9.5 s for the project with eight VIs in
+parallel; planned area 79.7 % of the diagrams as they were; over 2261 wires 15 run backwards, 38
+pairs lie on each other for 14 px or more, 14 run through a node and 13 through a structure
+(`wire_audit`, the same script before and after).
+
+### 8a. Reading the diagram from the file
+
+`lvbd_file_dump.py <name>_BDHb.xml` answers the `D|`, `O|` and `W|` lines `DiagramModel.Parse`
+reads, from the block-diagram heap; its header lists what the heap says and how it is read. Two
+things are not in that heap and are taken from beside it:
+
+- a terminal's NAME and DIRECTION come from the front-panel heap (`<name>_FPHb.xml`) and the type
+  table (`<name>.xml`). Measured: with the block-diagram heap alone the four indicators of
+  `Verify Account In File.vi` were read as sources, and the plan put controls and indicators into
+  one column at the left edge.
+- a primitive's own terminal names (x, y, reference) cannot be derived and stay empty; an error
+  cluster is named by its direction, a bundler's cluster input by its role, because the engine
+  asks for those.
+
+Test: `LayoutFileRouteRulesTests.The_file_dump_answers_the_lines_the_engine_reads`, against the
+extract in `Fixtures/layout/file-route/verify-account-in-file-extract`.
+
+### 8b. Writing the plan into the heap
+
+`lvbd_layout_write.py <BDHb.xml> <plan.json> [--check]` walks plan and heap side by side - a
+diagram's `zPlaneList` is All Objects[] in the same order - and pairs every object by position
+before it writes anything; one object without a partner, and nothing is written. The heap is
+patched as TEXT, line by line, so only rectangles and wire tables change: written back through
+ElementTree a CDATA string came out escaped.
+
+- **A cluster constant's pane moves with the constant.** Symptom (the user's review): every
+  cluster constant came out EMPTY. The pane keeps the constant's absolute place, negated:
+  `docBounds` is (-top, -left, -top, -left) of the constant's bounds, `origin` and `minPaneSize`
+  stand at a fixed offset from (-left, -top), every element's bounds at a fixed offset from
+  `docBounds`. The constant had moved and the pane had not, so LabVIEW drew the elements where
+  the constant had been.
+- **Wires get tables of their own** where their ends moved against each other: the plain shapes
+  of the fan router (straight, one vertical, two), `scripts/lvbd_maze.py` (A* over the lines 4 px
+  off every object) round what stands between, and for a wire that runs backwards a lane under
+  both nodes. A wire none of them can draw keeps its table, and LabVIEW bends it on load.
+- **The vertical of a wire that passes a node stands in the middle of the gap** between the two
+  nodes, not 6 px beside the one it passes (the user's review). Where the centred vertical would
+  lie on another wire it is taken back to the earliest turn.
+- **A wire keeps 6 px more off a structure's border than off a node**: 3 px beside a loop it read
+  as part of the border.
+- **Channels**: the wires that turn in one gap are spread over its columns, 10 px apart where
+  the gap has the room; a gap that gives less than 5 px a column is left to the single-wire
+  router. The planner keeps that room (`ChannelPitch`, 8c).
+- **No wire is left lying on another** (`unstack`): two parallel runs closer than 2 px over 6 px
+  or more are drawn again, 6 px apart, else 3.
+
+Tests: `LayoutWriteTests` runs `tests/LabVIEWMCP.Tests/Python/test_layout_write.py` against the
+real heaps and plans of the ATM main VI and of `Verify Account In File.vi`.
+
+### 8c. The planner rules of the day
+
+Each from the user's review of the ATM project laid out through the file; all of them act on the
+scripted route too.
+
+- **A wide frame stays in one row** (`FoldFrames` 0; 7ai had it fold into a staircase): off
+  after the review of the project. `Fold` and the staircase tests stay, behind the switch.
+- **A wire back costs 100 per mille of the area** (`BackEach`, 30 before): over 168 diagrams 27
+  fewer wires run backwards for 1.7 % more area.
+- **A lane for the wire that passes a structure** (`BypassLane`, 16 px): a wire from a node left
+  of a structure to one right of it, with the structure between their rows, had no way under it
+  inside a frame and went over the top through its label. The Stop Module case of 7ae is 526 px
+  high with it, 510 without.
+- **Room for the channels** (`ChannelPitch`, 8 px a wire): a gap keeps room for the wires that
+  turn in it beyond the second.
+- **A node that only ends a row goes below it** (`SinkBelow`), **a free note to the top**
+  (`FreeNotesTop`), **a flat sequence has a rail** (`BorderRail`: the dump lists no tunnels for
+  it, it stood over the rail and `error in` and `error out` alone on it).
+- **What is wired to a wall of structures keeps the room its wires turn in** (`StructureGap`):
+  8 px for every wire beyond the first, never more than the gap it had. Init Session stood 10 px
+  before the two loops of the ATM's main VI and seven wires went round it in that strip; 42 px now.
+- **The control references of the top diagram stand in one column at its left edge**
+  (`RefsLeft`), each at its height or the nearest free one.
+- **A constant far from the one node it feeds goes just before it, level with its input**
+  (`LevelConstants`): the Queue Element constant stood 110 px left of and 120 px under its Obtain
+  Queue.
+- **A node with no inputs that feeds one node stands level with the input it feeds, asked again
+  at the end** (`LevelSources`): Start Module stood 16 px under Init Session's row and its error
+  wire kept a step.
+- **Two input terminals in a column change places where the lower one's wire is shut in**
+  (`TerminalOrder`): Account Number stood level with Read File, which takes Accounts File; its
+  wire went under the node and across the error wire twice. The crossing count does not see a
+  node in the way.
+
+Tests: `LayoutFileRouteRulesTests`, `LayoutStaircaseTests.By_default_a_wide_frame_stays_in_one_row`.
+
+### 8d. The 16 red tests of 7al
+
+7al said "16 of the 233 layout tests fail with this engine and are not yet looked at". Looked at
+on 2026-12-04, switch by switch (`LO_SET`). All layout tests pass now; what each was:
+
+Defects of the engine, fixed:
+
+- A comment moved with its node landed ON another node: it now tries the shift of the next
+  nearest nodes, then stays (`CompactX`).
+- A gap closed up kept no room for the wires that cross it (`CompactX`, `CompactSides`): lanes
+  for the crossing wires, and constants hung left of a consumer limit the push.
+- Merge Errors on the rail left the indicator it feeds a step away: the terminal goes to the
+  output's height (`StraightErrors`).
+- A node fed by nothing stood far from its consumer after the pair rule moved that: a second
+  pass sets it one column gap before it (`StraightFeeders`).
+- **Compaction beside the dominant structure is taken only where it compacts.** With the code in
+  one row beside a small structure it pulled the row apart: Update Panel 1347 px wide for 1217,
+  25 crossings on 25 wires.
+- **A note that stood nearest a constant is a free note** for the follow rule too, as it is for
+  the note rules of 7ac: the producer note of Cold_10's main VI was taken from the top back to a
+  control reference.
+- **A width only a note asks for has to earn it**: the joint choice of 7al keeps it as a
+  candidate where no code's width will do, or where it makes the structure 16 px lower than the
+  code's widths do. DQMH Main's event structure was 93 px wider than every frame's code to be
+  6 px lower (7ac had fixed that once); the six-line label of 7ae saves 33 px in one line and
+  stays.
+- **The Event Data Node counts as low when it stands in the lower half of the STRUCTURE**, not
+  of the ports' range: a border that needed room for its ports starts that range 58 px down, the
+  ATM's data node at 123 was one pixel into the upper half, and two ports went behind it (7k).
+
+Expectations that a rule changed on purpose, updated with the date in the test:
+
+- the top level ends in a COLUMN with `error out`, not in the terminal alone (rows beside the
+  dominant structure, 7al);
+- a frame no wider than its code has its string constant under the Bundle, not beside it - the
+  review of 2026-10-19 asked that it is not OVER the Bundle, which holds;
+- the staircase tests switch `FoldFrames` on themselves.
+
+### 8e. Where the time goes
+
+The project in 28.6 s at first, 9.5 s at the end, all without LabVIEW:
+
+- **One extract a VI.** Read, write and wire steps each extracted the VI; they share one extract
+  now and the rebuild is done once, at the end (13.4 to 14.9 s).
+- **pylabview's XML fast paths** (`tools/pylabview/patches/patches.json`, `xml-fast-path-*`):
+  upstream ran every text of a heap through one `str.replace` per control character. A text with
+  nothing to escape is returned as it is, tested with one regular expression. Rebuild 2.0 to
+  0.7 s a VI, extract 1.0 to 0.5 s. Test: `LvxmlFastPathTests`, every text through the patched
+  function and through upstream's loop.
+- **Eight interpreters** (`PythonWorkers.MaxWorkers`, 4 before): with `parallel: 8` a ninth
+  caller waits, where the fifth did - 13.4 s against 9.9 s.
+
+### 8f. Open
+
+- Executability after the file route is not measured (see above); with it the route can become a
+  parameter of `lvai_layout_diagram(s)`.
+- The shared extract with its deferred rebuild, and the retry of a wire that came out backwards,
+  have no unit test: both need a real VI rebuilt through pylabview.
+- 4 wires of the project could not be placed by the audit, 27 still run through an object.

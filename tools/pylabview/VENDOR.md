@@ -30,7 +30,7 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-27 entries; the paragraphs below group them by the defect each fixes.
+32 entries; the paragraphs below group them by the defect each fixes.
 
 `probe-table-guard`: `LVblock.py` calls `getNumRepeats()` on the probe table
 without checking it is a `RepeatedBlock`, and a VI whose probe table resolves to a `Cluster`,
@@ -89,6 +89,14 @@ descriptor of VCTP, and LabVIEW refused the file with load error code 1. NI Test
 broke it. LabVIEW's value is the whole length for a main-list descriptor, 4 more than the 2-byte
 value for a nested one; patched, the rebuilt VCTP is byte-identical (`PylabviewLargeTypeDescriptorTests`,
 `docs/diagram-layout.md` 7ag).
+
+`xml-fast-path-*` (`LVxml.py`, 2026-12-04): a speed-up, not a defect. Writing and reading the XML,
+upstream ran every text chunk through thirty `str.replace` calls, one per control character - 4.4
+of the 7.5 profiled seconds of a rebuild of a DQMH `Main.vi`. A text with no control character
+(writing) or no `&#x` (reading) is now returned as it is, and the two `any(chr(c) in text ...)`
+tests are one regular expression each. Rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s; the extracted
+XML and the rebuilt files are byte-identical with and without the patch over the 82 VIs of the ATM
+test project (`docs/diagram-layout.md` 8e).
 
 **The failure mode the mechanism is built against is silence.** A Find/Replace against a line of
 upstream source stops matching when upstream edits that line - and then the bundle assembles
