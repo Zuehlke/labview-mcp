@@ -128,10 +128,11 @@ class Geometry:
         dco = t.find("dco")
         if dco is None:
             return None
+        shared = False
         if dco.get("class") == "bDConstDCO":
             ddo = dco.find("ddo")
             b = ddo.findtext("bounds") if ddo is not None else None
-            return (_bounds(b), None, None, "const:%s" % ddo.get("class"), _value_box_centre(ddo)) if b else None
+            return (_bounds(b), None, None, "const:%s" % ddo.get("class"), _value_box(ddo)) if b else None
         o = self.owner(t)
         if dco.get("class") is None:
             ref = self.tunnel.get(dco.get("uid"))
@@ -144,6 +145,7 @@ class Geometry:
             if pn is o:
                 # a second terminal on its own node's DCO (Build Waveform's): an ordinary one
                 dco = ref
+                shared = True
             elif pn is not None:
                 # a structure's own terminal naming a DCO of a node in its frame - an In Place
                 # element pair, its node straddling the border: the structure's top-left, the
@@ -161,11 +163,24 @@ class Geometry:
         # a Feedback Node's hidden half keeps its terminals in DIAGRAM coordinates
         absolute = o.get("uid") in self.absolute or o.get("class") == "hiddenFBNode"
         ot, ol, _, _ = _bounds(o.findtext("bounds")) if not absolute else (0, 0, 0, 0)
+        if o.get("class") == "sequenceFrame":
+            # a flat sequence's frame keeps its bounds in the SEQUENCE's coordinates: without the
+            # sequence's own top-left its tunnels came out hundreds of px off (8h, 24 of 24 ends)
+            seq = self.owner(o)
+            if seq is not None and seq.get("class") == "flatSequence":
+                st, sl, _, _ = _bounds(seq.findtext("bounds"))
+                ot, ol = ot + st, ol + sl
         a, b, c, d = _bounds(tb)
+        hot = _hot(dco)
+        if shared and o.get("class") == "nMux" and d - b == 8:
+            # Bundle By Name's cluster pair shares ONE 8 px DCO on the node's right: the output
+            # leaves at its centre, the INPUT is entered 8 px left of it (8h: 5 trees and 6
+            # two-ended wires LabVIEW saved, all 8 px)
+            hot = ((hot[0] if hot else 0) - 8, hot[1] if hot else 0)
         prim = o.findtext("primResID") if o.get("class") == "prim" else None
         tl = o.find("termList")
         pos = list(tl).index(t) if tl is not None and t in list(tl) else None
-        return (ot + a, ol + b, ot + c, ol + d), prim, pos, "node:%s/%s" % (o.get("class"), dco.get("class")), _hot(dco)
+        return (ot + a, ol + b, ot + c, ol + d), prim, pos, "node:%s/%s" % (o.get("class"), dco.get("class")), hot
 
 
 def _hot(dco):
@@ -176,14 +191,36 @@ def _hot(dco):
     return _bounds(h) if h else None
 
 
-def _value_box_centre(ddo):
-    """A constant's value box (its cosm part 9) centre, in px from the constant's LEFT edge - the
-    output of a string or numeric constant sits there; None when the constant has no such part."""
+class _Box(int):
+    """A constant's value part: its centre in px from the constant's LEFT edge (the int), and from
+    its TOP edge (.y). A constant with a visible label, or a typedef's, is taller than its value
+    part and its output sits at that part, not at the middle of the whole rectangle - read off the
+    tables LabVIEW saved for the ATM build (docs/diagram-layout.md 8h, 2026-12-04): a numeric 14 px,
+    a boolean 8 px and a string 7 px below the rectangle's centre, each the value part's own."""
+    y = None
+
+
+# the part that IS the value, by the constant's class: the frame (part 9) of a numeric, string,
+# cluster or array; the button (part 21) of a boolean; the inner control (part 8000 and up) of a
+# typedef
+def _is_value_part(cls, p):
+    pid = p.findtext("partID") or ""
+    if cls == "stdBool":
+        return pid == "21"
+    if cls == "typeDef":
+        return pid.isdigit() and int(pid) >= 8000
+    return p.get("class") == "cosm" and pid == "9"
+
+
+def _value_box(ddo):
+    """The centre of a constant's value part as a _Box, or None when it has no such part."""
     parts = ddo.find("partsList")
     for p in parts if parts is not None else []:
-        if p.get("class") == "cosm" and p.findtext("partID") == "9" and p.findtext("bounds"):
-            _, cl, _, cr = _bounds(p.findtext("bounds"))
-            return (cl + cr) // 2
+        if p.findtext("bounds") and _is_value_part(ddo.get("class"), p):
+            ct, cl, cb, cr = _bounds(p.findtext("bounds"))
+            box = _Box((cl + cr) // 2)
+            box.y = (ct + cb) // 2
+            return box
     return None
 
 
@@ -257,6 +294,9 @@ class Hotpoints:
     CONST_FROM_TOP = {"stdClust": 18, "indArr": 11}
     CONST_FROM_LEFT = {"stdClust": 28}
     CONST_EXACT = ("stdNum", "stdString", "stdBool", "stdPath")
+    # the classes whose output is on the row of the value part (_Box.y) wherever the constant
+    # says where that is - an array constant 80 px tall has it 40 px down, not CONST_FROM_TOP's 11
+    CONST_VALUE_ROW = ("stdNum", "stdString", "stdBool", "indArr", "typeDef")
 
     def __init__(self, parts_dir):
         # harvested parts elsewhere (LABVIEWMCP_AIXML_PARTS) carry no hotpoints: this folder's own
@@ -294,12 +334,19 @@ class Hotpoints:
                 # the middle of the VALUE box when the constant says where it is - a constant sized
                 # to its text (aixml2vi._fit_const) has a wider one; the donor's 13 px box gives
                 # the calibrated 7 - and NI's own text-sized numerics sit 7 to 14 in (see above)
-                x = l + hot if cls in ("stdNum", "stdString") and isinstance(hot, int) \
+                x = l + hot if cls in ("stdNum", "stdString", "stdBool") and isinstance(hot, int) \
                     else r - self.CONST_FROM_RIGHT[cls]
             if cls in self.CONST_FROM_LEFT:
                 x = l + self.CONST_FROM_LEFT[cls]
             if cls in self.CONST_FROM_TOP:
                 y = t + self.CONST_FROM_TOP[cls]
+            if cls == "typeDef" and isinstance(hot, int):
+                # a typedef constant's output is the middle of the control inside it: 19 px from
+                # the left of one whose label is wider than it, 19 px from the right of another
+                # (8h, 6 of 6)
+                x = l + hot
+            if cls in self.CONST_VALUE_ROW and getattr(hot, "y", None) is not None:
+                y = t + hot.y
             return y, x
         if hot:
             x, y = x + hot[0], y + hot[1]

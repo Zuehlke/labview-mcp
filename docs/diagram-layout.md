@@ -3011,8 +3011,9 @@ The project in 28.6 s at first, 9.5 s at the end, all without LabVIEW:
 
 ### 8f. Open
 
-- Executability after the file route: measured, 8g. What 8g leaves open is the wire tables
-  LabVIEW repairs on load.
+- Executability after the file route: measured, 8g. The wire tables LabVIEW repairs on load:
+  narrowed to five kinds of terminal and fixed in 8h (33 -> 3); a property node LabVIEW resizes
+  on load is what is left.
 - The shared extract with its deferred rebuild, and the retry of a wire that came out backwards,
   have no unit test: both need a real VI rebuilt through pylabview.
 - 4 wires of the project could not be placed by the audit, 27 still run through an object.
@@ -3058,9 +3059,80 @@ compare the tables).
 
 7d measured 0 such events for the TREE pass alone on files LabVIEW had saved. The file route
 writes every table for positions LabVIEW never computed, which is the difference; which of its
-writers (plain shapes, `lvbd_maze.py`, channels, unstack) produces the three kinds above is the
-next thing to find, with `LVBD_CHANNELS=0`/`LVBD_UNSTACK=0` one at a time.
+writers (plain shapes, `lvbd_maze.py`, channels, unstack) produces the three kinds above was the
+next thing to find - 8h: none of them, the ends are.
 
 **Where that leaves the route:** executability no longer stands between it and a parameter of
 `lvai_layout_diagram(s)`; the repairs do, because a wire LabVIEW redraws is not the wire the
 plan chose, and the DWarn events fill the log that `labviewHealth` reads.
+
+### 8h. Which wires LabVIEW repairs, and why - the ends, not the writers, 2026-12-04
+
+8g's question answered with 7d's better test. Arm d's copy (laid out by the file route, no check)
+was loaded and SAVED by LabVIEW - one `lvai_set_vi_descriptions` over all 82 VIs, 33 s - and every
+signal's `compressedWireTable` compared three ways: the original, as the route wrote it, as
+LabVIEW saved it. The log does not serve for this: its `UID` is not the signal's uid in the file
+(matching them found nothing), and its `Loading:` line names the wrong VI.
+
+| tables | LabVIEW kept byte for byte | LabVIEW changed |
+|---|---|---|
+| 1551 the route wrote (1391 two-ended, 160 trees) | 1529 | 22 (13 two-ended, 9 trees) |
+| 710 the route left as they were | 699 | 11 (7 two-ended, 4 trees) |
+
+33 wires in 23 of the 82 VIs. **No writer is the culprit**: each kept heap and plan
+(`LVBD_WRITE_KEEP`) was run through `lvbd_layout_write.py` again with `LVBD_WIRE_DEBUG=1`, and
+the 22 spread over every one of them - 5 `tree: maze`, 2 plain trees, 2 unstack, 5 two-ended from
+the post pass (`lvbd_fan_route.py`), 3 writer-then-post-pass, 5 plain two-ended. The
+`LVBD_CHANNELS=0`/`LVBD_UNSTACK=0` bisection 8g proposed would have found nothing.
+
+**What the 33 share is an END in the wrong place.** Each table is well formed and LabVIEW's own
+differs in where an end sits (trees: `wire_tree.walk`; two-ended: the offset across the last
+segment). By the terminal that was off:
+
+| wires | terminal | what the model says | what LabVIEW saved |
+|---|---|---|---|
+| 11 | Bundle By Name's cluster input, the `nmxDCO` 8 px WIDE (the named elements are 16) | the rectangle's centre, flagged EXACT | 8 px LEFT of it (5 maze trees, all `(0, -8)`); from a constant above it LabVIEW ends the wire vertically (6 two-ended, 3 segments instead of 4) |
+| 11 | a flat sequence's tunnel (`sequenceFrame/seqTun`), and one generic `0204` | `Geometry` puts it hundreds of px off (-837 to +837), so the route LEAVES the table - while the layout moved its ends | redrawn; all 11 are the "left as they were" row, 10 of them in the four DQMH request VIs and the two `Destroy ... Events` |
+| 3 | array constant 80 px tall (`indArr`) | 11 px below its top (`CONST_FROM_TOP`, measured on 23 and 33 px) | 29 px lower: its vertical centre |
+| 3 | numeric, boolean and string constants taller than one line (45, 30, 32 px - a visible label or several lines) | the rectangle's vertical centre | 14 and 8 px lower; the third redrawn to end vertically |
+| 3 | property node items in `Test Set Controls Disabled.vi` | the items where the heap has them | LabVIEW RESIZED the node on load: items 24 and 33 px left, a control-reference constant 8 px narrower - the one case where the object moved, not the estimate |
+| 2 | `prim 1426` output into `prim 1420` (main VI and its test copy) | not exact | 7 px higher |
+
+A typedef constant feeding that cluster input has no source model either (`const:typeDef`, the
+centre): read back from the six saved tables its output is 19 px from the LEFT of a 64 px wide
+(enum) constant and 19 px from the RIGHT of a 67 or 74 px wide one.
+
+**The same model against all 2469 wire ends LabVIEW saved** (every signal of the 82 saved heaps):
+2414 agree, 55 differ, and the 55 are these kinds and no other - seqTun 24, the 8 px `nmxDCO` 19,
+`prim 1426/0 -> 1420/0` 4, tall constants 7, one `prim 1999/0 -> aIndx` 3 px. The list is closed
+for this project.
+
+**Fixed the same day, in `wire_route.py`** - every writer asks it, so no writer changed:
+
+- `Geometry.rect` adds the flat sequence's top-left to its frame's tunnels;
+- the terminal that SHARES Bundle By Name's 8 px DCO (the cluster input) is 8 px left of it;
+- a constant's output is on the row of its VALUE part where the heap names one (`_value_box`:
+  part 9 of a numeric, string or array, part 21 of a boolean - whose x is that part's centre too,
+  1 px left of the old `r - 8` under a label), and a typedef constant's is the middle of the
+  control inside it (part 8000 and up);
+- `hotpoints.json` gets `1426/0: [7, 0]` (4 wires, x not measured; not exact).
+
+Against the same 82 saved heaps the model then misses 1 end of 2475, the `prim 1999/0 -> aIndx`
+wire: one sample, 3 px, and it does not say which end - left alone.
+
+Measured again on a fresh copy, LabVIEW not running during the layout (arm d's conditions):
+
+| | before | after |
+|---|---|---|
+| layout, 82 VIs | 9.7 s | 9.2 s |
+| `lvai_exec_state` | 82 of 82 executable | 82 of 82 executable |
+| tables the route wrote / left | 1551 / 710 | 1562 / 699 - the sequence tunnels are routed now |
+| tables LabVIEW changed on load and save | 33 in 23 VIs | 3 in 1 VI |
+| `Wiring insanity` events in NI's log | 72 | 0 |
+
+The 3 are the property node of `Test Set Controls Disabled.vi`, which LabVIEW resizes on load;
+it logs nothing for them. `test_hotpoints_saved.py` holds the model to six of the saved VIs
+(Fixtures/layout/hotpoints) and fails on all six without the fix.
+
+Not done: the property node's size as LabVIEW computes it, and the same measurement on a second
+project.
