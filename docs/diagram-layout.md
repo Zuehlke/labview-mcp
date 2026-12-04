@@ -2850,7 +2850,8 @@ wire tables. LabVIEW takes no part in the layout, and no VI Server call is made.
 route writes wire tables LabVIEW never saw, and what was checked is that the 82 VIs of the ATM
 test project load and render in LabVIEW 2026 after it - not that each is still executable
 (`lvai_exec_state` over all of them is not run). Until that is measured the scripted route stays
-the default.
+the default. (Measured the same day, 8g: all 82 are executable, and LabVIEW repairs 72 wire
+tables on load - that is what keeps it opt-in now.)
 
 | variable | effect |
 |---|---|
@@ -3010,8 +3011,56 @@ The project in 28.6 s at first, 9.5 s at the end, all without LabVIEW:
 
 ### 8f. Open
 
-- Executability after the file route is not measured (see above); with it the route can become a
-  parameter of `lvai_layout_diagram(s)`.
+- Executability after the file route: measured, 8g. What 8g leaves open is the wire tables
+  LabVIEW repairs on load.
 - The shared extract with its deferred rebuild, and the retry of a wire that came out backwards,
   have no unit test: both need a real VI rebuilt through pylabview.
 - 4 wires of the project could not be placed by the audit, 27 still run through an object.
+
+### 8g. Executable after the file route - and LabVIEW repairs wire tables on load, 2026-12-04
+
+The measurement 8 and 8f asked for. `C:\Temp\ATM_DQMH_Cold_10` (82 VIs) copied afresh for every
+arm, to a path LabVIEW had not seen (7d's rule); the server driven by `scripts/mcp_drive.py` with
+the variables set, `lvai_layout_diagrams` over the folder with `parallel: 8`, then
+`lvai_exec_state` over all 82 (LabVIEW 2026 Q3 32-bit, pylabview backend).
+
+| arm | layout | `lvai_exec_state` afterwards |
+|---|---|---|
+| a: untouched copy | none | 82 of 82 executable |
+| b: `LABVIEWMCP_LAYOUT_READ=file`, verify and load check on | 82 laid out, 0 failed, 149.5 s | 82 of 82 executable |
+| c: the same plus `LABVIEWMCP_LAYOUT_CHECK=none` | 82 laid out, 0 failed, 8.8 s | 82 of 82 executable |
+| d: as c, with NO LabVIEW process running during the layout; LabVIEW started afterwards | 82 laid out, 0 failed, 9.7 s | 82 of 82 executable |
+
+All 82 files of c differ from the originals, so the VIs judged are the ones the route wrote. In b
+the batch answered `ok: false` with `landedOff: 289` and no failed VI: the verify step compares
+the plan with a dump LabVIEW makes after loading, and counts what differs.
+
+**So no VI of the test project is broken by the file route.** That was the reason 8 gave for
+keeping it behind the environment variable.
+
+**But LabVIEW repairs wire tables the route wrote, and says nothing in any answer.** Arm d ran in
+a LabVIEW session of its own, so NI's log (`%TEMP%\LabVIEW_32_..._cur.txt`) holds that arm alone:
+
+| `Wiring insanity found and fixed in WireTable::SanityCheck()` | events |
+|---|---|
+| `Wiretable nxt field disagreed with the joint coordinates` | 38 |
+| `No interm joint matches terminal, someone probably forgot to stretch` | 17 |
+| `No terminal matches interm joint, probably mis-stretched` | 17 |
+| all | 72, on 28 distinct UIDs |
+
+Arm a logged none (the first such event of that session came 3 s after arm b's layout began).
+Arm b's count is a floor: the log holds 100 DWarn events, and it was full 45 s into the 150 s run
+(96 of the 100 were these, on 18 distinct UIDs). Which VIs: the log's `Loading:` line before 53 of
+arm d's 72 names the main VI, `Automatic Teller Machine (ATM).vi`, and 7d found those lines
+unreliable for exactly that question - not settled. Not measured either: what the repaired wires
+look like, and whether a repaired VI differs once LabVIEW saves it (7d's better test - load, save,
+compare the tables).
+
+7d measured 0 such events for the TREE pass alone on files LabVIEW had saved. The file route
+writes every table for positions LabVIEW never computed, which is the difference; which of its
+writers (plain shapes, `lvbd_maze.py`, channels, unstack) produces the three kinds above is the
+next thing to find, with `LVBD_CHANNELS=0`/`LVBD_UNSTACK=0` one at a time.
+
+**Where that leaves the route:** executability no longer stands between it and a parameter of
+`lvai_layout_diagram(s)`; the repairs do, because a wire LabVIEW redraws is not the wire the
+plan chose, and the DWarn events fill the log that `labviewHealth` reads.
