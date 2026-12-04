@@ -82,6 +82,12 @@ if (CommandLine.StringArg(args, AixmlBackend.Flag) is { Length: > 0 } wantedBack
     AixmlBackend.SetFromCommandLine(backendName);
 }
 
+// Said once at start, not only at the first refused call: a server configured for NI's service
+// that the settings file does not permit refuses every call that would reach it (GrpcGate).
+if (!GrpcGate.Enabled &&
+    (AixmlBackend.ServerDefault().Name == AixmlBackend.Grpc || CommandLine.IntArg(args, "--port") is not null))
+    Console.Error.WriteLine($"warning: {GrpcGate.Message}");
+
 // The settings file no longer chooses the backend (2026-11-17): drop the retired keys from an old
 // file, keeping labviewExe/labviewPref, and delete a file left empty. The old one stays as .bak.
 switch (ServerSettings.RemoveRetiredKeys())

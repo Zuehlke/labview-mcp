@@ -55,6 +55,33 @@ Highest wins:
 | 3 | `LABVIEWMCP_AIXML_BACKEND` in the server's environment (same three values) | `LABVIEWMCP_AIXML_BACKEND` |
 | 4 | nothing set | `default` (**pylabview**, since 2026-11-05) |
 
+**NI's gRPC service is DISABLED unless the settings file enables it - the user's decision of
+2026-12-04.** Only this entry in `%USERPROFILE%\.labviewmcp\settings.json` permits it:
+
+```json
+{ "gRPC_enabled": true }
+```
+
+- Absent file, absent entry or any other value: disabled. The name is matched without regard to
+  case; the value is JSON `true` or the text `"True"`.
+- **The entry PERMITS, it does not SELECT.** With it the backend is still pylabview unless rule 1,
+  2 or 3 of the table names grpc.
+- Disabled, a grpc choice is REFUSED whichever rule made it (`errorKind: grpcDisabled`, naming the
+  entry and the file) - `backend: "grpc"` on a call included. Until that day a prompt could switch
+  a call to NI's service by naming the backend.
+- The tools that ARE NI's service and take no `backend` - `lvai_find_palette_item`,
+  `lvai_drop_palette_item`, `lvai_discuss_file`, the monitors, the info cache, `lvai_status`'s
+  service check, the CLI's `--selftest`/`--validate`/`--watch` - are refused the same way: the
+  connection opens no channel and searches no port (`LvaiConnection.GetClientAsync`).
+- The file is read on every check, so an edit needs no server restart. It is the USER's to edit;
+  no tool writes the entry. `pylv_status` and `lvai_status` answer `grpcEnabled`.
+- A server started with `--aixml-backend grpc`, the variable set to `grpc` or `--port`, and no
+  entry, says so in one `warning:` line on stderr and refuses the calls.
+
+Code: `GrpcGate`; tests: `GrpcGateTests`. Not audited call by call: whether a step of a pylabview
+route still reaches NI's service without a `backend` choice. Such a step now answers
+`grpcDisabled` instead of using the service in silence.
+
 **pylabview is the default on every LabVIEW - the user's decision of 2026-11-05.** Before it, an
 omitted backend was grpc, and pylabview only on a LabVIEW older than 2026 (the rule of 2026-10-12,
 which the new default covers and replaces).
@@ -71,7 +98,8 @@ file (`ServerSettings.RemoveRetiredKeys`, tested in `ServerSettingsCleanupTests`
 are written back as plain JSON, a file left with none is deleted, the old file is kept as
 `settings.json.bak`, and one `info:` line goes to stderr. A file that does not parse is left alone.
 A `"grpc"` that was in the file is gone with it - use the flag or the variable instead.
-The file itself stays OPTIONAL, for `labviewExe` and `labviewPref` only (`LabViewContext`);
+The file itself stays OPTIONAL, for `labviewExe` and `labviewPref` (`LabViewContext`) and, since
+2026-12-04, `gRPC_enabled` (above), which permits grpc and chooses nothing;
 `LABVIEWMCP_SETTINGS` points at another one - the test suite uses it to read none.
 
 **The former rule 5 (2026-10-12 to 2026-11-05)** made pylabview the default on a LabVIEW older
@@ -246,7 +274,8 @@ stamp and load the VI there. If a VI does not load, NI's service (`backend: "grp
 for that station.
 
 The composer is the default with nothing set. NI's converter as the server default is the variable
-in the server registration (or `--aixml-backend grpc`):
+in the server registration (or `--aixml-backend grpc`) - and, since 2026-12-04, `"gRPC_enabled":
+true` in the settings file as well, without which every such call is refused:
 
 ```json
 "labview": {

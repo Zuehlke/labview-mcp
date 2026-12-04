@@ -39,6 +39,9 @@ internal sealed class LvaiConnection : IAsyncDisposable
     /// <summary>Resolve (once) and return the typed lvai.LVAI client.</summary>
     public async Task<LVAI.LVAIClient> GetClientAsync(CancellationToken ct = default)
     {
+        // Asked on EVERY call, a cached channel included: the settings file can be edited while
+        // the server runs, and a channel opened while gRPC was enabled must not outlive that.
+        if (!LabVIEWMcp.Infra.GrpcGate.Enabled) throw new LabVIEWMcp.Infra.GrpcDisabledException();
         if (_client is { } cached) return cached;
 
         await _gate.WaitAsync(ct);

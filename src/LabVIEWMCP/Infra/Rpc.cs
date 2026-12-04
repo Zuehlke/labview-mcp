@@ -41,6 +41,10 @@ internal static class Rpc
         {
             return Json.Error("cancelled", "The call was cancelled or timed out locally.");
         }
+        catch (GrpcDisabledException)
+        {
+            return GrpcGate.Refusal();
+        }
         catch (Exception e)
         {
             return Json.Error(e.GetType().Name, e.Message);

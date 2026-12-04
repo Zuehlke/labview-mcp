@@ -132,6 +132,9 @@ internal sealed class StatusTools(LvaiConnection connection)
         // looks like a slow VI rather than an invalidation that was supposed to happen.
         ["aiAddonFingerprint"] = LvaiVersion.Compute(),
         ["aiAddonRecorded"] = LvaiVersion.Recorded(),
+        // Whether NI's service may be used at all (GrpcGate): false unless the user's settings
+        // file says "gRPC_enabled": true. It permits a grpc choice and makes none.
+        ["grpcEnabled"] = GrpcGate.Enabled,
     };
 
     /// <summary>
@@ -160,7 +163,8 @@ internal sealed class StatusTools(LvaiConnection connection)
         ["probed"] = false,
         ["note"] = "NI's gRPC service is not asked on the pylabview backend, and no port is " +
                    "searched. lvai_status with backend \"grpc\" asks it - for a user who wants NI's " +
-                   "service; no call switches to it on its own.",
+                   "service and has enabled it in the settings file (`grpcEnabled`); no call " +
+                   "switches to it on its own.",
     };
 
     /// <summary>

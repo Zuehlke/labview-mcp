@@ -4,8 +4,8 @@ namespace LabVIEWMcp.Infra;
 
 /// <summary>
 /// The server's OPTIONAL settings file, <c>%USERPROFILE%\.labviewmcp\settings.json</c>. It holds
-/// only <c>labviewExe</c> and <c>labviewPref</c> (<see cref="LabViewContext"/>), both optional; the
-/// server never creates or rewrites it.
+/// <c>labviewExe</c> and <c>labviewPref</c> (<see cref="LabViewContext"/>) and <c>gRPC_enabled</c>
+/// (<see cref="GrpcGate"/>, false when absent), all optional; the server never creates or rewrites it.
 ///
 /// It chose the AIXML backend from 2026-10-13 (<c>aixmlBackend</c>, created at start-up with a
 /// one-time switch marker <c>setDefaultDone</c>) until the user removed that switch on 2026-11-17:
@@ -62,6 +62,35 @@ internal static class ServerSettings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// A switch of the settings file that is OFF unless the file says otherwise: true only for an
+    /// entry whose name matches <paramref name="key"/> without regard to case and whose value is
+    /// JSON <c>true</c> or the text "true" (any case - <c>True</c> is how an INI file spells it).
+    /// A missing file, a missing entry, any other value and a file that does not parse are false.
+    /// </summary>
+    public static bool ReadFlag(string key, string? path = null)
+    {
+        path ??= FilePath;
+        try
+        {
+            if (!File.Exists(path)) return false;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path), Options);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            foreach (var entry in doc.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(entry.Name, key, StringComparison.OrdinalIgnoreCase)) continue;
+                return entry.Value.ValueKind == JsonValueKind.True ||
+                       (entry.Value.ValueKind == JsonValueKind.String &&
+                        string.Equals(entry.Value.GetString()?.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+            }
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
         }
     }
 
