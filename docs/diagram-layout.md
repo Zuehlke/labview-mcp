@@ -2832,6 +2832,46 @@ stay on its border, and every wire outside stays attached. Nothing is routed ane
 structure grew over runs through it. So positions and sizes can be written into the file; the
 wires then need one routing pass, LabVIEW's Clean Up Wire or tables of our own.
 
+### 7am. A fan-out wire keeps off the border of a structure it enters, 2026-12-04
+
+The user's review of a freshly generated `Producer Consumer.vi`: the queue wire from Obtain Queue
+into both While Loops ran up the loops' left borders with no gap. Read from the file: the tree was
+LabVIEW's own (Clean Up Wire), a comb whose spine stood 3 px left of both loops with arms of 7 px
+into the tunnels. `lvbd_tree_route` had left it alone, for two reasons: it replaces LabVIEW's tree
+only where its own is cheaper by `GAIN`, and its clearance test (`free`, `MARGIN` 3 px) excepts
+every box that holds one of the tree's ends - right for a subVI terminal, wrong for a tunnel,
+which sits ON the border, so the whole structure counted as "the wire's own".
+
+The rule (`STRUCT_CLEAR` 10 px, `beside`): a segment that runs ALONGSIDE a structure - a vertical
+beside its left or right border, a horizontal over or under it - keeps 10 px off, the structure
+holding an end included; only the arm that ends in the tunnel comes nearer. A structure is an
+object with diagrams of its own. Where the tree the wire would otherwise get (ours, or LabVIEW's
+kept) runs along a border, the cheapest free tree that does not replaces it - if it costs at most
+`STRUCT_EXTRA` 60 px more. `LVBD_NO_STRUCT_CLEAR=1` switches the rule off.
+
+The cap is from the first measurement. Without it 14 trees of the ATM project changed, and
+`Find Account.vi` got worse: its Accounts wire, 3 px under the For Loop, had no free tree off the
+border except one under the error rail, 108 px longer, crossing the rail twice. With the cap that
+tree stays as it was.
+
+Measured on `C:\Temp\ATM_DQMH_Cold_10` (82 VIs, file route, then loaded and saved by LabVIEW):
+
+| | without the rule | with it |
+|---|---|---|
+| wire tables that differ | - | 10 of 2261, all fan-outs, in 9 VIs |
+| `lvai_exec_state` | 82 executable | 82 executable |
+| tables LabVIEW changed on load and save | 3 (the property node of 8h) | the same 3 |
+| `Wiring insanity` events in LabVIEW's log | 0 | 0 |
+| layout, 82 VIs | 9.3 s | 10.1 s |
+
+`Producer Consumer.vi` generated again: the spine stands 49 px left of the loops (18 px east of
+Obtain Queue), because the room between is taken by the error wire's own vertical and the `500`
+constant; its arms cross the error wire. Executable, and a second run of the router leaves it.
+
+Not done: the same rule for TWO-ended wires (`detours` in `lvbd_fan_route.py` has only the rule for
+a frame's bottom border, 7u), and room made by the LAYOUT - the plan puts a structure's feeding
+node so close that a spine has 60 px to choose from.
+
 ## 8. The layout through the file, 2026-12-04
 
 What 7al's last two paragraphs measured - a box moved in the heap loads - made a route of its

@@ -162,12 +162,58 @@ class OnLabVIEWsOwnFiles(unittest.TestCase):
         self.assertIn("trees 0", run.stdout)
 
 
+class AlongAStructure(unittest.TestCase):
+    """A run alongside a structure's border (docs/diagram-layout.md 7am). Producer Consumer.vi is
+    the VI lvai_generate_vi wrote on 2026-12-04: the queue's comb into both loops stood 3 px
+    beside their left borders. Find Account.vi is ATM's, laid out without the rule: its Accounts
+    tree runs 3 px under the For Loop, and the only tree off the border is 108 px longer."""
+
+    QUEUE, ACCOUNTS = "20638", "20394"
+    run_route = OnLabVIEWsOwnFiles.run_route
+
+    @staticmethod
+    def arms(table):
+        segs, _, ends = audit.tree_points(table)
+        return sorted(abs(a[1] - b[1]) for a, b in segs if a[0] == b[0] and b in ends and a != (0, 0))
+
+    def test_the_spine_into_two_loops_stands_off_their_borders(self):
+        before, after, out = self.run_route("Producer Consumer.vi")
+        self.assertEqual(self.arms(before[self.QUEUE]), [7, 7])
+        self.assertGreaterEqual(min(self.arms(after[self.QUEUE])), tr.STRUCT_CLEAR + 4, out)
+        self.assertEqual(sorted(wt.walk(after[self.QUEUE])), sorted(wt.walk(before[self.QUEUE])))
+        self.assertIn("off-the-border", out)
+
+    def test_a_tree_off_the_border_that_costs_too_much_is_not_taken(self):
+        before, after, out = self.run_route("Find Account.vi")
+        self.assertEqual(after[self.ACCOUNTS], before[self.ACCOUNTS], out)
+
+    def test_a_second_run_leaves_the_spine_where_it_is(self):
+        tmp = tempfile.mkdtemp()
+        heap = heap_of(os.path.join(FIXTURES, "Producer Consumer.vi"), tmp)
+        script = os.path.join(REPO, "scripts", "lvbd_fan_route.py")
+        subprocess.run([sys.executable, "-I", script, heap], capture_output=True, check=True)
+        once = tables(heap)
+        subprocess.run([sys.executable, "-I", script, heap], capture_output=True, check=True)
+        self.assertEqual(tables(heap)[self.QUEUE], once[self.QUEUE])
+
+    def test_beside_sees_a_run_along_a_border_and_not_the_arm_into_it(self):
+        loop = (40, 100, 200, 400)                               # t, l, b, r
+        own = {(50, 104): {0}}
+        spine = [((0, 0), (0, 97)), ((0, 97), (50, 97)), ((50, 97), (50, 104))]
+        self.assertTrue(tr.beside(spine, (0, 0), [loop], [0], own))
+        off = [((0, 0), (0, 88)), ((0, 88), (50, 88)), ((50, 88), (50, 104))]
+        self.assertFalse(tr.beside(off, (0, 0), [loop], [0], own))
+        under = [((0, 0), (0, 20)), ((0, 20), (205, 20)), ((205, 20), (205, 450))]
+        self.assertTrue(tr.beside(under, (0, 0), [loop], [0], {}))
+
+
 if __name__ == "__main__":
     # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
     # script through exec, so sys.modules["__main__"] is the WORKER and main() finds no tests -
     # TreeRouteTests answered "Ran 0 tests" through it (2026-12-01)
     loader = unittest.TestLoader()
     suite = unittest.TestSuite(loader.loadTestsFromTestCase(c)
-                               for c in (Encoder, ThroughAnObject, OnAnotherWire, OnLabVIEWsOwnFiles))
+                               for c in (Encoder, ThroughAnObject, OnAnotherWire, OnLabVIEWsOwnFiles,
+                                        AlongAStructure))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

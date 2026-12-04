@@ -41,6 +41,16 @@ BEND_COST = 12      # px a bend is worth when candidates are compared
 GAIN = 10           # LabVIEW's tree is replaced only when ours is cheaper by this much
 TAP_IN = (8, 12, 16, 24)   # how far west of its sink a bus tap or a comb arm may come down
 MATCH_TOL = 8       # px an end may sit from its terminal's estimated hotpoint when matched
+# A run ALONGSIDE a structure keeps this far off its border, the structure holding one of the
+# tree's ends included: a tunnel sits ON the border, so the spine of a comb into two loops came
+# to stand MARGIN px beside both of them, over their whole height, and read as drawn on the
+# border (the user's review of 2026-12-04, Producer Consumer.vi; docs/diagram-layout.md 7am).
+# Only the arm that ends in the tunnel comes nearer.
+STRUCT_CLEAR = 10
+# ... as long as the tree off the border costs at most this much more than the one beside it: in
+# Find Account.vi the only free tree off the For Loop's bottom ran under the error rail, 108 px
+# longer, and read worse than the run along the border (measured 2026-12-04)
+STRUCT_EXTRA = 60
 
 
 # ---------------------------------------------------------------- the tree and its encoding
@@ -304,6 +314,28 @@ def match(src_est, sink_offsets, term_ests):
     return s, assign, (round(sum(p[0] for p in pts) / len(pts)), round(sum(p[1] for p in pts) / len(pts)))
 
 
+def beside(segments, anchor, boxes, wide, own):
+    """True when a segment runs alongside the border of a structure (the boxes named by `wide`),
+    outside it and nearer than STRUCT_CLEAR - the arm that ends in that structure excepted."""
+    ay, ax = anchor
+    for a, b in segments:
+        if a == b:
+            continue
+        lo_y, hi_y = min(a[0], b[0]) + ay, max(a[0], b[0]) + ay
+        lo_x, hi_x = min(a[1], b[1]) + ax, max(a[1], b[1]) + ax
+        allowed = own.get(a, set()) | own.get(b, set())
+        for i in wide:
+            if i in allowed:
+                continue
+            t, l, bb, r = boxes[i]
+            if lo_x == hi_x:
+                if lo_y < bb and t < hi_y and (l - STRUCT_CLEAR < lo_x <= l or r <= lo_x < r + STRUCT_CLEAR):
+                    return True
+            elif lo_x < r and l < hi_x and (t - STRUCT_CLEAR < lo_y <= t or bb <= lo_y < bb + STRUCT_CLEAR):
+                return True
+    return False
+
+
 def free(segments, anchor, boxes, own, extra=None):
     """True when no segment runs within MARGIN of a box, a box holding the segment's own end
     excepted: own maps a tree point (a source or sink offset) to the boxes allowed there; and
@@ -324,8 +356,10 @@ def free(segments, anchor, boxes, own, extra=None):
     return True
 
 
-def route(current, anchor, boxes, own, extra=None):
-    """-> (table, why) for a better tree than `current`, or (None, why)."""
+def route(current, anchor, boxes, own, extra=None, wide=(), drawn=None):
+    """-> (table, why) for a better tree than `current`, or (None, why). `drawn`: the current
+    tree's segments from its source. A tree that would run alongside a structure (`wide`) gives
+    way to the cheapest free one that does not, if that costs at most STRUCT_EXTRA more."""
     p = wt.parse(current)
     if not p or p[2] is None:
         return None, "undecoded"
@@ -336,13 +370,14 @@ def route(current, anchor, boxes, own, extra=None):
         return None, "a sink left of the source"
     cur_len = sum(p[2])
     cur_cost = cur_len + BEND_COST * sum(1 for c in p[1] if c in (0x00, 0x01))
-    best = None
+    best = clear = None          # the cheapest free tree, and the cheapest one off every border
     for segs in candidates(sinks):
         c0 = length(segs)
-        if best is not None and c0 >= best[0]:
+        if best is not None and c0 >= best[0] and (not wide or clear is not None and c0 >= clear[0]):
             continue
         if not free(segs, anchor, boxes, own, extra):
             continue
+        hugs = bool(wide) and beside(segs, anchor, boxes, wide, own)
         table = encode(segs, sinks)
         if table is None:
             # encode() walks every table back and refuses one that does not reach the same ENDS;
@@ -351,9 +386,17 @@ def route(current, anchor, boxes, own, extra=None):
             continue
         c = cost(segs, table)
         if best is None or c < best[0]:
-            best = (c, table)
+            best = (c, table, hugs)
+        if not hugs and (clear is None or c < clear[0]):
+            clear = (c, table)
     if best is None:
         return None, "no free tree"
-    if best[0] > cur_cost - GAIN:
+    ours = best[0] <= cur_cost - GAIN
+    # what the wire would be without the border rule: our cheapest tree, or the one drawn
+    ref_cost, ref_hugs = ((best[0], best[2]) if ours
+                          else (cur_cost, bool(wide and drawn) and beside(drawn, anchor, boxes, wide, own)))
+    if ref_hugs and clear is not None and clear[0] <= ref_cost + STRUCT_EXTRA:
+        return clear[1], "off the border, cost %d -> %d" % (cur_cost, clear[0])
+    if not ours:
         return None, "LabVIEW's is as good"
     return best[1], "cost %d -> %d" % (cur_cost, best[0])
