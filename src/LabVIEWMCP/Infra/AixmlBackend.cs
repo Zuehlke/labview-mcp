@@ -13,6 +13,10 @@ namespace LabVIEWMcp.Infra;
 ///      LabVIEW. It replaced "grpc, except pylabview on a LabVIEW older than 2026" (the rule of
 ///      2026-10-12), which this default covers. "auto" in 2. or 3. makes no choice, so this decides.
 ///
+/// GRPC, WHICHEVER RULE NAMES IT, IS REFUSED unless the settings file carries
+/// <c>"gRPC_enabled": true</c> (<see cref="GrpcGate"/>, the user's decision of 2026-12-04). That
+/// entry permits the choice; it does not make it.
+///
 /// The settings file (%USERPROFILE%\.labviewmcp\settings.json) chose the backend from 2026-10-13
 /// until the user removed that switch on 2026-11-17: an `aixmlBackend` entry still in an old file
 /// is IGNORED. The file keeps only the optional labviewExe/labviewPref (<see cref="ServerSettings"/>).
@@ -135,6 +139,13 @@ internal static class AixmlBackend
         var resolved = TryResolve(perCall, tool, ClientTool.Value, _flagValue,
                                   Environment.GetEnvironmentVariable(Variable), Inherited.Value,
                                   LabViewInUse, out choice, out error);
+        // NI's service only where the user's settings file permits it (GrpcGate, 2026-12-04) -
+        // whichever rule named it: the call, an inherited route, the flag or the variable.
+        if (resolved && choice.Name == Grpc && !GrpcGate.Enabled)
+        {
+            error = GrpcGate.Message;
+            return false;
+        }
         // A route hands its choice down, either backend: every inner call this tool makes from here
         // on inherits it. Set in the CALLER's async context (this method is synchronous), so it ends
         // with the tool that resolved it.
@@ -223,7 +234,9 @@ internal static class AixmlBackend
 
     /// <summary>The refusal for an unknown backend, in the shape every tool error has.</summary>
     public static string Refusal(string error) =>
-        Json.Error("unknownBackend", error, new { accepted = Names });
+        error == GrpcGate.Message
+            ? GrpcGate.Refusal()
+            : Json.Error("unknownBackend", error, new { accepted = Names });
 
     /// <summary>
     /// The backend named in an answer of EITHER shape. Most tools answer JSON, and there it is two
@@ -260,15 +273,15 @@ internal static class AixmlBackend
     /// explanation is in docs/aixml-backends.md and docs/tool-descriptions-archive.md.
     /// </summary>
     public const string RouteParameterDescription = """
-        Omit it: the server's default applies. "grpc" (NI's service) or "pylabview" (no NI
-        service); every step inside the call follows the choice, and a step with no pylabview
+        Omit it: the server's default applies. "grpc" (NI's service, refused unless the user's
+        settings file enables it) or "pylabview" (no NI service); every step inside the call follows the choice, and a step with no pylabview
         route is refused by name. LabVIEW must be running. docs/aixml-backends.md.
         """;
 
     /// <summary>The parameter text, shared so the tools describe it alike - short, see above.</summary>
     public const string ParameterDescription = """
-        Omit it: the server's default applies (pylabview). "grpc" is NI's
-        service; "pylabview" our own composer and reader, with no NI service (a run, an
+        Omit it: the server's default applies (pylabview). "grpc" is NI's service, refused
+        unless the user's settings file enables it; "pylabview" our own composer and reader, with no NI service (a run, an
         executability check or a render then goes over LabVIEW's ActiveX server). The answer names
         the route under `backend`. docs/aixml-backends.md.
         """;

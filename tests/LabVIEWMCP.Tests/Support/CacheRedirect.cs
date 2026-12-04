@@ -33,6 +33,11 @@ internal static class CacheRedirect
         Environment.SetEnvironmentVariable(ServerSettings.PathVariable,
                                            Path.Combine(directory, "no-settings", "settings.json"));
 
+        // NI's service is off unless the settings file enables it (GrpcGate). The suite's gRPC
+        // service is a fake, and the tests against it are not about the gate: open for the
+        // process. A test of the gate itself shuts it for its own flow (GrpcGate.FlowOverride).
+        GrpcGate.ProcessOverride = true;
+
         // Jobs that outlive their request go to disk for the NEXT server process (JobStore). The
         // suite must neither leave its jobs in the real folder - a live server would see them - nor
         // find an earlier run's: posed as "another process", an uncollected `t3|a` of the previous

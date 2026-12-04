@@ -478,6 +478,11 @@ only there). gRPC code is not removed unasked - it is no longer invested in.
 tool, agent or message switches to `backend: "grpc"` on its own or advises it. A `composerRefused`
 is reported with its `UNSUPPORTED` line and the step stops; until that day every agent repeated
 such a call once on grpc and several tool messages advised it. `docs/aixml-backends.md`.
+**AND IT IS DISABLED UNLESS THE USER'S SETTINGS FILE SAYS `"gRPC_enabled": true`** (the user's
+decision of 2026-12-04; absent means false). The entry permits grpc and selects nothing: disabled,
+`backend: "grpc"`, the flag and the variable are all refused (`grpcDisabled`), and so is every
+tool that is NI's service (`GrpcGate`). Until that day a prompt could switch a call to grpc. Never
+write the entry for the user.
 
 **The AIXML tools have two backends**, NI's gRPC service and our pylabview composer, chosen by
 the call's `backend`, `--aixml-backend` or `LABVIEWMCP_AIXML_BACKEND`; with none of them,
@@ -486,7 +491,7 @@ ALWAYS, for a tool's internal calls too (the user's rule of 2026-11-22; they fel
 before). A test against the fake gRPC service says so with `FakeGrpcBackend.Use()`.
 `"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json` chooses NOTHING any more (removed
 2026-11-17; the server strips both retired keys from an old file at start, `.bak` kept); that
-file is optional and holds only `labviewExe`/`labviewPref`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
+file is optional and holds only `labviewExe`/`labviewPref` and `gRPC_enabled`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
 only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
 `docs/aixml-backends.md`.
 
