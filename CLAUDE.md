@@ -464,6 +464,7 @@ of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not a
 | widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated |
 | a terminal's required/recommended/optional in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"connection"}` - in place; LabVIEW reads the wrapper flag; callers named (`docs/connector-pane-repair.md`) |
 | a terminal's SLOT in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"move"}` - in place; callers that wire a moved terminal break and are named (`docs/connector-pane-repair.md`) |
+| lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` `route: "file"` - `verify` is then the load check in a RUNNING LabVIEW (`loadCheck`); a VI LabVIEW holds in memory is refused (`viInMemory`: close it or its project); the default route still loads and saves (`docs/diagram-layout.md` 8i) |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
 | a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |

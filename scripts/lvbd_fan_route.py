@@ -724,6 +724,7 @@ def trees(root, geo, hot, skip):
     """{signal uid: table} for every FAN-OUT wire (three ends or more) lvbd_tree_route draws
     better than LabVIEW did: no stub past its ends, no detour (docs/diagram-layout.md 7d)."""
     import lvbd_tree_route as tr
+    import lvbd_fanout_audit as audit
     tables, why = {}, collections.Counter()
     for diag in root.iter():
         if diag.get("class") != "diag":
@@ -734,7 +735,11 @@ def trees(root, geo, hot, skip):
         objects = diag_objects(diag)
         # without the control terminals, as before 7s: with them Oven Main's Limits tree found
         # no shape and kept its 49 px stub past the rail
-        boxes = [b for x, b in objects if (x.get("class") or x.tag) != "fPTerm"]
+        kept = [(x, b) for x, b in objects if (x.get("class") or x.tag) != "fPTerm"]
+        boxes = [b for _, b in kept]
+        # a structure: an object with diagrams of its own
+        wide = ([] if os.environ.get("LVBD_NO_STRUCT_CLEAR") == "1"
+                else [i for i, (x, _) in enumerate(kept) if x.find("diagramList") is not None])
         lines = wire_lines(diag, geo, hot)
         for sig in sl:
             uid = sig.get("uid")
@@ -760,9 +765,12 @@ def trees(root, geo, hot, skip):
             for off, k in zip(sinks, assign):
                 own[off] = {i for i, b in enumerate(boxes) if _holds(b, rects[k][0])}
             ix = seg_index(lines, uid)
+            found = audit.tree_points(current)
             table, reason = tr.route(current, anchor, boxes, own,
-                                     extra=lambda a, b: along_ix(a, b, ix))
-            why[reason.split(" ")[0] if table is None else "rewritten"] += 1
+                                     extra=lambda a, b: along_ix(a, b, ix), wide=wide,
+                                     drawn=found[0] if found else None)
+            why[reason.split(" ")[0] if table is None
+                else "off-the-border" if reason.startswith("off") else "rewritten"] += 1
             if table is not None:
                 tables[uid] = table
                 placed = tree_lines(table, [hot.of(*r) for r in rects])

@@ -2832,6 +2832,46 @@ stay on its border, and every wire outside stays attached. Nothing is routed ane
 structure grew over runs through it. So positions and sizes can be written into the file; the
 wires then need one routing pass, LabVIEW's Clean Up Wire or tables of our own.
 
+### 7am. A fan-out wire keeps off the border of a structure it enters, 2026-12-04
+
+The user's review of a freshly generated `Producer Consumer.vi`: the queue wire from Obtain Queue
+into both While Loops ran up the loops' left borders with no gap. Read from the file: the tree was
+LabVIEW's own (Clean Up Wire), a comb whose spine stood 3 px left of both loops with arms of 7 px
+into the tunnels. `lvbd_tree_route` had left it alone, for two reasons: it replaces LabVIEW's tree
+only where its own is cheaper by `GAIN`, and its clearance test (`free`, `MARGIN` 3 px) excepts
+every box that holds one of the tree's ends - right for a subVI terminal, wrong for a tunnel,
+which sits ON the border, so the whole structure counted as "the wire's own".
+
+The rule (`STRUCT_CLEAR` 10 px, `beside`): a segment that runs ALONGSIDE a structure - a vertical
+beside its left or right border, a horizontal over or under it - keeps 10 px off, the structure
+holding an end included; only the arm that ends in the tunnel comes nearer. A structure is an
+object with diagrams of its own. Where the tree the wire would otherwise get (ours, or LabVIEW's
+kept) runs along a border, the cheapest free tree that does not replaces it - if it costs at most
+`STRUCT_EXTRA` 60 px more. `LVBD_NO_STRUCT_CLEAR=1` switches the rule off.
+
+The cap is from the first measurement. Without it 14 trees of the ATM project changed, and
+`Find Account.vi` got worse: its Accounts wire, 3 px under the For Loop, had no free tree off the
+border except one under the error rail, 108 px longer, crossing the rail twice. With the cap that
+tree stays as it was.
+
+Measured on `C:\Temp\ATM_DQMH_Cold_10` (82 VIs, file route, then loaded and saved by LabVIEW):
+
+| | without the rule | with it |
+|---|---|---|
+| wire tables that differ | - | 10 of 2261, all fan-outs, in 9 VIs |
+| `lvai_exec_state` | 82 executable | 82 executable |
+| tables LabVIEW changed on load and save | 3 (the property node of 8h) | the same 3 |
+| `Wiring insanity` events in LabVIEW's log | 0 | 0 |
+| layout, 82 VIs | 9.3 s | 10.1 s |
+
+`Producer Consumer.vi` generated again: the spine stands 49 px left of the loops (18 px east of
+Obtain Queue), because the room between is taken by the error wire's own vertical and the `500`
+constant; its arms cross the error wire. Executable, and a second run of the router leaves it.
+
+Not done: the same rule for TWO-ended wires (`detours` in `lvbd_fan_route.py` has only the rule for
+a frame's bottom border, 7u), and room made by the LAYOUT - the plan puts a structure's feeding
+node so close that a spine has 60 px to choose from.
+
 ## 8. The layout through the file, 2026-12-04
 
 What 7al's last two paragraphs measured - a box moved in the heap loads - made a route of its
@@ -2851,7 +2891,8 @@ route writes wire tables LabVIEW never saw, and what was checked is that the 82 
 test project load and render in LabVIEW 2026 after it - not that each is still executable
 (`lvai_exec_state` over all of them is not run). Until that is measured the scripted route stays
 the default. (Measured the same day, 8g: all 82 are executable, and LabVIEW repairs 72 wire
-tables on load - that is what keeps it opt-in now.)
+tables on load; 8h brought those to 3, and since 8i the route is a PARAMETER, `route: "file"`,
+with the scripted route still the default.)
 
 | variable | effect |
 |---|---|
@@ -3134,5 +3175,151 @@ The 3 are the property node of `Test Set Controls Disabled.vi`, which LabVIEW re
 it logs nothing for them. `test_hotpoints_saved.py` holds the model to six of the saved VIs
 (Fixtures/layout/hotpoints) and fails on all six without the fix.
 
-Not done: the property node's size as LabVIEW computes it, and the same measurement on a second
-project.
+Not done: the property node's size as LabVIEW computes it. The same measurement on a second
+project: 8i.
+
+### 8i. `route: "file"` - the file route as a parameter, and a second project, 2026-12-04
+
+`lvai_layout_diagram` and `lvai_layout_diagrams` take `route`: `"labview"` (when omitted) is the
+scripted route, `"file"` the file route of this section; anything else is refused as
+`badArguments`. The answer names the route taken (`route`). `LABVIEWMCP_LAYOUT_READ=file` still
+switches a whole server to it. The DEFAULT is unchanged: the `cleanUpDiagram` step of every
+generating tool still goes through LabVIEW.
+
+**`verify` on the file route is the LOAD CHECK alone.** The dump LabVIEW makes after loading,
+compared with the plan, is not run there: it cost 150 s over 82 VIs against 9 and counted 289
+objects "off" that LabVIEW itself had moved on load (8g, arm b - which this changes: with the
+variable and verify on, that dump ran until today). The load check opens the written file in a
+RUNNING LabVIEW and puts the VI back as it was when LabVIEW refuses it (`errorKind: loadFailed`;
+the file route has no save of LabVIEW's to fall back on, so 7ag's middle step is left out).
+LabVIEW is never STARTED for it, and `loadCheck` says what happened:
+
+| `loadCheck` | |
+|---|---|
+| `loaded` | LabVIEW opened the file |
+| `notRun: LabVIEW is not running` | `verify` was on, no LabVIEW to ask - the file is unchecked |
+| `notAsked` | `verify: false` (or `LABVIEWMCP_LAYOUT_CHECK=none`) |
+| `refused` | LabVIEW could not load it; the VI was restored |
+
+Measured through the parameter, `parallel: 8`, each on a fresh copy:
+
+| project | `verify` | LabVIEW | wall | `loadCheck` |
+|---|---|---|---|---|
+| ATM, 82 VIs | true | running | 52.5 s | 82 `loaded` |
+| Actor Framework build (`C:\Temp\ActorFW_first`), 182 VIs | true | not running | 7.1 s | 182 `notRun` |
+| the same | false | not running | 7.4 s | 182 `notAsked` |
+
+**The second project 8h asked for** - classes, actors, messages, no DQMH. Laid out with no
+LabVIEW running, then loaded in a LabVIEW session of its own:
+
+| | first run | after the path constant below |
+|---|---|---|
+| `lvai_exec_state` (untouched copy: 182 of 182) | 182 of 182 executable | 182 of 182 executable |
+| tables the route wrote, kept by LabVIEW on load and save | 1368 of 1368 | 1373 of 1373 |
+| tables the route left, changed by LabVIEW | 4 of 796 | 0 of 791 |
+| `Wiring insanity` events in NI's log | not separated from the untouched copy's | 0 |
+
+The 4 were one kind 8h's project did not have: a PATH constant with its label to the LEFT of the
+value (`Log Path`, 257 px wide). The model put its output 10 px from the right edge
+(`CONST_FROM_RIGHT`, calibrated on a constant the composer wrote), LabVIEW has it in the middle of
+the value box - 95 and 89 px apart - so the route found no route and left the tables, while the
+layout moved the ends. `stdPath` now takes the value box's centre like a numeric or string
+(`wire_route.Hotpoints.of`); `test_hotpoints_saved.py` holds it with `Increment.vi` of that build.
+
+Seen and left: LabVIEW's own tables enter Bundle's cluster input from a class constant
+(`udClassDDO -> mux/mxDCO`) 8 px left of the model in 14 of 16 wires, the same offset as Bundle
+By Name's in 8h. The route's tables into those terminals were all kept, so nothing is repaired
+there today; it is a wire LabVIEW would draw differently, not one it corrects.
+
+Not done: the file route as the DEFAULT, and with it the `cleanUpDiagram` step of the generating
+tools. What stands between: measured in 8j.
+
+### 8j. What stands between the file route and the default: four measurements, 2026-12-04
+
+Asked before switching the default: the generating tools' own layout step, a VI with compiled
+code, a project with a pinned save version, and a VI LabVIEW holds in memory. Each in a LabVIEW
+session of its own, the server driven by `scripts/mcp_drive.py`.
+
+**1. The `cleanUpDiagram` step of `lvai_generate_vi` - clean, and three times as fast.** The 14
+skeletons of `scripts/aixml-skeletons` (the two Web Browser ones left out) generated twice, the
+second time with `LABVIEWMCP_LAYOUT_READ=file`, which is what puts that step on the file route:
+
+| | scripted step | file step |
+|---|---|---|
+| `ok`, every step | 14 of 14 | 14 of 14 |
+| `lvai_exec_state` at the end | 14 executable | 14 executable |
+| generate, 14 VIs | 167.8 s (115.9 s without the first, which warms the helpers) | 46.2 s (38.4 s) |
+| `Wiring insanity` events | not counted | 0 |
+
+The step sits between LabVIEW's saves - `tidyConstants` and `cleanUpPanel` before it, the icon
+after it - and that order holds: the outline of the FINAL file, read from the file, is the same in
+both arms for 8 VIs, differs by 2 to 8 px of height in 5, and in one by 41 px of width and 34 of
+height (`string-command-queue`, 1070 x 233 against 1029 x 267). So the icon's save did not write an older diagram
+back: those steps release the VI before the file is rewritten.
+
+**2. A VI with compiled code - executable, the compiled code kept.** NI's example
+`examples\Astemes\LUnit Test Inheritance`, 18 VIs, every one with a `VICD` block: 18 laid out in
+1.2 s, 18 `loaded`, 18 of 18 executable before and after, and all 18 still carry `VICD`. Not
+run: the VIs themselves. A layout changes no data flow, so the compiled code is not stale in the
+sense of `docs/pylabview-stale-compiled-code.md` - but that is an argument, not a measurement, and
+the scripted route skips its own pylabview rewrite on such a VI (`routeFans`).
+
+**3. A pinned save version - kept.** `C:\Temp\DosingLine`, pinned to 20.0, 5 VIs saved as 20.0:
+
+| route | files afterwards | `saveVersionCheck` | wall |
+|---|---|---|---|
+| `"file"` | 20.0, all 5 | none | 8.0 s |
+| `"labview"` | 26.3, all 5 | warns, all 5 | 35.8 s |
+
+Both 5 of 5 executable. (The warning's text says the files "were that new before the call
+already"; they were 20.0 - read with pylabview before and after. The wording is wrong there.)
+
+**4. A VI LabVIEW HOLDS IN MEMORY LOSES THE LAYOUT, IN SILENCE.** `Deposit To File.vi`, opened with
+`lvai_open_file`, then laid out with `route: "file"`:
+
+| step | the file's outline | |
+|---|---|---|
+| before | 774 x 182 | |
+| after the file layout | 765 x 218 | `ok: true`, `loadCheck: "loaded"` |
+| after LabVIEW saved the VI (`lvai_set_vi_descriptions`) | 774 x 182 | `ok: true` |
+
+LabVIEW never read the rewritten file: it went on with the copy it held, answered the load check
+from that copy, and its next save wrote the old diagram over the layout. No answer says so.
+The scripted route does not have this - it moves the objects of the loaded VI.
+
+**So:** 1 to 3 speak for the default, 4 against it as it stands. A file layout of a VI that is in
+LabVIEW's memory must be refused or sent down the scripted route, and `loadCheck` must not say
+`loaded` for a VI LabVIEW already had. The same holds for every tool that lays out after
+scripting into a VI of an open project (`lvai_dqmh_place_handler`, the AF hooks, graft, swap):
+there the VI is in memory by construction, and those stay on the scripted route.
+
+### 8k. The file route asks LabVIEW what it holds, 2026-12-04
+
+The defect of 8j.4, closed. Before a file is written, the route reads which VIs LabVIEW holds -
+the listing `lvai_vis_in_memory` uses, main instance and the active project's, by path
+(`StaleInMemoryGuard.ReadingAsync`). A batch reads once, before its first file.
+
+| who chose the file route | the VI is held | LabVIEW did not answer in 20 s |
+|---|---|---|
+| the caller, `route: "file"` | refused, `viInMemory`, nothing written | laid out, `memoryCheck: "notRead"` in the answer |
+| the environment (`LABVIEWMCP_LAYOUT_READ=file`: the generating tools' own step) | laid out on the scripted route, `fileRouteSkipped: "viInMemory"` | scripted route, `fileRouteSkipped: "memoryNotRead"` |
+
+No LabVIEW running is a reading: nothing is held, nothing is asked. A caller who names the route
+gets no silent switch, because the scripted route saves through LabVIEW and would write the running
+version into a pinned project (8j.3). The generate step never refuses and never waits longer than
+those 20 s: it steps aside.
+
+Measured, the build driven by `scripts/mcp_drive.py`:
+
+| case | answer | wall |
+|---|---|---|
+| `Deposit To File.vi` open on its own, `route: "file"` | `viInMemory`, `context: main`; the file as it was (774 x 182) | 0.2 s |
+| ATM project open, `Withdraw From File.vi` opened through it, `route: "file"` | `viInMemory`, `context: project` | 0.8 s |
+| the whole folder with that project open, 82 VIs | 78 laid out and `loaded`; 4 `viInMemory` - the VI and the three it calls | 20.8 s |
+| the same after `lvai_close_active_project` | 82 of 82 | 32.4 s |
+| the open VI, file route by environment | `route: "labview"`, `fileRouteSkipped: "viInMemory"`, laid out (765 x 218 in the file) | 1.6 s |
+| 14 skeletons generated, file step by environment | 14 of 14 `ok` and executable, no step skipped the file route | 25.9 s |
+
+The reading itself is the 0.2 s of the first row. Not covered: a VI LabVIEW loads BETWEEN the
+reading and the write, and a reading that fails on an asked route - the answer then says
+`memoryCheck: "notRead"` and `loadCheck` cannot vouch for the file.

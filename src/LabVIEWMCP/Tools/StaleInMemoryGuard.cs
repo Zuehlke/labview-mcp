@@ -24,6 +24,37 @@ internal sealed class StaleInMemoryGuard(LvaiConnection connection)
     /// <summary>For tests: what LabVIEW holds, by path, in place of the helper run.</summary>
     internal static Func<Task<Dictionary<string, (string Context, bool Modified)>?>>? Override { get; set; }
 
+    /// <summary>What LabVIEW holds, for a tool that writes files WITHOUT LabVIEW (the layout's file
+    /// route). <paramref name="Read"/> false: the reading failed or did not answer in time, and
+    /// nothing is known. No LabVIEW running is a reading: nothing is held.</summary>
+    internal sealed record Reading(bool Read, IReadOnlyDictionary<string, (string Context, bool Modified)> Held)
+    {
+        internal static readonly Reading Nothing =
+            new(true, new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase));
+        internal static readonly Reading Unknown = Nothing with { Read = false };
+    }
+
+    /// <summary>
+    /// One reading of LabVIEW's memory, bounded by <paramref name="withinSeconds"/>: a caller that
+    /// must not be held up (a generate step) gets <see cref="Reading.Unknown"/> instead of waiting.
+    /// </summary>
+    internal async Task<Reading> ReadingAsync(int withinSeconds, CancellationToken ct)
+    {
+        if (Override is null && LabViewCom.NotReady() is not null) return Reading.Nothing;
+        try
+        {
+            var reading = Override?.Invoke()
+                          ?? new LabViewStateTools(connection).PathsInMemoryAsync(withinSeconds, ct);
+            var done = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(withinSeconds), ct));
+            if (done != reading) return Reading.Unknown;
+            return await reading is { } held ? new Reading(true, held) : Reading.Unknown;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return Reading.Unknown;
+        }
+    }
+
     /// <summary>The refusal for <paramref name="viPaths"/>, or null when none of them is held.</summary>
     internal async Task<string?> RefusalAsync(IEnumerable<string> viPaths, int timeoutSeconds, CancellationToken ct)
     {

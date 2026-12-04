@@ -334,7 +334,7 @@ class Hotpoints:
                 # the middle of the VALUE box when the constant says where it is - a constant sized
                 # to its text (aixml2vi._fit_const) has a wider one; the donor's 13 px box gives
                 # the calibrated 7 - and NI's own text-sized numerics sit 7 to 14 in (see above)
-                x = l + hot if cls in ("stdNum", "stdString", "stdBool") and isinstance(hot, int) \
+                x = l + hot if cls in ("stdNum", "stdString", "stdBool", "stdPath") and isinstance(hot, int) \
                     else r - self.CONST_FROM_RIGHT[cls]
             if cls in self.CONST_FROM_LEFT:
                 x = l + self.CONST_FROM_LEFT[cls]
