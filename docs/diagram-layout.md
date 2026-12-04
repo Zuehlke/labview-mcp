@@ -3192,5 +3192,94 @@ By Name's in 8h. The route's tables into those terminals were all kept, so nothi
 there today; it is a wire LabVIEW would draw differently, not one it corrects.
 
 Not done: the file route as the DEFAULT, and with it the `cleanUpDiagram` step of the generating
-tools. What stands between: the property node of 8h, and that step's own checks (a VI with
-compiled code, a DQMH Main.vi) measured on the file route.
+tools. What stands between: measured in 8j.
+
+### 8j. What stands between the file route and the default: four measurements, 2026-12-04
+
+Asked before switching the default: the generating tools' own layout step, a VI with compiled
+code, a project with a pinned save version, and a VI LabVIEW holds in memory. Each in a LabVIEW
+session of its own, the server driven by `scripts/mcp_drive.py`.
+
+**1. The `cleanUpDiagram` step of `lvai_generate_vi` - clean, and three times as fast.** The 14
+skeletons of `scripts/aixml-skeletons` (the two Web Browser ones left out) generated twice, the
+second time with `LABVIEWMCP_LAYOUT_READ=file`, which is what puts that step on the file route:
+
+| | scripted step | file step |
+|---|---|---|
+| `ok`, every step | 14 of 14 | 14 of 14 |
+| `lvai_exec_state` at the end | 14 executable | 14 executable |
+| generate, 14 VIs | 167.8 s (115.9 s without the first, which warms the helpers) | 46.2 s (38.4 s) |
+| `Wiring insanity` events | not counted | 0 |
+
+The step sits between LabVIEW's saves - `tidyConstants` and `cleanUpPanel` before it, the icon
+after it - and that order holds: the outline of the FINAL file, read from the file, is the same in
+both arms for 8 VIs, differs by 2 to 8 px of height in 5, and in one by 41 px of width and 34 of
+height (`string-command-queue`, 1070 x 233 against 1029 x 267). So the icon's save did not write an older diagram
+back: those steps release the VI before the file is rewritten.
+
+**2. A VI with compiled code - executable, the compiled code kept.** NI's example
+`examples\Astemes\LUnit Test Inheritance`, 18 VIs, every one with a `VICD` block: 18 laid out in
+1.2 s, 18 `loaded`, 18 of 18 executable before and after, and all 18 still carry `VICD`. Not
+run: the VIs themselves. A layout changes no data flow, so the compiled code is not stale in the
+sense of `docs/pylabview-stale-compiled-code.md` - but that is an argument, not a measurement, and
+the scripted route skips its own pylabview rewrite on such a VI (`routeFans`).
+
+**3. A pinned save version - kept.** `C:\Temp\DosingLine`, pinned to 20.0, 5 VIs saved as 20.0:
+
+| route | files afterwards | `saveVersionCheck` | wall |
+|---|---|---|---|
+| `"file"` | 20.0, all 5 | none | 8.0 s |
+| `"labview"` | 26.3, all 5 | warns, all 5 | 35.8 s |
+
+Both 5 of 5 executable. (The warning's text says the files "were that new before the call
+already"; they were 20.0 - read with pylabview before and after. The wording is wrong there.)
+
+**4. A VI LabVIEW HOLDS IN MEMORY LOSES THE LAYOUT, IN SILENCE.** `Deposit To File.vi`, opened with
+`lvai_open_file`, then laid out with `route: "file"`:
+
+| step | the file's outline | |
+|---|---|---|
+| before | 774 x 182 | |
+| after the file layout | 765 x 218 | `ok: true`, `loadCheck: "loaded"` |
+| after LabVIEW saved the VI (`lvai_set_vi_descriptions`) | 774 x 182 | `ok: true` |
+
+LabVIEW never read the rewritten file: it went on with the copy it held, answered the load check
+from that copy, and its next save wrote the old diagram over the layout. No answer says so.
+The scripted route does not have this - it moves the objects of the loaded VI.
+
+**So:** 1 to 3 speak for the default, 4 against it as it stands. A file layout of a VI that is in
+LabVIEW's memory must be refused or sent down the scripted route, and `loadCheck` must not say
+`loaded` for a VI LabVIEW already had. The same holds for every tool that lays out after
+scripting into a VI of an open project (`lvai_dqmh_place_handler`, the AF hooks, graft, swap):
+there the VI is in memory by construction, and those stay on the scripted route.
+
+### 8k. The file route asks LabVIEW what it holds, 2026-12-04
+
+The defect of 8j.4, closed. Before a file is written, the route reads which VIs LabVIEW holds -
+the listing `lvai_vis_in_memory` uses, main instance and the active project's, by path
+(`StaleInMemoryGuard.ReadingAsync`). A batch reads once, before its first file.
+
+| who chose the file route | the VI is held | LabVIEW did not answer in 20 s |
+|---|---|---|
+| the caller, `route: "file"` | refused, `viInMemory`, nothing written | laid out, `memoryCheck: "notRead"` in the answer |
+| the environment (`LABVIEWMCP_LAYOUT_READ=file`: the generating tools' own step) | laid out on the scripted route, `fileRouteSkipped: "viInMemory"` | scripted route, `fileRouteSkipped: "memoryNotRead"` |
+
+No LabVIEW running is a reading: nothing is held, nothing is asked. A caller who names the route
+gets no silent switch, because the scripted route saves through LabVIEW and would write the running
+version into a pinned project (8j.3). The generate step never refuses and never waits longer than
+those 20 s: it steps aside.
+
+Measured, the build driven by `scripts/mcp_drive.py`:
+
+| case | answer | wall |
+|---|---|---|
+| `Deposit To File.vi` open on its own, `route: "file"` | `viInMemory`, `context: main`; the file as it was (774 x 182) | 0.2 s |
+| ATM project open, `Withdraw From File.vi` opened through it, `route: "file"` | `viInMemory`, `context: project` | 0.8 s |
+| the whole folder with that project open, 82 VIs | 78 laid out and `loaded`; 4 `viInMemory` - the VI and the three it calls | 20.8 s |
+| the same after `lvai_close_active_project` | 82 of 82 | 32.4 s |
+| the open VI, file route by environment | `route: "labview"`, `fileRouteSkipped: "viInMemory"`, laid out (765 x 218 in the file) | 1.6 s |
+| 14 skeletons generated, file step by environment | 14 of 14 `ok` and executable, no step skipped the file route | 25.9 s |
+
+The reading itself is the 0.2 s of the first row. Not covered: a VI LabVIEW loads BETWEEN the
+reading and the write, and a reading that fails on an asked route - the answer then says
+`memoryCheck: "notRead"` and `loadCheck` cannot vouch for the file.

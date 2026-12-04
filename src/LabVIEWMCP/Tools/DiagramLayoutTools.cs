@@ -67,7 +67,15 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
 
     internal const string RouteDescription =
         "Who writes the layout: \"labview\" (when omitted) moves the objects by VI Server and LabVIEW saves the VI; " +
-        "\"file\" writes positions and wires into the file with pylabview and LabVIEW takes no part";
+        "\"file\" writes positions and wires into the file with pylabview and LabVIEW takes no part - a VI " +
+        "LabVIEW holds in memory is refused there (viInMemory, nothing written): close it or its project first";
+
+    /// <summary>How long the file route waits for LabVIEW to say which VIs it holds.</summary>
+    internal const int MemoryCheckSeconds = 20;
+
+    /// <summary>Whether a call with this <paramref name="route"/> ends on the file route.</summary>
+    private static bool WantsFile(string? route) =>
+        FileRoute(route, out _) == true || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
 
     /// <summary>The `route` argument read: true for the file route, false for LabVIEW's, or a refusal.</summary>
     internal static bool? FileRoute(string? route, out string? refusal)
@@ -209,6 +217,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     {
         var workers = BackendRoute.OnPyLabview ? Math.Clamp(parallel, 1, 8) : 1;
         workers = Math.Min(workers, targets.Count);
+        // ONE reading of LabVIEW's memory for the whole batch, before the first file is written
+        var memory = WantsFile(route) ? await new StaleInMemoryGuard(connection).ReadingAsync(MemoryCheckSeconds, ct) : null;
         var queue = new System.Collections.Concurrent.ConcurrentQueue<(int Index, string Vi)>(targets.Select((v, i) => (i, v)));
         var rows = new JsonObject?[targets.Count];
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -225,7 +235,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 try
                 {
                     var answer = JsonNode.Parse(await LayoutCoreAsync(job.Vi, dryRun: false, verify, render: false,
-                        renderDirectory: null, timeoutSeconds, ct, routeFans, route: route)) as JsonObject ?? new JsonObject();
+                        renderDirectory: null, timeoutSeconds, ct, routeFans, route: route, memory: memory)) as JsonObject ?? new JsonObject();
                     row = new JsonObject
                     {
                         ["viPath"] = job.Vi,
@@ -241,7 +251,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                         ["timingsMs"] = answer["timingsMs"]?.DeepClone(),
                     };
                     if (answer["ok"]?.GetValue<bool>() != true)
-                        row["message"] = (answer["message"] ?? answer["note"])?.DeepClone();
+                        row["message"] = (answer["message"] ?? answer["error"] ?? answer["note"])?.DeepClone();
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -279,7 +289,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// </summary>
     internal async Task<string> LayoutCoreAsync(string viPath, bool dryRun, bool verify, bool render,
                                                 string? renderDirectory, int timeoutSeconds, CancellationToken ct,
-                                                bool routeFans = true, bool? fileApply = null, string? route = null)
+                                                bool routeFans = true, bool? fileApply = null, string? route = null,
+                                                StaleInMemoryGuard.Reading? memory = null)
     {
         // THE FILE ROUTE (docs/diagram-layout.md 8), asked for with route "file" or, as before the
         // parameter, LABVIEWMCP_LAYOUT_READ=file:
@@ -291,6 +302,36 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         // verify step; a wire lost or an object far off -> the VI as it was, and the scripted apply
         if (FileRoute(route, out var badRoute) is not { } asked) return badRoute!;
         var readFile = asked || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
+        // A VI LABVIEW HOLDS IN MEMORY IS NOT WRITTEN BEHIND ITS BACK (docs/diagram-layout.md 8j/8k):
+        // LabVIEW goes on with its copy, answers the load check from it, and its next save writes
+        // the old diagram over the layout. Asked for by name, the file route REFUSES such a VI;
+        // chosen by the environment - the generating tools' own step - it steps aside for the
+        // scripted route, and so does a reading that did not answer: a generate is never held up.
+        string? fileRouteSkipped = null, memoryCheck = null;
+        if (readFile && !dryRun && !string.IsNullOrWhiteSpace(viPath) && File.Exists(viPath))
+        {
+            memory ??= await new StaleInMemoryGuard(connection).ReadingAsync(MemoryCheckSeconds, ct);
+            var path = Path.GetFullPath(viPath);
+            if (memory.Held.TryGetValue(path, out var where))
+            {
+                if (asked)
+                    return Json.Error("viInMemory",
+                        $"LabVIEW holds '{path}' in memory ({where.Context} instance" +
+                        (where.Modified ? ", with UNSAVED changes" : "") + "). Nothing was written. A layout " +
+                        "written into the file is not seen by LabVIEW, and its next save of the VI writes the " +
+                        "old diagram back. Release the VI first (lvai_close_active_project when it was opened " +
+                        "through a project, lvai_close_vi for a VI opened on its own), or lay it out with " +
+                        "route \"labview\", which moves the objects of the loaded VI.",
+                        new { viPath = path, context = where.Context, unsavedChanges = where.Modified, nothingWritten = true });
+                readFile = false;
+                fileRouteSkipped = "viInMemory";
+            }
+            else if (!memory.Read)
+            {
+                if (asked) memoryCheck = "notRead";
+                else { readFile = false; fileRouteSkipped = "memoryNotRead"; }
+            }
+        }
         var noCheck = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CHECK") == "none" || (readFile && !verify);
         if (readFile) fileApply ??= true;
         if (noCheck || readFile) verify = false;
@@ -363,6 +404,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 ["tunnelsMoved"] = plan.Tunnels.Count,
                 ["structuresKeptAsTheyAre"] = new JsonArray(plan.StructuresKeptAsTheyAre.Select(s => (JsonNode)s).ToArray()),
                 ["route"] = readFile ? "file" : "labview",
+                ["fileRouteSkipped"] = fileRouteSkipped,
+                ["memoryCheck"] = memoryCheck is null ? null
+                    : "notRead: LabVIEW did not say which VIs it holds. If it holds this one, its next save " +
+                      "writes the old diagram back.",
                 ["heldInMemory"] = hold is not null,
                 ["commentArrows"] = arrows.Note is null ? arrows.Arrows.Count : arrows.Note,
                 ["timingsMs"] = timings,
