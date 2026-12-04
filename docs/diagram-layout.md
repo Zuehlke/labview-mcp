@@ -2851,7 +2851,8 @@ route writes wire tables LabVIEW never saw, and what was checked is that the 82 
 test project load and render in LabVIEW 2026 after it - not that each is still executable
 (`lvai_exec_state` over all of them is not run). Until that is measured the scripted route stays
 the default. (Measured the same day, 8g: all 82 are executable, and LabVIEW repairs 72 wire
-tables on load - that is what keeps it opt-in now.)
+tables on load; 8h brought those to 3, and since 8i the route is a PARAMETER, `route: "file"`,
+with the scripted route still the default.)
 
 | variable | effect |
 |---|---|
@@ -3134,5 +3135,62 @@ The 3 are the property node of `Test Set Controls Disabled.vi`, which LabVIEW re
 it logs nothing for them. `test_hotpoints_saved.py` holds the model to six of the saved VIs
 (Fixtures/layout/hotpoints) and fails on all six without the fix.
 
-Not done: the property node's size as LabVIEW computes it, and the same measurement on a second
-project.
+Not done: the property node's size as LabVIEW computes it. The same measurement on a second
+project: 8i.
+
+### 8i. `route: "file"` - the file route as a parameter, and a second project, 2026-12-04
+
+`lvai_layout_diagram` and `lvai_layout_diagrams` take `route`: `"labview"` (when omitted) is the
+scripted route, `"file"` the file route of this section; anything else is refused as
+`badArguments`. The answer names the route taken (`route`). `LABVIEWMCP_LAYOUT_READ=file` still
+switches a whole server to it. The DEFAULT is unchanged: the `cleanUpDiagram` step of every
+generating tool still goes through LabVIEW.
+
+**`verify` on the file route is the LOAD CHECK alone.** The dump LabVIEW makes after loading,
+compared with the plan, is not run there: it cost 150 s over 82 VIs against 9 and counted 289
+objects "off" that LabVIEW itself had moved on load (8g, arm b - which this changes: with the
+variable and verify on, that dump ran until today). The load check opens the written file in a
+RUNNING LabVIEW and puts the VI back as it was when LabVIEW refuses it (`errorKind: loadFailed`;
+the file route has no save of LabVIEW's to fall back on, so 7ag's middle step is left out).
+LabVIEW is never STARTED for it, and `loadCheck` says what happened:
+
+| `loadCheck` | |
+|---|---|
+| `loaded` | LabVIEW opened the file |
+| `notRun: LabVIEW is not running` | `verify` was on, no LabVIEW to ask - the file is unchecked |
+| `notAsked` | `verify: false` (or `LABVIEWMCP_LAYOUT_CHECK=none`) |
+| `refused` | LabVIEW could not load it; the VI was restored |
+
+Measured through the parameter, `parallel: 8`, each on a fresh copy:
+
+| project | `verify` | LabVIEW | wall | `loadCheck` |
+|---|---|---|---|---|
+| ATM, 82 VIs | true | running | 52.5 s | 82 `loaded` |
+| Actor Framework build (`C:\Temp\ActorFW_first`), 182 VIs | true | not running | 7.1 s | 182 `notRun` |
+| the same | false | not running | 7.4 s | 182 `notAsked` |
+
+**The second project 8h asked for** - classes, actors, messages, no DQMH. Laid out with no
+LabVIEW running, then loaded in a LabVIEW session of its own:
+
+| | first run | after the path constant below |
+|---|---|---|
+| `lvai_exec_state` (untouched copy: 182 of 182) | 182 of 182 executable | 182 of 182 executable |
+| tables the route wrote, kept by LabVIEW on load and save | 1368 of 1368 | 1373 of 1373 |
+| tables the route left, changed by LabVIEW | 4 of 796 | 0 of 791 |
+| `Wiring insanity` events in NI's log | not separated from the untouched copy's | 0 |
+
+The 4 were one kind 8h's project did not have: a PATH constant with its label to the LEFT of the
+value (`Log Path`, 257 px wide). The model put its output 10 px from the right edge
+(`CONST_FROM_RIGHT`, calibrated on a constant the composer wrote), LabVIEW has it in the middle of
+the value box - 95 and 89 px apart - so the route found no route and left the tables, while the
+layout moved the ends. `stdPath` now takes the value box's centre like a numeric or string
+(`wire_route.Hotpoints.of`); `test_hotpoints_saved.py` holds it with `Increment.vi` of that build.
+
+Seen and left: LabVIEW's own tables enter Bundle's cluster input from a class constant
+(`udClassDDO -> mux/mxDCO`) 8 px left of the model in 14 of 16 wires, the same offset as Bundle
+By Name's in 8h. The route's tables into those terminals were all kept, so nothing is repaired
+there today; it is a wire LabVIEW would draw differently, not one it corrects.
+
+Not done: the file route as the DEFAULT, and with it the `cleanUpDiagram` step of the generating
+tools. What stands between: the property node of 8h, and that step's own checks (a VI with
+compiled code, a DQMH Main.vi) measured on the file route.

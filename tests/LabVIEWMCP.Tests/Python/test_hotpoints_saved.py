@@ -16,6 +16,10 @@ written there:
   control inside it (right of centre in one, left in the other);
 - Get Sync Refnums: a numeric and a boolean constant with a visible label, 14 and 8 px lower;
 - Test Find Account: an array constant 80 px tall, its output half way down.
+
+Increment.vi is of the second project measured (an Actor Framework build, 8i): a path constant
+with its label to the LEFT, whose output is the middle of the value box and not 10 px from the
+right edge - 95 px apart there.
 """
 import glob
 import os
@@ -98,6 +102,9 @@ class SavedTables(unittest.TestCase):
 
     def test_tall_array_constant(self):
         self.check("Test Find Account.vi", 20)
+
+    def test_path_constant_with_its_label_beside_it(self):
+        self.check("Increment.vi", 5)
 
 
 if __name__ == "__main__":

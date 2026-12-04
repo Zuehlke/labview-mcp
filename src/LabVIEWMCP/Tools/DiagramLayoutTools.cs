@@ -46,6 +46,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         The saved file is opened again: one LabVIEW cannot load gets LabVIEW's own save of the
         layout back (`postLayoutUndone`), or the backup (`errorKind: loadFailed`).
         Needs no project open; for many VIs use lvai_layout_diagrams.
+        route "file" does the whole layout IN THE FILE - diagram read, positions and wire tables
+        written by pylabview, LabVIEW neither loads nor saves the VI, so a pinned save version is
+        kept and no LabVIEW is needed; about 0.1 s a VI in a batch against 4 s. `verify` is then
+        the load check alone (the file is opened in a RUNNING LabVIEW; `loadCheck` says whether).
         """)]
     public async Task<string> LayoutDiagramAsync(
         [Description("Absolute path of the VI to lay out. Saved in place")] string viPath,
@@ -56,9 +60,28 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 240,
         [Description("After the save, give each fan of two or more constants into one node staggered wires of our own. Skipped on a VI with compiled code")] bool routeFans = true,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_layout_diagram",
-            () => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans)));
+            () => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, route: route)));
+
+    internal const string RouteDescription =
+        "Who writes the layout: \"labview\" (when omitted) moves the objects by VI Server and LabVIEW saves the VI; " +
+        "\"file\" writes positions and wires into the file with pylabview and LabVIEW takes no part";
+
+    /// <summary>The `route` argument read: true for the file route, false for LabVIEW's, or a refusal.</summary>
+    internal static bool? FileRoute(string? route, out string? refusal)
+    {
+        refusal = null;
+        switch ((route ?? "").Trim().ToLowerInvariant())
+        {
+            case "" or "labview": return false;
+            case "file": return true;
+            default:
+                refusal = Json.Error("badArguments", $"route is \"labview\" or \"file\", not '{route}'.", new { route });
+                return null;
+        }
+    }
 
     [McpServerTool(Name = "lvai_layout_diagrams", Destructive = true, OpenWorld = true,
                    Title = "Lay out many VIs' block diagrams, in parallel workers")]
@@ -69,7 +92,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         after another (`parallel` reported as 1). Answers one compact row per VI plus totals; a
         failed VI is named with its errorKind and the others go on. Past answerWithinSeconds it
         answers `stillRunning` with `progress` (VIs done, failed, in work): the layout goes on in the
-        server, and the SAME call again collects the whole answer.
+        server, and the SAME call again collects the whole answer. route "file" lays every VI out
+        in its file with LabVIEW taking no part (see lvai_layout_diagram): a project of 82 VIs in
+        9 s; with `verify` each file is then opened in a running LabVIEW (`loadCheck`).
         """)]
     public async Task<string> LayoutDiagramsAsync(
         [Description("The VIs, one absolute path per line; a folder takes every .vi under it")] string viPaths,
@@ -82,6 +107,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                      "at most 47: a larger value is capped below the server's own 50 s answer")]
         int answerWithinSeconds = 45,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         // the backend is resolved BEFORE the detached run starts, so the run inherits it
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_layout_diagrams", () =>
@@ -89,12 +115,13 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // every path is checked before anything is detached: a typo answers at once
             var targets = ResolveTargets(viPaths, out var refusal);
             if (refusal is not null) return Task.FromResult(refusal);
-            var key = LayoutManyKey(targets!, parallel, verify, routeFans, BackendRoute.Current);
+            if (FileRoute(route, out var badRoute) is not { } fileRoute) return Task.FromResult(badRoute!);
+            var key = LayoutManyKey(targets!, parallel, verify, routeFans, BackendRoute.Current, fileRoute);
             var progress = new LayoutProgress(targets!.Count);
             return ResumableCall.RunAsync("lvai_layout_diagrams", key, TimeSpan.FromSeconds(answerWithinSeconds),
                 // the CLIENT's cancellation must not stop the run: a VI cut off between apply and
                 // save is left half laid out
-                () => LayoutManyAsync(targets, parallel, verify, timeoutSeconds, routeFans, CancellationToken.None, progress),
+                () => LayoutManyAsync(targets, parallel, verify, timeoutSeconds, routeFans, CancellationToken.None, progress, route),
                 "Call lvai_layout_diagrams again with the SAME arguments: it waits for this run and returns " +
                 "its whole answer. Do not start other LabVIEW work meanwhile; every VI is saved as it is done.",
                 ct, progress.ToJson, LayoutManyLabel(viPaths, targets.Count));
@@ -145,8 +172,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// argument that changes the work. The budgets are left out - a repeat with a longer
     /// answerWithinSeconds still collects the run it repeats.
     /// </summary>
-    internal static string LayoutManyKey(IEnumerable<string> targets, int parallel, bool verify, bool routeFans, string backend) =>
-        string.Join("|", string.Join(";", targets.Select(t => t.ToUpperInvariant())), parallel, verify, routeFans, backend);
+    internal static string LayoutManyKey(IEnumerable<string> targets, int parallel, bool verify, bool routeFans, string backend,
+                                         bool fileRoute = false) =>
+        string.Join("|", string.Join(";", targets.Select(t => t.ToUpperInvariant())), parallel, verify, routeFans, backend,
+                    fileRoute ? "file" : "labview");
 
     /// <summary>How far a running lvai_layout_diagrams got - read into its `stillRunning` answer.</summary>
     internal sealed class LayoutProgress(int total)
@@ -175,7 +204,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     }
 
     internal async Task<string> LayoutManyAsync(List<string> targets, int parallel, bool verify, int timeoutSeconds,
-                                                bool routeFans, CancellationToken ct, LayoutProgress? progress = null)
+                                                bool routeFans, CancellationToken ct, LayoutProgress? progress = null,
+                                                string? route = null)
     {
         var workers = BackendRoute.OnPyLabview ? Math.Clamp(parallel, 1, 8) : 1;
         workers = Math.Min(workers, targets.Count);
@@ -195,7 +225,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 try
                 {
                     var answer = JsonNode.Parse(await LayoutCoreAsync(job.Vi, dryRun: false, verify, render: false,
-                        renderDirectory: null, timeoutSeconds, ct, routeFans)) as JsonObject ?? new JsonObject();
+                        renderDirectory: null, timeoutSeconds, ct, routeFans, route: route)) as JsonObject ?? new JsonObject();
                     row = new JsonObject
                     {
                         ["viPath"] = job.Vi,
@@ -203,9 +233,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                         ["errorKind"] = answer["errorKind"]?.DeepClone(),
                         ["before"] = answer["before"]?.DeepClone(),
                         ["after"] = (answer["after"] ?? answer["planned"])?.DeepClone(),
-                        ["landedOff"] = answer["landedOff"]?.DeepClone(), ["layoutEngine"] = answer["layoutEngine"]?.DeepClone(), ["tangledFallback"] = answer["tangledFallback"]?.DeepClone(),
+                        ["landedOff"] = answer["landedOff"]?.DeepClone(), ["route"] = answer["route"]?.DeepClone(), ["layoutEngine"] = answer["layoutEngine"]?.DeepClone(), ["tangledFallback"] = answer["tangledFallback"]?.DeepClone(),
                         ["backupPath"] = answer["backupPath"]?.DeepClone(),
                         ["postLayoutUndone"] = answer["postLayoutUndone"]?.DeepClone(),
+                        ["loadCheck"] = answer["loadCheck"]?.DeepClone(),
                         ["ms"] = t.ElapsedMilliseconds,
                         ["timingsMs"] = answer["timingsMs"]?.DeepClone(),
                     };
@@ -232,6 +263,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             ["laidOut"] = targets.Count - failed.Count,
             ["failed"] = failed.Count,
             ["landedOff"] = off,
+            ["route"] = rows.Select(r => r?["route"]?.GetValue<string>()).FirstOrDefault(r => r is not null),
             ["parallel"] = workers,
             ["parallelNote"] = workers == 1 && parallel > 1 && !BackendRoute.OnPyLabview
                 ? "On grpc the VIs are laid out one after the other." : null,
@@ -247,20 +279,24 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// </summary>
     internal async Task<string> LayoutCoreAsync(string viPath, bool dryRun, bool verify, bool render,
                                                 string? renderDirectory, int timeoutSeconds, CancellationToken ct,
-                                                bool routeFans = true, bool? fileApply = null)
+                                                bool routeFans = true, bool? fileApply = null, string? route = null)
     {
-        // THE FILE ROUTE, opt-in by environment (docs/diagram-layout.md 8). LABVIEWMCP_LAYOUT_READ=file:
+        // THE FILE ROUTE (docs/diagram-layout.md 8), asked for with route "file" or, as before the
+        // parameter, LABVIEWMCP_LAYOUT_READ=file:
         // the diagram is read from the file, positions AND wire tables are written into it, and
-        // LabVIEW takes no part; LABVIEWMCP_LAYOUT_CHECK=none drops the load check after it.
+        // LabVIEW takes no part. `verify` is there the LOAD CHECK alone - the dump compared with the
+        // plan is LabVIEW's, 150 s over 82 VIs against 9 and 289 objects "off" that LabVIEW itself
+        // moved on load (8g); LABVIEWMCP_LAYOUT_CHECK=none drops the load check too.
         // LABVIEWMCP_LAYOUT_APPLY=file is the hybrid before it: positions written into the file, checked by the
         // verify step; a wire lost or an object far off -> the VI as it was, and the scripted apply
-        var readFile = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
-        var noCheck = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CHECK") == "none";
+        if (FileRoute(route, out var badRoute) is not { } asked) return badRoute!;
+        var readFile = asked || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
+        var noCheck = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CHECK") == "none" || (readFile && !verify);
         if (readFile) fileApply ??= true;
-        if (noCheck) verify = false;
+        if (noCheck || readFile) verify = false;
         if (fileApply is null && !dryRun && verify && Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_APPLY") == "file")
         {
-            var first = await LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, true);
+            var first = await LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, true, route);
             if (JsonNode.Parse(first) is not JsonObject node || node["fileApply"]?["ok"]?.GetValue<bool>() != true) return first;
             var lost = node["errorKind"]?.GetValue<string>() == "wiresLost";
             var worst = node["worstOffsetPx"]?.GetValue<int>() ?? 0;
@@ -271,7 +307,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             }
             var full = Path.GetFullPath(viPath);
             if (node["backupPath"]?.GetValue<string>() is { } was && File.Exists(was)) File.Copy(was, full, overwrite: true);
-            var second = await LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, false);
+            var second = await LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, false, route);
             if (JsonNode.Parse(second) is not JsonObject again) return second;
             again["applyRoute"] = "scripted";
             again["fileApplyFellBack"] = lost ? "wiresLost" : node["ok"]?.GetValue<bool>() != true ? "failed" : $"off {worst} px";
@@ -326,6 +362,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 ["structuresSized"] = plan.Sizes.Count,
                 ["tunnelsMoved"] = plan.Tunnels.Count,
                 ["structuresKeptAsTheyAre"] = new JsonArray(plan.StructuresKeptAsTheyAre.Select(s => (JsonNode)s).ToArray()),
+                ["route"] = readFile ? "file" : "labview",
                 ["heldInMemory"] = hold is not null,
                 ["commentArrows"] = arrows.Note is null ? arrows.Arrows.Count : arrows.Note,
                 ["timingsMs"] = timings,
@@ -554,9 +591,17 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
 
             // ---- 6. the file as left on disk must still LOAD: a pylabview rewrite of it is
             // checked by opening it (docs/diagram-layout.md 7ag)
-            if (!noCheck && File.GetLastWriteTimeUtc(vi) != savedStamp
-                && !await LoadsAfterRewriteAsync(vi, savedByLabview, backup, answer, timeoutSeconds, ct))
+            // On the file route LabVIEW is not STARTED for it: without one running the file goes
+            // unchecked, and the answer says so
+            var checkable = !readFile || LabViewRuns();
+            if (readFile)
+                answer["loadCheck"] = noCheck ? "notAsked" : checkable ? "loaded" : "notRun: LabVIEW is not running";
+            if (!noCheck && checkable && File.GetLastWriteTimeUtc(vi) != savedStamp
+                && !await LoadsAfterRewriteAsync(vi, readFile ? null : savedByLabview, backup, answer, timeoutSeconds, ct))
+            {
+                if (readFile) answer["loadCheck"] = "refused";
                 return Json.Document(answer);
+            }
             Lap("loadCheck");
 
             if (render)
@@ -593,12 +638,33 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// the layout is put back (`postLayoutUndone`) and opened in turn, and refused again, the VI as
     /// it was before the layout (`restored`, ok false). False when the call must end here.
     /// </summary>
-    private async Task<bool> LoadsAfterRewriteAsync(string vi, string savedByLabview, string backup,
+    private async Task<bool> LoadsAfterRewriteAsync(string vi, string? savedByLabview, string backup,
                                                     JsonObject answer, int timeoutSeconds, CancellationToken ct)
     {
         var states = new ExecStateTools(connection);
         var first = await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct);
         if (!LoadRefused(first)) return true;
+
+        // the file route has no save of LabVIEW's to fall back on: the VI as it was
+        if (savedByLabview is null)
+        {
+            answer["ok"] = false;
+            answer["errorKind"] = "loadFailed";
+            answer["loadErrorAfterRewrite"] = first!.Source;
+            try
+            {
+                File.Copy(backup, vi, overwrite: true);
+                answer["restored"] = true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                answer["restored"] = false;
+                answer["restoreFailed"] = e.Message;
+            }
+            answer["note"] = "LabVIEW could not load the VI the file route wrote, so it was put back as it " +
+                             "was before (backupPath). Report the VI; route \"labview\" lays it out through LabVIEW.";
+            return false;
+        }
 
         answer["postLayoutUndone"] = new JsonObject
         {
@@ -626,6 +692,13 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         answer["note"] = "Neither the laid-out VI nor LabVIEW's own save of it loaded, so the VI was put " +
                          "back as it was before (backupPath). Report the VI.";
         return false;
+    }
+
+    private static bool LabViewRuns()
+    {
+        var found = System.Diagnostics.Process.GetProcessesByName("LabVIEW");
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
     }
 
     /// <summary>`layoutEngine` in the answer: whose layout the VI was saved with.</summary>

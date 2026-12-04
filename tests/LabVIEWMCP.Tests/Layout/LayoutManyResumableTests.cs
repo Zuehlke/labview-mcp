@@ -46,6 +46,36 @@ public class LayoutManyResumableTests
         Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi"], 4, true, true, "pylabview"));
         Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, false, true, "pylabview"));
         Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "grpc"));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview", fileRoute: true));
+    }
+
+    /// <summary>route: omitted and "labview" are LabVIEW's route, "file" the file route, anything
+    /// else refused by name - a typo must not fall back to the route that loads and saves.</summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("labview", false)]
+    [InlineData(" File ", true)]
+    public void The_route_argument_names_one_of_two_routes(string? route, bool file)
+    {
+        Assert.Equal(file, DiagramLayoutTools.FileRoute(route, out var refusal));
+        Assert.Null(refusal);
+    }
+
+    [Fact]
+    public void An_unknown_route_is_refused_before_anything_is_read()
+    {
+        Assert.Null(DiagramLayoutTools.FileRoute("files", out var refusal));
+        Assert.Contains("badArguments", refusal);
+        Assert.Contains("files", refusal);
+    }
+
+    [Fact]
+    public async Task An_unknown_route_ends_the_layout_of_one_VI_with_no_file_touched()
+    {
+        var answer = await new DiagramLayoutTools(null!).LayoutCoreAsync(@"C:\no\such.vi", dryRun: false, verify: true,
+            render: false, renderDirectory: null, timeoutSeconds: 5, CancellationToken.None, route: "pylabview");
+        Assert.Contains("badArguments", answer);
     }
 
     [Fact]
