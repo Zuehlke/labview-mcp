@@ -64,7 +64,8 @@ terminal, which `PlaceholderTools.CloneTerminals` writes as a `path` stand-in.
 **One reporting gap is real and was measured in passing.** `lvbd_pane_typedefs.xml` reads
 `Panel → Controls[]` only, so it sees the outer typedef and **not** the one nested inside it: the
 subject's `Mode` never appears. A cluster that is not itself a typedef but contains one reports
-`typedefTerminals: 0`.
+`typedefTerminals: 0`. The file read that replaces the helper on pylabview (2026-12-05,
+`docs/typedef-constants.md` §3a) reads the top-level controls only as well.
 
 ## 2. `Discon Typedef` kills LabVIEW **outside the IDE's application instance** — five deaths
 

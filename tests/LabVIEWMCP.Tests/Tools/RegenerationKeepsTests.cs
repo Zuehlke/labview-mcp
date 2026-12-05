@@ -44,6 +44,52 @@ public sealed class RegenerationKeepsTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    /// <summary>A link whose target moved resolves as LabVIEW loads it: to the same-named `.ctl` beside
+    /// the VI. Write Drink Type.vi links ..\..\TypeDefs\Drink Type.ctl, which is not there, and VI
+    /// Server's Typedef:Path answered the Drink Type.ctl next to it (2026-12-05). The pane-typedef
+    /// read of the placeholder and test tools comes from this export.</summary>
+    [Fact]
+    public async Task A_moved_typedef_link_resolves_beside_the_VI_as_LabVIEW_does()
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var dir = Directory.CreateTempSubdirectory("ctlm").FullName;
+        try
+        {
+            var housekeeping = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "housekeeping");
+            var vi = Path.Combine(dir, "Write Drink Type.vi");
+            File.Copy(Path.Combine(housekeeping, "Write Drink Type.vi"), vi);
+            File.Copy(Path.Combine(housekeeping, "Drink Type.ctl"), Path.Combine(dir, "Drink Type.ctl"));
+            var xml = Path.Combine(dir, "out.xml");
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [vi, xml], 120, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+            var pane = TypedefTools.PaneTypedefsFromExport(await File.ReadAllTextAsync(xml));
+            Assert.NotNull(pane);
+            Assert.Equal(Path.Combine(dir, "Drink Type.ctl"), pane["Drink Type"]);
+            Assert.Single(pane);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void PaneTypedefsFromExport_reads_top_level_ctl_attributes_only()
+    {
+        var pane = TypedefTools.PaneTypedefsFromExport("""
+            <VI _name="A.vi" description="">
+              <Control _name="Mode" ctl="C:\5CT\5CMode.ctl" type="uint16" value="0" outputs="value:"/>
+              <Control _name="plain" type="int32" value="0" outputs="value:"/>
+              <Indicator _name="Mode out" ctl="C:\5CT\5CMode.ctl" type="uint16" value="0" inputs="value:"/>
+              <Structure _name="Case Structure"><Constant _name="k" ctl="C:\5CT\5CK.ctl" type="int32" value="0"/></Structure>
+            </VI>
+            """);
+        Assert.NotNull(pane);
+        Assert.Equal(2, pane.Count);
+        Assert.Equal(@"C:\T\Mode.ctl", pane["Mode"]);
+        Assert.Equal(@"C:\T\Mode.ctl", pane["Mode out"]);
+        Assert.Null(TypedefTools.PaneTypedefsFromExport("not xml"));
+    }
+
     /// <summary>pylabview paints icl8 index 0 as F1F1F1 where LabVIEW means white; set back unchanged
     /// LabVIEW stored it as DDDDDD (626 pixels of a kept icon darkened). The kept PNG says white.</summary>
     [Fact]

@@ -968,6 +968,14 @@ def typedef_links_by_uid(main, vi_file):
                 continue
             if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
                 path = comps[0] + ":\\" + "\\".join(comps[1:])
+            if not os.path.isfile(path) and vi_file:
+                # a link whose target moved resolves, as LabVIEW loads it, to the same-named .ctl
+                # BESIDE the VI: Write Drink Type.vi (a fixture copied out of its project) links
+                # ..\..\TypeDefs\Drink Type.ctl, and VI Server's Typedef:Path answered the
+                # Drink Type.ctl next to it (measured 2026-12-05)
+                beside = os.path.join(os.path.dirname(vi_file), os.path.basename(path))
+                if os.path.isfile(beside):
+                    path = beside
             for off in tdcc.findall("LinkOffsetList/Offset"):
                 try:
                     out[str(int(off.text, 16))] = os.path.normpath(path)

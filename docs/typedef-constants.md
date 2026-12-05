@@ -65,6 +65,29 @@ nothing is wired *into* it; the bare type travels into whatever consumes the wir
 `lvai_placeholder_subvi` reports this as `typedefTerminals` plus a per-terminal `typedef` /
 `typedefPath`, so the caller learns it before authoring rather than after.
 
+### 3a. On pylabview the pane's typedefs are read from the FILE (2026-12-05)
+
+`TypedefTools.PaneTypedefsAsync`, which feeds `lvai_placeholder_subvi`, `lvai_generate_test` and
+the typedef binding after a generated test, no longer runs this helper on the pylabview backend. It
+reads the reader's export instead: the reader writes `ctl=` on every Control and Indicator bound to
+a typedef, from the file's TDCC links (`docs/aixml-reference.md`, since 2026-11-29). No LabVIEW is
+needed. The helper stays for grpc. This section and the method's comment said until that day that
+the export names neither the `.ctl` nor its library. That was NI's export only.
+
+Measured against the helper on eight VIs (the af branch test's Mode Check, Job Refs, Check
+Dispatch, Run Job, Add Done and Is Running, and the housekeeping fixtures Write Drink Type and Get
+Cost):
+
+| | helper (VI Server) | file |
+|---|---|---|
+| typedef controls and indicators, incl. a queue and a DVR refnum of a typedef | named, with `Typedef:Path` | the same names, the same paths |
+| a CLASS terminal (`Is Typedef?` = class private data) | reported as `X.lvclass\X.ctl` | absent, because it is no TDCC link |
+| a link whose target MOVED (Write Drink Type links `..\..\TypeDefs\Drink Type.ctl`, which is not there) | the same-named `.ctl` beside the VI | the same, once the reader learned it: it resolved nothing until that day |
+
+The placeholder already removed class terminals from the helper's answer (`suppressedTypedefs`).
+On the file route that count is 0, and a generated test's `typedefTerminals` no longer counts class
+terminals.
+
 ## 4. Finding the dots — `scripts/lvbd_coercion_dots.xml`, `lvai_coercion_dots`
 
 `{LV.Terminal}` carries `Name`, `Coercion Dot?`, `Connected Wire` and `Type Descriptor`.

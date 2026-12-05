@@ -538,14 +538,19 @@ internal sealed class TypedefTools(LvaiConnection connection)
     /// result, so a probe that cannot run must not turn a working placeholder into an error. Null
     /// means "could not determine", which the caller reports as such instead of as "none".
     ///
-    /// The AIXML export cannot answer this - it renders a typedef as the bare type it wraps and
-    /// names neither the `.ctl` nor its owning library at any depth - so it has to be a VI Server
-    /// read. Measured on CalculateSomething.vi: three of five terminals carry typedefs, including
-    /// an OUTPUT, which the export shows as a plain uint32.
+    /// ON PYLABVIEW IT READS THE FILE (2026-12-05): the reader's export writes `ctl=` on every
+    /// Control and Indicator bound to a typedef, from the file's TDCC links (since 2026-11-29), so
+    /// no LabVIEW is needed. Measured against this method's VI Server helper on eight VIs (af
+    /// branch test, housekeeping fixtures): the same controls with the same paths, except a CLASS
+    /// terminal, which the helper reports as `X.lvclass\X.ctl` (its private data) and the file does
+    /// not - the placeholder removed those again anyway. The helper route stays for grpc.
+    /// Until that day this comment said the export could not name the `.ctl`, which was NI's
+    /// export only.
     /// </summary>
     internal async Task<IReadOnlyDictionary<string, string>?> PaneTypedefsAsync(
         string viPath, int timeoutSeconds, CancellationToken ct)
     {
+        if (BackendRoute.OnPyLabview) return await PaneTypedefsFromFileAsync(viPath, timeoutSeconds, ct);
         try
         {
             if (StatusTools.ScriptsDirectory() is not { } scripts) return null;
@@ -585,6 +590,51 @@ internal sealed class TypedefTools(LvaiConnection connection)
         {
             return null;
         }
+    }
+
+    /// <summary>The pylabview route of <see cref="PaneTypedefsAsync"/>: the reader's export, no LabVIEW.</summary>
+    private async Task<IReadOnlyDictionary<string, string>?> PaneTypedefsFromFileAsync(
+        string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        var target = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panetypedefs",
+                                  Guid.NewGuid().ToString("N")[..12] + ".xml");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+                Path.GetFullPath(viPath), target, returnContent: true, maxContentChars: 0,
+                timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
+            return (JsonNode.Parse(answer) as JsonObject)?["xml"]?.GetValue<string>() is { Length: > 0 } xml
+                ? PaneTypedefsFromExport(xml)
+                : null;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(target); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// Control name -> `.ctl` path of every top-level Control and Indicator of a reader export that
+    /// carries `ctl=`; null when the text is no AIXML.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string>? PaneTypedefsFromExport(string aixml)
+    {
+        XElement root;
+        try { root = XElement.Parse(aixml); }
+        catch (System.Xml.XmlException) { return null; }
+        if (root.Name.LocalName != "VI") return null;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var el in root.Elements())
+            if (el.Name.LocalName is "Control" or "Indicator" &&
+                (string?)el.Attribute("_name") is { Length: > 0 } name &&
+                (string?)el.Attribute("ctl") is { Length: > 0 } ctl)
+                map[name] = ctl.Replace(@"\5C", @"\", StringComparison.OrdinalIgnoreCase);
+        return map;
     }
 
     /// <summary>Name of the coercion check helper's AIXML source inside the scripts folder.</summary>
