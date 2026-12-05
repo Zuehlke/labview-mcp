@@ -3323,3 +3323,33 @@ Measured, the build driven by `scripts/mcp_drive.py`:
 The reading itself is the 0.2 s of the first row. Not covered: a VI LabVIEW loads BETWEEN the
 reading and the write, and a reading that fails on an asked route - the answer then says
 `memoryCheck: "notRead"` and `loadCheck` cannot vouch for the file.
+
+### 8l. The file route is the default, 2026-12-05
+
+8j left one measurement standing against the default, a held VI losing its layout in silence; 8k
+closed it. So an omitted `route` (or `"auto"`) is now the file route that steps aside: a VI LabVIEW
+holds, or a reading that did not answer in 20 s, goes to LabVIEW's route, and `fileRouteSkipped`
+says why. Until that day an omitted route was LabVIEW's. `route: "file"` still refuses a held VI
+(`viInMemory`), and `route: "labview"` is LabVIEW's. `LABVIEWMCP_LAYOUT_READ=labview` on the server
+puts the old default back.
+
+The callers:
+
+| caller | route |
+|---|---|
+| `lvai_layout_diagram(s)`, route omitted | auto |
+| `lvai_generate_vi`'s `cleanUpDiagram` | auto |
+| the same for a VI kept for an OLDER LabVIEW, on pylabview | `"file"` - it was SKIPPED until that day (`savingStepsSkipped`), now laid out in the pinned version |
+| a tool that scripted into the loaded VI (place_handler, AF hooks, graft, swap, bind references, dynamic events, class methods, LUnit) | `"labview"`: the VI is in memory by construction (8j) |
+
+Measured with the build driven by `scripts/mcp_drive.py`, LabVIEW 2026 running, on copies of the
+typedef probe:
+
+| case | answer |
+|---|---|
+| `lvai_layout_diagram`, route omitted, VI not loaded | `route: "file"`, `loadCheck: "loaded"`, 0.4 s |
+| the same VI opened with `lvai_open_file` first | `route: "labview"`, `fileRouteSkipped: "viInMemory"`, laid out |
+| `lvai_generate_vi` | `cleanUpDiagram` `route: "file"`, executable |
+| `lvai_generate_vi` into a project pinned to 20.0 | `cleanUpDiagram` `route: "file"`, only `cleanUpPanel` skipped, the VI a 20.0 file with its TDCC links, no `saveVersionCheck`, executable |
+
+Not covered: a VI LabVIEW loads between the reading and the write (8k).

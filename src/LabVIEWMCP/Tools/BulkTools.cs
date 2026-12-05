@@ -1003,7 +1003,7 @@ internal sealed class BulkTools(LvaiConnection connection)
                 && (measureDiagram || cleanUpPanel || cleanUp || displays.Count > 0 || customControls))
             {
                 // the constant tidy and the icon are the COMPOSER's on pylabview (2026-12-04): no save
-                var skipped = composed ? new JsonArray("cleanUpPanel", "cleanUpDiagram")
+                var skipped = composed ? new JsonArray("cleanUpPanel")
                                        : new JsonArray("tidyConstants", "cleanUpPanel", "cleanUpDiagram", "icon");
                 if (displays.Count > 0) skipped.Add("imageDisplays");
                 if (customControls) skipped.Add("controlLook");
@@ -1015,11 +1015,10 @@ internal sealed class BulkTools(LvaiConnection connection)
                     ["skipped"] = skipped,
                     ["note"] = $"The VI is a LabVIEW {kept.Version} file and LabVIEW {kept.Running} is running: " +
                                (composed
-                                   ? "the panel and diagram clean-up each SAVE through LabVIEW and would rewrite it as " +
-                                     kept.Running + ". They were skipped, so the diagram is the composer's own layout " +
-                                     "(the constants are tidied and the icon written by the composer, in the file's " +
-                                     "own version). Lay the diagram out with lvai_layout_diagram route \"file\", " +
-                                     "which keeps the version."
+                                   ? "the panel clean-up SAVES through LabVIEW and would rewrite it as " +
+                                     kept.Running + ". It was skipped. The diagram is laid out in the FILE " +
+                                     "(cleanUpDiagram, route \"file\"), the constants are tidied and the icon " +
+                                     "written by the composer - all in the file's own version."
                                    : "the constant tidy, the panel and diagram clean-up and the icon each SAVE through " +
                                      "LabVIEW and would rewrite it as " + kept.Running + ". They were skipped, so the " +
                                      "diagram is the composer's own layout. Lay it out in a LabVIEW of the project's " +
@@ -1131,10 +1130,15 @@ internal sealed class BulkTools(LvaiConnection connection)
                     cleanNote += " The front panel was NOT cleaned up - it is as generated: " +
                                  arranged["note"]?.GetValue<string>();
             }
-            if (cleanUp && !openVI && savingStepsAllowed)
+            // THE DIAGRAM IS LAID OUT IN THE FILE (2026-12-05): the file route that steps aside for a
+            // VI LabVIEW holds - and for a VI kept for an OLDER LabVIEW the file route ALONE, which
+            // writes no running version (docs/diagram-layout.md 8j.3); that one was skipped until then
+            var pinnedFileLayout = !savingStepsAllowed && composed;
+            if (cleanUp && !openVI && (savingStepsAllowed || pinnedFileLayout))
             {
                 var cleaned = await (CleanUp?.Invoke(viPath, choice.Name, timeoutSeconds, ct)
-                    ?? new DiagramCleanup(connection).RunAsync(viPath, choice.Name, timeoutSeconds, ct));
+                    ?? new DiagramCleanup(connection).RunAsync(viPath, choice.Name, timeoutSeconds, ct,
+                        route: savingStepsAllowed ? DiagramLayoutTools.AutoRoute : "file"));
                 steps.Add(cleaned);
                 if (cleaned["ok"]?.GetValue<bool>() != true)
                     cleanNote += " The block diagram was NOT cleaned up - the VI is as generated: " +

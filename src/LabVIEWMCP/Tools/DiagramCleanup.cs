@@ -115,9 +115,13 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// for a LabVIEW refusal: the answer's `ok` says whether the diagram was laid out and saved.
     /// <paramref name="includeDqmhMain"/>: a tool that has just SCRIPTED WIRES into a DQMH Main.vi
     /// lays it out too (the user's rule of 2026-11-12: scripted connections are always followed by
-    /// a layout); every other caller leaves Main.vi as Delacor drew it.</summary>
+    /// a layout); every other caller leaves Main.vi as Delacor drew it.
+    /// <paramref name="route"/>: "labview" for a tool that has just SCRIPTED into the loaded VI (the
+    /// VI is in memory by construction, docs/diagram-layout.md 8j); lvai_generate_vi passes "auto",
+    /// the file route that steps aside for a VI LabVIEW holds.</summary>
     public async Task<JsonObject> RunAsync(string viPath, string backend, int timeoutSeconds,
-                                           CancellationToken ct, bool includeDqmhMain = false)
+                                           CancellationToken ct, bool includeDqmhMain = false,
+                                           string route = "labview")
     {
         var full = Path.GetFullPath(viPath);
         var step = new JsonObject { ["step"] = "cleanUpDiagram", ["backend"] = backend, ["engine"] = Engine };
@@ -128,11 +132,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var answer = JsonNode.Parse(await BackendRoute.WithBackendAsync(backend, "cleanUpDiagram",
             () => new DiagramLayoutTools(connection).LayoutCoreAsync(full, dryRun: false, verify: false,
                                                                      render: false, renderDirectory: null,
-                                                                     timeoutSeconds, ct))) as JsonObject;
+                                                                     timeoutSeconds, ct, route: route))) as JsonObject;
         foreach (var key in new[] { "before", "planned", "moves", "structuresSized", "tunnelsMoved",
                                     "structuresKeptAsTheyAre", "heldInMemory", "moveErrors", "sizeErrors",
                                     "tunnelErrors", "compiledCodeStripped", "plannedCrossings", "tooDense",
-                                    "niCleanup", "wireMetrics", "tangledFallback", "tangled", "fileRouteSkipped" })
+                                    "niCleanup", "wireMetrics", "tangledFallback", "tangled", "fileRouteSkipped", "route" })
             if (answer?[key] is { } value) step[key] = value.DeepClone();
         // a diagram too dense for our engine may have been saved with LabVIEW's layout instead
         if (answer?["layoutEngine"]?.GetValue<string>() is { } engine) step["engine"] = engine;

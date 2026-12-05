@@ -1026,13 +1026,13 @@ If you had to regenerate the VI after this, the icon is gone. Re-apply it.
 
 Phase 0 step 4 told you whether the project pins an older save version. If it does,
 `lvai_generate_vi` writes the VI in the pinned version and SKIPS every step that would save it
-through the running LabVIEW (`savingStepsSkipped`: panel clean-up, diagram layout) - so the VI
-comes out with the composer's own placement. Its constants are tidied and its icon is drawn: on
-pylabview the COMPOSER writes both in the pinned version (`tidyConstants` and `icon` with
+through the running LabVIEW (`savingStepsSkipped`: the panel clean-up). On pylabview the diagram
+is laid out IN THE FILE (`cleanUpDiagram` with `route: "file"`, since 2026-12-05), and the COMPOSER
+tidies the constants and draws the icon in the pinned version (`tidyConstants` and `icon` with
 `composed: true`). The user still gets a finished VI:
 
-1. **`lvai_layout_diagram`** with `route: "file"` on each VI you generated (`lvai_layout_diagrams`
-   for several) - it keeps the pinned version.
+1. **`lvai_layout_diagram`** with `route: "file"` only on a VI whose answer has NO `cleanUpDiagram`
+   step with `ok: true` (`lvai_layout_diagrams` for several) - it keeps the pinned version.
 2. **`lvai_set_vi_icon`** only for a VI whose answer has NO `icon` step with `ok: true` (Phase 7).
 3. **`lvai_save_for_previous`** with the VIs' paths, one per line, and NO `targetVersion` - each
    file goes back to its project's pin. Read `savedAs` per file: every one must read the pin.

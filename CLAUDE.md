@@ -470,7 +470,7 @@ of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not a
 | widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated |
 | a terminal's required/recommended/optional in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"connection"}` - in place; LabVIEW reads the wrapper flag; callers named (`docs/connector-pane-repair.md`) |
 | a terminal's SLOT in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"move"}` - in place; callers that wire a moved terminal break and are named (`docs/connector-pane-repair.md`) |
-| lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` `route: "file"` - `verify` is then the load check in a RUNNING LabVIEW (`loadCheck`); a VI LabVIEW holds in memory is refused (`viInMemory`: close it or its project); the default route still loads and saves (`docs/diagram-layout.md` 8i) |
+| lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` - the FILE route is the default since 2026-12-05 (it was LabVIEW's until then); a VI LabVIEW holds goes to LabVIEW's route (`fileRouteSkipped`), `route: "file"` refuses it instead (`viInMemory`); `verify` is the load check in a RUNNING LabVIEW (`loadCheck`). A tool that scripted into the loaded VI lays it out on `route: "labview"` (`docs/diagram-layout.md` 8l) |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
 | a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |
@@ -603,7 +603,8 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
 since 2026-12-05 and keep the pin, and so do `lvai_set_class_description` and `lvai_move_to_folder`
-when LabVIEW does not hold the owner); kept the pin:
+when LabVIEW does not hold the owner, and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
+`cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
 `lvai_add_to_library`, `lvai_remove_from_library`. The route does not tell - `saveVersionCheck`
 does, and NO `saveVersionCheck` means every file the call named or wrote is at or below its pin.
