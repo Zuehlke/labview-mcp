@@ -85,6 +85,47 @@ internal static class DefaultIcon
     }
 
     /// <summary>
+    /// The icon drawn BEFORE the VI is composed, for the pylabview composer to write (`--icon`):
+    /// the PNG lvai_set_vi_icon would draw from the same lines, in <paramref name="folder"/>. Null
+    /// for "none". No LabVIEW: the composer writes icl8, icl4 and ICON as LabVIEW's Set VI Icon
+    /// does (identical pixels, measured 2026-12-04), so the VI is never saved through LabVIEW for
+    /// its icon - a pinned save version survives and no compiled code comes in.
+    /// </summary>
+    internal static (string Png, (string L1, string? L2, string? L3) Lines)? RenderForComposer(
+        string viPath, string? requested, Kind kind, string? owner, string folder)
+    {
+        if (requested is { } r && r.Trim().Equals("none", StringComparison.OrdinalIgnoreCase)) return null;
+        var lines = requested is { Length: > 0 } ? Parse(requested) ?? Derive(viPath, kind, owner)
+                                                 : Derive(viPath, kind, owner);
+        Directory.CreateDirectory(folder);
+        var png = Path.Combine(folder, "icon.png");
+        File.WriteAllBytes(png, IconImage.Render(lines.L1, lines.L2, lines.L3,
+            IconTools.NiBlue, IconTools.White, IconTools.Black,
+            IconImage.ReadableOn(IconTools.NiBlue), IconImage.ReadableOn(IconTools.White)));
+        return (png, lines);
+    }
+
+    /// <summary>
+    /// The `icon` step for an icon the COMPOSER wrote: ok when its report says so. Null when it
+    /// did not (an older composer, a failed write) - the caller then sets it through LabVIEW.
+    /// </summary>
+    internal static JsonObject? ComposedStep(JsonArray? composerReport, string viPath,
+        (string L1, string? L2, string? L3)? lines, bool kept)
+    {
+        if (composerReport?.Any(l => l?.GetValue<string>().StartsWith(AixmlComposer.IconWrittenReport,
+                StringComparison.Ordinal) == true) != true)
+            return null;
+        var step = new JsonObject { ["step"] = "icon", ["viPath"] = viPath, ["ok"] = true, ["composed"] = true };
+        if (kept) step["keptFromPreviousVi"] = true;
+        if (lines is { } l)
+        {
+            step["lines"] = new JsonArray(l.L1, l.L2, l.L3);
+            step["derived"] = true;
+        }
+        return step;
+    }
+
+    /// <summary>
     /// Draw and set the icon, never throwing: a failed icon is reported in the step and does not
     /// fail the tool - the VI is written and sound either way.
     /// </summary>

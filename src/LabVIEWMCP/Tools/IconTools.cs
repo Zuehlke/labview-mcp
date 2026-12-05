@@ -513,9 +513,9 @@ internal sealed class IconTools(LvaiConnection connection)
     /// wrote and the icon read back out of the VI are the same image, and comparing them is
     /// therefore meaningful rather than a guaranteed mismatch.
     /// </summary>
-    private static readonly IconImage.Rgb NiBlue = new(0x00, 0x66, 0x99);
-    private static readonly IconImage.Rgb White = new(0xFF, 0xFF, 0xFF);
-    private static readonly IconImage.Rgb Black = new(0x00, 0x00, 0x00);
+    internal static readonly IconImage.Rgb NiBlue = new(0x00, 0x66, 0x99);
+    internal static readonly IconImage.Rgb White = new(0xFF, 0xFF, 0xFF);
+    internal static readonly IconImage.Rgb Black = new(0x00, 0x00, 0x00);
 
     private static bool HasAnyLine(params string?[] lines) =>
         lines.Any(l => !string.IsNullOrWhiteSpace(l));

@@ -224,6 +224,15 @@ internal static class AixmlComposer
             args.Add(pane.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         if (targetRelease is { } release) { args.Add("--lv-version"); args.Add((release - 2000).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        // THE ICON, written by the composer (icl8, icl4, ICON - what LabVIEW's Set VI Icon writes,
+        // pixel for pixel, measured 2026-12-04): only for the VI it was drawn for, never for a
+        // helper composed in the same flow
+        if (Icon.Value is { } icon && File.Exists(icon.Png)
+            && string.Equals(Path.GetFullPath(icon.ViPath), target, StringComparison.OrdinalIgnoreCase))
+        {
+            args.Add("--icon");
+            args.Add(icon.Png);
+        }
         foreach (var search in searchFolders) { args.Add("--search"); args.Add(search); }
         // LabVIEW's project\ folder LAST: vendor toolkits install their scriptable VIs there -
         // Delacor's DQMH libraries among them, three levels down - and NI's converter resolves
@@ -451,6 +460,20 @@ internal static class AixmlComposer
     /// in memory, and the next LabVIEW save wrote 4833 back over the repair (2026-11-29).
     /// </summary>
     public static readonly AsyncLocal<int?> DefaultPane = new();
+
+    /// <summary>
+    /// The 32x32 PNG the composer writes as the icon of <c>ViPath</c> in this async flow
+    /// (`--icon`). lvai_generate_vi sets it, so the icon needs no LabVIEW save - which would write
+    /// the running LabVIEW's version over a VI kept for an older one, and brought compiled code in.
+    /// A VI composed in the same flow under another path (a helper) does not get it.
+    /// </summary>
+    public static readonly AsyncLocal<(string ViPath, string Png)?> Icon = new();
+
+    /// <summary>The composer report line that says the icon was written.</summary>
+    internal const string IconWrittenReport = "icon written from ";
+
+    /// <summary>The composer report line of the constant tidy.</summary>
+    internal const string TidyReport = "constants tidied: ";
 
     /// <summary>The project\ folder of that LabVIEW's installation, or null - the context's, not
     /// the newest installed one's, which a LabVIEW 2024 beside a 2026 would not be.</summary>

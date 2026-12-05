@@ -55,10 +55,20 @@ so an older pin (18.0) is reported in `versionWarning` and the file is written i
 it would otherwise use.
 
 **`lvai_generate_vi` skips the steps that save through LabVIEW** for a VI older than the running
-LabVIEW: the constant tidy, the panel and diagram clean-up and the icon each SAVE, and would
-rewrite the file in the running LabVIEW's version. The answer has a `savingStepsSkipped` step and
-says so in `note`; the diagram is then the composer's own layout. The size measurement still runs
-(a render saves nothing).
+LabVIEW: the panel and diagram clean-up each SAVE, and would rewrite the file in the running
+LabVIEW's version. The answer has a `savingStepsSkipped` step and says so in `note`; the diagram is
+then the composer's own layout (`lvai_layout_diagram` `route: "file"` lays it out and keeps the
+version). The size measurement still runs (a render saves nothing). The constant tidy and the icon
+are written by the COMPOSER on pylabview since 2026-12-04, in the file's own version, and are no
+longer skipped; until that day they were, and a pinned VI came out with labels showing and
+LabVIEW's blank icon (`docs/aixml-reference.md` "The constant tidy is the COMPOSER's",
+`docs/class-icons.md` §9). On grpc all four are still skipped. The PANEL clean-up stays LabVIEW's Arrange FP (the user's decision of 2026-12-05): it puts every
+indicator into one column (about 1300 px on a probe) and moved `error in`, which is not worth
+copying, and an own panel layout was not wanted - so a pinned VI keeps the composer's panel. Measured 2026-12-04 with a branch build over raw stdio: a VI generated into a project pinned to
+20.0 came out a 20.0 file (no 26.0 version word, no compiled code) in 0.9 s, its three constant
+labels hidden, a `
+` string shown as codes, a four-element array showing four, the derived icon
+drawn and read back by LabVIEW 2026 (`lvai_read_icons`), and it ran (40 + 2 = 42).
 
 **`lvai_describe_project`** answers `saveVersion` (the pin, or `Editor version`) and
 `projectFileSavedBy` (the LabVIEW that last saved the `.lvproj`).

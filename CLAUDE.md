@@ -170,7 +170,9 @@ to be written.
 goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle By Name status`
 (`errorStatusUnbundled`). `lvai_generate_vi` hides every constant's LABEL (`tidyConstants`; the
 text stays, so binding by label works), shows white-space strings as codes and array constants at
-full size; the composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
+full size - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
+to LabVIEW's Set VI Icon), so neither saves through LabVIEW (2026-12-04; both were LabVIEW saves
+until then). The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
 
 **Wire a constant only where the callee marks the input `required`.** Validation enforces
 `required` and says nothing about the rest. **Write `connection=` on every terminal that has a
@@ -586,7 +588,8 @@ LabVIEW dialogs yourself with the least-change button and report it.
 2019 at the oldest) - for a VI no project lists yet the pin of the `projectPath` the call names,
 else of the NEAREST folder holding a project (since 2026-11-30; a VI generated before the
 orchestrator listed it came out in the running version until then) and `lvai_generate_vi` then skips the steps that would save through the
-running LabVIEW (`savingStepsSkipped`: tidy, clean-ups, icon). Every tool answer gets
+running LabVIEW (`savingStepsSkipped`: the clean-ups; on grpc also tidy and icon, which the
+composer writes itself since 2026-12-04). Every tool answer gets
 `saveVersionCheck` when the call saved a file NEWER than it was or than its pin - report-only,
 read from the files. `lvai_save_for_previous` saves such files back in place (project CLOSED;
 it does not cover `.lvlib`, `.lvclass` and `.lvproj`), and `lvai_check_links` names the

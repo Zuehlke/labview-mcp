@@ -285,3 +285,27 @@ told apart from the file. A flattened template is reported (`templateLayerReplac
 set afterwards with `lvai_set_owner_icon applyToMembers`.
 Helpers and carriers (`measureDiagram: false`) get no icon. Measured only in unit tests so far; a
 live build is the acceptance test.
+
+## 9. On pylabview the COMPOSER writes the icon (2026-12-04)
+
+`lvai_generate_vi` on the pylabview backend no longer sets the icon through LabVIEW. It draws the
+PNG BEFORE the VI exists (the same lines and colours as `lvai_set_vi_icon`, or the icon kept from
+the VI being overwritten) and hands it to the composer (`aixml2vi.py --icon`), which writes it
+into the file. The `icon` step then reads `composed: true`. No LabVIEW save is involved, so:
+
+- a project PINNED to an older LabVIEW keeps its version - the icon is no longer among
+  `savingStepsSkipped`, and such a VI no longer comes out with LabVIEW's blank icon;
+- no compiled code comes in, and nothing has to strip it.
+
+Measured against LabVIEW 2026's own Set VI Icon on the same 32x32 PNG: LabVIEW writes exactly
+three resources - `ICON` (1 bit), `icl4` (4 bit, a resource the composer's skeleton lacks, so it is
+added) and `icl8` (8 bit) - plus a new signature, and NO icon layers. Each pixel is the NEAREST
+colour of LabVIEW's palette: `icl8` from the image, `icl4` and `ICON` from the `icl8` colour (not
+from the image). The composer's three resources matched LabVIEW's with 0 differing pixels, and
+`lvai_read_icons` read the composed icon back identical to the PNG. A transparent pixel is
+written white. The composer takes a 32x32 image only.
+
+Only the VI the icon was drawn for gets it: a helper composed in the same call under another path
+does not. gRPC, `openVI: true` and the class tools keep LabVIEW's route; `"none"` still leaves the
+blank icon. A composer that does not report `icon written from ...` falls back to LabVIEW's route.
+Tests: `tests/LabVIEWMCP.Tests/Infra/ComposerTidyAndIconTests.cs`.

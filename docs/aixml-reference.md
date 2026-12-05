@@ -3762,7 +3762,7 @@ both backends - both drew the same:
 
 | reported | measured | now |
 |---|---|---|
-| constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (helper `lvbd_tidy_constants.xml`, both backends, before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
+| constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (the composer on pylabview since 2026-12-04, the helper `lvbd_tidy_constants.xml` on grpc; before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
 | a white-space string constant looks empty | a space and a tab drawn as blank boxes | the same step switches a string that is only white space to `'\' Codes Display` (`\s`, `\t` visible) |
 | an array constant shows one element, no count | one element plus the index display | the same step shows every element, 1 to 20 (`Number of Columns` - the 1D constant is horizontal) |
 | the error constant is PINK, even as an icon | NI's own converter writes it pink too; NI's examples draw it as a brown icon | the composer writes an error-cluster constant as NI does: `objFlags` 0x10000000 (View Cluster as Icon), frame part (partID 9) `fgColor` 007F7F00, 16 x 22. The flags ALONE gave a pink icon. On grpc it stays pink |
@@ -3774,6 +3774,37 @@ Two traps the tidy helper hit, both in its own description: closing a cast objec
 inside the loop is harmless, but **Save.Instrument and the VI's Close Reference must wait for the
 loop** - without that data dependency they ran beside it and every later cast was Error 1055,
 on some runs from the first constant on.
+
+### The constant tidy is the COMPOSER's on pylabview (2026-12-04)
+
+On the pylabview backend the `tidyConstants` step no longer runs `lvbd_tidy_constants.xml`: the
+composer tidies every diagram constant while it writes the VI, and the step reports its line
+`constants tidied: H of N labels hidden, S strings as codes, A arrays sized` (`composed: true`).
+No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `savingStepsSkipped`
+until that day). gRPC keeps the helper. `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
+What LabVIEW's helper changes, measured file for file on 12 constant kinds and 7 arrays, and
+what the composer now writes:
+
+- **label hidden**: `objFlags |= 8`; every part, the label included, moves LEFT by dx, the ddo's
+  left edge moves RIGHT by dx (its right edge stays), and its bottom becomes top + the largest
+  bottom of the parts that are not the label. dx is the smallest left of the parts other than the
+  label (partID 16) and a string's display marker (partID 15, unless it is the only one). A
+  cluster constant's `paneHierarchy` bounds and `docBounds` move by -dx too; an array's element
+  moves by -dx.
+- **a string of only white space** (space, tab, CR, LF): the text part (partID 11) gets
+  `objFlags |= 0x1000000` and `textRec/mode` low three bits 1 - `'' Codes Display`. The composer
+  writes it as ONE line of codes (`
+`, `	`, `\s`), where LabVIEW's helper kept the line breaks.
+- **1D array**: n = element count clamped to 1..20 elements shown. Parts 28 and 38 widen, 39 and
+  44 move, the frame (part 9) and the ddo's right grow, each by (n - 1) element widths. What LabVIEW
+  DRAWS is `nRC - oRC + 1` elements, not the bounds: with `nRC = oRC` the widened array still shows
+  ONE element. The composer sets `nRC = oRC + (n - 1)` (horizontal) - the renders show 2, 6, 20 and
+  20 for arrays of 2, 6, 20 and 25 elements.
+
+Not done by the composer: a 2D array keeps one element shown; an array element's hidden label
+part, which LabVIEW adds, is left out (no visible difference); a Boolean's `MinButSize` is not
+recomputed. A two-digit `uint8` element or a long string in an array element is clipped by the
+element width - LabVIEW's helper did the same. Tests: `ComposerTidyAndIconTests`.
 
 ## 10. Workflow
 

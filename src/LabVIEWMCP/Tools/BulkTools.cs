@@ -173,6 +173,13 @@ internal sealed class BulkTools(LvaiConnection connection)
         // was asked for. An AF build (request of 2026-11-28, point 9) lost every icon on each edit.
         var keptIcon = icon is null && measureDiagram && !openVI
             ? await SaveExistingIconAsync(viPath, timeoutSeconds, ct) : null;
+        // ON pylabview THE COMPOSER WRITES THE ICON (2026-12-04): drawn here, before the VI exists,
+        // and handed over with --icon - no LabVIEW save, so a pinned save version survives and the
+        // icon is no longer among the steps skipped for it
+        var composerIcon = choice.Name == AixmlBackend.PyLabview && measureDiagram && !openVI
+            ? ComposerIcon(viPath, icon, keptIcon) : null;
+        var iconBefore = AixmlComposer.Icon.Value;
+        if (composerIcon is { } drawn) AixmlComposer.Icon.Value = (viPath, drawn.Png);
         string answer;
         try
         {
@@ -182,6 +189,10 @@ internal sealed class BulkTools(LvaiConnection connection)
         }
         finally
         {
+            AixmlComposer.Icon.Value = iconBefore;
+            if (composerIcon is { Folder: { } drawnIn })
+                try { Directory.Delete(drawnIn, recursive: true); }
+                catch (IOException) { }
             if (stateless != looked && File.Exists(stateless)) File.Delete(stateless);
             if (looked != source && File.Exists(looked)) File.Delete(looked);
             if (source != aiXmlFilePath && File.Exists(source)) File.Delete(source);
@@ -193,6 +204,10 @@ internal sealed class BulkTools(LvaiConnection connection)
             answer = await WithXNodesPlacedAsync(answer, viPath, xnodes, timeoutSeconds, ct);
         try
         {
+            if (composerIcon is { } written && Parsed(answer) is JsonObject done && IconWanted(done)
+                && DefaultIcon.ComposedStep(ComposerReport(done), viPath, written.Lines,
+                                            kept: written.Lines is null) is { } composedStep)
+                return DefaultIcon.AppendTo(answer, composedStep);
             return await WithIconAsync(answer, viPath, icon, measureDiagram && !openVI && KeptForOlderLabView(viPath) is null,
                                        choice.Name,
                                        timeoutSeconds, ct, keptIcon);
@@ -204,6 +219,29 @@ internal sealed class BulkTools(LvaiConnection connection)
                 catch (IOException) { }
         }
     }
+
+    /// <summary>
+    /// The PNG the composer writes as the icon: the KEPT icon of the VI being overwritten (Lines
+    /// null), or one drawn from <paramref name="icon"/>'s lines or the VI's name in a temp folder
+    /// the caller deletes. Null for "none", or when drawing failed - LabVIEW's step then runs.
+    /// </summary>
+    internal static (string Png, (string L1, string? L2, string? L3)? Lines, string? Folder)? ComposerIcon(
+        string viPath, string? icon, string? keptIcon)
+    {
+        if (keptIcon is not null && File.Exists(keptIcon)) return (keptIcon, null, null);
+        var folder = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "icons", Guid.NewGuid().ToString("N"));
+        try
+        {
+            return DefaultIcon.RenderForComposer(viPath, icon, DefaultIcon.Kind.Plain, owner: null, folder)
+                is { } drawn ? (drawn.Png, drawn.Lines, folder) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The composer's report lines out of a generate answer's convert step.</summary>
+    internal static JsonArray? ComposerReport(JsonObject answer) =>
+        answer["steps"]?.AsArray()
+            .LastOrDefault(s => s?["step"]?.GetValue<string>() == "convert")?["answer"]?["composerReport"] as JsonArray;
 
     /// <summary>
     /// The 32x32 icon of a VI that is about to be overwritten, as a PNG in a temp folder - read with
@@ -253,6 +291,34 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// That last one is the routine state of a class test whose seeds are still paths, and leaving it
     /// out drew no icon on lvai_generate_class_test's test VI in the cold build of 2026-10-17.
     /// </summary>
+    /// <summary>
+    /// The `tidyConstants` step of a COMPOSED VI, read from the composer's report line
+    /// "constants tidied: H of N labels hidden, S strings as codes, A arrays sized".
+    /// </summary>
+    internal static JsonObject ComposedTidyStep(JsonArray? composerReport)
+    {
+        var step = new JsonObject { ["step"] = "tidyConstants", ["composed"] = true };
+        var line = composerReport?.Select(l => l?.GetValue<string>())
+            .FirstOrDefault(l => l?.StartsWith(AixmlComposer.TidyReport, StringComparison.Ordinal) == true);
+        var m = line is null ? null : System.Text.RegularExpressions.Regex.Match(line,
+            @"(\d+) of (\d+) labels hidden, (\d+) strings as codes, (\d+) arrays sized");
+        if (m is { Success: true })
+        {
+            step["ok"] = true;
+            step["labelsHidden"] = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            step["constants"] = int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            step["stringsAsCodes"] = int.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+            step["arraysSized"] = int.Parse(m.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            step["ok"] = line is not null;
+            step["skipped"] = true;
+            step["note"] = line ?? "The composer did not report a constant tidy - labels may show.";
+        }
+        return step;
+    }
+
     internal static bool IconWanted(JsonObject answer) =>
         answer["ok"]?.GetValue<bool>() == true || WrittenNotExecutable(answer);
 
@@ -908,7 +974,9 @@ internal sealed class BulkTools(LvaiConnection connection)
             if (KeptForOlderLabView(viPath) is { } kept && !openVI
                 && (measureDiagram || cleanUpPanel || cleanUp || displays.Count > 0 || customControls))
             {
-                var skipped = new JsonArray("tidyConstants", "cleanUpPanel", "cleanUpDiagram", "icon");
+                // the constant tidy and the icon are the COMPOSER's on pylabview (2026-12-04): no save
+                var skipped = composed ? new JsonArray("cleanUpPanel", "cleanUpDiagram")
+                                       : new JsonArray("tidyConstants", "cleanUpPanel", "cleanUpDiagram", "icon");
                 if (displays.Count > 0) skipped.Add("imageDisplays");
                 if (customControls) skipped.Add("controlLook");
                 steps.Add(new JsonObject
@@ -918,10 +986,16 @@ internal sealed class BulkTools(LvaiConnection connection)
                     ["labviewInUse"] = kept.Running,
                     ["skipped"] = skipped,
                     ["note"] = $"The VI is a LabVIEW {kept.Version} file and LabVIEW {kept.Running} is running: " +
-                               "the constant tidy, the panel and diagram clean-up and the icon each SAVE through " +
-                               "LabVIEW and would rewrite it as " + kept.Running + ". They were skipped, so the " +
-                               "diagram is the composer's own layout. Lay it out in a LabVIEW of the project's " +
-                               "version, or accept the upgrade with lvai_layout_diagram." +
+                               (composed
+                                   ? "the panel and diagram clean-up each SAVE through LabVIEW and would rewrite it as " +
+                                     kept.Running + ". They were skipped, so the diagram is the composer's own layout " +
+                                     "(the constants are tidied and the icon written by the composer, in the file's " +
+                                     "own version). Lay the diagram out with lvai_layout_diagram route \"file\", " +
+                                     "which keeps the version."
+                                   : "the constant tidy, the panel and diagram clean-up and the icon each SAVE through " +
+                                     "LabVIEW and would rewrite it as " + kept.Running + ". They were skipped, so the " +
+                                     "diagram is the composer's own layout. Lay it out in a LabVIEW of the project's " +
+                                     "version, or accept the upgrade with lvai_layout_diagram.") +
                                (displays.Count > 0
                                    ? " The Image Display was NOT placed for the same reason: the control is a " +
                                      "plain IMAQ Image refnum."
@@ -983,7 +1057,13 @@ internal sealed class BulkTools(LvaiConnection connection)
                         "names the ELEMENT's type. Fix the ctl attribute and generate again.", route);
                 }
             }
-            if (measureDiagram && !openVI && savingStepsAllowed)
+            if (measureDiagram && !openVI && composed)
+            {
+                // ON pylabview THE COMPOSER TIDIED THE CONSTANTS while writing the VI (2026-12-04,
+                // the semantics of LabVIEW's own tidy measured file for file) - no LabVIEW save
+                steps.Add(ComposedTidyStep(Parsed(convert)?["composerReport"] as JsonArray));
+            }
+            else if (measureDiagram && !openVI && savingStepsAllowed)
             {
                 // the CONSTANTS first (labels, white-space strings, array sizes), so the layout
                 // below lays out their final sizes - every deliverable, the user's rule of 2026-11-11

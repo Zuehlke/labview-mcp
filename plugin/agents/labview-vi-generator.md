@@ -1026,17 +1026,19 @@ If you had to regenerate the VI after this, the icon is gone. Re-apply it.
 
 Phase 0 step 4 told you whether the project pins an older save version. If it does,
 `lvai_generate_vi` writes the VI in the pinned version and SKIPS every step that would save it
-through the running LabVIEW (`savingStepsSkipped`: constant tidy, panel clean-up, diagram
-layout, icon) - so the VI comes out with NO icon and the composer's own placement, and Phase 7's
-"already drew one" does not hold. The user still gets a finished VI:
+through the running LabVIEW (`savingStepsSkipped`: panel clean-up, diagram layout) - so the VI
+comes out with the composer's own placement. Its constants are tidied and its icon is drawn: on
+pylabview the COMPOSER writes both in the pinned version (`tidyConstants` and `icon` with
+`composed: true`). The user still gets a finished VI:
 
-1. **`lvai_layout_diagram`** on each VI you generated (`lvai_layout_diagrams` for several).
-2. **`lvai_set_vi_icon`** with `iconsJson`, all VIs in one call (Phase 7).
+1. **`lvai_layout_diagram`** with `route: "file"` on each VI you generated (`lvai_layout_diagrams`
+   for several) - it keeps the pinned version.
+2. **`lvai_set_vi_icon`** only for a VI whose answer has NO `icon` step with `ok: true` (Phase 7).
 3. **`lvai_save_for_previous`** with the VIs' paths, one per line, and NO `targetVersion` - each
    file goes back to its project's pin. Read `savedAs` per file: every one must read the pin.
    It needs no project open, and you open none.
 
-Steps 1 and 2 each SAVE THROUGH LabVIEW and write the running version: measured 2026-11-27 in a
+Step 2, and step 1 without `route: "file"`, SAVE THROUGH LabVIEW and write the running version: measured 2026-11-27 in a
 project pinned to 20.0, `lvai_set_vi_icon` and `lvai_layout_diagram` each wrote 26.0 - with the
 project open and active too - and answered `saveVersionCheck`. A `saveVersionCheck` on their
 answers is expected here; the one that matters is step 3's `savedAs`. Until that day this agent

@@ -1650,6 +1650,7 @@ def _pair_values(c):
 # reaching to it; one far BELOW it (a donor's pair left at a new place) is "Insane Array Constant
 # {graphics} (0x80)" (2026-10-09).
 ANCHOR_K = "_anchor_k"
+SHOWN_K = "_shown"         # elements a 1D array constant shows (Composer._size_array), for its nRC
 COLLECTION_CLASSES = ("Class0185", "Class0186")   # the set and the map object
 MAP_DOC_K = "_map_doc"     # a map key/value cluster: where the donor array sat (_place_map_documents)
 ANCHOR_K_SANE = ((0, 200), (0, 120))
@@ -1756,6 +1757,52 @@ def move_obj(o, dy, dx, scales=True):
         # a Formula / script node's code box is ABSOLUTE, 8 px inside its bounds (prep.vi)
         _shift_bounds(o.find("contRect"), dy, dx)
     internal_shift(o, -dy, -dx)
+
+
+def write_icon(png, out_dir, base, main):
+    """THE VI's ICON from a 32x32 image, as LabVIEW's Set VI Icon from File writes it - with no
+    LabVIEW. Measured 2026-12-04 (C:\\Temp\\LVMCP_Tidy, one composed VI with and without the
+    lvai_set_vi_icon step): LabVIEW wrote three resources and nothing else - icl8 (8 bpp), icl4
+    (4 bpp, ADDED; the skeleton has none) and ICON (1 bpp) - no icon-editor layers, so the icon is
+    flat as it is from the VI Server route. Each pixel is the NEAREST colour of LabVIEW's palette:
+    icl8 from the image, icl4 and ICON from that icl8 colour, which matched LabVIEW's own icl4
+    and ICON pixel for pixel. A transparent pixel is white."""
+    from PIL import Image
+    from pylabview.LVmisc import (LABVIEW_COLOR_PALETTE_256 as p256, LABVIEW_COLOR_PALETTE_16 as p16,
+                                  LABVIEW_COLOR_PALETTE_2 as p2)
+    src = Image.open(png).convert("RGBA")
+    if src.size != (32, 32):
+        raise Unsupported("the icon image %s is %dx%d, not 32x32" % (png, src.size[0], src.size[1]))
+    white = Image.new("RGBA", (32, 32), (255, 255, 255, 255))
+    white.alpha_composite(src)
+    flat = white.convert("RGB")
+    pixels = [flat.getpixel((x, y)) for y in range(32) for x in range(32)]
+
+    def rgb(c):
+        return ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+
+    def nearest(pal, px, cache):
+        if px not in cache:
+            cache[px] = min(range(len(pal)), key=lambda i: sum((a - b) ** 2 for a, b in zip(rgb(pal[i]), px)))
+        return cache[px]
+
+    c8, c4, c2 = {}, {}, {}
+    idx8 = [nearest(p256, px, c8) for px in pixels]
+    lv8 = [rgb(p256[i]) for i in idx8]
+    for tag, pal, data in (("icl8", p256, idx8),
+                           ("icl4", p16, [nearest(p16, px, c4) for px in lv8]),
+                           ("ICON", p2, [nearest(p2, px, c2) for px in lv8])):
+        img = Image.new("P", (32, 32))
+        flat = [v for c in pal for v in rgb(c)]
+        img.putpalette(flat + [0] * (768 - len(flat)), rawmode="RGB")
+        img.putdata(data)
+        img.save(os.path.join(out_dir, "%s_%s.png" % (base, tag)), format="PNG")
+        if main.find(tag) is None:
+            # in LabVIEW's order, ICON - icl4 - icl8
+            el = ET.Element(tag)
+            ET.SubElement(el, "Section", {"Index": "0", "Format": "png", "File": "%s_%s.png" % (base, tag)})
+            after = main.find("ICON")
+            main.insert(list(main).index(after) + 1 if after is not None else len(main), el)
 
 
 def place_obj(o, top, left):
@@ -2613,7 +2660,9 @@ class Composer:
         self.links = {}              # callee path -> {"name", "flat", "cons", "offsets": [uid]}
         self.dyn_links = {}          # dynamic-dispatch callee path -> resolver result + dynLink uids
         self.class_consts = {}       # .lvclass path -> {"qual", "lib_ref", "uids": [ddo uid]}
-        self.tcpi = {}               # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
+        self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None)
+        self.tidy_codes = 0          # white-space string constants switched to '\' codes
+        self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
         self.class_props = {}        # .lvclass path -> {"qual", "lib_ref", "items": [(VI name, propItem uid, accessor key)]}
         self.prop_accessors = {}     # accessor VI path -> resolver result + "pane" (its VIVI in LIvi)
         self.target_major = None     # --lv-version: the LabVIEW major to write for (25 for 2025)
@@ -3892,6 +3941,7 @@ class Composer:
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
         diag.placed.append((ddo, el))
+        self.tidy_consts.append((ddo, None))
         for net in nets:
             self.net_type[net] = lvheap.strip_label(cls_tree)
         c = self.class_consts.setdefault(res["owner"], {"qual": qual, "lib_ref": res["lib_ref"], "uids": []})
@@ -3924,6 +3974,11 @@ class Composer:
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
         diag.placed.append((ddo, el))
+        count = None
+        if ddo.get("class") == "indArr" and (aixml_type or "").replace(" ", "").startswith("array{"):
+            vals = parse_literal(el.get("value") or "[]")
+            count = len(vals) if isinstance(vals, list) else 0
+        self.tidy_consts.append((ddo, count))
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = type_tree(aixml_type, constant=True)
@@ -4088,7 +4143,13 @@ class Composer:
         mcosm, cosm = parts.get(("multiCosm", "15")), parts.get(("cosm", "9"))
         if label is None or text is None or cosm is None:
             return
-        if cls == "stdString":
+        if cls == "stdString" and self._white_space_only(unescape(value or "")):
+            # A WHITE-SPACE STRING is shown in '\' Codes Display, as a developer leaves it: one
+            # line of codes (`\n`, `\s`), sized to that text - LabVIEW's own switch (the tidy
+            # helper) left the box at the plain text's size, a `\n` two lines tall
+            lines = [self._codes_text(unescape(value or ""))]
+            self._codes_display(text)
+        elif cls == "stdString":
             lines = unescape(value or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
         else:
             lines = [numeric_display(value, t)]
@@ -4114,6 +4175,112 @@ class Composer:
     # own pane ORIGIN the constant was an empty frame: the origin is where the pane's view sits, and
     # NI's own file drew empty too with the donor's origin written in (A/B). set_anchors writes it.
     CLUSTER_ORIGIN = "_cluster_origin"
+
+    # ---- the constant tidy ------------------------------------------------------------------
+    # What lvbd_tidy_constants.vi made LabVIEW do to every diagram constant after the compose, now
+    # written by the composer, so no LabVIEW save is needed (and a project's pinned save version
+    # survives). Measured 2026-12-04 by a diff of one composed VI before and after the helper
+    # (C:\Temp\LVMCP_Tidy, twelve constants of eleven kinds): LabVIEW changed nothing but
+    #  - the LABEL: objFlags | 8, and the whole object's parts moved LEFT by dx while its left edge
+    #    moved RIGHT by dx - the visible box stays where it was, the hidden label lies left of it.
+    #    dx is where the value's own parts begin (the frame, the button, the index): the leftmost
+    #    part that is neither the label nor a string's display-mode marker (partID 15). A
+    #    cluster's pane (bounds and docBounds) and an array's element move with the parts;
+    #    the object's bottom shrinks to its visible parts (a Boolean 15 -> 14 px);
+    #  - a WHITE-SPACE STRING's value text: objFlags | 0x1000000 and textRec mode 4 -> 1;
+    #  - a 1D ARRAY: as many elements shown as it holds, at least one, at most twenty - parts 28
+    #    and 38 span the elements, 39 and 44 mark the last one, the frame 9 ends 3 px after them.
+    WHITE_SPACE = " \t\r\n"
+    CODES = {" ": "\\s", "\t": "\\t", "\r": "\\r", "\n": "\\n"}
+    ARRAY_MOST_SHOWN = 20
+
+    @classmethod
+    def _white_space_only(cls, s):
+        """The helper's test: not empty, and Match Pattern `[~ \\t\\r\\n]` finds nothing."""
+        return bool(s) and not s.strip(cls.WHITE_SPACE)
+
+    @classmethod
+    def _codes_text(cls, s):
+        return "".join(cls.CODES.get(c, c) for c in s)
+
+    def _codes_display(self, text_part):
+        flags = text_part.find("objFlags")
+        if flags is not None:
+            flags.text = str(int(flags.text or "0") | 0x1000000)
+        mode = text_part.find("textRec/mode")
+        if mode is not None:
+            mode.text = str((int(mode.text or "0") & ~0x7) | 0x1)
+        self.tidy_codes += 1
+
+    def tidy_constants(self):
+        """Hide every diagram constant's label and show each 1D array at its size (see above).
+        Runs BEFORE the layout, which then places the compact objects. AIXML2VI_NO_TIDY=1 leaves
+        the constants as composed - the state the measurement compared against."""
+        if os.environ.get("AIXML2VI_NO_TIDY") == "1":
+            self.report.append("constants tidied: skipped (AIXML2VI_NO_TIDY)")
+            return
+        hidden = sized = 0
+        for ddo, count in self.tidy_consts:
+            if self._tidy_label(ddo):
+                hidden += 1
+            if count is not None and self._size_array(ddo, count):
+                sized += 1
+        self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
+                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized))
+
+    @staticmethod
+    def _tidy_label(ddo):
+        parts = ddo.find("partsList")
+        if parts is None:
+            return False
+        label = next((p for p in parts if p.get("class") == "label" and p.findtext("partID") == "16"), None)
+        if label is None or int(label.findtext("objFlags") or 0) & 8:
+            return False
+        rest = [p for p in parts if p is not label and p.find("bounds") is not None and p.find("bounds").text]
+        value = [p for p in rest if p.findtext("partID") != "15"] or rest
+        if not value:
+            return False
+        dx = min(lvheap.parse_bounds(p.findtext("bounds"))[1] for p in value)
+        label.find("objFlags").text = str(int(label.findtext("objFlags") or 0) | 8)
+        for p in [label] + rest:
+            _shift_bounds(p.find("bounds"), 0, -dx)
+        if ddo.get("class") == "stdClust" and ddo.find("paneHierarchy") is not None:
+            _shift_bounds(ddo.find("paneHierarchy/bounds"), 0, -dx)
+            _shift_bounds(ddo.find("paneHierarchy/docBounds"), 0, -dx)
+        inner = ddo.find("ddo") if ddo.get("class") == "indArr" else None
+        if inner is not None:
+            move_obj(inner, 0, -dx)
+        t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))
+        bottom = max(lvheap.parse_bounds(p.findtext("bounds"))[2] for p in rest)
+        ddo.find("bounds").text = lvheap.fmt_bounds((t, l + dx, t + bottom if bottom > 0 else b, r))
+        return True
+
+    def _size_array(self, ddo, count):
+        """A 1D array constant showing `count` elements (1..20): the element area 28/38 widened, the
+        last-element marks 39/44 and the frame 9 moved along, the object's right edge with them."""
+        n = max(1, min(self.ARRAY_MOST_SHOWN, count))
+        inner = ddo.find("ddo")
+        parts = {p.findtext("partID"): p for p in ddo.find("partsList") if p.find("bounds") is not None}
+        if inner is None or not all(k in parts for k in ("28", "38", "39", "44", "9")):
+            return False
+        it, il, ib, ir = lvheap.parse_bounds(inner.findtext("bounds"))
+        area = lvheap.parse_bounds(parts["28"].findtext("bounds"))
+        shown = (area[3] - area[1]) // max(1, ir - il)
+        grow = (n - shown) * (ir - il)
+        if ddo.get(ANCHOR_K) is not None:
+            ddo.set(SHOWN_K, str(n))    # the box alone does not say it: set_array_anchors' nRC
+        if grow == 0:
+            return False
+        for k in ("28", "38"):
+            t, l, b, r = lvheap.parse_bounds(parts[k].findtext("bounds"))
+            parts[k].find("bounds").text = lvheap.fmt_bounds((t, l, b, r + grow))
+        for k in ("39", "44"):
+            _shift_bounds(parts[k].find("bounds"), 0, grow)
+        t, l, b, r = lvheap.parse_bounds(parts["9"].findtext("bounds"))
+        parts["9"].find("bounds").text = lvheap.fmt_bounds((t, l, b, r + grow))
+        t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))
+        ddo.find("bounds").text = lvheap.fmt_bounds((t, l, b, r + grow))
+        return True
 
     @staticmethod
     def _hide_label(obj):
@@ -13043,6 +13210,7 @@ class Composer:
         self.check_wiring(elements)
         for el in labels:
             self.add_label(el)
+        self.tidy_constants()
         self.layout(nets)
         for hidden, slave in getattr(self, "fb_pairs", []):
             slave.find("bounds").text = hidden.find("bounds").text   # one node on the diagram
@@ -13214,6 +13382,7 @@ class Composer:
             self._set_cluster_frames(heap, parent)
             for arr in [e for e in heap.iter() if e.get(ANCHOR_K) is not None]:
                 arr.attrib.pop(ANCHOR_K)
+                shown = int(arr.attrib.pop(SHOWN_K, "1"))
                 if heap is self.fp:
                     continue
                 t, l, b, r = lvheap.parse_bounds(arr.findtext("bounds"))
@@ -13225,6 +13394,13 @@ class Composer:
                 # pump station's constants drawn with rows of greyed elements beside them.
                 k = ((r - l) // 2, (b - t) // 2)
                 k_old = k               # oRC's offset - nRC's, except in a map (below)
+                # HOW MANY ELEMENTS LabVIEW DRAWS is nRC - oRC + 1, not the box: a 1D constant
+                # sized to six cells with nRC = oRC drew ONE element and five empty cells; with
+                # nRC one pixel right of oRC, two; with five, six (rendered 2026-12-04, probe
+                # C:\Temp\LVMCP_Tidy). LabVIEW's own Number of Visible Elements write leaves the
+                # same pair: oRC at the centre, nRC (shown - 1) px right of it.
+                if shown > 1:
+                    k = (k[0] - (shown - 1), k[1])
                 frame, e = None, arr
                 while e in parent:
                     e = parent[e]
@@ -13511,6 +13687,9 @@ class Composer:
         for sec in m.iter():
             if sec.get("File"):
                 sec.set("File", sec.get("File").replace("skeleton", base))
+        if getattr(self, "icon_png", None):
+            write_icon(self.icon_png, out_dir, base, m)
+            self.report.append("icon written from %s" % os.path.basename(self.icon_png))
         m.find("LVSR/Section").set("Name", self.vi_name)
         exe = m.find("LVSR/Section/Execution")
         ins = m.find("LVSR/Section/Instrument")
@@ -13713,6 +13892,7 @@ def main(argv):
     target = None
     default_pane = None
     validating = False
+    icon = None
     rebuild_timeout = 120
     i = 0
     while i < len(argv):
@@ -13733,6 +13913,9 @@ def main(argv):
             validating = True; i += 1
         elif argv[i] == "--keep":
             keep = argv[i + 1]; i += 2
+        elif argv[i] == "--icon":
+            # a 32x32 image written as the VI's icon (write_icon) - no LabVIEW save afterwards
+            icon = argv[i + 1]; i += 2
         elif argv[i] == "--search":
             # more folders to resolve a Call in, after the output VI's own (an NI export is
             # composed with its callees beside the ORIGINAL VI)
@@ -13745,6 +13928,7 @@ def main(argv):
         c.use_default_pane(default_pane)
     c.target_major = target
     c.validating = validating
+    c.icon_png = icon
     c.search_dirs = [os.path.dirname(os.path.abspath(out_vi))] + search
     c.caller_file = os.path.abspath(out_vi)   # relative links are computed from the caller FILE
     try:
