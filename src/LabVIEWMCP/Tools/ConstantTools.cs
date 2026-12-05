@@ -46,8 +46,9 @@ internal sealed class ConstantTools(LvaiConnection connection)
         literal (`[[9,X,Y,1]]`, `[true,5000,src]`) as lvai_generate_test lists under
         `expectedConstants`, members string, bool or numeric. A path, or an enum inside a compound,
         is refused. `verified` comes from a fresh export (`before` and `after` too). A label absent
-        or present twice is refused with the labels that exist. CLOSE ANY PROJECT HOLDING THE VI
-        FIRST - a copy open in the IDE would not see the change.
+        or present twice is refused with the labels that exist. The default route writes the FILE
+        with no LabVIEW (a pinned save version is kept) and refuses a VI LabVIEW holds in memory
+        (`viInMemory`); route "labview" writes through VI Server.
         """)]
     public async Task<string> SetConstantAsync(
         [Description(@"Absolute path to the .vi - it is saved in place")] string viPath,
@@ -57,9 +58,16 @@ internal sealed class ConstantTools(LvaiConnection connection)
         string value,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description("""
+            "file" (default): written into the VI file with no LabVIEW, the pinned save version kept.
+            "labview": VI Server's Value write, which saves the VI in the running version.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_constant", async () =>
         {
+            if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
+                return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" (default) or \"{LabViewRoute}\".");
             var vi = Path.GetFullPath(viPath);
             if (!File.Exists(vi))
                 return Json.Error("fileNotFound", $"No VI at '{vi}'.", new { viPath });
@@ -84,19 +92,34 @@ internal sealed class ConstantTools(LvaiConnection connection)
             // ---- 2. the write
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
-            var helper = await HelperAsync(Path.Combine(scripts, HelperAixmlFileName), timeoutSeconds, ct);
-            if (helper.Failure is not null) return helper.Failure;
-            var ran = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
-                helper.Vi!, new JsonObject
-                {
-                    ["vi path"] = vi,
-                    ["constant label"] = constantLabel,
-                    ["value"] = text,
-                    ["kind"] = kind,
-                }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
-            var values = ran?["values"] as JsonObject;
-            string? Str(string name) => (values?[name] as JsonObject)?["value"]?.GetValue<string>();
-            var code = int.TryParse(Str("code"), out var c) ? c : (int?)null;
+            var fileRoute = route is null or FileRoute;
+            int? code;
+            JsonObject? values = null;
+            string? rounded = null;
+            if (fileRoute)
+            {
+                var literal = FileLiteral(type, kind, value, text, out rounded);
+                if (await WriteIntoFileAsync(vi, constantLabel, type, literal, scripts, timeoutSeconds, ct)
+                    is { } failure) return failure;
+                code = 0;
+                if (rounded is not null) text = rounded;
+            }
+            else
+            {
+                var helper = await HelperAsync(Path.Combine(scripts, HelperAixmlFileName), timeoutSeconds, ct);
+                if (helper.Failure is not null) return helper.Failure;
+                var ran = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+                    helper.Vi!, new JsonObject
+                    {
+                        ["vi path"] = vi,
+                        ["constant label"] = constantLabel,
+                        ["value"] = text,
+                        ["kind"] = kind,
+                    }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
+                values = ran?["values"] as JsonObject;
+                code = int.TryParse(Str("helperCode"), out var c) ? c : null;
+            }
+            string? Str(string name) => (values?[name == "helperCode" ? "code" : name] as JsonObject)?["value"]?.GetValue<string>();
 
             // ---- 3. the verdict, from the file
             var after = await ExportAsync(vi, timeoutSeconds, ct);
@@ -123,14 +146,105 @@ internal sealed class ConstantTools(LvaiConnection connection)
                 ["asked"] = value,
                 ["after"] = afterValue,
                 ["verified"] = verified,
-                ["helperErrorCode"] = code,
-                ["helperErrorSource"] = Str("source"),
+                ["route"] = fileRoute ? FileRoute : LabViewRoute,
+                ["roundedTo"] = rounded,
+                ["helperErrorCode"] = fileRoute ? null : code,
+                ["helperErrorSource"] = fileRoute ? null : Str("source"),
                 ["note"] = verified
-                    ? "The constant holds the new value in the saved VI, read back from its export."
-                    : "The saved VI does NOT hold the value asked for - read helperErrorCode, and " +
-                      "check that no project holding this VI is open in the IDE.",
+                    ? fileRoute
+                        ? "The constant holds the new value in the file, written with no LabVIEW and read back " +
+                          "from its export; the file kept its save version."
+                        : "The constant holds the new value in the saved VI, read back from its export."
+                    : fileRoute
+                        ? "The written VI does NOT hold the value asked for."
+                        : "The saved VI does NOT hold the value asked for - read helperErrorCode, and " +
+                          "check that no project holding this VI is open in the IDE.",
             });
         }));
+
+    internal const string FileRoute = "file";
+    internal const string LabViewRoute = "labview";
+
+    /// <summary>
+    /// The AIXML literal the composer encodes for this constant. VI Server converts a fraction
+    /// into an integer constant by rounding to the nearest even integer, as LabVIEW coerces; the
+    /// composer truncates - so the rounding happens here, and is reported.
+    /// </summary>
+    internal static string FileLiteral(string type, string kind, string value, string text, out string? rounded)
+    {
+        rounded = null;
+        if (kind == "Compound") return value;           // the caller's literal; `text` is XML here
+        if (kind == "Boolean") return Truthy(value) ? "true" : "false";
+        if (kind != "Digital") return text;
+        var bare = type.Trim() is var t && t.IndexOf('{') is var brace and >= 0 ? t[..brace] : type.Trim();
+        var integer = bare is "int8" or "int16" or "int32" or "int64" or "uint8" or "uint16" or "uint32" or "uint64";
+        if (integer && !long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+        {
+            rounded = Math.Round(d, MidpointRounding.ToEven).ToString("R", CultureInfo.InvariantCulture);
+            return rounded;
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-05): a constant is its `ConstValue` in the diagram heap plus display
+    /// caches, so `pylv-set-constant.py` writes the composer's bytes for the literal and refits
+    /// the box; compiled code is stripped, the VI rebuilt beside itself and copied over. Measured
+    /// on seven kinds: the bytes equal VI Server's write, and LabVIEW runs and draws the result.
+    /// A VI LabVIEW holds in memory is refused - its next save would write the old value back.
+    /// </summary>
+    private async Task<string?> WriteIntoFileAsync(string vi, string label, string type, string literal,
+                                                   string scripts, int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle)
+            return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(vi, out var where))
+            return Json.Error("viInMemory",
+                $"LabVIEW holds this VI in memory ({where.Context} instance" +
+                (where.Modified ? ", with UNSAVED changes" : "") + "), and its next save would write the old " +
+                "value back. Nothing was written. Close it or its project, then call again - or pass " +
+                "route \"labview\".", new { viPath = vi });
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "set-constant", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(vi, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml))
+                return Json.Error("extractFailed", "pylabview could not read the VI; nothing was written.",
+                                  new { viPath = vi, extract = extract?.DeepClone() });
+            var valueFile = Path.Combine(work, "value.txt");
+            await File.WriteAllTextAsync(valueFile, literal, new System.Text.UTF8Encoding(false), ct);
+            var set = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-set-constant.py",
+                [mainXml, label, type, valueFile], "setConstant", timeoutSeconds, ct);
+            if (set["exitCode"]?.GetValue<int>() != 0)
+                return Json.Error("writeFailed", "The constant could not be set in the bundle; nothing was written.",
+                                  new { viPath = vi, step = set.DeepClone() });
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() != 0)
+                return Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                  new { viPath = vi, step = strip.DeepClone() });
+            var rebuilt = Path.Combine(work, "rebuilt.vi");
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return Json.Error("writeFailed", "The rebuild failed; the VI is untouched.",
+                                  new { viPath = vi, rebuild = rebuild?.DeepClone() });
+            File.Copy(rebuilt, vi, overwrite: true);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return Json.Error("writeFailed", e.Message, new { viPath = vi });
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     // ------------------------------------------------------------------ pure parts
 
@@ -216,9 +330,13 @@ internal sealed class ConstantTools(LvaiConnection connection)
     /// merge two members.
     /// </summary>
     internal static string Unescape(string exported, bool keepSeparators = true) =>
-        System.Text.RegularExpressions.Regex.Replace(exported, @"\\([0-9A-Fa-f]{2})",
-            m => ((char)System.Convert.ToInt32(m.Groups[1].Value, 16)) is var ch
-                 && keepSeparators && ch is ',' or '[' or ']'
+        // A BACKSLASH is DOUBLED in an exported value (NI's spelling, and the reader's since
+        // 2026-10-12): `C:\\5C` is `C:\5C`. Read left to right, so `\\` is never half of a `\XX`;
+        // until 2026-12-05 only `\XX` was undone and a string with a backslash never verified.
+        System.Text.RegularExpressions.Regex.Replace(exported, @"\\(\\|[0-9A-Fa-f]{2})",
+            m => m.Groups[1].Value == "\\" ? "\\"
+                : ((char)System.Convert.ToInt32(m.Groups[1].Value, 16)) is var ch
+                  && keepSeparators && ch is ',' or '[' or ']'
                 ? m.Value : ch.ToString());
 
     private static bool Truthy(string text) =>

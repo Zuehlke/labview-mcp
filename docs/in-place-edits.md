@@ -399,3 +399,50 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
 
 **Not kept: the diagram layout.** The nodes are new objects; our layout engine lays them out
 again, and since 2026-11-29 a layout that loses a wire is rolled back (`wiresLost`).
+
+## 11. `lvai_set_constant` writes the FILE (2026-12-05)
+
+**The default route writes the constant into the VI with no LabVIEW** (`route: "file"`); `route:
+"labview"` is VI Server's `Value` write, unchanged (`docs/cold-build-typedef-gdevcon.md` §7). The
+tool still finds the constant and its type in an export (the pylabview reader, no LabVIEW) and
+verifies from a fresh export after the write.
+
+What a constant IS in the file, measured that day on `Const Probe.vi` - seven labelled constants
+(int32, double, bool, string, enum `uint16{Off,On,Auto}`, `array{string}`,
+`cluster{int32.id,string.tag}`), composed into a project pinned to 20.0
+(`C:\Temp\LVMCP_SetConst_20261205`) - by a diff of the VI before and after the LabVIEW route set
+all seven: each constant's `ConstValue` in the diagram heap (big-endian flattened data) and DISPLAY
+CACHES only - the box grown to the new text, a boolean's image index (`multiCosm` `index`), an
+enum's shown item (`index` of the ring text part). Everything else in the diff was the resave
+(TypeIDs renumbered, `objFlags`, `fontid` of the panel terminals). LabVIEW draws a constant from its
+data: the composed enum carries no shown-item index and is drawn `On`.
+
+So `scripts/pylv-set-constant.py` writes the composer's bytes for the AIXML literal (`const_value`)
+and refits a numeric or string box as the composer sizes a new constant (label shown for the fit,
+hidden again, left edge kept); compiled code is stripped, the VI rebuilt beside itself and copied
+over it. Measured against the LabVIEW route on the same values:
+
+| | file route | LabVIEW route |
+|---|---|---|
+| `ConstValue` of all seven | byte-identical to the LabVIEW route's | - |
+| save version | 20.0 kept, no `saveVersionCheck` | the running version |
+| run afterwards | `12345`, `2.25`, `True`, `longer text here`, `Auto`, `[x,y,z]`, `{42, hello}` | the same |
+| drawn | like the LabVIEW route's (rendered by LabVIEW) | - |
+| time per constant | 0.6 s | 0.4 s with LabVIEW running and the helper cached |
+
+`ConstValue` ALONE also runs, but LabVIEW autosizes such a box on load to the LEFT (the right edge
+kept) - hence the refit. An array or cluster box is not refitted by the script; LabVIEW sized both
+on load as its own write had.
+
+Two differences of the composer's literal reading are bridged in the tool: a fraction into an
+integer constant is ROUNDED to even (VI Server coerces so - the composer truncates), reported as
+`roundedTo` (`2.5` -> `2`); and a plain string is passed as it stands (the composer would undo
+AIXML's `\XX` escapes in it). A VI LabVIEW holds in memory is refused (`viInMemory`): its next save
+would write the old value back.
+
+The verdict compared an exported string wrongly on BOTH routes until that day: an export doubles a
+backslash in a value (`C:\\5C` is `C:\5C`, NI's spelling), and the comparison undid only `\XX` - a
+string with a backslash never verified. Fixed in `ConstantTools.Unescape`.
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/constants/` (the probe and LabVIEW's write of
+it), `Tools/ConstantFileRouteTests.cs`.

@@ -597,8 +597,8 @@ it does not cover `.lvlib`, `.lvclass` and `.lvproj`), and `lvai_check_links` na
 RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_icon` and
 `lvai_layout_diagram` wrote 26.0 into a 20.0 project with the project active (2026-11-27), and
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
-routes of `lvai_set_vi_icon` and `lvai_set_vi_descriptions` write the file since 2026-12-05 and
-keep the pin); kept the pin:
+routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
+since 2026-12-05 and keep the pin); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
 `lvai_add_to_library`, `lvai_remove_from_library`. The route does not tell - `saveVersionCheck`
 does, and NO `saveVersionCheck` means every file the call named or wrote is at or below its pin.
@@ -695,7 +695,7 @@ document; `experiments/` does not ship.
 | Unit tests (Caraya) | `docs/labview-unit-testing.md` | `lvai_generate_test`, `lvai_generate_class_test`, `lvai_generate_method_test`, `lvai_run_caraya_tests` |
 | LUnit; mocks | `docs/labview-lunit-testing.md`, `docs/labview-lmock-mocking.md` | `lvai_lunit_*`, `lvai_generate_mock_class` |
 | Placeholders and swaps | `docs/labview-unit-testing.md` §3a | `lvai_placeholder_subvi`, `lvai_swap_subvis` |
-| Change one constant | `docs/cold-build-typedef-gdevcon.md` §7 | `lvai_set_constant` |
+| Change one constant | `docs/in-place-edits.md` §11, `docs/cold-build-typedef-gdevcon.md` §7 | `lvai_set_constant` |
 | Change a numeric's representation, or replace a primitive, in place | `docs/in-place-edits.md` | `lvai_set_representation`, `lvai_replace_primitive` |
 | pylabview route and edits | `docs/pylabview-controls.md`, `docs/connector-pane-repair.md` | `pylv_route`, `pylv_apply` |
 | Stale compiled code | `docs/pylabview-stale-compiled-code.md` | `pylv_apply` |
