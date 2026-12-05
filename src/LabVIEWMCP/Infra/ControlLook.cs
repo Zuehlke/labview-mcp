@@ -107,7 +107,10 @@ internal static class ControlLook
     /// for every terminal without one), and the document with every ctl attribute removed. The text
     /// is rewritten in place, attribute by attribute - nothing else in it changes.
     /// </summary>
-    internal static Plan Rewrite(string aixml, string? controlStyle, string? labviewRoot)
+    /// <param name="keepTypedefCtl">On pylabview: keep each scalar's ctl= in the document, as the
+    /// resolved absolute path, so the COMPOSER binds a typedef in the file (TypedefBoundPrefix) -
+    /// a replacement is still listed, and dropped once the composer's report names it bound.</param>
+    internal static Plan Rewrite(string aixml, string? controlStyle, string? labviewRoot, bool keepTypedefCtl = false)
     {
         string? style;
         try { style = NormalizeStyle(controlStyle); }
@@ -152,7 +155,10 @@ internal static class ControlLook
                     // never the array (2026-11-30)
                     replacements.Add(new Replacement(label, resolved, "ctl", indicator, constant,
                                                      ArrayElement: !constant && IsArrayType(attrs.GetValueOrDefault("type"))));
-                return m.Value.Replace(CtlAttr.Match(m.Value).Value, "", StringComparison.Ordinal);
+                var keep = keepTypedefCtl && resolved is not null && label.Length > 0
+                           && !IsArrayType(attrs.GetValueOrDefault("type"));
+                return m.Value.Replace(CtlAttr.Match(m.Value).Value,
+                    keep ? $" ctl=\"{resolved!.Replace("\\", "\\5C")}\"" : "", StringComparison.Ordinal);
             }
             if (style == Fuse && label.Length > 0 && !constant)
             {
@@ -178,6 +184,23 @@ internal static class ControlLook
             ? new Plan(aixml, [], [], refusal)
             : new Plan(rewritten, replacements, skipped, null);
     }
+
+    /// <summary>
+    /// The prefix of the composer's report line for a typedef instance it composed BOUND in the file
+    /// (<c>typedefBound control|label|path</c> or <c>constant|...</c>, 2026-12-05): a holder of class
+    /// typeDef and its TDCC/VICC links, as LabVIEW writes them, so no {LV.Control} Replace and no
+    /// LabVIEW save is needed for it. <c>typedefNotBound kind|label|why</c> names one left to Replace.
+    /// </summary>
+    internal const string TypedefBoundPrefix = "typedefBound ";
+
+    /// <summary>(is a constant, label, .ctl) of every instance a composer report names bound.</summary>
+    internal static List<(bool IsConstant, string Label, string Ctl)> BoundByComposer(JsonArray? report) =>
+        report is null ? [] :
+        [.. report.Select(r => r?.GetValue<string>() ?? "")
+                  .Where(r => r.StartsWith(TypedefBoundPrefix, StringComparison.Ordinal))
+                  .Select(r => r[TypedefBoundPrefix.Length..].Split('|', 3))
+                  .Where(p => p.Length == 3 && p[1].Length > 0)
+                  .Select(p => (p[0] == "constant", p[1], p[2]))];
 
     /// <summary>A .ctl named absolutely or relative to the LabVIEW folder (or its vi.lib), or null.</summary>
     internal static string? ResolveCtl(string ctl, string? labviewRoot)

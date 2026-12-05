@@ -432,7 +432,11 @@ from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` 
 value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
 `Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
 the value through the queue). Until that day this rule said "AIXML cannot express a typedef
-binding" and constants had no route. An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
+binding" and constants had no route. ON pylabview THE COMPOSER BINDS a scalar typedef outside any
+library IN THE FILE (2026-12-05: holder, TDCC and VICC as LabVIEW writes them; step
+`typedefsBound`), with no LabVIEW save, so a PINNED project keeps it. A library's typedef, an array,
+a nested typedef or a non-typedef `.ctl` still goes to LabVIEW's Replace (`typedefNotBound`).
+`docs/aixml-reference.md`, "On pylabview the composer binds it in the file". An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
 them since 2026-11-29: the reader writes `ctl=` for every bound instance (from the file's TDCC
 links), the replace keeps each control's description, and the VI's icon is carried over
 (`keptFromPreviousVi`; `docs/in-place-edits.md` §10). An AIXML written by hand without `ctl=`

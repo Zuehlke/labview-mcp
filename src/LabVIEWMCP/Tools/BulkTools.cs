@@ -156,7 +156,8 @@ internal sealed class BulkTools(LvaiConnection connection)
         if (xnodeRefusal is not null)
             return AixmlTools.WithBackend(Json.Error("xnodeCallRefused", xnodeRefusal,
                 new { aiXmlFilePath, nothingWritten = true }), choice);
-        var (looked, look) = ControlLookPlan(source, controlStyle);
+        var (looked, look) = ControlLookPlan(source, controlStyle,
+                                             keepTypedefCtl: choice.Name == AixmlBackend.PyLabview);
         if (look?.Refusal is { } lookRefusal)
         {
             if (source != aiXmlFilePath && File.Exists(source)) File.Delete(source);
@@ -385,7 +386,8 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// schema is closed and the composer knows none - and the replacements to make afterwards
     /// (issue #139, <see cref="ControlLook"/>). Neither asked: the document itself and no plan.
     /// </summary>
-    internal static (string Source, ControlLook.Plan? Plan) ControlLookPlan(string aiXmlFilePath, string? controlStyle)
+    internal static (string Source, ControlLook.Plan? Plan) ControlLookPlan(string aiXmlFilePath, string? controlStyle,
+                                                                            bool keepTypedefCtl = false)
     {
         string text;
         try { text = File.ReadAllText(aiXmlFilePath); }
@@ -395,7 +397,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             // left the constant unbound, in silence (found 2026-11-29 on a queue's element type)
             && !System.Text.RegularExpressions.Regex.IsMatch(text, @"<(Control|Indicator|Constant)\b[^>]*\sctl\s*="))
             return (aiXmlFilePath, null);
-        var plan = ControlLook.Rewrite(text, controlStyle, LabViewContext.Resolve(aiXmlFilePath).Root);
+        var plan = ControlLook.Rewrite(text, controlStyle, LabViewContext.Resolve(aiXmlFilePath).Root, keepTypedefCtl);
         if (plan.Refusal is not null || plan.Aixml == text) return (aiXmlFilePath, plan);
         var copy = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(aiXmlFilePath))!,
                                 Path.GetFileNameWithoutExtension(aiXmlFilePath) + $".ctl-standin-{Guid.NewGuid():N}.xml");
@@ -965,6 +967,32 @@ internal sealed class BulkTools(LvaiConnection connection)
             var displays = composed
                 ? DiagramCleanup.ImageDisplaysIn(Parsed(convert)?["composerReport"] as JsonArray)
                 : [];
+            // A TYPEDEF INSTANCE THE COMPOSER BOUND IN THE FILE (ctl= on pylabview, 2026-12-05) needs
+            // no {LV.Control} Replace and no LabVIEW save: it leaves the controlLook list, so a VI kept
+            // for an older LabVIEW gets its binding too
+            var boundByComposer = composed
+                ? ControlLook.BoundByComposer(Parsed(convert)?["composerReport"] as JsonArray)
+                : [];
+            if (look is not null && boundByComposer.Count > 0)
+            {
+                look = look with
+                {
+                    Replacements = [.. look.Replacements.Where(r => r.ArrayElement
+                        || !boundByComposer.Any(b => b.IsConstant == r.IsConstant && b.Label == r.Label))],
+                };
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "typedefsBound",
+                    ["by"] = "composer",
+                    ["ok"] = true,
+                    ["bound"] = new JsonArray([.. boundByComposer.Select(b => (JsonNode)new JsonObject
+                    {
+                        [b.IsConstant ? "constant" : "control"] = b.Label, ["ctl"] = b.Ctl,
+                    })]),
+                    ["note"] = "Composed as bound typedef instances in the file (TDCC links, as LabVIEW " +
+                               "writes them) - no LabVIEW Replace and no save through LabVIEW.",
+                });
+            }
             var customControls = look is { Replacements.Count: > 0 };
             var savingStepsAllowed = true;
             // A VI WRITTEN FOR AN OLDER LabVIEW than the one running - its project pins that version -

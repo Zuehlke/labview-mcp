@@ -44,6 +44,56 @@ public sealed class RegenerationKeepsTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    /// <summary>THE COMPOSER BINDS a typedef instance in the file (2026-12-05): Use Config.vi's export
+    /// recomposed gives three bound instances - the reader finds each one's TDCC link again - and a
+    /// ctl= whose .ctl holds another type is composed plain and named for LabVIEW's Replace. The
+    /// composed probe loaded executable in LabVIEW 2026, ran, and kept every link through LabVIEW's
+    /// own save (docs/typedef-constants.md §3b).</summary>
+    [Fact]
+    public async Task The_composer_binds_a_typedef_instance_in_the_file()
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var dir = Directory.CreateTempSubdirectory("ctlb").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Types"));
+            var ctlPath = Path.Combine(dir, "Types", "Config.ctl");
+            File.Copy(Fixture(Path.Combine("Types", "Config.ctl")), ctlPath);
+            var vi = Path.Combine(dir, "Use Config.vi");
+            File.Copy(Fixture("Use Config.vi"), vi);
+            var xml = Path.Combine(dir, "export.xml");
+            var read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [vi, xml], 120, default);
+            Assert.True(read.ExitCode == 0, read.StdErr);
+            var ctl = ctlPath.Replace("\\", "\\5C");
+            // one more control whose ctl= names a typedef of ANOTHER type: composed plain
+            var text = (await File.ReadAllTextAsync(xml)).Replace("</VI>",
+                $"  <Control _name=\"Gain\" type=\"double\" value=\"0\" uid=\"4300\" uid_parent=\"root\" outputs=\"value:\" ctl=\"{ctl}\" />\r\n</VI>");
+            await File.WriteAllTextAsync(xml, text);
+
+            var composed = Path.Combine(dir, "Out", "Composed.vi");
+            Directory.CreateDirectory(Path.GetDirectoryName(composed)!);
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
+                [xml, composed], 300, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+            var report = run.StdOut + run.StdErr;
+            foreach (var name in new[] { "Config in", "Config out", "default config" })
+                Assert.Contains($"|{name}|", report.Split('\n').Where(l => l.StartsWith("typedefBound ")).Aggregate("", (a, l) => a + l));
+            Assert.Contains("typedefNotBound control|Gain|its type is not the terminal's", report);
+
+            var back = Path.Combine(dir, "back.xml");
+            read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [composed, back], 120, default);
+            Assert.True(read.ExitCode == 0, read.StdErr);
+            var again = await File.ReadAllTextAsync(back);
+            foreach (var name in new[] { "Config in", "Config out", "default config" })
+                Assert.Matches($"_name=\"{name}\"[^>]*ctl=\"{System.Text.RegularExpressions.Regex.Escape(ctl)}\"", again);
+            Assert.DoesNotMatch("_name=\"Gain\"[^>]*uid=\"4300\"[^>]*ctl=", again);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     /// <summary>A link whose target moved resolves as LabVIEW loads it: to the same-named `.ctl` beside
     /// the VI. Write Drink Type.vi links ..\..\TypeDefs\Drink Type.ctl, which is not there, and VI
     /// Server's Typedef:Path answered the Drink Type.ctl next to it (2026-12-05). The pane-typedef

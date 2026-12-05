@@ -309,6 +309,65 @@ def typedef_body(holder):
     return None
 
 
+# A TYPEDEF INSTANCE COMPOSED BOUND (`ctl=` on a Control, Indicator or Constant naming a typedef
+# .ctl, 2026-12-05). Until that day the composer wrote the plain control and lvai_generate_vi
+# replaced it through LabVIEW ({LV.Control} Replace, step controlLook) - a LabVIEW save, which a
+# project pinned to an older LabVIEW could not take. Read off a VI LabVIEW bound itself (the plain
+# probe Replace'd from Config.ctl and saved), field for field:
+#   the fPDCO (a constant's bDConstDCO) is typed with the TypeDef - TypeDef{Cluster Nested,
+#   labelled as the INSTANCE} + Label "Config.ctl";
+#   its ddo becomes a HOLDER, class typeDef, the TypeDef typed too: the old label (masterPart
+#   8010), on the diagram a glyph cosm, the BODY - the old ddo, partID 8010, typed with the inner
+#   type WITHOUT its label, its own label a blank one - and the old annex;
+#   TDCC in LIfp / LIbd names the .ctl and the holders' uids (LinkOffsetList), VICC in LIvi the
+#   .ctl with the TypeDef as the .ctl defines it.
+# Bound here: a typedef .ctl outside any library, holding no typedef of its own, of exactly the
+# terminal's type. Anything else is composed plain and left to LabVIEW's Replace (reported as
+# typedefNotBound, read by lvai_generate_vi). Not measured: a STRICT typedef, whose look LabVIEW
+# takes from the .ctl - the body is the composer's own look.
+TYPEDEF_BOUND_REPORT = "typedefBound "
+TYPEDEF_NOT_BOUND_REPORT = "typedefNotBound "
+_CTL_TYPEDEFS = {}
+
+
+def ctl_typedef(path):
+    """(the TypeDef a .ctl defines, its owner libraries, None) or (None, [], why not)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None, [], "the file does not exist"
+    key = (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size)
+    if key in _CTL_TYPEDEFS:
+        return _CTL_TYPEDEFS[key]
+    tmp = tempfile.mkdtemp(prefix="ctl_")
+    try:
+        b = lvheap.Bundle(lvheap.extract(path, tmp))
+        libs = [l.text.strip() for l in b.main.findall("LIBN/Section/Library") if (l.text or "").strip()]
+        cons = b.main.find("CONP/Section/TypeDesc")
+        tree = b.tree(b.flat_of_consolidated(int(cons.get("TypeID")))) if cons is not None else None
+        if tree is None or tree.get("Type") != "TypeDef":
+            result = (None, libs, "it is no typedef (a plain custom control)")
+        else:
+            result = (tree, libs, None)
+    except Exception as ex:      # an unreadable file is composed plain, never a failed VI
+        result = (None, [], "%s: %s" % (type(ex).__name__, str(ex)[:200]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    _CTL_TYPEDEFS[key] = result
+    return result
+
+
+def _type_shape(tree, top=True):
+    """A type's structure for comparing a terminal with its .ctl: every attribute but layout and
+    the outermost label (the instance's own)."""
+    attrs = tuple(sorted((k, v) for k, v in tree.attrib.items()
+                         if k not in ("Format", "Nested") and not k.startswith("ref.")
+                         and not (top and k in ("Label", "HasLabel"))))
+    kids = tuple(_type_shape(c, False) if c.tag == "TypeDesc" else (c.tag, tuple(sorted(c.attrib.items())))
+                 for c in tree if isinstance(c.tag, str))
+    return (attrs, kids)
+
+
 def _set_obj_flags(rec, mask, bits):
     f = rec.find("objFlags")
     if f is None:
@@ -3496,6 +3555,178 @@ class Composer:
         txt = "".join("&#x%02X;" % ord(c) if ord(c) < 32 and c not in "\n\t" else c for c in txt)
         ET.SubElement(fpdco, "DefaultData").text = '"%s"' % txt
 
+    def _typedef_binding(self, el, tree, name, kind, plain_look=True):
+        """The TypeDef an instance with ctl= is composed as (TYPEDEF_BOUND_REPORT says how), or
+        None - then it is composed plain and named in the report for LabVIEW's Replace."""
+        ctl = el.get("ctl")
+        if not ctl:
+            return None
+
+        def no(why):
+            self.report.append(TYPEDEF_NOT_BOUND_REPORT + "%s|%s|%s" % (kind, name, why))
+            return None
+        path = unescape(ctl)
+        if not plain_look:
+            return no("it has a style or class of its own, which LabVIEW's Replace keeps")
+        if tree.get("Type") == "Array":
+            return no("an array: ctl= names the ELEMENT's typedef, which LabVIEW's Replace places")
+        if not os.path.isabs(path):
+            return no("the .ctl path is not absolute")
+        td, libs, why = ctl_typedef(path)
+        if td is None:
+            return no(why)
+        if libs:
+            return no("a member of %s: its link names the library" % ":".join(libs))
+        inner = next((c for c in td if c.tag == "TypeDesc"), None)
+        if inner is None:
+            return no("the typedef wraps no type")
+        if any(e.get("Type") == "TypeDef" for e in inner.iter()):
+            return no("it holds a typedef of its own")
+        if inner.get("Type") == "Array":
+            return no("an array typedef is not composed bound yet")
+        if _type_shape(inner) != _type_shape(tree):
+            return no("its type is not the terminal's")
+        inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
+        body = copy.deepcopy(tree)
+        body.set("Nested", "True")
+        inst.append(body)
+        for lab in td.findall("Label"):
+            inst.append(copy.deepcopy(lab))
+        self.report.append(TYPEDEF_BOUND_REPORT + "%s|%s|%s" % (kind, name, path))
+        return inst
+
+    def bind_typedef_instances(self):
+        """Each instance _typedef_binding bound becomes LabVIEW's typedef holder, after layout so
+        it takes the control's final bounds (TYPEDEF_BOUND_REPORT has the measurement)."""
+        self.typedef_links = {}
+        for where, outer, ddo, td, ctl in self.typedef_binds:
+            inner = lvheap.strip_label(next(c for c in td if c.tag == "TypeDesc"))
+            inner.attrib.pop("Nested", None)
+            fp = where == "fp"
+            outer.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
+            t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))[:4]
+            parts = ddo.find("partsList")
+            labels = [p for p in parts if p.findtext("partID") in ("16", str(CAPTION_PART_ID))]
+            annex = next((p for p in parts if p.get("class") == "annex"), None)
+            label = next((p for p in labels if p.findtext("partID") == "16"), None)
+            lh = lvheap.parse_bounds(label.findtext("bounds"))[2] if fp and label is not None else 0
+
+            holder = ET.Element("ddo", {"class": "typeDef", "uid": ddo.get("uid")})
+            flags = int(ddo.findtext("objFlags") or 0)
+            ET.SubElement(holder, "objFlags").text = str((524324 if fp else 36) | (flags & FP_HIDDEN_BIT))
+            ET.SubElement(holder, "bounds").text = "(%d, %d, %d, %d)" % (t, l, b, r)
+            hparts = ET.SubElement(holder, "partsList")
+            for p in labels:
+                parts.remove(p)
+                mp = p.find("masterPart")
+                if mp is not None:
+                    mp.text = "8010"
+                if p is label:
+                    f = p.find("objFlags")
+                    f.text = str(int(f.text) & ~0x4 if fp else int(f.text) | 0x4)
+                hparts.append(p)
+            if not fp:
+                glyph = ET.SubElement(hparts, "SL__arrayElement", {"class": "cosm", "uid": str(self.alloc())})
+                for tag, text in (("objFlags", "2096"), ("partID", "120"), ("masterPart", "9"),
+                                  ("howGrow", "240"), ("bounds", "(0, 0, 8, 8)")):
+                    ET.SubElement(glyph, tag).text = text
+                ET.SubElement(ET.SubElement(glyph, "image", {"class": "Image"}), "ImageResID").text = "-768"
+                ET.SubElement(glyph, "fgColor").text = "00464646"
+
+            # the BODY: the old record, a part of the holder now, with a blank label of its own
+            outer.remove(ddo)
+            outer.insert(0 if outer.find("objFlags") is None else 1, holder)
+            ddo.tag = "SL__arrayElement"
+            ddo.set("uid", str(self.alloc()))
+            if flags & FP_HIDDEN_BIT:
+                ddo.find("objFlags").text = str(flags & ~FP_HIDDEN_BIT)
+            at = list(ddo).index(ddo.find("objFlags")) + 1 if ddo.find("objFlags") is not None else 0
+            ddo.insert(at, ET.Element("partID"))
+            ddo[at].text = "8010"
+            if not fp:
+                ddo.insert(at + 1, ET.Element("howGrow"))
+                ddo[at + 1].text = "240"
+            ddo.find("bounds").text = "(%d, 0, %d, %d)" % (lh, b - t, r - l)
+            if lh:
+                # the body's parts are drawn relative to it, which now starts below the label
+                for p in list(parts) + [ddo.find("paneHierarchy")]:
+                    if p is not None and p.find("bounds") is not None:
+                        _shift_bounds(p.find("bounds"), -lh, 0)
+            blank = ET.Element("SL__arrayElement", {"class": "label", "uid": str(self.alloc())})
+            lt, ll = (-15, 0) if fp else ((lvheap.parse_bounds(label.findtext("bounds"))[:2]) if label is not None
+                                          else (-15, 0))
+            for tag, text in (("objFlags", "1507662" if fp else "1507658"), ("partID", "16"), ("masterPart", "9"),
+                              ("howGrow", "4096"), ("bounds", "(%d, %d, %d, %d)" % (lt, ll, lt + 15, ll + 8))):
+                ET.SubElement(blank, tag).text = text
+            ET.SubElement(ET.SubElement(blank, "image", {"class": "Image"}), "ImageResID").text = "-9"
+            ET.SubElement(blank, "fgColor").text = "01000000"
+            ET.SubElement(blank, "bgColor").text = "01000000"
+            tr = ET.SubElement(blank, "textRec", {"class": "textHair"})
+            ET.SubElement(tr, "mode").text = "1028"
+            ET.SubElement(tr, "text").text = '"&#x00;"'
+            ET.SubElement(tr, "bgColor").text = "01000000"
+            parts.insert(0, blank)
+            if annex is not None:
+                own = copy.deepcopy(annex)
+                own.set("uid", str(self.alloc()))
+                if fp and own.find("rsrcID") is not None:
+                    own.remove(own.find("rsrcID"))
+                parts.remove(annex)
+                parts.append(own)
+                rs = annex.find("rsrcID")
+                if rs is None:
+                    rs = ET.SubElement(annex, "rsrcID")
+                rs.text = "3403" if fp else "3411"
+            parts.set("elements", str(len(parts)))
+            ddo.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(inner)
+            ss = ddo.find("savedSize")
+            if ss is None:
+                ss = ET.SubElement(ddo, "savedSize")
+            ss.text = "(%d, %d, %d, %d)" % (-t, -l, -t, -l)
+            hparts.append(ddo)
+            if annex is not None:
+                hparts.append(annex)
+            hparts.set("elements", str(len(hparts)))
+            ET.SubElement(holder, "typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
+            ET.SubElement(holder, "MouseWheelSupport").text = "0"
+            ET.SubElement(holder, "kSLHDefaultValueMatchesCtlVI").text = "True"
+            self.typedef_links.setdefault(os.path.normcase(unescape(ctl)), (unescape(ctl), td, [], []))[
+                2 if fp else 3].append(int(holder.get("uid")))
+
+    def write_typedef_links(self, lvin, path_ref, attrs):
+        """VICC in LIvi per bound .ctl, TDCC in LIfp and LIbd naming its holders."""
+        links = getattr(self, "typedef_links", None) or {}
+        if not links:
+            return
+        fphp = self.main.find("LIfp/Section/FPHP")
+        bdhp = self.main.find("LIbd/Section/BDHP")
+        if self.resolver is None:
+            self.resolver = resolve.Resolver()
+        for path, td, fp_uids, bd_uids in links.values():
+            ref = self.resolver.ref(path, getattr(self, "caller_file", None))
+            qual = [l.get("Text") or "" for l in td.findall("Label")]
+            own = copy.deepcopy(td)          # the TypeDef as the .ctl defines it, its own label
+            cons = self.types.use(self.types.register(own))
+            rec = ET.SubElement(lvin, "VICC", dict(attrs))
+            q = ET.SubElement(rec, "LinkSaveQualName")
+            for x in qual:
+                ET.SubElement(q, "String").text = x
+            path_ref(rec, "LinkSavePathRef", *ref)
+            ET.SubElement(rec, "TypeDesc", {"TypeID": str(cons)})
+            for holder, uids in ((fphp, fp_uids), (bdhp, bd_uids)):
+                if not uids:
+                    continue
+                rec = ET.SubElement(holder, "TDCC", dict(attrs))
+                q = ET.SubElement(rec, "LinkSaveQualName")
+                for x in qual:
+                    ET.SubElement(q, "String").text = x
+                path_ref(rec, "LinkSavePathRef", *ref)
+                ET.SubElement(rec, "TypeDesc", {"TypeID": "0"})
+                ol = ET.SubElement(rec, "LinkOffsetList")
+                for uid in sorted(uids):
+                    ET.SubElement(ol, "Offset").text = "0x%04X" % uid
+                ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
+
     def add_fp(self, el, row):
         name = unescape(el.get("_name"))
         is_ind = el.tag == "Indicator"
@@ -3588,6 +3819,10 @@ class Composer:
                     self.graph_styles[name] = "fpclass:" + force
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
         fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=force)
+        # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
+        bound = self._typedef_binding(el, tree, name, "control", plain_look=force is None and not xctl)
+        if bound is not None:
+            self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, el.get("ctl")))
         self._listbox_rsrc = None
         if xctl:
             self._xcontrol_instance(fpdco, xctl)
@@ -3728,7 +3963,8 @@ class Composer:
             if con != "0":
                 c.set("index", con)
             ET.SubElement(c, "ConnectionDCO", {"uid": fpdco.get("uid")})
-            self.pane_terms.append((int(con), tree, is_ind, el.get("connection") or "required"))
+            self.pane_terms.append((int(con), bound if bound is not None else tree, is_ind,
+                                    el.get("connection") or "required"))
         # the diagram terminal goes where the AIXML puts the control: a control read INSIDE a
         # loop has its terminal in the loop's diagram, and so does its wire
         term, _, _ = self.instantiate("fpterm/%s" % want)
@@ -3959,6 +4195,9 @@ class Composer:
         term, src, _, _ = self.build_ddo(tree, None, "const", None)
         dco = term.find("dco")
         ddo = dco.find("ddo")
+        bound = self._typedef_binding(el, tree, name, "constant", plain_look=True)
+        if bound is not None:
+            self.typedef_binds.append(("bd", dco, ddo, bound, el.get("ctl")))
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)
@@ -8316,6 +8555,7 @@ class Composer:
             ET.SubElement(rec, "TypeDesc", {"TypeID": str(self.types.use(self.types.register(link["pane"])))})
             link["rec"] = rec
         self.write_class_links(lvin, bdhp, path_ref)
+        self.write_typedef_links(lvin, path_ref, attrs)
         self.write_xctl_links(lvin, path_ref)
         self.write_clfn_links(bdhp, path_ref)
         for rec in getattr(self, "xnode_vi", []):
@@ -12975,6 +13215,7 @@ class Composer:
                 self.report.append("NOTE: %s is not beside the VI - written as a loose VI" % quals[-2])
                 self.class_member_of = None
         self.pane_terms = []
+        self.typedef_binds = []
         self.con_taken = {}
         self.term_label = {}
         self.thread_flat_seq_skips(vi)
@@ -13237,6 +13478,7 @@ class Composer:
                 absolute_owners=[h.get("uid") for h, _ in getattr(self, "fb_pairs", [])])
             self.report.append("wires routed: %d, left generic: %d" % (routed, left))
         self.flat_pair_wires()
+        self.bind_typedef_instances()
         self.connector_pane()
         # escaped as NI escapes it (\2C, \3A, \0A, a doubled backslash), like a control's below
         self.description = unescape(vi.get("description") or "")

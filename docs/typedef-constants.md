@@ -88,6 +88,16 @@ The placeholder already removed class terminals from the helper's answer (`suppr
 On the file route that count is 0, and a generated test's `typedefTerminals` no longer counts class
 terminals.
 
+### 3b. On pylabview a `ctl=` instance is COMPOSED bound (2026-12-05)
+
+A generated test or placeholder that names its typedef constants with `ctl=` no longer needs
+`{LV.Constant} Replace` on pylabview. The composer writes the typedef holder and its TDCC link
+itself, and nothing is saved through LabVIEW. Measured on Use Config.vi's control, indicator and
+constant. Not yet measured: a generated test's constant feeding a subVI call. The heap layout, what is
+left to Replace (`typedefNotBound`) and the measurements are in `docs/aixml-reference.md`, "On
+pylabview the composer binds it in the file". `lvai_bind_typedef_constants` stays the route for an
+EXISTING VI.
+
 ## 4. Finding the dots — `scripts/lvbd_coercion_dots.xml`, `lvai_coercion_dots`
 
 `{LV.Terminal}` carries `Name`, `Coercion Dot?`, `Connected Wire` and `Type Descriptor`.

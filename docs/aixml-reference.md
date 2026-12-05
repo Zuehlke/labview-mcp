@@ -2834,6 +2834,40 @@ Author the plain type of the typedef in `type` and the default in `value` as for
 every `ctl=` constant a label of its own (it is found by label). A refnum TERMINAL whose element is a
 typedef (a subVI taking such a queue) needs a `.ctl` of that refnum type, which no tool makes yet.
 
+**ON pylabview THE COMPOSER BINDS IT IN THE FILE** (since 2026-12-05; until then every `ctl=` was
+stripped and replaced through LabVIEW, a LabVIEW save that a project pinned to an older LabVIEW
+skipped, so the VI came out unbound there). `lvai_generate_vi` keeps a scalar's `ctl=` as the
+resolved absolute path. The composer writes what LabVIEW's own binding writes, read off a VI that
+LabVIEW bound itself (Use Config.vi, Replace'd from Config.ctl and saved):
+
+- the control's fPDCO (a constant's bDConstDCO) is typed with the TypeDef: `TypeDef{<inner type,
+  labelled as the instance, Nested>}` + `Label "Config.ctl"`;
+- its record becomes a HOLDER, `ddo class="typeDef"`, typed the same way. Its parts are the old
+  label (masterPart 8010), on the diagram a glyph cosm (partID 120), the BODY, and the old annex
+  (rsrcID 3403 on the panel, 3411 on the diagram);
+- the BODY is the old record. It gets partID 8010, the inner type WITHOUT its label, a blank label
+  of its own, and `savedSize` = minus the holder's top-left. On the panel its parts sit below the
+  holder's label;
+- `TDCC` in LIfp and LIbd names the `.ctl` and the holders' uids (LinkOffsetList), and `VICC` in
+  LIvi names the `.ctl` with its TypeDef.
+
+The report says `typedefBound control|<label>|<path>` (or `constant|...`). `lvai_generate_vi`
+drops those from `controlLook` and answers a `typedefsBound` step. No LabVIEW save is needed, so a
+pinned save version keeps its binding: generated into a 20.0 project, the VI came out a LabVIEW 2020
+file with both TDCC links and no `saveVersionCheck`. The composed probe loaded executable in LabVIEW
+2026 and ran (`[3.5,hello]` through `Config in` to `Config out`). LabVIEW also saved it (layout,
+LabVIEW route) and kept all three holders and every link.
+
+Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
+- a `.ctl` that is no typedef (an NXG custom control);
+- a typedef owned by a library (its link names the library; not composed yet);
+- a typedef holding a typedef of its own;
+- an array (on a Control or Indicator `ctl=` names the element);
+- a control with a style or class of its own;
+- a type that is not the terminal's.
+
+Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
+
 **On an ARRAY Control or Indicator, `ctl=` names the ELEMENT's typedef** (since 2026-11-30): the
 array's element is replaced (`{LV.Array}` `Array Element` -> `{LV.Control}` `Replace`,
 `scripts/lvai_replace_array_element.xml`), so `array{cluster{...}}` with `ctl=".../Sample.ctl"`

@@ -231,4 +231,38 @@ public sealed class ControlLookTests : IDisposable
         Assert.Equal("cluster{double.Gain,string.Name}",
                      ControlLook.TypesOf(XElement.Parse(plan.Aixml))[ControlLook.ConstantKey("default config")]);
     }
+
+    /// <summary>On pylabview a scalar's ctl= REACHES the composer, as the resolved absolute path, so a
+    /// typedef is bound in the file (2026-12-05); an array's is still stripped (LabVIEW's Replace of
+    /// the element). The replacement stays listed until the composer's report names it bound.</summary>
+    [Fact]
+    public void On_the_composer_a_scalars_ctl_is_kept_as_an_absolute_path()
+    {
+        var ctl = Path.Combine(root, "Config.ctl");
+        File.WriteAllText(ctl, "");
+        var doc = """
+            <VI _name="Probe.vi" description="probe">
+              <Control _name="Config in" ctl="Config.ctl" type="cluster{double.Gain,string.Name}" value="[1,a]" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+              <Control _name="list" ctl="Config.ctl" type="array{cluster{double.Gain,string.Name}}" value="[]" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+            </VI>
+            """;
+        var plan = ControlLook.Rewrite(doc, null, root, keepTypedefCtl: true);
+
+        Assert.Null(plan.Refusal);
+        Assert.Equal(2, plan.Replacements.Count);
+        Assert.Contains($"ctl=\"{ctl.Replace("\\", "\\5C")}\"", plan.Aixml, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(plan.Aixml, "ctl="));
+        Assert.DoesNotContain("ctl=", ControlLook.Rewrite(doc, null, root).Aixml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_composers_report_names_what_it_bound()
+    {
+        var report = new System.Text.Json.Nodes.JsonArray(
+            "Control 'Config in' <- probe", @"typedefBound control|Config in|C:\T\Config.ctl",
+            @"typedefBound constant|default config|C:\T\Config.ctl",
+            "typedefNotBound control|Gain|its type is not the terminal's");
+        Assert.Equal([(false, "Config in", @"C:\T\Config.ctl"), (true, "default config", @"C:\T\Config.ctl")],
+                     ControlLook.BoundByComposer(report));
+    }
 }
