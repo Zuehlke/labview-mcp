@@ -776,8 +776,9 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   add RENAMES a typedef and only loaded callers relink. A caller the offline scan finds but you did
   not list refuses the call (`callersNotLoaded`) - add it to `callerPaths`.
 - **Member VI descriptions changed after the fact** (never regenerate a method for a sentence):
-  `lvai_set_vi_descriptions entriesJson=[{"viPath":…,"description":…},…]` - this one needs the
-  project CLOSED, so run it after Phase 5's close; it refuses while a project is active.
+  `lvai_set_vi_descriptions entriesJson=[{"viPath":…,"description":…},…]` - it writes the files
+  with no LabVIEW, but skips a VI LabVIEW holds in memory (`viInMemory`), so run it after Phase 5's
+  close.
 
 ### Phase 4d — A LIBRARY, when the task asks for one
 

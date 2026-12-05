@@ -192,7 +192,7 @@ when the save starts.
 
 | kept 20.0 | wrote 26.0 |
 |---|---|
-| `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon`, `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed), `lvai_create_typedef` (no project) |
+| `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon`, `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed; its default route writes the file since 2026-12-05 and keeps the pin), `lvai_create_typedef` (no project) |
 
 So "every save through LabVIEW writes the running version" (CLAUDE.md until this day) was too
 broad, and "the instance decides" does not explain `lvai_swap_subvis`, which runs in the project's

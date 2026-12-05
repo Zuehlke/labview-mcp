@@ -381,8 +381,8 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
    each one; widen it only if the request covers it.
 5. Verify by RUNNING with a value the old type could not hold, where the request is a widening.
 6. **Close the project** with `lvai_close_active_project` and `projectPath`: both tools with
-   `projectPath` OPEN it and LEAVE it open, and `lvai_set_vi_descriptions`, `pylv_apply` and
-   `lvai_save_for_previous` need it closed. Close it after your LAST tool call has answered - a
+   `projectPath` OPEN it and LEAVE it open, and `lvai_set_vi_descriptions` (it skips a VI in
+   memory, `viInMemory`), `pylv_apply` and `lvai_save_for_previous` need it closed. Close it after your LAST tool call has answered - a
    close while other calls of yours still run, or ran in the last 60 s in parallel, is refused
    (`projectChangeWhileParallel`), so do not batch the close with other calls.
 7. **Texts that name the old type go stale**: a VI description or terminal description saying
@@ -467,9 +467,10 @@ Never ask about: naming conventions, whether OpenG/MGI/JKI may be used, the desc
 language (English unless the prompt says otherwise), or the icon design.
 
 **A change to the VI DESCRIPTION ALONE is not a regeneration.** Use `lvai_set_vi_descriptions`
-(`entriesJson=[{"viPath":…,"description":…}]`, project CLOSED) and stop there: it writes `VI
-Description` and saves with `Save.Instrument`, so the diagram, the panel and the icon are left as
-they are, and it verifies from the saved file with the icon checked unchanged. Text outside
+(`entriesJson=[{"viPath":…,"description":…}]`, project CLOSED) and stop there: it writes the
+description into the file with no LabVIEW (a pinned save version is kept), so the diagram, the
+panel and the icon are left as they are, and it verifies from the file with the icon checked
+unchanged. A VI LabVIEW holds in memory is skipped (`viInMemory`). Text outside
 Windows-1252 is refused, because LabVIEW would store it as `?`. `docs/lvclass-creation.md` §10c.
 
 ```

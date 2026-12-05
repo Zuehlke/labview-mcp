@@ -1958,6 +1958,23 @@ under the owner's folder may have changed (`otherFilesChanged`).
 
 ### 10c. `lvai_set_vi_descriptions` - VI descriptions without a regeneration
 
+**Since 2026-12-05 the default route writes the FILE, with no LabVIEW** (`route: "file"`): the
+description is the VI's `STRG` resource and nothing else, so the tool extracts the VI with
+pylabview, sets `STRG` (`scripts/pylv-set-description.py`: CP1252, CRLF, through the composer's
+MacRoman mapping, a CR carried as `&#13;` because XML element text turns it into LF), strips
+compiled code, rebuilds beside the VI and copies over it. Measured that day on a VI kept for
+LabVIEW 20.0: a two-line text with umlauts, a degree sign and an en dash landed byte for byte
+(`Gr\xf6\xdfe in \xb0C \x96 first line\r\nSecond line`), the file stayed 20.0, and LabVIEW 2026
+read the text back unchanged (`descriptionBefore` of a LabVIEW-route call on the same file). The
+same LabVIEW-route call then saved the file as 26.0 (`saveVersionCheck`: was 20.0) - the reason
+for the file route. It needs no closed project; a VI LabVIEW holds in memory is skipped
+(`viInMemory`, nothing written), because LabVIEW's next save of it would write the old text back.
+Over raw stdio with the branch build the same day: one VI in 1.0 s (`verified`, `iconUnchanged`, still 20.0), and LabVIEW then read it as executable. A VI `lvai_exec_state` had read was NOT held afterwards (its helper closes the reference), so the second write went through; the `viInMemory` refusal itself is covered by `ViDescriptionFileRouteTests` only. `route: "labview"` is the route below, unchanged. The layout measurements in
+`docs/diagram-layout.md` that used this tool "to have LabVIEW load and save" a VI used the LabVIEW
+route - with the default now the file, such a check needs `route: "labview"`.
+
+The LabVIEW route (the only one until 2026-12-05):
+
 A description edit used to be a full regeneration, which costs `Error 1357`, the whole swap cycle
 and an icon reset for one sentence (CLAUDE.md). `{LV.VI}` `VI Description` plus `Save.Instrument`
 changes the description and nothing else. The route was measured by a field run on 2026-10-12 with
