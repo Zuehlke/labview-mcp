@@ -729,8 +729,9 @@ Use `line1` for the class (a short tag, ≤5 characters) and the lines under it 
 one glance identifies both. Cover **every method VI you generated**, accessors included.
 
 Two things about the answer, both measured: `errorCode 91` with empty outputs is the normal
-read-back artefact and **does not** mean failure — judge by `verified`; and `lvai_set_vi_icon`
-re-saves the VI, which doubles as a free check that LabVIEW can still load it. Icons last, because
+read-back artefact and **does not** mean failure — judge by `verified`; `lvai_set_vi_icon`
+writes the icon into the file with no LabVIEW (it refuses a VI LabVIEW holds in memory,
+`viInMemory` - set icons with the project closed), so it is no load check any more. Icons last, because
 regenerating a VI over an existing path destroys its icon.
 
 **A CLASS icon - only when the task asks for one.** The class's own icon is a template LabVIEW lays

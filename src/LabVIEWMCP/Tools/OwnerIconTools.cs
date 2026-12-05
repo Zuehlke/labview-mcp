@@ -328,7 +328,9 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     [Description("""
         Icon: reads the current icons of VIs, classes and plain libraries out to 32x32 PNGs without
         changing them, and with expectedDir compares each pixel by pixel - the verification step
-        after any icon work, or a "before" copy. THE PROJECT MUST BE CLOSED (checked first).
+        after any icon work, or a "before" copy. A VI's icon is read from its FILE with no LabVIEW
+        (route "file", default); classes and libraries, and route "labview", go through LabVIEW, and
+        THEN THE PROJECT MUST BE CLOSED (checked first).
         `written` is the verdict, not LabVIEW's code: LabVIEW writes nothing into a missing folder
         or past MAX_PATH and still answers 0, so folders are created and a PNG path over 259
         characters is refused before LabVIEW. The compare decodes pixels (status OK / DIFF / SIZE /
@@ -371,9 +373,17 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description("""
+            How VI icons are read: "file" (default) from the VI's icon resources, no LabVIEW - what
+            is on disk, not unsaved edits; "labview" through LabVIEW's Get VI Icon.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_read_icons", async () =>
         {
+            if (route is { Length: > 0 } && route != IconTools.FileRoute && route != IconTools.LabViewRoute)
+                return Json.Error("badArguments", $"route '{route}' is not known: \"{IconTools.FileRoute}\" (default) or \"{IconTools.LabViewRoute}\".");
+            var viFromFile = route is null or IconTools.FileRoute;
             // ---------------------------------------------------------- the files, no LabVIEW
             var (items, expandProblem) = ExpandPaths(paths);
             if (expandProblem is not null) return expandProblem;
@@ -412,7 +422,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             }
 
             var needed = new List<string>();
-            if (vis.Count > 0) needed.Add(ReadViIconsHelper);
+            if (vis.Count > 0 && !viFromFile) needed.Add(ReadViIconsHelper);
             if (ownerInfo.Values.Any(o => o.Kind == IconOwners.Class)) needed.Add(GetClassIconHelper);
             if (ownerInfo.Values.Any(o => o.Kind == IconOwners.Library)) needed.Add(GetLibraryIconHelper);
             if (owners.Count > 0) needed.Add(CarrierHelper);
@@ -436,12 +446,34 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 if (made) generated.Add(name);
             }
 
-            if (await RefuseOpenProjectAsync(timeoutSeconds, warnings, ct) is { } open) return open;
+            if (needed.Count > 0 && await RefuseOpenProjectAsync(timeoutSeconds, warnings, ct) is { } open) return open;
             var started = DateTime.UtcNow;
 
             var written = new bool[items.Count];
             var codes = new int?[items.Count];
-            if (vis.Count > 0)
+            var sources = new string?[items.Count];
+            if (vis.Count > 0 && viFromFile)
+            {
+                // the VI's own icon resources, no LabVIEW (ViIconFile); code 0 = read, 7 = no icon in the file
+                var fileWall = Stopwatch.StartNew();
+                foreach (var i in vis)
+                {
+                    try { sources[i] = ViIconFile.WritePng(items[i], pngs[i]); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        warnings.Add($"{items[i]}: {e.Message}");
+                    }
+                    written[i] = sources[i] is not null;
+                    codes[i] = written[i] ? 0 : 7;
+                }
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "read VI icons from the files",
+                    ["count"] = vis.Count,
+                    ["elapsedMs"] = fileWall.ElapsedMilliseconds,
+                });
+            }
+            else if (vis.Count > 0)
             {
                 var reads = await ReadViIconsAsync(helpers[ReadViIconsHelper],
                     [.. vis.Select(i => items[i])], [.. vis.Select(i => pngs[i])], started,
@@ -477,6 +509,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                     ["code"] = codes[i],
                     ["written"] = written[i],
                 };
+                if (sources[i] is not null) r["iconSource"] = sources[i];
                 var good = written[i] && codes[i] == 0;
                 if (expected is not null)
                 {
@@ -529,6 +562,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ["outDir"] = output,
                 ["baseDir"] = root,
                 ["expectedDir"] = expected,
+                ["viRoute"] = vis.Count == 0 ? null : viFromFile ? IconTools.FileRoute : IconTools.LabViewRoute,
                 ["items"] = new JsonArray([.. listed.Select(r => (JsonNode)r)]),
                 ["itemsListed"] = results.Count <= 100 ? "all" : "only the ones not ok",
                 ["helpersGenerated"] = generated,

@@ -237,7 +237,7 @@ internal static class IconImage
     /// Encode as 8-bit truecolour PNG: signature, IHDR, one IDAT, IEND. Each scanline is
     /// prefixed with filter type 0 (none) - at 32x32 a filter would save bytes nobody counts.
     /// </summary>
-    private static byte[] Encode(Rgb[] pixels)
+    internal static byte[] Encode(Rgb[] pixels)
     {
         var raw = new byte[Size * (1 + Size * 3)];
         var at = 0;

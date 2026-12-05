@@ -129,8 +129,10 @@ lvai_read_icons  paths=<abs .vi | .lvclass | .lvlib | folder, one per line>  out
                  [expectedDir=<abs>]  [baseDir=<abs>]  [tolerance=0]  [ignoreAlpha=false]
 ```
 
-It reads the current icons without changing any LabVIEW file. The project must be closed. A folder
-adds every `.vi` under it. The layout follows the measured route, so a tree compare pairs files by
+It reads the current icons without changing any LabVIEW file. A VI's icon is read from its FILE
+with no LabVIEW since 2026-12-05 (`route: "file"`, the default; §9b) - what is on disk, not an
+edit LabVIEW has not saved. Classes and libraries, and `route: "labview"`, go through LabVIEW, and
+then the project must be closed. A folder adds every `.vi` under it. The layout follows the measured route, so a tree compare pairs files by
 relative path:
 
 | item | PNG |
@@ -309,3 +311,58 @@ Only the VI the icon was drawn for gets it: a helper composed in the same call u
 does not. gRPC, `openVI: true` and the class tools keep LabVIEW's route; `"none"` still leaves the
 blank icon. A composer that does not report `icon written from ...` falls back to LabVIEW's route.
 Tests: `tests/LabVIEWMCP.Tests/Infra/ComposerTidyAndIconTests.cs`.
+
+## 9b. `lvai_set_vi_icon` and `lvai_read_icons` write and read the FILE (2026-12-05)
+
+**`lvai_set_vi_icon` with lines or an image writes the icon into the VI with no LabVIEW** (`route:
+"file"`, the default): `scripts/pylv-set-icon.py` runs the composer's `write_icon` on the extracted
+VI, compiled code is stripped, the VI is rebuilt beside itself and copied over it only when its
+`icl8` indices read back as written. `route: "labview"` is the helper route of §1-§8, unchanged;
+`keepOwnLayer` is always LabVIEW. Measured that day on `Scale And Join.vi`, a VI kept for LabVIEW
+20.0 (`C:\Temp\LVMCP_IconSet_20261205`), the same lines on two copies, one per route:
+
+| | file route | LabVIEW route |
+|---|---|---|
+| `ICON`, `icl4`, `icl8` | byte-identical to the LabVIEW route's | - |
+| save version | 20.0 kept, no `saveVersionCheck` | 26.0, `saveVersionCheck` `was 20.0` |
+| VITS | unchanged | the `SourceOnly` tag's variant re-flattened as 26 (byte `0x20` -> `0x26`), nothing else |
+| time | 0.5 s | 0.2 s with LabVIEW running and the helper cached |
+| `lvai_exec_state` afterwards | `execState 1` | - |
+
+**The icon editor's layers go, as LabVIEW removes them.** Set VI Icon REMOVES the `NI_IconEditor`
+tag from the VI's `VITS` resource and keeps every other tag: measured on a probe carrying
+`NI.LV.All.SourceOnly` and an injected `NI_IconEditor` (9 976 bytes, cut from DQMH's `Deposit.vi`) -
+afterwards only `SourceOnly` was left. The script drops that one entry too (`iconLayersRemoved`),
+so the icon editor cannot open the old layers and save them over the new icon. On `Deposit.vi`
+itself: `iconLayersBefore: true`, `iconLayersAfter: false`, `user.DQMH_Event_Type` kept, the file
+28 179 -> 18 307 bytes. pylabview cannot parse `VITS` on any VI read that day and extracts it raw
+(u32 count, then per tag u32 length + name, u32 length + flattened variant), which is what the
+script edits.
+
+A VI LabVIEW holds in memory is refused (`viInMemory`, nothing written): LabVIEW's next save of it
+would write the old icon back. A non-32x32 image is refused (`badIconImage`); the LabVIEW route
+takes it and does what LabVIEW does.
+
+**LabVIEW reads an icon in other colours than it writes.** Index 0-214 of `icl8` is the 6x6x6 cube
+of FF/CC/99/66/33/00 and 255 is black, in LabVIEW and in pylabview alike (pylabview paints index 0
+`F1F1F1`, LabVIEW means white). The 40 entries between are the Mac OS ramps `EE DD BB AA 88 77 55
+44 22 11` of red, green, blue and grey - in pylabview, and in LabVIEW's WRITER (the composer's
+nearest-colour pixels matched Set VI Icon byte for byte, §9). LabVIEW's READER - Get VI Icon,
+which `lvai_read_icons` route `"labview"` and the LabVIEW route's read-back use - answers them as
+web-safe pairs: `FF CC CC 99 99 66 66 33 33 00` per primary, `DD DD AA AA 77 77 44 44 11 11` for
+grey. Measured with `Palette.vi`, whose `icl8` holds every index four times: 140 of 1 024 pixels
+differed from the Mac table, every one in those 40 entries. The first sign was DQMH's
+`Increment.vi`, 98 pixels off in greys and dark greens. So:
+
+- `lvai_read_icons` reads a VI's icon from the file (`Infra/ViIconFile.cs`) with LabVIEW's READING
+  table; the most detailed resource wins (`iconSource`: `icl8`, else `icl4`, else `ICON` - the
+  last two with pylabview's tables, unmeasured: every VI read carried an `icl8`). Against LabVIEW's
+  own read: 61 of 61 icons identical - 9 DQMH and layout fixtures, the 51 VIs of
+  `vi.lib\Utility` (top level and `AggHandler`), `Palette.vi` - in 0.1 s against 28 s.
+- the file route checks a write by its INDICES, not its colours, and writes `readBackPath` in the
+  colours LabVIEW's reader shows. `quantisedPixels` counts the pixels that read back in another
+  colour than the image's (nearest palette colour on writing, the web-safe pair on reading).
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/icons/` (`Palette.vi`, LabVIEW's read of it
+and of `Increment.vi` and `Deposit.vi`, and the VI LabVIEW set the reference icon on),
+`Infra/ViIconFileTests.cs`, `Tools/ViIconFileRouteTests.cs`.

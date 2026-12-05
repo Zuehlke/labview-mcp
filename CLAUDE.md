@@ -596,8 +596,9 @@ it does not cover `.lvlib`, `.lvclass` and `.lvproj`), and `lvai_check_links` na
 `vi.lib` links an installed target release lacks. ASSUME EVERY SAVE THROUGH LabVIEW WRITES THE
 RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_icon` and
 `lvai_layout_diagram` wrote 26.0 into a 20.0 project with the project active (2026-11-27), and
-so did `lvai_set_vi_descriptions` (its default route writes the file since 2026-12-05 and keeps
-the pin), `lvai_swap_subvis` and `lvai_create_typedef`; kept the pin:
+so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
+routes of `lvai_set_vi_icon` and `lvai_set_vi_descriptions` write the file since 2026-12-05 and
+keep the pin); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
 `lvai_add_to_library`, `lvai_remove_from_library`. The route does not tell - `saveVersionCheck`
 does, and NO `saveVersionCheck` means every file the call named or wrote is at or below its pin.

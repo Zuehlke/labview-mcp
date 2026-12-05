@@ -83,7 +83,7 @@ stdio (`mcp_temp`, not committed):
 | `lvai_describe_project` | `saveVersion: "20.0"`, `projectFileSavedBy: "20.0"` |
 | `lvai_generate_vi` of two VIs the project lists | both written as LabVIEW 20.0 files, `executable: true` in LabVIEW 2026, `savingStepsSkipped` |
 | `lvai_run_vi_and_read_values` in LabVIEW 2026 | 2.5 + 40 = 42.5 |
-| `lvai_set_vi_icon` on one of them | saved by LabVIEW 2026 as 26.0; `saveVersionCheck`: `was 20.0`, `savedAs 26.0`, `projectSaveVersion 20.0` |
+| `lvai_set_vi_icon` on one of them | saved by LabVIEW 2026 as 26.0; `saveVersionCheck`: `was 20.0`, `savedAs 26.0`, `projectSaveVersion 20.0` (the LabVIEW route; the default route writes the file since 2026-12-05 and keeps 20.0, `docs/class-icons.md` §9b) |
 | LabVIEW 2020: the other VI | `execState 1`, ran 42.5 |
 | LabVIEW 2020: the one the icon tool re-saved | the reference never opened |
 
@@ -192,7 +192,7 @@ when the save starts.
 
 | kept 20.0 | wrote 26.0 |
 |---|---|
-| `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon`, `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed; its default route writes the file since 2026-12-05 and keeps the pin), `lvai_create_typedef` (no project) |
+| `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon` (its default route writes the file since 2026-12-05 and keeps the pin), `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed; its default route writes the file since 2026-12-05 and keeps the pin), `lvai_create_typedef` (no project) |
 
 So "every save through LabVIEW writes the running version" (CLAUDE.md until this day) was too
 broad, and "the instance decides" does not explain `lvai_swap_subvis`, which runs in the project's
