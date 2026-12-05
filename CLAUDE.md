@@ -598,7 +598,8 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 `lvai_layout_diagram` wrote 26.0 into a 20.0 project with the project active (2026-11-27), and
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
-since 2026-12-05 and keep the pin); kept the pin:
+since 2026-12-05 and keep the pin, and so do `lvai_set_class_description` and `lvai_move_to_folder`
+when LabVIEW does not hold the owner); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
 `lvai_add_to_library`, `lvai_remove_from_library`. The route does not tell - `saveVersionCheck`
 does, and NO `saveVersionCheck` means every file the call named or wrote is at or below its pin.
@@ -684,7 +685,7 @@ document; `experiments/` does not ship.
 | VI execution settings: reentrancy, inline, priority, ... | `docs/vi-execution-settings.md` | `lvai_set_vi_execution` |
 | Icons of VIs, classes, libraries | `docs/class-icons.md` | `lvai_set_vi_icon`, `lvai_set_owner_icon`, `lvai_read_icons` |
 | Classes and their private data | `docs/lvclass-creation.md` | `lvai_create_class`, `lvai_add_class_field`, `lvai_create_accessors`, `lvai_describe_class` |
-| Class housekeeping: description, folders, members, VI descriptions | `docs/lvclass-creation.md` §10 | `lvai_set_class_description`, `lvai_move_to_folder`, `lvai_add_to_class`, `lvai_set_vi_descriptions` |
+| Class housekeeping: description, folders, members, VI descriptions | `docs/lvclass-creation.md` §10, §10f (file route) | `lvai_set_class_description`, `lvai_move_to_folder`, `lvai_add_to_class`, `lvai_set_vi_descriptions` |
 | Interfaces | `docs/lvclass-interfaces.md` | `lvai_create_interface`, `lvai_set_class_interfaces` |
 | Class methods | `docs/class-method-tooling.md` | `lvai_add_class_method` |
 | Libraries | `docs/library-creation.md` | `lvai_create_library`, `lvai_add_to_library`, `lvai_remove_from_library` |

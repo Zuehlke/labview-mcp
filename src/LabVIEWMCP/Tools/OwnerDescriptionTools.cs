@@ -52,6 +52,9 @@ internal sealed class OwnerDescriptionTools(LvaiConnection connection)
         supported. An owner with unsaved changes is left alone (ownerHasUnsavedChanges).
         `verified` comes from the saved file's XML, never LabVIEW's read-back; `filesChanged` lists
         every file under the owner's folder that changed.
+        ROUTE: by default the FILE is written with no LabVIEW (no project needed, a pinned save
+        version kept) - unless LabVIEW holds the owner (a member VI in memory, or the active project
+        lists it), then VI Server as below. `route` answers which; "file" or "labview" forces one.
         """)]
     public async Task<string> SetClassDescriptionAsync(
         [Description("Absolute path to the .lvclass or .lvlib")] string ownerPath,
@@ -65,13 +68,31 @@ internal sealed class OwnerDescriptionTools(LvaiConnection connection)
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description("""
+            Omit for the default: the file, or VI Server when LabVIEW holds the owner. "file" writes
+            the file and refuses a held owner (ownerInMemory); "labview" always goes through VI Server.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_class_description", async () =>
         {
+            if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
+                return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" or \"{LabViewRoute}\" (omit for the default).");
             if (Precheck(ownerPath, text) is { } refusal) return refusal;
             var owner = Path.GetFullPath(ownerPath);
             var isClass = owner.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase);
             var wanted = AnsiText.Lf(text);
+
+            if (route != LabViewRoute)
+            {
+                var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(owner), timeoutSeconds, ct);
+                if (!guard.Held) return WriteFile(owner, isClass, wanted, guard.Check);
+                if (route == FileRoute)
+                    return Json.Error("ownerInMemory",
+                        guard.Reason + " Its next save would write the old description back, so nothing was " +
+                        "written. Close the project, or omit route to go through VI Server.",
+                        new { ownerPath = owner });
+            }
 
             var helpers = new HousekeepingHelpers(connection);
             var steps = new JsonArray();
@@ -96,9 +117,67 @@ internal sealed class OwnerDescriptionTools(LvaiConnection connection)
             }, timeoutSeconds, ct);
             var after = FileStamps.Take([folder]);
 
-            return Classify(owner, isClass, wanted, values, helperError, before, after,
-                            helperVi!, generated, steps);
+            var answer = Classify(owner, isClass, wanted, values, helperError, before, after,
+                                  helperVi!, generated, steps);
+            return route is null ? WithRoute(answer, LabViewRoute, "ownerInMemory") : WithRoute(answer, LabViewRoute, null);
         }));
+
+    internal const string FileRoute = "file";
+    internal const string LabViewRoute = "labview";
+
+    internal static string WithRoute(string answer, string route, string? reason)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(answer) is not JsonObject o) return answer;
+        o["route"] = route;
+        if (reason is not null) o["routeReason"] = reason;
+        return Json.Document(o);
+    }
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-05): the description written into the owner file as LabVIEW's save
+    /// lays it out (<see cref="OwnerXmlEdit"/>), every other byte unchanged, verified from the file
+    /// re-read as XML; on a mismatch the old bytes go back.
+    /// </summary>
+    internal static string WriteFile(string owner, bool isClass, string wanted, string memoryCheck)
+    {
+        byte[] original;
+        string? before;
+        try
+        {
+            original = File.ReadAllBytes(owner);
+            before = OwnerFile.Read(owner).Description;
+            var text = OwnerXmlEdit.Load(owner);
+            var edited = text with { Content = OwnerXmlEdit.SetDescription(text.Content, wanted) };
+            System.Xml.Linq.XDocument.Parse(edited.Content);
+            File.WriteAllBytes(owner, OwnerXmlEdit.Bytes(edited));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException
+                                     or System.Xml.XmlException)
+        {
+            return Json.Error("writeFailed", $"The description could not be written into the file: {e.Message}",
+                              new { ownerPath = owner, route = FileRoute });
+        }
+
+        var onDisk = OwnerFile.Read(owner).Description;
+        var verified = AnsiText.Comparable(onDisk) == AnsiText.Comparable(wanted);
+        if (!verified) File.WriteAllBytes(owner, original);
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = verified,
+            ["verified"] = verified,
+            ["route"] = FileRoute,
+            ["ownerPath"] = owner,
+            ["ownerKind"] = isClass ? "class" : "library",
+            ["descriptionBefore"] = before,
+            ["descriptionOnDisk"] = verified ? onDisk : before,
+            ["filesChanged"] = new JsonArray(verified ? [(JsonNode)owner] : []),
+            ["memoryCheck"] = memoryCheck,
+            ["note"] = verified
+                ? "Written into the file with no LabVIEW and verified from it; nothing else in the file " +
+                  "changed, so a pinned save version stays as it was."
+                : "The written file did not carry the text; the old file was put back.",
+        });
+    }
 
     /// <summary>
     /// Every refusal that needs no LabVIEW, in the order a caller would fix them. Null when the

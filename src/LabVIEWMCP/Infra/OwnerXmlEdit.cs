@@ -1,0 +1,309 @@
+// ============================================================================================
+// OwnerXmlEdit.cs - the description and the virtual folders of a .lvclass / .lvlib written into
+// the FILE, as LabVIEW's own save lays them out, every other byte left as it was.
+// ============================================================================================
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace LabVIEWMcp.Infra;
+
+/// <summary>
+/// Text-level edits of an owner file - no XML re-serialisation, so what the edit does not touch
+/// stays byte for byte (a re-serialised file would rewrite quoting, empty elements and the
+/// multi-line values LabVIEW keeps in it).
+///
+/// WHAT LabVIEW WRITES, measured 2026-12-05 by a diff of a class (`Driver.lvclass`) and a library
+/// (`Dosing Line.lvlib`), both kept for 20.0, before and after lvai_set_class_description and
+/// lvai_move_to_folder on the LabVIEW route (LabVIEW 2026):
+/// - the description is the top-level <c>NI.Lib.Description</c> property, between the other
+///   properties in name order (before <c>NI.Lib.Icon</c>), the text XML-escaped (&amp; &lt; &gt;),
+///   UTF-8 like the rest of the file, a line break CRLF;
+/// - a member moved into a folder lands in it in name order, ignoring case (High Flow before Scale
+///   Flow), a new folder in the owner's root the same way (Alpha before API, Format before
+///   Helpers; the private data control stays first), indented one tab per level;
+/// - a folder left empty is written self-closed, <c>&lt;Item Name="X" Type="Folder"/&gt;</c>.
+/// The class save ALSO dropped <c>NI.Lib.SourceVersion</c>, re-flattened the private data control
+/// in LabVIEW 2026's form and rewrote the Geneology's line breaks as CR CR LF - none of which was
+/// asked for, and none of which this edit does.
+/// </summary>
+internal static class OwnerXmlEdit
+{
+    /// <summary>Item types that keep their place when something is inserted beside them.</summary>
+    private static readonly string[] Pinned = ["Class Private Data", "Parent Libraries"];
+
+    private static readonly Regex Attr = new("(\\w+)=\"([^\"]*)\"", RegexOptions.Compiled);
+
+    // ------------------------------------------------------------------ file
+
+    internal sealed record Text(string Content, bool Bom);
+
+    internal static Text Load(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        return new Text(new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0)), bom);
+    }
+
+    internal static byte[] Bytes(Text text) =>
+        [.. (text.Bom ? new byte[] { 0xEF, 0xBB, 0xBF } : []), .. new UTF8Encoding(false).GetBytes(text.Content)];
+
+    // ------------------------------------------------------------------ the tree
+
+    private sealed record Line(string Value, bool Continuation);
+
+    private sealed class Node
+    {
+        public required string Open;
+        public string? Close;
+        public bool SelfClosing => Close is null;
+        public string Name = "";
+        public string Type = "";
+        public int Depth;
+        public readonly List<object> Parts = [];   // Line or Node
+    }
+
+    private sealed class Doc
+    {
+        public readonly List<string> Before = [];  // declaration, root open tag
+        public required Node Root;
+        public readonly List<string> After = [];
+        public string Nl = "\r";                   // what ends a line besides '\n'
+    }
+
+    private static int Tabs(string line) => line.Length - line.TrimStart('\t').Length;
+
+    private static string Content(string line) => line.TrimEnd('\r');
+
+    private static Doc Parse(string xml)
+    {
+        var lines = xml.Split('\n');
+        var nl = xml.Contains("\r\n") ? "\r" : "";
+        var i = 0;
+        var doc = new Doc { Root = null!, Nl = nl };
+        while (i < lines.Length && !Regex.IsMatch(Content(lines[i]), "^<(LVClass|Library)\\b")) doc.Before.Add(lines[i++]);
+        if (i == lines.Length) throw new FormatException("No <LVClass> or <Library> root element.");
+        var rootLine = Content(lines[i]);
+        if (rootLine.EndsWith("/>")) throw new FormatException("The root element is empty.");
+        var root = new Node { Open = lines[i++], Depth = 0, Type = "root" };
+        var rootTag = rootLine.StartsWith("<LVClass") ? "</LVClass>" : "</Library>";
+        var stack = new Stack<Node>();
+        stack.Push(root);
+        var inValue = false;
+        for (; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var c = Content(line);
+            var top = stack.Peek();
+            if (inValue)
+            {
+                top.Parts.Add(new Line(line, true));
+                if (c.Contains("</Property>")) inValue = false;
+                continue;
+            }
+            var t = c.TrimStart('\t');
+            if (stack.Count == 1 && t == rootTag && Tabs(c) == 0)
+            {
+                root.Close = line;
+                for (i++; i < lines.Length; i++) doc.After.Add(lines[i]);
+                doc.Root = root;
+                return doc;
+            }
+            if (t.StartsWith("<Item "))
+            {
+                var node = new Node { Open = line, Depth = Tabs(c), Close = "" };
+                foreach (Match m in Attr.Matches(t[..(t.IndexOf('>') + 1)]))
+                {
+                    if (m.Groups[1].Value == "Name") node.Name = WebUtility.HtmlDecode(m.Groups[2].Value);
+                    if (m.Groups[1].Value == "Type") node.Type = WebUtility.HtmlDecode(m.Groups[2].Value);
+                }
+                top.Parts.Add(node);
+                if (t.EndsWith("/>")) node.Close = null;
+                else stack.Push(node);
+                continue;
+            }
+            if (t == "</Item>")
+            {
+                if (stack.Count == 1) throw new FormatException($"Unbalanced </Item> at line {i + 1}.");
+                stack.Pop().Close = line;
+                continue;
+            }
+            top.Parts.Add(new Line(line, false));
+            if (t.StartsWith("<Property ") && !t.Contains("</Property>") && !t.EndsWith("/>")) inValue = true;
+        }
+        throw new FormatException("The root element is not closed.");
+    }
+
+    private static string Render(Doc doc)
+    {
+        var lines = new List<string>(doc.Before) { doc.Root.Open };
+        void Emit(Node n)
+        {
+            foreach (var part in n.Parts)
+                if (part is Line l) lines.Add(l.Value);
+                else
+                {
+                    var child = (Node)part;
+                    lines.Add(child.Open);
+                    if (!child.SelfClosing) { Emit(child); lines.Add(child.Close!); }
+                }
+        }
+        Emit(doc.Root);
+        lines.Add(doc.Root.Close!);
+        lines.AddRange(doc.After);
+        return string.Join('\n', lines);
+    }
+
+    private static IEnumerable<Node> Walk(Node n)
+    {
+        foreach (var child in n.Parts.OfType<Node>())
+        {
+            yield return child;
+            foreach (var deeper in Walk(child)) yield return deeper;
+        }
+    }
+
+    private static Node? ParentOf(Node root, Node target) =>
+        root.Parts.Contains(target) ? root : Walk(root).FirstOrDefault(n => n.Parts.Contains(target));
+
+    private static string Shift(string line, int delta) =>
+        delta >= 0 ? new string('\t', delta) + line : line[Math.Min(-delta, Tabs(line))..];
+
+    private static void Reindent(Node n, int delta)
+    {
+        if (delta == 0) return;
+        n.Depth += delta;
+        n.Open = Shift(n.Open, delta);
+        if (n.Close is { Length: > 0 }) n.Close = Shift(n.Close, delta);
+        for (var i = 0; i < n.Parts.Count; i++)
+            if (n.Parts[i] is Line { Continuation: false } l) n.Parts[i] = l with { Value = Shift(l.Value, delta) };
+            else if (n.Parts[i] is Node child) Reindent(child, delta);
+    }
+
+    private static string Escape(string text) =>
+        text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+
+    // ------------------------------------------------------------------ description
+
+    /// <summary>The file with <c>NI.Lib.Description</c> set to <paramref name="description"/>.</summary>
+    internal static string SetDescription(string xml, string description)
+    {
+        var doc = Parse(xml);
+        var root = doc.Root;
+        var value = Escape(description.Replace("\r\n", "\n").Replace('\r', '\n')).Split('\n');
+        var key = OwnerFile.DescriptionProperty;
+        var fresh = new List<object>();
+        for (var k = 0; k < value.Length; k++)
+        {
+            var text = (k == 0 ? $"\t<Property Name=\"{key}\" Type=\"Str\">" : "") + value[k]
+                       + (k == value.Length - 1 ? "</Property>" : "") + doc.Nl;
+            fresh.Add(new Line(text, k > 0));
+        }
+
+        int? PropertyAt(int index, out string? name)
+        {
+            name = null;
+            if (root.Parts[index] is not Line { Continuation: false } l) return null;
+            var m = Regex.Match(Content(l.Value), "^\t<Property Name=\"([^\"]*)\"");
+            if (!m.Success) return null;
+            name = WebUtility.HtmlDecode(m.Groups[1].Value);
+            return index;
+        }
+
+        int End(int start)
+        {
+            var end = start;
+            if (!Content(((Line)root.Parts[start]).Value).Contains("</Property>"))
+                while (end + 1 < root.Parts.Count && root.Parts[end + 1] is Line { Continuation: true }) end++;
+            return end;
+        }
+
+        int? insertAt = null;
+        var lastPropertyEnd = -1;
+        for (var i = 0; i < root.Parts.Count; i++)
+        {
+            if (PropertyAt(i, out var name) is null) continue;
+            var end = End(i);
+            if (name == key)
+            {
+                root.Parts.RemoveRange(i, end - i + 1);
+                root.Parts.InsertRange(i, fresh);
+                return Render(doc);
+            }
+            if (insertAt is null && string.CompareOrdinal(name, key) > 0) insertAt = i;
+            lastPropertyEnd = end;
+        }
+        var at = insertAt ?? (lastPropertyEnd >= 0 ? lastPropertyEnd + 1
+                                                   : root.Parts.FindIndex(p => p is Node) is var n and >= 0 ? n
+                                                   : root.Parts.Count);
+        root.Parts.InsertRange(at, fresh);
+        return Render(doc);
+    }
+
+    // ------------------------------------------------------------------ folders
+
+    /// <summary>Insert <paramref name="node"/> among <paramref name="container"/>'s items in name order.</summary>
+    private static void InsertSorted(Node container, Node node)
+    {
+        var at = -1;
+        for (var i = 0; i < container.Parts.Count; i++)
+            if (container.Parts[i] is Node sibling && !Pinned.Contains(sibling.Type)
+                && StringComparer.OrdinalIgnoreCase.Compare(sibling.Name, node.Name) > 0)
+            {
+                at = i;
+                break;
+            }
+        if (at < 0)
+        {
+            var last = container.Parts.FindLastIndex(p => p is Node);
+            at = last >= 0 ? last + 1 : container.Parts.Count;
+        }
+        container.Parts.Insert(at, node);
+    }
+
+    /// <summary>
+    /// The file with each item of <paramref name="items"/> (names as the owner spells them) moved
+    /// into the folder <paramref name="folder"/>, which is created in the root when missing.
+    /// </summary>
+    internal static string MoveToFolder(string xml, string folder, IReadOnlyList<string> items)
+    {
+        var doc = Parse(xml);
+        var root = doc.Root;
+        var folders = Walk(root).Where(n => n.Type == "Folder" && n.Name == folder).ToList();
+        if (folders.Count > 1) throw new FormatException($"{folders.Count} folders are named '{folder}'.");
+        var target = folders.FirstOrDefault();
+        if (target is null)
+        {
+            target = new Node
+            {
+                Open = $"\t<Item Name=\"{Escape(folder).Replace("\"", "&quot;")}\" Type=\"Folder\">{doc.Nl}",
+                Close = $"\t</Item>{doc.Nl}", Name = folder, Type = "Folder", Depth = 1,
+            };
+            InsertSorted(root, target);
+        }
+        else if (target.SelfClosing)
+        {
+            var open = Content(target.Open);
+            target.Open = open[..^2].TrimEnd() + ">" + doc.Nl;
+            target.Close = new string('\t', target.Depth) + "</Item>" + doc.Nl;
+        }
+
+        foreach (var name in items)
+        {
+            var hits = Walk(root).Where(n => n.Type != "Folder" && n.Name == name).ToList();
+            if (hits.Count != 1) throw new FormatException($"{hits.Count} items are named '{name}'.");
+            var item = hits[0];
+            var from = ParentOf(root, item)!;
+            from.Parts.Remove(item);
+            if (from.Type == "Folder" && from != target && from.Parts.Count == 0)
+            {
+                // LabVIEW writes a folder left empty self-closed
+                from.Open = Content(from.Open)[..^1] + "/>" + doc.Nl;
+                from.Close = null;
+            }
+            Reindent(item, target.Depth + 1 - item.Depth);
+            InsertSorted(target, item);
+        }
+        return Render(doc);
+    }
+}

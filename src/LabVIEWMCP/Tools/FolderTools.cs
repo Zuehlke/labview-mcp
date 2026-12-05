@@ -54,6 +54,10 @@ internal sealed class FolderTools(LvaiConnection connection)
         ALL OR NOTHING: an item LabVIEW does not list, or unsaved changes in the owner, moves
         nothing (`itemsNotFoundByLabview` / `ownerHasUnsavedChanges`). Verified from the saved file:
         each item under the folder, no member lost, `otherFilesChanged` empty.
+        ROUTE: by default the FILE is written with no LabVIEW (no project needed, a pinned save
+        version kept; members and a new folder placed in name order as LabVIEW's save does) - unless
+        LabVIEW holds the owner (a member VI in memory, or the active project lists it), then VI
+        Server as above. `route` answers which; "file" or "labview" forces one.
         """)]
     public async Task<string> MoveToFolderAsync(
         [Description("Absolute path to the .lvclass or .lvlib")] string ownerPath,
@@ -71,9 +75,16 @@ internal sealed class FolderTools(LvaiConnection connection)
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description("""
+            Omit for the default: the file, or VI Server when LabVIEW holds the owner. "file" writes
+            the file and refuses a held owner (ownerInMemory); "labview" always goes through VI Server.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_move_to_folder", async () =>
         {
+            if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
+                return Json.Error("badArguments", $"route '{route}' is not known: \"file\" or \"labview\" (omit for the default).");
             var plan = Plan(ownerPath, folder, itemNames, createFolder);
             if (plan.Refusal is not null) return plan.Refusal;
             var owner = plan.Owner!;
@@ -88,6 +99,17 @@ internal sealed class FolderTools(LvaiConnection connection)
                     ["alreadyThere"] = Names(plan.AlreadyThere),
                     ["note"] = "Every item is already in that folder, so nothing was sent to LabVIEW.",
                 });
+
+            if (route != OwnerDescriptionTools.LabViewRoute)
+            {
+                var guard = await new OwnerMemoryGuard(connection).CheckAsync(owner, timeoutSeconds, ct);
+                if (!guard.Held) return WriteFile(owner, plan, guard.Check);
+                if (route == OwnerDescriptionTools.FileRoute)
+                    return Json.Error("ownerInMemory",
+                        guard.Reason + " Its next save would write the old folders back, so nothing was " +
+                        "moved. Close the project, or omit route to go through VI Server.",
+                        new { ownerPath = owner.Path });
+            }
 
             var helpers = new HousekeepingHelpers(connection);
             var steps = new JsonArray();
@@ -114,8 +136,71 @@ internal sealed class FolderTools(LvaiConnection connection)
             }, timeoutSeconds, ct);
             var after = FileStamps.Take([directory]);
 
-            return Classify(owner, plan, values, helperError, before, after, helperVi!, generated, steps);
+            return OwnerDescriptionTools.WithRoute(
+                Classify(owner, plan, values, helperError, before, after, helperVi!, generated, steps),
+                OwnerDescriptionTools.LabViewRoute, route is null ? "ownerInMemory" : null);
         }));
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-05): the moves written into the owner file as LabVIEW's save lays
+    /// them out (<see cref="OwnerXmlEdit"/>: name order, a new folder in the root, an emptied
+    /// folder self-closed), verified from the file re-read; on a mismatch the old bytes go back.
+    /// </summary>
+    internal static string WriteFile(OwnerFile owner, MovePlan plan, string memoryCheck)
+    {
+        var path = owner.Path;
+        byte[] original;
+        try
+        {
+            original = File.ReadAllBytes(path);
+            var text = OwnerXmlEdit.Load(path);
+            var edited = text with { Content = OwnerXmlEdit.MoveToFolder(text.Content, plan.Folder!, plan.ToMove) };
+            System.Xml.Linq.XDocument.Parse(edited.Content);
+            File.WriteAllBytes(path, OwnerXmlEdit.Bytes(edited));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException
+                                     or System.Xml.XmlException)
+        {
+            return Json.Error("writeFailed", $"The folders could not be written into the file: {e.Message}",
+                              new { ownerPath = path, route = OwnerDescriptionTools.FileRoute });
+        }
+
+        var saved = OwnerFile.Read(path);
+        var placed = new JsonObject();
+        var notPlaced = new List<string>();
+        foreach (var name in plan.ToMove)
+        {
+            var item = saved.Item(name);
+            placed[name] = item is null ? null : item.Folders.Count == 0 ? "(root)" : string.Join("/", item.Folders);
+            if (item is null || item.ParentType != "Folder"
+                || !string.Equals(item.ParentName, plan.Folder, StringComparison.Ordinal))
+                notPlaced.Add(name);
+        }
+        var lost = owner.Items.Select(i => i.Name).Where(n => saved.Item(n) is null).ToList();
+        var verified = notPlaced.Count == 0 && lost.Count == 0 && saved.FoldersNamed(plan.Folder!).Count == 1;
+        if (!verified) File.WriteAllBytes(path, original);
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = verified,
+            ["verified"] = verified,
+            ["route"] = OwnerDescriptionTools.FileRoute,
+            ["ownerPath"] = path,
+            ["folder"] = plan.Folder,
+            ["folderCreated"] = !plan.FolderExists,
+            ["moved"] = Names(plan.ToMove),
+            ["alreadyThere"] = Names(plan.AlreadyThere),
+            ["placedIn"] = placed,
+            ["notInFolder"] = Names(notPlaced),
+            ["membersLost"] = Names(lost),
+            ["filesChanged"] = Names(verified ? [path] : []),
+            ["memoryCheck"] = memoryCheck,
+            ["note"] = verified
+                ? "Written into the file with no LabVIEW and verified from it: every item sits in the " +
+                  "folder and no member was lost; a pinned save version stays as it was."
+                : "The written file did not show every item in the folder, or lost a member; the old " +
+                  "file was put back.",
+        });
+    }
 
     /// <summary>What a call will do, settled from the owner file alone - or why it will not.</summary>
     internal sealed record MovePlan(string? Refusal, OwnerFile? Owner, string? Folder, bool FolderExists,

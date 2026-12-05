@@ -771,6 +771,9 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   apart from accessors): `lvai_move_to_folder ownerPath=<abs .lvclass> folder=<name>
   itemNames=["A.vi","B.vi"]`. It creates a missing folder at the class root; nothing but the
   `.lvclass` changes. Accessors inside a property definition and nested paths (`A/B`) are refused.
+- Both write the `.lvclass` FILE with no LabVIEW when LabVIEW does not hold the class, and go
+  through VI Server when it does (a member loaded, or the active project lists it) - `route` in
+  the answer says which. Either is fine; do not open or close a project for it.
 - **A typedef or VI that exists loose and belongs to the class**: `lvai_add_to_class
   lvclassPath=… itemPaths=[…] projectPath=… folder=<optional> callerPaths=[every VI OUTSIDE the
   class that uses it]`. Best done right after the `.ctl` is created, before anything uses it: the

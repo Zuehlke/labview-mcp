@@ -2138,3 +2138,56 @@ for a `.vi` in 10d, and the `callersNotLoaded` and `projectActive` guards.
   write and save, verified from the files.
 - **The fork read the resource blocks through `ViIconLayers`**, part of its icon tools. That reader
   is now `RsrcMap.Blocks`, beside the block-type reader this repository already had.
+
+### 10f. Description and folders written into the FILE (2026-12-05)
+
+**`lvai_set_class_description` and `lvai_move_to_folder` write the `.lvclass` / `.lvlib` with no
+LabVIEW by default** - unless LabVIEW holds the owner, and then they take the VI Server route of
+§10a/§10b as before, answering `route: "labview"` and `routeReason: "ownerInMemory"`. `route:
+"file"` refuses a held owner (`ownerInMemory`, nothing written); `route: "labview"` is the old
+route. The file route needs no project and no LabVIEW, and it keeps a pinned save version, because
+it changes nothing but the description or the items moved.
+
+**Held** means one of two things, both read before the write (`OwnerMemoryGuard`):
+- LabVIEW holds the owner's path or a member's path in memory (loading a class loads every member);
+- the ACTIVE project lists the owner (a project loads the libraries it lists, though not their
+  VIs).
+
+A held owner is saved again by LabVIEW later, for example when its project closes, and that save
+would write the old state back. So the orchestrator's library step (`lvai_move_to_folder` with the
+project open, `docs/orchestrator-brief.md`) still goes through VI Server, unchanged.
+
+**What LabVIEW's save writes**, measured that day by a diff before and after the VI Server route.
+The subjects were `Driver.lvclass` (an LMock evaluation project) and `Dosing Line.lvlib` (a cold
+build), both kept for 20.0, saved by LabVIEW 2026 (`C:\Temp\LVMCP_Owner_20261205`):
+- **The description** is the top-level `NI.Lib.Description` property, placed in name order among
+  the properties (before `NI.Lib.Icon`). The file is UTF-8, as is everything else in it: `ö` is
+  `C3 B6` on disk. The text is XML-escaped (`&amp; &lt; &gt;`) and a line break is CRLF. The
+  CP1252 limit of §10a is LabVIEW's memory, not the file.
+- **A moved member** lands in its folder in name order, ignoring case: `High Flow.vi` before
+  `Scale Flow.vi`. A NEW folder lands in the root the same way: `Alpha` before `API`, `Format`
+  before `Helpers`. The private data control stays first.
+- **A folder left empty** is written self-closed, `<Item Name="UI" Type="Folder"/>`.
+- **The class save also changed what nobody asked for.** It dropped `NI.Lib.SourceVersion`,
+  re-flattened `NI.LVClass.FlattenedPrivateDataCTL` in LabVIEW 2026's form, and rewrote the
+  Geneology's line breaks as CR CR LF. `LVVersion` stayed `20008000`. The library save changed
+  only what was asked.
+
+`OwnerXmlEdit` edits the TEXT, never a re-serialised XML document, so every byte it does not touch
+stays as it was. Measured against LabVIEW's saves on fresh copies of the same two files:
+
+| | file route | LabVIEW route |
+|---|---|---|
+| the library after a description and four moves (two of them into new folders) | byte-identical to LabVIEW's file | - |
+| the class after a description and a move of two members into a new folder | exactly those changes, nothing else | plus the three unasked changes above |
+| loaded by LabVIEW afterwards | description read back exactly (`descriptionBefore` of a LabVIEW-route call); Create.vi, Scale Flow.vi, Dosing Main.vi executable | - |
+| time per call | 0.2 - 0.9 s | 1.3 - 12 s (the first call generates and opens) |
+| with the project open | default route fell back to VI Server; `route: "file"` refused | - |
+
+Each write is verified from the file re-read as XML, and on a mismatch the old bytes go back.
+Tests: `Infra/OwnerXmlEditTests.cs`; fixtures `tests/LabVIEWMCP.Tests/Fixtures/owner-edit/` (the
+library as it was, and as LabVIEW saved it after the first three and after all five edits).
+
+**`lvai_set_owner_icon` stays on LabVIEW.** The owner's icon is `NI.Lib.Icon`, a flattened image in
+LabVIEW's own text encoding. `applyToMembers` writes each member's template layer into the
+VI's icon-editor data. Neither format is written by our code yet.
