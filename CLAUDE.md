@@ -44,7 +44,10 @@ standalone VI stays loose; existing code is never moved into or out of a library
 orchestrator does it after the last wave: `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope=private` for subVIs only the library calls, `lvai_move_to_folder` per
 function folder (never flat), then `lvai_exec_state` over the members and `lvai_bind_pane_typedef`
-per subVI whose pane carries a typedef (a builder cannot: it needs the project). The VI agents search the
+only for a typedef pane a builder reported unbound. A builder binds its own VI's pane in the file,
+with no project, since 2026-12-06; until then this rule said "a builder cannot: it needs the
+project", and the orchestrator bound every such pane. One whose bind answered `route: "labview"`
+needed the project, so in a parallel build the builder reports it instead. The VI agents search the
 PROJECT's own VIs before the palette. `docs/orchestrator-brief.md`.
 
 **THE HOUSE RULES OF SAVED FILES ARE CHECKED WHERE A FILE IS WRITTEN, NOT AT THE END OF A BUILD**
