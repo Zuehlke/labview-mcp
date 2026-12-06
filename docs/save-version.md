@@ -62,9 +62,10 @@ version). The size measurement still runs (a render saves nothing). The constant
 are written by the COMPOSER on pylabview since 2026-12-04, in the file's own version, and are no
 longer skipped; until that day they were, and a pinned VI came out with labels showing and
 LabVIEW's blank icon (`docs/aixml-reference.md` "The constant tidy is the COMPOSER's",
-`docs/class-icons.md` §9). On grpc all four are still skipped. The PANEL clean-up stays LabVIEW's Arrange FP (the user's decision of 2026-12-05): it puts every
-indicator into one column (about 1300 px on a probe) and moved `error in`, which is not worth
-copying, and an own panel layout was not wanted - so a pinned VI keeps the composer's panel. Measured 2026-12-04 with a branch build over raw stdio: a VI generated into a project pinned to
+`docs/class-icons.md` §9). On grpc all four are still skipped. The PANEL clean-up was LabVIEW's Arrange FP until 2026-12-06 (this text said on 2026-12-05 that
+it stays so, an own panel layout not being wanted); since 2026-12-06 it is NI's Arrange FP PORTED
+and written into the file (`docs/panel-layout.md`), so it would keep the pin - but WHEN it runs did
+not change (the user's word), so a pinned VI still keeps the composer's panel. Measured 2026-12-04 with a branch build over raw stdio: a VI generated into a project pinned to
 20.0 came out a 20.0 file (no 26.0 version word, no compiled code) in 0.9 s, its three constant
 labels hidden, a `
 ` string shown as codes, a four-element array showing four, the derived icon

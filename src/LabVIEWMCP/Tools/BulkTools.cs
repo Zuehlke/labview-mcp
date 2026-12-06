@@ -107,7 +107,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             """)]
         bool? cleanUpDiagram = null,
         [Description("""
-            Arrange the FRONT PANEL (LabVIEW's Clean Up Panel algorithm) and save. Pass false for
+            Arrange the FRONT PANEL as LabVIEW's Clean Up Panel does, in the file. Pass false for
             the application's MAIN VI, whose panel is the user interface. Omit to follow
             cleanUpDiagram. A panel with a tab control or splitter is skipped.
             """)]

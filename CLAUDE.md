@@ -222,7 +222,9 @@ cannot see the IDE's windows, so a window measurement from it proves nothing.
 **Generate with `lvai_generate_vi` (or `lvai_generate_vis`), not validate-then-convert by hand.**
 It validates, converts, measures the pane and the diagram size, lays out the diagram with our own
 engine (`cleanUpDiagram`; never on a DQMH Main.vi) and cleans up the panel of every VI that is not
-the main GUI (`cleanUpPanel` false for the main VI). `ok: false` with `failedAtStep: connectorPane`
+the main GUI (`cleanUpPanel` false for the main VI) - NI's Arrange FP PORTED and written into the
+file since 2026-12-06 (columns and rows from the connector pane, `error in`/`error out` on the
+bottom row; LabVIEW's route for a VI it holds, `fileRouteSkipped`; `docs/panel-layout.md`). `ok: false` with `failedAtStep: connectorPane`
 still wrote the VI. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
 
 **Validate, then verify by RUNNING.** Validation says nothing about behaviour, and for a class wire
@@ -682,6 +684,7 @@ document; `experiments/` does not ship.
 | House rules of SAVED files, no LabVIEW; wirelint upstream version | `docs/offline-audit-evaluation.md` | `lvai_audit_files` |
 | LabVIEW's outside state; VIs in memory | `docs/labview-state.md` | `lvai_labview_state`, `lvai_vis_in_memory` |
 | Diagram size; layout | `docs/diagram-size.md`, `docs/diagram-layout.md` | `lvai_layout_diagram` |
+| Front-panel arrangement (Clean Up Panel) in the file | `docs/panel-layout.md` | `lvai_generate_vi` `cleanUpPanel` |
 | Diagram comments; rendering | `docs/diagram-comments.md` | `lvai_render_diagrams` |
 | Keep a supplied front panel | `docs/keep-supplied-front-panel.md` | `lvai_graft_diagram`, `lvai_bind_control_references` |
 | Custom controls; Fuse Design System (NXG) look | `docs/custom-controls.md` | `controlStyle`, AIXML `ctl=`, `lvai_replace_controls` |

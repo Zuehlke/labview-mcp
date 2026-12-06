@@ -3163,6 +3163,15 @@ class Composer:
                           if pane.find("origin") is not None else (y0, x0))
                 ph = max(y - y0, y - oy + 3)
                 pw = max(w, x0 + w - ox + 3)
+                if prefix == "fpdco" and not in_array and kids:
+                    # A FRONT-PANEL cluster's pane is EXACTLY around its fields, as LabVIEW sizes
+                    # it when it loads the VI (measured 2026-12-06, docs/panel-layout.md): the rule
+                    # above left 4 px under the last field and, read through the donor's origin,
+                    # made an error-in pane 186 px wide for 100 px of fields - LabVIEW drew 100, and
+                    # a panel arranged from the file's 186 put the next column 96 px too far right
+                    fb = [lvheap.parse_bounds(k.find("bounds").text) for k in kids if k.find("bounds") is not None]
+                    ph = max(f[2] for f in fb) - min(f[0] for f in fb)
+                    pw = max(f[3] for f in fb) - min(f[1] for f in fb)
                 if prefix == "const" and in_array:
                     # THE ELEMENT OF A CLUSTER-ARRAY CONSTANT gets NI's shape, the pane exactly
                     # around its fields and the frame 3 px outside (NI's t74: pane (3, 3, 37, 16),

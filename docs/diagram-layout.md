@@ -484,7 +484,8 @@ What the step does:
 The DQMH-Main skip stays in the automatic pipeline until the user lifts it. A direct
 `lvai_layout_diagram` call does lay out a DQMH `Main.vi`.
 
-The front panel is still LabVIEW's own algorithm (`cleanUpPanel`).
+The front panel is LabVIEW's own algorithm (`cleanUpPanel`), since 2026-12-06 ported and written
+into the file - `docs/panel-layout.md` (this line said "still LabVIEW's own algorithm", run by LabVIEW, until then).
 
 ## 6. Independent chains as bands, 2026-10-17
 
