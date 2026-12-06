@@ -645,6 +645,27 @@ def strip_data_space(main_xml):
     return dropped
 
 
+def restamp_private_typedef(main_xml):
+    """The private data TypeDef's Flag1: the type's modification time in LabVIEW seconds since 1904
+    UTC (docs/lvclass-creation.md §10i). LabVIEW's bind moved it (0xE73B2179 -> 0xE73B21A0, 39 s
+    after the class was made) and wrote the same value into the class's last Geneology entry, which
+    the caller rewrites from this control. Returns (old, new)."""
+    import datetime
+    tree = ET.parse(main_xml)
+    hits = [td for td in tree.getroot().findall("VCTP/Section/TypeDesc") if td.get("Type") == "TypeDef"
+            and len(td.findall("Label")) == 2
+            and (td.findall("Label")[0].get("Text") or "").lower().endswith(".lvclass")]
+    if len(hits) != 1:
+        raise Refusal("notPrivateData", "the control carries %d class TypeDefs" % len(hits))
+    old = int(hits[0].get("Flag1") or "0", 0)
+    now = int((datetime.datetime.now(datetime.timezone.utc) -
+               datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)).total_seconds())
+    new = max(now, old + 1) & 0xFFFFFFFF
+    hits[0].set("Flag1", "0x%08X" % new)
+    tree.write(main_xml, encoding="utf-8", xml_declaration=True)
+    return old, new
+
+
 class FieldBind(Bind):
     def stamp(self):
         """LabVIEW's bind set InStBit23 on the private data control, not the VI's InStBit13."""
@@ -668,7 +689,11 @@ def main(argv):
                 bind.prepare_field(pair["field"], os.path.normpath(pair["ctlPath"]))
             bind.apply_fields()
             bind.save()
-            print(json.dumps({"bound": bind.bound, "dataSpaceDropped": dropped}))
+            flag1 = None
+            if spec.get("restamp", False):
+                before, after = restamp_private_typedef(main_xml)
+                flag1 = {"before": "0x%08X" % before, "after": "0x%08X" % after}
+            print(json.dumps({"bound": bind.bound, "dataSpaceDropped": dropped, "flag1": flag1}))
             return 0
         bind = Bind(main_xml, spec["viPath"])
         if spec.get("mode") == "pane":

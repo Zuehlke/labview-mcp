@@ -38,6 +38,33 @@ public sealed class ClassGeneologyTests
         Assert.Equal(History(neu), written);
     }
 
+    private static string BindText(string state) => File.ReadAllText(Path.Combine(
+        RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "bind-class-fields", state, "Pump", "Pump.lvclass"));
+
+    /// <summary>LabVIEW's bind of Gain.ctl and Mode.ctl onto Gain and Mode (Fixtures/bind-class-fields):
+    /// version and entry count kept, the LAST entry's types rewritten - each bound field a TypeDef of
+    /// its .ctl, the class TypeDef with the control's new Flag1.</summary>
+    [Fact]
+    public void The_bind_rewrites_the_last_entry_as_LabVIEW_did()
+    {
+        var before = BindText("before");
+        var labview = BindText("labview");
+
+        var written = ClassGeneology.ReplaceLast(History(before), Control(before), Control(labview), "Pump.lvclass", "1.0.0.1");
+
+        Assert.Equal(History(labview), written);
+        Assert.Equal(["Gain", "Mode", "Rate"], ClassGeneology.EntryTypes(Control(labview), "Pump.lvclass", typedefFields: true).Labels);
+        Assert.Throws<ClassGeneology.Refused>(() => ClassGeneology.EntryTypes(Control(labview), "Pump.lvclass"));
+    }
+
+    [Fact]
+    public void A_bound_class_is_rebound_from_its_rewritten_entry()
+    {
+        var labview = BindText("labview");
+        var again = ClassGeneology.ReplaceLast(History(labview), Control(labview), Control(labview), "Pump.lvclass", "1.0.0.1");
+        Assert.Equal(History(labview), again);
+    }
+
     [Fact]
     public void The_entry_types_are_the_fields_then_the_class_typedef()
     {

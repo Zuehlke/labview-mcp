@@ -88,7 +88,8 @@ internal static class ClassGeneology
     /// cluster order, then the class's TypeDef with the cluster's indices renumbered into that list.
     /// Also the field labels.
     /// </summary>
-    public static (List<byte[]> Types, List<string> Labels) EntryTypes(byte[] ctl, string classFile)
+    public static (List<byte[]> Types, List<string> Labels) EntryTypes(byte[] ctl, string classFile,
+                                                                      bool typedefFields = false)
     {
         var types = ConsolidatedTypes(ctl);
         foreach (var td in types)
@@ -114,17 +115,35 @@ internal static class ClassGeneology
             for (var i = 0; i < fields; i++)
             {
                 var field = types[U16(td, at + 6 + 2 * i)];
-                if (!IsScalar(field[3]))
+                var body = typedefFields && field[3] == TypeDefCode ? TypedefBody(field) : field;
+                if (body is null || !IsScalar(body[3]))
                     throw new Refused("fieldType",
                         $"field {i} is of type 0x{field[3]:X2}; only plain scalar fields are written in the file");
                 entry.Add(field);
-                labels.Add(Label(field));
+                labels.Add(Label(body));
                 BinaryPrimitives.WriteUInt16BigEndian(typedef.AsSpan(at + 6 + 2 * i, 2), (ushort)i);
             }
             entry.Add(typedef);
             return (entry, labels);
         }
         throw new Refused("notPrivateData", $"the control carries no TypeDef of {classFile}");
+    }
+
+    /// <summary>
+    /// The type a TypeDef descriptor wraps (header, Flag1, u32 name count, Pascal names, then the
+    /// body to the end), or null when it does not parse - a field bound to a <c>.ctl</c> (§10h). The
+    /// body's own length word is not trusted: LabVIEW's bind wrote 0x0F over an 11-byte DBL.
+    /// </summary>
+    private static byte[]? TypedefBody(byte[] td)
+    {
+        if (td.Length < 12) return null;
+        var at = 12;
+        for (var n = U32(td, 8); n > 0; n--)
+        {
+            if (at >= td.Length) return null;
+            at += 1 + td[at];
+        }
+        return at + 4 <= td.Length ? td[at..] : null;
     }
 
     /// <summary>numerics (incl. complex), enums, boolean, string, path.</summary>
@@ -197,10 +216,41 @@ internal static class ClassGeneology
         }
     }
 
-    private static byte[] AppendCore(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
-                                     string oldVersion, string newVersion, byte[] newDefaults)
+    /// <summary>
+    /// The history with its LAST entry's types replaced by <paramref name="newCtl"/>'s - what
+    /// LabVIEW's bind of typedefs onto fields wrote (lvai_bind_class_fields' file route, §10h,
+    /// measured on Fixtures/bind-class-fields 2026-12-06): version, entry count, index map, default
+    /// data and parent section kept; each bound field's descriptor a TypeDef of its .ctl, and the
+    /// class TypeDef with the control's new Flag1. Fields may already be bound.
+    /// </summary>
+    public static byte[] ReplaceLast(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile, string version)
     {
-        // ---- the header, to the entry count
+        try
+        {
+            var (_, _, last, needleLength, oldTypes, oldLabels) = LastEntry(old, oldCtl, classFile, version, typedefFields: true);
+            var (newTypes, newLabels) = EntryTypes(newCtl, classFile, typedefFields: true);
+            if (!newLabels.SequenceEqual(oldLabels))
+                throw new Refused("oldFieldsChanged", "the bound control's fields are not the class's fields");
+            var (dataEnd, parentAt) = EntryEnd(old, last + needleLength, oldTypes, oldLabels.Count);
+            var entry = new MemoryStream();
+            entry.Write(old, 0, last + 9);
+            WriteTypes(entry, newTypes);
+            entry.Write(old, last + needleLength, dataEnd - (last + needleLength));   // index map, defaults
+            while (entry.Length % 4 != 0) entry.WriteByte(0);
+            entry.Write(old, parentAt, old.Length - parentAt);
+            return entry.ToArray();
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new Refused("geneologyUnread", "the class's history does not parse: " + e.Message);
+        }
+    }
+
+    /// <summary>The entry count's offset and value, and where the last entry starts: the one whose
+    /// version and types are <paramref name="ctl"/>'s, byte for byte.</summary>
+    private static (int CountAt, int Count, int Last, int NeedleLength, List<byte[]> Types, List<string> Labels)
+        LastEntry(byte[] old, byte[] ctl, string classFile, string version, bool typedefFields = false)
+    {
         var at = 4;
         for (var k = U32(old, 0); k > 0; k--) at += 1 + old[at];
         at = Align(at, 2);
@@ -209,28 +259,50 @@ internal static class ClassGeneology
         var countAt = Align(at + 8 + U32(old, at + 4) + 4, 4);
         var count = U32(old, countAt);
 
-        // ---- the last entry: the OLD control's types, byte for byte, under the class's version
-        var (oldTypes, oldLabels) = EntryTypes(oldCtl, classFile);
+        var (types, labels) = EntryTypes(ctl, classFile, typedefFields);
         var prefix = new MemoryStream();
-        prefix.Write(VersionBytes(oldVersion));
-        var flagAt = (int)prefix.Length;
+        prefix.Write(VersionBytes(version));
         prefix.WriteByte(0);
-        WriteTypes(prefix, oldTypes);
+        WriteTypes(prefix, types);
         var needle = prefix.ToArray();
         var last = old.AsSpan().LastIndexOf(needle);
         if (last < countAt + 4)
             throw new Refused("geneologyUnread",
-                $"the history holds no entry for version {oldVersion} with the class's current fields");
-        var p = last + needle.Length + 4 * oldLabels.Count;
-        foreach (var td in oldTypes.Take(oldLabels.Count))
-            p += DataLength(td[3], old, p);
-        var oldData = old[(last + needle.Length + 4 * oldLabels.Count)..p];
+                $"the history holds no entry for version {version} with the class's current fields");
+        return (countAt, count, last, needle.Length, types, labels);
+    }
+
+    /// <summary>Where the last entry's default data ends and its parent section starts, from
+    /// <paramref name="mapAt"/> (the index map after its types).</summary>
+    private static (int DataEnd, int ParentAt) EntryEnd(byte[] old, int mapAt, List<byte[]> types, int fields)
+    {
+        var p = mapAt + 4 * fields;
+        foreach (var td in types.Take(fields))
+            p += DataLength((td[3] == TypeDefCode ? TypedefBody(td) ?? td : td)[3], old, p);
         var parentAt = Align(p, 4);
         if (old.AsSpan(p, parentAt - p).ContainsAnyExcept((byte)0))
             throw new Refused("geneologyUnread", "the last entry's default data does not end where its types say");
-        var parent = old[parentAt..];
-        if (parent.Length < 12 || U32(parent, 0) is < 1 or > 16 || parent.AsSpan().IndexOf("PTH0"u8) < 0)
+        var parent = old.AsSpan(parentAt);
+        if (parent.Length < 12 || U32(old, parentAt) is < 1 or > 16 || parent.IndexOf("PTH0"u8) < 0)
             throw new Refused("geneologyUnread", "no parent section after the last entry");
+        // THE LAST entry, not an earlier one with the same version and fields: after the parent's
+        // path only its few trailing bytes (19 on every class seen) may follow, never another entry
+        var path = parent.IndexOf("PTH0"u8);
+        var tail = parent.Length - (path + 8 + U32(old, parentAt + path + 4));
+        if (tail is < 0 or > 32)
+            throw new Refused("geneologyUnread", "the entry for the class's fields is not the history's last");
+        return (p, parentAt);
+    }
+
+    private static byte[] AppendCore(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
+                                     string oldVersion, string newVersion, byte[] newDefaults)
+    {
+        // ---- the last entry: the OLD control's types, byte for byte, under the class's version
+        var (countAt, count, last, needleLength, oldTypes, oldLabels) = LastEntry(old, oldCtl, classFile, oldVersion);
+        const int flagAt = 8;
+        var (p, parentAt) = EntryEnd(old, last + needleLength, oldTypes, oldLabels.Count);
+        var oldData = old[(last + needleLength + 4 * oldLabels.Count)..p];
+        var parent = old[parentAt..];
 
         // ---- the new entry
         var (newTypes, newLabels) = EntryTypes(newCtl, classFile);

@@ -4,10 +4,11 @@
 // Mode U16, Rate DBL - beside Gain.ctl (DBL) and Mode.ctl (U16) typedefs; `labview` as LabVIEW's
 // export, Replace and import left the class): every field's type, the VICC and TDCC links and their
 // relative paths must be what LabVIEW wrote. Not compared, by design: the control's data space and
-// compiled code (TM80, DFDS, VICD, ...), which the file route drops for LabVIEW to derive on load,
-// and NI.Lib.Version / NI.LVClass.Geneology, which LabVIEW's bind bumped and the file route keeps (a
-// class without the bump loaded, and LabVIEW's next save left it). SKIPS where the bundled
-// interpreter is missing.
+// compiled code (TM80, DFDS, VICD, ...), which the file route drops for LabVIEW to derive on load.
+// NI.Lib.Version stays, as LabVIEW's did; NI.LVClass.Geneology is LabVIEW's byte for byte but for the
+// private data TypeDef's Flag1 - the type's modification time, the moment of the bind. A history the
+// route cannot read falls back to keeping Flag1 and history (the route before that day). SKIPS where
+// the bundled interpreter is missing.
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
@@ -123,9 +124,48 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
         Assert.Equal(labview, await Facts(lvclass));
         Assert.NotEqual(labview, await Facts(Fixture("before", "Pump", "Pump.lvclass")));
         Assert.Equal(version, Property(lvclass, "NI.Lib.Version"));
-        Assert.Equal(geneology, Property(lvclass, "NI.LVClass.Geneology"));
+        Assert.NotEqual(geneology, Property(lvclass, "NI.LVClass.Geneology"));
+        Assert.True(answer["historyEntryRewritten"]!.GetValue<bool>());
         var fields = await ClassBindTools.PrivateDataFields.ReadAsync(lvclass, 120, default);
         Assert.Equal(["Gain.ctl", "Mode.ctl", null], fields.TypedefNames);
+
+        // the history: LabVIEW's, but for the four Flag1 bytes of the class TypeDef
+        var written = LvClass.DecodeProperty(Property(lvclass, "NI.LVClass.Geneology"));
+        var expected = LvClass.DecodeProperty(Property(Fixture("labview", "Pump", "Pump.lvclass"), "NI.LVClass.Geneology"));
+        Assert.Equal(expected.Length, written.Length);
+        var differing = Enumerable.Range(0, written.Length).Where(i => written[i] != expected[i]).ToList();
+        Assert.True(differing.Count <= 4 && (differing.Count == 0 || differing[^1] - differing[0] < 4),
+            "the histories differ beyond Flag1 at " + string.Join(",", differing));
+        // and the control carries the Flag1 the history does: the entry is found again from it
+        var ctl = LvClass.Unwrap(Property(lvclass, "NI.LVClass.FlattenedPrivateDataCTL"));
+        Assert.Equal(written, ClassGeneology.ReplaceLast(written, ctl, ctl, "Pump.lvclass", version));
+        Assert.NotNull(answer["flag1"]?["after"]);
+    }
+
+    [Fact]
+    public async Task A_history_the_route_cannot_read_is_kept_with_Flag1_as_before()
+    {
+        if (!Ready()) return;
+        var root = Copy();
+        var lvclass = Path.Combine(root, "Pump", "Pump.lvclass");
+        // a history whose last entry names other fields than the control's
+        var foreign = File.ReadAllText(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures",
+            "add-class-field", "Pump-1.0.0.2.lvclass"));
+        var text = File.ReadAllText(lvclass);
+        text = ClassGeneology.Property.Replace(text, m => m.Groups[1].Value +
+            ClassGeneology.Property.Match(foreign).Groups[2].Value + m.Groups[3].Value, 1);
+        File.WriteAllText(lvclass, text);
+        var geneology = Property(lvclass, "NI.LVClass.Geneology");
+
+        var answer = JsonNode.Parse(await new ClassBindTools(null!).BindClassFieldsAsync(
+            lvclass, Bindings(root, ("Gain", "Gain.ctl"))))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        Assert.False(answer["historyEntryRewritten"]!.GetValue<bool>());
+        Assert.Contains("geneologyUnread", answer["historyKeptBecause"]!.GetValue<string>());
+        Assert.Null(answer["flag1"]);
+        Assert.Equal(geneology, Property(lvclass, "NI.LVClass.Geneology"));
     }
 
     [Fact]

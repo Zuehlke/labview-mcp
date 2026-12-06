@@ -506,7 +506,15 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             var after = await ClassBindTools.PrivateDataFields.ReadAsync(classPath, timeoutSeconds, ct: ct);
             var wanted = before.Labels.Concat(fields.Select(f => f.Name)).ToList();
             var verified = after.Unavailable is null && after.Labels.SequenceEqual(wanted) && MemberCount(classPath) == membersBefore;
-            if (!verified) File.Copy(backup, classPath, overwrite: true);
+            if (!verified)
+            {
+                // put back as it was, and let LabVIEW's provider do the add (or refuse under route "file")
+                var membersWritten = MemberCount(classPath);
+                File.Copy(backup, classPath, overwrite: true);
+                return (null, "verifyFailed",
+                    $"the written class read back with fields [{string.Join(", ", after.Labels)}] and " +
+                    $"{membersWritten} members, not as asked, so it was put back from {backup}");
+            }
             return (Json.Document(new JsonObject
             {
                 ["ok"] = verified,

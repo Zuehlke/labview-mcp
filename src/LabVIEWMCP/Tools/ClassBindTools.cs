@@ -382,9 +382,11 @@ internal sealed class ClassBindTools(LvaiConnection connection)
     /// field bound by <c>pylv-bind-typedef.py</c> as LabVIEW's Replace saves it (holder, TDCC, VICC,
     /// the cluster's and the pane's types), its data space and compiled code dropped - LabVIEW
     /// derives them on load and its next save of the class writes them back - and wrapped again
-    /// under the class's own header. Geneology and NI.Lib.Version stay: LabVIEW's own bind bumped
-    /// them, and a class without that bump loaded and kept it. The class file is the only file
-    /// written; it is backed up first and put back when the saved fields do not read bound.
+    /// under the class's own header. NI.Lib.Version stays and the last Geneology entry is rewritten
+    /// with the bound types and the new Flag1, as LabVIEW's bind wrote it; where that entry cannot be
+    /// read, history and Flag1 are kept (the route before). The class file is the only file written;
+    /// it is backed up first, and put back - LabVIEW's route then binds - when the saved fields do not
+    /// read bound.
     /// </summary>
     private async Task<(JsonObject? Answer, string? Kind, string? Detail)> BindInFileAsync(
         string classPath, List<Binding> bindings, PrivateDataFields before, int timeoutSeconds, CancellationToken ct)
@@ -408,6 +410,33 @@ internal sealed class ClassBindTools(LvaiConnection connection)
         catch (Exception e) when (e is InvalidDataException or FormatException) { return (null, "privateDataUnreadable", e.Message); }
 
         var ctlName = Path.GetFileNameWithoutExtension(classPath) + ".ctl";
+        var classFile = Path.GetFileName(classPath);
+
+        // LabVIEW's bind REWRITES the class's last Geneology entry (each bound field a TypeDef of its
+        // .ctl) and moves the private data TypeDef's Flag1, the type's modification time, in both
+        // (§10h, measured 2026-12-06). Where that entry cannot be found or read, the bind falls back
+        // to the earlier file route - Flag1 and history kept, verified by loading and accessors -
+        // rather than leave a control whose Flag1 the history does not carry.
+        var historyMatch = ClassGeneology.Property.Matches(text);
+        var versionMatch = ClassGeneology.LibVersion.Matches(text);
+        byte[]? history = null;
+        string? historyKeptBecause = null;
+        if (historyMatch.Count != 1 || versionMatch.Count != 1)
+            historyKeptBecause = $"the class file carries {historyMatch.Count} histories and {versionMatch.Count} versions";
+        else
+        {
+            try
+            {
+                history = LvClass.DecodeProperty(historyMatch[0].Groups[2].Value);
+                ClassGeneology.ReplaceLast(history, control, control, classFile, versionMatch[0].Groups[2].Value);
+            }
+            catch (Exception e) when (e is ClassGeneology.Refused or InvalidDataException or FormatException)
+            {
+                history = null;
+                historyKeptBecause = e is ClassGeneology.Refused r ? $"{r.Kind}: {r.Message}" : e.Message;
+            }
+        }
+
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-class-fields", Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(work);
         try
@@ -424,6 +453,7 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 // LabVIEW's links count from the class as a folder: Pump.lvclass\Pump.ctl -> ..\..\Gain.ctl
                 ["viPath"] = Path.Combine(classPath, ctlName),
                 ["mode"] = "classFields",
+                ["restamp"] = history is not null,
                 ["pairs"] = new JsonArray([.. bindings.Select(b => (JsonNode)new JsonObject
                 {
                     ["field"] = b.Field,
@@ -447,8 +477,25 @@ internal sealed class ClassBindTools(LvaiConnection connection)
             try { script = JsonNode.Parse(run["stdout"]?.GetValue<string>()?.Trim() ?? ""); }
             catch (JsonException) { }
 
-            var wrapped = LvClass.Rewrap(encoded.Value, await File.ReadAllBytesAsync(rebuilt, ct));
-            var edited = text[..encoded.Index] + wrapped + text[(encoded.Index + encoded.Length)..];
+            var rebuiltBytes = await File.ReadAllBytesAsync(rebuilt, ct);
+            var wrapped = LvClass.Rewrap(encoded.Value, rebuiltBytes);
+            string? historyText = null;
+            if (history is not null)
+            {
+                try
+                {
+                    historyText = LvClass.EncodeProperty(ClassGeneology.ReplaceLast(
+                        history, control, rebuiltBytes, classFile, versionMatch[0].Groups[2].Value));
+                }
+                catch (ClassGeneology.Refused r) { return (null, "geneology", $"{r.Kind}: {r.Message}"); }
+            }
+            // both edits by position, the later one first
+            var edits = new List<(int At, int Length, string With)> { (encoded.Index, encoded.Length, wrapped) };
+            if (historyText is not null)
+                edits.Add((historyMatch[0].Groups[2].Index, historyMatch[0].Groups[2].Length, historyText));
+            var edited = text;
+            foreach (var (at, length, with) in edits.OrderByDescending(e => e.At))
+                edited = edited[..at] + with + edited[(at + length)..];
             try { XDocument.Parse(edited); }
             catch (System.Xml.XmlException e) { return (null, "classEditFailed", e.Message); }
 
@@ -480,7 +527,14 @@ internal sealed class ClassBindTools(LvaiConnection connection)
             for (var i = 0; i < before.Labels.Count && verified; i++)
                 if (bindings.All(b => b.Index != i) && before.TypedefName(i) != after.TypedefName(i))
                     verified = false;
-            if (!verified) File.Copy(backup, classPath, overwrite: true);
+            if (!verified)
+            {
+                // put back as it was, and let LabVIEW's route do the bind (or refuse under route "file")
+                File.Copy(backup, classPath, overwrite: true);
+                return (null, "verifyFailed",
+                    "the written class did not read back with every asked field bound and the rest as " +
+                    $"before, so it was put back from {backup}");
+            }
 
             var accessors = AccessorCount(classPath);
             return (new JsonObject
@@ -490,6 +544,9 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 ["lvclassPath"] = classPath,
                 ["boundFields"] = perField,
                 ["dataSpaceDropped"] = script?["dataSpaceDropped"]?.DeepClone(),
+                ["flag1"] = script?["flag1"]?.DeepClone(),
+                ["historyEntryRewritten"] = historyText is not null,
+                ["historyKeptBecause"] = historyKeptBecause,
                 ["accessorsAlreadyPresent"] = accessors,
                 ["accessorWarning"] = accessors > 0
                     ? "This class already has accessors, and they were generated BEFORE the " +

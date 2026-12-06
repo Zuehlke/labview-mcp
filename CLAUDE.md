@@ -455,8 +455,10 @@ bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing; written INTO THE `.lvclass` with
   no LabVIEW and no project by default (2026-12-06; the private data control's data space is
-  dropped, and LabVIEW derives it on load; the project open and active until then, and still
-  where LabVIEW holds the class, `fileRouteSkipped`, `docs/lvclass-creation.md` §10h);
+  dropped, and LabVIEW derives it on load; the last Geneology entry is rewritten and `Flag1`
+  moved as LabVIEW's bind does, the history kept where it cannot be read; the project open and
+  active until then, and still where LabVIEW holds the class, `fileRouteSkipped`,
+  `docs/lvclass-creation.md` §10h);
 - constants: `lvai_bind_typedef_constants` for one feeding a subVI call - written INTO THE FILE
   with no LabVIEW and no project by default (2026-12-06; LabVIEW's helper with an active project
   until then, and still where the file route refuses, `fileRouteSkipped`; a BDEx count left
