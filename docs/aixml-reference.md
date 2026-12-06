@@ -2847,7 +2847,11 @@ LabVIEW bound itself (Use Config.vi, Replace'd from Config.ctl and saved):
   (rsrcID 3403 on the panel, 3411 on the diagram);
 - the BODY is the old record. It gets partID 8010, the inner type WITHOUT its label, a blank label
   of its own, and `savedSize` = minus the holder's top-left. On the panel its parts sit below the
-  holder's label;
+  holder's label. Since 2026-12-06 `savedSize` is written only where the body had one or is a
+  cluster: LabVIEW writes none on a scalar body, on the diagram (Gain.ctl) or on the panel. The
+  holder takes the old record's place among its siblings, after typeDesc and dsw, as LabVIEW
+  keeps it. Both were measured for the file bind of an existing VI (`docs/typedef-constants.md`
+  §3c), which uses this code;
 - `TDCC` in LIfp and LIbd names the `.ctl` and the holders' uids (LinkOffsetList), and `VICC` in
   LIvi names the `.ctl` with its TypeDef.
 

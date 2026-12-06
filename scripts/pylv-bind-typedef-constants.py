@@ -1,0 +1,388 @@
+"""Bind block diagram CONSTANTS wired into a subVI call to the TYPEDEF the call's terminal
+carries, in an EXTRACTED bundle (pylabview readRSRC -x), as LabVIEW's {LV.Constant} Replace from
+the .ctl saves it - with no LabVIEW.
+
+    python -I pylv-bind-typedef-constants.py <main.xml> <spec.json>
+
+spec.json: {"viPath": "<the VI's own path>", "subVi": "Sub.vi",
+            "pairs": [{"terminal": "Config in", "constant": "Config in"}, ...]}
+- subVi: the call's VI name, bare or qualified (a library or class member);
+- each terminal's .ctl is read off the CALLEE: its pane control of that label and the TDCC link
+  binding it; each constant is found by its LABEL.
+
+What LabVIEW changes, measured 2026-12-06 on LabVIEW 2026 by a diff of a caller it had saved
+plain against the same caller after lvai_bind_typedef_constants (docs/typedef-constants.md §3c):
+
+- the constant's record becomes a typedef HOLDER, exactly as the composer writes a ctl= constant
+  (aixml2vi.Composer.bind_typedef_instances, read off LabVIEW's own binding on 2026-12-05): holder
+  ddo class typeDef, the old label (masterPart 8010), a glyph cosm, the BODY - the old record,
+  partID 8010, typed with the inner type unlabelled - and the old annex; the dco is typed with the
+  TypeDef;
+- TDCC in LIbd naming the .ctl and the holder's uid, after the existing records; VICC in LIvi,
+  before the first VIVI, ONLY for a .ctl whose TypeDef no instance equals (Config.ctl, whose own
+  cluster is labelled `Config` while the instance is `Config in`, got one; Gain.ctl, labelled as
+  its instance, none);
+- the coercion dot on the call's input goes (term objFlags 0x40000, the iUseDCO's dsw 1024);
+- the type table: the VICC type before the callee's pane type, the holders' types at the end of
+  the heap types; LabVIEW also renumbers every heap type in walk order and the replaced objects'
+  uids, neither of which this script reproduces (the content is the same);
+- BDEx (a big-endian count, one 4-byte entry per record) gains one zero entry per holder: 1 -> 3
+  for two binds. A stale count was "VI has an error of type 200" on load, with everything else
+  equal to LabVIEW's file;
+- InStBit13, a new Signature and RTSG Guid. Not reproduced: Field50Hash and Field78Hash.
+
+What it REFUSES (exit 2, `CANNOT BIND (<kind>): ...`), so the server can let LabVIEW do it: a call
+or a constant it cannot find or that is ambiguous, a terminal that is no typedef, a typedef owned
+by a library, holding a typedef, or an array, a constant that is not of the terminal's type, a
+constant already bound.
+
+Prints one JSON object: {"bound": [{terminal, constant, typedefPath, dots}]}.
+"""
+import copy
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "aixml-pylabview"))
+import aixml2vi  # noqa: E402
+import lvheap  # noqa: E402
+import resolve  # noqa: E402
+import vi2aixml  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("pylv_set_representation", os.path.join(HERE, "pylv-set-representation.py"))
+rep = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rep)
+
+Refusal = rep.Refusal
+TID = re.compile(r"TypeID\((\d+)\)")
+LINK_ATTRS = {"LinkSaveFlag": "0", "VILinkLibVersion": "1", "VILinkFieldA": "0", "VILinkField4": "1",
+              "VILinkFieldB": "", "VILinkFieldC": "", "VILinkFieldD": "0", "TypedLinkFlags": "0"}
+
+
+def heap_refs(root):
+    """Every element of a heap whose text is a heap type reference, TypeID(n)."""
+    return [e for e in root.iter() if e.text and TID.fullmatch(e.text.strip())]
+
+
+def qual_of(rec):
+    return [s.text or "" for s in rec.findall("LinkSaveQualName/String")]
+
+
+def path_of(rec, vi_file):
+    pref = rec.find("LinkSavePathRef")
+    comps = [s.text or "" for s in pref.findall("String")]
+    kind = int(pref.get("TpVal") or 0)
+    path = vi2aixml.link_target_text((kind, comps), vi_file)
+    if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
+        path = comps[0] + ":\\" + "\\".join(comps[1:])
+    return os.path.normpath(path)
+
+
+class Bind(rep.Edit):
+    def __init__(self, main_xml, vi_file):
+        super().__init__(main_xml)
+        self.vi_file = vi_file
+        self.bound = []
+        self.binds = []            # (dco, ddo, td, ctl path)
+        self.new_heap = []         # trees appended after the heap slice, in order
+        self.uids = {int(e.get("uid")) for r in (self.fp, self.bd) for e in r.iter() if (e.get("uid") or "").isdigit()}
+        muid = self.bundle.main.find("MUID/Section")
+        self.next_uid = max(self.uids | {int(muid.get("Value")) if muid is not None else 0}) + 1
+
+    # ---- the call and its callee
+    def call(self, sub_vi):
+        bdhp = self.bundle.main.find("LIbd/Section/BDHP")
+        recs = [r for r in (bdhp if bdhp is not None else []) if r.tag == "IUVI"]
+        want = sub_vi.lower()
+        hits = [r for r in recs if ":".join(qual_of(r)).lower() == want
+                or (qual_of(r) and qual_of(r)[-1].lower() == want)]
+        names = sorted({":".join(qual_of(r)) for r in recs})
+        if not hits:
+            raise Refusal("subViNotOnDiagram", "no call of %r on the diagram (%s)" % (sub_vi, ", ".join(names) or "none"))
+        if len({":".join(qual_of(r)) for r in hits}) > 1:
+            raise Refusal("subViNameAmbiguous", "%r matches %s" % (sub_vi, ", ".join(sorted({":".join(qual_of(r)) for r in hits}))))
+        rec = hits[0]
+        nodes = [int(o.text, 16) for r in hits for o in r.findall("LinkOffsetList/Offset")]
+        return path_of(rec, self.vi_file), nodes, ":".join(qual_of(rec))
+
+    def callee_typedefs(self, callee):
+        """{terminal label: .ctl path} of the callee's pane controls bound to a typedef."""
+        if not os.path.isfile(callee):
+            raise Refusal("calleeMissing", "the callee %s is not on disk" % callee)
+        tmp = tempfile.mkdtemp(prefix="bindc_")
+        try:
+            b = lvheap.Bundle(lvheap.extract(callee, tmp))
+            links = vi2aixml.typedef_links_by_uid(b.main, callee)
+            out = {}
+            for dco in b.fp.iter():
+                if dco.get("class") != "fPDCO" or dco.find("ddo") is None:
+                    continue
+                if not int(dco.findtext("objFlags") or 0) & 0x10000:
+                    continue
+                ddo = dco.find("ddo")
+                path = links.get(ddo.get("uid"))
+                out[aixml2vi.vi_label(ddo)] = path
+            return out
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- the adapter the composer's holder code runs on
+    def alloc(self):
+        while self.next_uid in self.uids:
+            self.next_uid += 1
+        self.uids.add(self.next_uid)
+        return self.next_uid
+
+    def heap_tid(self, tree):
+        self.new_heap.append(copy.deepcopy(tree))
+        return len(self.trees) - self.bundle.index_shift + 1 + len(self.new_heap)
+
+    # ---- one pair
+    def prepare(self, terminal, label, ctl, nodes):
+        if ctl is None:
+            raise Refusal("terminalNotTypedef", "the callee's %r is bound to no typedef" % terminal)
+        dco = self.find_constant(label)
+        ddo = dco.find("ddo")
+        if ddo.get("class") == "typeDef":
+            raise Refusal("alreadyBound", "%r is a typedef instance already" % label)
+        tree = self.bundle.heap_type_tree(rep.tid(dco), snapshot=True)
+        td, libs, why = aixml2vi.ctl_typedef(ctl)
+        if td is None:
+            raise Refusal("notTypedef", "%s: %s" % (ctl, why))
+        if libs:
+            raise Refusal("libraryTypedef", "%s is a member of %s: its link names the library" % (ctl, ":".join(libs)))
+        inner = next((c for c in td if c.tag == "TypeDesc"), None)
+        if inner is None or any(e.get("Type") == "TypeDef" for e in inner.iter()):
+            raise Refusal("nestedTypedef", "%s holds a typedef of its own" % ctl)
+        if inner.get("Type") == "Array" or tree.get("Type") == "Array":
+            raise Refusal("arrayTypedef", "%r: an array typedef is not bound in the file" % label)
+        if aixml2vi._type_shape(inner) != aixml2vi._type_shape(tree):
+            raise Refusal("typeMismatch", "%r is not of the type %s defines" % (label, os.path.basename(ctl)))
+        term = self.parent.get(dco)
+        sig = self.signal_of(term)
+        sinks = [self.by_uid.get(e.get("uid")) for e in sig.find("termList")][1:] if sig is not None else []
+        if not any(self.parent.get(self.parent.get(t)) is not None
+                   and int(self.parent.get(self.parent.get(t)).get("uid") or -1) in nodes for t in sinks if t is not None):
+            raise Refusal("constantNotWired", "%r is not wired into a call of the subVI" % label)
+        inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
+        # Nested right after Type, as LabVIEW's own TypeDefs have it: the type table merges
+        # identical types by their XML text, and with Nested last the TypeDef came out a second
+        # flat type beside the callee's identical one - and LabVIEW refused the VI ("error of
+        # type 200", 2026-12-06)
+        body = ET.Element("TypeDesc", {"Type": tree.get("Type"), "Nested": "True"})
+        for k, v in tree.attrib.items():
+            if k not in ("Type", "Nested"):
+                body.set(k, v)
+        body.extend(copy.deepcopy(list(tree)))
+        inst.append(body)
+        for lab in td.findall("Label"):
+            inst.append(copy.deepcopy(lab))
+        self.binds.append((dco, ddo, inst, ctl, td))
+        self.bound.append({"terminal": terminal, "constant": label, "typedefPath": ctl, "_sig": sig})
+
+    # ---- all of them
+    def apply(self):
+        before = {int(TID.fullmatch(e.text.strip()).group(1)) for r in (self.fp, self.bd) for e in heap_refs(r)}
+        composer = aixml2vi.Composer.__new__(aixml2vi.Composer)
+        composer.typedef_binds = [("bd", dco, ddo, inst, ctl.replace("\\", "\\5C")) for dco, ddo, inst, ctl, _ in self.binds]
+        composer.heap_tid = self.heap_tid
+        composer.alloc = self.alloc
+        aixml2vi.Composer.bind_typedef_instances(composer)
+        holders = {}
+        for (dco, ddo, inst, ctl, td), b in zip(self.binds, self.bound):
+            holder = dco.find("ddo")
+            holders.setdefault(os.path.normcase(ctl), (ctl, td, [], []))[2].append(int(holder.get("uid")))
+            holders[os.path.normcase(ctl)][3].append(inst)
+            b["dots"] = self.clear_dots(b.pop("_sig"), inst)
+        self.drop_unused(before)
+        self.write_links(holders)
+
+    def clear_dots(self, sig, inst):
+        if sig is None:
+            return []
+        terms = [self.by_uid.get(e.get("uid")) for e in sig.find("termList")]
+        dots = []
+        for t in terms[1:]:
+            node = self.parent.get(self.parent.get(t)) if t is not None else None
+            if node is None or node.get("class") != "iUse" or t.find("dco") is None:
+                continue
+            want = self.bundle.heap_type_tree(rep.tid(t.find("dco")), snapshot=True)
+            dsw = aixml2vi.call_input_dot(inst, want)
+            self.set_dot(t, t.find("dco"), dsw)
+            dots.append({"uid": t.get("uid"), "dot": bool(dsw)})
+        state = sig.find("state")
+        if state is not None:
+            coerced = any(int(t.findtext("objFlags") or 0) & rep.DOT_FLAG for t in terms if t is not None)
+            s = int(state.text)
+            state.text = str(s | rep.COERCED_SIGNAL if coerced else s & ~rep.COERCED_SIGNAL)
+        return dots
+
+    def drop_unused(self, before):
+        """Heap types only the replaced records used go, the rest close up - as LabVIEW's save
+        leaves no type behind that nothing references."""
+        shift = self.bundle.index_shift
+        for i, tree in enumerate(self.new_heap):
+            self.trees[len(self.trees) + 1] = tree
+        refs = [e for r in (self.fp, self.bd) for e in heap_refs(r)]
+        after = {int(TID.fullmatch(e.text.strip()).group(1)) for e in refs}
+        gone = sorted(before - after)
+        if not gone:
+            return
+        heap_ids = sorted(i - shift + 1 for i in self.trees if i >= shift)
+        keep = [h for h in heap_ids if h not in gone]
+        renum = {old: new for new, old in enumerate(keep, 1)}
+        for e in refs:
+            e.text = "TypeID(%d)" % renum[int(TID.fullmatch(e.text.strip()).group(1))]
+        top = {i: t for i, t in self.trees.items() if i < shift}
+        for old in keep:
+            top[shift + renum[old] - 1] = self.trees[shift + old - 1]
+        self.trees = top
+
+    def write_links(self, holders):
+        main = self.bundle.main
+        lvin = main.find("LIvi/Section/LVIN")
+        bdhp = main.find("LIbd/Section/BDHP")
+        res = resolve.Resolver()
+        vicc = []
+        for ctl, td, uids, insts in holders.values():
+            ref = res.ref(ctl, self.vi_file)
+            qual = [l.get("Text") or "" for l in td.findall("Label")]
+            old = next((r for r in bdhp if r.tag == "TDCC" and qual_of(r) == qual), None)
+            if old is not None:
+                ol = old.find("LinkOffsetList")
+                offs = sorted({int(o.text, 16) for o in ol} | set(uids))
+                for o in list(ol):
+                    ol.remove(o)
+                for u in offs:
+                    ET.SubElement(ol, "Offset").text = "0x%04X" % u
+            else:
+                rec = ET.SubElement(bdhp, "TDCC", dict(LINK_ATTRS))
+                self.qual_path(rec, qual, ref)
+                ET.SubElement(rec, "TypeDesc", {"TypeID": "0"})
+                ol = ET.SubElement(rec, "LinkOffsetList")
+                for u in sorted(uids):
+                    ET.SubElement(ol, "Offset").text = "0x%04X" % u
+                ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
+            exists = lvin is not None and any(r.tag == "VICC" and qual_of(r) == qual for r in lvin)
+            equal = any(aixml2vi._type_shape(i, top=False) == aixml2vi._type_shape(td, top=False) for i in insts)
+            if lvin is not None and not exists and not equal:
+                vicc.append((qual, ref, copy.deepcopy(td)))
+        if vicc:
+            self.insert_vicc(lvin, vicc)
+
+    @staticmethod
+    def qual_path(rec, qual, ref):
+        q = ET.SubElement(rec, "LinkSaveQualName")
+        for x in qual:
+            ET.SubElement(q, "String").text = x
+        pr = ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": ref[0]})
+        for c in ref[1]:
+            ET.SubElement(pr, "String").text = c or None
+
+    def insert_vicc(self, lvin, vicc):
+        """VICC records before the first VIVI, their types before that VIVI's - every
+        consolidated id from there on, and the heap slice, move up."""
+        kids = list(lvin)
+        first_vivi = next((r for r in kids if r.tag == "VIVI"), None)
+        at_cons = int(first_vivi.find("TypeDesc").get("TypeID")) if first_vivi is not None else self.bundle.index_shift
+        k = len(vicc)
+        refs = [e for e in self.bundle.main.iter("TypeDesc")
+                if e.get("TypeID") is not None and self.bundle.main.find("VCTP") is not None]
+        vctp = self.bundle.main.find("VCTP")
+        inside = set(id(e) for e in vctp.iter()) if vctp is not None else set()
+        for e in refs:
+            if id(e) in inside:
+                continue
+            t = int(e.get("TypeID"))
+            if t >= at_cons and e.get("TypeID") != "0":
+                e.set("TypeID", str(t + k))
+        self.trees = {(i + k if i >= at_cons else i): t for i, t in self.trees.items()}
+        pos = kids.index(first_vivi) if first_vivi is not None else len(kids)
+        for n, (qual, ref, td) in enumerate(vicc):
+            self.trees[at_cons + n] = td
+            rec = ET.Element("VICC", dict(LINK_ATTRS))
+            self.qual_path(rec, qual, ref)
+            ET.SubElement(rec, "TypeDesc", {"TypeID": str(at_cons + n)})
+            lvin.insert(pos + n, rec)
+        dthp = self.bundle.main.find("DTHP/Section/TypeDescSlice")
+        if dthp is not None and int(dthp.get("IndexShift")) >= at_cons:
+            dthp.set("IndexShift", str(int(dthp.get("IndexShift")) + k))
+        self.bundle.index_shift += k
+
+    def write_types(self):
+        """The type table as the representation script rebuilds it, then the BDPW salt: the
+        flat id of CPC2's type, which the VICC insertion may have moved."""
+        super().write_types()
+        pw = self.bundle.main.find("BDPW/Section/Password")
+        cpc2 = self.bundle.main.find("CPC2/Section/TypeDesc")
+        top = self.bundle.main.find("VCTP/Section/TopLevel")
+        if pw is not None and pw.get("SaltSource") == "CPC2" and cpc2 is not None and top is not None:
+            want = cpc2.get("TypeID")
+            hit = next((t for t in top if t.get("Index") == want), None)
+            if hit is not None:
+                pw.set("SaltFlatTypeID", hit.get("FlatTypeID"))
+
+    def save(self):
+        shift = self.bundle.index_shift
+        dthp = self.bundle.main.find("DTHP/Section/TypeDescSlice")
+        if dthp is not None:
+            dthp.set("Count", str(sum(1 for i in self.trees if i >= shift)))
+        muid = self.bundle.main.find("MUID/Section")
+        if muid is not None:
+            muid.set("Value", str(max(self.uids)))
+        self.grow_extra(len(self.binds))
+        super().save()
+
+    def grow_extra(self, k):
+        """BDEx: a big-endian count and one 4-byte entry per record, LabVIEW's save adds one
+        zero entry per typedef holder (1 -> 3 for two binds). A stale count breaks the load
+        ("VI has an error of type 200"); an unreadable block is written empty, as the
+        composer writes it, which LabVIEW loads."""
+        sec = self.bundle.main.find("BDEx/Section")
+        if not k or sec is None or not sec.get("File"):
+            return
+        path = os.path.join(self.dir, sec.get("File"))
+        with open(path, "rb") as f:
+            data = f.read()
+        n = int.from_bytes(data[:4], "big") if len(data) >= 4 else -1
+        if n >= 0 and len(data) == 4 + 4 * n:
+            data = (n + k).to_bytes(4, "big") + data[4:] + b"\0" * (4 * k)
+        else:
+            data = b"\0" * 4
+        with open(path, "wb") as f:
+            f.write(data)
+
+
+def main(argv):
+    main_xml, spec_file = argv[1], argv[2]
+    with open(spec_file, encoding="utf-8") as f:
+        spec = json.load(f)
+    try:
+        bind = Bind(main_xml, spec["viPath"])
+        callee, nodes, name = bind.call(spec["subVi"])
+        typedefs = bind.callee_typedefs(callee)
+        for pair in spec["pairs"]:
+            term = pair["terminal"]
+            if term not in typedefs:
+                raise Refusal("terminalNotFound", "%s has no pane terminal %r (%s)" % (name, term, ", ".join(sorted(typedefs))))
+            bind.prepare(term, pair.get("constant") or term, typedefs[term], nodes)
+        bind.apply()
+        bind.save()
+    except Refusal as r:
+        print("CANNOT BIND (%s): %s" % (r.kind, r), file=sys.stderr)
+        return 2
+    except lvheap.RawTypeError as e:
+        print("CANNOT BIND (typeTable): %s" % e, file=sys.stderr)
+        return 2
+    print(json.dumps({"subVi": name, "callee": callee, "bound": bind.bound}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

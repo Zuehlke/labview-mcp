@@ -449,7 +449,10 @@ fails the call (`failedAtStep: controlLook`). For EXISTING code,
 bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing;
-- constants: `lvai_bind_typedef_constants` for one feeding a subVI call; any other (into
+- constants: `lvai_bind_typedef_constants` for one feeding a subVI call - written INTO THE FILE
+  with no LabVIEW and no project by default (2026-12-06; LabVIEW's helper with an active project
+  until then, and still where the file route refuses, `fileRouteSkipped`; a BDEx count left
+  stale broke the load as "error of type 200", `docs/typedef-constants.md` §3c); any other (into
   `Bundle By Name`, a queue's element type) `lvai_swap_subvis constantsJson` with the `.ctl`;
 - a VI's own pane: `lvai_bind_pane_typedef` - with the `.lvclass` for a class member, with only
   `projectPath` for any other VI (taken from the fork 2026-11-27 and measured here that day; it

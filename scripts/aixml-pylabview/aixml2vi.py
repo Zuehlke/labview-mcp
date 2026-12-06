@@ -3669,8 +3669,12 @@ class Composer:
                 ET.SubElement(glyph, "fgColor").text = "00464646"
 
             # the BODY: the old record, a part of the holder now, with a blank label of its own
+            # the holder takes the record's place: a bDConstDCO LabVIEW saved keeps typeDesc and
+            # dsw BEFORE its ddo, and its Replace leaves them there (2026-12-06,
+            # pylv-bind-typedef-constants.py)
+            at = list(outer).index(ddo)
             outer.remove(ddo)
-            outer.insert(0 if outer.find("objFlags") is None else 1, holder)
+            outer.insert(at, holder)
             ddo.tag = "SL__arrayElement"
             ddo.set("uid", str(self.alloc()))
             if flags & FP_HIDDEN_BIT:
@@ -3714,10 +3718,13 @@ class Composer:
                 rs.text = "3403" if fp else "3411"
             parts.set("elements", str(len(parts)))
             ddo.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(inner)
+            # savedSize on a body that has one, or is a cluster: LabVIEW's Replace of a SCALAR
+            # constant wrote none (Gain.ctl into a DBL constant, 2026-12-06)
             ss = ddo.find("savedSize")
-            if ss is None:
+            if ss is None and ddo.get("class") == "stdClust":
                 ss = ET.SubElement(ddo, "savedSize")
-            ss.text = "(%d, %d, %d, %d)" % (-t, -l, -t, -l)
+            if ss is not None:
+                ss.text = "(%d, %d, %d, %d)" % (-t, -l, -t, -l)
             hparts.append(ddo)
             if annex is not None:
                 hparts.append(annex)
