@@ -214,7 +214,9 @@ specification, not a suggestion:
    refuses it by default and that refusal is correct — recreating a class writes a document with no
    members and drops every VI it owns. **A class that already exists gets a NEW FIELD with
    `lvai_add_class_field`** (`lvclassPath`, `fields` as `<type>.<name>[=<default>]`,
-   `classFieldsJson` for objects, `projectPath`): it appends, and every member stays. Then `lvai_create_accessors` with
+   `classFieldsJson` for objects, `projectPath`): it appends, and every member stays. Scalar fields go
+   into the FILE with no LabVIEW (`route: "file"` in the answer); keep the class's project CLOSED
+   for that, or it falls back to the provider (`fileRouteSkipped`). Then `lvai_create_accessors` with
    `fromField` = the answer's `nextFromField` - `-1` resumes from the MEMBER count, which is
    wrong on a class that has methods.
 

@@ -160,6 +160,9 @@ internal static class LvClass
     /// </summary>
     public static byte[] DecodeProperty(string propertyText) => Decode(Unescape(propertyText));
 
+    /// <summary>The inverse of <see cref="DecodeProperty"/>: bytes as XML-escaped property text.</summary>
+    public static string EncodeProperty(ReadOnlySpan<byte> data) => Escape(Encode(data));
+
     public static byte[] Unwrap(string propertyText)
     {
         var blob = DecodeProperty(propertyText);

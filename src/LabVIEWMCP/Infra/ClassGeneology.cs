@@ -1,0 +1,318 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+
+namespace LabVIEWMcp.Infra;
+
+/// <summary>
+/// A class's MUTATION HISTORY - the decoded <c>NI.LVClass.Geneology</c> property - and the entry
+/// LabVIEW appends to it when fields are added (lvai_add_class_field's file route,
+/// docs/lvclass-creation.md §10i). Read off LabVIEW 2026's own adds on 2026-12-06: Pump.lvclass at
+/// 1.0.0.1 with Gain/Mode/Rate, then two fields, then four with non-zero defaults; the blob after
+/// each add is what <see cref="Append"/> rebuilds byte for byte from the blob before and LabVIEW's
+/// new private data control (ClassGeneologyTests).
+///
+/// THE LAYOUT, all big-endian:
+/// - a header: u32 name count, the class's qualified name as Pascal strings, padding to an even
+///   offset, an empty path (<c>PTH0</c>, u32 0), four zero bytes and padding to 4 - then the u32
+///   ENTRY COUNT (header measured on 22 classes, plain and library members, 2026-12-06);
+/// - per class version one entry, starting at an even offset: the version as four u16
+///   (1.0.0.2), one byte (0 in every entry seen), u32 type count and that many flattened type
+///   descriptors - the fields in cluster order, then the private data TypeDef whose cluster names
+///   them by index into this list - then u16 1 and u16 the TypeDef's index, u32 field count and
+///   one i32 per field: its index in the PREVIOUS version, -1 for a new field. Then the cluster's
+///   DEFAULT DATA flattened (a DBL 1.5 as 3FF8..., a string as u32 length and bytes, a bool one
+///   byte, an empty path PTH0 00000004 0000 0000), zero padding to a 4-byte offset of the blob, and
+///   the PARENT section (u32 name count, the parent's name, its path and a version), which
+///   this copies from the last entry.
+///
+/// What it refuses (<see cref="Refused"/>), so the caller can let LabVIEW do the add: a blob it
+/// cannot place the last entry in (its types must be the OLD control's, byte for byte), and any
+/// field that is not a plain scalar - a typedef, a cluster, an array, an object.
+/// </summary>
+internal static class ClassGeneology
+{
+    internal sealed class Refused(string kind, string message) : Exception(message)
+    {
+        public string Kind { get; } = kind;
+    }
+
+    /// <summary>The history's encoded text in a .lvclass: group 2.</summary>
+    internal static readonly System.Text.RegularExpressions.Regex Property = new(
+        """(<Property Name="NI\.LVClass\.Geneology" Type="Xml"><String>\s*<Name></Name>\s*<Val>)([^<]*)(</Val>)""");
+
+    /// <summary>The class version (<c>NI.Lib.Version</c>): group 2.</summary>
+    internal static readonly System.Text.RegularExpressions.Regex LibVersion = new(
+        """(<Property Name="NI\.Lib\.Version" Type="Str">)([^<]*)(</Property>)""");
+
+    /// <summary>The private data control's text: group 2.</summary>
+    internal static readonly System.Text.RegularExpressions.Regex PrivateData = new(
+        """(<Property Name="NI\.LVClass\.FlattenedPrivateDataCTL" Type="Bin">)([^<]*)(</Property>)""");
+
+    private const byte TypeDefCode = 0xF1;
+    private const byte ClusterCode = 0x50;
+
+    private static int U16(byte[] b, int at) => BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at, 2));
+    private static int U32(byte[] b, int at) => checked((int)BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at, 4)));
+    private static int Align(int at, int to) => (at + to - 1) / to * to;
+
+    /// <summary>The flattened type descriptors of a control's consolidated type list (VCTP).</summary>
+    public static List<byte[]> ConsolidatedTypes(byte[] ctl)
+    {
+        var block = RsrcMap.Blocks(ctl, "VCTP") is { Count: > 0 } blocks ? blocks[0]
+            : throw new Refused("noTypeTable", "the control has no consolidated type list (VCTP)");
+        byte[] raw;
+        using (var z = new ZLibStream(new MemoryStream(block, 4, block.Length - 4), CompressionMode.Decompress))
+        using (var o = new MemoryStream())
+        {
+            z.CopyTo(o);
+            raw = o.ToArray();
+        }
+        var count = U32(raw, 0);
+        var at = 4;
+        var types = new List<byte[]>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var length = U16(raw, at);
+            if (length < 4 || at + length > raw.Length)
+                throw new Refused("typeTableUnread", $"type descriptor {i} of the control does not parse");
+            types.Add(raw[at..(at + length)]);
+            at += length;
+        }
+        return types;
+    }
+
+    /// <summary>
+    /// The type list of a history entry for a private data control: its fields' descriptors in
+    /// cluster order, then the class's TypeDef with the cluster's indices renumbered into that list.
+    /// Also the field labels.
+    /// </summary>
+    public static (List<byte[]> Types, List<string> Labels) EntryTypes(byte[] ctl, string classFile)
+    {
+        var types = ConsolidatedTypes(ctl);
+        foreach (var td in types)
+        {
+            if (td[3] != TypeDefCode) continue;
+            var names = new List<string>();
+            var at = 8;
+            var n = U32(td, at);
+            at += 4;
+            for (var i = 0; i < n; i++)
+            {
+                names.Add(Encoding.Latin1.GetString(td, at + 1, td[at]));
+                at += 1 + td[at];
+            }
+            if (names.Count != 2 || !string.Equals(names[0], classFile, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (td[at + 3] != ClusterCode)
+                throw new Refused("notPrivateData", "the class's TypeDef holds no cluster");
+            var fields = U16(td, at + 4);
+            var entry = new List<byte[]>(fields + 1);
+            var labels = new List<string>(fields);
+            var typedef = (byte[])td.Clone();
+            for (var i = 0; i < fields; i++)
+            {
+                var field = types[U16(td, at + 6 + 2 * i)];
+                if (!IsScalar(field[3]))
+                    throw new Refused("fieldType",
+                        $"field {i} is of type 0x{field[3]:X2}; only plain scalar fields are written in the file");
+                entry.Add(field);
+                labels.Add(Label(field));
+                BinaryPrimitives.WriteUInt16BigEndian(typedef.AsSpan(at + 6 + 2 * i, 2), (ushort)i);
+            }
+            entry.Add(typedef);
+            return (entry, labels);
+        }
+        throw new Refused("notPrivateData", $"the control carries no TypeDef of {classFile}");
+    }
+
+    /// <summary>numerics (incl. complex), enums, boolean, string, path.</summary>
+    private static bool IsScalar(byte code) => code is (>= 0x01 and <= 0x0E) or (>= 0x15 and <= 0x18) or 0x21 or 0x30 or 0x32;
+
+    /// <summary>A scalar descriptor's label: the Pascal string that ends it when flag 0x40 is set.</summary>
+    private static string Label(byte[] td)
+    {
+        if ((td[2] & 0x40) == 0) return "";
+        for (var start = td.Length - 1; start >= 4; start--)
+        {
+            var n = td[start];
+            if (start + 1 + n == td.Length || start + 2 + n == td.Length && td[^1] == 0)
+                if (n > 0 && td.AsSpan(start + 1, n).ToArray().All(c => c >= 0x20))
+                    return Encoding.Latin1.GetString(td, start + 1, n);
+        }
+        return "";
+    }
+
+    /// <summary>How many bytes the flattened default of a scalar field takes at <paramref name="at"/>.</summary>
+    private static int DataLength(byte code, byte[] data, int at) => code switch
+    {
+        0x01 or 0x05 or 0x15 or 0x21 => 1,
+        0x02 or 0x06 or 0x16 => 2,
+        0x03 or 0x07 or 0x09 or 0x17 => 4,
+        0x04 or 0x08 or 0x0A or 0x0C or 0x18 => 8,
+        0x0B or 0x0D => 16,
+        0x0E => 32,
+        0x30 => 4 + U32(data, at),
+        0x32 => 8 + U32(data, at + 4),
+        _ => throw new Refused("fieldType", $"no default data length for type 0x{code:X2}"),
+    };
+
+    /// <summary>The version text as the entry's four u16.</summary>
+    public static byte[] VersionBytes(string version)
+    {
+        var parts = version.Split('.');
+        if (parts.Length != 4 || !parts.All(p => ushort.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
+            throw new Refused("badVersion", $"'{version}' is no four-part class version");
+        var b = new byte[8];
+        for (var i = 0; i < 4; i++)
+            BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(2 * i), ushort.Parse(parts[i], CultureInfo.InvariantCulture));
+        return b;
+    }
+
+    /// <summary>LabVIEW's next version on a field add: the last part counted up (1.0.0.1 -> 1.0.0.2).</summary>
+    public static string NextVersion(string version)
+    {
+        VersionBytes(version);
+        var parts = version.Split('.');
+        parts[3] = (int.Parse(parts[3], CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
+        return string.Join('.', parts);
+    }
+
+    /// <summary>
+    /// The history with the entry for <paramref name="newCtl"/> appended: its fields mapped onto the
+    /// old ones by position (they are appended), the old defaults kept and <paramref name="newDefaults"/>
+    /// (the new fields' flattened defaults, in order) after them.
+    /// </summary>
+    public static byte[] Append(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
+                                string oldVersion, string newVersion, byte[] newDefaults)
+    {
+        try
+        {
+            return AppendCore(old, oldCtl, newCtl, classFile, oldVersion, newVersion, newDefaults);
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new Refused("geneologyUnread", "the class's history does not parse: " + e.Message);
+        }
+    }
+
+    private static byte[] AppendCore(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
+                                     string oldVersion, string newVersion, byte[] newDefaults)
+    {
+        // ---- the header, to the entry count
+        var at = 4;
+        for (var k = U32(old, 0); k > 0; k--) at += 1 + old[at];
+        at = Align(at, 2);
+        if (Encoding.ASCII.GetString(old, at, 4) != "PTH0")
+            throw new Refused("geneologyUnread", "no path where the history's header has one");
+        var countAt = Align(at + 8 + U32(old, at + 4) + 4, 4);
+        var count = U32(old, countAt);
+
+        // ---- the last entry: the OLD control's types, byte for byte, under the class's version
+        var (oldTypes, oldLabels) = EntryTypes(oldCtl, classFile);
+        var prefix = new MemoryStream();
+        prefix.Write(VersionBytes(oldVersion));
+        var flagAt = (int)prefix.Length;
+        prefix.WriteByte(0);
+        WriteTypes(prefix, oldTypes);
+        var needle = prefix.ToArray();
+        var last = old.AsSpan().LastIndexOf(needle);
+        if (last < countAt + 4)
+            throw new Refused("geneologyUnread",
+                $"the history holds no entry for version {oldVersion} with the class's current fields");
+        var p = last + needle.Length + 4 * oldLabels.Count;
+        foreach (var td in oldTypes.Take(oldLabels.Count))
+            p += DataLength(td[3], old, p);
+        var oldData = old[(last + needle.Length + 4 * oldLabels.Count)..p];
+        var parentAt = Align(p, 4);
+        if (old.AsSpan(p, parentAt - p).ContainsAnyExcept((byte)0))
+            throw new Refused("geneologyUnread", "the last entry's default data does not end where its types say");
+        var parent = old[parentAt..];
+        if (parent.Length < 12 || U32(parent, 0) is < 1 or > 16 || parent.AsSpan().IndexOf("PTH0"u8) < 0)
+            throw new Refused("geneologyUnread", "no parent section after the last entry");
+
+        // ---- the new entry
+        var (newTypes, newLabels) = EntryTypes(newCtl, classFile);
+        if (newLabels.Count < oldLabels.Count)
+            throw new Refused("oldFieldsChanged", "the new control has fewer fields than the old");
+        for (var i = 0; i < oldLabels.Count; i++)
+            if (!newTypes[i].AsSpan().SequenceEqual(oldTypes[i]))
+                throw new Refused("oldFieldsChanged", $"field '{oldLabels[i]}' is not the same in the new control");
+
+        var start = Align(old.Length, 2);
+        var entry = new MemoryStream();
+        entry.Write(VersionBytes(newVersion));
+        entry.WriteByte(old[last + flagAt]);
+        WriteTypes(entry, newTypes);
+        var map = new byte[4 * newLabels.Count];
+        for (var i = 0; i < newLabels.Count; i++)
+            BinaryPrimitives.WriteInt32BigEndian(map.AsSpan(4 * i), i < oldLabels.Count ? i : -1);
+        entry.Write(map);
+        entry.Write(oldData);
+        entry.Write(newDefaults);
+        while ((start + entry.Length) % 4 != 0) entry.WriteByte(0);
+        entry.Write(parent);
+
+        var result = new byte[start + entry.Length];
+        old.CopyTo(result, 0);
+        entry.ToArray().CopyTo(result, start);
+        BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(countAt, 4), (uint)(count + 1));
+        return result;
+    }
+
+    /// <summary>u32 count, the descriptors, u16 1, u16 the TypeDef's (last) index, u32 field count.</summary>
+    private static void WriteTypes(Stream s, List<byte[]> types)
+    {
+        Span<byte> b = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(b, (uint)types.Count);
+        s.Write(b);
+        foreach (var td in types) s.Write(td);
+        BinaryPrimitives.WriteUInt16BigEndian(b, 1);
+        BinaryPrimitives.WriteUInt16BigEndian(b[2..], (ushort)(types.Count - 1));
+        s.Write(b);
+        BinaryPrimitives.WriteUInt32BigEndian(b, (uint)(types.Count - 1));
+        s.Write(b);
+    }
+
+    /// <summary>
+    /// A new scalar field's default as flattened data, from its AIXML type and literal (null = the
+    /// type's empty default). Refuses what the file route does not write: a timestamp, a non-empty
+    /// path, a string outside ASCII.
+    /// </summary>
+    public static byte[] FlattenDefault(string type, string? literal)
+    {
+        var text = (literal ?? "").Trim();
+        var inv = CultureInfo.InvariantCulture;
+        byte[] Be(Action<byte[]> write, int size) { var b = new byte[size]; write(b); return b; }
+        double D() => text.Length == 0 ? 0 : double.Parse(text, NumberStyles.Float, inv);
+        long L() => text.Length == 0 ? 0 : long.Parse(text, NumberStyles.Integer, inv);
+        ulong UL() => text.Length == 0 ? 0 : ulong.Parse(text, NumberStyles.Integer, inv);
+        try
+        {
+            return type switch
+            {
+                "bool" => [(byte)(text.Equals("true", StringComparison.OrdinalIgnoreCase) ? 1 : 0)],
+                "double" => Be(b => BinaryPrimitives.WriteDoubleBigEndian(b, D()), 8),
+                "single" => Be(b => BinaryPrimitives.WriteSingleBigEndian(b, (float)D()), 4),
+                "int8" => [unchecked((byte)checked((sbyte)L()))],
+                "int16" => Be(b => BinaryPrimitives.WriteInt16BigEndian(b, checked((short)L())), 2),
+                "int32" => Be(b => BinaryPrimitives.WriteInt32BigEndian(b, checked((int)L())), 4),
+                "int64" => Be(b => BinaryPrimitives.WriteInt64BigEndian(b, L()), 8),
+                "uint8" => [checked((byte)UL())],
+                "uint16" => Be(b => BinaryPrimitives.WriteUInt16BigEndian(b, checked((ushort)UL())), 2),
+                "uint32" => Be(b => BinaryPrimitives.WriteUInt32BigEndian(b, checked((uint)UL())), 4),
+                "uint64" => Be(b => BinaryPrimitives.WriteUInt64BigEndian(b, UL()), 8),
+                "string" when text.All(c => c is >= ' ' and <= '~') =>
+                    [.. Be(b => BinaryPrimitives.WriteInt32BigEndian(b, text.Length), 4), .. Encoding.ASCII.GetBytes(text)],
+                "path" when text.Length == 0 => [.. "PTH0"u8, 0, 0, 0, 4, 0, 0, 0, 0],
+                _ => throw new Refused("fieldDefault",
+                    $"a {type} field with default '{literal}' is not written in the file"),
+            };
+        }
+        catch (Exception e) when (e is FormatException or OverflowException)
+        {
+            throw new Refused("fieldDefault", $"'{literal}' is no {type} default: {e.Message}");
+        }
+    }
+}

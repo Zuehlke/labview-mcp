@@ -477,6 +477,11 @@ object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 wit
 beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field
 can carry a default (`double.Gain=1`) and may be a `path`, or an OBJECT - a class or an array
 of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not authorable" until then). `docs/typedef-disconnect.md`.
+`lvai_add_class_field` writes SCALAR fields on a class of scalar fields INTO THE `.lvclass` with no
+LabVIEW and no project (2026-12-06): control, `NI.Lib.Version` and a `Geneology` entry as LabVIEW's add
+writes them, and the TypeDef's `Flag1` - the type's MODIFICATION TIME, kept unchanged LabVIEW took the
+grown type for the old one and built a new string field's accessor on the first field. Object fields
+and the rest go to the provider (`fileRouteSkipped`). `docs/lvclass-creation.md` §10i.
 
 ## Which interface to reach for
 
@@ -621,7 +626,7 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
 since 2026-12-05 and keep the pin, `lvai_set_representation`'s, `lvai_replace_primitive`'s and `lvai_create_typedef`'s file routes since 2026-12-06, and so do `lvai_set_class_description` and `lvai_move_to_folder`
-when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers`, `lvai_add_to_class`, `lvai_add_to_library` and `lvai_remove_from_library` likewise
+when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers`, `lvai_add_to_class`, `lvai_add_class_field`, `lvai_add_to_library` and `lvai_remove_from_library` likewise
 (2026-12-06; LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
 `cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,

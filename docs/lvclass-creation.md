@@ -2300,7 +2300,8 @@ decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
   OLD version and Geneology loaded, its accessors were executable, and LabVIEW's save (accessor
   creation saves the class) neither bumped the version nor added the entry. A bind to a typedef of
   the same type does not change the flattened data, so no mutation history is needed.
-- **`Flag1`** keeps the old value, and LabVIEW's save kept it too.
+- **`Flag1`** keeps the old value, and LabVIEW's save kept it too. It is the type's modification
+  time (§10i), and an ADD that kept it misled LabVIEW.
 
 **The route** (`ClassBindTools.BindInFileAsync`; `scripts/pylv-bind-typedef.py`, mode
 `classFields`):
@@ -2324,3 +2325,69 @@ decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
 
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/bind-class-fields/` (`before` as `lvai_create_class` and
 `lvai_create_typedef` left it, `labview` as LabVIEW's bind left the class).
+
+### 10i. `lvai_add_class_field` in the FILE (2026-12-06)
+
+Scalar fields are added with no LabVIEW and no project by default. The class's pinned save version
+is kept. Anything the route does not take goes to LabVIEW's provider, and `fileRouteSkipped` says
+why. `route: "file"` refuses instead (`fileRouteRefused`), and `route: "labview"` skips the file
+route.
+
+**What LabVIEW writes on an add**, read off two adds that day. `Pump.lvclass` had `Gain`, `Mode`
+and `Rate`. LabVIEW added `string.Hersteller,int32.Baujahr` (1.0.0.2), then
+`double.Faktor=1.5,string.Name=abc,bool.On=true,path.Datei` (1.0.0.3):
+- **The private data control** gets the new elements. In its head only the Signature, the hashes
+  and the `RTSG` Guid change. The class link (`LIvi`) stays as it was.
+- **`NI.Lib.Version`** counts up its last part.
+- **`NI.LVClass.Geneology`** gains one entry: the version, every field's type descriptor and the
+  class TypeDef, a map from each field to its previous index (-1 for a new one), and the new
+  defaults flattened. `ClassGeneology` writes that entry byte for byte as LabVIEW did on both adds
+  (`ClassGeneologyTests`). The header rule was checked on 22 classes.
+- **The TypeDef's `Flag1` is a TIMESTAMP**: the time the type last changed, in LabVIEW seconds since
+  1904 UTC. LabVIEW's three values that day, `0xE73B2179`, `0xE73B36A9` and `0xE73B3B0F`, decode to
+  14:28:09, 15:58:33 and 16:17:19 UTC, the times of the creation and the two adds. The bind of §10h
+  moved it by 39 s (`0xE73B21A0`). Until that day this document called it "a rule not known here".
+
+**`Flag1` must move on.** The first file route KEPT the old `Flag1`, as §10h's bind does. The class
+loaded and its existing accessors stayed executable. LabVIEW's provider even built accessors for
+the new fields. But for a new STRING field it built `Read Hersteller.vi` around an `Unbundle By
+Name` of the FIRST field (`Gain`), and both Hersteller accessors were broken (double wired to
+string). The integer field beside it was fine. This was reproduced with the string field alone,
+and also with the two fields in reverse order. LabVIEW's own class at 1.0.0.2 gave executable
+Hersteller accessors in the same run. With `Flag1` set to the time of the add, all six accessors
+were executable. So the type was taken for the old one while its timestamp was unchanged. The
+bind of §10h keeps `Flag1` and was verified by accessors generated afterwards. A bind does not
+change the flattened type.
+
+**The route** (`ClassFieldTools.AddInFileAsync`; `scripts/pylv-class-add-fields.py`):
+1. It refuses an object field, a default the history cannot flatten (a timestamp, a non-empty
+   path, a non-ASCII string; `ClassGeneology.FlattenDefault`), a class LabVIEW holds
+   (`OwnerMemoryGuard`), and a class whose existing fields are not all plain scalars (a typedef
+   field, a cluster, an array).
+2. It unwraps the private data control. The reader exports it as a VI, because a `.ctl` export
+   omits the panel control. The new fields are appended to the cluster's type and value literals.
+   The reader's notes are dropped: it notes a control with no diagram terminal as a loss.
+3. That cluster is composed in the class's save version (`AixmlComposer.PinPath`) and made a
+   typedef (`pylv-compose-ctl.py`).
+4. `pylv-class-add-fields.py` grafts it onto the OLD control. The old control keeps its head, its
+   class link and its diagram. It takes the panel heap, the type tables and the font table from
+   the composed one. The TypeDef gets the class's two names and a new `Flag1`. The data space is
+   dropped, as in §10h.
+5. `NI.Lib.Version` is counted up and the Geneology entry appended. The class is written after a
+   backup, with only those three properties changed. It is verified from the file: the fields must
+   read as old + new, and the member count must be unchanged. Otherwise the backup goes back.
+
+| | file route | LabVIEW route |
+|---|---|---|
+| version, fields | equal to LabVIEW's (`AddClassFieldFileRouteTests`) | - |
+| Geneology | LabVIEW's byte for byte, but for `Flag1` (4 bytes) | - |
+| loaded afterwards | existing accessors executable; accessors for both new fields created by LabVIEW's provider, all executable | - |
+| time | about 1 s, no LabVIEW | project open and active, carrier and helper VIs |
+
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-class-field/` (`Pump-1.0.0.1` before, `-1.0.0.2`
+and `-1.0.0.3` as LabVIEW's adds left the class).
+
+**Seen on the way, not fixed:** `lvai_create_accessors` with an explicit `fromField` keeps slicing
+from the class's MEMBER count once the first slice is done. On a class with a field that has no
+accessors (`Rate` here), the next slice rebuilt `Baujahr` as `Read Baujahr 2.vi`. A single slice
+(`fieldCount` covering the rest, or a small `budgetSeconds`) avoids it.
