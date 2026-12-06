@@ -512,3 +512,67 @@ Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/representation/` (LabVIEW's
 `a` to I32, `k` to DBL, `r` to I32 after that, the caller's `y` to I32),
 `Tools/RepresentationFileRouteTests.cs` - removing the dots from the script fails all four
 comparisons.
+
+## 13. `lvai_replace_primitive` writes the FILE (2026-12-06)
+
+**The default route replaces a primitive inside the VI with no LabVIEW** (`route: "file"` in the
+answer) for a pair whose result it knows, and hands everything else to the VI Server route of §4
+(`route: "labview"`, `fileRouteSkipped` naming why). `route: "file"` refuses instead of handing
+over (`fileRouteRefused`); `route: "labview"` is §4 alone. Until that day every call went through
+LabVIEW and saved the running version - a VI of a project pinned to 20.0 came out 26.0.
+
+**How it was measured.** A probe (`x`, `y` DBL into `Add`, `Greater?` and `To Unsigned Word
+Integer`, each into an indicator) was composed, its `Greater?` replaced by LabVIEW (`Base.vi`), and
+three copies of Base edited by LabVIEW's route: `Add` -> `Subtract`, `Less?` -> `Greater Or Equal?`,
+`To Unsigned Word Integer` -> `To Long Integer`. Each was extracted and diffed against Base.
+
+**What LabVIEW changes.** It inserts a NEW prim node with fresh uids at the FRONT of the diagram's
+node list and the z-order, and drops the old one. The new node differs from the old in two fields
+only: `primResID` (1050 -> 1051, 1111 -> 1103) and `primIndex`, on the node AND on every terminal's
+dco (103 -> 104, 114 -> 110). Bounds, termBounds, dco classes and their other fields (an
+`overridableParm`'s `dcoFiller`, `inplace`, ...) stay as they were. The rest of the diff follows
+from the node's new place - the type table renumbered by node order - or is compile output
+(`shortCount`, `clumpNum`) and the VI's `Instrument` Signature and RTSG Guid. The conversion also
+changed the output's type and dotted its U16 indicator (`state` 1 -> 17): a type LabVIEW derives.
+
+So `scripts/pylv-replace-primitive.py` patches `primResID` and every `primIndex` of the matched
+nodes IN PLACE - uids, node order and types kept - and writes `InStBit13`, a new Signature and
+Guid; compiled code is stripped and the VI rebuilt over itself, after a listing of the REBUILT file
+shows the counts asked for (`fromAfter`, `toAfter`; otherwise nothing is written). The new
+`primIndex` comes from the harvested part of the target (`aixml-pylabview/parts/prim__<rid>.xml`).
+
+**Which pairs it takes**: both primitives in one FAMILY, the two parts with the same terminal layout
+(count, dco class, parmIndex, termBounds) and the node with that layout too, and every terminal of
+a type the family takes alike:
+
+| family | primitives | terminal types |
+|---|---|---|
+| arithmetic | Add, Subtract, Multiply | plain numerics - no timestamp (ts - ts is DBL), no unit (Multiply combines units) |
+| incrementDecrement | Increment, Decrement | plain numerics |
+| ordering | Greater?, Less?, Greater Or Equal?, Less Or Equal? | numeric, boolean, string |
+| equality | Equal?, Not Equal? | numeric, boolean, string - apart from ordering, since they also take refnums |
+| compareToZero | Greater Than 0? ... Not Equal To 0? | numeric, boolean (Equal To 0? carries no primIndex and pairs with none) |
+| logic | And, Or, Exclusive Or, Not And, Not Or, Not Exclusive Or | boolean, integers. And, Exclusive Or, Not And and Not Exclusive Or pair; Or (10-pixel terminals) and Not Or (one 25 high) pair with none |
+
+**What the file route refuses** (`fileRouteSkipped.reason`): `dryRun`; `fileKind` (a `.vim`);
+`occurrences` (unreadable); `unknownPrimitive`; `primitiveNotFound`; `notOneFamily` (a conversion,
+Add -> Divide); `shapeDiffers`; `termTypes`; `occurrenceRange`; `occurrenceOrder` - `occurrences`
+picking SOME of several matches, because LabVIEW's traversal order is not heap order: the dry run
+listed two `Add` nodes as (159, 100), (104, 120) that stand in the heap the other way round (and 6
+pixels up and left: LabVIEW's position is not the node's `bounds`); `viInMemory`; `noDonor`.
+
+**Measured result** (branch build, LabVIEW 2026, 2026-12-06): on Base, `Add` -> `Subtract` and
+`Less?` -> `Greater Or Equal?` gave, node by node, the same primitives, primIndex, dco classes,
+termBounds and wires as LabVIEW's saves. On a probe composed into a project pinned to 20.0
+(`Prim File.vi`: two Add in a chain, Greater?, two And in a chain) three file-route calls replaced
+2 Add, 1 Greater? and 2 And, each 0.4-0.5 s with no LabVIEW; the VI stayed 20.0, `lvai_exec_state`
+read 1, and a run gave the new answers (x 5, y 3: sum (5-3)-3 = -1, `Less?` false; a false, b true:
+Exclusive Or chain true where And gave false). Exclusive Or -> Or and `occurrences` "1" of two
+were refused with `route: "file"`, the file unchanged.
+
+The file route does not read executability (no LabVIEW); a pair it takes keeps every wire and type,
+so a VI executable before is executable after - `lvai_exec_state` confirms it. `brokenBefore` and
+`allowBroken` apply to LabVIEW's route. A backup is kept (`backupPath`).
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/replace-primitive/` (`Base.vi`, LabVIEW's
+`Swap1.vi` and `Swap3.vi`, the 20.0 `Prim File 20.vi`), `Tools/ReplacePrimitiveFileRouteTests.cs`.

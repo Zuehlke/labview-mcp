@@ -646,7 +646,14 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         the names the diagram has; an unknown `to` is Error 1054 and nothing is saved. A VI that is
         NOT EXECUTABLE before the call is refused (`brokenBefore`, with LabVIEW's errors) unless
         `allowBroken`. Verified by listing the saved VI again (`fromAfter`, `toAfter`). SubVI calls and constants are
-        lvai_swap_subvis' job. docs/in-place-edits.md.
+        lvai_swap_subvis' job.
+        ROUTE: a pair of one family with the same terminal layout - Add/Subtract/Multiply on
+        numerics, Increment/Decrement, the ordering comparisons, Equal?/Not Equal?, the compares
+        to 0, the logic gates of one terminal size - replacing EVERY match is written into the
+        FILE with no LabVIEW (`route: "file"`; what LabVIEW's Replace saves, the node kept; the
+        pinned save version kept; executability not read). Anything else - a conversion, another
+        shape, a dry run, `occurrences` picking some of several matches, a VI LabVIEW holds - runs
+        through LabVIEW and `fileRouteSkipped` names why. docs/in-place-edits.md.
         """)]
     public async Task<string> ReplacePrimitiveAsync(
         [Description("Absolute path to the .vi - it is saved in place")] string viPath,
@@ -664,9 +671,11 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         bool allowBroken = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(ReplaceRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_replace_primitive", async () =>
         {
+            if (RepresentationRoute(route, out var badRoute) is null) return badRoute!;
             if (Target(viPath, [".vi", ".vit", ".vim"]) is { } bad) return bad;
             var vi = Path.GetFullPath(viPath);
             from = from?.Trim() ?? "";
@@ -677,6 +686,22 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 return Json.Error("badArguments", $"`from` and `to` are both '{from}', so this call asks for nothing.");
             if (from.Contains('|') || to.Contains('|'))
                 return Json.Error("badArguments", "A primitive's name holds no '|' - that separates the helper's lists.");
+
+            // ---- 0. THE FILE ROUTE (2026-12-06): what LabVIEW's Replace saves, written with no LabVIEW
+            JsonObject? fileRouteSkipped = null;
+            if (!LabViewOnly(route))
+            {
+                var fileOnly = RepresentationRoute(route, out _) == true;
+                var (answer, kind, detail) = ReplaceFileUnfit(vi, dryRun, occurrences) is { } unfit
+                    ? (null, unfit.Kind, unfit.Detail)
+                    : await ReplacePrimitiveInFileAsync(vi, from, to, occurrences, timeoutSeconds, ct);
+                if (answer is not null) return answer;
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this replace ({kind}): {detail}. Nothing was written. Omit " +
+                        "route to let LabVIEW do it.", new { viPath = vi, reason = kind });
+                fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
 
             var helpers = new HousekeepingHelpers(connection);
             var (helperVi, _, failure) = await helpers.EnsureAsync(ReplaceHelper, timeoutSeconds, ct);
@@ -787,6 +812,8 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 ["backupPath"] = backup,
                 ["savedAs"] = saved ? SaveVersions.Of(vi) : null,
                 ["steps"] = steps.Count > 0 ? steps : null,
+                ["route"] = "labview",
+                ["fileRouteSkipped"] = fileRouteSkipped,
                 ["note"] = (before?.Broken == true
                     ? "The VI was NOT EXECUTABLE before this call (allowBroken) and is saved as it now is; `errors` " +
                       "is LabVIEW's list after the edit. "
@@ -811,6 +838,142 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                   (throughProject ? " The project is left open." : "")),
             });
         }));
+
+    internal const string ReplaceRouteDescription = """
+        Omit it: the FILE route, written with no LabVIEW (pinned save version kept), as LabVIEW's
+        Replace saves it, for a same-family pair replacing every match; anything else runs through
+        LabVIEW and `fileRouteSkipped` says why. "file": that route only, refused where it does not
+        fit. "labview": VI Server, as before 2026-12-06
+        """;
+
+    /// <summary>Why the file route cannot take a replace before the file is read, or null. The
+    /// script judges the pair, the shape and the types and refuses by name.</summary>
+    internal static (string Kind, string Detail)? ReplaceFileUnfit(string vi, bool dryRun, string? occurrences)
+    {
+        if (dryRun)
+            return ("dryRun", "a dry run lists the matches in LabVIEW's traversal order, which `occurrences` counts");
+        if (Path.GetExtension(vi).ToLowerInvariant() is not (".vi" or ".vit"))
+            return ("fileKind", $"the file route edits .vi and .vit files, not {Path.GetExtension(vi)}");
+        if (OccurrenceList(occurrences) is null)
+            return ("occurrences", "`occurrences` is not a list of indices");
+        return null;
+    }
+
+    /// <summary>`occurrences` as indices (empty: all), or null when it holds something else.</summary>
+    internal static List<int>? OccurrenceList(string? occurrences)
+    {
+        if (string.IsNullOrWhiteSpace(occurrences) || occurrences.Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+            return [];
+        var list = new List<int>();
+        foreach (var part in occurrences.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var i) || list.Contains(i))
+                return null;
+            list.Add(i);
+        }
+        return list.Count > 0 ? list : null;
+    }
+
+    /// <summary>
+    /// THE FILE ROUTE of lvai_replace_primitive: `pylv-replace-primitive.py` patches primResID and
+    /// primIndex of every match in place, as LabVIEW's Replace saves them (the node LabVIEW
+    /// re-creates carries only those two changes, measured 2026-12-06, docs/in-place-edits.md §13),
+    /// then compiled code is stripped, the VI rebuilt over itself (a backup first) and the rebuilt
+    /// file listed again. Answers the tool's answer, or (null, kind, detail) when the replace is not
+    /// the file route's: the VI is in LabVIEW's memory, or the script refused the pair.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> ReplacePrimitiveInFileAsync(
+        string vi, string from, string to, string? occurrences, int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(vi, out var where))
+            return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
+                                        (where.Modified ? ", with UNSAVED changes" : "") + ")");
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "replace-primitive", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
+            var picked = OccurrenceList(occurrences)!;
+            var spec = Path.Combine(work, "spec.json");
+            var specNode = new JsonObject { ["from"] = from, ["to"] = to };
+            if (picked.Count > 0) specNode["occurrences"] = new JsonArray([.. picked.Select(i => (JsonNode)i)]);
+            await File.WriteAllTextAsync(spec, specNode.ToJsonString(), ct);
+            var set = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-replace-primitive.py",
+                [mainXml, spec], "replacePrimitive", timeoutSeconds, ct);
+            if (set["exitCode"]?.GetValue<int>() is not 0)
+                return ScriptRefusal(set["stderr"]?.GetValue<string>());
+            var done = JsonNode.Parse(set["stdout"]?.GetValue<string>() ?? "{}")!;
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [Path.GetDirectoryName(mainXml)!, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() is not 0)
+                return (Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                   new { viPath = vi, step = strip.DeepClone() }), null, null);
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(vi));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (Json.Error("writeFailed", "The rebuild failed; the file is untouched.",
+                                   new { viPath = vi, rebuild = rebuild?.DeepClone() }), null, null);
+
+            // ---- the verdict, from a listing of the REBUILT file before it replaces the VI
+            var check = JsonNode.Parse(await py.ExtractAsync(rebuilt, Path.Combine(work, "out"), annotate: false, timeoutSeconds, ct));
+            var checkXml = check?["mainXml"]?.GetValue<string>();
+            var listed = checkXml is null ? null : await BulkTools.RunScriptAsync(bundle, scripts, "pylv-replace-primitive.py",
+                ["--list", checkXml, spec], "listPrimitives", timeoutSeconds, ct);
+            JsonNode? after = null;
+            try { after = listed?["exitCode"]?.GetValue<int>() is 0 ? JsonNode.Parse(listed["stdout"]!.GetValue<string>()) : null; }
+            catch (JsonException) { }
+            var replaced = done["replaced"]?.GetValue<int>() ?? 0;
+            var fromBefore = done["fromBefore"]?.GetValue<int>() ?? 0;
+            var toBefore = done["toBefore"]?.GetValue<int>() ?? 0;
+            var fromAfter = after?["fromCount"]?.GetValue<int>();
+            var toAfter = after?["toCount"]?.GetValue<int>();
+            var verified = fromAfter == fromBefore - replaced && toAfter == toBefore + replaced;
+            if (!verified)
+                return (Json.Error("notVerified",
+                    "The rebuilt VI does not list the counts asked for, so it was NOT written; the file is untouched.",
+                    new { viPath = vi, fromBefore, fromAfter, toBefore, toAfter }), null, null);
+
+            var backup = Backup(vi);
+            File.Copy(rebuilt, vi, overwrite: true);
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = true,
+                ["viPath"] = vi,
+                ["from"] = from,
+                ["to"] = to,
+                ["replaced"] = replaced,
+                ["asked"] = replaced,
+                ["saved"] = true,
+                ["verified"] = true,
+                ["fromBefore"] = fromBefore,
+                ["fromAfter"] = fromAfter,
+                ["toBefore"] = toBefore,
+                ["toAfter"] = toAfter,
+                ["route"] = "file",
+                ["backupPath"] = backup,
+                ["savedAs"] = SaveVersions.Of(vi),
+                ["note"] = "Replaced in the file with no LabVIEW, as LabVIEW's Replace saves it: each node keeps its " +
+                           "place, wires and types and takes the new primitive. The save version is kept. " +
+                           "Executability was not read (no LabVIEW): a VI executable before is executable after, " +
+                           "since the pair keeps every wire and type; lvai_exec_state confirms it.",
+            }), null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (Json.Error("writeFailed", e.Message, new { viPath = vi }), null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     /// <summary>One listing run: every node's name, and the position of each node named <paramref name="from"/>.</summary>
     private static async Task<(Listing? Listing, string? Failure)> ListAsync(

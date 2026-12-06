@@ -375,7 +375,10 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
    `lvai_replace_primitive` with `from` and `to` as the primitives' names
    (`To Unsigned Word Integer` -> `To Long Integer`). It replaces EVERY node named `from`; when
    only some are meant, call with `dryRun: true` first and pass `occurrences` - the indices count
-   the matches of that one call and renumber after every replace.
+   the matches of that one call and renumber after every replace. `route` is `file` for a
+   same-family pair replacing every match (Add/Subtract/Multiply, the comparisons, And/Exclusive
+   Or, ...: written with no LabVIEW, the pin kept) and `labview` with `fileRouteSkipped` otherwise
+   (a conversion, a dry run, some of several matches). Leave `route` out; the tool picks.
 3. Read `ok`, `execStateAfter` and `errors` of each answer (a `file` route reads no execution
    state: call `lvai_exec_state` on the edited VIs once, together). A VI that is broken BEFORE the edit is
    refused (`brokenBefore`); do not pass `allowBroken` unless the request is to edit it anyway.
