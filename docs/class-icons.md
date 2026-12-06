@@ -133,8 +133,9 @@ lvai_read_icons  paths=<abs .vi | .lvclass | .lvlib | folder, one per line>  out
 
 It reads the current icons without changing any LabVIEW file. A VI's icon is read from its FILE
 with no LabVIEW since 2026-12-05 (`route: "file"`, the default; §9b) - what is on disk, not an
-edit LabVIEW has not saved. Classes and libraries, and `route: "labview"`, go through LabVIEW, and
-then the project must be closed. A folder adds every `.vi` under it. The layout follows the measured route, so a tree compare pairs files by
+edit LabVIEW has not saved. A class's or library's icon is read from its `NI.Lib.Icon` the same
+way since 2026-12-06 (§9c, `ownersFromFile`); an owner whose file carries no `NI.Lib.Icon`, and
+`route: "labview"`, go through LabVIEW, and then the project must be closed. A folder adds every `.vi` under it. The layout follows the measured route, so a tree compare pairs files by
 relative path:
 
 | item | PNG |
@@ -425,3 +426,14 @@ writes `ownerIcon.readBackPng` in the colours of LabVIEW's reader.
 Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/owner-icon/` (`Tool before.lvclass`, LabVIEW's
 writes of `test.png` and `alpha.png` into it, the 20.0 `GH_Render 20.lvlib`),
 `Infra/OwnerIconPropertyTests.cs`.
+
+**`lvai_read_icons` reads an owner's icon from the file too** (`route: "file"`, the default;
+`ownersFromFile` counts them): the property is decoded and drawn with LabVIEW's reading table, a
+pixel outside the mask white. Against LabVIEW's own Get Icon (`route: "labview"`,
+`refreshOwnerIcons`) on 11 owners - nine classes and libraries from the fixtures, most of them
+drawn in the icon editor with white inside their masks, and two written by LabVIEW from a PNG -
+10 were pixel-identical. The eleventh, the fixture `Tool.lvclass`, came back from LabVIEW with the
+icon of ANOTHER `Tool.lvclass`, a probe copy LabVIEW held in memory: LabVIEW's read answers the
+class of that name in memory, not the file named, and the file route read the file. A class or
+library with no `NI.Lib.Icon` still goes to LabVIEW (a warning names it). Fixtures:
+`owner-icon/Flathead-labview.png`, `owner-icon/Weather Monitor Views-labview.png`.

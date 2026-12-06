@@ -370,9 +370,10 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     [Description("""
         Icon: reads the current icons of VIs, classes and plain libraries out to 32x32 PNGs without
         changing them, and with expectedDir compares each pixel by pixel - the verification step
-        after any icon work, or a "before" copy. A VI's icon is read from its FILE with no LabVIEW
-        (route "file", default); classes and libraries, and route "labview", go through LabVIEW, and
-        THEN THE PROJECT MUST BE CLOSED (checked first).
+        after any icon work, or a "before" copy. A VI's icon, and a class's or library's
+        (NI.Lib.Icon), is read from its FILE with no LabVIEW (route "file", default); an owner whose
+        file carries no NI.Lib.Icon, and route "labview", go through LabVIEW, and THEN THE PROJECT
+        MUST BE CLOSED (checked first).
         `written` is the verdict, not LabVIEW's code: LabVIEW writes nothing into a missing folder
         or past MAX_PATH and still answers 0, so folders are created and a PNG path over 259
         characters is refused before LabVIEW. The compare decodes pixels (status OK / DIFF / SIZE /
@@ -417,8 +418,9 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("""
-            How VI icons are read: "file" (default) from the VI's icon resources, no LabVIEW - what
-            is on disk, not unsaved edits; "labview" through LabVIEW's Get VI Icon.
+            How icons are read: "file" (default) from the VI's icon resources and the owner's
+            NI.Lib.Icon, no LabVIEW - what is on disk, not unsaved edits; "labview" through
+            LabVIEW's Get VI Icon and Get Icon.
             """)]
         string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_read_icons", async () =>
@@ -463,11 +465,21 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ownerInfo[i] = o!;
             }
 
+            // an owner's NI.Lib.Icon decoded from its file (OwnerIconProperty); one that carries none,
+            // or none this decoder reads, still goes through LabVIEW
+            var fileIcons = new Dictionary<int, OwnerIconProperty.Icon>();
+            if (viFromFile)
+                foreach (var i in owners)
+                    if (ownerInfo[i].IconProperty is { Length: > 0 } iconText)
+                        try { fileIcons[i] = OwnerIconProperty.Decode(iconText); }
+                        catch (InvalidDataException) { }
+            var labviewOwners = owners.Where(i => !fileIcons.ContainsKey(i)).ToList();
+
             var needed = new List<string>();
             if (vis.Count > 0 && !viFromFile) needed.Add(ReadViIconsHelper);
-            if (ownerInfo.Values.Any(o => o.Kind == IconOwners.Class)) needed.Add(GetClassIconHelper);
-            if (ownerInfo.Values.Any(o => o.Kind == IconOwners.Library)) needed.Add(GetLibraryIconHelper);
-            if (owners.Count > 0) needed.Add(CarrierHelper);
+            if (labviewOwners.Any(i => ownerInfo[i].Kind == IconOwners.Class)) needed.Add(GetClassIconHelper);
+            if (labviewOwners.Any(i => ownerInfo[i].Kind == IconOwners.Library)) needed.Add(GetLibraryIconHelper);
+            if (labviewOwners.Count > 0) needed.Add(CarrierHelper);
             var scripts = StatusTools.ScriptsDirectory();
             if (MissingHelpers(scripts, needed) is { } missingHelpers) return missingHelpers;
 
@@ -526,8 +538,27 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                     codes[vis[k]] = reads.Codes[k];
                 }
             }
+            foreach (var (i, icon) in fileIcons)
+            {
+                try
+                {
+                    File.WriteAllBytes(pngs[i], IconImage.Encode(OwnerIconProperty.Pixels(icon)));
+                    sources[i] = OwnerXmlEdit.IconProperty;
+                    written[i] = true;
+                    codes[i] = 0;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    warnings.Add($"{items[i]}: {e.Message}");
+                }
+            }
+            if (fileIcons.Count > 0)
+                steps.Add(new JsonObject { ["step"] = "read owner icons from the files", ["count"] = fileIcons.Count });
+            if (viFromFile && labviewOwners.Count > 0)
+                warnings.Add($"{labviewOwners.Count} owner(s) carry no NI.Lib.Icon this reader decodes, so their " +
+                             "icon was read through LabVIEW: " + string.Join(", ", labviewOwners.Select(i => Path.GetFileName(items[i]))));
             var ownersFromCache = 0;
-            foreach (var i in owners)
+            foreach (var i in labviewOwners)
             {
                 var o = ownerInfo[i];
                 var result = await ReadOwnerIconAsync(o, helpers[CarrierHelper],
@@ -600,6 +631,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ["written"] = results.Count - notWritten,
                 ["compared"] = expected is null ? null : compared,
                 ["ownersFromCache"] = ownersFromCache,
+                ["ownersFromFile"] = fileIcons.Count,
                 ["matched"] = expected is null ? null : matched,
                 ["outDir"] = output,
                 ["baseDir"] = root,

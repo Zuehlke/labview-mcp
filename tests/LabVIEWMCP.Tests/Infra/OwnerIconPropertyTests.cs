@@ -123,4 +123,26 @@ public sealed class OwnerIconPropertyTests : IDisposable
         Assert.Contains("NI.Lib.Version", edited[at + 1]);
         Assert.Equal("\t<Property Name=\"NI.Lib.Icon\" Type=\"Bin\">!!#!</Property>", edited[at].TrimEnd('\r'));
     }
+
+    /// <summary>
+    /// lvai_read_icons reads an owner's icon from its file, no LabVIEW - icons drawn in the icon
+    /// editor (masks with white inside), each against LabVIEW's own Get Icon read (2026-12-06).
+    /// </summary>
+    [Fact]
+    public async Task ReadIconsReadsOwnersFromTheFilesAsLabViewDoes()
+    {
+        var fixtures = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures");
+        var flathead = Path.Combine(fixtures, "basic-interfaces", "Flathead", "Flathead.lvclass");
+        var weather = Path.Combine(fixtures, "housekeeping", "Weather Monitor Views.lvlib");
+        var outDir = Path.Combine(_dir, "out");
+        var answer = JsonNode.Parse(await new OwnerIconTools(null!).ReadIconsAsync(
+            flathead + "\n" + weather, outDir, baseDir: fixtures))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal(2, answer["ownersFromFile"]!.GetValue<int>());
+        Assert.Equal(PngPixels.Decode(Fixture("Flathead-labview.png")).Pixels,
+                     PngPixels.Decode(Path.Combine(outDir, "basic-interfaces", "Flathead", "Flathead.lvclass.png")).Pixels);
+        Assert.Equal(PngPixels.Decode(Fixture("Weather Monitor Views-labview.png")).Pixels,
+                     PngPixels.Decode(Path.Combine(outDir, "housekeeping", "Weather Monitor Views.lvlib.png")).Pixels);
+    }
 }
