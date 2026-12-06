@@ -2188,6 +2188,67 @@ Each write is verified from the file re-read as XML, and on a mismatch the old b
 Tests: `Infra/OwnerXmlEditTests.cs`; fixtures `tests/LabVIEWMCP.Tests/Fixtures/owner-edit/` (the
 library as it was, and as LabVIEW saved it after the first three and after all five edits).
 
-**`lvai_set_owner_icon` stays on LabVIEW.** The owner's icon is `NI.Lib.Icon`, a flattened image in
-LabVIEW's own text encoding. `applyToMembers` writes each member's template layer into the
-VI's icon-editor data. Neither format is written by our code yet.
+**`lvai_set_owner_icon` without `applyToMembers` writes `NI.Lib.Icon` into the file too** since
+2026-12-06 (`docs/class-icons.md` §9c). Until that day this paragraph said it stayed on LabVIEW
+because neither format was written by our code. `applyToMembers` still goes to LabVIEW.
+
+### 10g. `lvai_add_to_class` in the FILE (2026-12-06)
+
+**`lvai_add_to_class` writes the membership into the files with no LabVIEW by default.** If LabVIEW
+holds the class or any file the add changes, it takes the route of §10d instead, answering
+`route: "labview"` and `fileRouteSkipped`. `route: "file"` refuses that case instead; `route:
+"labview"` is the old route. The file route needs no project open, no `callerPaths` (the offline
+scan of §10d supplies the callers and the file route rewrites them) and no LabVIEW, and it keeps a
+pinned save version. Until that day §10d was the only route: it needed the project active, every
+caller named and opened, and it saved in the running version.
+
+**What LabVIEW writes on the add**, read off a probe that day: `Mode.ctl` (a typedef enum) and
+`Helper.vi` added to `Pump.lvclass` in a folder `Types`, with `Use.vi` outside the class calling
+both and saved afterwards. The files were extracted with pylabview before and after
+(`C:\Temp\LVMCP_AddCls_20261206`):
+- **The `.lvclass`** gets an `<Item>` per file, with `NI.ClassItem.*` properties. A BARE item is
+  enough: LabVIEW fills the properties in on its next save (measured on 2026-11-29 too, for
+  composed class methods).
+- **Each added file** gets a `LIBN` block naming the class.
+- **Every typedef of an added `.ctl`** gets the labels `[Pump.lvclass, Mode.ctl]` instead of
+  `[Mode.ctl]`, in EVERY file that holds it: the `.ctl` itself, the class's members and the
+  callers.
+- **A link record from a file OUTSIDE the class to an added file** (`VIVI`/`VICC` in `LIvi`, `TDCC`
+  in `LIfp`, `IUVI` in `LIbd`) gets the class in its qualified name, `[Pump.lvclass, Helper.vi]`.
+  Where the record carries a library path (`VILSPathRef`, `ZeroFill` before), that path becomes a
+  path to the class file relative to the file: `["", "Pump", "Pump.lvclass"]`, where `""` is one
+  level up.
+- **A link between two members** keeps the bare name.
+- **The project close** drops the items' own `.lvproj` entries, because they are listed through
+  the class now (`movedIntoLibraryOrClass`).
+
+LabVIEW ALSO wrote two things the file route does not: a `VILB` link to the class, and in a member
+VI a `VICC` link to the class's private data control. Composed class methods carry neither and
+load. LabVIEW writes both on its next save of the member.
+
+**A caller left unpatched is not visible from the session.** LabVIEW relinks on load: in the probe
+an unpatched `Use.vi` was executable and its Mods bitsets were clear. So `exec_state` cannot tell a
+rewritten caller from a forgotten one, and the test compares the FILES with LabVIEW's.
+
+**The route** (`ClassMembershipTools.AddInFileAsync`, `scripts/pylv-add-to-class.py`):
+1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`, as in §10f) or any file it would
+   change (`StaleInMemoryGuard`).
+2. Each file it changes is extracted, patched by the script and rebuilt with its compiled code
+   stripped. These are the items (`LIBN` plus their own links), the class members that link to an
+   item, and the callers the scan found.
+3. The `.lvclass` gets bare `<Item>`s in name order, moved into `folder`
+   (`OwnerXmlEdit.AddItems`, the text edit of §10f).
+4. Everything it touches is backed up first. Then it drops the items' entries from the `.lvproj`
+   where that project lists the class.
+5. It verifies by re-reading the files: each item at its place, each item's `LIBN` naming only the
+   class, no member lost, and each caller still linking. On a mismatch everything goes back.
+
+| | file route | LabVIEW route (§10d) |
+|---|---|---|
+| owner, link names and paths, typedef labels in `Mode.ctl`, `Helper.vi`, `Use.vi` | equal to LabVIEW's files (`AddToClassFileRouteTests`) | - |
+| loaded afterwards | members listed as `Pump.lvclass:Helper.vi`, `Pump.lvclass:Mode.ctl`; `Use.vi` ran (`Mode` = Voltage -> 1) | - |
+| project closed afterwards | `movedIntoLibraryOrClassCount` 0, nothing left to drop | drops the entries on close |
+| time | 1.5 s | needs the project active and the callers opened |
+
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-class/` (`before` as composed, `labview` as
+LabVIEW's add and caller save left the three files).

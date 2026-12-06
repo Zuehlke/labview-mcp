@@ -278,6 +278,31 @@ internal static class OwnerXmlEdit
     }
 
     /// <summary>
+    /// The file with each of <paramref name="items"/> listed as a VI item (`Name`, `URL` as the
+    /// owner file writes it) in the root in name order - then moved into <paramref name="folder"/>
+    /// when one is named. A BARE item, no properties: LabVIEW fills in its NI.ClassItem properties
+    /// on its next save of the owner, and loads the member as it is (measured 2026-11-29 and
+    /// 2026-12-06, docs/lvclass-creation.md §10g).
+    /// </summary>
+    internal static string AddItems(string xml, IReadOnlyList<(string Name, string Url)> items, string? folder)
+    {
+        var doc = Parse(xml);
+        foreach (var (name, url) in items)
+        {
+            if (Walk(doc.Root).Any(n => n.Type != "Folder" && n.Name == name))
+                throw new FormatException($"An item named '{name}' is listed already.");
+            var attr = (string s) => Escape(s).Replace("\"", "&quot;");
+            InsertSorted(doc.Root, new Node
+            {
+                Open = $"\t<Item Name=\"{attr(name)}\" Type=\"VI\" URL=\"{attr(url)}\"/>{doc.Nl}",
+                Close = null, Name = name, Type = "VI", Depth = 1,
+            });
+        }
+        var rendered = Render(doc);
+        return folder is null ? rendered : MoveToFolder(rendered, folder, [.. items.Select(i => i.Name)]);
+    }
+
+    /// <summary>
     /// The file with each item of <paramref name="items"/> (names as the owner spells them) moved
     /// into the folder <paramref name="folder"/>, which is created in the root when missing.
     /// </summary>

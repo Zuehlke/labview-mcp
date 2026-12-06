@@ -195,6 +195,11 @@ when the save starts.
 |---|---|
 | `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon` (its default route writes the file since 2026-12-05 and keeps the pin), `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed; its default route writes the file since 2026-12-05 and keeps the pin), `lvai_create_typedef` (no project; its default route composes a plain typedef in the file since 2026-12-06 and keeps the pin, `docs/typedef-disconnect.md` §14) |
 
+`lvai_add_to_class` was not in the measurement. Its FILE route (the default since 2026-12-06,
+`docs/lvclass-creation.md` §10g) rebuilds each file it changes in the version it read and edits the
+`.lvclass` as text, so it keeps the pin. Its LabVIEW route saves the class and the callers through
+LabVIEW: assume the running version there, and read `saveVersionCheck`.
+
 So "every save through LabVIEW writes the running version" (CLAUDE.md until this day) was too
 broad, and "the instance decides" does not explain `lvai_swap_subvis`, which runs in the project's
 instance too - its layout step's own save is the likely writer, not measured apart. The rule kept

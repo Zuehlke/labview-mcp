@@ -777,10 +777,12 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   through VI Server when it does (a member loaded, or the active project lists it) - `route` in
   the answer says which. Either is fine; do not open or close a project for it.
 - **A typedef or VI that exists loose and belongs to the class**: `lvai_add_to_class
-  lvclassPath=… itemPaths=[…] projectPath=… folder=<optional> callerPaths=[every VI OUTSIDE the
-  class that uses it]`. Best done right after the `.ctl` is created, before anything uses it: the
-  add RENAMES a typedef and only loaded callers relink. A caller the offline scan finds but you did
-  not list refuses the call (`callersNotLoaded`) - add it to `callerPaths`.
+  lvclassPath=… itemPaths=[…] projectPath=… folder=<optional>`. The add RENAMES a typedef. With the
+  project CLOSED it writes the files with no LabVIEW (`route: "file"`) and rewrites every caller
+  the offline scan finds under the project folder, so `callerPaths` is not needed. If LabVIEW holds
+  the class or a caller, it goes through VI Server (`fileRouteSkipped`). Then pass `callerPaths`
+  with every VI OUTSIDE the class that uses it: there a caller found but not listed refuses the
+  call (`callersNotLoaded`).
 - **Member VI descriptions changed after the fact** (never regenerate a method for a sentence):
   `lvai_set_vi_descriptions entriesJson=[{"viPath":…,"description":…},…]` - it writes the files
   with no LabVIEW, but skips a VI LabVIEW holds in memory (`viInMemory`), so run it after Phase 5's
