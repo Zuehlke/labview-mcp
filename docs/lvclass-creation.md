@@ -497,6 +497,11 @@ new class's name, so a donor blob is a legitimate way to get an empty-cluster cl
 longer produces any of what follows; it is here so the failure is recognisable, and because the
 derivation at the end is the specification anyone would need to lift the limit after all.
 
+*Added 2026-12-06:* this section is about a control BUILT from a source VI. An EXISTING private
+data control edited with its data space dropped is another case: it loads, and LabVIEW derives the
+data space on load and writes it back on its next save. `lvai_bind_class_fields`' file route
+depends on that (§10h).
+
 Every class the old route produced carried a private data control that LabVIEW reported normally
 and refused to compile:
 
@@ -2252,3 +2257,70 @@ rewritten caller from a forgotten one, and the test compares the FILES with LabV
 
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-class/` (`before` as composed, `labview` as
 LabVIEW's add and caller save left the three files).
+
+### 10h. `lvai_bind_class_fields` in the FILE (2026-12-06)
+
+**`lvai_bind_class_fields` binds the typedefs into the `.lvclass` with no LabVIEW and no project by
+default.** It answers `route: "file"`. It takes LabVIEW's route (export, `Replace`, import) where
+LabVIEW holds the class: an active project that lists it counts, as in §10f. It does the same for a
+field that is a styled control or not of the typedef's type, and for a `force` bind of a
+non-typedef. Each of those answers `route: "labview"` with `fileRouteSkipped`. `route: "file"`
+refuses those cases instead; `route: "labview"` is the old route. Until that day LabVIEW's route was
+the only one: the project had to be open and active, and it stayed open.
+
+**What LabVIEW writes on the bind**, read off a probe that day. `Pump.lvclass` had the fields
+`Gain` (DBL), `Mode` (U16) and `Rate` (DBL). `Gain` was bound to `Gain.ctl` (DBL) and `Mode` to
+`Mode.ctl` (U16). The private data control was decoded (`scripts/pylv-class-privatedata.py
+decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
+- **On the panel**, each element of the cluster becomes a typedef HOLDER, in the same shape as a
+  bound pane control (`docs/typedef-constants.md` §3d): the old label, the body with `partID` 8010,
+  and an annex with `rsrcID` 3403. The holder keeps the element's place in `zPlaneList`, and
+  `ddoList` names the holder's uid.
+- **Links:** a `TDCC` per `.ctl` in `LIfp/FPHP` with the holder's uid as offset, and a `VICC` per
+  `.ctl` in `LIvi` (a `.ctl` keeps them in `LVCC`). A VI's pane bind writes no `VICC`; this one
+  does. Both paths count from the CLASS AS A FOLDER: `Pump.lvclass\Pump.ctl` to `..\..\Gain.ctl`,
+  written as `["", "", "", "Gain.ctl"]`.
+- **Types:** the cluster's heap types and the pane's `TypeDef(Pump.lvclass, Pump.ctl)` carry each
+  bound element as `TypeDef(Gain.ctl)` around the old type, its label kept. The `VICC` types are
+  first in the consolidated list, before `CONP`'s.
+- **The data space** (`TM80`, `DFDS`) was recomputed, with a new cluster and TypeDef entries.
+- **The class file:** `NI.Lib.Version` went from 1.0.0.1 to 1.0.0.2, and `NI.LVClass.Geneology`
+  gained an entry with the new type history (327 -> 599 bytes, its count 2 -> 3).
+- `InStBit23` was set on the control (a VI's edit sets `InStBit13`). The top TypeDef's `Flag1`
+  changed (`0xE73B2179` -> `0xE73B21A0`).
+
+**What the file route does NOT reproduce, and why that is enough:**
+- **The data space and compiled code** (`VICD`, `TM80`, `DFDS`, `CCST`, `LIds`, `GCDI`) are
+  DROPPED. LabVIEW's control with exactly these dropped loaded. Accessors generated afterwards
+  were executable, and LabVIEW's next save of the class wrote every block back with the bindings
+  kept. §2a and `pylv-class-privatedata.py` call the type space "compiler output". They are still
+  right that it cannot be synthesised from a source VI. Leaving it out of an existing control is
+  a different case: LabVIEW derives it on load.
+- **Version and Geneology** stay as they were. A class carrying LabVIEW's bound control with the
+  OLD version and Geneology loaded, its accessors were executable, and LabVIEW's save (accessor
+  creation saves the class) neither bumped the version nor added the entry. A bind to a typedef of
+  the same type does not change the flattened data, so no mutation history is needed.
+- **`Flag1`** keeps the old value, and LabVIEW's save kept it too.
+
+**The route** (`ClassBindTools.BindInFileAsync`; `scripts/pylv-bind-typedef.py`, mode
+`classFields`):
+1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`) or a source is no typedef.
+2. It unwraps the control from `NI.LVClass.FlattenedPrivateDataCTL` and extracts it.
+3. The script drops the data space and writes holders, types, `TDCC`, `VICC` and `FPEx`. It
+   refuses a nested field, a styled control, a type mismatch, a library-owned or nested typedef,
+   and an array (`CANNOT BIND (<kind>)`).
+4. It rebuilds the control and wraps it again under the CLASS'S OWN header (`LvClass.Rewrap`:
+   the first 29 bytes kept and the length rewritten).
+5. It writes the class text with only that property changed, after a backup. It reads the saved
+   fields back: each asked field must be a TypeDef of its `.ctl` and every other field as before.
+   Otherwise the backup goes back.
+
+| | file route | LabVIEW route |
+|---|---|---|
+| fields, links, link paths, pane type | equal to LabVIEW's (`BindClassFieldsFileRouteTests`) | - |
+| loaded afterwards | `lvai_describe_class` `isTypedef` true for both; all six accessors generated afterwards executable, with `TDCC` links to `Gain.ctl` / `Mode.ctl` | - |
+| version, Geneology | kept | bumped |
+| time | 1.3 s, no LabVIEW | project open and active, three helpers |
+
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/bind-class-fields/` (`before` as `lvai_create_class` and
+`lvai_create_typedef` left it, `labview` as LabVIEW's bind left the class).

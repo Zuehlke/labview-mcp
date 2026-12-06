@@ -540,8 +540,11 @@ Add the field first — it lands with the typedef's own control label as its nam
 as its type, but **de-linked**: NI's provider copies the type and drops the binding, measured on an
 enum, a `double` and a boolean alike.
 
-**Then bind it with `lvai_bind_class_fields`, in ONE call.** It exports the private data cluster,
-`Replace`s each field, moves the cluster back, and verifies each field from the SAVED class file:
+**Then bind it with `lvai_bind_class_fields`, in ONE call.** By default it writes the binding into
+the `.lvclass` with no LabVIEW (`route: "file"`, since 2026-12-06) - so call it with NO project
+holding the class (close it first; an active project listing the class sends the call to LabVIEW's
+route, `fileRouteSkipped`, which needs that project open and active). Either way it verifies each
+field from the SAVED class file:
 
 ```
 lvai_bind_class_fields(lvclassPath, bindingsJson, projectPath)
@@ -732,8 +735,9 @@ one glance identifies both. Cover **every method VI you generated**, accessors i
 
 Two things about the answer, both measured: `errorCode 91` with empty outputs is the normal
 read-back artefact and **does not** mean failure — judge by `verified`; `lvai_set_vi_icon`
-writes the icon into the file with no LabVIEW (it refuses a VI LabVIEW holds in memory,
-`viInMemory` - set icons with the project closed), so it is no load check any more. Icons last, because
+writes the icon into the file with no LabVIEW (a VI LabVIEW holds in memory goes through
+LabVIEW instead, `fileRouteSkipped`, and is saved in the running version), so it is no load check
+any more. Icons last, because
 regenerating a VI over an existing path destroys its icon.
 
 **A CLASS icon - only when the task asks for one.** The class's own icon is a template LabVIEW lays

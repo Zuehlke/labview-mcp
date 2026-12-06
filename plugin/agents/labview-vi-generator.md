@@ -1041,8 +1041,8 @@ tidies the constants and draws the icon in the pinned version (`tidyConstants` a
 Step 1 without `route: "file"` SAVES THROUGH LabVIEW and writes the running version: measured
 2026-11-27 in a project pinned to 20.0, `lvai_layout_diagram` and `lvai_set_vi_icon` each wrote
 26.0 - with the project open and active too - and answered `saveVersionCheck`. Step 2 writes the
-file with no LabVIEW since 2026-12-05 and keeps the pin (it refuses a VI LabVIEW holds in memory,
-`viInMemory`). A `saveVersionCheck` on their
+file with no LabVIEW since 2026-12-05 and keeps the pin - with NO project holding the VI: a held
+VI goes through LabVIEW (`fileRouteSkipped`) and gets the running version, so step 3 then matters. A `saveVersionCheck` on their
 answers is expected here; the one that matters is step 3's `savedAs`. Until that day this agent
 had neither `lvai_layout_diagram` nor `lvai_save_for_previous`, and a VI it set an icon on stayed
 a 26.0 file its target could not open. Not covered: the constant tidy and the panel clean-up -

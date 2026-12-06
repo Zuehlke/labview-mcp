@@ -84,7 +84,7 @@ public sealed class ViIconFileRouteTests : IDisposable
     }
 
     [Fact]
-    public async Task A_VI_LabVIEW_holds_in_memory_is_not_written()
+    public async Task A_VI_LabVIEW_holds_in_memory_is_not_written_on_route_file()
     {
         if (!Ready()) return;
         var vi = Copy(Fixture("icons", "Palette.vi"), "Palette.vi");
@@ -92,10 +92,25 @@ public sealed class ViIconFileRouteTests : IDisposable
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
             new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [vi] = ("main", true) });
 
-        var answer = JsonNode.Parse(await new IconTools(null!).SetViIconAsync(vi, line1: "NO"))!;
+        var answer = JsonNode.Parse(await new IconTools(null!).SetViIconAsync(vi, line1: "NO", route: "file"))!;
 
         Assert.Equal("viInMemory", answer["errorKind"]!.GetValue<string>());
         Assert.Equal(before, File.ReadAllBytes(vi));
+    }
+
+    /// <summary>
+    /// The default route hands a held VI to LabVIEW (2026-12-06): this is the test of what it
+    /// recognises as "held". The fallback itself needs a running LabVIEW and was measured live
+    /// (lvai_create_accessors' icons, docs/class-icons.md).
+    /// </summary>
+    [Fact]
+    public void Only_a_viInMemory_refusal_sends_the_default_route_to_LabVIEW()
+    {
+        Assert.True(IconTools.HeldInMemory(Json.Error("viInMemory", "held"), out var detail));
+        Assert.Equal("held", detail);
+        Assert.False(IconTools.HeldInMemory(Json.Error("badIconImage", "x"), out _));
+        Assert.False(IconTools.HeldInMemory("{\"ok\":true}", out _));
+        Assert.False(IconTools.HeldInMemory("not json", out _));
     }
 
     [Fact]

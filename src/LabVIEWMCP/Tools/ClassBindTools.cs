@@ -50,12 +50,15 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                    Title = "Bind typedefs onto a class's private data fields")]
     [Description("""
         Typedef: bind `.ctl` TYPEDEFS onto fields of a `.lvclass`'s private data control in one
-        call (export the cluster, Replace each field, import it back). MUTATING.
+        call. MUTATING. DEFAULT: the FILE route - the control is rewritten inside the .lvclass with
+        no LabVIEW and no project, so the class must NOT be held by LabVIEW (an active project
+        listing it sends the call to LabVIEW's route, `fileRouteSkipped`). LabVIEW's route exports
+        the cluster, Replaces each field and imports it back; there the project must be OPEN and
+        ACTIVE and stays open (pass projectPath to open it).
         Every source is vetted first and a non-typedef is REFUSED by name - it would "bind" with
         error 0 and produce no link (lvai_describe_ctl tells beforehand); `force` installs the type
         anyway. Fields by `field` label (a misspelling answers the real names) or `fieldIndex`.
-        The project must be OPEN and ACTIVE and stays open (pass projectPath to open it); do NOT
-        close/reopen it around this call. BIND BEFORE GENERATING ACCESSORS - an earlier accessor
+        BIND BEFORE GENERATING ACCESSORS - an earlier accessor
         keeps the bare type; `accessorsAlreadyPresent` warns. Each field reports `typedefBefore`,
         `typedefAfter` and `boundInFile`; `ok` is false unless the saved file agrees.
         """)]
@@ -79,9 +82,11 @@ internal sealed class ClassBindTools(LvaiConnection connection)
         [Description("Regenerate the helper VIs even when they exist")] bool regenerateHelpers = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(BindRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_bind_class_fields", async () =>
         {
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (!File.Exists(lvclassPath))
                 return Json.Error("badArguments", $"No .lvclass at '{lvclassPath}'.");
             if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
@@ -175,6 +180,24 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 })]),
                 ["note"] = "No LabVIEW was involved in this step.",
             });
+
+            // ---- 2b. The FILE route (2026-12-06): the private data control edited with no LabVIEW.
+            JsonObject? skipped = null;
+            if (!InPlaceEditTools.LabViewOnly(route))
+            {
+                var (answer, refusedWhy, detail) = await BindInFileAsync(classPath, bindings, fields, timeoutSeconds, ct);
+                if (answer is not null)
+                {
+                    answer["steps"] = steps;
+                    answer["elapsedMs"] = total.ElapsedMilliseconds;
+                    return Json.Document(answer);
+                }
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this bind ({refusedWhy}): {detail}. Nothing was written. " +
+                        "Omit route to let LabVIEW do it.", new { lvclassPath = classPath, reason = refusedWhy });
+                skipped = new JsonObject { ["reason"] = refusedWhy, ["detail"] = detail };
+            }
 
             // ---- 3. The three helpers.
             var scripts = StatusTools.ScriptsDirectory();
@@ -316,6 +339,8 @@ internal sealed class ClassBindTools(LvaiConnection connection)
             return Json.Document(new JsonObject
             {
                 ["ok"] = verified,
+                ["route"] = OwnerDescriptionTools.LabViewRoute,
+                ["fileRouteSkipped"] = skipped,
                 ["lvclassPath"] = classPath,
                 ["boundFields"] = perField,
                 ["accessorsAlreadyPresent"] = accessors,
@@ -335,6 +360,156 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                       "that is not a typedef - check lvai_describe_ctl on each source.",
             });
         }));
+
+    internal const string BindRouteDescription = """
+        Omit it: the FILE route - the private data control rewritten inside the .lvclass with no
+        LabVIEW and no project (its data space is left for LabVIEW to derive on load); LabVIEW's
+        route where LabVIEW holds the class, a field is styled or not of the typedef's type, or
+        `force` binds a non-typedef, and the answer says why (`fileRouteSkipped`). "file": that
+        route only, refused where it does not fit. "labview": export, Replace, import, as before
+        2026-12-06
+        """;
+
+    /// <summary>
+    /// <c>NI.LVClass.FlattenedPrivateDataCTL</c> in the class file's text: group 2 is the encoded,
+    /// escaped control.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex PrivateDataProperty = new(
+        """(<Property Name="NI\.LVClass\.FlattenedPrivateDataCTL" Type="Bin">)([^<]*)(</Property>)""");
+
+    /// <summary>
+    /// The FILE route (2026-12-06, docs/lvclass-creation.md §10h): the control unwrapped, each
+    /// field bound by <c>pylv-bind-typedef.py</c> as LabVIEW's Replace saves it (holder, TDCC, VICC,
+    /// the cluster's and the pane's types), its data space and compiled code dropped - LabVIEW
+    /// derives them on load and its next save of the class writes them back - and wrapped again
+    /// under the class's own header. Geneology and NI.Lib.Version stay: LabVIEW's own bind bumped
+    /// them, and a class without that bump loaded and kept it. The class file is the only file
+    /// written; it is backed up first and put back when the saved fields do not read bound.
+    /// </summary>
+    private async Task<(JsonObject? Answer, string? Kind, string? Detail)> BindInFileAsync(
+        string classPath, List<Binding> bindings, PrivateDataFields before, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        if (bindings.FirstOrDefault(b => b.Verdict.Bindable is false) is { } plain)
+            return (null, "notTypedef",
+                $"'{Path.GetFileName(plain.CtlPath)}' is no typedef; force installs its type with no link, which is LabVIEW's to do");
+        var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(classPath), timeoutSeconds, ct);
+        if (guard.Held) return (null, "ownerInMemory", guard.Reason);
+
+        var (text, style) = LvTextFile.Read(classPath);
+        var property = PrivateDataProperty.Matches(text);
+        if (property.Count != 1)
+            return (null, "noPrivateData", $"the class file carries {property.Count} private data properties");
+        var encoded = property[0].Groups[2];
+        byte[] control;
+        try { control = LvClass.Unwrap(encoded.Value); }
+        catch (Exception e) when (e is InvalidDataException or FormatException) { return (null, "privateDataUnreadable", e.Message); }
+
+        var ctlName = Path.GetFileNameWithoutExtension(classPath) + ".ctl";
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-class-fields", Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(work);
+        try
+        {
+            var source = Path.Combine(work, ctlName);
+            await File.WriteAllBytesAsync(source, control, ct);
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(source, Path.Combine(work, "x"), annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml))
+                return (null, "extractFailed", "pylabview could not read the private data control");
+            var spec = new JsonObject
+            {
+                // LabVIEW's links count from the class as a folder: Pump.lvclass\Pump.ctl -> ..\..\Gain.ctl
+                ["viPath"] = Path.Combine(classPath, ctlName),
+                ["mode"] = "classFields",
+                ["pairs"] = new JsonArray([.. bindings.Select(b => (JsonNode)new JsonObject
+                {
+                    ["field"] = b.Field,
+                    ["ctlPath"] = b.CtlPath,
+                })]),
+            };
+            var specFile = Path.Combine(work, "spec.json");
+            await File.WriteAllTextAsync(specFile, spec.ToJsonString(), ct);
+            var run = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef.py",
+                [mainXml, specFile], "bindClassFields", timeoutSeconds, ct);
+            if (run["exitCode"]?.GetValue<int>() is not 0)
+            {
+                var (_, kind, detail) = TypedefTools.BindRefusal(run["stderr"]?.GetValue<string>());
+                return (null, kind, detail);
+            }
+            var rebuilt = Path.Combine(work, "rebuilt.ctl");
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (null, "rebuildFailed", "pylabview could not rebuild the private data control");
+            JsonNode? script = null;
+            try { script = JsonNode.Parse(run["stdout"]?.GetValue<string>()?.Trim() ?? ""); }
+            catch (JsonException) { }
+
+            var wrapped = LvClass.Rewrap(encoded.Value, await File.ReadAllBytesAsync(rebuilt, ct));
+            var edited = text[..encoded.Index] + wrapped + text[(encoded.Index + encoded.Length)..];
+            try { XDocument.Parse(edited); }
+            catch (System.Xml.XmlException e) { return (null, "classEditFailed", e.Message); }
+
+            var backupFolder = InPlaceEditTools.BackupFolder();
+            if (InPlaceEditTools.Backup(classPath, backupFolder) is not { } backup)
+                return (null, "backupFailed", "the class file could not be backed up, so it was not written");
+            await LvTextFile.WriteAsync(classPath, edited, style, ct);
+
+            // ---- verify from the FILE: every asked field a TypeDef of its .ctl, the rest as before
+            var after = await PrivateDataFields.ReadAsync(classPath, timeoutSeconds, ct: ct);
+            var verified = after.Unavailable is null && after.Labels.SequenceEqual(before.Labels);
+            var perField = new JsonArray();
+            foreach (var b in bindings)
+            {
+                var bound = after.BoundTypedefs.Contains(b.Index) &&
+                            string.Equals(after.TypedefName(b.Index), Path.GetFileName(b.CtlPath),
+                                          StringComparison.OrdinalIgnoreCase);
+                verified &= bound;
+                perField.Add(new JsonObject
+                {
+                    ["field"] = b.Field,
+                    ["fieldIndex"] = b.Index,
+                    ["ctlPath"] = b.CtlPath,
+                    ["typedefBefore"] = before.TypedefName(b.Index),
+                    ["typedefAfter"] = after.TypedefName(b.Index),
+                    ["boundInFile"] = bound,
+                });
+            }
+            for (var i = 0; i < before.Labels.Count && verified; i++)
+                if (bindings.All(b => b.Index != i) && before.TypedefName(i) != after.TypedefName(i))
+                    verified = false;
+            if (!verified) File.Copy(backup, classPath, overwrite: true);
+
+            var accessors = AccessorCount(classPath);
+            return (new JsonObject
+            {
+                ["ok"] = verified,
+                ["route"] = "file",
+                ["lvclassPath"] = classPath,
+                ["boundFields"] = perField,
+                ["dataSpaceDropped"] = script?["dataSpaceDropped"]?.DeepClone(),
+                ["accessorsAlreadyPresent"] = accessors,
+                ["accessorWarning"] = accessors > 0
+                    ? "This class already has accessors, and they were generated BEFORE the " +
+                      "binding, so they still carry the bare type. Nothing refreshes them - not a " +
+                      "save, not a project open/close. Regenerate them with lvai_create_accessors."
+                    : null,
+                ["backupFolder"] = backupFolder,
+                ["note"] = verified
+                    ? "Written into the .lvclass with no LabVIEW and no project: each field is a TypeDef " +
+                      "of its .ctl in the SAVED file. The private data control's data space was left out " +
+                      "for LabVIEW to derive on load; its next save of the class writes it back."
+                    : "The saved class did not read back as asked, so the class file was put back as it " +
+                      "was (backupFolder).",
+            }, null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); } catch { /* scratch */ }
+        }
+    }
 
     // ------------------------------------------------------------------ running the helpers
 

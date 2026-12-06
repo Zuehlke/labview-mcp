@@ -342,8 +342,13 @@ itself: `iconLayersBefore: true`, `iconLayersAfter: false`, `user.DQMH_Event_Typ
 (u32 count, then per tag u32 length + name, u32 length + flattened variant), which is what the
 script edits.
 
-A VI LabVIEW holds in memory is refused (`viInMemory`, nothing written): LabVIEW's next save of it
-would write the old icon back. A non-32x32 image is refused (`badIconImage`); the LabVIEW route
+A VI LabVIEW holds in memory goes to LabVIEW's route by default (`route: "labview"`,
+`fileRouteSkipped: {reason: "viInMemory"}`), because LabVIEW's next save of it would write the old
+icon back over a file-route edit. `route: "file"` refuses it instead (`viInMemory`, nothing written).
+Until 2026-12-06 the default refused it too. Every generator that sets a default icon while its
+project holds the VI (`DefaultIcon`) then left the icon unset in silence. `lvai_create_accessors`
+with the project open answered `viInMemory` for all six accessors of a probe class that day; after
+the change all four icons of the rerun were set and the accessors stayed executable. A non-32x32 image is refused (`badIconImage`); the LabVIEW route
 takes it and does what LabVIEW does.
 
 **LabVIEW reads an icon in other colours than it writes.** Index 0-214 of `icl8` is the 6x6x6 cube

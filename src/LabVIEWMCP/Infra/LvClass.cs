@@ -180,6 +180,25 @@ internal static class LvClass
         return blob[(LengthFieldOffset + 4)..(LengthFieldOffset + 4 + length)];
     }
 
+    /// <summary>
+    /// A changed <c>.ctl</c> put back into an existing class's property text, under THAT class's
+    /// own header (its version bytes and the opaque rest) rather than <see cref="Header"/>:
+    /// <c>lvai_bind_class_fields</c>' file route (2026-12-06) changes the control and nothing else.
+    /// </summary>
+    public static string Rewrap(string propertyText, ReadOnlySpan<byte> ctl)
+    {
+        var old = DecodeProperty(propertyText);
+        Unwrap(propertyText);                         // the same checks: a header and a length field
+        var blob = new byte[LengthFieldOffset + 4 + ctl.Length + Trailer.Length];
+        old.AsSpan(0, LengthFieldOffset).CopyTo(blob);
+        blob[LengthFieldOffset + 0] = (byte)(ctl.Length >> 24);
+        blob[LengthFieldOffset + 1] = (byte)(ctl.Length >> 16);
+        blob[LengthFieldOffset + 2] = (byte)(ctl.Length >> 8);
+        blob[LengthFieldOffset + 3] = (byte)ctl.Length;
+        ctl.CopyTo(blob.AsSpan(LengthFieldOffset + 4));
+        return Escape(Encode(blob));
+    }
+
     private static string Escape(string text) => text
         .Replace("&", "&amp;", StringComparison.Ordinal)
         .Replace("<", "&lt;", StringComparison.Ordinal)

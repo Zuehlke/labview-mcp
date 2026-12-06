@@ -18,6 +18,16 @@ spec.json, pane controls (lvai_bind_pane_typedef, docs/typedef-constants.md §3d
   pane's type at the terminal's slot, the dots on the control's wire (a typedef meeting a plain
   type, either way); the controls keep their descriptions, which LabVIEW's Replace drops.
 
+spec.json, a class's private data fields (lvai_bind_class_fields, docs/lvclass-creation.md §10h):
+           {"viPath": "<class>.lvclass\\<class>.ctl", "mode": "classFields",
+            "pairs": [{"field": "Gain", "ctlPath": "C:\\p\\Gain.ctl"}, ...]}
+- main.xml is the private data control, unwrapped from the .lvclass; viPath is where LabVIEW
+  counts its links from (the class as a folder: ..\\..\\Gain.ctl beside the class's folder);
+- each field: a holder in the cluster's zPlaneList, the cluster's heap types and the pane's
+  TypeDef carrying the instance, TDCC in LIfp and VICC in LIvi (LVCC) per .ctl, its type first
+  in the consolidated list; the data space and compiled code are DROPPED (DATA_SPACE), which
+  LabVIEW derives on load and writes back on its next save of the class.
+
 What LabVIEW changes, measured 2026-12-06 on LabVIEW 2026 by a diff of a caller it had saved
 plain against the same caller after lvai_bind_typedef_constants (docs/typedef-constants.md §3c):
 
@@ -193,6 +203,92 @@ class Bind(rep.Edit):
         self.bound.append({"terminal": label, "typedefPath": ctl, "paneSlot": conn,
                            "_indicator": bool(int(fpdco.findtext("objFlags") or 0) & 1)})
 
+    def prepare_field(self, label, ctl):
+        """A field of a CLASS's private data control (lvai_bind_class_fields' file route): an
+        element of the control's one cluster, bound as LabVIEW's {LV.Control} Replace inside the
+        exported cluster saves it - the element's holder in the cluster's zPlaneList (ddoList
+        keeps the uid), the cluster's types and the pane's TypeDef carrying the instance."""
+        if not os.path.isfile(ctl):
+            raise Refusal("ctlMissing", "no .ctl at %s" % ctl)
+        dcos = [d for d in self.fp.iter() if d.get("class") == "fPDCO" and d.find("ddo") is not None]
+        if len(dcos) != 1 or dcos[0].find("ddo").get("class") != "stdClust":
+            raise Refusal("notPrivateData", "the control is not one cluster (%d panel objects)" % len(dcos))
+        fpdco = dcos[0]
+        cluster = fpdco.find("ddo")
+        z = cluster.find("paneHierarchy/zPlaneList")
+        hits = [e for e in (z if z is not None else []) if aixml2vi.vi_label(e) == label]
+        if len(hits) != 1:
+            raise Refusal("fieldNotFound" if not hits else "fieldAmbiguous",
+                          "%d private data fields are labelled %r" % (len(hits), label))
+        el = hits[0]
+        if el.get("class") == "typeDef":
+            raise Refusal("alreadyBound", "%r is a typedef instance already" % label)
+        if el.get("class") not in PLAIN_CLASSES:
+            raise Refusal("styledControl", "%r is a %s, whose look LabVIEW's Replace takes from the .ctl" % (label, el.get("class")))
+        tree = self.bundle.heap_type_tree(rep.tid(el), snapshot=True)
+        td, inst = self.instance(label, tree, ctl)
+        self.binds.append(("cf", (fpdco, cluster, z), el, inst, ctl, td))
+        self.bound.append({"field": label, "typedefPath": ctl})
+
+    def apply_fields(self):
+        before = {int(TID.fullmatch(e.text.strip()).group(1)) for r in (self.fp, self.bd) for e in heap_refs(r)}
+        holders = {}
+        for (where, (fpdco, cluster, z), el, inst, ctl, td), bound in zip(self.binds, self.bound):
+            label = bound["field"]
+            # the composer replaces a record inside its dco; an element has none, so it runs on a
+            # stand-in whose typeDesc is dropped (its heap type is never allocated)
+            outer = ET.Element("dco")
+            ET.SubElement(outer, "typeDesc").text = "TypeID(0)"
+            at = list(z).index(el)
+            z.remove(el)
+            outer.append(el)
+            composer = aixml2vi.Composer.__new__(aixml2vi.Composer)
+            composer.typedef_binds = [("fp", outer, el, inst, ctl.replace("\\", "\\5C"))]
+            first = [True]
+
+            def heap_tid(tree, first=first):
+                if first[0]:
+                    first[0] = False
+                    return 0
+                return self.heap_tid(tree)
+            composer.heap_tid = heap_tid
+            composer.alloc = self.alloc
+            aixml2vi.Composer.bind_typedef_instances(composer)
+            holder = outer.find("ddo")
+            holder.tag = "SL__arrayElement"
+            z.insert(at, holder)
+            h = holders.setdefault(os.path.normcase(ctl), ("fp", ctl, td, [], []))
+            h[3].append(int(holder.get("uid")))
+            h[4].append(inst)
+            seen = set()
+            for owner in (fpdco, cluster):
+                tree = self.trees[self.cons(rep.tid(owner))]
+                if id(tree) not in seen:
+                    seen.add(id(tree))
+                    self.retype_element(tree, label, inst, "the cluster's type")
+            seen = set()
+            for block in ("CONP", "CPC2"):
+                ref = self.bundle.main.find(block + "/Section/TypeDesc")
+                top = self.trees.get(int(ref.get("TypeID"))) if ref is not None else None
+                if top is None or id(top) in seen:
+                    continue
+                seen.add(id(top))
+                body = next((c for c in top if c.tag == "TypeDesc" and c.get("Type") == "Cluster"), None)
+                if top.get("Type") != "TypeDef" or body is None:
+                    raise Refusal("paneMismatch", "%s does not carry the private data TypeDef" % block)
+                self.retype_element(body, label, inst, block)
+        self.drop_unused(before)
+        self.write_links(holders, vicc_always=True)
+
+    @staticmethod
+    def retype_element(cluster, label, inst, where):
+        kids = [c for c in cluster if c.tag == "TypeDesc" and c.get("Label") == label]
+        if len(kids) != 1:
+            raise Refusal("typeMismatch", "%s has %d elements labelled %r" % (where, len(kids), label))
+        at = list(cluster).index(kids[0])
+        cluster.remove(kids[0])
+        cluster.insert(at, copy.deepcopy(inst))
+
     def instance(self, label, tree, ctl):
         """(the .ctl's TypeDef, the instance's TypeDef: the old type labelled as before, Nested)"""
         td, libs, why = aixml2vi.ctl_typedef(ctl)
@@ -354,9 +450,11 @@ class Bind(rep.Edit):
             top[shift + renum[old] - 1] = self.trees[shift + old - 1]
         self.trees = top
 
-    def write_links(self, holders):
+    def write_links(self, holders, vicc_always=False):
         main = self.bundle.main
         lvin = main.find("LIvi/Section/LVIN")
+        if lvin is None:
+            lvin = main.find("LIvi/Section/LVCC")      # a .ctl's, the private data control's
         res = resolve.Resolver()
         vicc = []
         for where, ctl, td, uids, insts in holders.values():
@@ -382,14 +480,14 @@ class Bind(rep.Edit):
                 for u in sorted(uids):
                     ET.SubElement(ol, "Offset").text = "0x%04X" % u
                 ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
-            if where == "fp":
+            if where == "fp" and not vicc_always:
                 continue        # LabVIEW's pane bind wrote no VICC (PaneSub, 2026-12-06)
             exists = lvin is not None and any(r.tag == "VICC" and qual_of(r) == qual for r in lvin)
             equal = any(aixml2vi._type_shape(i, top=False) == aixml2vi._type_shape(td, top=False) for i in insts)
-            if lvin is not None and not exists and not equal:
+            if lvin is not None and not exists and (vicc_always or not equal):
                 vicc.append((qual, ref, copy.deepcopy(td)))
         if vicc:
-            self.insert_vicc(lvin, vicc)
+            self.insert_vicc(lvin, vicc, first=vicc_always)
 
     @staticmethod
     def qual_path(rec, qual, ref):
@@ -400,12 +498,14 @@ class Bind(rep.Edit):
         for c in ref[1]:
             ET.SubElement(pr, "String").text = c or None
 
-    def insert_vicc(self, lvin, vicc):
+    def insert_vicc(self, lvin, vicc, first=False):
         """VICC records before the first VIVI, their types before that VIVI's - every
         consolidated id from there on, and the heap slice, move up."""
         kids = list(lvin)
         first_vivi = next((r for r in kids if r.tag == "VIVI"), None)
         at_cons = int(first_vivi.find("TypeDesc").get("TypeID")) if first_vivi is not None else self.bundle.index_shift
+        if first:
+            at_cons = 1         # a private data control: LabVIEW put the VICC types first, before CONP's
         k = len(vicc)
         refs = [e for e in self.bundle.main.iter("TypeDesc")
                 if e.get("TypeID") is not None and self.bundle.main.find("VCTP") is not None]
@@ -475,11 +575,47 @@ class Bind(rep.Edit):
         with open(path, "wb") as f:
             f.write(data)
 
+# a private data control's DATA SPACE and compiled code: LabVIEW derives them on load and its next
+# save writes them back (measured 2026-12-06: the bound control with these dropped loaded, its
+# accessors were executable, and the class's save restored every one with the bindings kept)
+DATA_SPACE = ("VICD", "TM80", "DFDS", "CCST", "LIds", "GCDI", "BNID", "NUID", "SUID", "CNST", "LPIN")
+
+
+def strip_data_space(main_xml):
+    tree = ET.parse(main_xml)
+    root = tree.getroot()
+    dropped = [b for b in DATA_SPACE if root.find(b) is not None]
+    for b in dropped:
+        root.remove(root.find(b))
+    tree.write(main_xml, encoding="utf-8", xml_declaration=True)
+    return dropped
+
+
+class FieldBind(Bind):
+    def stamp(self):
+        """LabVIEW's bind set InStBit23 on the private data control, not the VI's InStBit13."""
+        ins = self.bundle.main.find("LVSR/Section/Instrument")
+        kept = ins.get("InStBit13") if ins is not None else None
+        super().stamp()
+        if ins is not None:
+            ins.set("InStBit13", kept or "0")
+            ins.set("InStBit23", "1")
+
+
 def main(argv):
     main_xml, spec_file = argv[1], argv[2]
     with open(spec_file, encoding="utf-8") as f:
         spec = json.load(f)
     try:
+        if spec.get("mode") == "classFields":
+            dropped = strip_data_space(main_xml)
+            bind = FieldBind(main_xml, spec["viPath"])
+            for pair in spec["pairs"]:
+                bind.prepare_field(pair["field"], os.path.normpath(pair["ctlPath"]))
+            bind.apply_fields()
+            bind.save()
+            print(json.dumps({"bound": bind.bound, "dataSpaceDropped": dropped}))
+            return 0
         bind = Bind(main_xml, spec["viPath"])
         if spec.get("mode") == "pane":
             for pair in spec["pairs"]:

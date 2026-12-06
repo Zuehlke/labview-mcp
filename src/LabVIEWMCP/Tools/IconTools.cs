@@ -96,9 +96,10 @@ internal sealed class IconTools(LvaiConnection connection)
         [Description("With iconsJson: keep every VI's whole answer under `results`; by default only a failed VI's.")]
         bool verbose = false,
         [Description("""
-            "file" (default): write the icon into the VI file with no LabVIEW - the pinned save
-            version is kept; a VI LabVIEW holds in memory is refused (viInMemory). "labview": Set VI
-            Icon through LabVIEW, which saves the file in the running version. keepOwnLayer is always LabVIEW.
+            Omit it: write the icon into the VI file with no LabVIEW - the pinned save version is
+            kept; a VI LabVIEW holds in memory goes to LabVIEW's route (`fileRouteSkipped`), which
+            saves in the running version. "file": that route only, a held VI refused (viInMemory).
+            "labview": Set VI Icon through LabVIEW. keepOwnLayer is always LabVIEW.
             """)]
         string? route = null) =>
         await Rpc.GuardAsync(async () =>
@@ -180,9 +181,25 @@ internal sealed class IconTools(LvaiConnection connection)
                     nameof(line1));
             }
 
+            // A VI LabVIEW holds goes to LabVIEW's route unless route "file" was asked for, as the
+            // layout's file route does: the default refused it until 2026-12-06, and every icon
+            // lvai_create_accessors set (through DefaultIcon, with the project holding the new
+            // accessors) answered viInMemory and stayed unset.
+            JsonObject? skipped = null;
             if (route is null or FileRoute)
-                return await SetIconInFileAsync(viPath, iconImagePath, readBackPath, imageNotes,
-                                                iconRendered, timeoutSeconds, ct);
+            {
+                var inFile = await SetIconInFileAsync(viPath, iconImagePath, readBackPath, imageNotes,
+                                                      iconRendered, timeoutSeconds, ct);
+                if (route == FileRoute || !HeldInMemory(inFile, out var held)) return inFile;
+                skipped = new JsonObject { ["reason"] = "viInMemory", ["detail"] = held };
+            }
+            string Skipped(string answer)
+            {
+                if (skipped is null || JsonNode.Parse(answer) is not JsonObject o) return answer;
+                o["route"] = LabViewRoute;
+                o["fileRouteSkipped"] = skipped.DeepClone();
+                return Json.Document(o);
+            }
 
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
@@ -193,9 +210,9 @@ internal sealed class IconTools(LvaiConnection connection)
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
             if (choice.Name == AixmlBackend.PyLabview)
-                return AixmlTools.WithBackend(
+                return Skipped(AixmlTools.WithBackend(
                     await SetIconOverComAsync(viPath, iconImagePath, readBackPath, imageNotes,
-                                              iconRendered, timeoutSeconds, ct), choice);
+                                              iconRendered, timeoutSeconds, ct), choice));
 
             var helperVi = Path.GetFullPath(helperViPath ?? DefaultHelperViPath());
             var readBack = Path.GetFullPath(readBackPath ?? DefaultReadBackPath(viPath));
@@ -244,7 +261,7 @@ internal sealed class IconTools(LvaiConnection connection)
                 warnings.Add("No read-back file was written, so the icon was probably NOT applied. " +
                              "Check errorMessage, and that the VI is not read-only or locked by a library.");
 
-            return Verdict(Json.Message(response,
+            return Skipped(Verdict(Json.Message(response,
                 ("verified", JsonValue.Create(verified)),
                 ("helperViPath", JsonValue.Create(helperVi)),
                 ("helperAixmlPath", JsonValue.Create(Path.GetFullPath(aixml))),
@@ -264,7 +281,7 @@ internal sealed class IconTools(LvaiConnection connection)
                     "RunVIAsTopLevel, which cannot read this helper's indicators back and answers " +
                     "91 on success; on a verified run that 91 is dropped, and any other runner " +
                     "code is kept under runnerErrorCode. Open readBackPath to see the icon now " +
-                    "stored in the VI."))), verified);
+                    "stored in the VI."))), verified));
         });
 
     /// <summary>One VI of an iconsJson batch, after the fallbacks to the call's own parameters.</summary>
@@ -442,6 +459,20 @@ internal sealed class IconTools(LvaiConnection connection)
     /// 20.0 (2026-11-27). A VI LabVIEW holds in memory is refused - its next save would write the
     /// old icon back.
     /// </summary>
+    /// <summary>Whether the file route refused because LabVIEW holds the VI; its message as detail.</summary>
+    internal static bool HeldInMemory(string answer, out string? detail)
+    {
+        detail = null;
+        try
+        {
+            if (JsonNode.Parse(answer) is not JsonObject o || o["errorKind"]?.GetValue<string>() != "viInMemory")
+                return false;
+            detail = o["error"]?.GetValue<string>();
+            return true;
+        }
+        catch (System.Text.Json.JsonException) { return false; }
+    }
+
     private async Task<string> SetIconInFileAsync(string viPath, string iconImagePath, string? readBackPath,
                                                   List<string> imageNotes, bool iconRendered,
                                                   int timeoutSeconds, CancellationToken ct)
