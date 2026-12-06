@@ -16,7 +16,9 @@ spec.json, pane controls (lvai_bind_pane_typedef, docs/typedef-constants.md §3d
             "pairs": [{"terminal": "Config in", "ctlPath": "C:\\p\\Types\\Config.ctl"}, ...]}
 - the holder on the panel, TDCC in LIfp (no VICC), FPEx grown per new record, the connector
   pane's type at the terminal's slot, the dots on the control's wire (a typedef meeting a plain
-  type, either way); the controls keep their descriptions, which LabVIEW's Replace drops.
+  type, either way); the controls keep their descriptions, which LabVIEW's Replace drops. A
+  case structure's input tunnel on the wire takes the instance and its inner wires are followed;
+  a Bundle By Name element is a sink like a subVI input (a class accessor, 2026-12-06).
 
 spec.json, a class's private data fields (lvai_bind_class_fields, docs/lvclass-creation.md §10h):
            {"viPath": "<class>.lvclass\\<class>.ctl", "mode": "classFields",
@@ -367,18 +369,70 @@ class Bind(rep.Edit):
         else:
             if terms[0] is not term:
                 raise Refusal("typePropagates", "%r is not the source of its wire" % label)
-            for t in terms[1:]:
-                kind = self.sink_kind(t)
-                want, sdco = self.typed(t)
-                dsw = aixml2vi.call_input_dot(inst, want)
-                self.set_dot(t, sdco, dsw)
-                dots.append({"sink": kind, "uid": t.get("uid"), "dot": bool(dsw)})
+            self.judge_sinks(sig, terms, inst, dots, label)
+            return dots
+        self.mark_coerced(sig, terms)
+        return dots
+
+    def judge_sinks(self, sig, terms, inst, dots, label, depth=0):
+        """The sinks of a wire the bound control is the source of: an indicator, a subVI input or
+        a Bundle By Name element (types fixed by the callee or the cluster) get the dot a typedef
+        meeting their type draws; a CASE STRUCTURE's input tunnel takes the instance as its own
+        type and its wires inside are judged the same way - LabVIEW's bind of an accessor's Gain
+        retyped the tunnel and dotted the element inside (2026-12-06). Anything else derives its
+        types from its inputs and is LabVIEW's to do."""
+        if depth > 16:
+            raise Refusal("typePropagates", "%r's wire nests deeper than this script follows" % label)
+        for t in terms[1:]:
+            tunnel = self.case_input_tunnel(t)
+            if tunnel is not None:
+                tunnel.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(inst)
+                for e in tunnel.find("termList"):
+                    inner = self.by_uid.get(e.get("uid"))
+                    if inner is None or inner is t:
+                        continue
+                    isig = self.signal_of(inner)
+                    if isig is None:
+                        continue
+                    iterms = [self.by_uid.get(x.get("uid")) for x in isig.find("termList")]
+                    if any(x is None for x in iterms):
+                        raise Refusal("untypedTerm", "a terminal on %r's wire could not be found" % label)
+                    if iterms[0] is not inner:
+                        raise Refusal("typePropagates", "a tunnel on %r's wire is not the source inside" % label)
+                    self.judge_sinks(isig, iterms, inst, dots, label, depth + 1)
+                dots.append({"sink": "caseTunnel", "uid": t.get("uid"), "dot": False})
+                continue
+            kind = "bundleElement" if self.bundle_element(t) else self.sink_kind(t)
+            want, sdco = self.typed(t)
+            dsw = aixml2vi.call_input_dot(inst, want)
+            self.set_dot(t, sdco, dsw)
+            dots.append({"sink": kind, "uid": t.get("uid"), "dot": bool(dsw)})
+        # a wire INSIDE the case keeps its state: LabVIEW left it 1 with the element dotted
+        if depth == 0:
+            self.mark_coerced(sig, terms)
+
+    def mark_coerced(self, sig, terms):
         state = sig.find("state")
         if state is not None:
             coerced = any(int(t.findtext("objFlags") or 0) & rep.DOT_FLAG for t in terms)
             s = int(state.text)
             state.text = str(s | rep.COERCED_SIGNAL if coerced else s & ~rep.COERCED_SIGNAL)
-        return dots
+
+    def case_input_tunnel(self, term):
+        """The selTun dco when `term` is the OUTSIDE terminal of a case structure's tunnel."""
+        dco = term.find("dco")
+        if dco is None or dco.get("class") != "selTun" or dco.find("typeDesc") is None:
+            return None
+        node = self.parent.get(self.parent.get(term))
+        return dco if node is not None and node.get("class") == "select" else None
+
+    def bundle_element(self, term):
+        """True for an element input of a Bundle By Name: its type is the cluster's element."""
+        dco = term.find("dco")
+        node = self.parent.get(self.parent.get(term))
+        return (node is not None and node.get("class") == "nMux" and dco is not None
+                and dco.get("class") == "nmxDCO" and dco.find("termList") is None
+                and dco.find("typeDesc") is not None)
 
     def typed(self, term):
         """(type, dco) of a terminal as this bind leaves it: a control bound in the same run

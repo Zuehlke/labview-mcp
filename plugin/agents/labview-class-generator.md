@@ -583,8 +583,9 @@ it.** `lvai_bind_class_fields` binds the class's FIELDS; a method's own front-pa
 authored by AIXML, which has no typedef in its grammar, so it comes out as the bare cluster and the
 call into the Write accessor wears a coercion dot. Ask `lvai_coercion_dots` after the swap and read
 its `repairs`: a diagram CONSTANT is `lvai_bind_typedef_constants`, a front-panel CONTROL of the
-method itself is **`lvai_bind_pane_typedef`**, which needs the owning `.lvclass` and an active
-project. Do this BEFORE anything downstream consumes the method — measured 2026-09-18, an Actor
+method itself is **`lvai_bind_pane_typedef`** with the owning `.lvclass` - written into the
+member's file with no LabVIEW and no project since 2026-12-06 (the `.lvclass` is not touched);
+LabVIEW's route, which needs an active project, only where `fileRouteSkipped` says so. Do this BEFORE anything downstream consumes the method — measured 2026-09-18, an Actor
 Framework message class built afterwards inherited the bound typedef into its own payload field,
 and one built first would have inherited the bare cluster.
 

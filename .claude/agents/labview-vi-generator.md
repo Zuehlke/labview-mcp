@@ -43,9 +43,10 @@ Measured facts that each cost minutes when found at run time. Plan around them f
 - **AIXML drops every typedef on a VI's own pane** when it regenerates one. Re-bind it with `lvai_bind_pane_typedef`
   after the VI is generated: a CLASS MEMBER with its `.lvclass`, any other subVI (a library
   member, a loose one) with only `projectPath` (measured 2026-11-27: both panes of a library's
-  subVIs bound, `verified` from the saved file). It needs the project OPEN AND ACTIVE, so in a
-  PARALLEL build you do not call it: name the terminals and the `.ctl` in your report and the
-  orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
+  subVIs bound, `verified` from the saved file). Since 2026-12-06 it writes into the FILE with no
+  LabVIEW and no project, a class member included, so a parallel build may call it; only an answer
+  with `route: "labview"` needed the project, and in a PARALLEL build you then name the terminals
+  and the `.ctl` in your report and the orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
   input is bound by `lvai_bind_typedef_constants`; any other - a cluster constant into `Bundle By
   Name`, a queue's element type - by `lvai_swap_subvis` `constantsJson`
   `[{"label":"<constant label>","class":"<the .ctl>"}]` (needs the project active; measured

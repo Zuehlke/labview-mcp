@@ -1526,9 +1526,11 @@ internal sealed class TypedefTools(LvaiConnection connection)
             IReadOnlyList<PaneBinding> asked;
             try { asked = ParseBindings(bindingsJson); }
             catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
-            var (fileAnswer, kind, detail) = !plain
-                ? (null, "classMember", "a class member is saved with its owning class, through LabVIEW")
-                : await BindPaneInFileAsync(viPath, asked, timeoutSeconds, ct);
+            // A CLASS MEMBER TOO (2026-12-06): LabVIEW's bind of an accessor changed the member VI
+            // and only the member's cached NI.ClassItem.State in the .lvclass, a copy LabVIEW does
+            // not read back; the member bound in the file, the .lvclass untouched, loaded
+            // executable with its siblings (docs/typedef-constants.md §3d)
+            var (fileAnswer, kind, detail) = await BindPaneInFileAsync(viPath, asked, timeoutSeconds, ct);
             if (fileAnswer is not null) return fileAnswer;
             if (fileOnly)
                 return Json.Error("fileRouteRefused",
@@ -1637,8 +1639,9 @@ internal sealed class TypedefTools(LvaiConnection connection)
     }
 
     internal const string PaneBindRouteDescription = """
-        Omit it: the FILE route for a VI that is no class member, written with no LabVIEW and no
-        project (pinned save version kept), as LabVIEW's Replace saves it - descriptions kept; where
+        Omit it: the FILE route, a class member's included (its .lvclass is not touched), written
+        with no LabVIEW and no project (pinned save version kept), as LabVIEW's Replace saves it -
+        descriptions kept; where
         it does not fit LabVIEW's route runs and `fileRouteSkipped` says why. "file": that route
         only, refused where it does not fit. "labview": LabVIEW's helper only.
         """;

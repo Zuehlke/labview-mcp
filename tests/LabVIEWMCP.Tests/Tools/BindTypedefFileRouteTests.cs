@@ -114,17 +114,43 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         Assert.Equal(before, await File.ReadAllBytesAsync(vi));
     }
 
+    /// <summary>
+    /// A CLASS MEMBER is bound in the file too (2026-12-06). The reference is LabVIEW's own bind
+    /// of the same wizard accessor (`class/Write Gain bound LV.vi`): its Gain wire runs through the
+    /// error case's tunnel into a Bundle By Name element, which LabVIEW dotted. LabVIEW also
+    /// rewrote the member's cached NI.ClassItem.State in the .lvclass; the file route leaves the
+    /// class alone, and the member loaded executable that way (measured live).
+    /// </summary>
     [Fact]
-    public async Task A_class_member_goes_to_LabVIEWs_route_and_the_file_route_alone_refuses_it()
+    public async Task A_class_member_is_bound_in_the_file_as_LabVIEW_binds_it_and_the_class_is_untouched()
     {
-        var vi = Path.Combine(_dir, "M.vi");
-        File.WriteAllText(vi, "");
-        var cls = Path.Combine(_dir, "C.lvclass");
-        File.WriteAllText(cls, "<Library/>");
+        if (!Ready()) return;
+        string Cls(params string[] p) => Path.Combine([RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef", "class", .. p]);
+        Directory.CreateDirectory(Path.Combine(_dir, "Pump"));
+        foreach (var f in new[] { "Gain.ctl", @"Pump\Pump.lvclass", @"Pump\Write Gain.vi" })
+            File.Copy(Cls(f), Path.Combine(_dir, f), overwrite: true);
+        var vi = Path.Combine(_dir, "Pump", "Write Gain.vi");
+        var cls = Path.Combine(_dir, "Pump", "Pump.lvclass");
+        var classBefore = await File.ReadAllBytesAsync(cls);
+        var version = SaveVersions.Of(vi);
+
         var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
-            Bindings(("x", Path.Combine(_dir, "Types", "Gain.ctl"))), lvclassPath: cls, route: "file"))!;
-        Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
-        Assert.Contains("classMember", answer.ToJsonString());
+            Bindings(("Gain", Path.Combine(_dir, "Gain.ctl"))), lvclassPath: cls))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        var dots = answer["bound"]![0]!["dots"]!.AsArray();
+        Assert.Contains(dots, d => d!["sink"]!.GetValue<string>() == "bundleElement" && d["dot"]!.GetValue<bool>());
+        Assert.Contains(dots, d => d!["sink"]!.GetValue<string>() == "caseTunnel");
+        Assert.Equal(classBefore, await File.ReadAllBytesAsync(cls));
+        Assert.Equal(version, SaveVersions.Of(vi));
+        Assert.False(BulkTools.ContainsCompiledCode(vi));
+
+        var mine = await LinksOf(vi);
+        var labview = await LinksOf(Cls("Write Gain bound LV.vi"));
+        Assert.Equal(labview.Links.Order(), mine.Links.Order());
+        Assert.Equal(labview.FpEx, mine.FpEx);
+        Assert.Equal(labview.BdEx, mine.BdEx);
     }
 
     [Fact]

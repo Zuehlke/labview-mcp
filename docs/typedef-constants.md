@@ -144,11 +144,29 @@ The verdict is `coercedAfter` read from the file (§4a). Executability is not re
 
 ### 3d. A VI's own PANE controls are bound IN THE FILE (2026-12-06)
 
-`lvai_bind_pane_typedef` binds a VI that is no class member in the file by default, with no
-LabVIEW and no project: the same script in pane mode (`"mode": "pane"`, pairs of `terminal` and
-`ctlPath`). Until that day the tool was LabVIEW's helper only and needed an active project. A
-class member still goes to LabVIEW's route (`fileRouteSkipped: classMember`), which saves the
-owning class with it; a class member was not measured.
+`lvai_bind_pane_typedef` binds a VI's pane in the file by default, with no LabVIEW and no project:
+the same script in pane mode (`"mode": "pane"`, pairs of `terminal` and `ctlPath`). Until that day
+the tool was LabVIEW's helper only and needed an active project.
+
+**A class member is bound in the file too** (later on 2026-12-06). Until then this section said
+that a class member still went to LabVIEW's route (`fileRouteSkipped: classMember`), "which saves
+the owning class with it", and that no class member had been measured. Measured on a wizard Write
+accessor (`Write Gain.vi` of `Pump.lvclass`, Gain bound to a plain DBL `Gain.ctl`), LabVIEW's route
+changed two files:
+
+- the member VI, as for any other VI below;
+- in the `.lvclass`, ONLY that member's `NI.ClassItem.State` (`0x42880200` -> `0x50A02200`). That
+  word is LabVIEW's cached copy of the member's own flags (`docs/lvclass-creation.md`, "WHAT THE
+  WORD IS"), which nothing reads back.
+
+The file route leaves the `.lvclass` alone. The member bound that way loaded executable in
+LabVIEW, and so did its siblings (`lvai_exec_state`). The accessor's Gain wire goes through the
+error case structure's input tunnel into a Bundle By Name element. LabVIEW retyped the TUNNEL to
+the typedef and dotted the ELEMENT (term objFlags 0x40000, dsw 1024). It left the state of the
+wire inside the case at 1, with no coerced bit. The script does the same (`caseTunnel` and
+`bundleElement` in `bound[].dots`). Before, any sink other than an indicator or a subVI input was
+refused as `typePropagates`, and it still is. Fixtures:
+`tests/LabVIEWMCP.Tests/Fixtures/bind-typedef/class`.
 
 What LabVIEW's Replace changes, from a diff of `PaneSub plain LV.vi` (Sub.vi's pane with no
 typedefs, saved by LabVIEW) against `PaneSub bound LV.vi` (LabVIEW's route bound `Config in` and
