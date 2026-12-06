@@ -282,9 +282,11 @@ internal static class OwnerXmlEdit
     /// owner file writes it) in the root in name order - then moved into <paramref name="folder"/>
     /// when one is named. A BARE item, no properties: LabVIEW fills in its NI.ClassItem properties
     /// on its next save of the owner, and loads the member as it is (measured 2026-11-29 and
-    /// 2026-12-06, docs/lvclass-creation.md §10g).
+    /// 2026-12-06, docs/lvclass-creation.md §10g). A <paramref name="privateScope"/> item carries
+    /// <c>NI.LibItem.Scope</c> 2 as its one property, the way LabVIEW writes a private member.
     /// </summary>
-    internal static string AddItems(string xml, IReadOnlyList<(string Name, string Url)> items, string? folder)
+    internal static string AddItems(string xml, IReadOnlyList<(string Name, string Url)> items, string? folder,
+                                    bool privateScope = false)
     {
         var doc = Parse(xml);
         foreach (var (name, url) in items)
@@ -292,11 +294,15 @@ internal static class OwnerXmlEdit
             if (Walk(doc.Root).Any(n => n.Type != "Folder" && n.Name == name))
                 throw new FormatException($"An item named '{name}' is listed already.");
             var attr = (string s) => Escape(s).Replace("\"", "&quot;");
-            InsertSorted(doc.Root, new Node
+            var head = $"\t<Item Name=\"{attr(name)}\" Type=\"VI\" URL=\"{attr(url)}\"";
+            var node = new Node { Open = head + "/>" + doc.Nl, Close = null, Name = name, Type = "VI", Depth = 1 };
+            if (privateScope)
             {
-                Open = $"\t<Item Name=\"{attr(name)}\" Type=\"VI\" URL=\"{attr(url)}\"/>{doc.Nl}",
-                Close = null, Name = name, Type = "VI", Depth = 1,
-            });
+                node.Open = head + ">" + doc.Nl;
+                node.Close = "\t</Item>" + doc.Nl;
+                node.Parts.Add(new Line("\t\t<Property Name=\"NI.LibItem.Scope\" Type=\"Int\">2</Property>" + doc.Nl, false));
+            }
+            InsertSorted(doc.Root, node);
         }
         var rendered = Render(doc);
         return folder is null ? rendered : MoveToFolder(rendered, folder, [.. items.Select(i => i.Name)]);

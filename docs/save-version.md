@@ -198,7 +198,9 @@ when the save starts.
 `lvai_add_to_class` was not in the measurement. Its FILE route (the default since 2026-12-06,
 `docs/lvclass-creation.md` §10g) rebuilds each file it changes in the version it read and edits the
 `.lvclass` as text, so it keeps the pin. Its LabVIEW route saves the class and the callers through
-LabVIEW: assume the running version there, and read `saveVersionCheck`.
+LabVIEW: assume the running version there, and read `saveVersionCheck`. `lvai_add_to_library`'s
+file route (the default for `.vi`/`.ctl` items since the same day, `docs/library-creation.md` §8)
+works the same way; its LabVIEW route kept 20.0 in the table above.
 
 So "every save through LabVIEW writes the running version" (CLAUDE.md until this day) was too
 broad, and "the instance decides" does not explain `lvai_swap_subvis`, which runs in the project's

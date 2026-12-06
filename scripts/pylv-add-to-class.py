@@ -21,6 +21,9 @@ saves the caller Use.vi, read off its saves of 2026-12-06 (docs/lvclass-creation
   name ([Pump.lvclass, Helper.vi]) and, where the record carries one (TDCC, IUVI), a library path
   pointing at the owner file; a link between two members keeps the bare name.
 
+A library gets the same edits, with its name in place of the class's (Lib.lvlib, measured the same
+day, docs/library-creation.md §8); lvai_add_to_library's file route runs this script too.
+
 Not written (LabVIEW writes them on its next save; a composed class method carries none of them
 and loads, 2026-11-29): the VILB link to the owner and a member VI's VICC to the class's private
 data control.

@@ -2230,7 +2230,7 @@ load. LabVIEW writes both on its next save of the member.
 an unpatched `Use.vi` was executable and its Mods bitsets were clear. So `exec_state` cannot tell a
 rewritten caller from a forgotten one, and the test compares the FILES with LabVIEW's.
 
-**The route** (`ClassMembershipTools.AddInFileAsync`, `scripts/pylv-add-to-class.py`):
+**The route** (`OwnerMembershipFileRoute`, shared with `lvai_add_to_library` since the same day, `docs/library-creation.md` §8; `scripts/pylv-add-to-class.py`):
 1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`, as in §10f) or any file it would
    change (`StaleInMemoryGuard`).
 2. Each file it changes is extracted, patched by the script and rebuilt with its compiled code

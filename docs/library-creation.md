@@ -207,3 +207,53 @@ of `Dosing Line.lvlib` and was refused for `Format Flow.vi` (called by `Dosing M
   modified in memory and LabVIEW raised the modal "Save changes before closing?" (answered by
   hand with Don't Save). No order is safe, so such a group stays in the library until a route
   that relinks the caller is measured.
+
+## 8. `lvai_add_to_library` in the FILE (2026-12-06)
+
+**`lvai_add_to_library` writes the membership into the files with no LabVIEW by default** when
+every item is a `.vi` or `.ctl` and `projectPath` names the project. In three cases it takes the
+route of §6 instead, answering `route: "labview"` and `fileRouteSkipped`:
+- an item is a class (`itemType`): a class joining a library renames every member, and that is not
+  measured in the files;
+- there is no `projectPath` (`noProjectPath`): the callers are found under the project's folder;
+- LabVIEW holds the library or any file the add changes (`ownerInMemory`, `viInMemory`).
+
+`route: "file"` refuses those cases (`fileRouteRefused`); `route: "labview"` is the old route. Until
+that day §6 was the only route: it needed the project active, opened every caller, saved in the
+running version, and left the items' own `.lvproj` entries for the caller to remove.
+
+**What LabVIEW writes on the add**, read off a probe that day (`C:\Temp\LVMCP_AddLib_20261206`,
+before it in `…\LVMCP_AddLib_20261206.before`). `Lib.lvlib` was created by `lvai_create_library`
+with `Inner.vi` as its member. Then `Mode.ctl` (a typedef enum) and `Helper.vi` were added through
+LabVIEW's route, and the project was closed. `Inner.vi` and `Use.vi` both call `Helper.vi` and use
+`Mode.ctl`; `Use.vi` stays outside the library. The edits are the ones a CLASS gets
+(`docs/lvclass-creation.md` §10g), with the library's name in place of the class's:
+- **The `.lvlib`** gets a bare `<Item Name="Helper.vi" Type="VI" URL="../../Helper.vi"/>` per file,
+  in name order. A private item carries `NI.LibItem.Scope` 2 as its one property (§4).
+- **Each added file** gets a `LIBN` block naming `Lib.lvlib`, plus a `VILB` link that the file route
+  does not write.
+- **Every typedef of `Mode.ctl`** gets the labels `[Lib.lvlib, Mode.ctl]`, in all four files.
+- **`Use.vi`, outside the library**, gets `[Lib.lvlib, Helper.vi]` / `[Lib.lvlib, Mode.ctl]` in its
+  link records. Its `TDCC` and `IUVI` also get a library path `["", "Lib", "Lib.lvlib"]`.
+- **`Inner.vi`, a member**, keeps the bare names. Only its typedef labels change.
+- **The project close** drops the items' own entries.
+
+**The route** is the class's, shared as `OwnerMembershipFileRoute`:
+- The callers are the scan of §6, `found` and `notInProject` alike. In the files both can be
+  rewritten, where LabVIEW's route relinks only what the project loads. A `protected` caller is
+  never written, and `relinkCallers: false` rewrites no caller.
+- The answer has `callersRewritten`, `membersRelabelled` and `projectEntriesDropped`.
+  `projectEntriesToRemove` names any item the project still lists on its own (one in a project
+  folder, for example).
+
+| | file route | LabVIEW route |
+|---|---|---|
+| owner, link names and paths, typedef labels in the four files | equal to LabVIEW's (`AddToLibraryFileRouteTests`) | - |
+| `Lib.lvlib` and `P.lvproj` afterwards | byte for byte LabVIEW's | - |
+| loaded afterwards | the four files executable; `Use.vi` ran (`Mode` = Voltage -> 1); members listed as `Lib.lvlib:Helper.vi`, `Lib.lvlib:Mode.ctl` | the three VIs executable |
+| project closed afterwards | `projectRewrite.changed` false | drops the entries on close |
+| time | 1.1 s | needs the project active and the callers opened |
+
+Not measured: `lvai_create_library` with `itemsJson`. That call closes the project before the add,
+so the add now takes the file route there too.
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-library/` (`before` and `labview`).

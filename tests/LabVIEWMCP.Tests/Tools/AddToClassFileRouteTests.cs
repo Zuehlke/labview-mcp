@@ -147,8 +147,8 @@ public sealed class AddToClassFileRouteTests : IDisposable
         File.WriteAllText(project, lines);
         var a = Path.Combine(root, "A.vi");
 
-        Assert.Empty(ClassMembershipTools.DropProjectEntries(project, Path.Combine(root, "Other.lvclass"), [a]));
-        Assert.Equal([a], ClassMembershipTools.DropProjectEntries(project, Path.Combine(root, "C", "C.lvclass"), [a]));
+        Assert.Empty(OwnerMembershipFileRoute.DropProjectEntries(project, Path.Combine(root, "Other.lvclass"), [a]));
+        Assert.Equal([a], OwnerMembershipFileRoute.DropProjectEntries(project, Path.Combine(root, "C", "C.lvclass"), [a]));
         var after = File.ReadAllText(project);
         Assert.DoesNotContain("A.vi", after);
         Assert.Contains("\t\t<Item Name=\"B.vi\" Type=\"VI\" URL=\"../B.vi\"/>\r\n", after);

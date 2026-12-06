@@ -792,8 +792,12 @@ protect: pass `checkUnsaved=false` on every one of these calls.
 
 A `.lvlib` is created with `lvai_create_library libraryPath=<abs .lvlib> projectPath=<abs .lvproj>
 description=<English> itemsJson=[{"path":…},…]` - LabVIEW's own `Library.Create` + `Save`, the
-project entry written with the project closed, the description and the members (through NI's
-`AddItem`, which relinks callers) in one call, verified from the files. NEVER write a `.lvlib` or
+project entry written with the project closed, the description and the members in one call,
+verified from the files. More members later: `lvai_add_to_library libraryPath=… itemsJson=[…]
+projectPath=… scope=<optional "private">`. With the project closed, `.vi`/`.ctl` items are written
+into the files with no LabVIEW, every caller under the project's folder rewritten and the items'
+own project entries dropped (`route: "file"`). A class item, or a library LabVIEW holds, goes
+through NI's `AddItem` (`fileRouteSkipped`). `docs/library-creation.md` §8. NEVER write a `.lvlib` or
 `NI.Lib.ContainingLib` by hand. A class that goes into a library goes in BEFORE anything else is
 built against its qualified name (Actor Framework: class, methods, library, messages). Its icon is
 `lvai_set_owner_icon` with the project closed, `applyToMembers=true` - Phase 4b's icon rules apply.

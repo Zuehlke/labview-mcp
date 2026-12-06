@@ -108,8 +108,22 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
             JsonObject? skipped = null;
             if (!InPlaceEditTools.LabViewOnly(route))
             {
-                var (answer, why, detail) = await AddInFileAsync(plan, timeoutSeconds, ct);
-                if (answer is not null) return answer;
+                var (answer, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+                    new OwnerMembershipFileRoute.Request(plan.ClassPath!, plan.Items, plan.Folder, PrivateScope: false,
+                        [.. plan.Callers, .. plan.UnlistedCallers], plan.ProjectPath), timeoutSeconds, ct);
+                if (answer is not null)
+                {
+                    answer["lvclassPath"] = plan.ClassPath;
+                    answer["folderCreated"] = plan.Folder is not null && !plan.FolderExists;
+                    answer["note"] = answer["verified"]!.GetValue<bool>()
+                        ? "Written into the files with no LabVIEW: the class lists every item, each item's LIBN " +
+                          "names the class, and every file under the project folder that links to an item now " +
+                          "names it qualified - the callers found by the offline scan included, so callerPaths " +
+                          "is not needed. A pinned save version stays as it was. LabVIEW fills in the items' " +
+                          "class properties on its next save of the class."
+                        : "The written files did not read back as asked (problems); every file was put back.";
+                    return Json.Document(answer);
+                }
                 if (fileOnly)
                     return Json.Error("fileRouteRefused",
                         $"The file route does not take this add ({why}): {detail}. Nothing was written. " +
@@ -132,185 +146,6 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
         says why. "file": that route only, refused where it does not fit. "labview": NI's AddItem
         and a library save, as before 2026-12-06
         """;
-
-    /// <summary>One file the file route rewrites, and what it is to the class.</summary>
-    internal sealed record FileEdit(string Path, string Role, bool InsideOwner, bool AddLibn);
-
-    /// <summary>
-    /// The files the file route rewrites: the items (LIBN), the class's own members that link to
-    /// an item (labels only), and every caller - the listed ones and those the offline scan found.
-    /// </summary>
-    internal static List<FileEdit> FileEdits(AddPlan plan, OwnerFile owner)
-    {
-        var targets = plan.Items.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var edits = plan.Items.Select(i => new FileEdit(i, "item", true, true)).ToList();
-        foreach (var member in owner.Items.Select(i => i.ResolvedPath).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (targets.Contains(member) || !File.Exists(member) || !ItemExtensions.Concat([".vim"])
-                    .Contains(Path.GetExtension(member).ToLowerInvariant())) continue;
-            try
-            {
-                if (ViFile.LinkedPaths(member).Overlaps(targets)) edits.Add(new FileEdit(member, "member", true, false));
-            }
-            catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException
-                                          or OverflowException) { }
-        }
-        foreach (var caller in plan.Callers.Concat(plan.UnlistedCallers).Distinct(StringComparer.OrdinalIgnoreCase))
-            edits.Add(new FileEdit(caller, "caller", false, false));
-        return edits;
-    }
-
-    /// <summary>
-    /// THE FILE ROUTE (2026-12-06): what LabVIEW's add and saves write, written with no LabVIEW -
-    /// a bare item in the .lvclass (OwnerXmlEdit.AddItems), LIBN in each added file, the class
-    /// prepended to the qualified names a caller's link records and every file's typedef labels
-    /// carry (scripts/pylv-add-to-class.py, docs/lvclass-creation.md §10g). Every file is composed
-    /// first and written only when all of them were; a failed verify puts every old file back.
-    /// Answers the tool's answer, or (null, kind, detail) when the add is not the file route's.
-    /// </summary>
-    private async Task<(string? Answer, string? Kind, string? Detail)> AddInFileAsync(
-        AddPlan plan, int timeoutSeconds, CancellationToken ct)
-    {
-        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
-        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
-        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var classPath = plan.ClassPath!;
-        var owner = OwnerFile.Read(classPath);
-        var guard = await new OwnerMemoryGuard(connection).CheckAsync(owner, timeoutSeconds, ct);
-        if (guard.Held) return (null, "ownerInMemory", guard.Reason);
-        var edits = FileEdits(plan, owner);
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
-        if (edits.FirstOrDefault(e => memory.Held.ContainsKey(e.Path)) is { } held)
-            return (null, "viInMemory", $"LabVIEW holds '{held.Path}' in memory ({memory.Held[held.Path].Context} instance)");
-
-        var className = Path.GetFileName(classPath);
-        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "add-to-class", Guid.NewGuid().ToString("N")[..12]);
-        var py = new PyLabviewTools(connection);
-        var composed = new List<(FileEdit Edit, string Rebuilt, JsonNode? Answer)>();
-        try
-        {
-            for (var i = 0; i < edits.Count; i++)
-            {
-                var edit = edits[i];
-                var dir = Path.Combine(work, i.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                var extract = JsonNode.Parse(await py.ExtractAsync(edit.Path, dir, annotate: false, timeoutSeconds, ct));
-                var mainXml = extract?["mainXml"]?.GetValue<string>();
-                if (mainXml is null || !File.Exists(mainXml))
-                    return (null, "extractFailed", $"pylabview could not read '{edit.Path}'");
-                var spec = Path.Combine(dir, "spec.json");
-                await File.WriteAllTextAsync(spec, new JsonObject
-                {
-                    ["owner"] = className,
-                    ["ownerPath"] = classPath,
-                    ["items"] = Names(plan.Items),
-                    ["insideOwner"] = edit.InsideOwner,
-                    ["addLibn"] = edit.AddLibn,
-                }.ToJsonString(), ct);
-                var patched = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-add-to-class.py",
-                    [mainXml, edit.Path, spec], "addToClass", timeoutSeconds, ct);
-                if (patched["exitCode"]?.GetValue<int>() is not 0)
-                    return InPlaceEditTools.ScriptRefusal(patched["stderr"]?.GetValue<string>());
-                var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
-                    [dir, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
-                if (strip["exitCode"]?.GetValue<int>() is not 0)
-                    return (null, "stripFailed", $"stripping compiled code from '{edit.Path}' failed");
-                var rebuilt = Path.Combine(dir, "rebuilt" + Path.GetExtension(edit.Path));
-                var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
-                if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
-                    return (null, "rebuildFailed", $"pylabview could not rebuild '{edit.Path}'");
-                JsonNode? answer = null;
-                try { answer = JsonNode.Parse(patched["stdout"]?.GetValue<string>()?.Trim() ?? ""); }
-                catch (JsonException) { }
-                composed.Add((edit, rebuilt, answer));
-            }
-
-            string classText;
-            OwnerXmlEdit.Text loaded;
-            try
-            {
-                loaded = OwnerXmlEdit.Load(classPath);
-                classText = OwnerXmlEdit.AddItems(loaded.Content,
-                    [.. plan.Items.Select(p => (Path.GetFileName(p), ClassMemberListing.Url(classPath, p)))], plan.Folder);
-                System.Xml.Linq.XDocument.Parse(classText);
-            }
-            catch (Exception e) when (e is IOException or FormatException or System.Xml.XmlException)
-            {
-                return (null, "classEditFailed", e.Message);
-            }
-
-            // ---- every file composed: back up, write, verify, restore on a mismatch
-            var backupFolder = InPlaceEditTools.BackupFolder();
-            var originals = new List<(string Path, byte[] Bytes)>
-            {
-                (classPath, await File.ReadAllBytesAsync(classPath, ct)),
-                (plan.ProjectPath!, await File.ReadAllBytesAsync(plan.ProjectPath!, ct)),
-            };
-            foreach (var (edit, _, _) in composed)
-                originals.Add((edit.Path, await File.ReadAllBytesAsync(edit.Path, ct)));
-            for (var i = 0; i < originals.Count; i++)
-                InPlaceEditTools.Backup(originals[i].Path, backupFolder,
-                    $"{i}-{Path.GetFileName(originals[i].Path)}");
-            // OwnerXmlEdit.Bytes keeps the BOM and line endings it read
-            File.WriteAllBytes(owner.Path, OwnerXmlEdit.Bytes(loaded with { Content = classText }));
-            foreach (var (edit, rebuilt, _) in composed) File.Copy(rebuilt, edit.Path, overwrite: true);
-            var unlistedFromProject = DropProjectEntries(plan.ProjectPath!, classPath, plan.Items);
-
-            var saved = OwnerFile.Read(classPath);
-            var placed = new JsonObject();
-            var problems = new List<string>();
-            foreach (var item in plan.Items)
-            {
-                var listed = saved.ItemAt(item);
-                placed[Path.GetFileName(item)] = listed is null ? null
-                    : listed.Folders.Count == 0 ? "(root)" : string.Join("/", listed.Folders);
-                if (listed is null || (plan.Folder is not null && listed.ParentName != plan.Folder))
-                    problems.Add($"{Path.GetFileName(item)} is not listed where asked");
-                if (!ViFile.Owners(item).SequenceEqual([className], StringComparer.OrdinalIgnoreCase))
-                    problems.Add($"{Path.GetFileName(item)}'s LIBN does not name {className}");
-            }
-            var lost = owner.Items.Select(i => i.Name).Where(n => saved.Item(n) is null).ToList();
-            problems.AddRange(lost.Select(n => $"member {n} was lost"));
-            foreach (var (edit, _, answer) in composed)
-                if (edit.Role == "caller" && answer?["links"]?.GetValue<int>() is not > 0)
-                    problems.Add($"caller {Path.GetFileName(edit.Path)}: no link record named an item");
-            var verified = problems.Count == 0;
-            if (!verified)
-                foreach (var (path, bytes) in originals) await File.WriteAllBytesAsync(path, bytes, ct);
-
-            JsonArray Of(string role) => Names(composed.Where(c => c.Edit.Role == role).Select(c => c.Edit.Path));
-            return (Json.Document(new JsonObject
-            {
-                ["ok"] = verified,
-                ["verified"] = verified,
-                ["route"] = OwnerDescriptionTools.FileRoute,
-                ["lvclassPath"] = classPath,
-                ["folder"] = plan.Folder,
-                ["folderCreated"] = plan.Folder is not null && !plan.FolderExists,
-                ["itemsAdded"] = Names(verified ? plan.Items : []),
-                ["placedIn"] = placed,
-                ["callersRewritten"] = Of("caller"),
-                ["membersRelabelled"] = Of("member"),
-                ["projectEntriesDropped"] = Names(verified ? unlistedFromProject : []),
-                ["problems"] = Names(problems),
-                ["filesChanged"] = Names(verified
-                    ? originals.Select(o => o.Path).Where(p => p != plan.ProjectPath || unlistedFromProject.Count > 0)
-                    : []),
-                ["backupFolder"] = backupFolder,
-                ["memoryCheck"] = guard.Check,
-                ["note"] = verified
-                    ? "Written into the files with no LabVIEW: the class lists every item, each item's LIBN " +
-                      "names the class, and every file under the project folder that links to an item now " +
-                      "names it qualified - the callers found by the offline scan included, so callerPaths " +
-                      "is not needed. A pinned save version stays as it was. LabVIEW fills in the items' " +
-                      "class properties on its next save of the class."
-                    : "The written files did not read back as asked (problems); every file was put back.",
-            }), null, null);
-        }
-        finally
-        {
-            try { Directory.Delete(work, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
-    }
 
     /// <summary>LabVIEW's route: NI's AddItem on the class, a library save, the callers saved.</summary>
     private async Task<string> AddThroughLabViewAsync(AddPlan plan, bool checkUnsaved, int timeoutSeconds,
@@ -526,39 +361,6 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
             return Refuse(UnlistedRefusal(unlisted));
 
         return new AddPlan(null, classPath, project, items, folderName, folderExists, callers, unlisted);
-    }
-
-    /// <summary>
-    /// The items' own entries dropped from a project that lists the class - what LabVIEW's next
-    /// save of the project does (`movedIntoLibraryOrClass`, measured 2026-12-06 after both routes).
-    /// Only a flat, self-closing VI line whose URL resolves to an item goes; anything else stays.
-    /// Text level, every other byte kept. Answers the paths whose entries were dropped.
-    /// </summary>
-    internal static List<string> DropProjectEntries(string projectPath, string classPath, IReadOnlyList<string> items)
-    {
-        var dropped = new List<string>();
-        if (!OwnerMemoryGuard.Lists(projectPath, classPath)) return dropped;
-        var (text, style) = LvTextFile.Read(projectPath);
-        var directory = Path.GetFullPath(projectPath);
-        var kept = new List<string>();
-        foreach (var line in text.Split('\n'))
-        {
-            var m = System.Text.RegularExpressions.Regex.Match(line,
-                "^\\s*<Item Name=\"[^\"]*\" Type=\"VI\" URL=\"([^\"<]+)\"/>\\s*$");
-            if (m.Success)
-            {
-                var full = Path.GetFullPath(Path.Combine(directory,
-                    System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Replace('/', '\\')));
-                if (items.FirstOrDefault(i => string.Equals(i, full, StringComparison.OrdinalIgnoreCase)) is { } hit)
-                {
-                    dropped.Add(hit);
-                    continue;
-                }
-            }
-            kept.Add(line);
-        }
-        if (dropped.Count > 0) LvTextFile.Write(projectPath, string.Join('\n', kept), style);
-        return dropped;
     }
 
     internal static string UnlistedRefusal(IReadOnlyList<string> unlisted) =>
