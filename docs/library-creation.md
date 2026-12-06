@@ -257,3 +257,46 @@ LabVIEW's route, and the project was closed. `Inner.vi` and `Use.vi` both call `
 Not measured: `lvai_create_library` with `itemsJson`. That call closes the project before the add,
 so the add now takes the file route there too.
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-library/` (`before` and `labview`).
+
+## 9. `lvai_remove_from_library` in the FILE (2026-12-06)
+
+**`lvai_remove_from_library` writes the removal into the files with no LabVIEW by default.** If
+LabVIEW holds the library or a VI it removes (`ownerInMemory`, `viInMemory`), it takes the route of
+§7 instead, answering `route: "labview"` and `fileRouteSkipped`. `route: "file"` refuses that case
+instead (`fileRouteRefused`); `route: "labview"` is the old route. The refusals of §7 (`hasCallers`,
+`callsPrivateMembers`, a VI the library does not list) stay where they were, before either route.
+So a removal changes nothing but the leaving VIs, the `.lvlib` and the project listing.
+
+**What LabVIEW's disconnect and save write**, read off a probe that day
+(`C:\Temp\LVMCP_RmLib_20261206`, before it in `…\LVMCP_RmLib_20261206.before`). The library was
+§8's after its file-route add: `Helper.vi`, `Inner.vi` and `Mode.ctl` in `Lib.lvlib`, and `Use.vi`
+outside. `Inner.vi` was removed through LabVIEW's route. Only `Inner.vi` and the `.lvlib` changed;
+`Helper.vi`, `Mode.ctl` and `Use.vi` kept every byte. In `Inner.vi`:
+- **the `LIBN` block and the `VILB` link** are gone;
+- **its links to the members that stay** get the library in their qualified name
+  (`[Lib.lvlib, Helper.vi]`, `[Lib.lvlib, Mode.ctl]`), in `VIVI`/`VICC`/`TDCC`/`IUVI`. Their
+  library path (`VILSPathRef`) stays `ZeroFill`. This differs from a caller relinked by an ADD
+  (§8), which got the path to the library file;
+- **its typedef labels** of `Mode.ctl` stay `[Lib.lvlib, Mode.ctl]`, because `Mode.ctl` stays;
+- **`VILinkField4`** went from 1 to 2 on the two qualified `VIVI`/`VICC` records. What the field
+  means is not known. The file route leaves it, and the VI loads and runs with 1.
+
+**The route** (`LibraryTools.RemoveInFileAsync`): each leaving VI goes through
+`scripts/pylv-add-to-class.py` in its removal mode (`removeLibn`, the members that stay as `items`,
+`libraryPath: false`). A leaving `.ctl` also drops the library's label on its own typedef. Then:
+- each VI is rebuilt with its compiled code stripped;
+- the `.lvlib` gets the text edit of §7, emptied folders included;
+- everything is verified from the files and put back on a mismatch;
+- `keepInProject` lists the VIs as before.
+
+| | file route | LabVIEW route |
+|---|---|---|
+| `Inner.vi`'s owner, link names and paths, VILB, typedef labels | equal to LabVIEW's (`RemoveFromLibraryFileRouteTests`) | - |
+| `Lib.lvlib` afterwards | byte for byte LabVIEW's | - |
+| loaded afterwards | the three VIs executable; `Inner.vi` loose, ran (`Mode` = Current -> 2); `Helper.vi`, `Mode.ctl` still `Lib.lvlib:` | the three VIs executable |
+| time | 0.9 s, with the project listing | opens, disconnects, saves, closes |
+
+The project listing is the same `lvai_add_vis_to_project` call on both routes. It appends
+`Inner.vi` after the other entries, and LabVIEW's next close sorts it into name order
+(`projectRewrite.changed` true, nothing else changed).
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/remove-from-library/`.

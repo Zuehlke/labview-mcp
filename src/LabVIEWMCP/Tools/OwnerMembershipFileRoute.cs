@@ -78,38 +78,16 @@ internal static class OwnerMembershipFileRoute
             for (var i = 0; i < edits.Count; i++)
             {
                 var edit = edits[i];
-                var dir = Path.Combine(work, i.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                var extract = JsonNode.Parse(await py.ExtractAsync(edit.Path, dir, annotate: false, timeoutSeconds, ct));
-                var mainXml = extract?["mainXml"]?.GetValue<string>();
-                if (mainXml is null || !File.Exists(mainXml))
-                    return (null, "extractFailed", $"pylabview could not read '{edit.Path}'");
-                var spec = Path.Combine(dir, "spec.json");
-                await File.WriteAllTextAsync(spec, new JsonObject
-                {
-                    ["owner"] = ownerName,
-                    ["ownerPath"] = ownerPath,
-                    ["items"] = Names(request.Items),
-                    ["insideOwner"] = edit.InsideOwner,
-                    ["addLibn"] = edit.AddLibn,
-                }.ToJsonString(), ct);
-                var patched = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-add-to-class.py",
-                    [mainXml, edit.Path, spec], "addToOwner", timeoutSeconds, ct);
-                if (patched["exitCode"]?.GetValue<int>() is not 0)
-                {
-                    var (_, kind, detail) = InPlaceEditTools.ScriptRefusal(patched["stderr"]?.GetValue<string>());
-                    return (null, kind, detail);
-                }
-                var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
-                    [dir, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
-                if (strip["exitCode"]?.GetValue<int>() is not 0)
-                    return (null, "stripFailed", $"stripping compiled code from '{edit.Path}' failed");
-                var rebuilt = Path.Combine(dir, "rebuilt" + Path.GetExtension(edit.Path));
-                var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
-                if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
-                    return (null, "rebuildFailed", $"pylabview could not rebuild '{edit.Path}'");
-                JsonNode? answer = null;
-                try { answer = JsonNode.Parse(patched["stdout"]?.GetValue<string>()?.Trim() ?? ""); }
-                catch (JsonException) { }
+                var (rebuilt, answer, kind, detail) = await ComposeAsync(py, bundle, scripts, edit.Path,
+                    new JsonObject
+                    {
+                        ["owner"] = ownerName,
+                        ["ownerPath"] = ownerPath,
+                        ["items"] = Names(request.Items),
+                        ["insideOwner"] = edit.InsideOwner,
+                        ["addLibn"] = edit.AddLibn,
+                    }, Path.Combine(work, i.ToString(System.Globalization.CultureInfo.InvariantCulture)), timeoutSeconds, ct);
+                if (rebuilt is null) return (null, kind, detail);
                 composed.Add((edit, rebuilt, answer));
             }
 
@@ -189,6 +167,42 @@ internal static class OwnerMembershipFileRoute
         {
             try { Directory.Delete(work, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>
+    /// One file through pylabview: extracted into <paramref name="dir"/>, patched by
+    /// scripts/pylv-add-to-class.py with <paramref name="spec"/>, its compiled code stripped, rebuilt.
+    /// Answers the rebuilt file and the script's answer, or (null, null, kind, detail).
+    /// </summary>
+    internal static async Task<(string? Rebuilt, JsonNode? Answer, string? Kind, string? Detail)> ComposeAsync(
+        PyLabviewTools py, PyLabview.Bundle bundle, string scripts, string path, JsonObject spec, string dir,
+        int timeoutSeconds, CancellationToken ct)
+    {
+        var extract = JsonNode.Parse(await py.ExtractAsync(path, dir, annotate: false, timeoutSeconds, ct));
+        var mainXml = extract?["mainXml"]?.GetValue<string>();
+        if (mainXml is null || !File.Exists(mainXml))
+            return (null, null, "extractFailed", $"pylabview could not read '{path}'");
+        var specFile = Path.Combine(dir, "spec.json");
+        await File.WriteAllTextAsync(specFile, spec.ToJsonString(), ct);
+        var patched = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-add-to-class.py",
+            [mainXml, path, specFile], "membership", timeoutSeconds, ct);
+        if (patched["exitCode"]?.GetValue<int>() is not 0)
+        {
+            var (_, kind, detail) = InPlaceEditTools.ScriptRefusal(patched["stderr"]?.GetValue<string>());
+            return (null, null, kind, detail);
+        }
+        var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+            [dir, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+        if (strip["exitCode"]?.GetValue<int>() is not 0)
+            return (null, null, "stripFailed", $"stripping compiled code from '{path}' failed");
+        var rebuilt = Path.Combine(dir, "rebuilt" + Path.GetExtension(path));
+        var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+        if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+            return (null, null, "rebuildFailed", $"pylabview could not rebuild '{path}'");
+        JsonNode? answer = null;
+        try { answer = JsonNode.Parse(patched["stdout"]?.GetValue<string>()?.Trim() ?? ""); }
+        catch (JsonException) { }
+        return (rebuilt, answer, null, null);
     }
 
     /// <summary>

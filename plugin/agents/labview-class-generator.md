@@ -803,7 +803,8 @@ built against its qualified name (Actor Framework: class, methods, library, mess
 `lvai_set_owner_icon` with the project closed, `applyToMembers=true` - Phase 4b's icon rules apply.
 A top-level VI that belongs directly under My Computer is listed with `lvai_add_vis_to_project
 targetLevel=true`. A VI that must LEAVE a library goes out with `lvai_remove_from_library` (never by
-editing the `.lvlib`: the VI would keep claiming the library); judge it by `verify`, then run
+editing the `.lvlib`: the VI would keep claiming the library; with the project closed the tool
+writes the files itself, `route: "file"`, §9); judge it by `verify`, then run
 `lvai_exec_state` over the remaining members. A VI another file of the project CALLS is refused
 (`hasCallers`), also when its callers would leave in the same call - report that instead of working round
 it. A caller in `callersInThisLibrary` is the library's own code: taking it out too changes the

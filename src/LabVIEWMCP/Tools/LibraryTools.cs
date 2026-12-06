@@ -710,10 +710,13 @@ internal sealed class LibraryTools(LvaiConnection connection)
     [McpServerTool(Name = "lvai_remove_from_library", Destructive = true, OpenWorld = true,
         Title = "Take VIs out of a LabVIEW library")]
     [Description("""
-        Library: take EXISTING VIs out of a `.lvlib` - the opposite of lvai_add_to_library. Each VI
-        is disconnected through NI's {LV.VI} DisconnectFromLibrary and saved (project OPEN and
-        ACTIVE), then the project is CLOSED and the VI's <Item> is removed from the .lvlib FILE -
-        LabVIEW's own library save keeps listing a disconnected VI (measured). Verified from the
+        Library: take EXISTING VIs out of a `.lvlib` - the opposite of lvai_add_to_library. DEFAULT:
+        the FILE route - each VI (its LIBN dropped, its calls into the library qualified) and the
+        .lvlib written with no LabVIEW, a pinned save version kept (`route: "file"`,
+        docs/library-creation.md §9). LabVIEW's route where LabVIEW holds the library or a VI
+        (`fileRouteSkipped`): each VI disconnected through NI's {LV.VI} DisconnectFromLibrary and
+        saved (project OPEN and ACTIVE), then the project CLOSED and the VI's <Item> removed from
+        the .lvlib FILE - LabVIEW's own library save keeps listing a disconnected VI. Verified from the
         files: `verify.stillClaimsLibrary` (the VI's own LIBN) and `verify.stillListed` (the
         .lvlib) must be empty. `keepInProject` (default true) lists the VIs at the project's
         target level, or in `projectFolder`; a library folder the call empties is removed
@@ -740,9 +743,11 @@ internal sealed class LibraryTools(LvaiConnection connection)
         [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description(RemoveRouteDescription)] string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_remove_from_library", async () =>
         {
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             var library = Path.GetFullPath(libraryPath);
             if (!File.Exists(library) || !library.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase))
                 return Json.Error("notALibrary", $"No .lvlib at '{library}'. A class's members are not handled here.",
@@ -813,6 +818,26 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     "public first - that changes the library, so it is the user's decision.",
                     new JsonObject { ["privateCallees"] = privateCallees });
 
+            JsonObject? skipped = null;
+            if (!InPlaceEditTools.LabViewOnly(route))
+            {
+                var (answer, why, detail) = await RemoveInFileAsync(library, vis, existing, Path.GetFullPath(projectPath),
+                    keepInProject, projectFolder, removeEmptyFolders, timeoutSeconds, ct);
+                if (answer is not null) return answer;
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this removal ({why}): {detail}. Nothing was written. " +
+                        "Omit route to let LabVIEW do it.", new { libraryPath = library, reason = why });
+                skipped = new JsonObject { ["reason"] = why, ["detail"] = detail };
+            }
+            var labview = await RemoveThroughLabViewAsync();
+            if (JsonNode.Parse(labview) is not JsonObject routed) return labview;
+            routed["route"] = OwnerDescriptionTools.LabViewRoute;
+            if (skipped is not null) routed["fileRouteSkipped"] = skipped;
+            return Json.Document(routed);
+
+            async Task<string> RemoveThroughLabViewAsync()
+            {
             var aixml = StatusTools.ScriptsDirectory() is { } scripts ? Path.Combine(scripts, RemoveHelperAixmlFileName) : null;
             if (aixml is null || !File.Exists(aixml))
                 throw new FileNotFoundException($"{RemoveHelperAixmlFileName} was not found beside the exe (scriptsDirectory).");
@@ -909,7 +934,130 @@ internal sealed class LibraryTools(LvaiConnection connection)
                       "qualified name relinks on load."
                     : "Read failed and verify: a VI the helper could not disconnect was left in the library.",
             });
+            }
         }));
+
+    internal const string RemoveRouteDescription = """
+        Omit it: the FILE route - each VI and the library written with no LabVIEW (a pinned save
+        version kept); LabVIEW's route where LabVIEW holds the library or a VI, and the answer says
+        why (`fileRouteSkipped`). "file": that route only, refused where it does not fit. "labview":
+        NI's DisconnectFromLibrary and a save, as before 2026-12-06
+        """;
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-06, docs/library-creation.md §9): what LabVIEW's DisconnectFromLibrary
+    /// and save write into a leaving VI - its LIBN and VILB gone, its links to the members that STAY
+    /// qualified with the library (their library path left ZeroFill, as LabVIEW left it), a leaving
+    /// .ctl's own typedef label without the library - then the .lvlib text edit both routes share.
+    /// Callers are refused before this (hasCallers), so no other file changes.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> RemoveInFileAsync(
+        string library, List<string> vis, Existing existing, string project, bool keepInProject,
+        string? projectFolder, bool removeEmptyFolders, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        var owner = OwnerFile.Read(library);
+        var guard = await new OwnerMemoryGuard(connection).CheckAsync(owner, timeoutSeconds, ct);
+        if (guard.Held) return (null, "ownerInMemory", guard.Reason);
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (vis.FirstOrDefault(memory.Held.ContainsKey) is { } held)
+            return (null, "viInMemory", $"LabVIEW holds '{held}' in memory ({memory.Held[held].Context} instance)");
+
+        var leaving = vis.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var staying = existing.Paths.Where(p => !leaving.Contains(p)).ToList();
+        var libraryName = Path.GetFileName(library);
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "remove-from-library", Guid.NewGuid().ToString("N")[..12]);
+        var py = new PyLabviewTools(connection);
+        var composed = new List<(string Path, string Rebuilt, JsonNode? Answer)>();
+        try
+        {
+            for (var i = 0; i < vis.Count; i++)
+            {
+                var (rebuilt, answer, kind, detail) = await OwnerMembershipFileRoute.ComposeAsync(py, bundle, scripts, vis[i],
+                    new JsonObject
+                    {
+                        ["owner"] = libraryName,
+                        ["ownerPath"] = library,
+                        ["items"] = OwnerMembershipFileRoute.Names(staying),
+                        ["insideOwner"] = false,
+                        ["addLibn"] = false,
+                        ["removeLibn"] = true,
+                        ["libraryPath"] = false,
+                    }, Path.Combine(work, i.ToString(System.Globalization.CultureInfo.InvariantCulture)), timeoutSeconds, ct);
+                if (rebuilt is null) return (null, kind, detail);
+                composed.Add((vis[i], rebuilt, answer));
+            }
+
+            var backupFolder = InPlaceEditTools.BackupFolder();
+            var originals = new List<(string Path, byte[] Bytes)>
+            {
+                (library, await File.ReadAllBytesAsync(library, ct)),
+                (project, await File.ReadAllBytesAsync(project, ct)),
+            };
+            foreach (var vi in vis) originals.Add((vi, await File.ReadAllBytesAsync(vi, ct)));
+            for (var i = 0; i < originals.Count; i++)
+                InPlaceEditTools.Backup(originals[i].Path, backupFolder, $"{i}-{Path.GetFileName(originals[i].Path)}");
+
+            foreach (var (vi, rebuilt, _) in composed) File.Copy(rebuilt, vi, overwrite: true);
+            var removedItems = RemoveLibraryItems(library, vis);
+            var emptiedCandidates = vis.Select(v => existing.PlacedIn(Path.GetFileName(v)))
+                .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var foldersRemoved = removeEmptyFolders ? RemoveEmptyLibraryFolders(library, emptiedCandidates) : [];
+
+            var stillClaims = vis.Where(v => ViFile.Owners(v).Any(o =>
+                string.Equals(o, libraryName, StringComparison.OrdinalIgnoreCase))).ToList();
+            var after = ReadLibrary(library);
+            var stillListed = vis.Where(v => after.Paths.Contains(v)).ToList();
+            var lost = staying.Where(p => !after.Paths.Contains(p)).ToList();
+            var verified = stillClaims.Count == 0 && stillListed.Count == 0 && lost.Count == 0;
+            if (!verified)
+                foreach (var (path, bytes) in originals) await File.WriteAllBytesAsync(path, bytes, ct);
+
+            JsonNode? listed = null;
+            if (verified && keepInProject)
+            {
+                var toFolder = projectFolder is { Length: > 0 };
+                listed = Read(await new TestTools(connection).AddVisToProjectAsync(
+                    project, string.Join("\n", vis), folderName: toFolder ? projectFolder! : "SubVIs",
+                    targetLevel: !toFolder, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current));
+            }
+
+            static JsonArray Paths(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = verified && (!keepInProject || listed?["ok"]?.GetValue<bool>() is true),
+                ["route"] = OwnerDescriptionTools.FileRoute,
+                ["libraryPath"] = library,
+                ["removed"] = Paths(verified ? vis : []),
+                ["failed"] = new JsonArray(),
+                ["itemsRemovedFromLibraryFile"] = Paths(verified ? removedItems : []),
+                ["emptyFoldersRemoved"] = Paths(verified ? foldersRemoved : []),
+                ["linksQualified"] = new JsonObject([.. composed.Select(c =>
+                    new KeyValuePair<string, JsonNode?>(Path.GetFileName(c.Path), c.Answer?["links"]?.DeepClone()))]),
+                ["verify"] = new JsonObject
+                {
+                    ["stillClaimsLibrary"] = Paths(stillClaims),
+                    ["stillListed"] = Paths(stillListed),
+                    ["membersLost"] = Paths(lost),
+                    ["source"] = "the VIs' own LIBN and the written .lvlib, read from disk",
+                },
+                ["listedInProject"] = keepInProject ? (listed?["ok"]?.DeepClone() ?? JsonValue.Create(false)) : null,
+                ["backupFolder"] = backupFolder,
+                ["memoryCheck"] = guard.Check,
+                ["note"] = verified
+                    ? "Written into the files with no LabVIEW: each VI's LIBN is gone, its calls into the library " +
+                      "now name the members qualified, and the .lvlib no longer lists it. A pinned save version " +
+                      "stays as it was. A library-private VI is public now, being in no library."
+                    : "The written files did not read back as asked (verify); every file was put back.",
+            }), null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
 
     /// <summary>
     /// Removes the <c>&lt;Item Type="VI"&gt;</c> entries whose URL resolves to one of
