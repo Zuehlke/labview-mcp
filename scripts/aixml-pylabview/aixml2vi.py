@@ -1538,6 +1538,32 @@ def wire_mismatch(src, want):
     return a != b
 
 
+def call_input_dot(wired, want):
+    """The `dsw` of the coercion dot LabVIEW draws where a wire of type `wired` feeds a subVI input
+    of type `want`, or None for no dot. A PLAIN value into a TYPEDEF terminal: 1024 (NI's
+    converter, mxLvGetProjectPath.vi's `Item`). A non-variant into a VARIANT, and a number into a
+    number of another representation (an array of numbers element-wise): 2048, as LabVIEW saved an
+    int32 constant into a double and into a variant input of a subVI (2026-12-05) - the composer
+    wrote neither until then, so a file it composed showed no dot LabVIEW draws, and the file
+    route of lvai_coercion_dots reads these bits."""
+    if wired is None or want is None:
+        return None
+    if want.get("Type") == "TypeDef" and wired.get("Type") != "TypeDef":
+        return 1024
+    a, b = typedef_inner(wired), typedef_inner(want)
+    if a is None or b is None:
+        return None
+    if b.get("Type") == "LVVariant":
+        return 2048 if a.get("Type") != "LVVariant" else None
+    while a.get("Type") == "Array" and b.get("Type") == "Array" and fields(a) and fields(b):
+        a, b = typedef_inner(elem_of(a)), typedef_inner(elem_of(b))
+        if a is None or b is None:
+            return None
+    if a.get("Type") in NUM_RANK and b.get("Type") in NUM_RANK and a.get("Type") != b.get("Type"):
+        return 2048
+    return None
+
+
 def class_text(c):
     return "array of %s" % c[1] if isinstance(c, tuple) else c
 
@@ -7767,13 +7793,15 @@ class Composer:
             # came from - reported by the pump-station cold build, 2026-11-01
             wired = self.net_type.get(net) if net else None
             t, want = by_dir["in"][tname]
-            if wired is not None and want.get("Type") == "TypeDef" and wired.get("Type") != "TypeDef":
+            dot = call_input_dot(wired, want)
+            if dot is not None:
                 # a PLAIN value into a TYPEDEF terminal is a coercion: term objFlags 0x40000 (the
                 # dot) and dsw 1024, as NI's converter wrote a uint64 control into
                 # mxLvGetProjectPath.vi's `Item` (ItemRef.ctl); a typedef into a plain sink - the
                 # same Item into the uint64 indicator - carries no dot there. Matches NI's file,
                 # repairs nothing: measured 2026-10-10 as an A/B, the VI loads executable without
-                # it (that VI's FATAL "Insane Wire" was out_key's shared terminal).
+                # it (that VI's FATAL "Insane Wire" was out_key's shared terminal). A number into
+                # another representation and anything into a variant too, dsw 2048 (call_input_dot).
                 f = t.find("objFlags")
                 if f is None:
                     f = ET.Element("objFlags")
@@ -7784,7 +7812,7 @@ class Composer:
                 if dsw is None:
                     dsw = ET.Element("dsw")
                     dco.insert(list(dco).index(dco.find("typeDesc")) + 1, dsw)
-                dsw.text = "1024"
+                dsw.text = str(dot)
         for tname, net in listed["out"]:
             if net:
                 self.net_type[net] = by_dir["out"][tname][1]

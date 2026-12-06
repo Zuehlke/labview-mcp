@@ -648,8 +648,10 @@ internal sealed class TypedefTools(LvaiConnection connection)
         carries a typedef - validation, the swap and a run all pass in that state.
         `repairs` names the fix per source: a diagram CONSTANT -> lvai_bind_typedef_constants, a
         front-panel CONTROL of the caller -> lvai_bind_pane_typedef.
+        By default read from the FILE with no LabVIEW (`route: "file"` in the answer; a coerced input
+        names its `source` and `repair` there); LabVIEW's sweep where the file is unfit, see `route`.
         No active project needed; with one active, the VI is read in that project's instance.
-        One entry per call NODE (`nodeIndex`), so a subVI called twice is reported twice. `clean` is
+        One entry per call NODE (`nodeIndex`, `uid` from the file), so a subVI called twice is reported twice. `clean` is
         true only when nodes were actually examined. A dot on a VARIANT input is not a finding:
         reported as `intoVariant`, counted under `coercedIntoVariant`, and does not make `clean`
         false.
@@ -669,11 +671,27 @@ internal sealed class TypedefTools(LvaiConnection connection)
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(DotsRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_coercion_dots", async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
+
+            // THE FILE ROUTE (2026-12-05): the dots LabVIEW saved - and the composer writes as LabVIEW
+            // does - read from the file by our reader, no LabVIEW. It steps aside for LabVIEW's
+            // sweep where the file may not say what LabVIEW draws now (DotsFileUnfit).
+            if (DotsRoute(route, out var badRoute) is not { } askedFile) return badRoute!;
+            string? fileRouteSkipped = null;
+            if (askedFile || DotsAuto(route))
+            {
+                var (fileAnswer, skipped, detail) = await FileDotsAsync(viPath, subViName, timeoutSeconds, ct);
+                if (fileAnswer is not null) return fileAnswer;
+                if (askedFile)
+                    return Json.Error("fileRouteRefused", detail ?? skipped ?? "",
+                        new { viPath = Path.GetFullPath(viPath), reason = skipped, hint = "route \"labview\" asks LabVIEW" });
+                fileRouteSkipped = skipped;
+            }
 
             var aixml = helperAixmlPath ?? DefaultDotsHelperAixmlPath()
                 ?? throw new FileNotFoundException(
@@ -745,8 +763,178 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var described = DescribeDots(answers, viPath, helperVi, aixml, helperGenerated);
             if (JsonNode.Parse(described) is not JsonObject result) return described;
             result["retriedRuns"] = retriedRuns;
+            result["route"] = "labview";
+            if (fileRouteSkipped is not null) result["fileRouteSkipped"] = fileRouteSkipped;
             return Json.Document(result);
         }));
+
+    internal const string DotsRouteDescription =
+        "Who answers. Omitted (or \"auto\"): the FILE - the dots LabVIEW saved, read with no LabVIEW - " +
+        "unless LabVIEW holds the VI with unsaved changes, a callee's pane changed since the VI was " +
+        "saved, or the reader fails; then LabVIEW's sweep (`fileRouteSkipped` says why). \"file\": the " +
+        "file only, refused in those cases. \"labview\": LabVIEW's sweep of the loaded VI";
+
+    /// <summary>The `route` argument: true for the file only, false otherwise, or a refusal.</summary>
+    internal static bool? DotsRoute(string? route, out string? refusal)
+    {
+        refusal = null;
+        switch ((route ?? "").Trim().ToLowerInvariant())
+        {
+            case "" or "auto" or "labview": return false;
+            case "file": return true;
+            default:
+                refusal = Json.Error("badArguments", $"route is \"auto\", \"file\" or \"labview\", not '{route}'.", new { route });
+                return null;
+        }
+    }
+
+    /// <summary>Whether this `route` is the default that reads the file unless it is unfit.
+    /// LABVIEWMCP_COERCION_READ=labview restores LabVIEW's sweep as the default.</summary>
+    internal static bool DotsAuto(string? route) =>
+        (route ?? "").Trim().ToLowerInvariant() is "" or "auto"
+        && Environment.GetEnvironmentVariable("LABVIEWMCP_COERCION_READ") != "labview";
+
+    /// <summary>
+    /// The file route: our reader with <c>--coercion-dots</c>, then <see cref="DescribeFileDots"/>.
+    /// Answer null with the reason it stepped aside.
+    /// </summary>
+    private async Task<(string? Answer, string? Skipped, string? Detail)> FileDotsAsync(
+        string viPath, string? subViName, int timeoutSeconds, CancellationToken ct)
+    {
+        var full = Path.GetFullPath(viPath);
+        if (AixmlComposer.Locate(out var why) is not { } setup)
+            return (null, "readerMissing", why);
+
+        // a VI LabVIEW holds with UNSAVED changes is drawn from memory, not from the file
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(DiagramLayoutTools.MemoryCheckSeconds, ct);
+        if (memory.Held.TryGetValue(full, out var where) && where.Modified)
+            return (null, "viModifiedInMemory",
+                $"LabVIEW holds '{full}' with UNSAVED changes ({where.Context} instance): its dots are in memory, not in the file.");
+
+        var dir = Directory.CreateTempSubdirectory("dots").FullName;
+        try
+        {
+            var json = Path.Combine(dir, "dots.json");
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [.. AixmlComposer.ContextArgs(LabViewContext.Resolve(full)), full, Path.Combine(dir, "vi.xml"),
+                 "--coercion-dots", json], timeoutSeconds, ct);
+            if (run.ExitCode != 0 || !File.Exists(json))
+                return (null, "readerFailed", (run.StdErr + run.StdOut).Trim() is { Length: > 0 } t ? t[^Math.Min(t.Length, 600)..] : "no output");
+            if (JsonNode.Parse(await File.ReadAllTextAsync(json, ct)) is not JsonObject dots)
+                return (null, "readerFailed", "the reader's dot list is not JSON");
+            if (DotsFileUnfit(dots) is { } unfit)
+                return (null, "calleeChanged", unfit);
+            var answer = DescribeFileDots(dots, full, subViName);
+            if (JsonNode.Parse(answer) is JsonObject a && !memory.Read) { a["memoryCheck"] = "notRead"; answer = Json.Document(a); }
+            return (answer, null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// Why the saved dots may not be what LabVIEW draws now, or null: a callee whose connector pane
+    /// changed since the VI was saved (or could not be read) - LabVIEW loads the caller against
+    /// the callee as it is, and draws the dots for that.
+    /// </summary>
+    internal static string? DotsFileUnfit(JsonObject dots)
+    {
+        var changed = (dots["calls"] as JsonArray ?? [])
+            .OfType<JsonObject>()
+            .Where(c => c["paneCheck"] is JsonObject)
+            .Select(c => $"{(string?)c["subVi"]} ({(string?)c["paneCheck"]!["status"]}: {(string?)c["paneCheck"]!["detail"]})")
+            .ToList();
+        return changed.Count == 0 ? null
+            : "The pane of " + string.Join("; ", changed) + " is not the one this VI was saved against, " +
+              "so the dots in the file may not be the ones LabVIEW draws now.";
+    }
+
+    /// <summary>
+    /// The file route's answer, in the fields of <see cref="DescribeDots"/>. Each call is one node
+    /// (`uid`), and a coerced input names its `source` and the `repair` that source needs - which
+    /// LabVIEW's sweep cannot tell (<see cref="Repairs"/>).
+    /// </summary>
+    internal static string DescribeFileDots(JsonObject dots, string viPath, string? subViName)
+    {
+        var all = (dots["calls"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var chosen = subViName is { Length: > 0 }
+            ? all.Where(c => MatchesSubVi((string?)c["subVi"] ?? "", subViName)).ToList()
+            : all;
+        if (subViName is { Length: > 0 } && chosen.Count == 0)
+            return Json.Error("subViNotOnDiagram",
+                $"No subVI call on this diagram is named '{subViName}'. A class or library member is " +
+                "matched by its bare name as well as its qualified one; the names actually on the " +
+                "diagram are listed below.",
+                new { subViName, subVisOnDiagram = all.Select(c => (string?)c["subVi"]).Distinct().ToArray() });
+
+        var calls = new JsonArray();
+        int coerced = 0, intoVariant = 0, checkedTerminals = 0;
+        foreach (var c in chosen)
+        {
+            var terminals = new JsonArray();
+            var callCoerced = 0;
+            foreach (var t in (c["terminals"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                var dot = (bool?)t["coercionDot"] == true;
+                var variant = dot && (bool?)t["intoVariant"] == true;
+                checkedTerminals++;
+                if (variant) intoVariant++;
+                else if (dot) { callCoerced++; coerced++; }
+                var terminal = new JsonObject
+                {
+                    ["terminal"] = (string?)t["terminal"],
+                    ["paneSlot"] = (int?)t["paneSlot"],
+                    ["coercionDot"] = dot,
+                };
+                if (variant) terminal["intoVariant"] = true;
+                if (dot && !variant && t["source"] is JsonObject source)
+                {
+                    terminal["source"] = source.DeepClone();
+                    terminal["repair"] = (string?)source["kind"] switch
+                    {
+                        "Constant" => "lvai_bind_typedef_constants",
+                        "Control" => "lvai_bind_pane_typedef",
+                        _ => null,
+                    };
+                }
+                terminals.Add(terminal);
+            }
+            calls.Add(new JsonObject
+            {
+                ["subVi"] = (string?)c["subVi"],
+                ["uid"] = (string?)c["uid"],
+                ["coerced"] = callCoerced,
+                ["terminals"] = terminals,
+            });
+        }
+
+        var none = chosen.Count == 0;
+        var result = new JsonObject
+        {
+            ["ok"] = true,
+            ["clean"] = !none && coerced == 0,
+            ["route"] = "file",
+            ["viPath"] = viPath,
+            ["subViCalls"] = chosen.Count,
+            ["terminalsChecked"] = checkedTerminals,
+            ["coerced"] = coerced,
+            ["coercedIntoVariant"] = intoVariant,
+            ["calls"] = calls,
+            ["note"] = none
+                ? "This diagram has no subVI call, read from the file - so there is no terminal a dot could be on."
+                : coerced == 0
+                    ? intoVariant > 0
+                        ? $"Nothing to repair. The {intoVariant} dot(s) there are on VARIANT inputs (marked " +
+                          "intoVariant) - an ordinary conversion into a Variant, which no typedef binding changes."
+                        : "No coercion dot on any subVI call terminal. Nothing to repair."
+                    : $"{coerced} terminal(s) are coerced. Each names its `source` and the `repair` for it " +
+                      "(read from the file: what is wired into the terminal).",
+        };
+        if (coerced > 0) result["repairs"] = Repairs();
+        return Json.Document(result);
+    }
 
     /// <summary>
     /// How often one sweep run is tried. Measured 2026-10-13 with a project active and the caller

@@ -93,7 +93,9 @@ terminals.
 A generated test or placeholder that names its typedef constants with `ctl=` no longer needs
 `{LV.Constant} Replace` on pylabview. The composer writes the typedef holder and its TDCC link
 itself, and nothing is saved through LabVIEW. Measured on Use Config.vi's control, indicator and
-constant. Not yet measured: a generated test's constant feeding a subVI call. The heap layout, what is
+constant, and (2026-12-05, §4a) on a cluster constant with `ctl=` feeding a subVI's typedef input:
+LabVIEW's sweep drew no dot there, where the same constant without `ctl=` had one. This paragraph said
+"not yet measured: a generated test's constant feeding a subVI call" until then. The heap layout, what is
 left to Replace (`typedefNotBound`) and the measurements are in `docs/aixml-reference.md`, "On
 pylabview the composer binds it in the file". `lvai_bind_typedef_constants` stays the route for an
 EXISTING VI.
@@ -132,6 +134,37 @@ nameless. Counting the nameless ones reports a five-terminal call as sixteen cle
 `error 1099` on the `{LV.SubVI}` read is not "no such subVI": it is the subVI's **file** failing to
 resolve from the caller's folder, which is exactly what a caller copied to a scratch directory looks
 like. Put the test subject beside its subVI.
+
+### 4a. By default the dots are read from the FILE (2026-12-05)
+
+LabVIEW SAVES the dot. A coerced call terminal carries `objFlags` bit `0x40000` on its `term` and a
+`dsw` on its `dco`: 2048 where LabVIEW saved an int32 constant into a subVI's double input and into
+its variant input, 1024 where NI's converter wrote a plain value into a typedef input. The composer
+writes the bit as LabVIEW does (`call_input_dot` in `aixml2vi.py`: plain into typedef, a number into
+another representation - arrays element-wise - and anything into a variant). Until that day it wrote
+only the typedef case and a primitive's adapted input, so a file it composed showed none of the
+other dots LabVIEW draws (`objFlags` 32768, no `dsw`, on both probe terminals).
+
+The reader reads them with `vi2aixml.py <vi> <out.xml> --coercion-dots <json>`: every call node by
+`uid`, its terminals in pane-slot order with the dot, `intoVariant`, and for a coerced input what feeds
+it (`source`: Constant, Control or another node). `lvai_coercion_dots` answers from that by default,
+`route: "file"`, with no LabVIEW, and names the `repair` per terminal - the choice LabVIEW's sweep
+leaves to the reader (§5, `Repairs()`).
+
+MEASURED on LabVIEW 2026: Caller2.vi (int32 constants into Sub2.vi's double `x` and variant `v`),
+as LabVIEW saved it and as the composer alone wrote it, Caller_plain.vi (a plain cluster constant
+into Sub.vi's typedef `Config in`) and Caller_bound.vi (the same with `ctl=`): file route and
+LabVIEW's sweep answered the same terminals, slots, dots and `intoVariant`, all four.
+
+The file says what LabVIEW drew AT THE LAST SAVE. The default steps aside for LabVIEW's sweep
+(`fileRouteSkipped`) where that may not be what LabVIEW draws now; `route: "file"` refuses instead:
+- `calleeChanged` - a callee's pane differs from the copy the caller saved (the reader's drift
+  check). Measured: Sub2.vi recomposed with `x` int32 after Caller2.vi was saved - the file still
+  held the dot on `x`, LabVIEW's sweep answered none;
+- `viModifiedInMemory` - LabVIEW holds the VI with unsaved changes (one held unchanged is the file);
+- `readerFailed`, `readerMissing`.
+`route: "labview"` is the sweep of §4; `LABVIEWMCP_COERCION_READ=labview` makes it the default again.
+The file route treats a diagram with no call as LabVIEW's does: `ok`, not `clean`.
 
 ## 5. Repairing them — `lvai_bind_typedef_constants`
 
@@ -227,8 +260,9 @@ open and active.
 
 ## 7. What pylabview cannot do here
 
-Nothing. A diagram constant that is not already a typedef instance has no typedef heap object to
-re-point, and pylabview composes nothing from scratch. Re-pointing one that already exists is not
+Repair nothing in an EXISTING VI. A diagram constant that is not already a typedef instance has no
+typedef heap object to re-point (a NEW VI's `ctl=` constant is composed bound, §3b - this section said
+"pylabview composes nothing from scratch" until 2026-12-05). Re-pointing one that already exists is not
 the cheap label substitution it looks like either — the typedef's file name sits twelve times in
 `VCTP` and three more in `VITS`, a block pylabview copies through unparsed. With `Replace` available
 there is no reason to try.
