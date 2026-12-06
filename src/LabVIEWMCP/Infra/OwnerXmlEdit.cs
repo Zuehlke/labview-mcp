@@ -186,16 +186,32 @@ internal static class OwnerXmlEdit
     // ------------------------------------------------------------------ description
 
     /// <summary>The file with <c>NI.Lib.Description</c> set to <paramref name="description"/>.</summary>
-    internal static string SetDescription(string xml, string description)
+    internal static string SetDescription(string xml, string description) =>
+        SetProperty(xml, OwnerFile.DescriptionProperty, "Str",
+                    Escape(description.Replace("\r\n", "\n").Replace('\r', '\n')).Split('\n'));
+
+    internal const string IconProperty = "NI.Lib.Icon";
+
+    /// <summary>
+    /// The file with <c>NI.Lib.Icon</c> set to <paramref name="iconText"/> (LabVIEW's 6-bit text,
+    /// <see cref="OwnerIconProperty"/>), on one line as LabVIEW writes it.
+    /// </summary>
+    internal static string SetIcon(string xml, string iconText) =>
+        SetProperty(xml, IconProperty, "Bin", [Escape(iconText)]);
+
+    /// <summary>
+    /// The file with the top-level property <paramref name="key"/> replaced, or inserted before the
+    /// first property whose name sorts after it; <paramref name="value"/> is the escaped value, one
+    /// entry per line.
+    /// </summary>
+    private static string SetProperty(string xml, string key, string type, string[] value)
     {
         var doc = Parse(xml);
         var root = doc.Root;
-        var value = Escape(description.Replace("\r\n", "\n").Replace('\r', '\n')).Split('\n');
-        var key = OwnerFile.DescriptionProperty;
         var fresh = new List<object>();
         for (var k = 0; k < value.Length; k++)
         {
-            var text = (k == 0 ? $"\t<Property Name=\"{key}\" Type=\"Str\">" : "") + value[k]
+            var text = (k == 0 ? $"\t<Property Name=\"{key}\" Type=\"{type}\">" : "") + value[k]
                        + (k == value.Length - 1 ? "</Property>" : "") + doc.Nl;
             fresh.Add(new Line(text, k > 0));
         }

@@ -611,7 +611,8 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
 since 2026-12-05 and keep the pin, `lvai_set_representation`'s file route since 2026-12-06, and so do `lvai_set_class_description` and `lvai_move_to_folder`
-when LabVIEW does not hold the owner, and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
+when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers` likewise
+(2026-12-06; LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
 `cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
 `lvai_add_to_library`, `lvai_remove_from_library`. The route does not tell - `saveVersionCheck`
