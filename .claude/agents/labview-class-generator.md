@@ -520,8 +520,10 @@ under `Typedefs`; the outer call also lists its element typedefs, and an inner o
 ends up under Dependencies only (measured 2026-09-25). Anything else the project should list goes in
 with `lvai_add_vis_to_project`, never by a hand edit of the `.lvproj`.
 
-It works through VI Server alone — **no pylabview, no flag patch, no `lvai_resave_ctl`** — and reads
-its verdict from the saved file. Do NOT reach for the fixture route below or hand-build a VI Server
+A plain typedef is composed IN THE FILE with no LabVIEW and keeps a pinned project's save version
+(`route: "file"`, since 2026-12-06); a strict one, `elementTypedefsJson`, a refnum's element or
+`classesJson` goes through VI Server and the answer's `fileRouteSkipped` says why. Either way it
+needs **no flag patch and no `lvai_resave_ctl`**, and it reads its verdict from the saved file. Do NOT reach for the fixture route below or hand-build a VI Server
 helper: measured 2026-09-25, an agent found this route by hand and needed two failed attempts and six
 minutes, the first because VI Server's `Control VI Type` is one higher than the file flag (writing 1
 saves a PLAIN control, and every call answers `error 0`).

@@ -12,7 +12,7 @@ using ModelContextProtocol.Server;
 namespace LabVIEWMcp.Tools;
 
 /// <summary>
-/// Creating a typedef <c>.ctl</c> - nested typedefs included - through VI Server alone.
+/// Creating a typedef <c>.ctl</c> - nested typedefs included - in the file or through VI Server.
 ///
 /// WHY THIS IS A TOOL. The route this repository used for weeks was: generate a VI to a `.ctl`
 /// path, patch <c>TypeDefVI</c> and the instrument type in a pylabview bundle, rebuild, and then
@@ -33,7 +33,12 @@ namespace LabVIEWMcp.Tools;
 /// typedef. Writing 1 answered `error 0` and `kind after save = 1`, and only the saved file said
 /// "not a typedef" - and a later Replace against that file then bound nothing, also in silence.
 ///
-/// NO pylabview WRITES ANYTHING HERE. The verification reads the saved file through
+/// THE FILE ROUTE (2026-12-06) is the default for a plain typedef: the carrier composed, turned
+/// into a typedef .ctl by `pylv-compose-ctl.py` and rebuilt by pylabview, with no LabVIEW and in
+/// the project's pinned save version (docs/typedef-disconnect.md §14). What follows describes
+/// LabVIEW's route, which takes everything the file route does not.
+///
+/// ON LabVIEW's ROUTE NO pylabview WRITES ANYTHING. The verification reads the saved file through
 /// <see cref="CtlTools.Describe"/>, which does use the bundled pylabview - read only - because the
 /// in-memory `Control VI Type` is exactly the reading that lied above. Without the bundle the file
 /// is checked for the element typedefs' names only, and the answer says so.
@@ -53,7 +58,9 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
     [Description("""
         Typedef: creates a typedef (or strict) `.ctl` from an AIXML type literal -
         `uint16{Off,Voltage,Current}`, `cluster{double.Min,double.Max}`, anything `<Control type=...>`
-        accepts - through VI Server alone (no pylabview, no flag patch).
+        accepts. A plain typedef is COMPOSED IN THE FILE with no LabVIEW, in the save version of
+        its project (`route: "file"`); a strict one, element typedefs, a refnum's element or a class
+        object go through VI Server (`fileRouteSkipped` says why).
         NESTED TYPEDEFS: `elementTypedefsJson` makes top-level cluster elements instances of EXISTING
         typedef files, all bound in one run; it NEEDS projectPath. Create the inner typedefs FIRST,
         then the cluster. Element labels are kept (`labelAfter` gates `ok`).
@@ -99,11 +106,14 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         [Description("Replace an existing .ctl at ctlPath. Off by default")] bool overwrite = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(TypedefRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_create_typedef", async () =>
         {
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is null) return badRoute!;
+            FileRouteSkipped.Value = null;
 
             // ---- arguments, all refused before LabVIEW is touched
             var (request, refusal) = Request.Parse(ctlPath, type, label, strict,
@@ -137,6 +147,22 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
 
             try
             {
+                // ---- 0. THE FILE ROUTE (2026-12-06): the .ctl composed with no LabVIEW
+                if (!InPlaceEditTools.LabViewOnly(route))
+                {
+                    var fileOnly = InPlaceEditTools.RepresentationRoute(route, out _) == true;
+                    var (answer, why, detail) = TypedefFileUnfit(req, classNames.Count) is { } unfit
+                        ? (null, unfit.Kind, unfit.Detail)
+                        : await CreateInFileAsync(req, folderName, work, steps, total, timeoutSeconds, ct);
+                    if (answer is not null) return answer;
+                    if (fileOnly)
+                        return Json.Error("fileRouteRefused",
+                            $"The file route does not take this typedef ({why}): {detail}. Nothing was written. " +
+                            "Omit route to let LabVIEW do it.", new { ctlPath = req.CtlPath, reason = why });
+                    FileRouteSkipped.Value = new JsonObject { ["reason"] = why, ["detail"] = detail };
+                    steps.Clear();
+                }
+
                 // ---- 1. the carrier: one control of the requested type and label
                 var carrierVi = Path.Combine(work, "carrier.vi");
                 var carrierXml = Path.Combine(work, "carrier.xml");
@@ -284,6 +310,109 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
         }));
+
+    internal const string TypedefRouteDescription = """
+        Omit it: the FILE route - the .ctl composed with no LabVIEW (a project's pinned save version
+        kept) for a plain typedef with no element typedefs and no class object; a strict typedef,
+        elementTypedefsJson, a refnum's element or classesJson run through LabVIEW and
+        `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
+        "labview": VI Server, as before 2026-12-06
+        """;
+
+    /// <summary>Why this call's typedef went to LabVIEW, read into the LabVIEW route's answer.</summary>
+    private static readonly AsyncLocal<JsonObject?> FileRouteSkipped = new();
+
+    /// <summary>Why the file route cannot compose this typedef before anything is written, or null.</summary>
+    internal static (string Kind, string Detail)? TypedefFileUnfit(Request req, int classObjects)
+    {
+        if (!BackendRoute.OnPyLabview)
+            return ("backend", "the file route is the pylabview composer's");
+        if (req.Strict)
+            return ("strict", "a strict typedef carries a TypeDef flag LabVIEW derives in a way not measured");
+        if (req.Refnum is not null)
+            return ("refnumElement", "a refnum whose element is a typedef is typed by LabVIEW from a wire");
+        if (req.Elements.Count > 0)
+            return ("elementTypedefs", "element typedefs are bound by LabVIEW's Replace");
+        if (classObjects > 0)
+            return ("classObjects", "a class object inside a typedef was measured on LabVIEW's route only");
+        return null;
+    }
+
+    /// <summary>
+    /// THE FILE ROUTE of lvai_create_typedef: the carrier composed as usual (in the .ctl's pinned
+    /// save version), extracted, turned into a typedef by `pylv-compose-ctl.py` - what LabVIEW's
+    /// save of the same control holds, measured 2026-12-06 (docs/typedef-disconnect.md §14) - rebuilt
+    /// to the .ctl path, verified from the saved file and listed in the project. Answers the tool's
+    /// answer, or (null, kind, detail) when the typedef is not the file route's to write.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> CreateInFileAsync(
+        Request req, string folderName, string work, JsonArray steps, Stopwatch total,
+        int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        if (File.Exists(req.CtlPath))
+        {
+            var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            if (memory.Held.ContainsKey(req.CtlPath))
+                return (null, "ctlInMemory", "LabVIEW holds a .ctl of that path in memory");
+        }
+
+        var carrierVi = Path.Combine(work, "file-carrier.vi");
+        var carrierXml = Path.Combine(work, "file-carrier.xml");
+        await File.WriteAllTextAsync(carrierXml,
+            CarrierAixml(Path.GetFileNameWithoutExtension(req.CtlPath) + ".vi", req.Label, req.Type), ct);
+        object? bad;
+        var pinBefore = AixmlComposer.PinPath.Value;
+        AixmlComposer.PinPath.Value = req.CtlPath;
+        try
+        {
+            using (ComposerSearch.Use([], req.ProjectPath))
+                bad = await GenerateAsync(carrierXml, carrierVi, "carrier", timeoutSeconds, ct);
+        }
+        finally { AixmlComposer.PinPath.Value = pinBefore; }
+        if (bad is not null)
+            return (Json.Error("carrierRefused",
+                "The composer would not build a control of that type, so the `type` literal is the likely " +
+                "fault - the message below names what it objected to.", new { type = req.Type, detail = bad }), null, null);
+        steps.Add(new JsonObject { ["step"] = "carrier", ["carrierVi"] = carrierVi });
+
+        var py = new PyLabviewTools(connection);
+        var extract = JsonNode.Parse(await py.ExtractAsync(carrierVi, Path.Combine(work, "ctl"), annotate: false, timeoutSeconds, ct));
+        var mainXml = extract?["mainXml"]?.GetValue<string>();
+        if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the carrier");
+        var made = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-compose-ctl.py",
+            [mainXml, Path.GetFileName(req.CtlPath)], "composeCtl", timeoutSeconds, ct);
+        if (made["exitCode"]?.GetValue<int>() is not 0)
+            return InPlaceEditTools.ScriptRefusal(made["stderr"]?.GetValue<string>());
+        var rebuilt = Path.Combine(work, Path.GetFileName(req.CtlPath));
+        var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+        if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+            return (Json.Error("writeFailed", "The rebuild failed; nothing was written.",
+                               new { ctlPath = req.CtlPath, rebuild = rebuild?.DeepClone() }), null, null);
+        steps.Add(new JsonObject { ["step"] = "composeCtl", ["answer"] = made["stdout"]?.GetValue<string>()?.Trim() });
+
+        var previous = File.Exists(req.CtlPath) ? await File.ReadAllBytesAsync(req.CtlPath, ct) : null;
+        File.Copy(rebuilt, req.CtlPath, overwrite: true);
+        var verified = await VerifyAsync(req, work, timeoutSeconds, ct);
+        steps.Add(verified.Step);
+        if (!verified.Ok)
+        {
+            if (previous is null) File.Delete(req.CtlPath);
+            else await File.WriteAllBytesAsync(req.CtlPath, previous, ct);
+            return (Outcome(false, "verify", steps, total, req,
+                "The composed .ctl does not read back as the typedef asked for, so it was NOT kept - read the " +
+                "verify step.", route: "file"), null, null);
+        }
+
+        if (req.ProjectPath is { } project)
+            steps.Add(await new TestTools(connection).ListInProjectAsync(
+                project, folderName, [req.CtlPath], timeoutSeconds, ct, reopen: false, moveTargetLevel: true));
+        return (Outcome(true, null, steps, total, req,
+            $"Created typedef '{Path.GetFileName(req.CtlPath)}' in the file with no LabVIEW, as LabVIEW saves " +
+            "one: the control's type wrapped in the TypeDef, an empty diagram. Verified from the saved file; " +
+            "written in the save version of its project (savedAs).", route: "file"), null, null);
+    }
 
     // ------------------------------------------------------------------ arguments
 
@@ -738,9 +867,12 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
     }
 
     private static string Outcome(bool ok, string? failedAtStep, JsonArray steps, Stopwatch total,
-                                  Request req, string note) =>
+                                  Request req, string note, string route = "labview") =>
         Json.Document(new JsonObject
         {
+            ["route"] = route,
+            ["fileRouteSkipped"] = route == "labview" ? FileRouteSkipped.Value?.DeepClone() : null,
+            ["savedAs"] = File.Exists(req.CtlPath) ? SaveVersions.Of(req.CtlPath) : null,
             ["ok"] = ok,
             ["failedAtStep"] = failedAtStep,
             ["ctlPath"] = req.CtlPath,

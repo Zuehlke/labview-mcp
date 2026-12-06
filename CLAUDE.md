@@ -461,7 +461,9 @@ bind with `{LV.Control}` `Replace`:
   `docs/typedef-constants.md` §3d). A BOUND pane follows its typedef: one edit of the `.ctl` then
   reaches every caller, where an unbound copy keeps the old type in silence.
 
-Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run; a queue,
+Create a typedef with `lvai_create_typedef` (a plain one COMPOSED IN THE FILE with no LabVIEW, in
+the project's pinned version, since 2026-12-06, `docs/typedef-disconnect.md` §14; VI Server for a
+strict one and the rest, `fileRouteSkipped`; nested typedefs in ONE run; a queue,
 notifier, user-event or DVR REFNUM whose element is a typedef, `docs/typedef-disconnect.md` §7a0; a class
 object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 with control refnums
 beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field
@@ -610,7 +612,7 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 `lvai_layout_diagram` wrote 26.0 into a 20.0 project with the project active (2026-11-27), and
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
-since 2026-12-05 and keep the pin, `lvai_set_representation`'s and `lvai_replace_primitive`'s file routes since 2026-12-06, and so do `lvai_set_class_description` and `lvai_move_to_folder`
+since 2026-12-05 and keep the pin, `lvai_set_representation`'s, `lvai_replace_primitive`'s and `lvai_create_typedef`'s file routes since 2026-12-06, and so do `lvai_set_class_description` and `lvai_move_to_folder`
 when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers` likewise
 (2026-12-06; LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
 `cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:

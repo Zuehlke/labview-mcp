@@ -304,6 +304,7 @@ internal static class AixmlComposer
     /// </summary>
     internal static (int? Release, string? Note) PinnedTarget(string viPath, int? wouldWrite)
     {
+        viPath = PinPath.Value ?? viPath;
         var pin = SaveVersions.PinFor(viPath);
         if (pin is null && TargetProject.Value is { } named && File.Exists(named))
         {
@@ -451,6 +452,14 @@ internal static class AixmlComposer
     /// because the VI was listed only afterwards and the project above it pinned 26.0.
     /// </summary>
     public static readonly AsyncLocal<string?> TargetProject = new();
+
+    /// <summary>
+    /// The file whose pin decides the release of what the composer writes in this async flow, when
+    /// that is not the composed VI itself: lvai_create_typedef's file route composes a carrier in a
+    /// scratch folder and turns it into the .ctl, which must come out in the .ctl's project's
+    /// version (2026-12-06).
+    /// </summary>
+    public static readonly AsyncLocal<string?> PinPath = new();
 
     /// <summary>
     /// The connector pane PATTERN a new VI is composed on in this async flow (`--default-pane`),
