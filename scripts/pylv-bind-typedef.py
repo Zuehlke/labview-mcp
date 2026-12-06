@@ -1,14 +1,22 @@
 """Bind block diagram CONSTANTS wired into a subVI call to the TYPEDEF the call's terminal
-carries, in an EXTRACTED bundle (pylabview readRSRC -x), as LabVIEW's {LV.Constant} Replace from
-the .ctl saves it - with no LabVIEW.
+carries, or a VI's own FRONT-PANEL controls to a .ctl, in an EXTRACTED bundle (pylabview readRSRC
+-x), as LabVIEW's {LV.Constant} / {LV.Control} Replace from the .ctl saves it - with no LabVIEW.
 
-    python -I pylv-bind-typedef-constants.py <main.xml> <spec.json>
+    python -I pylv-bind-typedef.py <main.xml> <spec.json>
 
-spec.json: {"viPath": "<the VI's own path>", "subVi": "Sub.vi",
+spec.json, constants (lvai_bind_typedef_constants):
+           {"viPath": "<the VI's own path>", "subVi": "Sub.vi",
             "pairs": [{"terminal": "Config in", "constant": "Config in"}, ...]}
 - subVi: the call's VI name, bare or qualified (a library or class member);
 - each terminal's .ctl is read off the CALLEE: its pane control of that label and the TDCC link
   binding it; each constant is found by its LABEL.
+
+spec.json, pane controls (lvai_bind_pane_typedef, docs/typedef-constants.md §3d):
+           {"viPath": "...", "mode": "pane",
+            "pairs": [{"terminal": "Config in", "ctlPath": "C:\\p\\Types\\Config.ctl"}, ...]}
+- the holder on the panel, TDCC in LIfp (no VICC), FPEx grown per new record, the connector
+  pane's type at the terminal's slot, the dots on the control's wire (a typedef meeting a plain
+  type, either way); the controls keep their descriptions, which LabVIEW's Replace drops.
 
 What LabVIEW changes, measured 2026-12-06 on LabVIEW 2026 by a diff of a caller it had saved
 plain against the same caller after lvai_bind_typedef_constants (docs/typedef-constants.md §3c):
@@ -26,7 +34,7 @@ plain against the same caller after lvai_bind_typedef_constants (docs/typedef-co
 - the type table: the VICC type before the callee's pane type, the holders' types at the end of
   the heap types; LabVIEW also renumbers every heap type in walk order and the replaced objects'
   uids, neither of which this script reproduces (the content is the same);
-- BDEx (a big-endian count, one 4-byte entry per record) gains one zero entry per holder: 1 -> 3
+- BDEx (a big-endian count, one 4-byte entry per LIbd record) gains one zero entry per new TDCC: 1 -> 3
   for two binds. A stale count was "VI has an error of type 200" on load, with everything else
   equal to LabVIEW's file;
 - InStBit13, a new Signature and RTSG Guid. Not reproduced: Field50Hash and Field78Hash.
@@ -61,6 +69,8 @@ _spec.loader.exec_module(rep)
 
 Refusal = rep.Refusal
 TID = re.compile(r"TypeID\((\d+)\)")
+# panel classes whose look the bind keeps as the composer does (a styled control is LabVIEW's)
+PLAIN_CLASSES = {"stdNum", "stdClust", "stdString", "stdBool", "stdPath", "stdRing", "stdEnum"}
 LINK_ATTRS = {"LinkSaveFlag": "0", "VILinkLibVersion": "1", "VILinkFieldA": "0", "VILinkField4": "1",
               "VILinkFieldB": "", "VILinkFieldC": "", "VILinkFieldD": "0", "TypedLinkFlags": "0"}
 
@@ -89,8 +99,9 @@ class Bind(rep.Edit):
         super().__init__(main_xml)
         self.vi_file = vi_file
         self.bound = []
-        self.binds = []            # (dco, ddo, td, ctl path)
+        self.binds = []            # (where, dco, ddo, inst, ctl path, .ctl TypeDef)
         self.new_heap = []         # trees appended after the heap slice, in order
+        self.new_links = {"fp": 0, "bd": 0}   # TDCC records written, per link block
         self.uids = {int(e.get("uid")) for r in (self.fp, self.bd) for e in r.iter() if (e.get("uid") or "").isdigit()}
         muid = self.bundle.main.find("MUID/Section")
         self.next_uid = max(self.uids | {int(muid.get("Value")) if muid is not None else 0}) + 1
@@ -152,6 +163,38 @@ class Bind(rep.Edit):
         if ddo.get("class") == "typeDef":
             raise Refusal("alreadyBound", "%r is a typedef instance already" % label)
         tree = self.bundle.heap_type_tree(rep.tid(dco), snapshot=True)
+        td, inst = self.instance(label, tree, ctl)
+        term = self.parent.get(dco)
+        sig = self.signal_of(term)
+        sinks = [self.by_uid.get(e.get("uid")) for e in sig.find("termList")][1:] if sig is not None else []
+        if not any(self.parent.get(self.parent.get(t)) is not None
+                   and int(self.parent.get(self.parent.get(t)).get("uid") or -1) in nodes for t in sinks if t is not None):
+            raise Refusal("constantNotWired", "%r is not wired into a call of the subVI" % label)
+        self.binds.append(("bd", dco, ddo, inst, ctl, td))
+        self.bound.append({"terminal": terminal, "constant": label, "typedefPath": ctl, "_sig": sig})
+
+    def prepare_control(self, label, ctl):
+        """A FRONT-PANEL control or indicator, bound as LabVIEW's {LV.Control} Replace saves it
+        (lvai_bind_pane_typedef): the holder on the panel, TDCC in LIfp, the pane's type."""
+        if not os.path.isfile(ctl):
+            raise Refusal("ctlMissing", "no .ctl at %s" % ctl)
+        fpdco = self.find_control(label)
+        ddo = fpdco.find("ddo")
+        if ddo.get("class") == "typeDef":
+            raise Refusal("alreadyBound", "%r is a typedef instance already" % label)
+        if ddo.get("class") not in PLAIN_CLASSES:
+            raise Refusal("styledControl", "%r is a %s, whose look LabVIEW's Replace takes from the .ctl" % (label, ddo.get("class")))
+        tree = self.bundle.heap_type_tree(rep.tid(fpdco), snapshot=True)
+        td, inst = self.instance(label, tree, ctl)
+        if set(rep.tid(e) for e in (fpdco, ddo) if rep.tid(e) is not None) & self.heap_tids_shared([fpdco, ddo]):
+            raise Refusal("typeShared", "%r shares its heap type with another object" % label)
+        conn = int(fpdco.findtext("conNum") or 0) if int(fpdco.findtext("objFlags") or 0) & 0x10000 else None
+        self.binds.append(("fp", fpdco, ddo, inst, ctl, td))
+        self.bound.append({"terminal": label, "typedefPath": ctl, "paneSlot": conn,
+                           "_indicator": bool(int(fpdco.findtext("objFlags") or 0) & 1)})
+
+    def instance(self, label, tree, ctl):
+        """(the .ctl's TypeDef, the instance's TypeDef: the old type labelled as before, Nested)"""
         td, libs, why = aixml2vi.ctl_typedef(ctl)
         if td is None:
             raise Refusal("notTypedef", "%s: %s" % (ctl, why))
@@ -164,17 +207,10 @@ class Bind(rep.Edit):
             raise Refusal("arrayTypedef", "%r: an array typedef is not bound in the file" % label)
         if aixml2vi._type_shape(inner) != aixml2vi._type_shape(tree):
             raise Refusal("typeMismatch", "%r is not of the type %s defines" % (label, os.path.basename(ctl)))
-        term = self.parent.get(dco)
-        sig = self.signal_of(term)
-        sinks = [self.by_uid.get(e.get("uid")) for e in sig.find("termList")][1:] if sig is not None else []
-        if not any(self.parent.get(self.parent.get(t)) is not None
-                   and int(self.parent.get(self.parent.get(t)).get("uid") or -1) in nodes for t in sinks if t is not None):
-            raise Refusal("constantNotWired", "%r is not wired into a call of the subVI" % label)
         inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
         # Nested right after Type, as LabVIEW's own TypeDefs have it: the type table merges
         # identical types by their XML text, and with Nested last the TypeDef came out a second
-        # flat type beside the callee's identical one - and LabVIEW refused the VI ("error of
-        # type 200", 2026-12-06)
+        # flat type beside the callee's identical one (2026-12-06)
         body = ET.Element("TypeDesc", {"Type": tree.get("Type"), "Nested": "True"})
         for k, v in tree.attrib.items():
             if k not in ("Type", "Nested"):
@@ -183,25 +219,99 @@ class Bind(rep.Edit):
         inst.append(body)
         for lab in td.findall("Label"):
             inst.append(copy.deepcopy(lab))
-        self.binds.append((dco, ddo, inst, ctl, td))
-        self.bound.append({"terminal": terminal, "constant": label, "typedefPath": ctl, "_sig": sig})
+        return td, inst
 
     # ---- all of them
     def apply(self):
         before = {int(TID.fullmatch(e.text.strip()).group(1)) for r in (self.fp, self.bd) for e in heap_refs(r)}
         composer = aixml2vi.Composer.__new__(aixml2vi.Composer)
-        composer.typedef_binds = [("bd", dco, ddo, inst, ctl.replace("\\", "\\5C")) for dco, ddo, inst, ctl, _ in self.binds]
+        composer.typedef_binds = [(where, dco, ddo, inst, ctl.replace("\\", "\\5C"))
+                                  for where, dco, ddo, inst, ctl, _ in self.binds]
         composer.heap_tid = self.heap_tid
         composer.alloc = self.alloc
         aixml2vi.Composer.bind_typedef_instances(composer)
         holders = {}
-        for (dco, ddo, inst, ctl, td), b in zip(self.binds, self.bound):
+        for (where, dco, ddo, inst, ctl, td), b in zip(self.binds, self.bound):
             holder = dco.find("ddo")
-            holders.setdefault(os.path.normcase(ctl), (ctl, td, [], []))[2].append(int(holder.get("uid")))
-            holders[os.path.normcase(ctl)][3].append(inst)
-            b["dots"] = self.clear_dots(b.pop("_sig"), inst)
+            h = holders.setdefault((where, os.path.normcase(ctl)), (where, ctl, td, [], []))
+            h[3].append(int(holder.get("uid")))
+            h[4].append(inst)
+            if where == "bd":
+                b["dots"] = self.clear_dots(b.pop("_sig"), inst)
+            else:
+                # LabVIEW's pane bind saved the holder as 36, 37 on an indicator (PaneSub,
+                # 2026-12-06); the composer's 524324 was read off a VI bound otherwise
+                f = holder.find("objFlags")
+                f.text = str(36 | (int(f.text) & aixml2vi.FP_HIDDEN_BIT) | (int(dco.findtext("objFlags") or 0) & 1))
+                b["dots"] = self.control_dots(dco, inst, b.pop("_indicator"), b["terminal"])
+                self.retype_pane(b["paneSlot"], b["terminal"], inst)
         self.drop_unused(before)
         self.write_links(holders)
+
+    def control_dots(self, fpdco, inst, indicator, label):
+        """The dots on a bound control's wire: LabVIEW draws one where a typedef meets a plain
+        type - Gain (Gain.ctl) into the plain DBL `Gain out` got one, Config in into Config out,
+        both Config.ctl, none (2026-12-06). A SOURCE may feed indicators and subVI inputs only;
+        a primitive derives its types from its inputs, which is LabVIEW's to do."""
+        term = self.term_of(fpdco)
+        sig = self.signal_of(term)
+        if sig is None:
+            return []
+        terms = [self.by_uid.get(e.get("uid")) for e in sig.find("termList")]
+        if any(t is None for t in terms):
+            raise Refusal("untypedTerm", "a terminal on %r's wire could not be found" % label)
+        dots = []
+        if indicator:
+            if terms[0] is term:
+                raise Refusal("typePropagates", "%r is the first terminal of its wire" % label)
+            src, _ = self.typed(terms[0])
+            dsw = aixml2vi.call_input_dot(src, inst)
+            self.set_dot(term, fpdco, dsw)
+            dots.append({"terminal": label, "dot": bool(dsw)})
+        else:
+            if terms[0] is not term:
+                raise Refusal("typePropagates", "%r is not the source of its wire" % label)
+            for t in terms[1:]:
+                kind = self.sink_kind(t)
+                want, sdco = self.typed(t)
+                dsw = aixml2vi.call_input_dot(inst, want)
+                self.set_dot(t, sdco, dsw)
+                dots.append({"sink": kind, "uid": t.get("uid"), "dot": bool(dsw)})
+        state = sig.find("state")
+        if state is not None:
+            coerced = any(int(t.findtext("objFlags") or 0) & rep.DOT_FLAG for t in terms)
+            s = int(state.text)
+            state.text = str(s | rep.COERCED_SIGNAL if coerced else s & ~rep.COERCED_SIGNAL)
+        return dots
+
+    def typed(self, term):
+        """(type, dco) of a terminal as this bind leaves it: a control bound in the same run
+        carries its instance - the composer has retyped its dco to a heap type not in the table yet."""
+        if term.get("class") == "fPTerm":
+            uid = term.find("dco").get("uid")
+            for where, dco, _, inst, _, _ in self.binds:
+                if where == "fp" and dco.get("uid") == uid:
+                    return inst, dco
+        return self.term_type(term)
+
+    def retype_pane(self, conn, label, inst):
+        """The VI's own connector pane (CONP, CPC2) carries the TypeDef at the terminal's slot,
+        its pane flags kept."""
+        if conn is None:
+            return
+        for block in ("CONP", "CPC2"):
+            ref = self.bundle.main.find(block + "/Section/TypeDesc")
+            fn = self.trees.get(int(ref.get("TypeID"))) if ref is not None else None
+            kids = [c for c in fn if c.tag == "TypeDesc"] if fn is not None else []
+            if conn >= len(kids) or kids[conn].get("Label") != label:
+                raise Refusal("paneMismatch", "%s slot %d is not %r" % (block, conn, label))
+            new = copy.deepcopy(inst)
+            for k, v in kids[conn].attrib.items():
+                if k.startswith("ref."):
+                    new.set(k, v)
+            at = list(fn).index(kids[conn])
+            fn.remove(kids[conn])
+            fn.insert(at, new)
 
     def clear_dots(self, sig, inst):
         if sig is None:
@@ -247,13 +357,15 @@ class Bind(rep.Edit):
     def write_links(self, holders):
         main = self.bundle.main
         lvin = main.find("LIvi/Section/LVIN")
-        bdhp = main.find("LIbd/Section/BDHP")
         res = resolve.Resolver()
         vicc = []
-        for ctl, td, uids, insts in holders.values():
+        for where, ctl, td, uids, insts in holders.values():
+            hp = main.find("LIbd/Section/BDHP" if where == "bd" else "LIfp/Section/FPHP")
+            if hp is None:
+                raise Refusal("noLinkBlock", "the VI has no %s link block" % ("LIbd" if where == "bd" else "LIfp"))
             ref = res.ref(ctl, self.vi_file)
             qual = [l.get("Text") or "" for l in td.findall("Label")]
-            old = next((r for r in bdhp if r.tag == "TDCC" and qual_of(r) == qual), None)
+            old = next((r for r in hp if r.tag == "TDCC" and qual_of(r) == qual), None)
             if old is not None:
                 ol = old.find("LinkOffsetList")
                 offs = sorted({int(o.text, 16) for o in ol} | set(uids))
@@ -262,13 +374,16 @@ class Bind(rep.Edit):
                 for u in offs:
                     ET.SubElement(ol, "Offset").text = "0x%04X" % u
             else:
-                rec = ET.SubElement(bdhp, "TDCC", dict(LINK_ATTRS))
+                rec = ET.SubElement(hp, "TDCC", dict(LINK_ATTRS))
+                self.new_links[where] += 1
                 self.qual_path(rec, qual, ref)
                 ET.SubElement(rec, "TypeDesc", {"TypeID": "0"})
                 ol = ET.SubElement(rec, "LinkOffsetList")
                 for u in sorted(uids):
                     ET.SubElement(ol, "Offset").text = "0x%04X" % u
                 ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
+            if where == "fp":
+                continue        # LabVIEW's pane bind wrote no VICC (PaneSub, 2026-12-06)
             exists = lvin is not None and any(r.tag == "VICC" and qual_of(r) == qual for r in lvin)
             equal = any(aixml2vi._type_shape(i, top=False) == aixml2vi._type_shape(td, top=False) for i in insts)
             if lvin is not None and not exists and not equal:
@@ -336,15 +451,17 @@ class Bind(rep.Edit):
         muid = self.bundle.main.find("MUID/Section")
         if muid is not None:
             muid.set("Value", str(max(self.uids)))
-        self.grow_extra(len(self.binds))
+        self.grow_extra("BDEx", self.new_links["bd"])
+        self.grow_extra("FPEx", self.new_links["fp"])
         super().save()
 
-    def grow_extra(self, k):
-        """BDEx: a big-endian count and one 4-byte entry per record, LabVIEW's save adds one
-        zero entry per typedef holder (1 -> 3 for two binds). A stale count breaks the load
-        ("VI has an error of type 200"); an unreadable block is written empty, as the
-        composer writes it, which LabVIEW loads."""
-        sec = self.bundle.main.find("BDEx/Section")
+    def grow_extra(self, block, k):
+        """BDEx / FPEx: a big-endian count and one 4-byte entry per record of the matching link
+        block (LIbd / LIfp); each new TDCC adds a zero entry - BDEx 1 -> 3 for two constants
+        bound (one IUVI before), FPEx 0 -> 2 for three pane controls bound to two .ctl files
+        (2026-12-06). A stale count breaks the load ("VI has an error of type 200"); an
+        unreadable block is written empty, as the composer writes it, which LabVIEW loads."""
+        sec = self.bundle.main.find(block + "/Section")
         if not k or sec is None or not sec.get("File"):
             return
         path = os.path.join(self.dir, sec.get("File"))
@@ -358,13 +475,19 @@ class Bind(rep.Edit):
         with open(path, "wb") as f:
             f.write(data)
 
-
 def main(argv):
     main_xml, spec_file = argv[1], argv[2]
     with open(spec_file, encoding="utf-8") as f:
         spec = json.load(f)
     try:
         bind = Bind(main_xml, spec["viPath"])
+        if spec.get("mode") == "pane":
+            for pair in spec["pairs"]:
+                bind.prepare_control(pair["terminal"], os.path.normpath(pair["ctlPath"]))
+            bind.apply()
+            bind.save()
+            print(json.dumps({"bound": bind.bound}))
+            return 0
         callee, nodes, name = bind.call(spec["subVi"])
         typedefs = bind.callee_typedefs(callee)
         for pair in spec["pairs"]:

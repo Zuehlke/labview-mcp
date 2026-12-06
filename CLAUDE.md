@@ -454,9 +454,11 @@ bind with `{LV.Control}` `Replace`:
   until then, and still where the file route refuses, `fileRouteSkipped`; a BDEx count left
   stale broke the load as "error of type 200", `docs/typedef-constants.md` §3c); any other (into
   `Bundle By Name`, a queue's element type) `lvai_swap_subvis constantsJson` with the `.ctl`;
-- a VI's own pane: `lvai_bind_pane_typedef` - with the `.lvclass` for a class member, with only
-  `projectPath` for any other VI (taken from the fork 2026-11-27 and measured here that day; it
-  was class-only until then). A BOUND pane follows its typedef: one edit of the `.ctl` then
+- a VI's own pane: `lvai_bind_pane_typedef` - with the `.lvclass` for a class member (LabVIEW's
+  route); any other VI is bound INTO THE FILE with no LabVIEW and no project by default
+  (2026-12-06; LabVIEW's route with `projectPath` until then, and still where the file route
+  refuses; LabVIEW's Replace drops the controls' descriptions, the file route keeps them,
+  `docs/typedef-constants.md` §3d). A BOUND pane follows its typedef: one edit of the `.ctl` then
   reaches every caller, where an unbound copy keeps the old type in silence.
 
 Create a typedef with `lvai_create_typedef` (VI Server; nested typedefs in ONE run; a queue,

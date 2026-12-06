@@ -1545,10 +1545,12 @@ def call_input_dot(wired, want):
     number of another representation (an array of numbers element-wise): 2048, as LabVIEW saved an
     int32 constant into a double and into a variant input of a subVI (2026-12-05) - the composer
     wrote neither until then, so a file it composed showed no dot LabVIEW draws, and the file
-    route of lvai_coercion_dots reads these bits."""
+    route of lvai_coercion_dots reads these bits. A TYPEDEF wire into a PLAIN sink: 1024 as well,
+    as LabVIEW saved a Gain.ctl control wired to a plain DBL indicator after its pane bind
+    (PaneSub, 2026-12-06)."""
     if wired is None or want is None:
         return None
-    if want.get("Type") == "TypeDef" and wired.get("Type") != "TypeDef":
+    if (want.get("Type") == "TypeDef") != (wired.get("Type") == "TypeDef"):
         return 1024
     a, b = typedef_inner(wired), typedef_inner(want)
     if a is None or b is None:
@@ -3671,7 +3673,7 @@ class Composer:
             # the BODY: the old record, a part of the holder now, with a blank label of its own
             # the holder takes the record's place: a bDConstDCO LabVIEW saved keeps typeDesc and
             # dsw BEFORE its ddo, and its Replace leaves them there (2026-12-06,
-            # pylv-bind-typedef-constants.py)
+            # pylv-bind-typedef.py)
             at = list(outer).index(ddo)
             outer.remove(ddo)
             outer.insert(at, holder)

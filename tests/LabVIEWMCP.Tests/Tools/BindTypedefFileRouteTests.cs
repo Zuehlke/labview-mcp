@@ -1,6 +1,6 @@
-// BindConstantsFileRouteTests.cs - lvai_bind_typedef_constants' FILE route (2026-12-06): constants
+// BindTypedefFileRouteTests.cs - the FILE routes of lvai_bind_typedef_constants and lvai_bind_pane_typedef (2026-12-06): constants
 // wired into a subVI call turned into typedef instances with no LabVIEW and no project. The
-// reference is LabVIEW's own bind of the same caller (Fixtures/bind-constants: `Caller plain LV.vi`
+// reference is LabVIEW's own bind of the same caller (Fixtures/bind-typedef: `Caller plain LV.vi`
 // saved by LabVIEW 2026, `Caller bound LV.vi` the same after the LabVIEW route). LabVIEW renumbers
 // uids and heap types on its save, which the script does not reproduce, so the comparison is of
 // what decides the load: the link records and the BDEx block - a stale BDEx count was the
@@ -15,11 +15,11 @@ using Xunit;
 namespace LabVIEWMcp.Tests.Tools;
 
 [Collection("StaleInMemoryGuard")]
-public sealed class BindConstantsFileRouteTests : IDisposable
+public sealed class BindTypedefFileRouteTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "bindfile-" + Guid.NewGuid().ToString("n")[..8]);
 
-    public BindConstantsFileRouteTests()
+    public BindTypedefFileRouteTests()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "Types"));
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
@@ -33,7 +33,7 @@ public sealed class BindConstantsFileRouteTests : IDisposable
     }
 
     private static string Fixture(string name) =>
-        Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "bind-constants", name);
+        Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef", name);
 
     private static bool Ready() => PyLabview.Locate() is not null && StatusTools.ScriptsDirectory() is not null;
 
@@ -47,20 +47,84 @@ public sealed class BindConstantsFileRouteTests : IDisposable
         return vi;
     }
 
-    /// <summary>The TDCC/VICC records (tag, name, path) and the BDEx bytes of a VI.</summary>
-    private async Task<(List<string> Links, byte[] BdEx)> LinksOf(string vi)
+    /// <summary>The TDCC/VICC records (block, tag, name, path, holders) and the BDEx and FPEx
+    /// bytes of a VI.</summary>
+    private async Task<(List<string> Links, byte[] BdEx, byte[] FpEx)> LinksOf(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
         var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var main = XDocument.Load(answer["mainXml"]!.GetValue<string>());
         var links = main.Descendants().Where(e => e.Name.LocalName is "TDCC" or "VICC")
-            .Select(e => e.Name.LocalName + " " +
+            .Select(e => e.Parent!.Name.LocalName + " " + e.Name.LocalName + " " +
                          string.Join(":", e.Element("LinkSaveQualName")!.Elements().Select(s => s.Value)) + " " +
                          string.Join("/", e.Element("LinkSavePathRef")!.Elements().Select(s => s.Value)) + " " +
                          e.Element("LinkOffsetList")?.Elements().Count())
             .ToList();
-        var ex = main.Descendants("BDEx").Single().Element("Section")!.Attribute("File")!.Value;
-        return (links, await File.ReadAllBytesAsync(Path.Combine(Path.GetDirectoryName(answer["mainXml"]!.GetValue<string>())!, ex)));
+        var folder = Path.GetDirectoryName(answer["mainXml"]!.GetValue<string>())!;
+        byte[] Ex(string block) => File.ReadAllBytes(Path.Combine(folder,
+            main.Descendants(block).Single().Element("Section")!.Attribute("File")!.Value));
+        return (links, Ex("BDEx"), Ex("FPEx"));
+    }
+
+    private static string Bindings(params (string Terminal, string Ctl)[] pairs) =>
+        new JsonArray([.. pairs.Select(p => (JsonNode)new JsonObject { ["terminal"] = p.Terminal, ["ctlPath"] = p.Ctl })])
+            .ToJsonString();
+
+    /// <summary>
+    /// The pane bind: `Config in`, `Gain` and the indicator `Config out` of PaneSub, as
+    /// lvai_bind_pane_typedef's LabVIEW route bound them on 2026-12-06 (`PaneSub bound LV.vi`):
+    /// the same TDCC records in LIfp, no VICC, FPEx 0 -> 2, the saved pane carrying each .ctl,
+    /// and the dot LabVIEW drew where `Gain` (now a typedef) feeds the plain `Gain out`.
+    /// </summary>
+    [Fact]
+    public async Task The_pane_file_route_binds_controls_and_an_indicator_as_LabVIEWs_bind_does()
+    {
+        if (!Ready()) return;
+        var vi = Stage("PaneSub plain LV.vi");
+        var version = SaveVersions.Of(vi);
+        var types = Path.Combine(_dir, "Types");
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi, Bindings(
+            ("Config in", Path.Combine(types, "Config.ctl")), ("Gain", Path.Combine(types, "Gain.ctl")),
+            ("Config out", Path.Combine(types, "Config.ctl")))))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        Assert.Equal(3, answer["savedPaneTypedefs"]!.AsArray().Count);
+        var gain = answer["bound"]!.AsArray().Single(b => (string?)b!["terminal"] == "Gain")!;
+        Assert.True(gain["dots"]![0]!["dot"]!.GetValue<bool>());
+        Assert.Equal(version, SaveVersions.Of(vi));
+        Assert.False(BulkTools.ContainsCompiledCode(vi));
+
+        var mine = await LinksOf(vi);
+        var labview = await LinksOf(Fixture("PaneSub bound LV.vi"));
+        Assert.Equal(labview.Links.Order(), mine.Links.Order());
+        Assert.Equal(labview.FpEx, mine.FpEx);
+        Assert.Equal(labview.BdEx, mine.BdEx);
+    }
+
+    [Fact]
+    public async Task A_pane_control_already_bound_is_refused_on_the_file_route_and_nothing_is_written()
+    {
+        if (!Ready()) return;
+        var vi = Stage("PaneSub bound LV.vi");
+        var before = await File.ReadAllBytesAsync(vi);
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+            Bindings(("Gain", Path.Combine(_dir, "Types", "Gain.ctl"))), route: "file"))!;
+        Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
+        Assert.Contains("alreadyBound", answer.ToJsonString());
+        Assert.Equal(before, await File.ReadAllBytesAsync(vi));
+    }
+
+    [Fact]
+    public async Task A_class_member_goes_to_LabVIEWs_route_and_the_file_route_alone_refuses_it()
+    {
+        var vi = Path.Combine(_dir, "M.vi");
+        File.WriteAllText(vi, "");
+        var cls = Path.Combine(_dir, "C.lvclass");
+        File.WriteAllText(cls, "<Library/>");
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+            Bindings(("x", Path.Combine(_dir, "Types", "Gain.ctl"))), lvclassPath: cls, route: "file"))!;
+        Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
+        Assert.Contains("classMember", answer.ToJsonString());
     }
 
     [Fact]

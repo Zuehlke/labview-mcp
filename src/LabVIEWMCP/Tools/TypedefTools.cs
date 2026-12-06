@@ -254,7 +254,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
         }));
 
     /// <summary>
-    /// THE FILE ROUTE: `pylv-bind-typedef-constants.py` turns each constant into a typedef holder
+    /// THE FILE ROUTE: `pylv-bind-typedef.py` turns each constant into a typedef holder
     /// as LabVIEW's {LV.Constant} Replace saves it - holder, TDCC (and VICC where LabVIEW writes
     /// one), the call's coercion dot cleared, BDEx grown - then compiled code is stripped and the
     /// VI rebuilt over itself, a backup kept first. The verdict is the file's own dot list.
@@ -291,7 +291,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             {
                 ["viPath"] = file, ["subVi"] = subViName, ["pairs"] = pairs,
             }.ToJsonString(), ct);
-            var bind = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef-constants.py",
+            var bind = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef.py",
                 [mainXml, spec], "bindConstants", timeoutSeconds, ct);
             if (bind["exitCode"]?.GetValue<int>() is not 0)
                 return BindRefusal(bind["stderr"]?.GetValue<string>());
@@ -1459,8 +1459,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         Use it for a coercion dot whose source is the VI's own pane CONTROL (AIXML has no typedef, so
         a generated subVI's pane is the bare type) - lvai_bind_typedef_constants reaches only
         constants.
-        PRECONDITION: a project OPEN and ACTIVE (pass projectPath) - Replace is a SILENT no-op
-        outside the IDE's instance. Whether it bound is `verified`, never the route.
+        A VI that is no class member is bound IN THE FILE by default, with no LabVIEW and no
+        project (`route: "file"`, descriptions kept, save version kept); where that does not fit -
+        a VI LabVIEW holds, a class member, a library-owned, array or nested typedef, a styled
+        control, a primitive on the control's wire - LabVIEW's route runs and `fileRouteSkipped`
+        says why. docs/typedef-constants.md §3d.
+        LabVIEW's route needs a project OPEN and ACTIVE (pass projectPath) - Replace is a SILENT
+        no-op outside the IDE's instance. Whether it bound is `verified`, never the route.
         THE VERDICT IS `verified`, three conditions: each terminal's type on the SAVED VI's
         connector pane is its .ctl (read with pylabview - a .ctl used elsewhere in the VI does not
         count), every requested terminal is on the panel, and the helper matched as many as asked.
@@ -1489,12 +1494,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         string? helperAixmlPath = null,
         [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
+        [Description(PaneBindRouteDescription)] string? route = null,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
             Task<string> Bind() => BindPaneCoreAsync(viPath, lvclassPath, bindingsJson, projectPath, helperViPath,
-                                                     helperAixmlPath, regenerateHelper, timeoutSeconds, ct);
+                                                     helperAixmlPath, regenerateHelper, timeoutSeconds, route, ct);
             // No second run through NI's service when the saved pane does not show the binding: the
             // fork this came from retried there, behind a probe of the service that this repository
             // removed (#158), and gRPC is being phased out. `verified` false is the answer.
@@ -1503,12 +1509,34 @@ internal sealed class TypedefTools(LvaiConnection connection)
 
     private async Task<string> BindPaneCoreAsync(
         string viPath, string? lvclassPath, string bindingsJson, string? projectPath, string? helperViPath,
-        string? helperAixmlPath, bool regenerateHelper, int timeoutSeconds, CancellationToken ct)
+        string? helperAixmlPath, bool regenerateHelper, int timeoutSeconds, string? route, CancellationToken ct)
     {
         if (!File.Exists(viPath)) return Json.Error("badArguments", $"No .vi at '{viPath}'.");
         var plain = string.IsNullOrWhiteSpace(lvclassPath);
         if (!plain && !File.Exists(lvclassPath))
             return Json.Error("badArguments", $"No .lvclass at '{lvclassPath}'.");
+        if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
+
+        // ---- 0. THE FILE ROUTE (2026-12-06): holders, TDCC in LIfp, the pane's TypeDefs and the
+        // dots written as LabVIEW's Replace saves them, no LabVIEW, no project
+        // (docs/typedef-constants.md §3d)
+        JsonObject? fileRouteSkipped = null;
+        if (!InPlaceEditTools.LabViewOnly(route))
+        {
+            IReadOnlyList<PaneBinding> asked;
+            try { asked = ParseBindings(bindingsJson); }
+            catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
+            var (fileAnswer, kind, detail) = !plain
+                ? (null, "classMember", "a class member is saved with its owning class, through LabVIEW")
+                : await BindPaneInFileAsync(viPath, asked, timeoutSeconds, ct);
+            if (fileAnswer is not null) return fileAnswer;
+            if (fileOnly)
+                return Json.Error("fileRouteRefused",
+                    $"The file route does not take this bind ({kind}): {detail}. Nothing was written. Omit " +
+                    "route to let LabVIEW do it.", new { viPath, reason = kind });
+            fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+        }
+
         // THE PROJECT IS THE PRECONDITION A PLAIN VI CANNOT DO WITHOUT: the 2026-09-18 refusal was
         // measured on a VI in no project (Replace a silent no-op), and the 2026-11-18 bind that
         // worked had the project open and active.
@@ -1599,9 +1627,129 @@ internal sealed class TypedefTools(LvaiConnection connection)
             steps.Add(new JsonObject { ["step"] = "bindRetry", ["answer"] = Parse(answer) });
         }
 
-        return DescribePaneBind(answer, bindings, viPath, lvclassPath, helperVi, aixml,
-                                helperGenerated, retried, steps,
-                                await SavedTypedefsAsync(viPath, timeoutSeconds, ct));
+        var described = DescribePaneBind(answer, bindings, viPath, lvclassPath, helperVi, aixml,
+                                         helperGenerated, retried, steps,
+                                         await SavedTypedefsAsync(viPath, timeoutSeconds, ct));
+        if (JsonNode.Parse(described) is not JsonObject result) return described;
+        result["route"] = "labview";
+        result["fileRouteSkipped"] = fileRouteSkipped;
+        return Json.Document(result);
+    }
+
+    internal const string PaneBindRouteDescription = """
+        Omit it: the FILE route for a VI that is no class member, written with no LabVIEW and no
+        project (pinned save version kept), as LabVIEW's Replace saves it - descriptions kept; where
+        it does not fit LabVIEW's route runs and `fileRouteSkipped` says why. "file": that route
+        only, refused where it does not fit. "labview": LabVIEW's helper only.
+        """;
+
+    /// <summary>
+    /// THE FILE ROUTE of the pane bind: `pylv-bind-typedef.py` in pane mode turns each panel
+    /// control into a typedef holder as LabVIEW's {LV.Control} Replace saves it - holder, TDCC in
+    /// LIfp, FPEx grown, the connector pane's type at the terminal's slot, the dots on its wire -
+    /// then compiled code is stripped and the VI rebuilt over itself, a backup kept. The verdict
+    /// is the saved pane's own typedefs (<see cref="SavedTypedefsAsync"/>), as on LabVIEW's route.
+    /// Unlike LabVIEW's Replace the controls keep their descriptions (LabVIEW's dropped all three
+    /// on PaneSub, 2026-12-06).
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> BindPaneInFileAsync(
+        string viPath, IReadOnlyList<PaneBinding> bindings, int timeoutSeconds, CancellationToken ct)
+    {
+        var file = Path.GetFullPath(viPath);
+        if (Path.GetExtension(file).ToLowerInvariant() is not (".vi" or ".vit"))
+            return (null, "fileKind", $"the file route edits .vi and .vit files, not {Path.GetExtension(file)}");
+        if (bindings.FirstOrDefault(b => !File.Exists(b.CtlPath)) is { } gone)
+            return (Json.Error("badArguments", $"No .ctl at '{gone.CtlPath}' for terminal '{gone.Terminal}'."), null, null);
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(file, out var where))
+            return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
+                                        (where.Modified ? ", with UNSAVED changes" : "") + ")");
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-pane", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
+            var pairs = new JsonArray();
+            foreach (var b in bindings)
+                pairs.Add(new JsonObject { ["terminal"] = b.Terminal, ["ctlPath"] = Path.GetFullPath(b.CtlPath) });
+            var spec = Path.Combine(work, "spec.json");
+            await File.WriteAllTextAsync(spec, new JsonObject
+            {
+                ["viPath"] = file, ["mode"] = "pane", ["pairs"] = pairs,
+            }.ToJsonString(), ct);
+            var bind = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef.py",
+                [mainXml, spec], "bindPane", timeoutSeconds, ct);
+            if (bind["exitCode"]?.GetValue<int>() is not 0)
+                return BindRefusal(bind["stderr"]?.GetValue<string>());
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() is not 0)
+                return (Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                   new { viPath = file, step = strip.DeepClone() }), null, null);
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(file));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (Json.Error("writeFailed", "The rebuild failed; the file is untouched.",
+                                   new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
+
+            var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
+            File.Copy(rebuilt, file, overwrite: true);
+
+            JsonArray? bound = null;
+            try { bound = JsonNode.Parse(bind["stdout"]?.GetValue<string>() ?? "")?["bound"] as JsonArray; }
+            catch (JsonException) { }
+
+            // THE VERDICT: each terminal's type on the SAVED pane is its .ctl, read from the file
+            var onDisk = await SavedTypedefsAsync(file, timeoutSeconds, ct);
+            var notOnPane = bindings.Where(b => onDisk?.Pane?.Any(p => p.Terminal == b.Terminal &&
+                    string.Equals(p.Ctl, Path.GetFileName(b.CtlPath), StringComparison.OrdinalIgnoreCase)) != true)
+                .Select(b => b.Terminal).ToList();
+            var verified = onDisk?.Pane is null ? (bool?)null : notOnPane.Count == 0;
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = verified is true,
+                ["verified"] = verified,
+                ["viPath"] = file,
+                ["saved"] = true,
+                ["route"] = "file",
+                ["terminalsAsked"] = bindings.Count,
+                ["terminalsBound"] = bound?.Count ?? 0,
+                ["bound"] = bound?.DeepClone(),
+                ["terminalsNotBoundOnSavedPane"] = new JsonArray([.. notOnPane.Select(t => (JsonNode?)t)]),
+                ["savedPaneTypedefs"] = onDisk?.Pane is { } pane
+                    ? new JsonArray([.. pane.Select(p => (JsonNode)new JsonObject { ["terminal"] = p.Terminal, ["ctl"] = p.Ctl })])
+                    : null,
+                ["backupPath"] = backup,
+                ["savedAs"] = SaveVersions.Of(file),
+                ["note"] = verified switch
+                {
+                    true => "Written into the file with no LabVIEW and no project, as LabVIEW's Replace saves it: " +
+                            "each terminal's type on the saved connector pane is its typedef (read from the file), " +
+                            "the controls keep their descriptions, and the dots on their wires follow " +
+                            "(`bound[].dots`). The save version is kept. Callers relink when LabVIEW loads them - " +
+                            "lvai_coercion_dots on a caller shows what the binding changed there. Executability " +
+                            "was not read: lvai_exec_state.",
+                    false => "Written, but the saved pane does not carry every typedef asked " +
+                             "(`terminalsNotBoundOnSavedPane`). backupPath is the file as it was.",
+                    null => "Written, but the saved pane could not be read - conclude nothing. backupPath is the " +
+                            "file as it was.",
+                },
+            }), null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (Json.Error("writeFailed", e.Message, new { viPath = file }), null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>

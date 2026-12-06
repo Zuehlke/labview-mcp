@@ -103,12 +103,12 @@ EXISTING VI.
 ### 3c. An EXISTING VI's constants are bound IN THE FILE (2026-12-06)
 
 `lvai_bind_typedef_constants` writes the bind into the file by default, with no LabVIEW and no
-project (`route: "file"`): `scripts/pylv-bind-typedef-constants.py` over an extract, compiled code
+project (`route: "file"`): `scripts/pylv-bind-typedef.py` over an extract, compiled code
 stripped, the VI rebuilt over itself with a backup. Until that day the tool was LabVIEW's helper
 only and needed an active project.
 
 What LabVIEW's Replace changes was read from a diff (fixtures in
-`tests/LabVIEWMCP.Tests/Fixtures/bind-constants`): `Caller plain LV.vi` saved by LabVIEW, and
+`tests/LabVIEWMCP.Tests/Fixtures/bind-typedef`): `Caller plain LV.vi` saved by LabVIEW, and
 `Caller bound LV.vi`, the same caller after the LabVIEW route bound `Config in` (a cluster
 typedef) and `Gain` (a DBL typedef):
 
@@ -119,10 +119,11 @@ typedef) and `Gain` (a DBL typedef):
   instance equals the `.ctl`'s TypeDef: `Config.ctl` (own cluster labelled `Config`, instance
   `Config in`) got one, `Gain.ctl` none;
 - the call's coercion dot goes;
-- **BDEx grows by one zero entry per holder** (count 1 -> 3 for two binds). The first attempt kept
-  the old count. Everything else matched LabVIEW's file after normalising, and LabVIEW still
-  refused the VI as "VI has an error of type 200". With the count fixed it loads, runs
-  (`[3.5,hello]`, `2`) and has no dots;
+- **BDEx grows by one zero entry per new LIbd link record** (count 1 -> 3: one IUVI before, two
+  TDCC added). The first attempt kept the old count. Everything else matched LabVIEW's file after
+  normalising, and LabVIEW still refused the VI as "VI has an error of type 200". With the count
+  fixed it loads, runs (`[3.5,hello]`, `2`) and has no dots. This line said "one entry per
+  holder" until the pane bind (§3d) showed FPEx 0 -> 2 for three holders over two `.ctl` files;
 - LabVIEW also renumbers uids and heap types in walk order. The script does not, and the content
   is the same.
 
@@ -140,6 +141,55 @@ with `route: "file"` it answers `fileRouteRefused` and writes nothing. Refused:
 
 The verdict is `coercedAfter` read from the file (§4a). Executability is not read: use
 `lvai_exec_state` for it.
+
+### 3d. A VI's own PANE controls are bound IN THE FILE (2026-12-06)
+
+`lvai_bind_pane_typedef` binds a VI that is no class member in the file by default, with no
+LabVIEW and no project: the same script in pane mode (`"mode": "pane"`, pairs of `terminal` and
+`ctlPath`). Until that day the tool was LabVIEW's helper only and needed an active project. A
+class member still goes to LabVIEW's route (`fileRouteSkipped: classMember`), which saves the
+owning class with it; a class member was not measured.
+
+What LabVIEW's Replace changes, from a diff of `PaneSub plain LV.vi` (Sub.vi's pane with no
+typedefs, saved by LabVIEW) against `PaneSub bound LV.vi` (LabVIEW's route bound `Config in` and
+`Config out` to Config.ctl, `Gain` to Gain.ctl). Both are in
+`tests/LabVIEWMCP.Tests/Fixtures/bind-typedef`:
+
+- each fPDCO's record becomes a typedef holder, written by the composer's code as for a `ctl=`
+  control. LabVIEW saved the holder's objFlags as 36, or 37 on an indicator. The composer writes
+  524324 for a `ctl=` control (read off Use Config.vi); the script writes LabVIEW's pane value;
+- one TDCC per `.ctl` in LIfp naming the holders. LabVIEW wrote **no VICC**, unlike the constants
+  bind;
+- **FPEx grows by one zero entry per new LIfp record** (0 -> 2), as BDEx does for LIbd (§3c);
+- the VI's own connector pane (CONP and CPC2 functions) carries the TypeDef at each bound
+  terminal's slot, with the pane flags kept. The in-place hints are those LabVIEW computed at
+  load, as `pylv-set-representation.py` writes them;
+- the wire gets a coercion dot where a typedef meets a plain type, **in either direction**:
+  `Gain` (now Gain.ctl) into the plain DBL `Gain out` got objFlags 0x40000 and dsw 1024 on the
+  indicator. `Config in` into `Config out` (both Config.ctl) got none. `aixml2vi.call_input_dot`
+  knew only the plain-into-typedef direction until then;
+- **LabVIEW's Replace DROPPED the descriptions** of all three controls ("In.", "In.", "Out." became
+  empty). The file route keeps them: a description is part of the VI's documentation, and losing
+  it is not part of the binding.
+
+The output loads executable, runs (`[1.5,abc]`, `2.5`), and the reader writes `ctl=` for all three
+terminals. A LabVIEW save keeps them.
+
+Refused by name, with LabVIEW's route running instead (`fileRouteSkipped`), or `fileRouteRefused`
+with `route: "file"`:
+
+- a VI LabVIEW holds;
+- a label that is not found, is ambiguous or is a cluster element;
+- a control already bound;
+- a control whose class is not a plain one (`styledControl`: its look would come from the `.ctl`);
+- a library-owned, nested or array typedef, or a type that is not the `.ctl`'s;
+- a heap type the control shares with another object;
+- a wire from the control into anything but indicators and subVI inputs (`typePropagates`: a
+  primitive derives its types from its inputs).
+
+The verdict is `verified`: each terminal's type on the saved pane is its `.ctl`, read from the
+file as on LabVIEW's route. Callers relink when LabVIEW loads them; `lvai_coercion_dots` on a caller
+shows what the binding changed there.
 
 ## 4. Finding the dots — `scripts/lvbd_coercion_dots.xml`, `lvai_coercion_dots`
 
