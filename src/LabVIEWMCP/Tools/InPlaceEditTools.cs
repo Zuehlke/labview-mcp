@@ -61,7 +61,13 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         A TYPEDEF CHANGE EMPTIES A CALLER'S MAP CONSTANT of that typedef, with the caller still
         executable and ok true (LabVIEW 2020, measured from the saved file: 6 entries -> 0; an
         array constant of the same typedef kept its data): run the callers' tests afterwards, or
-        build such a map from an array in code. docs/in-place-edits.md.
+        build such a map from an array in code.
+        ROUTE: a plain numeric of a .vi whose wire reaches only indicators and subVI inputs is
+        written into the FILE with no LabVIEW (`route: "file"` in the answer; byte for byte what
+        LabVIEW's write saves, dots included; the pinned save version kept; executability not
+        read). Anything else - a wire into a primitive or structure, an enum, a typedef or its
+        .ctl, a cluster element, EXT, callers to save, a VI LabVIEW holds - runs through LabVIEW
+        and `fileRouteSkipped` names why. docs/in-place-edits.md.
         """)]
     public async Task<string> SetRepresentationAsync(
         [Description("Absolute path to the .vi or .ctl - it is saved in place. Omit it when you pass editsJson")] string? filePath = null,
@@ -90,21 +96,53 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             failure STOPS the batch (earlier files stay written). The answer has one entry per file under `edits`
             """)]
         string? editsJson = null,
+        [Description(RepresentationRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_representation", async () =>
         {
+            if (RepresentationRoute(route, out var badRoute) is null) return badRoute!;
             if (editsJson is { Length: > 0 })
-                return await SetRepresentationBatchAsync(editsJson, projectPath, saveCallers, allowBroken, timeoutSeconds, ct);
+                return await SetRepresentationBatchAsync(editsJson, projectPath, saveCallers, allowBroken, timeoutSeconds,
+                                                         route, ct);
             return await SetRepresentationOneAsync(filePath ?? "", controlsJson, constantsJson, projectPath, saveCallers,
-                                                   allowBroken, timeoutSeconds, ct);
+                                                   allowBroken, timeoutSeconds, route, ct);
         }));
+
+    internal const string RepresentationRouteDescription = """
+        Omit it: the FILE route, written with no LabVIEW (pinned save version kept), as LabVIEW's own
+        write saves it; where it cannot judge the edit - a wire into a primitive or structure, a
+        typedef .ctl, callers to save, a VI LabVIEW holds - LabVIEW's route runs and
+        `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
+        "labview": VI Server, as before 2026-12-06
+        """;
+
+    /// <summary>True: the file route only; false: the file route where it fits, else LabVIEW's
+    /// (null and "auto"), or LabVIEW's alone ("labview" - <see cref="LabViewOnly"/>); null: a bad
+    /// argument, with the refusal.</summary>
+    internal static bool? RepresentationRoute(string? route, out string? refusal)
+    {
+        refusal = null;
+        switch (route?.Trim().ToLowerInvariant())
+        {
+            case null or "" or "auto" or "labview": return false;
+            case "file": return true;
+            default:
+                refusal = Json.Error("badArguments",
+                    $"route '{route}' is not known: omit it (the file where it fits), \"file\" or \"labview\".");
+                return null;
+        }
+    }
+
+    internal static bool LabViewOnly(string? route) =>
+        string.Equals(route?.Trim(), "labview", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The batch of lvai_set_representation. One call per file cost an agent four model turns for
     /// four VIs of one widening (2026-11-27, DosingLine U16 -> I32), each reopening the project.
     /// </summary>
     private async Task<string> SetRepresentationBatchAsync(string editsJson, string? projectPath, bool saveCallers,
-                                                           bool allowBroken, int timeoutSeconds, CancellationToken ct)
+                                                           bool allowBroken, int timeoutSeconds, string? route,
+                                                           CancellationToken ct)
     {
         List<(string File, string? Controls, string? Constants)> edits;
         try { edits = ParseRepresentationEdits(editsJson); }
@@ -115,7 +153,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         foreach (var (file, controls, constants) in edits)
         {
             var answer = JsonNode.Parse(await SetRepresentationOneAsync(file, controls, constants, projectPath,
-                                                                        saveCallers, allowBroken, timeoutSeconds, ct));
+                                                                        saveCallers, allowBroken, timeoutSeconds, route, ct));
             answers.Add(answer);
             if (answer?["ok"]?.GetValue<bool>() != true) { ok = false; break; }
         }
@@ -155,7 +193,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
 
     private async Task<string> SetRepresentationOneAsync(string filePath, string? controlsJson, string? constantsJson,
                                                          string? projectPath, bool saveCallers, bool allowBroken,
-                                                         int timeoutSeconds, CancellationToken ct)
+                                                         int timeoutSeconds, string? route, CancellationToken ct)
     {
             if (Target(filePath, EditableExtensions) is { } bad) return bad;
             var file = Path.GetFullPath(filePath);
@@ -173,6 +211,26 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                     "Neither controlsJson nor constantsJson names a numeric, so this call asks for nothing.");
             if (isCtl && constants.Count > 0)
                 return Json.Error("badArguments", "A .ctl has no block diagram, so constantsJson cannot apply to it.");
+
+            // ---- 0. THE FILE ROUTE (2026-12-06): written as LabVIEW's write saves it, no LabVIEW
+            JsonObject? fileRouteSkipped = null;
+            if (!LabViewOnly(route))
+            {
+                var fileOnly = RepresentationRoute(route, out _) == true;
+                var withCallersHere = projectPath is { Length: > 0 } && saveCallers && (isCtl || controls.Count > 0);
+                var (answer, kind, detail) = RepresentationFileUnfit(file, isCtl, controls, constants) is { } unfit
+                    ? (null, unfit.Kind, unfit.Detail)
+                    : withCallersHere && Callers(file, projectPath!).Count > 0
+                        ? (null, "callersToSave", "files under the project's folder link this one and are saved " +
+                                                  "through LabVIEW (saveCallers)")
+                        : await SetRepresentationInFileAsync(file, controls, constants, timeoutSeconds, ct);
+                if (answer is not null) return answer;
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this edit ({kind}): {detail}. Nothing was written. Omit " +
+                        "route to let LabVIEW do it.", new { filePath = file, reason = kind });
+                fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
 
             var helpers = new HousekeepingHelpers(connection);
             var (helperVi, _, failure) = await helpers.EnsureAsync(RepresentationHelper, timeoutSeconds, ct);
@@ -296,9 +354,152 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 ["callerBackups"] = callerBackups > 0 ? Path.Combine(backupFolder, "callers") : null,
                 ["steps"] = steps.Count > 0 ? steps : null,
                 ["savedAs"] = saved ? SaveVersions.Of(file) : null,
+                ["route"] = "labview",
+                ["fileRouteSkipped"] = fileRouteSkipped,
                 ["note"] = RepresentationNote(code, saved, allWritten, broke, isCtl, throughProject, saveCallers) +
                            (throughProject ? " The project is left open." : ""),
             });
+    }
+
+    /// <summary>
+    /// Why the file route cannot take an edit before anything is read, or null. The script judges
+    /// the rest (wires, typedefs, formats) and refuses by name.
+    /// </summary>
+    internal static (string Kind, string Detail)? RepresentationFileUnfit(
+        string file, bool isCtl, IReadOnlyList<RepresentationRequest> controls, IReadOnlyList<RepresentationRequest> constants)
+    {
+        if (isCtl)
+            return ("typedefFile", "a .ctl's callers follow it only when LabVIEW loads and saves them");
+        if (Path.GetExtension(file).ToLowerInvariant() is not (".vi" or ".vit"))
+            return ("fileKind", $"the file route edits .vi and .vit files, not {Path.GetExtension(file)}");
+        if (controls.Concat(constants).FirstOrDefault(r => !FileRepresentations.Contains(r.Representation.Name)) is { } r)
+            return ("representationNotSupported", $"{r.Representation.Name} ('{r.Label}') is LabVIEW's to write");
+        return null;
+    }
+
+    /// <summary>The representations pylv-set-representation.py writes - measured against LabVIEW's
+    /// write on 2026-12-06 (EXT is not: a control part of its own, not measured).</summary>
+    internal static readonly HashSet<string> FileRepresentations =
+        ["I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64", "SGL", "DBL"];
+
+    /// <summary>
+    /// THE FILE ROUTE: `pylv-set-representation.py` writes what LabVIEW's own write saves - the type
+    /// table rebuilt as LabVIEW rebuilds it, range, format, value, the coercion dots on the wire -
+    /// then compiled code is stripped and the VI rebuilt over itself, a backup kept first. Answers
+    /// the tool's answer, or (null, kind, detail) when the edit is not the file route's to make:
+    /// the VI is in LabVIEW's memory, or the script refused (a wire into a primitive, a typedef, a
+    /// custom format, ...). Measured byte for byte against LabVIEW on 14 edits,
+    /// docs/in-place-edits.md §12.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> SetRepresentationInFileAsync(
+        string file, IReadOnlyList<RepresentationRequest> controls, IReadOnlyList<RepresentationRequest> constants,
+        int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        if (!File.Exists(file)) return (Json.Error("fileNotFound", $"No file at '{file}'.", new { filePath = file }), null, null);
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(file, out var where))
+            return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
+                                        (where.Modified ? ", with UNSAVED changes" : "") + ")");
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "set-representation", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
+            var spec = Path.Combine(work, "spec.json");
+            await File.WriteAllTextAsync(spec, new JsonObject
+            {
+                ["controls"] = Map(controls),
+                ["constants"] = Map(constants),
+            }.ToJsonString(), ct);
+            var set = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-set-representation.py",
+                [mainXml, spec], "setRepresentation", timeoutSeconds, ct);
+            if (set["exitCode"]?.GetValue<int>() is not 0)
+                return ScriptRefusal(set["stderr"]?.GetValue<string>());
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() is not 0)
+                return (Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                   new { filePath = file, step = strip.DeepClone() }), null, null);
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(file));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (Json.Error("writeFailed", "The rebuild failed; the file is untouched.",
+                                   new { filePath = file, rebuild = rebuild?.DeepClone() }), null, null);
+
+            var backup = Backup(file, BackupFolder());
+            File.Copy(rebuilt, file, overwrite: true);
+
+            JsonArray? changed = null;
+            try { changed = JsonNode.Parse(set["stdout"]?.GetValue<string>() ?? "")?["changed"] as JsonArray; }
+            catch (JsonException) { }
+            var evidence = await FileEvidenceAsync(file, isCtl: false, timeoutSeconds, ct);
+            var results = new JsonArray();
+            foreach (var (kind, request) in controls.Select(c => ("control", c)).Concat(constants.Select(c => ("constant", c))))
+            {
+                var inFile = evidence?.TypeOf(request.Label, kind == "constant");
+                var dots = changed?.FirstOrDefault(c => (string?)c?["kind"] == kind && (string?)c?["label"] == request.Label)?["dots"];
+                results.Add(new JsonObject
+                {
+                    ["kind"] = kind,
+                    ["label"] = request.Label,
+                    ["asked"] = request.Representation.Name,
+                    ["outcome"] = "written",
+                    ["fileType"] = inFile,
+                    ["coercionDots"] = dots?.DeepClone(),
+                    ["ok"] = inFile is not null && request.Representation.Matches(inFile),
+                });
+            }
+            var ok = results.All(r => r?["ok"]?.GetValue<bool>() == true);
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = ok,
+                ["filePath"] = file,
+                ["saved"] = true,
+                ["route"] = "file",
+                ["results"] = results,
+                ["backupPath"] = backup,
+                ["savedAs"] = SaveVersions.Of(file),
+                ["note"] = ok
+                    ? "Written into the file with no LabVIEW, as LabVIEW's own write saves it: the type table, " +
+                      "range, format and value, and the coercion dots on the wire (`coercionDots`, set where the " +
+                      "types now differ, cleared where they agree). The save version is kept. Executability was " +
+                      "not read (no LabVIEW): lvai_exec_state for that. Callers on disk follow when LabVIEW " +
+                      "loads them."
+                    : "Written, but the file does not read back as asked - compare `asked` and `fileType`; " +
+                      "backupPath is the file as it was.",
+            }), null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (Json.Error("writeFailed", e.Message, new { filePath = file }), null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        static JsonObject Map(IReadOnlyList<RepresentationRequest> requests)
+        {
+            var o = new JsonObject();
+            foreach (var r in requests) o[r.Label] = r.Representation.CtlType;
+            return o;
+        }
+    }
+
+    /// <summary>The script's `CANNOT SET (kind): detail` as (null, kind, detail).</summary>
+    internal static (string? Answer, string? Kind, string? Detail) ScriptRefusal(string? stderr)
+    {
+        var line = (stderr ?? "").Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("CANNOT SET", StringComparison.Ordinal));
+        var m = line is null ? null : Regex.Match(line, @"^CANNOT SET \((\w+)\): (.*)$");
+        return m is { Success: true }
+            ? (null, m.Groups[1].Value, m.Groups[2].Value)
+            : (null, "scriptFailed", (stderr ?? "").Length > 400 ? stderr![^400..] : stderr);
     }
 
     /// <summary>

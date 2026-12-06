@@ -367,12 +367,17 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
    `labelAmbiguous` list the labels there are - never guess one. Error 1082 means the numeric
    sits in an INSTANCE of a typedef: edit the `.ctl`. A pane that is an UNBOUND copy of the
    cluster does not follow - bind it first (`lvai_bind_pane_typedef`) or edit it by its label.
+   The answer's `route` says how it was written: `file` (a plain numeric whose wire reaches only
+   indicators and subVI inputs - written with no LabVIEW, byte for byte LabVIEW's save, the pin
+   kept, `coercionDots` per result) or `labview` with `fileRouteSkipped` naming why. Leave
+   `route` out; the tool picks.
 2. A conversion that still narrows the value in front of a widened sink:
    `lvai_replace_primitive` with `from` and `to` as the primitives' names
    (`To Unsigned Word Integer` -> `To Long Integer`). It replaces EVERY node named `from`; when
    only some are meant, call with `dryRun: true` first and pass `occurrences` - the indices count
    the matches of that one call and renumber after every replace.
-3. Read `ok`, `execStateAfter` and `errors` of each answer. A VI that is broken BEFORE the edit is
+3. Read `ok`, `execStateAfter` and `errors` of each answer (a `file` route reads no execution
+   state: call `lvai_exec_state` on the edited VIs once, together). A VI that is broken BEFORE the edit is
    refused (`brokenBefore`); do not pass `allowBroken` unless the request is to edit it anyway.
    A primitive of another SHAPE (Increment -> Add) leaves a terminal open: the VI is saved broken
    and `backupPath` holds it as it was - copy the backup back and report, do not remove bad wires

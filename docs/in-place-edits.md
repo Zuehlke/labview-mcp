@@ -446,3 +446,69 @@ string with a backslash never verified. Fixed in `ConstantTools.Unescape`.
 
 Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/constants/` (the probe and LabVIEW's write of
 it), `Tools/ConstantFileRouteTests.cs`.
+
+## 12. `lvai_set_representation` writes the FILE (2026-12-06)
+
+**The default route writes the representation into the VI with no LabVIEW** (`route: "file"` in
+the answer) wherever it can judge the edit, and hands everything else to the VI Server route of §2
+(`route: "labview"`, `fileRouteSkipped` naming why). `route: "file"` refuses instead of handing
+over (`fileRouteRefused`); `route: "labview"` is §2 alone. Until that day every call went through
+LabVIEW and saved the running version.
+
+**How it was measured.** A probe (`Rep Probe.vi`: U16 `a` -> U16 indicator `r`, unwired U16 `u`,
+I32 `p` -> `Add` with a constant -> `s`, U16 constant `k` -> U16 indicator `kk`) and the subVI
+caller of §4a of `docs/typedef-constants.md` (`Caller2.vi`/`Sub2.vi`) were resaved by LabVIEW 2026
+unchanged and then edited by LabVIEW's own route, one edit per copy; each result was extracted and
+diffed against the resave. 17 edits: controls to I32, DBL, SGL, I64, U8; indicators to I32 (dot
+set; dot cleared); constants to I32, DBL, SGL, I64, U8, DBL then back to U16 (identical to the
+start); DBL to SGL on a constant and a control; a constant into a subVI's double input made DBL; a
+caller's indicator whose type the callee's terminal shared; and `p` into `Add`.
+
+**What LabVIEW changes**, and `scripts/pylv-set-representation.py` therefore writes:
+
+| what | where | rule as measured |
+|---|---|---|
+| the type | VCTP | LabVIEW REBUILDS the table on every save: the consolidated types walked in index order, each registered children first, identical types merged. A rebuild by that rule reproduced the flat list of all 17 saved files. So a type the object shared with another (the caller's `y` and Sub2's `y`, both `NumFloat64 "y"`) is SPLIT - a new flat type, every later flat id renumbered - and one that now equals another is MERGED (`x` made DBL folded into Sub2's `x`). The consolidated (heap) ids do not move |
+| the BDPW salt | `Password SaltFlatTypeID` | follows its flat type through the renumbering (12 -> 13) |
+| the pane | the VI's own CONP and CPC2 Function types | the slot of a pane control carries the new type; slot 0 has no `conNum` in the file, the wrapper's `0x10000` says it is on the pane |
+| range | a control's `StdNumMin/Max/Inc` | the new type's full range (`-inf`/`inf` for floating point) - what `adapt_numeric` writes |
+| format | a control's number format | changed only between integer and floating point: `%.0f` <-> `%#_g`; U16 -> I32 and DBL -> SGL keep it |
+| format, colour | a constant's number format and its `multiCosm`/`cosm` colour | only between integer and floating point: `%.0f`/`000000FF` <-> DBL `%#_13g`, SGL `%#_6g`/`00FF7F00`; DBL -> SGL kept `%#_13g`, and a composed `%#_g` too |
+| value | a control's `DefaultData`, a constant's `ConstValue` | the same number in the new type, encoded as the composer encodes a new one (7 as SGL is `40E00000`; 0 writes no DefaultData) |
+| coercion dot | each sink's term `objFlags` 0x40000 and its dco's `dsw` 2048 | set where the source's and the sink's types now differ, cleared where they agree - an indicator's fPDCO and a subVI input's iUseDCO alike |
+| the wire | `signal` `state` 0x10, `lastSignalKind` | 0x10 while any sink on it is coerced; the low byte of the kind is the SOURCE's type code (0x103 I32, 0x10A DBL; a constant's wire 0x41..) |
+| in-place hint | CONP slot `Flags` 0x0400 \| partner slot | for an output wired straight from a pane control: the hint LabVIEW's compile AT LOAD computed, i.e. from the state BEFORE the edit - `Rep A.vi` (a I32 -> r U16) kept 0x0D00 from the U16 state it was loaded in; making `r` I32 then saved 0x0900 |
+| the VI | `Instrument` | `InStBit13` 1, a new `Signature`; a new RTSG `Guid` |
+
+**Not reproduced:** `Field50Hash` and `Field78Hash` of the LVSR `Unknown` record change with every
+edit; they are MD5s of input we do not know, and the composer never wrote them either (LabVIEW
+loads its files). The tests and the measurement leave these, the random Signature and Guid, and the
+section name out of the comparison.
+
+**Measured result:** for all 16 edits the file route takes, the main catalogue, front-panel heap
+and diagram heap of the file route's VI were IDENTICAL to LabVIEW's save but for those fields; the
+file route's VIs load executable and run (`a` 7 -> `r` 7, `k` 5 as SGL -> `kk` 5). On a project
+pinned to 20.0 (`Const Probe.vi`) the file came out at 20.0 with no `saveVersionCheck`, where
+LabVIEW's route wrote 26.0 (and rewrote all of a composer-written file - no byte comparison is
+possible there).
+
+**What the file route refuses** (`fileRouteSkipped.reason`; LabVIEW's route then runs):
+
+| reason | why |
+|---|---|
+| `typePropagates` | the wire reaches anything but an indicator or a subVI input - `p` into `Add` made Add's output DBL, its other input coerced (`dsw` 4096 -> 5120 on a prim input) and its indicator dotted: types LabVIEW derives through the node |
+| `notPlainNumeric`, `clusterElement`, `representationNotSupported`, `typedefFile` | an enum or ring, a cluster element, a typedef instance, EXT or complex, a `.ctl` |
+| `customFormat`, `customRange` | a format or data range of the object's own where LabVIEW's change was measured on defaults only (a kind change), or any custom range |
+| `valueNotRepresentable` | a value the new type cannot hold exactly (VI Server coerces it; how, is not measured) |
+| `typeShared` | the object shares a heap type id with another object |
+| `callersToSave` | `projectPath` with `saveCallers` and files that link this one - they are saved through LabVIEW |
+| `viInMemory` | LabVIEW holds the VI; its next save would write the old type back |
+| `dataSpace` | the VI carries a DFDS block |
+
+The file route does not read executability (no LabVIEW) - `lvai_exec_state` does; `brokenBefore`
+and `allowBroken` apply to LabVIEW's route. A backup is kept (`backupPath`).
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/representation/` (LabVIEW's saves: the probe,
+`a` to I32, `k` to DBL, `r` to I32 after that, the caller's `y` to I32),
+`Tools/RepresentationFileRouteTests.cs` - removing the dots from the script fails all four
+comparisons.
