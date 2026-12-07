@@ -72,6 +72,18 @@ internal static class BuildContract
 
         public bool IsClassMember => Owner?.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase) == true;
 
+        /// <summary>
+        /// The owner is a `.lvlib` that does not exist yet: the library the orchestrator creates
+        /// AFTER the last wave (CLAUDE.md, "TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY").
+        /// During the build the VI is LOOSE - stubbed, built and called by its bare name - and it
+        /// takes its qualified name only when the library takes it in. Until 2026-12-07 such an
+        /// entry was refused a stub ("owned"), and its callers named a library nobody had made.
+        /// </summary>
+        public bool OwnerCreatedLater { get; init; }
+
+        /// <summary>The name a caller writes DURING the build: bare while the owner is still to come.</summary>
+        public string BuildName => OwnerCreatedLater ? FileName : QualifiedName;
+
         public IEnumerable<Terminal> Terminals => Inputs.Concat(Outputs);
     }
 
@@ -153,15 +165,46 @@ internal static class BuildContract
 
             var full = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(root, path));
 
-            vis.Add(new Vi(i, path, full, Str(v, "owner", where), kind, Str(v, "builder", where),
+            var owner = Str(v, "owner", where);
+            vis.Add(new Vi(i, path, full, owner, kind, Str(v, "builder", where),
                 Int(v, "panePattern", where),
                 Terminals(v, "inputs", where, types, root, isOutput: false),
                 Terminals(v, "outputs", where, types, root, isOutput: true),
-                Calls(v, where)));
+                Calls(v, where))
+            {
+                // only a VI this build creates can wait for its library: an existing one (DQMH,
+                // class providers) lives in one that exists, even where a test names no real path
+                OwnerCreatedLater = kind == KindNew && owner is { Length: > 0 } && !OwnerOnDisk(owner, full, root),
+            });
         }
 
         return new Document(Str(top, "application", "the contract"), root, Str(top, "project", "the contract"),
                             Int(top, "panePattern", "the contract"), vis);
+    }
+
+    /// <summary>
+    /// Whether the owner exists: a `.lvlib` named by its file name, found in the VI's folder or one
+    /// above it, or anywhere under the root. A class, or an owner written as a qualified chain
+    /// (`A.lvlib:B.lvclass`), is taken as existing - only a plain library is created after a build.
+    /// </summary>
+    internal static bool OwnerOnDisk(string owner, string viFullPath, string root)
+    {
+        if (!owner.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase) || owner.Contains(':')
+            || owner.IndexOfAny(['\\', '/']) >= 0)
+            return true;
+        try
+        {
+            for (var dir = System.IO.Path.GetDirectoryName(viFullPath); dir is not null;
+                 dir = System.IO.Path.GetDirectoryName(dir))
+                if (File.Exists(System.IO.Path.Combine(dir, owner))) return true;
+            return Directory.Exists(root) && Directory.EnumerateFiles(root, owner, new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                MaxRecursionDepth = 8,
+            }).Any();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static List<Terminal> Terminals(JsonObject v, string key, string where,
@@ -289,7 +332,8 @@ internal static class BuildContract
 
         foreach (var same in doc.Vis.GroupBy(v => v.FileName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
-            var loose = same.Where(v => v.Owner is null).ToList();
+            // a VI whose library comes after the build is loose while it is built
+            var loose = same.Where(v => v.Owner is null || v.OwnerCreatedLater).ToList();
             if (loose.Count > 1)
                 errors.Add(new Finding("error", "sameFileNameTwice", same.Key, null,
                     $"{loose.Count} loose VIs are called '{same.Key}' ({string.Join(", ", loose.Select(v => v.Path))}). " +
@@ -349,7 +393,14 @@ internal static class BuildContract
             CheckNames(vi, errors);
             if (vi.Kind == KindNew) CheckNewVi(vi, pattern, errors, warnings);
 
-            if (vi.Owner is null && installationVi?.Invoke(vi.FileName) is { } namesake)
+            if (vi.OwnerCreatedLater)
+                warnings.Add(new Finding("warning", "ownerCreatedLater", vi.Path, vi.Owner,
+                    $"{vi.Owner} does not exist yet, so the VI is LOOSE during the build: stubbed, built and " +
+                    $"called as '{vi.FileName}'. It becomes {vi.QualifiedName} when the library is created " +
+                    "after the last wave (lvai_create_library / lvai_add_to_library).",
+                    "nothing to do if that library is created after the build; otherwise create it first"));
+
+            if ((vi.Owner is null || vi.OwnerCreatedLater) && installationVi?.Invoke(vi.FileName) is { } namesake)
                 warnings.Add(new Finding("warning", "installationNamesake", vi.Path, null,
                     $"The installation has a VI of the same name: {namesake}. A bare-name Call may resolve to it.",
                     "rename the VI"));
@@ -412,7 +463,7 @@ internal static class BuildContract
     {
         if (vi.Kind != KindNew)
             return $"kind \"{vi.Kind}\": only a VI this build creates from scratch is stubbed";
-        if (vi.Owner is { Length: > 0 })
+        if (vi.Owner is { Length: > 0 } && !vi.OwnerCreatedLater)
             return $"owned by {vi.Owner}: a library or class member as a stub is not measured";
         if (vi.Terminals.FirstOrDefault(t => t.Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))
             is { } cls)

@@ -59,7 +59,7 @@ Three costs came from interfaces nobody had fixed in advance:
 | `panePattern` | the pattern of new VIs; default the station's `DefaultConPane`, else LabVIEW's own 4815 - the generator's rule; `stationPaneSource` says which (until 2026-11-18 an INI without the key answered `patternUnknown` and checked no slot). A class member (`owner` ending `.lvclass`) is always checked against 4815, because the class tools re-pane it there |
 | `types` | named type literals; a terminal writes `"type": "@Accounts"`. The long state cluster of a CLD application is written once instead of in every VI |
 | `kind` | `new` (default): a VI this build creates, held to the house rules. `supplied`: a panel the program is grafted into, with no pane rules. `existing`: made by a scripting tool (DQMH, class providers) or already there; terminals are optional. `test`: a unit test VI |
-| `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous |
+| `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous. A `.lvlib` that does not exist yet - found neither in the VI's folder or above it nor under `root` - on a `kind: new` VI is the library the orchestrator creates after the last wave: during the build the VI is LOOSE (stubbed, `callAs` and its Call skeleton the bare name, two such namesakes `sameFileNameTwice`), and `plan` warns `ownerCreatedLater` (section 9b) |
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
 | terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection`, optional `description`, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
@@ -331,7 +331,8 @@ What follows for the workflow, and what is NOT measured yet:
 - a callee whose pane DIFFERS from the stub's (a builder deviating from the contract) is not
   measured; `mode=verify` per VI is the gate for it;
 - a typedef on the pane: measured the same day, below;
-- not measured: a callee in a library or class, and the race of a callee being written while another agent's `exec_state`
+- a callee whose library is created after the build: section 9b;
+- not measured: a callee in a library or class that exists during the build, and the race of a callee being written while another agent's `exec_state`
   loads its caller - that one would answer `staleInMemory` to the callee's builder, who retries.
 
 Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
@@ -369,3 +370,21 @@ the stub's AIXML when the `.ctl` exists, the composer binds it in the file, and 
 library's typedef or an array, which only LabVIEW's Replace binds). A stub left plain is safe since
 the fix above, but its callers' saved dots are only right once they are regenerated or LabVIEW
 answers for them. So: create the typedefs BEFORE the stubs.
+
+### 9b. A library that is created after the build (2026-12-07)
+
+CLAUDE.md puts two or more related new VIs into one new library, which the orchestrator creates
+after the last wave. A contract that names that library as `owner` from the start - the brief asks
+for every VI's owner - made `lvai_generate_contract_stubs` refuse every one of its VIs ("owned"),
+so the waves ran one after another again in exactly the build the library rule makes the normal
+case, and the builders got `callAs: "Lib.lvlib:X.vi"` for a library nobody had made yet.
+
+Since then an owner that is a plain `.lvlib` (no qualifier chain, no path), named on a `kind: new`
+VI and found neither in the VI's folder or above it nor under `root`, is `OwnerCreatedLater`: the
+VI is built LOOSE - stubbed, `callAs` and its Call skeleton the bare name - and `plan` warns
+`ownerCreatedLater` with the qualified name it gets once `lvai_create_library` /
+`lvai_add_to_library` take it in. Two such VIs of one file name are two loose namesakes during the
+build and are refused as `sameFileNameTwice`. A library that exists, a class, and every owner of a
+VI the build does not create (`existing`, `test`, `supplied`) keep their owner as before. This is
+the build as it already ran without an `owner` key, so nothing new is measured; it is held by
+`BuildContractStubTests`.

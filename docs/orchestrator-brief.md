@@ -35,9 +35,9 @@ Before you spawn the first agent for an application of more than one VI:
 1. Read the specification and any supplied panel ONCE yourself, and save them in the build
    folder as `spec.txt` and `panel.xml` (the panel's AIXML export). Agents get those paths,
    never a PDF.
-2. Write `build-contract.json` in the build folder: every VI with its path, owner, builder,
-   connector pane (terminal names, types, conIdx, connection) and the VIs it calls. A free-form
-   design document is no substitute. Format: `docs/build-contract.md` beside the server's exe.
+2. Write `build-contract.json` in the build folder: every VI with its path, owner (a library
+   made after the build is fine: its VIs build loose), builder, connector pane (terminal names,
+   types, conIdx, connection) and the VIs it calls. Format: `docs/build-contract.md` beside the exe.
 3. Run `lvai_check_build_contract mode=plan` until it answers `ok`. It needs no LabVIEW and
    answers the build WAVES: wave 0 calls nothing in the contract, wave n only earlier waves.
 4. Run `lvai_generate_contract_stubs`: every called VI gets a stub with its pane. Then spawn

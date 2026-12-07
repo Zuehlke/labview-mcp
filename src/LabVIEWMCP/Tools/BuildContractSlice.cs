@@ -38,7 +38,10 @@ internal static class BuildContractSlice
             var entry = rawVis is not null && vi.Index < rawVis.Count && rawVis[vi.Index] is JsonObject raw
                 ? (JsonObject)raw.DeepClone()
                 : new JsonObject { ["path"] = vi.Path };
-            entry["callAs"] = vi.QualifiedName;
+            entry["callAs"] = vi.BuildName;
+            if (vi.OwnerCreatedLater)
+                entry["ownerCreatedLater"] = $"{vi.Owner} is created after the build: built loose, " +
+                                             $"{vi.QualifiedName} once the library takes it in";
             entry["fullPath"] = vi.FullPath;
             foreach (var side in new[] { "inputs", "outputs" })
                 if (entry[side] is JsonArray terminals)

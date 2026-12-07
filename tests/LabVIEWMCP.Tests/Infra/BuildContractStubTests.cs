@@ -101,6 +101,60 @@ public class BuildContractStubTests
         Assert.Contains("Other.ctl", Assert.Single(Against(@"C:\Build\Types\Other.ctl")));
     }
 
+    /// <summary>
+    /// A `.lvlib` owner that does not exist yet is the library the orchestrator creates after the
+    /// last wave: during the build the VI is loose - stubbed, and called by its bare name - and
+    /// plan says so (`ownerCreatedLater`). Until 2026-12-07 every such VI was refused a stub, and
+    /// the waves ran one after another again in exactly the build the library rule makes normal.
+    /// </summary>
+    [Fact]
+    public void AVIWhoseLibraryComesAfterTheBuildIsStubbedAndCalledByItsBareName()
+    {
+        var doc = Doc(Scale(", \"owner\": \"Scale Tools.lvlib\""));
+        var vi = doc.Vis[0];
+        Assert.True(vi.OwnerCreatedLater);
+        Assert.Null(BuildContract.StubRefusal(vi));
+        Assert.Equal("SP Scale.vi", vi.BuildName);
+        Assert.Equal("Scale Tools.lvlib:SP Scale.vi", vi.QualifiedName);
+        Assert.Equal("SP Scale.vi", LabVIEWMcp.Tools.BuildContractTools.ToResult(vi).ViName);
+
+        var plan = BuildContract.Plan(doc, 4833);
+        Assert.Contains(plan.Warnings, w => w.Rule == "ownerCreatedLater" && w.Vi == vi.Path);
+        Assert.Empty(plan.Errors);
+    }
+
+    /// <summary>A library that exists on disk - in the VI's folder or above it - owns the VI as
+    /// before: no stub, qualified name. So does any owner of a VI the build does not create.</summary>
+    [Fact]
+    public void AVIOfALibraryThatExistsStaysOwned()
+    {
+        var dir = Directory.CreateTempSubdirectory("stublib").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Sub"));
+            File.WriteAllText(Path.Combine(dir, "Scale Tools.lvlib"), "");
+            var entry = Scale(", \"owner\": \"Scale Tools.lvlib\"").Replace(@"Sub\\SP", "Sub/SP");
+            var vi = BuildContract.Parse($"{{ \"vis\": [{entry}] }}", Path.Combine(dir, "build-contract.json")).Vis[0];
+            Assert.False(vi.OwnerCreatedLater);
+            Assert.Contains("owned", BuildContract.StubRefusal(vi));
+            Assert.Equal("Scale Tools.lvlib:SP Scale.vi", vi.BuildName);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+
+        var existing = Doc(Scale(", \"owner\": \"Scale Tools.lvlib\", \"kind\": \"existing\"")).Vis[0];
+        Assert.False(existing.OwnerCreatedLater);
+    }
+
+    /// <summary>Two VIs of one file name, one of them waiting for its library, are two LOOSE VIs
+    /// of one name during the build - Error 1051 - and plan says so.</summary>
+    [Fact]
+    public void ANamesakeOfAVIWhoseLibraryComesLaterClashesDuringTheBuild()
+    {
+        var plan = BuildContract.Plan(Doc(Scale(", \"owner\": \"Scale Tools.lvlib\"") + "," +
+            Scale().Replace(@"Sub\\SP Scale.vi", @"Other\\SP Scale.vi").Replace("\"scale\"", "\"other\"")), 4833);
+        Assert.Contains(plan.Errors, e => e.Rule == "sameFileNameTwice");
+    }
+
     [Fact]
     public void TheStubPassesTheOfflineCheckWithoutAnError()
     {
@@ -119,7 +173,7 @@ public class BuildContractStubTests
 
     [Theory]
     [InlineData(", \"kind\": \"existing\"", "kind")]
-    [InlineData(", \"owner\": \"ATM.lvlib\"", "owned")]
+    [InlineData(", \"owner\": \"ATM.lvclass\"", "owned")]
     public void OnlyANewLooseVIIsStubbed(string extra, string reasonWord)
     {
         var vi = Doc(Scale(extra)).Vis[0];

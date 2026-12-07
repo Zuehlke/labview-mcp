@@ -147,7 +147,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
     /// writer serves both. Only pane terminals - a contract has no others.
     /// </summary>
     internal static ViTerminals.Result ToResult(BuildContract.Vi vi) =>
-        new(vi.QualifiedName,
+        new(vi.BuildName,
             [.. vi.Inputs.Select(t => new ViTerminals.Terminal(t.Name, t.Type, t.ConIdx ?? 0, t.Connection))],
             [.. vi.Outputs.Select(t => new ViTerminals.Terminal(t.Name, t.Type, t.ConIdx ?? 0, t.Connection))],
             [], null);

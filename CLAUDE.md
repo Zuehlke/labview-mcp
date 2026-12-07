@@ -46,7 +46,9 @@ A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (Â
 
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
 standalone VI stays loose; existing code is never moved into or out of a library unasked. The
-orchestrator does it after the last wave: `lvai_create_library` with the API VIs,
+orchestrator does it after the last wave (a contract `owner` naming that library before it exists
+builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`; refused a stub until
+2026-12-07): `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope=private` for subVIs only the library calls, `lvai_move_to_folder` per
 function folder (never flat), then `lvai_exec_state` over the members and `lvai_bind_pane_typedef`
 only for a typedef pane a builder reported unbound. A builder binds its own VI's pane in the file,
