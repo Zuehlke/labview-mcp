@@ -214,7 +214,8 @@ internal static class OwnerMembershipFileRoute
     }
 
     /// <summary>
-    /// The items' own entries dropped from a project that lists the owner - what LabVIEW's next
+    /// The items' own entries dropped from a project that lists the owner, or a library holding it
+    /// (a class inside a library is listed through the library; G5, 2026-12-07) - what LabVIEW's next
     /// save of the project does (`movedIntoLibraryOrClass`, measured 2026-12-06 for a class and a
     /// library). Only a flat, self-closing VI line whose URL resolves to an item goes; anything
     /// else stays. Text level, every other byte kept. Answers the paths whose entries were dropped.
@@ -222,7 +223,7 @@ internal static class OwnerMembershipFileRoute
     internal static List<string> DropProjectEntries(string projectPath, string ownerPath, IReadOnlyList<string> items)
     {
         var dropped = new List<string>();
-        if (!OwnerMemoryGuard.Lists(projectPath, ownerPath)) return dropped;
+        if (!OwnerChainPaths(ownerPath).Any(o => OwnerMemoryGuard.Lists(projectPath, o))) return dropped;
         var (text, style) = LvTextFile.Read(projectPath);
         var directory = Path.GetFullPath(projectPath);
         var kept = new List<string>();
@@ -256,14 +257,24 @@ internal static class OwnerMembershipFileRoute
     /// the class and every caller broke "Missing subVI" while the answer said verified
     /// (Accept2, 2026-12-07).
     /// </summary>
-    internal static List<string> OwnerChain(string ownerPath)
+    internal static List<string> OwnerChain(string ownerPath) => [.. WalkOwners(ownerPath).Select(o => o.Name)];
+
+    /// <summary>
+    /// The owner files of <see cref="OwnerChain"/> whose path resolves (the owner always), outermost first - what a project may
+    /// list instead of the owner itself: a class inside a library is listed through the library
+    /// (G5, FixDemo 2026-12-07).
+    /// </summary>
+    internal static List<string> OwnerChainPaths(string ownerPath) =>
+        [.. WalkOwners(ownerPath).Select(o => o.Path).OfType<string>()];
+
+    private static List<(string Name, string? Path)> WalkOwners(string ownerPath)
     {
-        var chain = new List<string>();
+        var chain = new List<(string Name, string? Path)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? current = Path.GetFullPath(ownerPath);
         while (current is not null && seen.Add(current) && chain.Count < 16)
         {
-            chain.Insert(0, Path.GetFileName(current));
+            chain.Insert(0, (Path.GetFileName(current), current));
             string? next = null;
             try
             {
@@ -279,7 +290,7 @@ internal static class OwnerMembershipFileRoute
                     if (next is null || !File.Exists(next))
                     {
                         // the name is the authority; a path that does not resolve still names it
-                        chain.Insert(0, library);
+                        chain.Insert(0, (library, null));
                         next = null;
                     }
                 }

@@ -2257,7 +2257,7 @@ rewritten caller from a forgotten one, and the test compares the FILES with LabV
 3. The `.lvclass` gets bare `<Item>`s in name order, moved into `folder`
    (`OwnerXmlEdit.AddItems`, the text edit of §10f).
 4. Everything it touches is backed up first. Then it drops the items' entries from the `.lvproj`
-   where that project lists the class.
+   where that project lists the class, or a library that holds it (see the end of this section).
 5. It verifies by re-reading the files: each item at its place, each item's `LIBN` naming only the
    class, no member lost, and each caller still linking. On a mismatch everything goes back.
 
@@ -2291,6 +2291,19 @@ named an item", and the route undid the add. `lvai_remove_from_library` passes t
 Fixture: `tests/LabVIEWMCP.Tests/Fixtures/add-to-nested-class/` holds the real pre-add files and
 `labview/Total.vi` as the reference. Without the chain the test fails, and so does the route's own
 verify.
+
+**The project entry follows the chain too (2026-12-07, G5).** A project lists such a class through
+its library, not by itself. Step 4 dropped the items' entries only where the project listed the
+class, so after an `add_to_class` into `Demo.lvlib:Box.lvclass` (`C:\Temp\LVMCP_FixDemo`) the
+project still listed `Box Helper.vi` loose, beside the class that now owned it
+(`projectEntriesDropped: []`). LabVIEW's next save of the project dropped it
+(`movedIntoLibraryOrClass`); until then the file was listed twice. Step 4 now drops the entries
+where the project lists any owner in the chain (`OwnerMembershipFileRoute.OwnerChainPaths`).
+Measured on a copy of that project, reset to before the add: `projectEntriesDropped` named the
+helper, and the project opened with every VI executable. The test is
+`A_class_inside_a_library_gets_the_whole_owner_chain` (the fixture's `P.lvproj` lists the library
+and the helper, as Accept2's did), plus
+`Project_entries_go_where_the_project_lists_a_library_that_holds_the_class`.
 
 ### 10h. `lvai_bind_class_fields` in the FILE (2026-12-06)
 

@@ -137,6 +137,10 @@ public sealed class AddToClassFileRouteTests : IDisposable
         Assert.Equal("file", answer["route"]!.GetValue<string>());
         Assert.Equal(ViFile.Owners(Path.Combine(nested, "labview", "Total.vi")), ViFile.Owners(helper));
         Assert.Equal(["Lab.lvlib", "Rack.lvclass"], ViFile.Owners(helper));
+        // G5 (FixDemo, 2026-12-07): the project lists the LIBRARY, not the class, and the helper
+        // loose; its own entry goes as when the project lists the class itself
+        Assert.Equal([helper], answer["projectEntriesDropped"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.DoesNotContain("Rack Helper.vi", File.ReadAllText(Path.Combine(root, "P.lvproj")));
     }
 
     [Fact]
@@ -192,5 +196,30 @@ public sealed class AddToClassFileRouteTests : IDisposable
         var after = File.ReadAllText(project);
         Assert.DoesNotContain("A.vi", after);
         Assert.Contains("\t\t<Item Name=\"B.vi\" Type=\"VI\" URL=\"../B.vi\"/>\r\n", after);
+    }
+
+    [Fact]
+    public void Project_entries_go_where_the_project_lists_a_library_that_holds_the_class()
+    {
+        var root = Path.Combine(_dir, "projlib");
+        Directory.CreateDirectory(Path.Combine(root, "C"));
+        File.WriteAllText(Path.Combine(root, "L.lvlib"), "<?xml version='1.0'?><Library LVVersion=\"21008000\"/>");
+        File.WriteAllText(Path.Combine(root, "C", "C.lvclass"),
+            "<?xml version='1.0'?><LVClass LVVersion=\"21008000\">" +
+            "<Property Name=\"NI.Lib.ContainingLib\" Type=\"Str\">L.lvlib</Property>" +
+            "<Property Name=\"NI.Lib.ContainingLibPath\" Type=\"Str\">../../L.lvlib</Property></LVClass>");
+        File.WriteAllText(Path.Combine(root, "Loose.lvclass"), "<?xml version='1.0'?><LVClass LVVersion=\"21008000\"/>");
+        var project = Path.Combine(root, "P.lvproj");
+        File.WriteAllText(project, "<?xml version='1.0' encoding='UTF-8'?>\r\n<Project Type=\"Project\" LVVersion=\"21008000\">\r\n" +
+                                   "\t<Item Name=\"My Computer\" Type=\"My Computer\">\r\n" +
+                                   "\t\t<Item Name=\"L.lvlib\" Type=\"Library\" URL=\"../L.lvlib\"/>\r\n" +
+                                   "\t\t<Item Name=\"A.vi\" Type=\"VI\" URL=\"../A.vi\"/>\r\n\t</Item>\r\n</Project>");
+        var a = Path.Combine(root, "A.vi");
+
+        Assert.Equal([Path.Combine(root, "L.lvlib"), Path.Combine(root, "C", "C.lvclass")],
+            OwnerMembershipFileRoute.OwnerChainPaths(Path.Combine(root, "C", "C.lvclass")));
+        Assert.Empty(OwnerMembershipFileRoute.DropProjectEntries(project, Path.Combine(root, "Loose.lvclass"), [a]));
+        Assert.Equal([a], OwnerMembershipFileRoute.DropProjectEntries(project, Path.Combine(root, "C", "C.lvclass"), [a]));
+        Assert.DoesNotContain("A.vi", File.ReadAllText(project));
     }
 }
