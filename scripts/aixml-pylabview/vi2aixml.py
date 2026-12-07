@@ -770,7 +770,8 @@ def dispatch_owner(class_file, vi_name, depth=0):
     """A dynamic dispatch call's link names the class of the object WIRED to it and the method by
     name (DyOM `Fast Worker.lvclass` + `Run Job.vi`, path to the .lvclass) - and the method may be
     an ANCESTOR's: Run Job.vi is a member of Worker.lvclass only. Walks the class file's `Parent`
-    item up to the class that lists the VI and answers its qualified name, or None when the chain
+    item - in a file older than that item its NI.LVClass.ParentClassLinkInfo path (issue #177) -
+    up to the class that lists the VI and answers its qualified name, or None when the chain
     leaves what can be read. Writing the wired class's name made a target that does not exist, and
     composing it CRASHED LabVIEW on load (integration test of 2026-11-30, Check Dispatch.vi)."""
     if depth > 32 or not class_file or not os.path.isfile(class_file):
@@ -786,7 +787,12 @@ def dispatch_owner(class_file, vi_name, depth=0):
         return ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(class_file)])
     parent = re.search(r'<Item Name="[^"]+" Type="Parent" URL="([^"]+)"', text)
     if not parent:
-        return None
+        # a class file older than the Parent item (LabVIEW 2019 and older, issue #177): the parent
+        # and the path to its file are in the encoded NI.LVClass.ParentClassLinkInfo
+        info = re.search(r'<Property Name="NI\.LVClass\.ParentClassLinkInfo"[^>]*>([^<]*)<', text)
+        _, pth = lvheap.parent_link_info(html.unescape(info.group(1))) if info else (None, None)
+        nxt = link_file(_path_components(pth), class_file) if pth else None
+        return dispatch_owner(nxt, vi_name, depth + 1) if nxt else None
     url = html.unescape(parent.group(1))
     if url.startswith("/<"):
         comps = url.lstrip("/").split("/")

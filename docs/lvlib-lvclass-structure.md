@@ -176,7 +176,16 @@ bytes rather than parsing the binary record layout**; the layout was not worth r
 and a regex over `[\w \-.()]{2,}\.lv(class|lib)` recovers every name.
 
 - `ParentClassLinkInfo` → the **immediate parent**; take the last `.lvclass` name, the `.lvlib`
-  before it is its owning library.
+  before it is its owning library. **The `PTH0` record after the names is the path to the parent's
+  file** (measured 2026-12-07, issue #177): `PTH0`, a uint32 length, a uint16 type and a uint16
+  count, then that many length-prefixed components.
+  - Type 0 is anchored: `<vilib>`, `MGI`, `Panel Manager`, ..., `Panel Actor.lvclass` in LabVIEW
+    2026's `Pane Relief Main UI.lvclass`.
+  - Type 1 is relative to the class FILE, with an empty component per level up (the file counts as
+    one level): six empties, then `vi.lib`, `MGI`, ..., `Actor Monitor.lvclass` in MGI's
+    `Special Monitor.lvclass`.
+
+  The reader's `dispatch_owner` follows it with the same resolver as a link path (`link_file`).
 - `Geneology` (`Xml` type, value inside `<String><Val>`) → the **whole ancestry**, present in 178
   of 189 classes. Useful as a cross-check, and as the only source when a parent is outside the
   documented scope.

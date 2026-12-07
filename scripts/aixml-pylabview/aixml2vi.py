@@ -714,6 +714,14 @@ import atexit  # noqa: E402
 atexit.register(_cleanup_callees)
 
 
+def _parent_from_link_info(cls_root):
+    """The parent class NAME an older class file stores in NI.LVClass.ParentClassLinkInfo (issue
+    #177), or None - lvheap.parent_link_info."""
+    text = next((p.text or "" for p in cls_root.iter("Property")
+                 if p.get("Name") == "NI.LVClass.ParentClassLinkInfo"), "")
+    return lvheap.parent_link_info(text)[0]
+
+
 def _extract_callee(path):
     """A callee's bundle, extracted once per process - a coverage run meets the same vi.lib VIs
     hundreds of times. A callee pylabview cannot read in 30 s (several Wovalab VIs hang it) is
@@ -7548,7 +7556,8 @@ class Composer:
             raise Unsupported("Node %s: class %s not found" % (el.get("uid"), ":".join(owner)))
         cls_file = resolve.materialize(owners[0]) or owners[0]
         parent = None
-        for item in ET.parse(cls_file).getroot().iter("Item"):
+        cls_root = ET.parse(cls_file).getroot()
+        for item in cls_root.iter("Item"):
             if item.get("Type") != "Parent" or not item.get("URL"):
                 continue
             url = item.get("URL")
@@ -7567,9 +7576,16 @@ class Composer:
                 if not is_iface:
                     parent = cand
                     break
-        if parent is None:
-            raise Unsupported("Node %s: %s names no parent class" % (el.get("uid"), ":".join(owner)))
-        target = "%s:%s" % (os.path.basename(parent), self.vi_name.split(":")[-1])
+        # A class file written before the Parent item existed (LabVIEW 2019 and older, issue #177:
+        # 2019's Coffee Shop.lvclass; MGI's Special Monitor.lvclass, LVVersion 13008000, ships with
+        # LabVIEW 2026) names its parent only in the encoded NI.LVClass.ParentClassLinkInfo. That
+        # record is ONE parent, the last .lvclass it spells - as LvClass.Ancestors reads it. Such a
+        # file predates interfaces, so the parent is a class.
+        parent_name = os.path.basename(parent) if parent else _parent_from_link_info(cls_root)
+        if parent_name is None:
+            raise Unsupported("Node %s: %s names no parent class - neither a Parent item nor "
+                              "NI.LVClass.ParentClassLinkInfo in %s" % (el.get("uid"), ":".join(owner), owners[0]))
+        target = "%s:%s" % (parent_name, self.vi_name.split(":")[-1])
         res = self.resolver.resolve(target, self.search_dirs, getattr(self, "caller_file", None))
         if "error" in res:
             raise Unsupported("Node %s: the parent method %s - %s" % (el.get("uid"), target, res["error"]))

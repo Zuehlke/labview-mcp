@@ -343,6 +343,30 @@ constant keeps the class `class=` or the `<?lvmcp classes?>` trailer names, even
 feeds takes the parent - it silently became the parent until then. The test generators name a
 `seedClassPath` the same way. `docs/integration-test-af-branch.md` F3, F4, F6.
 
+**A class file older than the `Parent` item** (issue #177, 2026-12-07). The composer found the
+parent of a `Call Parent Class Method` only in the class file's plain-text `Parent` item. The issue
+found that item in the 2021 and 2025 `Coffee Shop.lvclass` and not in 2019's; the census of
+`docs/lvlib-lvclass-structure.md` §3 found it in no file older than its 2026 ones. An older file
+names its one parent in the encoded `NI.LVClass.ParentClassLinkInfo`. Such a class's override
+was refused: "Node 6: <class> names no parent class". The issue reported it on LabVIEW 2019's
+`Coffee Shop.lvclass`; reproduced here on LabVIEW 2026's own `Pane Relief Main UI.lvclass`
+(LVVersion 15008000, a QuickDrop plugin), whose `Stop Core.vi` failed the read-then-compose round
+trip with exactly that message.
+
+The composer now falls back to that property and takes the last `.lvclass` it names, as
+`LvClass.Ancestors` does (`lvheap.parent_link_info`). The round-tripped `Stop Core.vi` calls
+`Panel Actor.lvclass:Stop Core.vi` and is executable in LabVIEW 2026.
+
+The reader's `dispatch_owner` had the same blind spot: for a call on a child object it walks up to
+the class that owns the method, and it stopped at an old file. It now follows the PTH0 path in the
+same record. On the installed classes: `Pane Relief Main UI` -> `Panel Actor` owns
+`Pre Launch Init.vi` (a `<vilib>` path), and `Special Monitor` -> `Actor Monitor` -> AF's `Actor`
+owns `Launch Nested Actor.vi` (relative paths, two old levels). Both answered None before.
+
+Tests: `ComposerSingleCaseTests.An_override_in_a_class_with_no_Parent_item_calls_its_parent` and
+`ReaderDispatchOwnerTests.The_walk_follows_a_parent_named_only_in_ParentClassLinkInfo`. Both run on
+the classes LabVIEW installs, and both fail without the fix.
+
 ## 4. The orchestration rule
 
 **One agent, one output directory.** Two agents were given `C:\temp\HAL_Daq\Tests\` and overwrote
