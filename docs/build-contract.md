@@ -146,7 +146,13 @@ wave.
       2026-12-07 the orchestrator opened the project after each wave, which only NI's converter
       (grpc) needed: it resolves a project VI only once it is loaded.
 5. **Test builders** take the contract too: their subjects' panes come from it, and their calls
-   use the qualified names it prescribes.
+   use the names it prescribes (`callAs`). Since 2026-12-07 they are **spawned with the builders**
+   (§9c): each generates its test VIs and runner against its subjects' stubs at once
+   (`leaveProjectOpen: true`), takes its expectations from `spec.txt` and the entry's `purpose` -
+   a stub has no code to read them from - and runs only once its subjects are real. A suite it
+   reports GENERATED, NOT RUN, the orchestrator runs with `lvai_run_caraya_tests` after the
+   subject's builder ends and `mode=verify` matched. Until then the test agent waited for the
+   built VI.
 
 ## 6. Measured: the second ATM cold build, 2026-11-01
 
@@ -388,3 +394,31 @@ build and are refused as `sameFileNameTwice`. A library that exists, a class, an
 VI the build does not create (`existing`, `test`, `supplied`) keep their owner as before. This is
 the build as it already ran without an `owner` key, so nothing new is measured; it is held by
 `BuildContractStubTests`.
+
+### 9c. A test VI generated against a stub (measured 2026-12-07)
+
+The question: can the test agent start with the builders - its test VI composed against the
+subject's STUB, run once the subject is real - instead of waiting for the subject? Fixture
+`C:\Temp\StubTest\`: the contract of 9 (`Sub\SP Scale.vi`) plus a `kind: test` entry
+`Tests\Test SP Scale.vi` that calls it, and a minimal `StubTest.lvproj` listing the subject.
+pylabview, LabVIEW 2026 32-bit, server driven by `scripts/mcp_drive.py`; nothing opened.
+
+| step | result |
+|---|---|
+| `lvai_generate_contract_stubs` | the `test` entry's call is enough: `SP Scale.vi` stubbed (the test entry itself `skipped`, kind `test`) |
+| `lvai_generate_test` against the stub, 2 cases (2 x 3 = 6, -1.5 x 4 = -6), `leaveProjectOpen: true` | `ok`, route `direct`: the subject called as a static subVI, found by file - no placeholder, no retarget, no project opened; 8.3 s |
+| `lvai_generate_caraya_test_runner`, `leaveProjectOpen: true` | `ok`, 6.2 s |
+| `lvai_run_caraya_tests` on the stub | 2 tests, 2 failures - the stub answers y = 0 |
+| the REAL `SP Scale.vi` generated over the stub | `ok`, `executable: true` |
+| test VI `lvai_exec_state`, then `lvai_run_caraya_tests` again | `execState 1`; 2 tests, 0 failures. Test VI and runner NOT regenerated: both byte-identical (MD5) before and after |
+| `mode=verify` | `SP Scale.vi` `match` |
+
+So a test VI composed against a stub keeps its link to the subject that replaces it, exactly as a
+caller does (9): the test agent can generate its suite while the subject is being built, and only
+the RUN waits for the real subject. One thing changes for the test agent: a stub has no logic,
+so the expectations cannot be read from the subject's code - they come from the specification
+(`spec.txt`, the entry's `purpose`). A run against a stub fails every case that expects a
+non-default value; that failure says nothing about the test.
+
+Not measured: a class subject (not stubbed at all, 9), a `setup` VI that is itself still a stub,
+and a test run started while its subject is being written (the same `staleInMemory` race as 9).

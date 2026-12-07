@@ -214,6 +214,18 @@ specification, not a suggestion:
 - **Call an owned VI by the qualified name the contract gives** (`Account Manager.lvlib:Deposit.vi`),
   never by its bare file name.
 - **Build only the VIs whose `builder` is you, in the folder the contract gives.**
+- **YOUR SUBJECT MAY STILL BE A CONTRACT STUB** - you are spawned WITH its builder (2026-12-07):
+  a VI whose description begins `Contract stub of` has the contract's pane and no logic. Generate
+  the test VIs and the runner against it at once, `leaveProjectOpen: true` on both (a shared
+  LabVIEW: nothing is opened on pylabview, nothing is closed or listed). The link holds when the
+  real VI replaces the stub - measured, the test VI unchanged and green afterwards
+  (docs/build-contract.md §9c). Two things change:
+  - expectations come from `spec.txt` and the entry's `purpose`, never from the subject's code -
+    a stub has none; what the spec does not settle is a NEEDS CLARIFICATION as always;
+  - do NOT run against a stub: every case expecting a non-default value fails and proves
+    nothing. Run once the subject's description no longer begins `Contract stub of`; if it still
+    does when your suite is written, report it as GENERATED, NOT RUN, with the runner path - the
+    orchestrator runs it when the subject is real.
 - **When you are done, run `lvai_check_build_contract mode=verify vis=<your VIs>`** and report
   its answer. `ok: false` is not done: fix the VI. If the contract itself is wrong (a type that
   cannot work, a missing terminal), STOP and say so in your report - never change an interface

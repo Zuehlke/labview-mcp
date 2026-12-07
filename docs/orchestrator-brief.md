@@ -46,9 +46,8 @@ Before you spawn the first agent for an application of more than one VI:
 5. As each builder ends, run `lvai_check_build_contract mode=verify` for its VIs; fix a VI that
    differs before its callers rely on it. Test a caller once its callees are real.
    Open NO project during the build: callers resolve callees BY FILE (`projectPath`).
-6. Test builders get the contract too: subject panes and qualified call names come from it.
-
-Pass the facts an agent needs in its prompt, or it rediscovers them from long documents.
+6. Spawn the test agents WITH the builders (contract, `spec.txt`): they generate against
+   stubs; a suite reported NOT RUN, you run once its subject is real.
 
 ## New VIs that belong together go into a library
 

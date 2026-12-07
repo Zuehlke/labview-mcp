@@ -42,6 +42,8 @@ called VI first, so EVERY builder starts at once: a caller composed against a st
 link when the real VI replaces it (measured; until then the waves ran one after another and the
 main-VI agent only authored its scaffold in parallel). A caller's run waits for real callees.
 A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a).
+Test agents are spawned WITH the builders: a test VI generated against a stub keeps its link
+(measured), expectations come from the spec, and the suite runs once its subject is real (§9c).
 `docs/build-contract.md` §9.
 
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
