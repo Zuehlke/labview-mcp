@@ -99,28 +99,30 @@ written by NI's providers are at 26.0 by design (`docs/save-version.md`).
 - Evidence: `evidence\bind_pane_typedef_member\` (before, after, and the `.lvclass`).
 - Repaired by regenerating with `ctl=`.
 
-**F3: `bind_pane_typedef` on a non-member asks for `projectPath`, then routes to LabVIEW.**
+**F3 (FIXED the same day): `bind_pane_typedef` on a non-member asks for `projectPath`, then routes to LabVIEW.**
+- Cause: the file route refused correctly, because Mode Name's enum feeds `Format Into String` (`typePropagates`, documented). The answer dropped that reason and said only "needs projectPath". It now answers `projectPathNeeded` with the refusal.
 - Without `projectPath`, a VI outside any class is refused with `badArguments`.
 - With `projectPath`, the call took LabVIEW's route (`typePropagates`).
 - CLAUDE.md says the bind needs "no LabVIEW and no project by default". Either the rule or the tool
   is wrong.
 
-**F4: the `add_class_field` file route is unreachable in a pinned project.**
+**F4 (FIXED the same day): the `add_class_field` file route is unreachable in a pinned project.**
+- Fix: the route composes in the private data control's own version (`AixmlComposer.WriteRelease`), not at the pin (`docs/lvclass-creation.md` §10i).
 - The call answers `versionMismatch`: NI's provider wrote the private data control at 26.0, and the
   composer writes 25.0.
 - So every class created in a pinned project falls back to the provider. That route works and keeps
   the project usable.
 - The file route itself works: in the unpinned project Retries=3 was added and read back.
 
-**F5: misleading `saveVersionCheck` text.** It says the files "were that new before the call
+**F5 (FIXED the same day): misleading `saveVersionCheck` text.** Files the call created are now `created: true` and counted as such (`docs/save-version.md` §5). It says the files "were that new before the call
 already" for files the call CREATED: `create_interface`, `create_class`, `create_library`.
 
-**F6 (minor): an `exec_state` batch hides the reason a VI did not open.** Its `couldNotOpenVis`
+**F6 (minor, FIXED the same day): an `exec_state` batch hides the reason a VI did not open.** Its `failed` entry now carries `errorKind: "couldNotOpen"`, `code` and LabVIEW's load-error line (`docs/error-list.md` §7). Its `couldNotOpenVis`
 entries show `errorKind` and `error` as null. The load error (74, load error 3 or 6) appears only
 with `verbose` or a single-VI call.
 
-**F7 (minor): `bind_typedef_constants` answers `ok: false` when the only dots left are unrelated to
-the bind.**
+**F7 (minor, FIXED the same day): `bind_typedef_constants` answers `ok: false` when the only dots left are unrelated to
+the bind.** The verdict is now `coercedAtBoundTerminals`, on both routes (`docs/typedef-constants.md` §3c).
 
 **Not defects:**
 - LabVIEW-route saves that write 26.0 are flagged by `saveVersionCheck` and repaired by
