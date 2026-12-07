@@ -43,8 +43,15 @@ internal static class BuildContractSlice
             foreach (var side in new[] { "inputs", "outputs" })
                 if (entry[side] is JsonArray terminals)
                     foreach (var terminal in terminals)
+                    {
                         if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type))
                             Collect(type, rawTypes, typeNames, 0);
+                        // a typedef the terminal is bound to, as the FULL path the builder writes
+                        // into its AIXML's ctl= (the contract names it relative to the root)
+                        if (terminal is JsonObject to && to["ctl"] is not null
+                            && vi.Terminals.FirstOrDefault(x => x.Name == (string?)to["name"])?.Ctl is { } ctl)
+                            to["ctl"] = ctl;
+                    }
             entries.Add(entry);
         }
 

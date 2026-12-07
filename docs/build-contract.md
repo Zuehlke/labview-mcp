@@ -62,7 +62,7 @@ Three costs came from interfaces nobody had fixed in advance:
 | `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous |
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
-| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection`, optional `description` |
+| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection`, optional `description`, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
 key dropped in silence has made a test assert the opposite of what was asked.
@@ -330,8 +330,8 @@ What follows for the workflow, and what is NOT measured yet:
   real: a run or a test of a caller belongs after the last callee is in;
 - a callee whose pane DIFFERS from the stub's (a builder deviating from the contract) is not
   measured; `mode=verify` per VI is the gate for it;
-- not measured: a typedef on the pane (stub unbound, real bound or the reverse), a callee in a
-  library or class, and the race of a callee being written while another agent's `exec_state`
+- a typedef on the pane: measured the same day, below;
+- not measured: a callee in a library or class, and the race of a callee being written while another agent's `exec_state`
   loads its caller - that one would answer `staleInMemory` to the callee's builder, who retries.
 
 Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
@@ -342,3 +342,30 @@ station's widened to 4834 for a conIdx past 15). A stub's description begins `Co
 which LabVIEW keeps as plain text in the file, and `lvai_generate_vi` then treats the path as a
 NEW VI (`BulkTools.PanePolicyFor`): the builder's first version gets the new-VI pane rules, and a
 stub's blank icon is not kept.
+
+### 9a. A typedef on the pane (measured 2026-12-07)
+
+Fixture `C:\Temp\StubTypedef\` (kept as `tests/LabVIEWMCP.Tests/Fixtures/stub-typedef/`): the same
+`SP Scale.vi`, with `factor` bound to `Gain.ctl` (a plain double typedef) in the real VI;
+`SP Caller.vi` feeds it from a plain double control.
+
+| arm | result |
+|---|---|
+| 1: stub with `factor` a PLAIN double, caller generated against it, real VI (bound) generated over it | link kept, `execState 1`, y = 6 and -6. But the caller's file holds NO coercion dot on `factor`, and LabVIEW's sweep draws one: the file route of `lvai_coercion_dots` answered `clean` |
+| 2: stub with `factor` BOUND (`ctl=`), caller generated against it, real VI (bound) over it | link kept, y = 6 and -6; the composer wrote the dot at the caller's generation, and the file route and LabVIEW's sweep agree (dot on `factor`, source `Control`, repair `lvai_bind_pane_typedef`) |
+
+The dot itself is right in both arms: a caller generated directly against the real VI draws it
+too, because its control is not the typedef. What arm 1 broke was the FILE route: its pane check
+(`vi2aixml.py --coercion-dots`, `_compare_slot`) compared the callee's type with the type the
+caller saved and saw `double` = `double`, so it read the stale saved dots. Fixed the same day: a
+slot bound to a typedef (or unbound) since the save is drift too, `paneCheck` names it
+(`'factor' is now typedef Gain.ctl (was no typedef)`), and the tool steps aside to LabVIEW
+(`CoercionDotsFileRouteTests.A_callee_terminal_bound_to_a_typedef_since_the_save_makes_the_file_unfit`,
+on the arm-1 artefacts). Before the fix the answer was `clean` with no `paneCheck`.
+
+Productised as the terminal key `ctl` (section 2): `lvai_generate_contract_stubs` writes it into
+the stub's AIXML when the `.ctl` exists, the composer binds it in the file, and the answer lists
+`typedefsBound` per stub - or `typedefsNotBound` with the reason (the `.ctl` not there yet; a
+library's typedef or an array, which only LabVIEW's Replace binds). A stub left plain is safe since
+the fix above, but its callers' saved dots are only right once they are regenerated or LabVIEW
+answers for them. So: create the typedefs BEFORE the stubs.

@@ -176,7 +176,8 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                    Title = "Write a stub VI for every called VI of a build contract")]
     [Description("""
         Build: write a STUB for every VI of a build contract that another contract VI calls - the
-        contract's pane (names, types, conIdx, connection, pattern), `error in` wired to
+        contract's pane (names, types, conIdx, connection, pattern; a terminal's `ctl` typedef
+        BOUND when the .ctl exists - create typedefs first, `typedefsNotBound` names the rest), `error in` wired to
         `error out`, no logic - so EVERY builder can start at once: a caller is composed against
         its callees' stubs, and each builder's lvai_generate_vi replaces its own stub at the same
         path. The caller's link holds (measured, docs/build-contract.md §9), so the waves collapse.
@@ -279,13 +280,35 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             if (result.Written)
             {
                 File.Delete(aixml);
-                stubbed.Add(new JsonObject
+                var entry = new JsonObject
                 {
                     ["vi"] = vi.Path,
                     ["path"] = vi.FullPath,
                     ["panePattern"] = pattern,
                     ["builder"] = vi.Builder,
-                });
+                };
+                // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
+                // plain copy - a .ctl not on disk yet, a library's typedef, an array. A caller saved
+                // against a plain copy holds no coercion dot the bound VI will draw; the dots' file
+                // route recognises that drift and asks LabVIEW (measured 2026-12-07, build-contract.md §9)
+                var bound = ControlLook.BoundByComposer(new JsonArray([.. result.Report.Select(r => (JsonNode)JsonValue.Create(r)!)]))
+                    .Select(b => b.Label).ToHashSet(StringComparer.Ordinal);
+                var typed = vi.Terminals.Where(t => t.Ctl is not null).ToList();
+                if (typed.Count > 0)
+                {
+                    entry["typedefsBound"] = new JsonArray([.. typed.Where(t => bound.Contains(t.Name))
+                        .Select(t => (JsonNode)JsonValue.Create(t.Name)!)]);
+                    var plain = typed.Where(t => !bound.Contains(t.Name)).ToList();
+                    if (plain.Count > 0)
+                        entry["typedefsNotBound"] = new JsonArray([.. plain.Select(t => (JsonNode)new JsonObject
+                        {
+                            ["terminal"] = t.Name,
+                            ["ctl"] = t.Ctl,
+                            ["why"] = File.Exists(t.Ctl) ? "the composer binds only a scalar typedef outside a library in the file"
+                                                         : "the .ctl does not exist yet - create the typedefs before the stubs",
+                        })]);
+                }
+                stubbed.Add(entry);
             }
             else
                 failed.Add(new JsonObject

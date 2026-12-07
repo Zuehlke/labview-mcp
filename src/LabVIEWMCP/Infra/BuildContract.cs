@@ -45,9 +45,13 @@ internal static class BuildContract
     private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
-    private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description"];
+    private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description", "ctl"];
 
-    internal sealed record Terminal(string Name, string Type, int? ConIdx, string? Connection, bool IsOutput);
+    /// <param name="Ctl">The typedef the terminal is an instance of, as a full path (contract key
+    /// `ctl`, relative to the root; 2026-12-07): the stub is written BOUND to it, as the builder's VI
+    /// will be, so a caller generated against the stub saves the coercion dots it will keep.</param>
+    internal sealed record Terminal(string Name, string Type, int? ConIdx, string? Connection, bool IsOutput,
+                                    string? Ctl = null);
 
     internal sealed record Vi(
         int Index,
@@ -151,8 +155,8 @@ internal static class BuildContract
 
             vis.Add(new Vi(i, path, full, Str(v, "owner", where), kind, Str(v, "builder", where),
                 Int(v, "panePattern", where),
-                Terminals(v, "inputs", where, types, isOutput: false),
-                Terminals(v, "outputs", where, types, isOutput: true),
+                Terminals(v, "inputs", where, types, root, isOutput: false),
+                Terminals(v, "outputs", where, types, root, isOutput: true),
                 Calls(v, where)));
         }
 
@@ -161,7 +165,7 @@ internal static class BuildContract
     }
 
     private static List<Terminal> Terminals(JsonObject v, string key, string where,
-                                            IReadOnlyDictionary<string, string> types, bool isOutput)
+                                            IReadOnlyDictionary<string, string> types, string root, bool isOutput)
     {
         if (v[key] is null) return [];
         if (v[key] is not JsonArray array) throw new ArgumentException($"{where}: \"{key}\" must be an array.");
@@ -178,7 +182,13 @@ internal static class BuildContract
 
             var type = ExpandNamed(Str(t, "type", at) ?? "", types, $"{at} ('{name}')");
 
-            list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput));
+            var ctl = Str(t, "ctl", at) is { Length: > 0 } c
+                ? System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(c) ? c : System.IO.Path.Combine(root, c))
+                : null;
+            if (ctl is not null && !ctl.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{at} ('{name}'): \"ctl\" must name a .ctl file.");
+
+            list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput, ctl));
         }
         return list;
     }
@@ -467,7 +477,7 @@ internal static class BuildContract
             var id = uid++;
             var wired = chain && ReferenceEquals(t, errorIn);
             if (wired) errorInUid = id;
-            sb.Append("  <Control _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t))
+            sb.Append("  <Control _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t))
               .Append(" description=\"\" outputs=\"value:").Append(wired ? $"{id}.value" : "")
               .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
               .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
@@ -478,7 +488,7 @@ internal static class BuildContract
         {
             var id = uid++;
             var wired = chain && ReferenceEquals(t, errorOut);
-            sb.Append("  <Indicator _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t))
+            sb.Append("  <Indicator _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t))
               .Append(" description=\"\" inputs=\"value:").Append(wired ? $"{errorInUid}.value" : "")
               .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
               .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
@@ -491,6 +501,12 @@ internal static class BuildContract
         static string Pane(Terminal t) =>
             (t.ConIdx is { } c ? $" conIdx=\"{c}\"" : "") +
             (t.Connection is { Length: > 0 } k ? $" connection=\"{k}\"" : "");
+
+        // a typedef the contract names is written BOUND when its .ctl exists (the composer binds a
+        // scalar one outside a library in the file; any other it reports typedefNotBound, and the
+        // stub stays a plain copy - which the coercion-dot file route then recognises as drift)
+        static string Ctl(Terminal t) =>
+            t.Ctl is { } c && File.Exists(c) ? $" ctl=\"{Xml(c).Replace(@"\", @"\5C")}\"" : "";
 
         static string Xml(string text) =>
             text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
@@ -675,6 +691,10 @@ internal static class BuildContract
                 differences.Add($"'{p.Name}' type {b.t.Type}, promised {p.Type}");
             if (p.ConIdx is { } c && b.t.ConIdx != c)
                 differences.Add($"'{p.Name}' sits on conIdx {b.t.ConIdx}, promised {c}");
+            if (p.Ctl is { } pctl && !SameCtl(pctl, b.t.Ctl))
+                differences.Add(b.t.Ctl is null
+                    ? $"'{p.Name}' is not bound to a typedef, promised {System.IO.Path.GetFileName(pctl)}"
+                    : $"'{p.Name}' is bound to {b.t.Ctl}, promised {pctl}");
             var builtConnection = b.t.Connection ?? "required";
             if (p.Connection is { } pc && builtConnection != pc)
                 differences.Add($"'{p.Name}' is {builtConnection}, promised {pc}");
@@ -684,5 +704,15 @@ internal static class BuildContract
             differences.Add($"'{extra}' is on the built pane but not in the contract");
 
         return differences;
+    }
+
+    /// <summary>The same .ctl: by full path, or by file name where the export named it relatively.</summary>
+    private static bool SameCtl(string promised, string? built)
+    {
+        if (built is null) return false;
+        built = built.Replace(@"\5C", @"\").Replace(@"\3A", ":").Replace('/', '\\');
+        return System.IO.Path.IsPathRooted(built)
+            ? string.Equals(System.IO.Path.GetFullPath(built), promised, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(System.IO.Path.GetFileName(built), System.IO.Path.GetFileName(promised), StringComparison.OrdinalIgnoreCase);
     }
 }

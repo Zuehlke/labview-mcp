@@ -52,6 +52,55 @@ public class BuildContractStubTests
         Assert.Contains(root.Elements("FreeLabel"), l => (string?)l.Attribute("comment") == BuildContract.StubComment);
     }
 
+    /// <summary>A terminal the contract binds to a typedef (`ctl`, relative to the root) is written
+    /// BOUND into the stub when the .ctl exists - the measurement of 2026-12-07 found a caller saved
+    /// against a plain stub holding no coercion dot the bound VI later draws - and plain when not.</summary>
+    [Fact]
+    public void ATypedefTheContractNamesIsWrittenBoundWhenItsCtlExists()
+    {
+        var dir = Directory.CreateTempSubdirectory("stubctl").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Gain.ctl"), "");
+            var entry = "{\"path\": \"Sub\\SP Scale.vi\", \"inputs\": [" +
+                "{\"name\": \"factor\", \"type\": \"double\", \"conIdx\": 1, \"connection\": \"required\", \"ctl\": \"Gain.ctl\"}," +
+                "{\"name\": \"offset\", \"type\": \"double\", \"conIdx\": 2, \"connection\": \"required\", \"ctl\": \"Types\\Missing.ctl\"}]}";
+            var doc = BuildContract.Parse($"{{ \"vis\": [{entry}] }}", Path.Combine(dir, "build-contract.json"));
+            var vi = doc.Vis[0];
+            Assert.Equal(Path.Combine(dir, "Gain.ctl"), vi.Inputs[0].Ctl);
+            Assert.Equal(Path.Combine(dir, "Types", "Missing.ctl"), vi.Inputs[1].Ctl);
+
+            var controls = XElement.Parse(BuildContract.StubAixml(vi)).Elements("Control")
+                                   .ToDictionary(e => (string)e.Attribute("_name")!);
+            Assert.Equal(Path.Combine(dir, "Gain.ctl").Replace(@"\", @"\5C"), (string?)controls["factor"].Attribute("ctl"));
+            Assert.Null(controls["offset"].Attribute("ctl"));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void ACtlThatNamesNoCtlFileIsRefused()
+    {
+        var e = Assert.Throws<ArgumentException>(() => Doc(
+            "{\"path\": \"A.vi\", \"inputs\": [{\"name\": \"n\", \"type\": \"int32\", \"conIdx\": 0, \"ctl\": \"Gain.vi\"}]}"));
+        Assert.Contains(".ctl", e.Message);
+    }
+
+    /// <summary>Verify holds a built pane to the typedef the contract promised: unbound, or bound to
+    /// another .ctl, differs; an export naming the same file (escaped as the reader writes it) matches.</summary>
+    [Fact]
+    public void VerifyComparesTheTypedefBinding()
+    {
+        var vi = Doc("{\"path\": \"A.vi\", \"inputs\": [{\"name\": \"factor\", \"type\": \"double\", \"conIdx\": 1, " +
+                     "\"connection\": \"required\", \"ctl\": \"Types\\Gain.ctl\"}]}").Vis[0];
+        List<string> Against(string? ctl) =>
+            BuildContract.Compare(vi, [new ViTerminals.Terminal("factor", "double", 1, "required", ctl)], []);
+
+        Assert.Empty(Against(@"C\3A\5CBuild\5CTypes\5CGain.ctl"));
+        Assert.Contains("not bound", Assert.Single(Against(null)));
+        Assert.Contains("Other.ctl", Assert.Single(Against(@"C:\Build\Types\Other.ctl")));
+    }
+
     [Fact]
     public void TheStubPassesTheOfflineCheckWithoutAnError()
     {

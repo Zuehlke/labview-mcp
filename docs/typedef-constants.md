@@ -310,7 +310,11 @@ The file says what LabVIEW drew AT THE LAST SAVE. The default steps aside for La
 (`fileRouteSkipped`) where that may not be what LabVIEW draws now; `route: "file"` refuses instead:
 - `calleeChanged` - a callee's pane differs from the copy the caller saved (the reader's drift
   check). Measured: Sub2.vi recomposed with `x` int32 after Caller2.vi was saved - the file still
-  held the dot on `x`, LabVIEW's sweep answered none;
+  held the dot on `x`, LabVIEW's sweep answered none. A slot BOUND to a typedef (or unbound) since
+  the save counts too, the type underneath unchanged (2026-12-07): a caller saved against a contract
+  stub's plain double `factor`, the callee then regenerated with `factor` bound to `Gain.ctl` -
+  LabVIEW drew a dot the file did not hold, and until that day the check compared `double` with
+  `double` and the file route answered `clean` (`docs/build-contract.md` §9a);
 - `viModifiedInMemory` - LabVIEW holds the VI with unsaved changes (one held unchanged is the file);
 - `readerFailed`, `readerMissing`.
 `route: "labview"` is the sweep of §4; `LABVIEWMCP_COERCION_READ=labview` makes it the default again.
