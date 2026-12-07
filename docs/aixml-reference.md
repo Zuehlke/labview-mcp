@@ -2815,6 +2815,62 @@ Measured on LabVIEW 2026:
 An error cluster INSIDE another cluster or an array keeps the generic parts. On grpc, NI's converter
 decides the look.
 
+### Call Library Function Node: declared (pylabview, 2026-12-07)
+
+NI's AIXML has no attribute for a CLFN's library, function or parameters. On pylabview a NEW node
+is DECLARED with the facts the Import Shared Library wizard asks for, and the composer expands
+them into LabVIEW's own object (issue #183):
+
+```xml
+<Node _name="Call Library Function Node" uid="4203" uid_parent="root"
+      library="..\5Cvendor.dll" function="GetComputerNameA" callingConvention="stdcall" thread="any"
+      inputs="error in (no error):4202.value,lpBuffer:4208.initialized array,nSize:4209.value"
+      outputs="error out:4203.error out,success:4203.success,lpBuffer:4203.lpBuffer,nSize:4203.nSize">
+  <Return name="success" type="int32"/>
+  <Param name="lpBuffer" pass="arrayData" type="uint8"/>
+  <Param name="nSize" pass="pointer" type="uint32"/>
+</Node>
+```
+
+- `library`: a bare name (`kernel32.dll`) is found on the OS search path; a path is absolute or
+  relative to the VI's FOLDER (`.\5Cx.dll` beside it, `..\5Cx.dll` one up). Write `\5C` for a backslash.
+- `callingConvention`: `stdcall` (default; WINAPI) or `C`. `thread`: `ui` (default) or `any`.
+- `<Return>`: `type="void"` (default) or a number; `name` defaults to `return type`. A void return
+  has no terminal to wire.
+- `<Param name= pass= type= const=>`, in C order. The terminals are named after `name`, input and
+  output alike; `const="true"` is the wizard's Constant.
+
+| `pass` | C side | LabVIEW terminal | `type` |
+|---|---|---|---|
+| `value` (default) | the number | the number | a numeric type |
+| `pointer` | pointer to the number | the number | a numeric type |
+| `cString` | `char *` | string | - |
+| `stringHandle` | LabVIEW string handle | string | - |
+| `arrayData` | array data pointer | array | the element (`uint8`) or the array (`array.2{double}`) |
+| `arrayHandle` | LabVIEW array handle | array | the same |
+| `adapt` | Adapt to Type | the type given | any AIXML type (cluster, Boolean, complex, ext) |
+
+An output buffer is the caller's: preallocate it (`Initialize Array`, or the input string itself
+for a string of the same length) and wire it into the parameter's input, as NI's examples do.
+Anything else - a `<Param>` without a name, another `pass`, a non-numeric value or pointer - is
+refused by name before anything is written.
+
+Measured on LabVIEW 2026:
+- for 54 of the 56 nodes in NI's `DLL Calling VIs` examples (every `pass` above, C, any thread),
+  a declaration rebuilt from the node expands to the reader's payload: signature, terminal types,
+  Constant flags, convention, thread and the library link. The other two differ only because NI
+  gave the C parameter another name than its terminal;
+- six declared VIs RAN with the right results: `ANSIdouble` (value + pointer), `ARRAYfloor1D`
+  (array data pointers, a constant input), `CLUSTERSimple` (adapt to a cluster), `LVCStr` (C
+  strings), `ARRAY2DHandle` (a 2D array handle) against `CLF_Example.dll` beside the VI, and
+  `GetComputerNameA` (stdcall, UI thread, int32 return) in kernel32 on the search path. Probe:
+  `C:\Temp\LVMCP_Issue183_20261207`.
+
+Not measured: a `char *` return value (refused), string or array returns, 64-bit integers behind a
+pointer in a 64-bit LabVIEW, the wizard's minimum-size and error-checking options. On grpc the
+node is refused, as before. An EXISTING node keeps travelling as the reader's `<?lvmcp clfn?>`
+after `</VI>` (`aixml-backends.md`).
+
 ### Any custom control, and the Fuse Design System: `ctl="..."` and `controlStyle`
 
 A Control or Indicator may name a CUSTOM CONTROL file - also one that is NOT a typedef, such as

@@ -8045,6 +8045,222 @@ class Composer:
         diag.placed.append((node, el))
         self.report.append("XNode %s (%s)" % (uid, el.get("target")))
 
+    # A NEW Call Library Function Node, DECLARED (issue #183): the facts the Import Shared Library
+    # wizard asks for, expanded into the extFunc object the reader writes for an existing node
+    # (<?lvmcp clfn?>). Every field below was read off NI's DLL Calling VIs examples
+    # (examples\Connectivity\Libraries and Executables\DLL Calling VIs, 54 VIs, CLF_Example.dll)
+    # and _browser GetEnvironmentVariableA.vi, LabVIEW 2026, 2026-12-07:
+    #   pass        funcTD (the C side)            terminal (the LabVIEW side)
+    #   value       the number                     the number
+    #   pointer     PtrTo{number}                  the number
+    #   cString     CString                        string
+    #   stringHandle String                        string
+    #   arrayData   ArrayDataPtr{dims, element}    array
+    #   arrayHandle Array{dims, element}           array
+    #   adapt       Void                           any type (clusters, Boolean, complex, ext)
+    # callType 01 = C (absent: stdcall), threadInfo 01 = any thread (absent: UI thread); one
+    # ExtFuncParam per slot, the return value's first, Tag0000 01 = Constant. A void return keeps
+    # its extFuncArg (objFlags 196608, no terminal to wire); a valued one 65536.
+    CLFN_PASS = {"value", "pointer", "cstring", "stringhandle", "arraydata", "arraydatapointer",
+                 "arrayhandle", "adapt", "adapttotype"}
+    _ERR_TYPE = "cluster{bool.status,int32.code,string.source}"
+
+    def clfn_payload_from_decl(self, el):
+        uid = el.get("uid")
+        lib, func = unescape(el.get("library") or ""), unescape(el.get("function") or "")
+        if not lib or not func:
+            raise Unsupported("Call Library Function Node %s: a declared node needs both `library` and "
+                              "`function`" % uid)
+        conv = (el.get("callingConvention") or "stdcall").lower()
+        thread = (el.get("thread") or "ui").lower()
+        if conv not in ("stdcall", "c") or thread not in ("ui", "any"):
+            raise Unsupported("Call Library Function Node %s: callingConvention is stdcall or C, thread is "
+                              "ui or any (got %r, %r)" % (uid, conv, thread))
+        rets = [c for c in el if isinstance(c.tag, str) and c.tag == "Return"]
+        params = [c for c in el if isinstance(c.tag, str) and c.tag == "Param"]
+        other = [c.tag for c in el if isinstance(c.tag, str) and c.tag not in ("Return", "Param")]
+        if other or len(rets) > 1:
+            raise Unsupported("Call Library Function Node %s: only one <Return> and <Param> children are "
+                              "declared (got %s)" % (uid, ", ".join(other) or "%d <Return>" % len(rets)))
+        ret = rets[0] if rets else None
+        ret_name = unescape((ret.get("name") if ret is not None else None) or "") or "return type"
+        ret_type = ((ret.get("type") if ret is not None else None) or "void").strip()
+        ids = iter(range(100, 100000))
+        node = ET.Element("SL__arrayElement", {"class": "extFunc", "uid": uid})
+        ET.SubElement(node, "objFlags").text = "262784"
+        terms = ET.SubElement(node, "termList")
+        perm, dcos = [], []
+
+        def tdesc(holder, tree):
+            ET.SubElement(holder, "typeDesc").append(tree)
+
+        def fixed(label, flags, dflags, tree, bounds, name=None, direction=None):
+            t = ET.SubElement(terms, "SL__arrayElement", {"class": "term", "uid": str(next(ids))})
+            if name:
+                t.set("lvmcp_name", name)
+                t.set("lvmcp_dir", direction)
+            if flags is not None:
+                ET.SubElement(t, "objFlags").text = str(flags)
+            d = ET.SubElement(t, "dco", {"class": "hGrowCItem", "uid": str(next(ids))})
+            ET.SubElement(d, "objFlags").text = str(dflags)
+            tdesc(d, tree)
+            ET.SubElement(d, "termBounds").text = bounds
+            perm.append(d.get("uid"))
+
+        fixed("path in", 8388608, 134283264, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": "path in"}), "(0, 0, 9, 13)")
+        fixed("path out", 8388608, 134479873, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": "path out"}), "(0, 27, 9, 40)")
+        fixed("error in", 32768, 131072, type_tree(self._ERR_TYPE, label="error in (no error)"), "(9, 0, 18, 13)",
+              "error in (no error)", "in")
+        fixed("error out", None, 524289, type_tree(self._ERR_TYPE, label="error out"), "(9, 27, 18, 40)",
+              "error out", "out")
+
+        def arg(slot, name, term_tree, dflags, wired_in):
+            """One extFuncArg: its input-side term owns the DCO, the output-side term refers to it."""
+            tin = ET.SubElement(terms, "SL__arrayElement", {"class": "term", "uid": str(next(ids))})
+            if wired_in:
+                tin.set("lvmcp_name", name)
+                tin.set("lvmcp_dir", "in")
+                ET.SubElement(tin, "objFlags").text = "32768"
+            d = ET.SubElement(tin, "dco", {"class": "extFuncArg", "uid": str(next(ids))})
+            if dflags:
+                ET.SubElement(d, "objFlags").text = str(dflags)
+            tl = ET.SubElement(d, "termList", {"elements": "2"})
+            tout_uid = str(next(ids))
+            ET.SubElement(tl, "SL__arrayElement", {"uid": tin.get("uid")})
+            ET.SubElement(tl, "SL__arrayElement", {"uid": tout_uid})
+            tdesc(d, term_tree)
+            top = 18 + 8 * slot
+            ET.SubElement(d, "termBounds").text = "(%d, 0, %d, 20)" % (top, top + 8)
+            tout = ET.SubElement(terms, "SL__arrayElement", {"class": "term", "uid": tout_uid})
+            if term_tree.get("Type") != "Void":
+                tout.set("lvmcp_name", name)
+                tout.set("lvmcp_dir", "out")
+            ET.SubElement(tout, "objFlags").text = "131072"
+            ET.SubElement(tout, "dco", {"uid": d.get("uid")})
+            dcos.append(d.get("uid"))
+
+        func_td = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline", "Label": func})
+        consts = []
+        if ret_type.lower() == "void":
+            rtree = ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": ret_name})
+            arg(0, ret_name, rtree, 196608, False)
+            func_td.append(copy.deepcopy(rtree))
+        else:
+            rtree = type_tree(ret_type, label=ret_name)
+            if not (rtree.get("Type") or "").startswith("Num"):
+                raise Unsupported("Call Library Function Node %s: a return value is void or a number "
+                                  "(got %r)" % (uid, ret_type))
+            arg(0, ret_name, rtree, 65536, False)
+            func_td.append(copy.deepcopy(rtree))
+        consts.append(False)
+        for k, p in enumerate(params, start=1):
+            name, ptype = unescape(p.get("name") or ""), (p.get("type") or "").strip()
+            how = (p.get("pass") or "value").replace(" ", "").lower()
+            if not name:
+                raise Unsupported("Call Library Function Node %s: parameter %d has no name" % (uid, k))
+            if how not in self.CLFN_PASS:
+                raise Unsupported("Call Library Function Node %s: parameter %r passes as %r - one of value, "
+                                  "pointer, cString, stringHandle, arrayData, arrayHandle, adapt"
+                                  % (uid, name, p.get("pass")))
+            if how in ("cstring", "stringhandle"):
+                term_tree = type_tree("string", label=name)
+                c_tree = (ET.Element("TypeDesc", {"Type": "CString", "Format": "inline", "Label": name})
+                          if how == "cstring" else copy.deepcopy(term_tree))
+            elif how in ("arraydata", "arraydatapointer", "arrayhandle"):
+                if not ptype:
+                    raise Unsupported("Call Library Function Node %s: array parameter %r needs a type"
+                                      % (uid, name))
+                atype = ptype if ptype.replace(" ", "").lower().startswith("array") else "array{%s}" % ptype
+                term_tree = type_tree(atype, label=name)
+                c_tree = copy.deepcopy(term_tree)
+                if how != "arrayhandle":
+                    c_tree.set("Type", "ArrayDataPtr")
+            elif how in ("adapt", "adapttotype"):
+                if not ptype:
+                    raise Unsupported("Call Library Function Node %s: adapt-to-type parameter %r needs a type"
+                                      % (uid, name))
+                term_tree = type_tree(ptype, label=name)
+                c_tree = ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": name})
+            else:
+                term_tree = type_tree(ptype or "int32", label=name)
+                if not (term_tree.get("Type") or "").startswith("Num"):
+                    raise Unsupported("Call Library Function Node %s: parameter %r passed as %s must be a "
+                                      "number (got %r) - strings are cString or stringHandle, arrays "
+                                      "arrayData or arrayHandle, anything else adapt" % (uid, name, how, ptype))
+                if how == "pointer":
+                    c_tree = ET.Element("TypeDesc", {"Type": "PtrTo", "Format": "inline"})
+                    c_tree.append(copy.deepcopy(term_tree))
+                else:
+                    c_tree = copy.deepcopy(term_tree)
+            arg(k, name, term_tree, None, True)
+            func_td.append(c_tree)
+            consts.append((p.get("const") or "").lower() in ("true", "1", "yes"))
+        terms.set("elements", str(len(terms)))
+        # the label LabVIEW shows above the node: "<library file>:<function>"
+        qual = lib.replace("/", "\\").split("\\")[-1]
+        text = "%s:%s" % (qual, func)
+        label = ET.SubElement(node, "label", {"class": "label", "uid": str(next(ids))})
+        ET.SubElement(label, "objFlags").text = "1507650"
+        ET.SubElement(label, "partID").text = "16"
+        ET.SubElement(label, "howGrow").text = "4096"
+        ET.SubElement(label, "bounds").text = "(-17, 0, 0, %d)" % (int(-(-text_width(text) // 1)) + 4)
+        img = ET.SubElement(label, "image", {"class": "Image"})
+        ET.SubElement(img, "ImageResID").text = "-619"
+        ET.SubElement(label, "fgColor").text = "01000000"
+        ET.SubElement(label, "bgColor").text = "01000000"
+        tr = ET.SubElement(label, "textRec", {"class": "textHair"})
+        ET.SubElement(tr, "mode").text = "82948"
+        ET.SubElement(tr, "text").text = '"%s"' % text
+        ET.SubElement(tr, "bgColor").text = "01000000"
+        slots = 1 + len(params)
+        ET.SubElement(node, "bounds").text = "(0, 0, %d, 40)" % (19 + 8 * slots)
+        ET.SubElement(node, "shortCount").text = "6"
+        ET.SubElement(node, "clumpNum").text = "131075"
+        dl = ET.SubElement(node, "dcoList", {"elements": str(len(dcos))})
+        for u in dcos:
+            ET.SubElement(dl, "SL__arrayElement", {"uid": u})
+        pl = ET.SubElement(node, "permDCOList", {"elements": str(len(perm))})
+        for u in perm:
+            ET.SubElement(pl, "SL__arrayElement", {"uid": u})
+        ET.SubElement(node, "nodeName").text = '"%s"' % func
+        ET.SubElement(node, "funcTD").append(func_td)
+        if conv == "c":
+            ET.SubElement(node, "callType").text = "01"
+        # where the library is: a bare name is found on the OS search path (PTH0 type 1, the name
+        # alone, as kernel32.dll in _browser GetEnvironmentVariableA.vi); a path - absolute, or
+        # relative to the VI's FOLDER - is stored absolute in libPath and relative to the VI FILE in
+        # the link ("" leaves the file: ["", "CLF_Example.dll"] beside the VI, as NI's examples)
+        bare = not any(s in lib for s in ("\\", "/"))
+        if bare:
+            lib_comps, lib_kind, tp, link_comps = [lib], 1, "1", [lib]
+        else:
+            caller = getattr(self, "caller_file", None)
+            full = lib if os.path.isabs(lib) else os.path.join(os.path.dirname(caller or os.getcwd()), lib)
+            full = os.path.normpath(full)
+            drive, rest = os.path.splitdrive(full)
+            lib_comps = ([drive.rstrip(":")] if drive else []) + [c for c in rest.split(os.sep) if c]
+            lib_kind = 0
+            tp, link_comps = resolve.link_ref(caller, full) if caller else ("0", lib_comps)
+        raw = b"".join(bytes([len(c.encode("mbcs" if os.name == "nt" else "latin-1"))]) +
+                       c.encode("mbcs" if os.name == "nt" else "latin-1") for c in lib_comps)
+        body = struct.pack(">HH", lib_kind, len(lib_comps)) + raw
+        ET.SubElement(node, "libPath").text = (b"PTH0" + struct.pack(">I", len(body)) + body).hex().upper()
+        if thread == "any":
+            ET.SubElement(node, "threadInfo").text = "01"
+        for cb in ("reserveCB", "unreserveCB", "abortCB"):
+            ET.SubElement(node, cb)
+        pi = ET.SubElement(node, "paramInfo", {"elements": str(len(consts))})
+        for c in consts:
+            e = ET.SubElement(pi, "SL__arrayElement", {"class": "ExtFuncParam"})
+            ET.SubElement(e, "Tag0000").text = "01" if c else "00"
+            ET.SubElement(e, "activeDiag")
+        link = ET.SubElement(node, "lvmcpLink", {"LinkSaveFlag": "0", "ExtFuncProp3": "0", "ExtFuncProp4": "0",
+                                                 "ExtFuncProp6": "0", "tp": tp, "function": func})
+        ET.SubElement(link, "Qual").text = qual
+        for c in link_comps:
+            ET.SubElement(link, "Path").text = c or None
+        return ET.tostring(node, encoding="unicode")
+
     def add_clfn(self, el):
         """A CALL LIBRARY FUNCTION NODE (extFunc), from the configuration vi2aixml wrote after
         </VI> (`<?lvmcp clfn uid=".." node=".."?>`, Reader.clfn_payload): the heap object as the
@@ -8059,10 +8275,13 @@ class Composer:
         a CLFN without the instruction is refused."""
         uid = el.get("uid")
         payload = getattr(self, "clfn_given", {}).get(uid)
+        if payload is None and el.get("library") is not None:
+            payload = self.clfn_payload_from_decl(el)
         if payload is None:
             raise Unsupported("Call Library Function Node %s: its library, function and parameters are "
-                              "not in this document - NI's AIXML has no attribute for them; only "
-                              "vi2aixml's <?lvmcp clfn?> after </VI> carries them" % uid)
+                              "not in this document - declare them (library=, function=, <Return>, "
+                              "<Param>; docs/aixml-reference.md, 'Call Library Function Node') or "
+                              "carry vi2aixml's <?lvmcp clfn?> after </VI>" % uid)
         diag = self.diag_of(el)
         node = ET.fromstring(payload)
         link = node.find("lvmcpLink")
