@@ -51,6 +51,82 @@ public class DqmhLayoutTests
             DqmhLayout.HelperFor(Scripts, "lvdqmh_dirty_members", DqmhGeneration.V7));
     }
 
+    // ---------------------------------------------------------------- issue #178: one installation
+
+    private const string ClassicInstall = "LabVIEW 2015";
+    private const string ActiveInstall = "LabVIEW 2026";
+
+    /// <summary>
+    /// The station of issue #178, unwrapped into files: LabVIEW 2015 with a COMPLETE classic DQMH
+    /// and LabVIEW 2026 with DQMH 7.x, its new-module targets all there or the last one missing.
+    /// </summary>
+    private static TempTree TwoInstallations(bool v7Complete)
+    {
+        var tree = new TempTree("dqmh-install");
+        tree.Write(Path.Combine(ClassicInstall,
+            @"project\Delacor\DQMH\_DQMH New Event\Parse Project for DQMH Modules.vi"), "");
+        foreach (var target in DqmhNewModuleTools.Targets) tree.Write(Path.Combine(ClassicInstall, target), "");
+        tree.Write(Path.Combine(ActiveInstall, DqmhLayout.V7Marker), "");
+        var v7 = DqmhNewModuleTools.Targets.Select(DqmhLayout.Relocate).ToArray();
+        foreach (var target in v7Complete ? v7 : v7.SkipLast(1)) tree.Write(Path.Combine(ActiveInstall, target), "");
+        return tree;
+    }
+
+    [Fact]
+    public void New_module_resolves_7x_in_the_LabVIEW_in_use_with_classic_DQMH_installed_beside_it()
+    {
+        using var tree = TwoInstallations(v7Complete: true);
+        using var _ = DqmhLayout.UseInstallRoot(tree.PathOf(ActiveInstall));
+
+        var route = DqmhLayout.Resolve(Scripts, "lvdqmh_new_module", DqmhNewModuleTools.Targets);
+
+        Assert.NotNull(route);
+        Assert.Equal(DqmhGeneration.V7, route.Generation);
+        Assert.Equal("lvdqmh_new_module_dqmh7", route.Helper);
+        Assert.All(route.Targets, t => Assert.StartsWith(tree.PathOf(ActiveInstall), t));
+        Assert.Equal(DqmhGeneration.V7, DqmhLayout.Installed());
+    }
+
+    /// <summary>
+    /// The bug itself: the LabVIEW in use lacks one target, another installation has them all. It
+    /// took the other installation's classic scripter until 2026-12-07; now there is no route.
+    /// </summary>
+    [Fact]
+    public void Another_installation_is_never_a_fallback()
+    {
+        using var tree = TwoInstallations(v7Complete: false);
+        using var _ = DqmhLayout.UseInstallRoot(tree.PathOf(ActiveInstall));
+
+        Assert.Null(DqmhLayout.Resolve(Scripts, "lvdqmh_new_module", DqmhNewModuleTools.Targets));
+        Assert.Null(DqmhLayout.TargetPaths(DqmhNewModuleTools.Targets.Select(DqmhLayout.Relocate).ToArray()));
+        // the classic installation alone would have answered
+        Assert.Equal(DqmhGeneration.Classic, DqmhLayout.ResolveIn(tree.PathOf(ClassicInstall), Scripts,
+            "lvdqmh_new_module", DqmhNewModuleTools.Targets)?.Generation);
+
+        var message = DqmhLayout.MissingMessage("Script New Module.vi");
+        Assert.Contains(tree.PathOf(ActiveInstall), message);
+        Assert.Contains("DQMH 7.x", message);
+    }
+
+    [Fact]
+    public void A_7x_only_tool_reports_classic_only_for_the_LabVIEW_in_use()
+    {
+        using var tree = TwoInstallations(v7Complete: true);
+        string[] v7Only = [DqmhLayout.V7Marker];
+
+        using (DqmhLayout.UseInstallRoot(tree.PathOf(ClassicInstall)))
+        {
+            Assert.Null(DqmhLayout.ResolveV7Only(Scripts, "lvdqmh_duplicate_event", v7Only, null, out var classic));
+            Assert.True(classic);
+        }
+        using (DqmhLayout.UseInstallRoot(tree.PathOf(ActiveInstall)))
+        {
+            var route = DqmhLayout.ResolveV7Only(Scripts, "lvdqmh_duplicate_event", v7Only, null, out var classic);
+            Assert.False(classic);
+            Assert.Equal(DqmhGeneration.V7, route?.Generation);
+        }
+    }
+
     /// <summary>Every classic wrapper that reaches a moved VI has its twin - else 7.x would run it and fail.</summary>
     [Fact]
     public void Every_classic_wrapper_calling_a_moved_vi_has_a_7x_twin()

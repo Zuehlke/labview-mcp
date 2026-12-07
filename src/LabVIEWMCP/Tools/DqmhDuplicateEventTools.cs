@@ -74,7 +74,7 @@ internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
                 out var classicInstalled) is not { } route)
             return classicInstalled
                 ? Json.Error("needsDqmh7",
-                    "Duplicate Event is driven for DQMH 7.x only, and this station has the classic DQMH " +
+                    "Duplicate Event is driven for DQMH 7.x only, and the LabVIEW in use has the classic DQMH " +
                     "layout (5.x/6.x). Use Delacor's own menu entry there.")
                 : Json.Error("dqmhMissing", DqmhLayout.MissingMessage("Duplicate Event.vi"),
                     new { lookedFor = Targets });

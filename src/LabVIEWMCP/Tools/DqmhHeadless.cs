@@ -28,19 +28,11 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
     // ------------------------------------------------------------------ the wrapper
 
     /// <summary>
-    /// Absolute paths of the wrapper's Delacor targets in the first LabVIEW installation that has
-    /// all of them, or null when DQMH is not installed.
+    /// Absolute paths of the wrapper's Delacor targets in the LabVIEW in use
+    /// (<see cref="DqmhLayout.InstallRoot"/>), or null when it lacks one of them - another
+    /// installation is never a fallback (issue #178).
     /// </summary>
-    internal static string[]? TargetPaths(IReadOnlyList<string> relative)
-    {
-        foreach (var install in LabViewLocator.Discover())
-        {
-            var root = Path.GetDirectoryName(install.ExePath) ?? "";
-            var paths = relative.Select(t => Path.Combine(root, t)).ToArray();
-            if (paths.All(File.Exists)) return paths;
-        }
-        return null;
-    }
+    internal static string[]? TargetPaths(IReadOnlyList<string> relative) => DqmhLayout.TargetPaths(relative);
 
     /// <summary>
     /// Generate the wrapper when its AIXML is newer than the cached VI. Null on success, otherwise
@@ -455,7 +447,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
         if (scoped && route.Generation == DqmhGeneration.Classic)
             return Json.Error("badArguments",
                 "requestScoping and consumingLoop are DQMH 7.x inputs - the classic Script New Event.vi " +
-                "on this station creates public requests only.");
+                "in the LabVIEW in use creates public requests only.");
 
         var stopwatch = Stopwatch.StartNew();
         var steps = new JsonArray();

@@ -111,7 +111,7 @@ internal static class XNodeCalls
         return string.Join(",", mapped);
     }
 
-    /// <summary>The .xnode of the LabVIEW in use (the newest running, else the newest installed).</summary>
+    /// <summary>The .xnode of the LabVIEW in use (<see cref="LabViewContext"/>).</summary>
     internal static string? XNodePath(Route route) =>
         LabViewRoots.InUse().Select(root => Path.Combine(root, route.XNodeFile)).FirstOrDefault(File.Exists);
 }

@@ -112,7 +112,7 @@ internal sealed class DqmhNewModuleTools(LvaiConnection connection)
             if (options.Any && route.Generation == DqmhGeneration.Classic)
                 return Json.Error("badArguments",
                     "moduleDescription, testerVirtualFolder and libraryVirtualFolder are DQMH 7.x " +
-                    "inputs of Script New Module.vi - the classic scripter on this station takes none.");
+                    "inputs of Script New Module.vi - the classic scripter in the LabVIEW in use takes none.");
             var (targets, helper) = (route.Targets, route.Helper);
 
             var stopwatch = Stopwatch.StartNew();

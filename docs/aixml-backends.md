@@ -558,6 +558,16 @@ reads the running LabVIEW's executable and command line (`ProcessCommandLine`, n
 `--addon-locations` to `aixml2vi.py` and `vi2aixml.py` on every call, so the resident worker follows
 a switch. The palette and example indexes read the same add-on folders (`AddonTree.PlanIndex`).
 
+**`LabViewContext` IS THE ONLY CHOICE OF INSTALLATION** (since 2026-12-07, issue #178): the DQMH
+resolvers, `LabViewRoots.InUse` (Caraya's assert, XNodes, Actor Framework's Message class),
+`AixmlBackend.LabViewInUse`, the placeholder's `user.lib`, a class's `/<vilib>/` links and the
+station pane default all ask it, and none falls back to another installation. Only listing tools,
+`lvai_check_links` (a release the caller names) and the export cache's "is this an installation
+file" test enumerate installations (`InstallationChoiceTests`). The palette and example indexes
+were already per installation, version and bitness (`AddonTree.PlanIndex`'s key), so a station
+with several LabVIEW versions keeps one pair of index files per version. To switch versions, start
+the other LabVIEW (or pin it with `labviewExe`); the first index build for it is cold.
+
 | key in `[LabVIEW]` | missing (a stock INI has none) | present |
 |---|---|---|
 | `LVAddons.Enabled` | enabled | `False`: no add-ons at all - an empty `--addon-locations` |

@@ -914,11 +914,7 @@ internal static class LvClass
         // parents as /<vilib>/..., and those are in the SAME root - not in whichever LabVIEW the
         // locator would pick on a station with two.
         var root = InstallRootOf(lvclassPath);
-        if (root is null)
-        {
-            var install = Grpc.LabViewLocator.Select(Grpc.LabViewLocator.Discover());
-            root = install is null ? null : System.IO.Path.GetDirectoryName(install.ExePath);
-        }
+        root ??= LabViewContext.Resolve(lvclassPath).Root;
         return root is null
             ? null
             : System.IO.Path.GetFullPath(System.IO.Path.Combine(

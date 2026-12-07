@@ -148,8 +148,8 @@ internal static class StationPaneDefault
     /// <summary>
     /// The INI of the LabVIEW the tools work for (<see cref="LabViewContext.Resolve"/>: a pin, the
     /// running one, a -pref file), so this answer and the composer's pane agree. It took the
-    /// locator's choice until 2026-11-03, which ignores a pin and a -pref INI. The locator remains
-    /// the fallback when no context can be resolved.
+    /// locator's choice until 2026-11-03, which ignores a pin and a -pref INI, and fell back to it
+    /// until 2026-12-07 (issue #178); with no context there is no INI and the default pattern applies.
     /// </summary>
     private static string? Locate()
     {
@@ -159,13 +159,8 @@ internal static class StationPaneDefault
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // fall back to the locator
+            // no LabVIEW to read: the default pattern applies
         }
-
-        var install = LabViewLocator.Select(LabViewLocator.Discover());
-        if (install is null) return null;
-
-        var directory = Path.GetDirectoryName(install.ExePath);
-        return directory is null ? null : Path.Combine(directory, "LabVIEW.ini");
+        return null;
     }
 }

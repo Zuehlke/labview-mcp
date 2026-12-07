@@ -531,7 +531,7 @@ internal sealed class DqmhEventEditTools(LvaiConnection connection)
             : DqmhLayout.Resolve(scripts, action.Helper, action.Targets, action.SubHelpers);
         if (route is null && classicInstalled)
             return Json.Error("needsDqmh7",
-                $"Delacor's {action.Verb} is driven for DQMH 7.x only, and this station has the classic " +
+                $"Delacor's {action.Verb} is driven for DQMH 7.x only, and the LabVIEW in use has the classic " +
                 "DQMH layout (5.x/6.x). Use Delacor's own menu entry there.");
         if (route is null)
             return Json.Error("dqmhMissing", DqmhLayout.MissingMessage("one of the scripting VIs"),
