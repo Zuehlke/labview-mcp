@@ -62,7 +62,8 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
             // all 17 lvdqmh_*.xml compose that way and load executable over ActiveX.
             foreach (var (name, _, _) in chain)
             {
-                var (vi, problem) = await ComposedHelpers.EnsureAsync(name + ".xml", timeoutSeconds, ct);
+                // Delacor's VIs stamp the wrapper: a DQMH update in the same LabVIEW recomposes it
+                var (vi, problem) = await ComposedHelpers.EnsureAsync(name + ".xml", timeoutSeconds, ct, targets);
                 steps.Add(new JsonObject { ["step"] = "composeWrapper", ["helper"] = name, ["helperVi"] = vi,
                                            ["problem"] = problem });
                 if (vi is null)

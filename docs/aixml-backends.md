@@ -568,6 +568,17 @@ were already per installation, version and bitness (`AddonTree.PlanIndex`'s key)
 with several LabVIEW versions keeps one pair of index files per version. To switch versions, start
 the other LabVIEW (or pin it with `labviewExe`); the first index build for it is cold.
 
+**THE CACHES ARE KEPT APART PER INSTALLATION** (2026-12-07, after issue #178): helper VIs in a
+subfolder per installation (above, "Composed helpers"); a READER export and a panel list carry
+`lv@<LabViewContext.CacheKey>` in their key, because the reader resolves a VI's `<vilib>` links in
+the LabVIEW in use - one file read for two LabVIEWs (an add-on version folder both load, a VI of
+another installation) is two entries. Every reader entry written before is a miss once and is
+read again by the pre-warm. NI's entries keep their key: NI's service exists only for LabVIEW 2026,
+and `CachedReader` still serves one to a reader call - for a file shared by several LabVIEWs that
+answer came from 2026's links (not measured on a station with two versions). The indexes carry a
+stamp of their folders (`docs/example-corpus.md`). `LabViewContext.Current()` serves the context
+for these keys for 5 s, so a switch of LabVIEW reaches them within seconds.
+
 | key in `[LabVIEW]` | missing (a stock INI has none) | present |
 |---|---|---|
 | `LVAddons.Enabled` | enabled | `False`: no add-ons at all - an empty `--addon-locations` |
@@ -1173,8 +1184,13 @@ to run its helpers over ActiveX (2026-10-10), and it answered the instance quest
 main instance NI's class provider found the active project and built the same class. The whole
 class-and-test chain followed on 2026-10-11 - next section. All of it needs those parts: without
 them a call answers `helperNotComposable`. Composed helpers are cached in
-`%TEMP%\LabVIEWMCP\helpers-pylabview`, apart from NI's, and rebuilt when their AIXML or the parts in
-use change.
+`%TEMP%\LabVIEWMCP\helpers-pylabview\<installation>`, apart from NI's, and rebuilt when their AIXML or the parts in
+use change. `<installation>` is `LabViewContext.CacheKey` - version, bitness and a hash of the
+installation and its add-on locations, e.g. `26.3-32bit-1A2B3C4D` - since 2026-12-07; until then
+every LabVIEW shared one folder, so a DQMH wrapper composed against one installation's Delacor VIs
+was run in another of the same release, and a switch between two releases rebuilt every helper
+each time. A DQMH wrapper's stamp also carries the size and write time of the Delacor VIs it calls
+(`ComposedHelpers.DependencyStamp`), so a DQMH update in the same LabVIEW recomposes it.
 `experiments/aixml-without-grpc/FINDINGS.md` §7a has the per-kind table (source tree only).
 
 ## A class, an interface and Caraya tests with NI's service unreachable (measured 2026-10-11)

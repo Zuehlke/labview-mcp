@@ -49,7 +49,8 @@ namespace LabVIEWMcp.Infra;
 /// BOTH BACKENDS' EXPORTS LIVE HERE, KEPT APART BY THE KEY - the user's decision of 2026-10-14
 /// ("alles im Cache") and of 2026-10-15 (one folder, the backend in the key). An entry of NI's
 /// converter keeps the key it always had, so the entries written before are still served; an
-/// entry of our reader (vi2aixml.py) is keyed under <c>pylabview@&lt;reader hash&gt;</c> as well,
+/// entry of our reader (vi2aixml.py) is keyed under <c>pylabview@&lt;reader hash&gt;</c> and
+/// <c>lv@&lt;LabVIEW in use&gt;</c> (<see cref="LabViewContext.CacheKey"/>, since 2026-12-07) as well,
 /// so a change to the reader's code turns every older reader entry into a miss rather than serving
 /// what the fixed reader would no longer write. Why apart and not shared: the reader matches NI's
 /// export in every fact for 392 of 747 VIs (attributes 95.5 %), so a grpc call served a reader
@@ -118,10 +119,15 @@ internal static class AixmlExportStore
                 full.ToLowerInvariant(),
                 info.LastWriteTimeUtc.Ticks,
                 info.Length);
-            // NI's entries keep the key they always had; the reader's carry its code's hash too
+            // NI's entries keep the key they always had; the reader's carry its code's hash too,
+            // and the LabVIEW in use: the reader resolves a VI's <vilib> links in THAT installation
+            // (--labview-root), so one file read for two LabVIEWs - an add-on folder both load, a
+            // VI of another installation - is two exports (since 2026-12-07, after issue #178)
             if (backend == AixmlBackend.Grpc) return key;
             if (backend != AixmlBackend.PyLabview) return null;
-            return ReaderStamp() is { } stamp ? $"pylabview@{stamp}|{key}" : null;
+            return ReaderStamp() is { } stamp
+                ? $"pylabview@{stamp}|lv@{LabViewContext.Current().CacheKey}|{key}"
+                : null;
         }
         catch { return null; }
     }

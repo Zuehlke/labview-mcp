@@ -88,12 +88,11 @@ internal static class AixmlBackend
     /// <summary>
     /// The folder helper VIs are built in for the backend in force: NI's converter writes
     /// <c>%TEMP%\LabVIEWMCP\helpers</c>, the composer <c>helpers-pylabview</c> - the folder
-    /// <see cref="ComposedHelpers"/> uses - so a route on one backend never runs, or overwrites, a
-    /// helper the other one built.
+    /// <see cref="ComposedHelpers"/> uses, one subfolder per installation since 2026-12-07 - so a
+    /// route on one backend never runs, or overwrites, a helper the other one built.
     /// </summary>
     public static string HelperFolder() =>
-        Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-                     InEffect == PyLabview ? "helpers-pylabview" : "helpers");
+        InEffect == PyLabview ? ComposedHelpers.Folder : Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers");
 
     /// <summary>
     /// What a verification export IS on the route in force, for an answer's wording: NI's

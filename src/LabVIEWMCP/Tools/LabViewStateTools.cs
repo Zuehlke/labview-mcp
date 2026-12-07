@@ -296,10 +296,10 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
 
         var lines = GraftTools.StringArray(values, "lines");
         // Both helper folders: a VI from either cache is ours, whichever backend left it in memory.
-        string[] helperFolders = [Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers"), ComposedHelpers.Folder];
+        string[] helperFolders = [Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers"), ComposedHelpers.Root];
         var helperNames = VisInMemory.HelperNames(
             Directory.EnumerateFiles(scripts!, "*.xml"),
-            helperFolders.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*.vi")));
+            helperFolders.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*.vi", SearchOption.AllDirectories)));
         // The running LabVIEW's own folder: what lies under it is the installation, not the user's.
         var installationRoot = LabViewState.Take(Win32LabViewMachine.Instance).Single?.Path is { } exe
             ? Path.GetDirectoryName(exe) : null;

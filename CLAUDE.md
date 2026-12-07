@@ -110,8 +110,10 @@ never palette functions.
 
 **Check whether NI already built it** with `lvai_example_index`, and read the hit with
 `lvai_convert_vi_to_aixml`. Do this first for anything pattern-shaped. Toolkit-only examples
-(FPGA, RT) are held back unless `includeSpecialised`; the index is cached, and after a LabVIEW or
-add-on install it needs `refresh=true` once. A hit may be a `.lvproj` - use
+(FPGA, RT) are held back unless `includeSpecialised`; the index is cached per installation and
+rebuilds itself once when a folder under its trees moves - an install or update, since 2026-12-07
+(until then it needed `refresh=true` after every install); a file replaced in place still needs
+`refresh=true`. A hit may be a `.lvproj` - use
 `lvai_describe_project` then. `docs/example-corpus.md`.
 
 **Exports of installation VIs are cached** under `%USERPROFILE%\.labviewmcp\cache\aixml` (not

@@ -70,9 +70,19 @@ and not otherwise:
 LabVIEWMCP --examples --refresh
 ```
 
-or `refresh=true` on `lvai_example_index`. Do that after installing or upgrading LabVIEW or an
-add-on — nothing else will notice. Every answer carries the cache's build time in its header so a
-stale index is visible rather than mysterious.
+or `refresh=true` on `lvai_example_index`. Since 2026-12-07 an install mostly NOTICES ITSELF:
+the key carries a stamp of the write times of every folder under the trees the index reads
+(`examples`, or `menus` for the palette index, and the add-ons' own), and VIPM and NI Package
+Manager delete and recreate files, which moves their folders - so installing, updating or removing
+a toolkit (a DQMH update in the same LabVIEW above all) rebuilds the index on the next call, once.
+The stamp costs 137 ms over 823 example folders and 41 ms over 85 menu folders (LabVIEW 2026,
+warm file system). A file REPLACED in place moves no folder: there `refresh=true` is still the
+answer. Until that day the text here said "nothing else will notice", and nothing did. Every answer
+carries the cache's build time in its header so a stale index is visible rather than mysterious.
+
+**One file per installation.** The file name hashes the key up to the tree stamp, so the rebuild
+replaces the installation's file instead of adding a second one; two LabVIEW versions keep two
+files, keyed by root, version and bitness (`AddonTree.PlanIndex`).
 
 Two things make a cache that cannot mean what it says get ignored rather than trusted: the file is
 keyed by the roots it was built from, with the key stored in full and compared (the file name is

@@ -414,7 +414,11 @@ internal static class AixmlComposer
     {
         // the same file read again answers the same: a helper run asked this before every run and
         // it was most of the call (PanelCache)
-        var stamp = AixmlExportStore.ReaderStamp();
+        // the panel's types come from the reader, which resolves typedef links in the LabVIEW in
+        // use - so that LabVIEW is part of the entry (since 2026-12-07, after issue #178)
+        var stamp = AixmlExportStore.ReaderStamp() is { } reader
+            ? reader + "|lv@" + LabViewContext.Current().CacheKey
+            : null;
         if (PanelCache.TryGet(viPath, stamp) is { } cached) return (cached, null);
         var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panel-read",
                                    Guid.NewGuid().ToString("N") + ".xml");

@@ -71,6 +71,46 @@ internal sealed record LabViewContext(
         $"{Root}|{Major}.{Minor}|{Bits}|{(AddonsEnabled ? string.Join(';', AddonLocations) : "disabled")}";
 
     /// <summary>
+    /// A short, readable, file-name-safe name for THIS LabVIEW - version, bitness and a hash of
+    /// <see cref="LocationsKey"/> - e.g. <c>26.3-32bit-1A2B3C4D</c>; <c>none</c> without a LabVIEW.
+    /// What every cache keeps apart per installation (helper VIs, reader exports, panel lists), so a
+    /// station with several LabVIEW versions never serves one version's entry to another - the
+    /// follow-up to issue #178, 2026-12-07.
+    /// </summary>
+    public string CacheKey =>
+        ExePath is null
+            ? "none"
+            : $"{(Major is null ? "x" : $"{Major}.{Minor}")}-{(Bits is null ? "x" : $"{Bits}bit")}-" +
+              Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(LocationsKey.ToLowerInvariant())))[..8];
+
+    private static (LabViewContext Context, long At)? _current;
+    private static readonly object CurrentGate = new();
+
+    /// <summary>How long <see cref="Current"/> serves one answer.</summary>
+    internal static readonly TimeSpan CurrentLifetime = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// <see cref="Resolve()"/> with no hint, served for <see cref="CurrentLifetime"/>: for the cache
+    /// keys, which are asked per VI (the pre-warm reads thousands) and must not read every
+    /// LabVIEW process's command line each time. A switch of LabVIEW is seen within seconds.
+    /// </summary>
+    internal static LabViewContext Current()
+    {
+        var now = Environment.TickCount64;
+        lock (CurrentGate)
+            if (_current is { } c && now - c.At < (long)CurrentLifetime.TotalMilliseconds) return c.Context;
+        var context = Resolve();
+        lock (CurrentGate) _current = (context, now);
+        return context;
+    }
+
+    /// <summary>For a test: forget the served context.</summary>
+    internal static void ForgetCurrent()
+    {
+        lock (CurrentGate) _current = null;
+    }
+
+    /// <summary>
     /// <see cref="LocationsKey"/> plus the write times of every location, add-on folder, version
     /// folder and lvaddoninfo.json under it - what an `lvpm install` moves. A file replaced inside a
     /// version folder that already existed does not move it; installing a package does.
