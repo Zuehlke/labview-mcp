@@ -218,6 +218,33 @@ acceptance read that on the new `.lvclass`, `.lvlib` and interface files of `lva
 `lvai_create_interface` and `lvai_create_library` in a 25.0 project (F5). The warning now names
 each case it counts: created, raised, or that new already.
 
+**`lvai_create_class` and `lvai_create_interface` keep the pin since 2026-12-07.** NI's providers
+run in a throwaway `<name>-loadcheck.lvproj`, so LabVIEW never opens or saves over the user's
+project. Until that day that scratch project carried NO `NI.LV.All.SaveVersion`. Every class and
+interface created into a 25.0-pinned project therefore came out 26.0. In the branch acceptance
+these were `Measurable.lvclass` (an interface) and `Station Actor.lvclass` (an Actor child):
+`LVVersion 26008000`, `NI.Lib.SourceVersion 0x26008000`, and the private data control at 26.0.
+LabVIEW 2025 refused to load `Measurable.lvclass:Describe.vi` with "File version is later than the
+current LabVIEW version" (0x465). The member VI itself was 25.0; its owner was not. Classes of the
+same build that a later step saved through the pinned project were 25.0. The scratch project now
+pins the user project's version. With no `projectPath`, it pins the version of the nearest folder
+holding a project (`SaveVersions.PinAbove`). The answer's `project` step names it under
+`saveVersion`.
+
+Measured in LabVIEW 2026 26.3.1, in a fresh project pinned to 25.0 (`C:\Temp\LVMCP_Pin1`):
+- an interface;
+- an `Actor.lvclass` child with `double.Gain=1`;
+- a plain class with no `projectPath`, one folder below that project.
+
+All three came out `LVVersion 25008000`, the two private data blobs and their controls at 25.0,
+and each answer was `ok`. Not measured: these files loaded by LabVIEW 2025 itself. Only 2026 is
+installed here.
+Test: `LvClassTests.ScratchPinTakesTheUserProjectsPinOrTheNearestFolders`.
+
+**Files created before the fix stay 26.0.** `lvai_save_for_previous` does not cover `.lvclass`
+files. Two ways to bring one back: save it through the pinned project in LabVIEW 2026, or recreate
+it with the fixed tool.
+
 ## 6. Save for Previous Version brings a re-saved VI back to the pin (measured 2026-11-20)
 
 The `pin20` fixture of §5 after its 26.0 save (`Boiler.vi` LVSR 26008000; its three typedef `.ctl`

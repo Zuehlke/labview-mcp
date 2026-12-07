@@ -229,7 +229,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                                                     stamp.Stamp);
                 var (projectUsed, _, projectStep) =
                     PrepareProject(null, classPath, className, work, parentClassPath,
-                                   stamp.Stamp);
+                                   stamp.Stamp, ScratchPin(userProject, classPath));
                 projectStep["lvVersion"] = stamp.Stamp;
                 projectStep["lvVersionFrom"] = stamp.Source;
                 projectStep["userProject"] = userProject;
@@ -752,7 +752,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                                                     stamp.Stamp);
                 var (projectUsed, _, projectStep) =
                     PrepareProject(null, interfacePath, interfaceName, work, null,
-                                   stamp.Stamp);
+                                   stamp.Stamp, ScratchPin(userProject, interfacePath));
                 projectStep["lvVersion"] = stamp.Stamp;
                 projectStep["lvVersionFrom"] = stamp.Source;
                 projectStep["userProject"] = userProject;
@@ -1255,19 +1255,30 @@ internal sealed class ClassTools(LvaiConnection connection)
         return false;
     }
 
+    /// <summary>
+    /// The save version the throwaway project pins, so NI's provider saves the new class or
+    /// interface in the version of the project that will list it: the user's project's pin, or,
+    /// with no projectPath, the pin of the nearest folder holding projects
+    /// (<see cref="SaveVersions.PinAbove"/>). Null - no pin - saves in the running version.
+    /// </summary>
+    internal static string? ScratchPin(string? userProject, string filePath) =>
+        userProject is { Length: > 0 } ? SaveVersions.Pinned(userProject)
+                                       : SaveVersions.PinAbove(filePath)?.Version;
+
     private static (string Path, bool Scratch, JsonObject Step) PrepareProject(
         string? projectPath, string classPath, string className, string work,
-        string? parentClassPath, string lvVersion)
+        string? parentClassPath, string lvVersion, string? pin = null)
     {
         if (projectPath is not { Length: > 0 })
         {
             var scratchPath = Path.Combine(work, $"{className}-loadcheck.lvproj");
-            LvTextFile.WriteNew(scratchPath, LvClass.Project(ParentEntry(scratchPath), lvVersion));
+            LvTextFile.WriteNew(scratchPath, LvClass.Project(ParentEntry(scratchPath), lvVersion, pin));
             return (scratchPath, true, new JsonObject
             {
                 ["step"] = "project",
                 ["action"] = "scratch",
                 ["projectPath"] = scratchPath,
+                ["saveVersion"] = pin,
                 ["note"] = "No projectPath was given, so a throwaway project was written for the " +
                            "run and the load check, and is deleted afterwards. The class itself " +
                            "is not listed in any project you keep.",

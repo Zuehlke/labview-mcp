@@ -635,7 +635,9 @@ when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMemb
 (2026-12-06; LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
 `cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
-`lvai_add_to_library`, `lvai_remove_from_library`. The route does not tell - `saveVersionCheck`
+`lvai_add_to_library`, `lvai_remove_from_library`, and `lvai_create_class` and `lvai_create_interface`
+since 2026-12-07 (their scratch project carries the pin; a class created into a 25.0 project came
+out 26.0 until then, and LabVIEW 2025 refused it with 0x465). The route does not tell - `saveVersionCheck`
 does, and NO `saveVersionCheck` means every file the call named or wrote is at or below its pin.
 This rule said until that day that a save in the project's instance keeps it, which an agent
 read as "project open is enough". Not measured: such files

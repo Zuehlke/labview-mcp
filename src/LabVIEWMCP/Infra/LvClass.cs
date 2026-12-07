@@ -1211,11 +1211,21 @@ internal static class LvClass
     /// 2026-09-07, which made every class tool unusable on a LabVIEW 2025 station - the throwaway
     /// `-loadcheck.lvproj` this writes could not be opened, `Error 1125`.
     /// </param>
-    public static string Project(IEnumerable<(string Name, string Url)> classes, string lvVersion)
+    /// <param name="saveVersion">
+    /// The user project's pin (<c>NI.LV.All.SaveVersion</c>, "25.0"), or null for none. A class
+    /// NI's provider creates in this project is saved in THIS project's version: the throwaway
+    /// <c>-loadcheck.lvproj</c> carried no pin until 2026-12-07, and every class and interface
+    /// created into a 25.0-pinned project came out 26.0, refused by LabVIEW 2025 as "File version
+    /// is later than the current LabVIEW version" (0x465).
+    /// </param>
+    public static string Project(IEnumerable<(string Name, string Url)> classes, string lvVersion,
+                                 string? saveVersion = null)
     {
         var text = new StringBuilder();
         text.Append("<?xml version='1.0' encoding='UTF-8'?>\r\n");
         text.Append($"<Project Type=\"Project\" LVVersion=\"{lvVersion}\">\r\n");
+        if (saveVersion is { Length: > 0 })
+            text.Append($"\t<Property Name=\"NI.LV.All.SaveVersion\" Type=\"Str\">{Xml(saveVersion)}</Property>\r\n");
         // TRUE - "Separate compiled code from new project items". It decides whether NI's accessor
         // wizard writes compiled code into every accessor it creates: measured 2026-10-12 as a
         // clean A/B in one LabVIEW, the same class built twice through lvai_create_accessors - with

@@ -2415,8 +2415,10 @@ route refused when the composed control's version differed from the old one (`ve
 That refusal hit every class CREATED in a pinned project. NI's provider writes the private data
 control in the running LabVIEW's version even there: 26.0 in a project pinned to 25.0 (branch
 acceptance F4, `Config.lvclass`). So the file route never ran in such a project, and every add
-went to the provider. The provider leaves the class at 26.0 too, and `lvai_save_for_previous` does
-not cover `.lvclass` files. The route now composes in the control's own version. The class keeps
+went to the provider. The provider left the class at 26.0 too, and `lvai_save_for_previous` does
+not cover `.lvclass` files. Since the evening of the same day, `lvai_create_class` and
+`lvai_create_interface` pin their scratch project to the user project's version. A class they
+create in a 25.0 project is now 25.0 throughout (`docs/save-version.md` §5). The route now composes in the control's own version. The class keeps
 the version it has, and the file route takes the add.
 
 Measured:

@@ -696,6 +696,41 @@ public class LvClassTests : IDisposable
             "properties come ahead of items");
     }
 
+    /// <summary>
+    /// The throwaway project NI's class provider runs in carries the pin of the project that will
+    /// list the class: without it, a class created into a 25.0-pinned project came out 26.0 and
+    /// LabVIEW 2025 refused it (0x465, 2026-12-07). With it, interface, Actor child and plain
+    /// class all came out LVVersion 25008000, measured live in LabVIEW 2026.
+    /// </summary>
+    [Fact]
+    public void ProjectWritesTheSaveVersionPinOnlyWhenGiven()
+    {
+        var pinned = Path.Combine(_tree, "Pinned.lvproj");
+        var plain = Path.Combine(_tree, "Plain.lvproj");
+        Directory.CreateDirectory(_tree);
+        File.WriteAllText(pinned, LvClass.Project([], LabViewVersionStamp.Stamp(2026), "25.0"));
+        File.WriteAllText(plain, LvClass.Project([], LabViewVersionStamp.Stamp(2026)));
+
+        Assert.Equal("25.0", SaveVersions.Pinned(pinned));
+        Assert.Null(SaveVersions.Pinned(plain));
+    }
+
+    [Fact]
+    public void ScratchPinTakesTheUserProjectsPinOrTheNearestFolders()
+    {
+        Directory.CreateDirectory(_tree);
+        var project = Path.Combine(_tree, "Station.lvproj");
+        File.WriteAllText(project, LvClass.Project([], LabViewVersionStamp.Stamp(2025), "25.0"));
+        var classPath = Path.Combine(_tree, "Sensor", "Sensor.lvclass");
+
+        Assert.Equal("25.0", LabVIEWMcp.Tools.ClassTools.ScratchPin(project, classPath));
+        // No projectPath: the class lands one folder below the pinned project.
+        Assert.Equal("25.0", LabVIEWMcp.Tools.ClassTools.ScratchPin(null, classPath));
+
+        File.WriteAllText(project, LvClass.Project([], LabViewVersionStamp.Stamp(2026)));
+        Assert.Null(LabVIEWMcp.Tools.ClassTools.ScratchPin(project, classPath));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private string WriteClass(string className, string items, string? blob = null,
