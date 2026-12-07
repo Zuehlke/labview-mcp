@@ -191,6 +191,26 @@ public sealed class CompactAnswerTests
         Assert.True(compact["executable"]!.GetValue<bool>());
     }
 
+    /// <summary>
+    /// The composer's notes on an older target survive the compaction: a VI generated into a 15.0
+    /// project answered only "Kept as a LabVIEW 15.0 file", its "no LabVIEW 2015 has loaded a
+    /// composed file yet" visible with verbose alone (test project, 2026-12-07).
+    /// </summary>
+    [Fact]
+    public void A_version_warning_on_the_convert_answer_is_lifted_to_the_top()
+    {
+        var full = GenerateSuccess();
+        var convert = StepNamed(full, "convert")["answer"]!.AsObject();
+        convert["versionWarning"] = "P.lvproj pins save version 15.0 ... No LabVIEW 2015 has loaded a composed file yet.";
+        convert["warning"] = null;
+
+        var compact = BulkTools.CompactGenerate(full, keepSteps: true);
+
+        Assert.Contains("No LabVIEW 2015 has loaded", compact["versionWarning"]!.GetValue<string>());
+        Assert.False(compact.ContainsKey("warning"));
+        Assert.False(BulkTools.CompactGenerate(GenerateSuccess(), keepSteps: true).ContainsKey("versionWarning"));
+    }
+
     /// <summary>The tool itself: compact by default, the whole answer with verbose.</summary>
     [Fact]
     public async Task The_tool_compacts_by_default_and_verbose_returns_every_step()
