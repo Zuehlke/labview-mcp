@@ -1484,10 +1484,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         string bindingsJson,
         [Description("""
             A CLASS MEMBER: absolute path to the .lvclass owning the VI - its Save commits the
-            binding. Omit for any other VI; projectPath is then required.
+            binding on LabVIEW's route. Omit for any other VI.
             """)]
         string? lvclassPath = null,
-        [Description("The .lvproj to open first; omit only if you opened one yourself")]
+        [Description("""
+            The .lvproj LabVIEW's route opens first. The file route needs none; where it refuses
+            (`projectPathNeeded` names why) a VI that is no class member needs this.
+            """)]
         string? projectPath = null,
         [Description("Where to keep the generated helper VI")] string? helperViPath = null,
         [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
@@ -1542,10 +1545,22 @@ internal sealed class TypedefTools(LvaiConnection connection)
         // THE PROJECT IS THE PRECONDITION A PLAIN VI CANNOT DO WITHOUT: the 2026-09-18 refusal was
         // measured on a VI in no project (Replace a silent no-op), and the 2026-11-18 bind that
         // worked had the project open and active.
+        // THE FILE ROUTE'S REFUSAL IS PART OF THE ANSWER: without it the caller read "needs
+        // projectPath" as the tool's whole rule and the file route as broken (acceptance F3,
+        // 2026-12-07: Mode Name.vi's control feeds Format Into String, `typePropagates`)
         if (plain && string.IsNullOrWhiteSpace(projectPath))
-            return Json.Error("badArguments",
-                "A VI that is not a class member needs projectPath - the project that lists it, opened " +
-                "and made active here: Replace is a silent no-op outside the IDE's instance.");
+            return fileRouteSkipped is not null
+                ? Json.Error("projectPathNeeded",
+                    $"The file route does not take this bind ({(string?)fileRouteSkipped["reason"]}): " +
+                    $"{(string?)fileRouteSkipped["detail"]}. LabVIEW's route does, and for a VI that is " +
+                    "no class member it needs projectPath - the project that lists the VI, opened and " +
+                    "made active here: Replace is a silent no-op outside the IDE's instance. Nothing " +
+                    "was written.",
+                    new { viPath, fileRouteSkipped = fileRouteSkipped.DeepClone() })
+                : Json.Error("badArguments",
+                    "A VI that is not a class member needs projectPath on LabVIEW's route - the project " +
+                    "that lists it, opened and made active here: Replace is a silent no-op outside the " +
+                    "IDE's instance.");
         if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
             return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
 

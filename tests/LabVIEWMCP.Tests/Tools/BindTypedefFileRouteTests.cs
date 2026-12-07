@@ -176,6 +176,25 @@ public sealed class BindTypedefFileRouteTests : IDisposable
 
     /// <summary>A constant LabVIEW already bound: the file route refuses by name and writes nothing
     /// (without route: "file" LabVIEW's route takes it and replaces it again).</summary>
+    /// <summary>
+    /// The file route refuses, LabVIEW's route would take it, and no projectPath came: the answer
+    /// names the file route's reason (`projectPathNeeded`), not a bare "needs projectPath", which
+    /// read as if the file route needed the project (acceptance F3, 2026-12-07). Nothing written.
+    /// </summary>
+    [Fact]
+    public async Task A_file_route_refusal_without_projectPath_names_the_refusal_and_writes_nothing()
+    {
+        if (!Ready()) return;
+        var vi = Stage("PaneSub bound LV.vi");
+        var before = await File.ReadAllBytesAsync(vi);
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+            Bindings(("Gain", Path.Combine(_dir, "Types", "Gain.ctl")))))!;
+        Assert.Equal("projectPathNeeded", answer["errorKind"]!.GetValue<string>());
+        Assert.Contains("alreadyBound", answer["error"]!.GetValue<string>());
+        Assert.Equal("alreadyBound", (string?)answer["detail"]!["fileRouteSkipped"]!["reason"]);
+        Assert.Equal(before, await File.ReadAllBytesAsync(vi));
+    }
+
     [Fact]
     public async Task A_constant_already_bound_is_refused_on_the_file_route_and_nothing_is_written()
     {

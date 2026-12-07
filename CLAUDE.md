@@ -468,7 +468,10 @@ bind with `{LV.Control}` `Replace`:
   INTO THE FILE with no LabVIEW and no project by default, a class member included and its
   `.lvclass` untouched (2026-12-06; LabVIEW's route with `projectPath` until then, and for class
   members until later that day; still where the file route refuses; LabVIEW's Replace drops the
-  controls' descriptions, the file route keeps them, `docs/typedef-constants.md` §3d). A BOUND pane follows its typedef: one edit of the `.ctl` then
+  controls' descriptions, the file route keeps them, `docs/typedef-constants.md` §3d). A
+  control whose wire feeds a primitive is refused by the file route (`typePropagates`); a VI
+  that is no class member then needs `projectPath`, and without one the answer is
+  `projectPathNeeded` with the refusal (2026-12-07; a bare "needs projectPath" until then). A BOUND pane follows its typedef: one edit of the `.ctl` then
   reaches every caller, where an unbound copy keeps the old type in silence.
 
 Create a typedef with `lvai_create_typedef` (a plain one COMPOSED IN THE FILE with no LabVIEW, in

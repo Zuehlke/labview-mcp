@@ -52,9 +52,11 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `Wait on Notification`. `docs/cold-build-atm-cld.md` §4,
   `scripts/aixml-skeletons/web-browser-title-poll.xml`.
 - **A regeneration drops every typedef on the VI's own pane.** Re-bind it with
-  `lvai_bind_pane_typedef`: a CLASS MEMBER with its `.lvclass`, any other VI with only
-  `projectPath`. Both are written into the file with no LabVIEW by default (since 2026-12-06);
-  LabVIEW's route, with the project open and active, only where `fileRouteSkipped` says so. Constants: into a subVI call's typedef input
+  `lvai_bind_pane_typedef`: a CLASS MEMBER with its `.lvclass`, any other VI with nothing
+  more. Both are written into the file with no LabVIEW by default (since 2026-12-06);
+  LabVIEW's route, with the project open and active, only where `fileRouteSkipped` says so - a
+  VI that is no class member then needs `projectPath`, and without it the answer is
+  `projectPathNeeded` naming the file route's refusal. Constants: into a subVI call's typedef input
   `lvai_bind_typedef_constants`; any other (e.g. into `Bundle By Name`) `lvai_swap_subvis`
   `constantsJson` with the `.ctl` as `class`.
   `docs/typedef-disconnect.md` §13a-§13b.

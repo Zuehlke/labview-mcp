@@ -43,8 +43,11 @@ public sealed class PaneTypedefPlainViTests : IDisposable
         var answer = await new TypedefTools(server.Connection).BindPaneTypedefAsync(
             vi, $$"""[{"terminal":"State","ctlPath":"{{ctl.Replace("\\", "\\\\")}}"}]""");
 
-        Assert.Equal("badArguments", Res.Str(answer, "errorKind"));
+        // the file route refuses this stand-in (no VI in it), so the answer names that refusal
+        // as well as the missing project (acceptance F3, 2026-12-07; `badArguments` until then)
+        Assert.Equal("projectPathNeeded", Res.Str(answer, "errorKind"));
         Assert.Contains("projectPath", Res.Str(answer, "error"));
+        Assert.Contains("file route does not take this bind", Res.Str(answer, "error"));
     }
 
     [Fact]

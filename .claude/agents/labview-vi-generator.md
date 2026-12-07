@@ -46,7 +46,9 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   subVIs bound, `verified` from the saved file). Since 2026-12-06 it writes into the FILE with no
   LabVIEW and no project, a class member included, so you bind your own VI's pane yourself, in a
   parallel build too; only an answer
-  with `route: "labview"` needed the project, and in a PARALLEL build you then name the terminals
+  with `route: "labview"` needed the project - or `projectPathNeeded`, the file route's refusal
+  (e.g. `typePropagates`: the control feeds a primitive) with no `projectPath` passed - and in a
+  PARALLEL build you then name the terminals
   and the `.ctl` in your report and the orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
   input is bound by `lvai_bind_typedef_constants`; any other - a cluster constant into `Bundle By
   Name`, a queue's element type - by `lvai_swap_subvis` `constantsJson`

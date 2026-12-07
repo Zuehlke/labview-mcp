@@ -224,6 +224,12 @@ with `route: "file"`:
 - a wire from the control into anything but indicators and subVI inputs (`typePropagates`: a
   primitive derives its types from its inputs).
 
+LabVIEW's route needs an open, active project for a VI that is no class member. Without
+`projectPath` such a refusal answers `projectPathNeeded`, with the file route's reason in the text
+and in `detail.fileRouteSkipped`, and writes nothing. Until 2026-12-07 the answer was
+`badArguments` "needs projectPath" with the reason dropped, which read as if the file route needed
+the project (F3 of the branch acceptance: `Mode Name.vi`, whose enum feeds `Format Into String`).
+
 The verdict is `verified`: each terminal's type on the saved pane is its `.ctl`, read from the
 file as on LabVIEW's route. Callers relink when LabVIEW loads them; `lvai_coercion_dots` on a caller
 shows what the binding changed there.
