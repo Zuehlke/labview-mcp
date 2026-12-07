@@ -85,22 +85,22 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
         Assert.Equal(await Rectangles(Fixture("LabVIEW P5 Middle Slots.vi")), await Rectangles(vi));
     }
 
-    /// <summary>The composer sizes a front-panel cluster's pane exactly around its fields, as LabVIEW
-    /// does on load: an error cluster CONTROL came out 194 px wide until that day, LabVIEW drew 108.</summary>
+    /// <summary>An error cluster on the panel is NI's palette object since 2026-12-07
+    /// (Error In 3D.ctl / Error Out 3D.ctl, composed whole), so its frame is the palette's own,
+    /// (18, 0, 139, 155) for both. Until that day the composer built it field by field and sized the
+    /// pane around the fields as LabVIEW does on load - (19, 4, 144, 104) for error in, after a
+    /// 194 px control earlier still.</summary>
     [Fact]
-    public async Task A_composed_error_cluster_has_the_size_LabVIEW_gives_it()
+    public async Task A_composed_error_cluster_has_the_palette_controls_size()
     {
         if (!Ready() || AixmlComposer.Locate(out _) is not { } setup) return;
         var vi = Path.Combine(_dir, "P4.vi");
         var composed = await AixmlComposer.ComposeAsync(setup, Fixture("P4 Single.xml"), vi, [], 120, default);
         Assert.True(composed.Written, composed.Message);
-        var labview = await Rectangles(Fixture("LabVIEW P3 Off Pane.vi"));
         var mine = await Rectangles(vi);
-        // the error clusters' frames: (19, 4, 144, 104) for error in, (19, 4, 137, 104) for error out
-        Assert.Contains("<bounds>(19, 4, 144, 104)</bounds>", mine);
-        Assert.Contains("<bounds>(19, 4, 137, 104)</bounds>", mine);
-        Assert.Contains("<bounds>(19, 4, 144, 104)</bounds>", labview);
+        Assert.Equal(2, mine.Count(l => l == "<bounds>(18, 0, 139, 155)</bounds>"));
         Assert.DoesNotContain(mine, l => l.Contains("(19, 4, 148, 190)"));
+        Assert.DoesNotContain(mine, l => l.Contains("(19, 4, 144, 104)"));
     }
 
     [Fact]

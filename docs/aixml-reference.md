@@ -2790,6 +2790,31 @@ UTC (over ActiveX it crosses as a local DATE; measured: `+02:00` in summer time 
 UTC, 3865737600 s). It read `01/01/2000 01:00:00` - local, culture-shaped - and refused every
 timestamp input until that day.
 
+### Error clusters on the panel: NI's palette controls (pylabview, 2026-12-07)
+
+A `Control` or `Indicator` of type `cluster{bool.status,int32.code,string.source}`, with no `ctl=`
+and no `style`, is composed as NI's own palette object: `vi.lib\errclust.llb\Error In 3D.ctl` for
+a control and `Error Out 3D.ctl` for an indicator. Those are the palette's `error in (no error)`
+and `error out`: `status` as the check-mark button, `code` showing its radix, `source` with a
+scroll bar. The label stays what the AIXML names (`error in`). This is the user's rule of
+2026-12-07. Nothing has to be written for it.
+
+Until that day the composer built the cluster field by field from generic parts. The result was
+the same type, with `status` as a slide switch on a control and an LED on an indicator, and the
+three fields stacked in one column. Both controls are harvested whole
+(`parts/fpdco__errClust__{ctl,ind}__Cluster.xml`, `harvest_parts.py` on the two `.ctl` files) and
+keep NI's geometry. The composer reports them as `Control 'error in' <-
+vi.lib/errclust.llb/Error In 3D.ctl`.
+
+Measured on LabVIEW 2026:
+- the VI is executable;
+- an error passed through arrives as status true, code 42, source `here`;
+- the rendered panel matches the palette's objects;
+- in a project pinned to 21.0 the VI is saved as 21.0 and loads the same.
+
+An error cluster INSIDE another cluster or an array keeps the generic parts. On grpc, NI's converter
+decides the look.
+
 ### Any custom control, and the Fuse Design System: `ctl="..."` and `controlStyle`
 
 A Control or Indicator may name a CUSTOM CONTROL file - also one that is NOT a typedef, such as

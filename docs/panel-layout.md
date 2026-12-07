@@ -96,5 +96,10 @@ those sizes. `aixml2vi.py` now writes a front-panel cluster's pane as the union 
 bounds - (19, 4, 144, 104) for `error in`, (19, 4, 137, 104) for `error out`, as LabVIEW draws
 them. A cluster inside an array keeps the old sizing.
 
+Since 2026-12-07 an error cluster is no longer built field by field. It is NI's palette object,
+`Error In 3D.ctl` or `Error Out 3D.ctl` (`aixml-reference.md` "Error clusters on the panel"), and
+keeps that control's own frame, (18, 0, 139, 155) for both. LabVIEW loads it at that size, so the
+pane sizing above now applies only to the other front-panel clusters.
+
 Left alone: the composer's array scroll parts (39, 38, 44) differ by 1 px from what LabVIEW
 normalises them to; the arrangement does not depend on them.

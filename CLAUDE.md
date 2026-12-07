@@ -259,6 +259,10 @@ rule of 2026-09-12):
 - the input is labelled `error in`, not NI's `error in (no error)` - but a CALLEE's terminal name
   stays as that callee declares it;
 - the type is `cluster{bool.status,int32.code,string.source}` on both;
+- on the panel both are NI's palette objects, `vi.lib\errclust.llb\Error In 3D.ctl` and
+  `Error Out 3D.ctl` (the user's rule of 2026-12-07): the pylabview composer builds every
+  error-cluster Control and Indicator from them with no `ctl=` or `style` (`errClust` parts; a
+  slide switch and LED until then), `docs/aixml-reference.md` "Error clusters on the panel";
 - `error out` is ONE output carrying every error path - join forks with `Merge Errors`, carry the
   chain through a loop in a SHIFT REGISTER (a For Loop tunnel indexes);
 - a VI generated NEW has `error in` `required` (without `error in`: its most important input);

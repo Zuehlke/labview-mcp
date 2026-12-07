@@ -3861,6 +3861,17 @@ class Composer:
                 else:
                     self.graph_styles = getattr(self, "graph_styles", {})
                     self.graph_styles[name] = "fpclass:" + force
+        if force is None and not xctl and style in (None, "") and not el.get("ctl") \
+                and (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE \
+                and self.parts.get("fpdco/errClust/%s/Cluster" % want) is not None:
+            # an ERROR CLUSTER control or indicator is NI's own palette object, `error in
+            # (no error)` / `error out` from vi.lib\errclust.llb (Error In 3D.ctl, Error Out
+            # 3D.ctl): status as NI's check-mark button, code with its radix, source with a
+            # scroll bar (the user's rule of 2026-12-07). Composed field by field from generic
+            # parts it was the same cluster with a slide switch (an LED as indicator), a numeric
+            # and a string stacked in a column. The parts are harvested whole and keep NI's
+            # geometry; a ctl= or a style keeps its own route
+            force = "errClust"
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
         fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=force)
         # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
