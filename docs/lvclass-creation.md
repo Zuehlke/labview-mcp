@@ -2352,8 +2352,8 @@ Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/bind-class-fields/` (`before` as `lva
 
 ### 10i. `lvai_add_class_field` in the FILE (2026-12-06)
 
-Scalar fields are added with no LabVIEW and no project by default. The class's pinned save version
-is kept. Anything the route does not take goes to LabVIEW's provider, and `fileRouteSkipped` says
+Scalar fields are added with no LabVIEW and no project by default. The private data control keeps
+the save version it already has (see "In a pinned project" below). Anything the route does not take goes to LabVIEW's provider, and `fileRouteSkipped` says
 why. `route: "file"` refuses instead (`fileRouteRefused`), and `route: "labview"` skips the file
 route.
 
@@ -2390,8 +2390,8 @@ bind of §10h moves `Flag1` too, as LabVIEW's does, since the evening of that da
 2. It unwraps the private data control. The reader exports it as a VI, because a `.ctl` export
    omits the panel control. The new fields are appended to the cluster's type and value literals.
    The reader's notes are dropped: it notes a control with no diagram terminal as a loss.
-3. That cluster is composed in the class's save version (`AixmlComposer.PinPath`) and made a
-   typedef (`pylv-compose-ctl.py`).
+3. That cluster is composed in the version the private data control is ALREADY saved in
+   (`AixmlComposer.WriteRelease`), and made a typedef (`pylv-compose-ctl.py`).
 4. `pylv-class-add-fields.py` grafts it onto the OLD control. The old control keeps its head, its
    class link and its diagram. It takes the panel heap, the type tables and the font table from
    the composed one. The TypeDef gets the class's two names and a new `Flag1`. The data space is
@@ -2409,6 +2409,24 @@ bind of §10h moves `Flag1` too, as LabVIEW's does, since the evening of that da
 
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-class-field/` (`Pump-1.0.0.1` before, `-1.0.0.2`
 and `-1.0.0.3` as LabVIEW's adds left the class).
+
+**In a pinned project** (2026-12-07). Step 3 composed at the PROJECT's pin until that day, and the
+route refused when the composed control's version differed from the old one (`versionMismatch`).
+That refusal hit every class CREATED in a pinned project. NI's provider writes the private data
+control in the running LabVIEW's version even there: 26.0 in a project pinned to 25.0 (branch
+acceptance F4, `Config.lvclass`). So the file route never ran in such a project, and every add
+went to the provider. The provider leaves the class at 26.0 too, and `lvai_save_for_previous` does
+not cover `.lvclass` files. The route now composes in the control's own version. The class keeps
+the version it has, and the file route takes the add.
+
+Measured:
+- `Probe.lvclass` was created by the provider in a copy of `Accept.lvproj` (pinned 25.0), with its
+  control at 26.0. `int32.Retries=3` then went through the file route with no project: ok,
+  `route: "file"`.
+- A composed method and an outside caller were run and read Rate 10, Retries 3.
+- In an unpinned project the route had already worked before the fix.
+
+Test: `AddClassFieldFileRouteTests`, a class listed in a project pinned to 25.0.
 
 **Seen on the way, fixed the same evening:** `lvai_create_accessors` with an explicit `fromField`
 started every slice after the first at the number of fields WITH accessors. On a class with a

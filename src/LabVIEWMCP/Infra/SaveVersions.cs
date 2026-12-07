@@ -278,6 +278,7 @@ internal static class SaveVersions
 
         var findings = new JsonArray();
         var raised = 0;
+        var made = 0;
         foreach (var path in candidates.Order(StringComparer.OrdinalIgnoreCase))
         {
             DateTime written;
@@ -314,9 +315,15 @@ internal static class SaveVersions
             var upgraded = was is not null && Compare(now, was) > 0;
             var pastPin = pin is { } p && Compare(now, p.Version) > 0;
             if (!upgraded && !pastPin) continue;
+            // A FILE THE CALL CREATED had no version before it: absent when the call began, and
+            // created since. The warning called such files "that new before the call already"
+            // until 2026-12-07 (acceptance F5: lvai_create_class, create_interface, create_library).
+            var created = was is null && !collected && !before.Versions.ContainsKey(path)
+                          && before.WriteTimes?.ContainsKey(path) != true && CreatedSince(path, since);
 
             var finding = new JsonObject { ["path"] = path, ["savedAs"] = now };
             if (was is not null) finding["was"] = was;
+            if (created) finding["created"] = true;
             if (pin is { } pinned)
             {
                 finding["projectSaveVersion"] = pinned.Version;
@@ -327,6 +334,7 @@ internal static class SaveVersions
                 finding["pinFrom"] = listed?.Via ?? "folder";
             }
             if (upgraded) raised++;
+            if (created) made++;
             findings.Add(finding);
         }
         if (findings.Count == 0) return null;
@@ -336,7 +344,7 @@ internal static class SaveVersions
         return new JsonObject
         {
             ["files"] = findings,
-            ["warning"] = Warning(findings.Count, raised, newest),
+            ["warning"] = Warning(findings.Count, raised, newest, made),
         };
     }
 
@@ -345,21 +353,40 @@ internal static class SaveVersions
     /// they had, or than their project pins" for every file until 2026-11-27, and an agent read a
     /// re-save of a file that was 26.0 already (`was` 26.0, `savedAs` 26.0) as a fresh regression.
     /// </summary>
-    internal static string Warning(int files, int raised, string newest)
+    /// A file the call CREATED is a third case (`created`, 2026-12-07): it was not "that new
+    /// before the call", it did not exist.
+    internal static string Warning(int files, int raised, string newest, int created = 0)
     {
+        var rest = files - raised - created;
         var what = raised == files
             ? $"{files} file(s) were saved by this call in a NEWER LabVIEW version than they had (`was`)"
-            : raised == 0
-                ? $"{files} file(s) saved by this call are NEWER than their project pins " +
-                  "(NI.LV.All.SaveVersion) - they were that new before the call already, so this call raised none"
-                : $"{files} file(s) saved by this call are NEWER than their project pins (NI.LV.All.SaveVersion); " +
-                  $"{raised} of them this call raised (`was` older than `savedAs`), the rest were that new already";
+            : created == files
+                ? $"{files} file(s) CREATED by this call are NEWER than their project pins (NI.LV.All.SaveVersion) " +
+                  "- written in that version from the start (`created`)"
+                : raised == 0 && created == 0
+                    ? $"{files} file(s) saved by this call are NEWER than their project pins " +
+                      "(NI.LV.All.SaveVersion) - they were that new before the call already, so this call raised none"
+                    : $"{files} file(s) saved by this call are NEWER than their project pins (NI.LV.All.SaveVersion); " +
+                      string.Join(", ", new[]
+                      {
+                          created > 0 ? $"{created} of them this call created (`created`)" : null,
+                          raised > 0 ? $"{raised} of them this call raised (`was` older than `savedAs`)" : null,
+                          rest > 0 ? $"{rest} were that new already" : null,
+                      }.OfType<string>());
         return what + $" - see `files`. A LabVIEW older than {newest} cannot open them. lvai_save_for_previous " +
                "saves them back to the pin in place (with the files' project closed), or restore them from " +
                "version control - before they reach the target station. Some saves through the pinned " +
                "project keep the pin and some do not (docs/save-version.md §5): this check, not the route, " +
                "says which. No saveVersionCheck on an answer means every file the call named or wrote is " +
                "at or below its pin.";
+    }
+
+    /// <summary>True when the file was created at or after <paramref name="since"/> (2 s margin for
+    /// coarse file-system times, as for the write times).</summary>
+    private static bool CreatedSince(string path, DateTime since)
+    {
+        try { return File.GetCreationTimeUtc(path) >= since.AddSeconds(-2); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>

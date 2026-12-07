@@ -99,6 +99,30 @@ public sealed class SaveVersionsTests : IDisposable
     }
 
     /// <summary>
+    /// A FILE THE CALL CREATED is `created`, not "that new before the call already" - which the
+    /// warning said of lvai_create_class's, create_interface's and create_library's new files
+    /// (acceptance F5, 2026-12-07).
+    /// </summary>
+    [Fact]
+    public void A_file_the_call_created_is_reported_as_created()
+    {
+        var target = Path.Combine(_dir, "X.vi");
+        Project("21.0", "../X.vi");
+        var args = Args(new { viPath = target });
+        var before = SaveVersions.Capture(args);
+
+        Vi();                                                           // the call writes it
+        File.SetLastWriteTimeUtc(target, DateTime.UtcNow);              // File.Copy kept the source's time
+
+        var check = SaveVersions.Check(before, new JsonObject(), args)!;
+        var file = check["files"]![0]!;
+        Assert.True(file["created"]!.GetValue<bool>());
+        Assert.Null(file["was"]);
+        Assert.Contains("CREATED by this call", check["warning"]!.GetValue<string>());
+        Assert.DoesNotContain("before the call already", check["warning"]!.GetValue<string>());
+    }
+
+    /// <summary>
     /// THE PREVIOUS CALL'S SAVE IS NOT THIS CALL'S. Measured 2026-11-13: lvai_add_vis_to_project,
     /// run 0.8 s after lvai_set_vi_icon saved a VI at 26.0 in a 21.0 project, answered that IT had
     /// saved the VI - the 2 s margin for coarse file systems took the icon's write for its own.
@@ -257,6 +281,15 @@ public sealed class SaveVersionsTests : IDisposable
         Assert.Contains("NEWER LabVIEW version than they had", SaveVersions.Warning(2, 2, "26.0"));
         Assert.Contains("1 of them this call raised", SaveVersions.Warning(3, 1, "26.0"));
         Assert.Contains("No saveVersionCheck on an answer means", SaveVersions.Warning(1, 1, "26.0"));
+
+        // files the call CREATED are neither raised nor "that new before" (acceptance F5, 2026-12-07)
+        var created = SaveVersions.Warning(files: 3, raised: 0, newest: "26.0", created: 3);
+        Assert.Contains("CREATED by this call", created);
+        Assert.DoesNotContain("before the call already", created);
+        var mixed = SaveVersions.Warning(files: 3, raised: 1, newest: "26.0", created: 1);
+        Assert.Contains("1 of them this call created", mixed);
+        Assert.Contains("1 of them this call raised", mixed);
+        Assert.Contains("1 were that new already", mixed);
     }
 
     [Fact]
@@ -372,6 +405,26 @@ public sealed class SaveVersionsTests : IDisposable
         using (ComposerSearch.Use([], pinned))
             Assert.Equal(2020, AixmlComposer.PinnedTarget(target, 2026).Release);
         Assert.Null(AixmlComposer.TargetProject.Value);   // restored after the call
+    }
+
+    /// <summary>An explicit release beats the pin: a composition grafted into a file already saved
+    /// newer than its project's pin (lvai_add_class_field, acceptance F4 of 2026-12-07).</summary>
+    [Fact]
+    public void An_explicit_write_release_beats_the_pin_and_is_restored_after()
+    {
+        var target = Path.Combine(_dir, "New.vi");
+        Project("21.0");
+        AixmlComposer.WriteRelease.Value = 2026;
+        try
+        {
+            Assert.Equal((null, null), AixmlComposer.PinnedTarget(target, 2026));   // the composer's own
+            AixmlComposer.WriteRelease.Value = 2023;
+            Assert.Equal((2023, null), AixmlComposer.PinnedTarget(target, 2026));
+            AixmlComposer.WriteRelease.Value = 2015;                                // older than it writes
+            Assert.Equal((null, null), AixmlComposer.PinnedTarget(target, 2026));
+        }
+        finally { AixmlComposer.WriteRelease.Value = null; }
+        Assert.Equal(2021, AixmlComposer.PinnedTarget(target, 2026).Release);
     }
 
     [Fact]

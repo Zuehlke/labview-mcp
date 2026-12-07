@@ -438,13 +438,23 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             var carrierXml = Path.Combine(work, "carrier.xml");
             await File.WriteAllTextAsync(carrierXml, doc.Root.ToString(), ct);
 
-            // ---- 2. composed in the class's save version, made a typedef
+            // ---- 2. composed in the version the private data control is ALREADY saved in, made a
+            // typedef. Not the project's pin: NI's provider writes the control in the running
+            // LabVIEW's version in a pinned project too, and composing at the pin refused every
+            // class created there (`versionMismatch`, acceptance F4, 2026-12-07). The class keeps
+            // the version it has; lvai_save_for_previous does not cover .lvclass files.
             var carrierVi = Path.Combine(work, "carrier.vi");
             var pinBefore = AixmlComposer.PinPath.Value;
+            var releaseBefore = AixmlComposer.WriteRelease.Value;
             AixmlComposer.PinPath.Value = classPath;
+            AixmlComposer.WriteRelease.Value = SaveVersions.Of(asVi) is { } own ? SaveVersions.Release(own) : null;
             string? refused;
             try { refused = await BackendRoute.ConvertAsync(connection, carrierXml, carrierVi, timeoutSeconds, ct); }
-            finally { AixmlComposer.PinPath.Value = pinBefore; }
+            finally
+            {
+                AixmlComposer.PinPath.Value = pinBefore;
+                AixmlComposer.WriteRelease.Value = releaseBefore;
+            }
             if (refused is not null || !File.Exists(carrierVi)) return (null, "composerRefused", refused ?? "no carrier written");
             if (SaveVersions.Of(carrierVi) is { } composedVersion && SaveVersions.Of(asVi) is { } oldVersion && composedVersion != oldVersion)
                 return (null, "versionMismatch", $"the private data control is saved as {oldVersion}, the composer wrote {composedVersion}");

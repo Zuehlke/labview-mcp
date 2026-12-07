@@ -211,6 +211,13 @@ and an agent read a re-save of a file that was 26.0 already as a fresh regressio
 which happened. A member of a library reads `pinFrom: "owner"` (it read `"listed"`, as if the
 project listed the file).
 
+**A file the call CREATED is a third case** (`created: true`, since 2026-12-07). Such a file did not
+exist when the call began, so it has no `was`. Until that day the warning counted it with the
+files that "were that new before the call already, so this call raised none". The branch
+acceptance read that on the new `.lvclass`, `.lvlib` and interface files of `lvai_create_class`,
+`lvai_create_interface` and `lvai_create_library` in a 25.0 project (F5). The warning now names
+each case it counts: created, raised, or that new already.
+
 ## 6. Save for Previous Version brings a re-saved VI back to the pin (measured 2026-11-20)
 
 The `pin20` fixture of §5 after its 26.0 save (`Boiler.vi` LVSR 26008000; its three typedef `.ctl`

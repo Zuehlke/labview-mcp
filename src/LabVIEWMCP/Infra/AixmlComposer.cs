@@ -304,6 +304,10 @@ internal static class AixmlComposer
     /// </summary>
     internal static (int? Release, string? Note) PinnedTarget(string viPath, int? wouldWrite)
     {
+        // an explicit release beats every pin: the file this composition becomes part of is
+        // already in that version (lvai_add_class_field's private data control, 2026-12-07)
+        if (WriteRelease.Value is { } forced)
+            return (wouldWrite is { } w && forced >= w) || forced < OldestTargetRelease ? (null, null) : (forced, null);
         viPath = PinPath.Value ?? viPath;
         var pin = SaveVersions.PinFor(viPath);
         if (pin is null && TargetProject.Value is { } named && File.Exists(named))
@@ -460,6 +464,17 @@ internal static class AixmlComposer
     /// version (2026-12-06).
     /// </summary>
     public static readonly AsyncLocal<string?> PinPath = new();
+
+    /// <summary>
+    /// The release the composer writes in this async flow, whatever any project pins, or null to
+    /// follow the pins. For a composition grafted into a file that is already saved in a version
+    /// other than its project's pin: NI's class provider writes the private data control in the
+    /// RUNNING LabVIEW's version even in a pinned project, and lvai_add_class_field's file route,
+    /// composing at the pin, refused every such class as `versionMismatch` (acceptance F4,
+    /// 2026-12-07). A release newer than the composer writes, or older than
+    /// <see cref="OldestTargetRelease"/>, is not honoured (the composer's own then).
+    /// </summary>
+    public static readonly AsyncLocal<int?> WriteRelease = new();
 
     /// <summary>
     /// The connector pane PATTERN a new VI is composed on in this async flow (`--default-pane`),

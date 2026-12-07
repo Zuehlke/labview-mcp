@@ -91,6 +91,40 @@ public sealed class AddClassFieldFileRouteTests : IDisposable
         Assert.Equal(XDocument.Parse(Encoding(before)).Descendants("Item").Count(), XDocument.Load(lvclass).Descendants("Item").Count());
     }
 
+    /// <summary>
+    /// A class in a project PINNED older than the LabVIEW that wrote its private data control - NI's
+    /// provider writes the running LabVIEW's version in a pinned project too. The route composed at the
+    /// pin and refused every such class as `versionMismatch` (acceptance F4, 2026-12-07); it composes in
+    /// the control's own version now, and the control keeps it.
+    /// </summary>
+    [Fact]
+    public async Task A_class_in_a_project_pinned_older_than_its_control_is_added_in_the_controls_version()
+    {
+        if (!Ready()) return;
+        var lvclass = Copy();
+        File.WriteAllText(Path.Combine(_dir, "Pinned.lvproj"), """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="25008000"><Property Name="NI.LV.All.SaveVersion" Type="Str">25.0</Property><Item Name="My Computer" Type="My Computer"><Item Name="Pump.lvclass" Type="LVClass" URL="../Pump/Pump.lvclass"/></Item></Project>
+            """);
+        Assert.Equal("25.0", SaveVersions.PinFor(lvclass)?.Version);
+        var controlVersion = ControlVersion(Text(lvclass));
+        Assert.NotEqual("25.0", controlVersion);
+
+        var answer = JsonNode.Parse(await new ClassFieldTools(null!).AddClassFieldAsync(
+            lvclass, fields: "int32.Retries=3", route: "file"))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        Assert.Equal(controlVersion, ControlVersion(Text(lvclass)));
+    }
+
+    private string ControlVersion(string text)
+    {
+        var ctl = Path.Combine(_dir, "pd-" + Guid.NewGuid().ToString("n")[..6] + ".ctl");
+        File.WriteAllBytes(ctl, Control(text));
+        return SaveVersions.Of(ctl)!;
+    }
+
     private static string Encoding(byte[] bytes) => new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true).ReadToEnd();
 
     [Fact]
