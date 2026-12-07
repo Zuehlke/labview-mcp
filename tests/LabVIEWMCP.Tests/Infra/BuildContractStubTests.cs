@@ -62,9 +62,9 @@ public class BuildContractStubTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "Gain.ctl"), "");
-            var entry = "{\"path\": \"Sub\\SP Scale.vi\", \"inputs\": [" +
+            var entry = "{\"path\": \"Sub/SP Scale.vi\", \"inputs\": [" +
                 "{\"name\": \"factor\", \"type\": \"double\", \"conIdx\": 1, \"connection\": \"required\", \"ctl\": \"Gain.ctl\"}," +
-                "{\"name\": \"offset\", \"type\": \"double\", \"conIdx\": 2, \"connection\": \"required\", \"ctl\": \"Types\\Missing.ctl\"}]}";
+                "{\"name\": \"offset\", \"type\": \"double\", \"conIdx\": 2, \"connection\": \"required\", \"ctl\": \"Types/Missing.ctl\"}]}";
             var doc = BuildContract.Parse($"{{ \"vis\": [{entry}] }}", Path.Combine(dir, "build-contract.json"));
             var vi = doc.Vis[0];
             Assert.Equal(Path.Combine(dir, "Gain.ctl"), vi.Inputs[0].Ctl);
@@ -92,7 +92,7 @@ public class BuildContractStubTests
     public void VerifyComparesTheTypedefBinding()
     {
         var vi = Doc("{\"path\": \"A.vi\", \"inputs\": [{\"name\": \"factor\", \"type\": \"double\", \"conIdx\": 1, " +
-                     "\"connection\": \"required\", \"ctl\": \"Types\\Gain.ctl\"}]}").Vis[0];
+                     "\"connection\": \"required\", \"ctl\": \"Types/Gain.ctl\"}]}").Vis[0];
         List<string> Against(string? ctl) =>
             BuildContract.Compare(vi, [new ViTerminals.Terminal("factor", "double", 1, "required", ctl)], []);
 
