@@ -65,7 +65,7 @@ public sealed class RemoveFromLibraryFileRouteTests : IDisposable
             {
                 var names = record.Elements("LinkSaveQualName").Elements("String").Select(s => s.Value);
                 var library = record.Elements("VILSPathRef").Elements("String").Select(s => s.Value);
-                facts.Add($"{block} {record.Name} [{string.Join(",", names)}] lib [{string.Join(",", library)}]");
+                facts.Add($"{block} {record.Name} flag {(string?)record.Attribute("LinkSaveFlag")} [{string.Join(",", names)}] lib [{string.Join(",", library)}]");
             }
         foreach (var td in main.Descendants("TypeDesc").Where(t => (string?)t.Attribute("Type") == "TypeDef"))
             facts.Add("typedef [" + string.Join(",", td.Elements("Label").Select(l => (string?)l.Attribute("Text"))) + "]");

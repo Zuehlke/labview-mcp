@@ -9,8 +9,9 @@ namespace LabVIEWMcp.Tools;
 /// THE MEMBERSHIP FILE ROUTE (2026-12-06), shared by lvai_add_to_class and lvai_add_to_library:
 /// what LabVIEW's add and its saves write, written with no LabVIEW. A bare item in the owner file
 /// (<see cref="OwnerXmlEdit.AddItems"/>), LIBN in each added file, the owner prepended to the
-/// qualified names of a caller's link records and to every file's typedef labels
-/// (scripts/pylv-add-to-class.py). Measured on both owners that day: a class and a library get the
+/// qualified names of a caller's link records and to every file's typedef labels, and a member's
+/// bare links to another member saved RELATIVE, LinkSaveFlag 2 (scripts/pylv-add-to-class.py;
+/// left at 0, a caller from outside the project read Error 7, Bad Linkage - 2026-12-07, docs/library-creation.md §8a). Measured on both owners that day: a class and a library get the
 /// same edits (docs/lvclass-creation.md §10g, docs/library-creation.md §8). Every file is composed
 /// first and written only when all of them were; a failed verify puts every old file back.
 /// </summary>
@@ -70,7 +71,10 @@ internal static class OwnerMembershipFileRoute
             return (null, "viInMemory", $"LabVIEW holds '{held.Path}' in memory ({memory.Held[held.Path].Context} instance)");
 
         var ownerName = Path.GetFileName(ownerPath);
-        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "add-to-owner", Guid.NewGuid().ToString("N")[..12]);
+        // the owner's members before the add: an item's link to one of them is a sibling link too
+        var members = Names(owner.Items.Select(i => i.ResolvedPath).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+        var work =Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "add-to-owner", Guid.NewGuid().ToString("N")[..12]);
         var py = new PyLabviewTools(connection);
         var composed = new List<(FileEdit Edit, string Rebuilt, JsonNode? Answer)>();
         try
@@ -84,6 +88,7 @@ internal static class OwnerMembershipFileRoute
                         ["owner"] = ownerName,
                         ["ownerPath"] = ownerPath,
                         ["items"] = Names(request.Items),
+                        ["members"] = members.DeepClone(),
                         ["insideOwner"] = edit.InsideOwner,
                         ["addLibn"] = edit.AddLibn,
                     }, Path.Combine(work, i.ToString(System.Globalization.CultureInfo.InvariantCulture)), timeoutSeconds, ct);
@@ -154,6 +159,7 @@ internal static class OwnerMembershipFileRoute
                 ["placedIn"] = placed,
                 ["callersRewritten"] = Of("caller"),
                 ["membersRelabelled"] = Of("member"),
+                ["siblingLinks"] = composed.Sum(c => c.Answer?["siblingLinks"]?.GetValue<int>() ?? 0),
                 ["projectEntriesDropped"] = Names(verified ? dropped : []),
                 ["problems"] = Names(problems),
                 ["filesChanged"] = Names(verified

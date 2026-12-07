@@ -66,7 +66,7 @@ public sealed class AddToClassFileRouteTests : IDisposable
                 var names = record.Elements("LinkSaveQualName").Elements("String").Select(s => s.Value).ToList();
                 if (record.Name == "VILB" || names.LastOrDefault() is not ("Mode.ctl" or "Helper.vi")) continue;
                 var library = record.Elements("VILSPathRef").Elements("String").Select(s => s.Value);
-                facts.Add($"{block} {record.Name} [{string.Join(",", names)}] lib [{string.Join(",", library)}]");
+                facts.Add($"{block} {record.Name} flag {(string?)record.Attribute("LinkSaveFlag")} [{string.Join(",", names)}] lib [{string.Join(",", library)}]");
             }
         foreach (var td in main.Descendants("TypeDesc").Where(t => (string?)t.Attribute("Type") == "TypeDef"))
         {

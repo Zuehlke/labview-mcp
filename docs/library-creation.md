@@ -258,6 +258,44 @@ Not measured: `lvai_create_library` with `itemsJson`. That call closes the proje
 so the add now takes the file route there too.
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-library/` (`before` and `labview`).
 
+### 8a. A link between two members is saved RELATIVE: `LinkSaveFlag 2` (2026-12-07)
+
+**The symptom.** The ATM AF cold build (`docs/cold-build-atm-af-cold-1.md` §3.3) put 19 composed
+VIs into `ATM.lvlib`: `lvai_create_library` with `itemsJson`, then `add_to_library`
+`scope: "private"`, both on the file route. Every member read `execState 1`, through the project
+and loaded alone. The Caraya runner, which calls the members from test VIs outside the library,
+stopped with `Error 7, Bad Linkage "…\Test Update Balance.vi"`. It ran only after LabVIEW had
+re-saved the members.
+
+**What LabVIEW writes.** The flag of a link record was missing from what §8 listed:
+- **A member's link to another member** keeps its bare name (`Helper.vi`), and its records (`VIVI`,
+  `IUVI`, `VICC`, `TDCC`) get `LinkSaveFlag 2`. With 2 the name is RELATIVE to the file's own
+  qualified name, so `Lib.lvlib:Inner.vi` reads `Helper.vi` as `Lib.lvlib:Helper.vi`.
+- **This holds for a class as well.** In the fixture saves of that day, `Inner.vi` went from 0 to 2
+  in `add-to-library/labview`, and `Helper.vi` reads 2 in both `add-to-library/labview` and
+  `add-to-class/labview`.
+- **The route wrote 0.** It left the bare name, so the name was ABSOLUTE and named a loose VI that
+  no longer exists.
+- **The comparison missed it.** The test compared names, library paths and labels, but not the flag.
+
+**The route now:** `scripts/pylv-add-to-class.py` sets 2 on every record of a member that points at
+an item or at a member the owner already had (`members` in its spec), where the name is bare and
+the flag is 0, and answers `siblingLinks`. A QUALIFIED name keeps or gets 0: in a removal (§9) the
+leaving VI's links to the members that stay get the owner prefixed and go back to 0, because 2
+would read them relative to a loose file's name. That is the case in which LabVIEW died on load
+(`aixml2vi.py`, the call composer, t50_call 2026-10-11). The tests compare the flag now
+(`AddToLibraryFileRouteTests`, `AddToClassFileRouteTests`, `RemoveFromLibraryFileRouteTests`).
+
+**A/B on a copy of the AF build** (`C:\Temp\LVMCP_LinkFlag_AF`, LabVIEW restarted before each run):
+
+| state of the 44 sibling link records in the 19 members | Caraya runner |
+|---|---|
+| set back to 0, `VILinkField4` 1, as the route left them | `Error 7, Bad Linkage "…\Test Update Balance.vi"`, no report |
+| then through the corrected script, with no LabVIEW save | 59/59 |
+
+`VILinkField4` was 2 on the `VIVI` records after LabVIEW's re-save and 1 after its add (the fixture).
+The script leaves it, and both runs above read 1.
+
 ## 9. `lvai_remove_from_library` in the FILE (2026-12-06)
 
 **`lvai_remove_from_library` writes the removal into the files with no LabVIEW by default.** If

@@ -5,7 +5,8 @@ the owner that links to one, or a caller outside the owner.
     python -I pylv-add-to-class.py <main.xml> <the file's own path> <spec.json>
 
 spec.json: {"owner": "Pump.lvclass", "ownerPath": "C:\\p\\Pump\\Pump.lvclass",
-            "items": ["C:\\p\\Mode.ctl", "C:\\p\\Helper.vi"], "insideOwner": true, "addLibn": true}
+            "items": ["C:\\p\\Mode.ctl", "C:\\p\\Helper.vi"], "members": ["C:\\p\\Pump\\Run.vi"],
+            "insideOwner": true, "addLibn": true}
 
 `insideOwner`: the file is (or becomes) a member of the owner, so its links to the items keep bare
 names; `addLibn`: the file is one of the items and gets its LIBN.
@@ -24,7 +25,13 @@ saves the caller Use.vi, read off its saves of 2026-12-06 (docs/lvclass-creation
   "Pump.lvclass", "Mode.ctl";
 - a link record from a file OUTSIDE the owner to an added file gets the owner in its qualified
   name ([Pump.lvclass, Helper.vi]) and, where the record carries one (TDCC, IUVI), a library path
-  pointing at the owner file; a link between two members keeps the bare name.
+  pointing at the owner file; a link between two members keeps the bare name, and LabVIEW saves it
+  with LinkSaveFlag 2 - the bare name RELATIVE to the file's own qualified name. The script does the
+  same for every record of a member (`insideOwner`) that points at an item or at one of `members`
+  (the owner's members before the add) - counted as `siblingLinks`. Left at 0 the bare name is
+  ABSOLUTE: a project load relinks it in silence, a caller loaded from outside the project answered
+  Error 7, Bad Linkage (ATM AF cold 1, 2026-12-07; docs/library-creation.md §8a). A QUALIFIED name
+  goes back to 0 (a removal, a caller outside), since 2 would read it relative too.
 
 A library gets the same edits, with its name in place of the class's (Lib.lvlib, measured the same
 day, docs/library-creation.md §8); lvai_add_to_library's file route runs this script too.
@@ -33,7 +40,7 @@ Not written (LabVIEW writes them on its next save; a composed class method carri
 and loads, 2026-11-29): the VILB link to the owner and a member VI's VICC to the class's private
 data control.
 
-Prints {"file", "libn", "links", "labels"}. Refuses (exit 2, `CANNOT SET (<kind>): ...`) a member
+Prints {"file", "libn", "links", "labels", "siblingLinks"}. Refuses (exit 2, `CANNOT SET (<kind>): ...`) a member
 that already names an owner.
 """
 import json
@@ -76,7 +83,7 @@ def patch(main_xml, own_path, spec):
     library_path = spec.get("libraryPath", True)
     tree = ET.parse(main_xml)
     main = tree.getroot()
-    result = {"file": os.path.basename(own_path), "libn": False, "links": 0, "labels": 0}
+    result = {"file": os.path.basename(own_path), "libn": False, "links": 0, "labels": 0, "siblingLinks": 0}
 
     if remove_libn:
         libn = main.find("LIBN")
@@ -106,15 +113,34 @@ def patch(main_xml, own_path, spec):
         main.insert(0, libn)
         result["libn"] = True
 
+    # the owner's members once the add is done: a member's link to any of them is a SIBLING link
+    siblings = set(items) | {norm(p) for p in spec.get("members", [])}
     for block in ("LIvi", "LIfp", "LIbd"):
         for rec in main.findall(block + "/Section/*/*"):
             target = link_target(rec.find("LinkSavePathRef"), own_path)
-            if target is None or norm(target) not in items:
+            if target is None:
                 continue
-            if inside:
-                continue            # a link between two members keeps the bare name
+            if inside and not remove_libn:
+                # a link between two members keeps the bare name, which LabVIEW saves RELATIVE to
+                # the caller's own qualified name: LinkSaveFlag 2 on every record (VIVI, IUVI, VICC,
+                # TDCC). Left at 0 the bare name is ABSOLUTE and names a loose VI that no longer
+                # exists: a project load relinked it, a caller loaded from outside the project
+                # (a Caraya runner) answered Error 7, Bad Linkage (ATM AF cold 1, 2026-12-07)
+                if norm(target) in siblings and rec.get("LinkSaveFlag") == "0" and rec.tag != "VILB":
+                    qual = rec.find("LinkSaveQualName")
+                    names = [s.text or "" for s in qual.findall("String")] if qual is not None else []
+                    if len(names) == 1:
+                        rec.set("LinkSaveFlag", "2")
+                        result["siblingLinks"] += 1
+                continue
+            if norm(target) not in items:
+                continue
             qual = rec.find("LinkSaveQualName")
             names = [s.text or "" for s in qual.findall("String")] if qual is not None else []
+            # a qualified name is ABSOLUTE: LinkSaveFlag 0 (2 would read it relative to the file's
+            # own name, and LabVIEW died loading a loose caller that way, t50_call 2026-10-11)
+            if rec.get("LinkSaveFlag") == "2" and rec.tag != "VILB":
+                rec.set("LinkSaveFlag", "0")
             if names[:1] == [owner]:
                 continue
             for s in list(qual):
