@@ -325,25 +325,14 @@ internal static class BuildContract
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)
         {
-            var pattern = vi.PanePattern ?? (vi.IsClassMember ? 4815 : doc.PanePattern ?? stationPattern);
-
-            // The generator widens the pane by itself when the AIXML names a conIdx the default
-            // pattern lacks - measured 2026-09-25, conIdx up to 19 came out on 4834 (CLAUDE.md).
-            // The contract follows it rather than reporting every terminal as off the pane; the
-            // ATM build's Find Account.vi and ATM Step.vi are both on 4834 that way.
-            if (vi.PanePattern is null && !vi.IsClassMember && pattern is { } station &&
-                vi.Kind == KindNew && vi.Terminals.Any(t => t.ConIdx is not null))
+            var pattern = EffectivePattern(vi, doc, stationPattern, out var widenedFrom);
+            if (widenedFrom is { } station)
             {
                 var used = vi.Terminals.Where(t => t.ConIdx is not null).Select(t => t.ConIdx!.Value).ToList();
-                if (ConnectorPane.ConIdxNotOnPattern(used, station).Count > 0 &&
-                    ConnectorPane.ConIdxNotOnPattern(used, WidenedPattern).Count == 0)
-                {
-                    pattern = WidenedPattern;
-                    warnings.Add(new Finding("warning", "patternWidened", vi.Path, null,
-                        $"conIdx {string.Join(", ", ConnectorPane.ConIdxNotOnPattern(used, station))} are not slots " +
-                        $"of {station}, so the generator puts this VI on {WidenedPattern}; checked against that.",
-                        $"write \"panePattern\": {WidenedPattern} on the entry to say so"));
-                }
+                warnings.Add(new Finding("warning", "patternWidened", vi.Path, null,
+                    $"conIdx {string.Join(", ", ConnectorPane.ConIdxNotOnPattern(used, station))} are not slots " +
+                    $"of {station}, so the generator puts this VI on {WidenedPattern}; checked against that.",
+                    $"write \"panePattern\": {WidenedPattern} on the entry to say so"));
             }
             if (pattern is { } p) patternOf[vi.Index] = p;
 
@@ -370,6 +359,141 @@ internal static class BuildContract
 
         var waves = Waves(doc, edges, errors);
         return new PlanResult(errors, warnings, waves, patternOf);
+    }
+
+    /// <summary>
+    /// The connector pane PATTERN the VI ends up on: its own, a class member's 4815, the
+    /// contract's, else the station's - widened to <see cref="WidenedPattern"/> when a conIdx is
+    /// not a slot of the station's, as the generator widens it by itself (measured 2026-09-25,
+    /// conIdx up to 19 came out on 4834; CLAUDE.md). The ATM build's Find Account.vi and ATM
+    /// Step.vi are both on 4834 that way. <paramref name="widenedFrom"/> is the station pattern
+    /// when it was widened. A contract STUB must land on this same pattern: a caller linked to a
+    /// stub on another pattern is "Bad linkage" once the real VI replaces it (CLAUDE.md, "a
+    /// wrong-looking pane is often the PATTERN").
+    /// </summary>
+    internal static int? EffectivePattern(Vi vi, Document doc, int? stationPattern, out int? widenedFrom)
+    {
+        widenedFrom = null;
+        var pattern = vi.PanePattern ?? (vi.IsClassMember ? 4815 : doc.PanePattern ?? stationPattern);
+        if (vi.PanePattern is null && !vi.IsClassMember && pattern is { } station &&
+            vi.Kind == KindNew && vi.Terminals.Any(t => t.ConIdx is not null))
+        {
+            var used = vi.Terminals.Where(t => t.ConIdx is not null).Select(t => t.ConIdx!.Value).ToList();
+            if (ConnectorPane.ConIdxNotOnPattern(used, station).Count > 0 &&
+                ConnectorPane.ConIdxNotOnPattern(used, WidenedPattern).Count == 0)
+            {
+                widenedFrom = station;
+                return WidenedPattern;
+            }
+        }
+        return pattern;
+    }
+
+    // ------------------------------------------------------------------ stubs
+
+    /// <summary>
+    /// Why no contract STUB is written for this VI, or null when one may be. A stub is a VI with
+    /// the contract's pane and no logic, written before the builders start, so a CALLER can be
+    /// composed against it at once and every builder of the application runs in parallel - the
+    /// real VI later replaces the stub at the same path, and the caller's link holds (measured
+    /// 2026-12-07, docs/build-contract.md §9). Only what that measurement covered is stubbed.
+    /// </summary>
+    internal static string? StubRefusal(Vi vi)
+    {
+        if (vi.Kind != KindNew)
+            return $"kind \"{vi.Kind}\": only a VI this build creates from scratch is stubbed";
+        if (vi.Owner is { Length: > 0 })
+            return $"owned by {vi.Owner}: a library or class member as a stub is not measured";
+        if (vi.Terminals.FirstOrDefault(t => t.Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))
+            is { } cls)
+            return $"terminal '{cls.Name}' is a class object: not measured as a stub";
+        if (vi.Terminals.FirstOrDefault(t => t.Type.Length == 0) is { } untyped)
+            return $"terminal '{untyped.Name}' has no type";
+        return null;
+    }
+
+    /// <summary>Line of the stub's diagram comment (under 45 chars).</summary>
+    public const string StubComment = "Contract stub - its builder replaces it";
+
+    /// <summary>
+    /// How a stub's VI description begins - and how a stub FILE is recognised: LabVIEW keeps the VI
+    /// description as plain text in the file (unlike the compressed diagram), so a byte search
+    /// needs neither LabVIEW nor pylabview.
+    /// </summary>
+    public const string StubDescriptionPrefix = "Contract stub of ";
+
+    /// <summary>
+    /// Whether the file at <paramref name="viPath"/> is a contract stub. lvai_generate_vi treats
+    /// one as a NEW VI: a stub is a placeholder for the builder's first version, so the new-VI pane
+    /// rules apply to that version and nothing of the stub is kept.
+    /// </summary>
+    internal static bool IsStubFile(string viPath)
+    {
+        try
+        {
+            var info = new FileInfo(viPath);
+            if (!info.Exists || info.Length > 256 * 1024) return false;   // a stub is a few KB
+            var bytes = File.ReadAllBytes(viPath);
+            var marker = System.Text.Encoding.ASCII.GetBytes(StubDescriptionPrefix);
+            return bytes.AsSpan().IndexOf(marker) >= 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>
+    /// The stub as AIXML: every pane terminal of the contract entry with its name, type, conIdx and
+    /// connection, at the type's default value, and nothing else - except `error in` wired to
+    /// `error out`, so a caller run against the stub passes its error chain on. Outputs are left
+    /// unwired: their default is what the stub answers.
+    /// </summary>
+    internal static string StubAixml(Vi vi)
+    {
+        const int uidBase = 4200;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.Append("<VI _name=\"").Append(Xml(vi.FileName)).Append("\" description=\"")
+          .Append(StubDescriptionPrefix).Append(Xml(vi.FileName))
+          .Append(": the pane of build-contract.json and no logic. Its builder replaces it.")
+          .AppendLine("\">");
+
+        var errorIn = vi.Inputs.FirstOrDefault(t => t.Name == "error in" && Normalise(t.Type) == Normalise(ErrorClusterType));
+        var errorOut = vi.Outputs.FirstOrDefault(t => t.Name == "error out" && Normalise(t.Type) == Normalise(ErrorClusterType));
+        var chain = errorIn is not null && errorOut is not null;
+
+        var uid = uidBase;
+        var errorInUid = 0;
+        foreach (var t in vi.Inputs)
+        {
+            var id = uid++;
+            var wired = chain && ReferenceEquals(t, errorIn);
+            if (wired) errorInUid = id;
+            sb.Append("  <Control _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t))
+              .Append(" description=\"\" outputs=\"value:").Append(wired ? $"{id}.value" : "")
+              .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
+              .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
+        }
+        sb.Append("  <FreeLabel comment=\"").Append(StubComment).Append("\" uid=\"").Append(uid++)
+          .AppendLine("\" uid_parent=\"root\"/>");
+        foreach (var t in vi.Outputs)
+        {
+            var id = uid++;
+            var wired = chain && ReferenceEquals(t, errorOut);
+            sb.Append("  <Indicator _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t))
+              .Append(" description=\"\" inputs=\"value:").Append(wired ? $"{errorInUid}.value" : "")
+              .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
+              .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
+        }
+        sb.AppendLine("</VI>");
+        return sb.ToString();
+
+        // an omitted connection is written omitted: LabVIEW then makes it required, exactly as
+        // the builder's VI from the same entry will be (plan refuses that for an output)
+        static string Pane(Terminal t) =>
+            (t.ConIdx is { } c ? $" conIdx=\"{c}\"" : "") +
+            (t.Connection is { Length: > 0 } k ? $" connection=\"{k}\"" : "");
+
+        static string Xml(string text) =>
+            text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
     }
 
     /// <summary>

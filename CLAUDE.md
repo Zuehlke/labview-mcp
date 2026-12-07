@@ -36,8 +36,12 @@ agent** (the user's decision of 2026-11-01). `build-contract.json` in the build 
 VI with its path, owner, builder, connector pane and callees; `lvai_check_build_contract mode=plan`
 checks it without LabVIEW and answers the build WAVES. Every builder gets the contract path and
 its `builder` name, asks for its own part with `forBuilder` (never reads the whole file) and
-implements against it, the main-VI agent authors its scaffold in parallel with wave 0, and
-`mode=verify` gates each wave before the next is built. `docs/build-contract.md`.
+implements against it, and `mode=verify` gates each VI before its callers rely on it. Since
+2026-12-07 `lvai_generate_contract_stubs` writes a stub with the contract's pane for every
+called VI first, so EVERY builder starts at once: a caller composed against a stub keeps its
+link when the real VI replaces it (measured; until then the waves ran one after another and the
+main-VI agent only authored its scaffold in parallel). A caller's run waits for real callees.
+`docs/build-contract.md` §9.
 
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
 standalone VI stays loose; existing code is never moved into or out of a library unasked. The
@@ -79,7 +83,11 @@ each its own folder (`<project>\Tests\<ClassName>\`) and say so in its prompt.
 **PARALLEL AGENTS SHARE ONE LabVIEW, SO NO AGENT MAY OPEN OR CLOSE A PROJECT OR SWAP.** A project
 is global to the instance, and a close SAVES LabVIEW's copy over the `.lvproj`. Agents GENERATE; the
 orchestrator opens projects, SWAPS and lists VIs (`lvai_add_vis_to_project`, never by hand).
-Build by DEPENDENCY: leaf VIs in parallel with no project open, then one agent for the callers.
+Build by DEPENDENCY with NO project open, between waves too: on pylabview a caller resolves its
+callees BY FILE (`projectPath`/`searchDirs` on the generating call, nothing opened; issue #163),
+so a builder starts as soon as ITS callees exist and are verified - until 2026-12-07 this said
+"then one agent for the callers", and the brief had the orchestrator open the project after each
+wave, which the gRPC converter needed (a callee LOADED) and the composer does not.
 The server ENFORCES it: `lvai_open_file` with a project and `lvai_close_active_project` are
 refused (`projectChangeWhileParallel`) while top-level tool calls overlap or overlapped in the last
 60 s (`ParallelCalls`; an agent's project open crashed LabVIEW on 2026-11-11). A tool's INTERNAL close
@@ -145,7 +153,9 @@ report as information and call it.
   `.ctl` - composing the plug-in object directly does not load). `docs/imaq-support.md`.
 - **A VI inside an `.llb` is not a reason to give up** - search for it and try the call.
 - **A path never resolves**, in any spelling.
-- **Project-local code resolves by bare name once it is LOADED** (`lvai_open_file`, through its
+- **Project-local code resolves BY FILE on pylabview**: near the caller, or anywhere the project
+  lists with `projectPath` on the generating call - nothing is opened (`docs/aixml-backends.md`,
+  issue #163). On grpc it resolves by bare name once it is LOADED (`lvai_open_file`, through its
   project when one is active). `ValidateAIXML` still refuses it, so use `lvai_generate_vi`, which
   converts past an `Unsupported SubVI` refusal and gates on executability. A `.ctl` is never a
   `Call` target. `docs/aixml-call-loaded-vi.md`.

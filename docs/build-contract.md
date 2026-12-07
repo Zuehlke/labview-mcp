@@ -127,15 +127,24 @@ wave.
       paths: a PDF read by an agent cost about 139 k characters each time, 40 times in 94 runs.
    2. Write `build-contract.json`.
    3. Run `lvai_check_build_contract mode=plan` until `ok`.
-2. **Spawn wave 0's builders** with the contract path and their `builder` name; each starts with
-   `mode=plan forBuilder=<name>`.
+2. **Write the stubs** with `lvai_generate_contract_stubs` (no LabVIEW, since 2026-12-07, §9):
+   every VI another contract VI calls gets a stub with its pane at its path. Then **spawn every
+   builder at once** with the contract path and its `builder` name; each starts with
+   `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
+   terminal, not `new`) is built first, and its callers wait for it as in the waves below.
 3. **At the same time, spawn the main-VI builder** to author its scaffold against the contract.
-   It writes AIXML and plans the graft, and does not generate until its callees exist.
+   It writes AIXML and plans the graft, and generates against its callees' stubs at once (or,
+   for a callee without one, once it exists).
 4. **After each wave:**
    1. Run `mode=verify` with that wave's VIs.
    2. If a VI differs, fix the VI, or change the contract and tell every builder whose VIs call
       it.
    3. Never build the next wave against a VI that differs.
+   4. Open NO project between waves. On pylabview a caller resolves its callees by file
+      (`projectPath` on the generating call, nothing opened, issue #163), so a next-wave builder
+      starts as soon as ITS OWN callees are verified, not when the whole wave is. Until
+      2026-12-07 the orchestrator opened the project after each wave, which only NI's converter
+      (grpc) needed: it resolves a project VI only once it is loaded.
 5. **Test builders** take the contract too: their subjects' panes come from it, and their calls
    use the qualified names it prescribes.
 
@@ -291,3 +300,45 @@ status reads, the knowledge tools, `lvai_check_aixml`, `lvai_check_build_contrac
 `lvai_audit_files` beside `lvai_exec_state` with no agent left running, and its own project close
 was refused for the full 60 s window. Replayed in
 `ParallelCallsTests.The_offline_audit_beside_an_exec_state_does_not_block_the_close`.
+
+## 9. Measured: a contract stub in place of a callee (2026-12-07)
+
+The question: can every builder start at once, with the callers composed against STUBS written
+from the contract's panes, and each stub then replaced in place by its builder's real VI? That
+would collapse the waves; the critical path would be the slowest builder, not the sum of the waves.
+
+Fixture `C:\Temp\StubProbe\`, pylabview, LabVIEW 2026 32-bit, nothing of it loaded before:
+`Sub\SP Scale.vi` (x, factor, `error in` -> y, `error out`; pane 4833) and `Main\SP Caller.vi`,
+which calls it by bare name (found near the caller, no project).
+
+| step | result |
+|---|---|
+| generate the STUB (y left 0, error passed through) | `ok`, `executable: true` |
+| generate the caller against the stub | `ok`, `executable: true`; afterwards nothing of it in memory (`lvai_vis_in_memory`) |
+| run the caller, x=2, factor=3 | y = 0 - the stub answers |
+| arm A: regenerate `SP Scale.vi` as the REAL VI (x*factor) at the same path, same pane, nothing loaded | `ok` |
+| arm A: caller `lvai_exec_state`, then run (2, 3) and (-1.5, 4) | `execState 1`, no linker error; y = 6 and -6. The caller was NOT regenerated, and its file is byte-identical before and after |
+| arm B: the caller HELD in LabVIEW (an ActiveX `GetVIReference` from another process; the stub then loaded as its subVI), regenerate the stub | refused, `staleInMemory`, nothing written |
+
+So the link of a caller to a VI whose file is replaced with the SAME connector pane survives
+untouched, and the one hazard - LabVIEW serving the old copy - is refused by `lvai_generate_vi`
+instead of happening in silence. A caller's generate gate does not keep the callee loaded.
+
+What follows for the workflow, and what is NOT measured yet:
+
+- a caller's executability is checked against the stub, its BEHAVIOUR only once its callees are
+  real: a run or a test of a caller belongs after the last callee is in;
+- a callee whose pane DIFFERS from the stub's (a builder deviating from the contract) is not
+  measured; `mode=verify` per VI is the gate for it;
+- not measured: a typedef on the pane (stub unbound, real bound or the reverse), a callee in a
+  library or class, and the race of a callee being written while another agent's `exec_state`
+  loads its caller - that one would answer `staleInMemory` to the callee's builder, who retries.
+
+Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
+nothing against a contract with errors; it stubs only VIs some contract VI calls, `kind: new`, not
+owned, with no class-typed terminal; it never overwrites a file; and it puts each stub on the
+pattern the builder's VI will get (`EffectivePattern`: the entry's, the contract's, or the
+station's widened to 4834 for a conIdx past 15). A stub's description begins `Contract stub of`,
+which LabVIEW keeps as plain text in the file, and `lvai_generate_vi` then treats the path as a
+NEW VI (`BulkTools.PanePolicyFor`): the builder's first version gets the new-VI pane rules, and a
+stub's blank icon is not kept.

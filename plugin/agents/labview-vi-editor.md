@@ -514,7 +514,9 @@ the whole workflow is possible.
    empty VI — regenerating from it would replace the user's VI with nothing. Stop.
 2. `lvai_validate_aixml` on that **untouched** export.
 
-Step 2 is the decisive one, and what it decides CHANGED on 2026-09-25. **`ValidateAIXML` never
+Step 2 is the decisive one, and what it decides CHANGED on 2026-09-25. (This paragraph is NI's
+converter, `grpc`. On `pylabview`, the default, your own callees resolve BY FILE - pass
+`projectPath` to `lvai_generate_vi` and open nothing; "On `pylabview`" point 2.) **`ValidateAIXML` never
 resolves your own code** - not by bare name, not by path, not library-qualified - so a VI that calls
 a project-local subVI is always refused here. But **`ConvertAIXMLToVI` resolves a project VI by its
 bare name once that VI is LOADED** (`docs/aixml-call-loaded-vi.md`), and `lvai_generate_vi` converts
@@ -591,7 +593,8 @@ Only for what you are **adding**. Route first:
 
 **The VI's own project first** (the user's rule of 2026-11-11): list the project's VIs
 (`lvai_describe_project`, or Glob `*.vi` beside the VI) and read the terminals of every candidate.
-A fit is called by name once loaded through the project - rebuilding what the project holds is
+A fit is called by name - on `pylabview` by file with `projectPath` on the generating call, on
+`grpc` once loaded through the project - rebuilding what the project holds is
 the same failure as rebuilding a palette VI. Then the palette, two to four different query words.
 A hit is the design. Nothing there → examples. Nothing there either → build it from primitives,
 and record *why*.
@@ -1041,8 +1044,13 @@ report, and if the VI does not load there, stop and say so - do not switch to
    `lvai_set_event_data_fields`); those tools would reach NI's service.
 2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
    beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Keep a project's VIs in one tree. Do not open callees with
-   `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses a VI.
+   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
+   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
+   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
+   loaded project: in a parallel build do not wait for anyone to open a project, and use no
+   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
+   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
+   a VI.
 3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
    `errorCode 0` means the composer CAN build the document; executability and a run stay the
    verdict, as always.
@@ -1196,7 +1204,7 @@ the `Event Data Node` - so there the documented route stands: a labelled placeho
 into a PRIM input, plus `lvai_set_event_data_fields` as a third build step. Do not generalise the
 shortcut past front-panel events; the two cases look alike on a diagram and are not.
 
-**A REGENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.**
+**A REGENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.** On `pylabview`, the default, this paragraph and the placeholder fallback below are NI's converter's route (`grpc`): there a callee resolves BY FILE ("On `pylabview`" point 2), and a callee that exists on disk needs no open, no placeholder and no swap. Never opening or closing a project while other agents run still holds on both.
 This paragraph said until 2026-09-25 that `lvai_placeholder_subvi` plus `lvai_swap_subvis` was the
 ONLY route; that is superseded. Open each callee through its project with `lvai_open_file`, write
 `<Call target="Find Account.vi" .../>`, and regenerate with `lvai_generate_vi`: `ValidateAIXML`

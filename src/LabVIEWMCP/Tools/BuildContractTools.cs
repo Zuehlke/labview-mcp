@@ -170,6 +170,150 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         }
     }
 
+    // ------------------------------------------------------------------ stubs
+
+    [McpServerTool(Name = "lvai_generate_contract_stubs", Destructive = false, OpenWorld = false,
+                   Title = "Write a stub VI for every called VI of a build contract")]
+    [Description("""
+        Build: write a STUB for every VI of a build contract that another contract VI calls - the
+        contract's pane (names, types, conIdx, connection, pattern), `error in` wired to
+        `error out`, no logic - so EVERY builder can start at once: a caller is composed against
+        its callees' stubs, and each builder's lvai_generate_vi replaces its own stub at the same
+        path. The caller's link holds (measured, docs/build-contract.md §9), so the waves collapse.
+        A caller's BEHAVIOUR - a run, a test - is checked only once its callees are real.
+        Composed in the file, NO LabVIEW; the contract must pass mode=plan first. Never overwrites
+        a file (`exists`). Not stubbed, and built in waves as before: a library or class member,
+        a class-typed terminal, kind other than `new`, a VI nobody calls (`skipped` says which).
+        Run it once, before spawning the builders.
+        """)]
+    public async Task<string> GenerateContractStubsAsync(
+        [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
+        [Description("The VIs to stub, one per line, as contract paths or names. Empty: every called VI")]
+        string? vis = null,
+        [Description("Local budget in seconds per stub")] int timeoutSeconds = 120,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(contractPath))
+            return Json.Error("fileNotFound", $"No contract at '{contractPath}'.", new { contractPath });
+
+        BuildContract.Document doc;
+        try { doc = BuildContract.Parse(await File.ReadAllTextAsync(contractPath, ct), contractPath); }
+        catch (ArgumentException e) { return Json.Error("badContract", e.Message, new { contractPath }); }
+
+        var station = StationPaneDefault.ForNewViHere();
+        var plan = BuildContract.Plan(doc, station.Pattern, InstallationNamesake);
+        if (plan.Errors.Count > 0)
+            return Json.Error("contractHasErrors",
+                $"The contract has {plan.Errors.Count} error(s); no stub is written against a contract that " +
+                "fails mode=plan. Run lvai_check_build_contract mode=plan and fix them.",
+                new { contractPath, errors = plan.Errors.Select(f => f.ToJson().ToJsonString()).ToArray() });
+
+        var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
+                                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var called = new HashSet<int>();
+        foreach (var caller in doc.Vis)
+            foreach (var call in caller.Calls)
+                if (BuildContract.Resolve(doc, byQualified, call) is { Count: 1 } hit)
+                    called.Add(hit[0].Index);
+
+        var named = Lines(vis).ToList();
+        List<BuildContract.Vi> selected;
+        if (named.Count == 0)
+            selected = [.. doc.Vis];
+        else
+        {
+            selected = [];
+            foreach (var name in named)
+            {
+                var hit = BuildContract.Resolve(doc, byQualified, name);
+                if (hit is not { Count: 1 })
+                    return Json.Error("badArguments",
+                        $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : "ambiguous - name it by its qualified name")}.",
+                        new { name });
+                selected.Add(hit[0]);
+            }
+        }
+
+        AixmlComposer.Setup? setup = null;
+        var stubbed = new JsonArray();
+        var skipped = new JsonArray();
+        var failed = new JsonArray();
+        var folder = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "contract-stubs");
+
+        foreach (var vi in selected)
+        {
+            string? reason = BuildContract.StubRefusal(vi);
+            if (reason is null && named.Count == 0 && !called.Contains(vi.Index))
+                reason = "no VI of the contract calls it, so no builder waits for it";
+            if (reason is null && File.Exists(vi.FullPath))
+                reason = "exists: a file at this path is never overwritten - it may be the real VI";
+            if (reason is not null)
+            {
+                skipped.Add(new JsonObject { ["vi"] = vi.Path, ["reason"] = reason });
+                continue;
+            }
+
+            if (setup is null && (setup = AixmlComposer.Locate(out var missing)) is null)
+                return Json.Error("backendNotAvailable",
+                    $"The pylabview composer is not available, so no stub was written: {missing}",
+                    new { stubbed });
+
+            var pattern = BuildContract.EffectivePattern(vi, doc, station.Pattern, out _);
+            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(vi.FullPath)!);
+            var aixml = Path.Combine(folder, $"{Guid.NewGuid():N}.xml");
+            await File.WriteAllTextAsync(aixml, BuildContract.StubAixml(vi), ct);
+
+            AixmlComposer.Result result;
+            var previousPane = AixmlComposer.DefaultPane.Value;
+            try
+            {
+                AixmlComposer.DefaultPane.Value = pattern;
+                result = await AixmlComposer.ComposeAsync(setup, aixml, vi.FullPath, [], timeoutSeconds, ct);
+            }
+            finally
+            {
+                AixmlComposer.DefaultPane.Value = previousPane;
+            }
+
+            if (result.Written)
+            {
+                File.Delete(aixml);
+                stubbed.Add(new JsonObject
+                {
+                    ["vi"] = vi.Path,
+                    ["path"] = vi.FullPath,
+                    ["panePattern"] = pattern,
+                    ["builder"] = vi.Builder,
+                });
+            }
+            else
+                failed.Add(new JsonObject
+                {
+                    ["vi"] = vi.Path,
+                    ["errorKind"] = result.Kind,
+                    ["message"] = result.Message,
+                    ["aixml"] = aixml,
+                });
+        }
+
+        var answer = new JsonObject
+        {
+            ["ok"] = failed.Count == 0,
+            ["contractPath"] = contractPath,
+            ["stubbed"] = stubbed,
+            ["skipped"] = skipped,
+            ["failed"] = failed,
+            ["note"] = failed.Count > 0
+                ? "A stub failed: its callers wait for the real VI, as in the waves."
+                : "Spawn every builder whose callees are stubbed or built now - waves no longer order them. " +
+                  "Tell each builder its VI may exist as a stub (it regenerates it; a builder that finds the " +
+                  "stub held in LabVIEW gets staleInMemory and retries). Run and test a caller only after its " +
+                  "callees are real, and run mode=verify per VI as each builder finishes.",
+        };
+        return Json.Document(answer);
+    }
+
     // ------------------------------------------------------------------ verify
 
     private async Task<string> VerifyAsync(BuildContract.Document doc, string contractPath, string? vis,

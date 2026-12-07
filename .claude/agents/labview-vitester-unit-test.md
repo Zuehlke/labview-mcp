@@ -148,8 +148,13 @@ report, and if the VI does not load there, stop and say so - do not switch to
    `lvai_set_event_data_fields`); those tools would reach NI's service.
 2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
    beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Keep a project's VIs in one tree. Do not open callees with
-   `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses a VI.
+   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
+   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
+   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
+   loaded project: in a parallel build do not wait for anyone to open a project, and use no
+   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
+   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
+   a VI.
 3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
    `errorCode 0` means the composer CAN build the document; executability and a run stay the
    verdict, as always.

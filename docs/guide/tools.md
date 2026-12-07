@@ -6,7 +6,7 @@ counts on this page against the registration in the source, so they cannot drift
 
 ## What is served
 
-**131 tools over 23 RPCs.** Ninety-one map to no RPC: `lvai_status`, `lvai_dump_schema`,
+**132 tools over 23 RPCs.** Ninety-two map to no RPC: `lvai_status`, `lvai_dump_schema`,
 `lvai_palette_index`, `lvai_example_index`, `lvai_set_vi_icon`, `lvai_render_diagrams`, `lvai_layout_diagram` and `lvai_discuss_file` — which compose three RPCs
 rather than wrapping one — `lvai_check_aixml`, which reads an AIXML file, `lvai_describe_class` and `lvai_describe_ctl`, which read a `.lvclass`
 and a `.ctl` off disk and need no LabVIEW at all, the knowledge tools below, and the five `pylv_*`
@@ -53,6 +53,7 @@ reaches a running LabVIEW over its ActiveX server where a question needs one.
 | `lvai_validate_aixml` | `ValidateAIXML` |
 | `lvai_vi_terminals` | — (composes `ConvertVIToAIXML` and reads the pane) |
 | `lvai_check_build_contract` | — (`plan`: reads the contract JSON, **needs no LabVIEW**; `verify`: composes `ConvertVIToAIXML` per built VI) — the gate around a multi-VI build: checks the contract the orchestrator writes before any agent (house rules, clashing names, ambiguous calls, cycles), answers the build waves and Call skeletons, and after each wave compares the built panes with it. [docs/build-contract.md](../build-contract.md) |
+| `lvai_generate_contract_stubs` | — (composes in the file, **needs no LabVIEW**) — writes a STUB for every called VI of a build contract (its pane, `error in` wired to `error out`, no logic), so every builder starts at once: a caller composed against a stub keeps its link when the builder's real VI replaces it at the same path. Never overwrites a file; library and class members and class-typed panes are left to the waves. Measured 2026-12-07. [docs/build-contract.md](../build-contract.md) §9 |
 | `lvai_audit_files` | — (reads the saved files' resource blocks and XML; **needs no LabVIEW**) | the house rules a SAVED file carries, over a build folder or any files: compiled code, automatic error handling, orphaned VI or typedef (errors), description, terminal style, source-only default (warnings). Catches what files written outside `lvai_generate_vi` carry - grafted supplied VIs, DQMH scripters, NI providers. Every writing tool also adds an `audit` field (errors only, report-only) when a file it wrote breaks a rule. [docs/offline-audit-evaluation.md](../offline-audit-evaluation.md) |
 | `lvai_describe_class` | — (parses the `.lvclass` XML directly; **needs no LabVIEW**, so it is the one honest reading after a timeout) |
 | `lvai_coercion_dots` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + VI Server reads) — every subVI call terminal with its `Coercion Dot?`. The placeholder route leaves one on each terminal whose real subVI carries a typedef, and validation, the retarget and a run all pass in that state; this is the only thing that sees it. Needs no active project |

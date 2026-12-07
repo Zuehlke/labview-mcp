@@ -40,11 +40,12 @@ Before you spawn the first agent for an application of more than one VI:
    design document is no substitute. Format: `docs/build-contract.md` beside the server's exe.
 3. Run `lvai_check_build_contract mode=plan` until it answers `ok`. It needs no LabVIEW and
    answers the build WAVES: wave 0 calls nothing in the contract, wave n only earlier waves.
-4. Spawn wave 0's builders in parallel, each with the contract path and its `builder` name (it
-   asks for its part with `forBuilder`). At the same time spawn the main-VI builder to author its
-   scaffold; it generates only once its callees exist.
-5. After each wave run `lvai_check_build_contract mode=verify` for that wave's VIs. Never build
-   the next wave against a VI that differs from the contract.
+4. Run `lvai_generate_contract_stubs`: every called VI gets a stub with its pane. Then spawn
+   EVERY builder at once, each with the contract path and its `builder` name (it asks for its
+   part with `forBuilder`). A `skipped` VI's callers wait for it (waves).
+5. As each builder ends, run `lvai_check_build_contract mode=verify` for its VIs; fix a VI that
+   differs before its callers rely on it. Test a caller once its callees are real.
+   Open NO project during the build: callers resolve callees BY FILE (`projectPath`).
 6. Test builders get the contract too: subject panes and qualified call names come from it.
 
 Pass the facts an agent needs in its prompt, or it rediscovers them from long documents.
@@ -66,7 +67,7 @@ needs the project):
 ## Reuse what the project already holds
 
 Pass the `.lvproj` to every builder. The VI agents search the project's own VIs before the
-palette and call a fit by name (callable once loaded through the project).
+palette and call a fit by name (by file, through `projectPath`).
 
 ## One agent, one output directory
 
@@ -88,14 +89,12 @@ LabVIEW's copy over the `.lvproj`. So agents GENERATE files; you alone:
 - list VIs in a project (`lvai_add_vis_to_project`, never by editing the `.lvproj` by hand).
 
 The server enforces this. While tool calls overlap, or overlapped in the last 60 s, it refuses a
-project open or close with `projectChangeWhileParallel`. That applies to you too: open a project
-once a wave has finished. Close with `projectPath`: that close also strips what place_handler
-deferred.
+project open or close with `projectChangeWhileParallel`. That applies to you too; no wave needs
+a project open. Close with `projectPath`: that close also strips what place_handler deferred.
 
 A test agent in a parallel build passes `leaveProjectOpen: true` to the test generators: they
 then close no project and list nothing, and report the test VIs for you to list.
 
-Build by dependency: leaf VIs in parallel with no project open, then one agent for the callers.
 Restart LabVIEW between two builds of the same application: a same-named VI of the earlier build,
 still in memory, silently captures a bare-name call.
 
