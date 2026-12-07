@@ -107,6 +107,46 @@ public sealed class AddToClassFileRouteTests : IDisposable
         Assert.Contains("Use.vi", project);
     }
 
+    /// <summary>
+    /// A class inside a library: the added VI's LIBN names the WHOLE chain, as LabVIEW wrote it into
+    /// a member it saved (labview/Total.vi). Fixtures/add-to-nested-class is the real artefact of
+    /// 2026-12-07 (Accept2: Rack.lvclass in Lab.lvlib, Rack Helper.vi before the add); the route
+    /// wrote LIBN `Rack.lvclass` alone there, and the class and every caller broke "Missing subVI"
+    /// while the answer said verified.
+    /// </summary>
+    [Fact]
+    public async Task A_class_inside_a_library_gets_the_whole_owner_chain()
+    {
+        if (!Ready()) return;
+        var root = Path.Combine(_dir, "n");
+        var nested = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "add-to-nested-class");
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(nested, "before"), "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(root, Path.GetRelativePath(Path.Combine(nested, "before"), file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        var classPath = Path.Combine(root, "Classes", "Rack", "Rack.lvclass");
+        var helper = Path.Combine(root, "Classes", "Rack", "Rack Helper.vi");
+        Assert.Equal(["Lab.lvlib", "Rack.lvclass"], OwnerMembershipFileRoute.OwnerChain(classPath));
+
+        var answer = JsonNode.Parse(await new ClassMembershipTools(null!).AddToClassAsync(
+            classPath, new JsonArray(helper).ToJsonString(), Path.Combine(root, "P.lvproj")))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        Assert.Equal(ViFile.Owners(Path.Combine(nested, "labview", "Total.vi")), ViFile.Owners(helper));
+        Assert.Equal(["Lab.lvlib", "Rack.lvclass"], ViFile.Owners(helper));
+    }
+
+    [Fact]
+    public void The_owner_chain_of_a_loose_owner_is_the_owner_alone()
+    {
+        var path = Path.Combine(_dir, "Loose.lvclass");
+        File.WriteAllText(path, "<?xml version='1.0'?><LVClass LVVersion=\"21008000\"/>");
+        Assert.Equal(["Loose.lvclass"], OwnerMembershipFileRoute.OwnerChain(path));
+    }
+
     [Fact]
     public async Task An_unknown_route_is_refused_before_anything_is_read()
     {

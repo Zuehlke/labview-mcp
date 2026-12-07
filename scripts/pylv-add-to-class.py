@@ -10,6 +10,8 @@ spec.json: {"owner": "Pump.lvclass", "ownerPath": "C:\\p\\Pump\\Pump.lvclass",
 
 `insideOwner`: the file is (or becomes) a member of the owner, so its links to the items keep bare
 names; `addLibn`: the file is one of the items and gets its LIBN.
+`ownerChain` (optional): the owner's full name, outermost library first, for an owner that is
+itself inside a library (`["Lab.lvlib", "Rack.lvclass"]`); without it the owner alone.
 
 THE OTHER DIRECTION, a file LEAVING a library (lvai_remove_from_library, docs/library-creation.md
 §9): `removeLibn` drops its LIBN block and VILB link and, for a .ctl, the owner's label on its own
@@ -76,6 +78,11 @@ def link_target(ref, own_path):
 
 def patch(main_xml, own_path, spec):
     owner = spec["owner"]
+    # a class or library inside a library is named by the WHOLE chain, outermost first
+    # (`Lab.lvlib`, `Rack.lvclass`): LIBN lists every level, a qualified name and a typedef's labels
+    # start with all of them. With only the owner, every member of a class in a library broke as
+    # "Missing subVI" (Accept2, 2026-12-07)
+    chain = list(spec.get("ownerChain") or [owner])
     items = {norm(p): os.path.basename(p) for p in spec["items"]}
     inside = bool(spec.get("insideOwner"))
     add_libn = bool(spec.get("addLibn"))
@@ -88,8 +95,8 @@ def patch(main_xml, own_path, spec):
     if remove_libn:
         libn = main.find("LIBN")
         names = [l.text for l in main.findall("LIBN/Section/Library")]
-        if libn is None or names != [owner]:
-            raise Refusal("notOwned", "the file's LIBN block names %s, not only %s" % (names, owner))
+        if libn is None or names != chain:
+            raise Refusal("notOwned", "the file's LIBN block names %s, not only %s" % (names, ":".join(chain)))
         main.remove(libn)
         for lst in main.findall("LIvi/Section/*"):
             for rec in list(lst):
@@ -100,8 +107,9 @@ def patch(main_xml, own_path, spec):
         own = os.path.basename(own_path)
         for td in main.iter("TypeDesc"):
             labels = td.findall("Label")
-            if td.get("Type") == "TypeDef" and [l.get("Text") for l in labels] == [owner, own]:
-                td.remove(labels[0])
+            if td.get("Type") == "TypeDef" and [l.get("Text") for l in labels] == chain + [own]:
+                for l in labels[:len(chain)]:
+                    td.remove(l)
                 result["labels"] += 1
 
     if add_libn:
@@ -109,7 +117,8 @@ def patch(main_xml, own_path, spec):
             raise Refusal("alreadyOwned", "the file already names an owner in its LIBN block")
         libn = ET.Element("LIBN")
         sec = ET.SubElement(libn, "Section", {"Index": "0", "Format": "inline"})
-        ET.SubElement(sec, "Library").text = owner
+        for n in chain:
+            ET.SubElement(sec, "Library").text = n
         main.insert(0, libn)
         result["libn"] = True
 
@@ -141,11 +150,14 @@ def patch(main_xml, own_path, spec):
             # own name, and LabVIEW died loading a loose caller that way, t50_call 2026-10-11)
             if rec.get("LinkSaveFlag") == "2" and rec.tag != "VILB":
                 rec.set("LinkSaveFlag", "0")
-            if names[:1] == [owner]:
+            if names[:len(chain)] == chain:
+                # already qualified (a caller written against the owner as it is): it still links
+                # to the item, and the route's check counts it
+                result["links"] += 1
                 continue
             for s in list(qual):
                 qual.remove(s)
-            for n in [owner] + names:
+            for n in chain + names:
                 ET.SubElement(qual, "String").text = n
             lib = rec.find("VILSPathRef")
             if lib is not None and library_path:
@@ -166,7 +178,9 @@ def patch(main_xml, own_path, spec):
             continue
         labels = td.findall("Label")
         if [l.get("Text") for l in labels] in ([n] for n in ctl_names):
-            td.insert(list(td).index(labels[0]), ET.Element("Label", {"Text": owner}))
+            at = list(td).index(labels[0])
+            for k, n in enumerate(chain):
+                td.insert(at + k, ET.Element("Label", {"Text": n}))
             result["labels"] += 1
 
     tree.write(main_xml, encoding="utf-8", xml_declaration=True)

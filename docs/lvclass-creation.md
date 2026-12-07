@@ -2271,6 +2271,27 @@ rewritten caller from a forgotten one, and the test compares the FILES with LabV
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-class/` (`before` as composed, `labview` as
 LabVIEW's add and caller save left the three files).
 
+**A class inside a library is named by the whole chain (2026-12-07).** Until that day, step 2
+wrote `LIBN` with the class alone, `Rack.lvclass`, and the verify in step 5 checked exactly that. In
+the second branch acceptance (`docs/acceptance-branch-composer-tidy-icon-2026-12-07b.md`, G3),
+`Rack.lvclass` lived in `Lab.lvlib`. After `add_to_class` of `Rack Helper.vi`, the answer said `ok`
+and `verified`, yet the class broke and so did every member and caller: "Missing subVI
+Lab.lvlib:Rack.lvclass:Rack Helper.vi", "Owning library has blocked execution".
+
+A member that LabVIEW saved (`Total.vi`) lists both levels, outermost first: `<Library>Lab.lvlib`,
+`<Library>Rack.lvclass`. A caller's qualified name carries the same chain. The route now reads that
+chain from `NI.Lib.ContainingLib`/`ContainingLibPath`, upward from the owner file
+(`OwnerMembershipFileRoute.OwnerChain`). It passes the chain as `ownerChain` to
+`scripts/pylv-add-to-class.py`, which uses it for `LIBN`, the qualified-name prefix and the typedef
+labels. The verify compares `LIBN` with the whole chain.
+
+A caller that already spells the full name counts as linking. Before this, it read "no link record
+named an item", and the route undid the add. `lvai_remove_from_library` passes the chain too.
+
+Fixture: `tests/LabVIEWMCP.Tests/Fixtures/add-to-nested-class/` holds the real pre-add files and
+`labview/Total.vi` as the reference. Without the chain the test fails, and so does the route's own
+verify.
+
 ### 10h. `lvai_bind_class_fields` in the FILE (2026-12-06)
 
 **`lvai_bind_class_fields` binds the typedefs into the `.lvclass` with no LabVIEW and no project by

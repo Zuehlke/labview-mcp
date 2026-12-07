@@ -258,6 +258,10 @@ Not measured: `lvai_create_library` with `itemsJson`. That call closes the proje
 so the add now takes the file route there too.
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-library/` (`before` and `labview`).
 
+An owner that itself sits inside a library is named by the whole chain, outermost first, in `LIBN`
+and in every qualified name (`Lab.lvlib`, `Rack.lvclass`). The route reads the chain from the
+owner files (2026-12-07; it wrote the owner alone until then, `lvclass-creation.md` §10g).
+
 ### 8a. A link between two members is saved RELATIVE: `LinkSaveFlag 2` (2026-12-07)
 
 **The symptom.** The ATM AF cold build (`docs/cold-build-atm-af-cold-1.md` §3.3) put 19 composed

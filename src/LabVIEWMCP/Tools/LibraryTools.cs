@@ -979,6 +979,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     new JsonObject
                     {
                         ["owner"] = libraryName,
+                        ["ownerChain"] = OwnerMembershipFileRoute.Names(OwnerMembershipFileRoute.OwnerChain(library)),
                         ["ownerPath"] = library,
                         ["items"] = OwnerMembershipFileRoute.Names(staying),
                         ["insideOwner"] = false,

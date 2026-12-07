@@ -71,6 +71,7 @@ internal static class OwnerMembershipFileRoute
             return (null, "viInMemory", $"LabVIEW holds '{held.Path}' in memory ({memory.Held[held.Path].Context} instance)");
 
         var ownerName = Path.GetFileName(ownerPath);
+        var chain = OwnerChain(ownerPath);
         // the owner's members before the add: an item's link to one of them is a sibling link too
         var members = Names(owner.Items.Select(i => i.ResolvedPath).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase));
@@ -86,6 +87,7 @@ internal static class OwnerMembershipFileRoute
                     new JsonObject
                     {
                         ["owner"] = ownerName,
+                        ["ownerChain"] = Names(chain),
                         ["ownerPath"] = ownerPath,
                         ["items"] = Names(request.Items),
                         ["members"] = members.DeepClone(),
@@ -136,8 +138,8 @@ internal static class OwnerMembershipFileRoute
                     : listed.Folders.Count == 0 ? "(root)" : string.Join("/", listed.Folders);
                 if (listed is null || (request.Folder is not null && listed.ParentName != request.Folder))
                     problems.Add($"{Path.GetFileName(item)} is not listed where asked");
-                if (!ViFile.Owners(item).SequenceEqual([ownerName], StringComparer.OrdinalIgnoreCase))
-                    problems.Add($"{Path.GetFileName(item)}'s LIBN does not name {ownerName}");
+                if (!ViFile.Owners(item).SequenceEqual(chain, StringComparer.OrdinalIgnoreCase))
+                    problems.Add($"{Path.GetFileName(item)}'s LIBN does not name {string.Join(":", chain)}");
             }
             var lost = owner.Items.Select(i => i.Name).Where(n => saved.Item(n) is null).ToList();
             problems.AddRange(lost.Select(n => $"member {n} was lost"));
@@ -245,4 +247,47 @@ internal static class OwnerMembershipFileRoute
     }
 
     internal static JsonArray Names(IEnumerable<string> values) => new([.. values.Select(v => (JsonNode)v)]);
+
+    /// <summary>
+    /// The owner's full name as a member's LIBN and a caller's qualified name spell it, outermost
+    /// library first: <c>Lab.lvlib</c>, <c>Rack.lvclass</c> for a class inside a library. Read up
+    /// the owner files' <c>NI.Lib.ContainingLibPath</c> (relative to the file, the file counting as
+    /// one level). The owner alone wrote LIBN <c>Rack.lvclass</c> into a member of such a class, and
+    /// the class and every caller broke "Missing subVI" while the answer said verified
+    /// (Accept2, 2026-12-07).
+    /// </summary>
+    internal static List<string> OwnerChain(string ownerPath)
+    {
+        var chain = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? current = Path.GetFullPath(ownerPath);
+        while (current is not null && seen.Add(current) && chain.Count < 16)
+        {
+            chain.Insert(0, Path.GetFileName(current));
+            string? next = null;
+            try
+            {
+                var root = System.Xml.Linq.XDocument.Load(current).Root;
+                string? Prop(string name) => root?.Elements("Property")
+                    .FirstOrDefault(p => (string?)p.Attribute("Name") == name)?.Value;
+                var library = Prop("NI.Lib.ContainingLib");
+                var relative = Prop("NI.Lib.ContainingLibPath");
+                if (!string.IsNullOrEmpty(library))
+                {
+                    next = string.IsNullOrEmpty(relative) ? null
+                        : Path.GetFullPath(Path.Combine(current, relative.Replace('/', '\\')));
+                    if (next is null || !File.Exists(next))
+                    {
+                        // the name is the authority; a path that does not resolve still names it
+                        chain.Insert(0, library);
+                        next = null;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or System.Xml.XmlException or UnauthorizedAccessException
+                                          or ArgumentException or NotSupportedException) { }
+            current = next;
+        }
+        return chain;
+    }
 }
