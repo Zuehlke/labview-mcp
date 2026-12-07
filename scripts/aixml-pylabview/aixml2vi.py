@@ -4677,6 +4677,26 @@ class Composer:
         at, al = lvheap.parse_bounds(arr.findtext("bounds"))[:2]
         arr.find("bounds").text = lvheap.fmt_bounds((at, al, at + b + 3, al + r + 3))
 
+    # A cluster constant holding ONLY numerics is drawn with a BROWN frame, as LabVIEW draws its
+    # wire; any other cluster is pink. The colour is the frame part's (partID 9) fgColor, saved in
+    # the file - LabVIEW does not derive it from the type on load. Measured 2026-12-07 on NI's
+    # examples: {double,double}, {uint16,int16} and {uint32,uint32} carry 00993300, a cluster
+    # with a bool or a string 00FF00FF (user feedback: "Use the correct cluster type for numeric
+    # only data (the brown border)"; the composer kept the donor's pink for every cluster).
+    # Rendered on LabVIEW 2026: the brown frame then matches LabVIEW's own brown wire and
+    # terminal; a cluster holding a cluster is pink on the wire, and so is its frame here.
+    NUMERIC_CLUSTER_FRAME = "00993300"
+
+    @staticmethod
+    def numeric_only_cluster(tree):
+        inner = typedef_inner(tree)
+        fs = fields(inner)
+        if inner.get("Type") != "Cluster" or not fs:
+            return False
+        # numeric SCALARS only: a nested cluster, even of numerics, makes LabVIEW draw the wire
+        # and terminal pink (rendered 2026-12-07), so the outer frame stays pink too
+        return all((typedef_inner(f).get("Type") or "").startswith("Num") for f in fs)
+
     def _fit_cluster(self, ddo, name, tree, values):
         pane = ddo.find("paneHierarchy")
         dlist = ddo.find("ddoList")
@@ -4724,6 +4744,9 @@ class Composer:
             parts[("cosm", "28")].find("bounds").text = fb((3, lw + 3, 3 + H, lw + 3 + W))
         if parts.get(("cosm", "9")) is not None:
             parts[("cosm", "9")].find("bounds").text = fb((0, lw, H + 6, lw + W + 6))
+            fg = parts[("cosm", "9")].find("fgColor")
+            if fg is not None and self.numeric_only_cluster(tree):
+                fg.text = self.NUMERIC_CLUSTER_FRAME
         label = parts.get(("label", "16"))
         if label is not None:
             lt = (H + 6 - 15) // 2
