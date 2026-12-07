@@ -31,6 +31,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
@@ -14479,6 +14480,19 @@ def retarget_version(bdir, base, major):
             open(p, "wb").write(data.replace(bytes.fromhex(word_old + "0000"), bytes.fromhex(word_new + "0000")))
 
 
+def replace_file(src, dst, attempts=40, pause=0.05):
+    """os.replace, retried while another process (LabVIEW loading the old file) has dst open
+    without delete sharing - Windows refuses the rename for that moment (PermissionError)."""
+    for n in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if n == attempts - 1:
+                raise
+            time.sleep(pause)
+
+
 def main(argv):
     # --labview-root / --addon-locations: the LabVIEW the server works for (issue #99). Set per
     # call, as this runs once per request in the resident worker
@@ -14542,7 +14556,17 @@ def main(argv):
         main_xml = c.write(bdir, base)
         if target is not None:
             retarget_version(bdir, base, target)
-        lvheap.rebuild(main_xml, out_vi, timeout=rebuild_timeout)
+        # ATOMIC: rebuilt beside the target, then renamed over it. Written in place, a parallel
+        # agent's lvai_exec_state of a CALLER could load this file half-written (a contract stub
+        # replaced by its builder while another builder checks its VI against it, 2026-12-07);
+        # a rename hands LabVIEW either the old file or the new one
+        part = out_vi + ".part~"
+        try:
+            lvheap.rebuild(main_xml, part, timeout=rebuild_timeout)
+            replace_file(part, out_vi)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
     finally:
         if not keep:
             shutil.rmtree(bdir, ignore_errors=True)

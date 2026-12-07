@@ -330,8 +330,8 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             ["note"] = failed.Count > 0
                 ? "A stub failed: its callers wait for the real VI, as in the waves."
                 : "Spawn every builder whose callees are stubbed or built now - waves no longer order them. " +
-                  "Tell each builder its VI may exist as a stub (it regenerates it; a builder that finds the " +
-                  "stub held in LabVIEW gets staleInMemory and retries). Run and test a caller only after its " +
+                  "Tell each builder its VI may exist as a stub (it regenerates it; staleInMemory there means a " +
+                  "project you left open holds it - close it). Run and test a caller only after its " +
                   "callees are real, and run mode=verify per VI as each builder finishes.",
         };
         return Json.Document(answer);

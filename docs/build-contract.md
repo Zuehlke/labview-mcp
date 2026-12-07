@@ -338,8 +338,9 @@ What follows for the workflow, and what is NOT measured yet:
   measured; `mode=verify` per VI is the gate for it;
 - a typedef on the pane: measured the same day, below;
 - a callee whose library is created after the build: section 9b;
-- not measured: a callee in a library or class that exists during the build, and the race of a callee being written while another agent's `exec_state`
-  loads its caller - that one would answer `staleInMemory` to the callee's builder, who retries.
+- a callee being written while another agent's `exec_state` loads its caller: measured, section
+  9e - no `staleInMemory`, no stale copy;
+- not measured: a callee in a library or class that exists during the build.
 
 Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
 nothing against a contract with errors; it stubs only VIs some contract VI calls, `kind: new`, not
@@ -454,3 +455,32 @@ could never be composed against it; and a library created after `lvai_generate_c
 makes it refuse every VI of that owner ("owned"). The library therefore stays the orchestrator's
 step after the last wave (CLAUDE.md). Not measured: the members loaded by a freshly started
 LabVIEW - every check above ran in one LabVIEW instance.
+
+### 9e. A callee written while another agent checks its caller (measured 2026-12-07)
+
+The question, left open in 9: a builder regenerates its stub while another builder's
+`lvai_exec_state` loads the CALLER, and with it the stub. Would the builder get `staleInMemory`,
+or worse, would its generate steps open the stub LabVIEW had just loaded and save it over the new
+file (the hazard of issue #163)? Fixture `C:\Temp\RaceProbe\`: `Sub\RP Scale.vi` stubbed from a
+contract, `Main\RP Main.vi` (calls it, doubles x) generated against the stub; one server process
+driven by `scripts/mcp_drive.py`, as the agents of one session share one.
+
+| step | result |
+|---|---|
+| `lvai_exec_state` on the caller, then `lvai_vis_in_memory` | `execState 1`; nothing of the fixture in memory afterwards |
+| 5 rounds: stub restored, then SENT TOGETHER - the real `RP Scale.vi` generated over the stub and four `lvai_exec_state` on the caller | every call `ok`; generate `executable: true`, never `staleInMemory`; the file the real VI after each round; the caller run x = 21 -> `doubled` 42 every round |
+
+Why it cannot go wrong inside one server: every ActiveX operation passes ONE process-wide gate
+(`LabViewCom.ComGate`, since 2026-10-14), and `lvai_exec_state` opens and releases the VI inside
+its one operation. So no copy loaded by a check is still held when a generate's
+`StaleInMemoryGuard` reads LabVIEW's memory or its later steps open the VI by path.
+`staleInMemory` during a build therefore means a HOLDER outside that - a project the orchestrator
+left open, the IDE, a second server process - and a retry does not clear it.
+
+The one window left was the composer's own write, which needs no LabVIEW and so passes no gate:
+pylabview wrote the target in place, and a check loading the caller at that moment could read a
+half-written callee. Since that day `aixml2vi.py` rebuilds into `<target>.part~` beside the target
+and renames it over the target (`os.replace`, retried while another process has the file open).
+The name of the file written is not in it: the composer's output differs in the same 64 bytes
+between two runs of the old in-place write as between the old and the new route
+(`RP Scale.vi`, 5 884 bytes). Not measured: a torn read itself - it was never caught in the act.

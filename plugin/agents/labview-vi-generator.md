@@ -369,8 +369,9 @@ specification, not a suggestion:
 - **A CONTRACT STUB is a VI, not a gap** (`lvai_generate_contract_stubs`, 2026-12-07): a VI whose
   description begins `Contract stub of` and whose diagram says `Contract stub - its builder
   replaces it` has the contract's pane and no logic. YOUR VI at your path may be one: generate
-  over it with `lvai_generate_vi` as if the path were free (`staleInMemory`: another agent's
-  check holds it for a moment - call again). A CALLEE that is still a stub links and is
+  over it with `lvai_generate_vi` as if the path were free. Another agent's checks cannot hold
+  it (the server runs LabVIEW calls one at a time), so a `staleInMemory` there means a project
+  or the IDE holds it: report the path to the orchestrator, do not retry. A CALLEE that is still a stub links and is
   executable, so generate against it at once - but it answers its outputs' DEFAULTS. Gate on
   `executable` then; a run whose values depend on a stubbed callee proves nothing, so name the
   stubbed callees in your report and leave that run to the orchestrator instead of debugging it.
