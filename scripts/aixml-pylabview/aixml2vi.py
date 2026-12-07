@@ -7673,6 +7673,10 @@ class Composer:
                 res = {"path": lp, "qual": [target], "path_ref": self.resolver.ref(lp, getattr(self, "caller_file", None)),
                        "lib_ref": None, "kind": "linked"}
         if "error" in res and link and "CHANNEL template" in res["error"] and link[1][:2] == ["<extravilib>", "ChannelInstances"]:
+            if self.target_major is not None and self.target_major < NEWER_THAN_TARGET["channel wire"]:
+                raise Unsupported("Call %s: a channel wire is LabVIEW 20%02d and later, and this VI is "
+                                  "written for LabVIEW 20%02d" % (el.get("uid"), NEWER_THAN_TARGET["channel wire"],
+                                                                  self.target_major))
             # a CHANNEL call: NI's export names the template (Stream.lvlib:Write.vi), and the
             # reader's calllink the INSTANCE the original linked - <extravilib>/ChannelInstances/
             # Stream-i32/Write.vi, which LabVIEW generated per wire type. Where that instance is on
@@ -7697,6 +7701,11 @@ class Composer:
         if "error" in res:
             raise Unsupported("Call %s: %s" % (el.get("uid"), res["error"]))
         path = res["path"]
+        if (path.lower().endswith(".vim") and self.target_major is not None
+                and self.target_major < NEWER_THAN_TARGET["malleable VI"]):
+            raise Unsupported("Call %s: %s is a malleable VI, LabVIEW 20%02d and later, and this VI is "
+                              "written for LabVIEW 20%02d" % (el.get("uid"), os.path.basename(path),
+                                                              NEWER_THAN_TARGET["malleable VI"], self.target_major))
         diag = self.diag_of(el)
         callee = lvheap.Bundle(_extract_callee(path))
         res = self._library_qualified(res, callee)
@@ -13174,6 +13183,7 @@ class Composer:
         with open(aixml_path, encoding="utf-8", errors="replace") as f:
             tail = f.read().rsplit("</VI>", 1)
         refuse_lossy_reader_export(tail[0])
+        refuse_newer_than_target(vi, self.target_major)
         mp = re.search(r'<\?lvmcp\s+pane="(\d+)"\s*\?>', tail[1]) if len(tail) == 2 else None
         # and the class of each ref{UDClassInst}, per element, in its type's order
         self.pane_flags_given = {}
@@ -14156,6 +14166,26 @@ class Composer:
         return main_xml
 
 
+# The first LabVIEW major of a feature the composer can write, for a target OLDER than the parts
+# (--lv-version): such a file would carry something its LabVIEW cannot read, so the composition
+# is refused instead. Release years from NI's release notes: channel wires 2016, malleable VIs
+# 2017, maps and sets 2019. Added with the LabVIEW 2015 target, 2026-12-07.
+NEWER_THAN_TARGET = {"channel wire": 16, "malleable VI": 17, "map or set": 19}
+
+
+def refuse_newer_than_target(vi, major):
+    """Refuse a map or set type for a target older than 2019 (Calls of malleable VIs and channel
+    instances are refused where they are resolved)."""
+    if major is None or major >= NEWER_THAN_TARGET["map or set"]:
+        return
+    for el in vi.iter():
+        t = (el.get("type") or "").replace(" ", "")
+        if re.search(r"(^|[{,.])(map|set)\{", t):
+            raise Unsupported("%s %s: a map or set type is LabVIEW 20%02d and later, and this VI is "
+                              "written for LabVIEW 20%02d" % (el.tag, el.get("uid") or unescape(el.get("_name") or ""),
+                                                              NEWER_THAN_TARGET["map or set"], major))
+
+
 def retarget_version(bdir, base, major):
     """Stamp a composed bundle as a LabVIEW `major` file (25 for LabVIEW 2025).
 
@@ -14169,10 +14199,21 @@ def retarget_version(bdir, base, major):
         NI.LV.All.SourceOnly tag, an empty variant constant, a waveform's attribute variant.
     The class links get the older LAYOUT in write_class_links (target_major). What else LabVIEW
     2026 writes differently is not known: the parts are heap fragments cut from 2026 VIs, and
-    whether an older LabVIEW reads every one of them needs that LabVIEW."""
+    whether an older LabVIEW reads every one of them needs that LabVIEW.
+    LVSR's Field90 is 16 ZERO bytes in a LabVIEW 2015 file - ten VIs LabVIEW 2026 saved for
+    previous as 2015, 2026-12-07 - where 2019 and later write the MD5 of nothing (d41d8cd9...).
+    2016 to 2018 are not measured and keep the later value."""
     word_old, word_new = "26008000", "%02d008000" % major
     main_xml = os.path.join(bdir, base + ".xml")
     m = ET.parse(main_xml)
+    if major <= 15:
+        f90 = m.getroot().find("LVSR/Section/Field90")
+        if f90 is not None and f90.get("File"):
+            p90 = os.path.join(bdir, f90.get("File"))
+            if os.path.isfile(p90):
+                size = os.path.getsize(p90)
+                with open(p90, "wb") as f:
+                    f.write(bytes(size))
     for path in ("LVSR/Section/Version", "vers/Section/Version"):
         v = m.getroot().find(path)
         if v is not None:

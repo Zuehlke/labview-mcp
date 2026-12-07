@@ -189,12 +189,22 @@ internal static class AixmlComposer
     /// VIs that call CLASSES, composed as 19, load and run in LabVIEW 2026 (the class-tests suite,
     /// 2026-11-23) and carry the class-link records LabVIEW's own 2019 save of the same VI carries;
     /// loaded in LabVIEW 2019 itself they are not, which <see cref="WarningForOlderLabView"/> says.
+    /// LabVIEW 2015 to 2018 since 2026-12-07: ten skeleton VIs composed with --lv-version 15 match
+    /// LabVIEW's own Save for Previous 2015 of the same VIs in every version-dependent record (the
+    /// one new difference, LVSR Field90, is written as 2015 writes it) and open in LabVIEW 2026 as
+    /// 2015 files; no LabVIEW 2015 to 2018 has loaded one yet, which the warning says.
     /// </summary>
     internal static int? TargetRelease(int? labviewInUse, int? partsRelease) =>
         labviewInUse is { } lv && partsRelease is { } parts && lv < parts && lv >= OldestTargetRelease ? lv : null;
 
-    /// <summary>The oldest LabVIEW the composer writes files for.</summary>
-    internal const int OldestTargetRelease = 2019;
+    /// <summary>The oldest LabVIEW the composer writes files for (2019 until 2026-12-07).</summary>
+    internal const int OldestTargetRelease = 2015;
+
+    /// <summary>
+    /// The oldest LabVIEW that has LOADED a composed file itself (19.0f2, 2026-11-23). Below it a
+    /// file is checked only against LabVIEW's own Save for Previous, and the answer says so.
+    /// </summary>
+    internal const int OldestLoadedRelease = 2019;
 
     /// <summary>
     /// The first release the 2019 note does not apply to: below it NI's gRPC service does not
@@ -300,7 +310,8 @@ internal static class AixmlComposer
     /// the composer would write - the field reports' first gap (projects pinned to 21.0 and 18.0). A VI a
     /// project lists, or a library it lists owns, takes that project's pin; a NEW VI takes the pin
     /// every project in the folders above it agrees on. The composer writes no older than LabVIEW
-    /// 2019, so an older pin is reported instead of honoured. Null release with no note: no pin.
+    /// 2015 (2019 until 2026-12-07), so an older pin is reported instead of honoured. Null release
+    /// with no note: no pin.
     /// </summary>
     internal static (int? Release, string? Note) PinnedTarget(string viPath, int? wouldWrite)
     {
@@ -323,7 +334,7 @@ internal static class AixmlComposer
         return release >= OldestTargetRelease
             ? (release, $"{p.Project} pins save version {p.Version}, so this VI was written as a LabVIEW " +
                         $"{release} file. A step that SAVES it through a newer LabVIEW writes that LabVIEW's " +
-                        "version again (saveVersionCheck reports it).")
+                        "version again (saveVersionCheck reports it)." + NotLoadedNote(release))
             : (null, $"{p.Project} pins save version {p.Version}, older than the oldest the composer writes " +
                      $"(LabVIEW {OldestTargetRelease}), so this VI is NOT in the project's version - re-save it " +
                      "through the project in a LabVIEW that reads it, or compose it there.");
@@ -331,6 +342,18 @@ internal static class AixmlComposer
 
     private static string? Join(string? a, string? b) =>
         a is null ? b : b is null ? a : a + " " + b;
+
+    /// <summary>
+    /// For a target below <see cref="OldestLoadedRelease"/>: that no such LabVIEW has loaded a
+    /// composed file yet, and which features the composer refuses for it. Empty otherwise.
+    /// </summary>
+    internal static string NotLoadedNote(int release) =>
+        release < OldestLoadedRelease
+            ? $" No LabVIEW {release} has loaded a composed file yet: LabVIEW {release - 2000}.0 files " +
+              "were checked against LabVIEW's own Save for Previous of the same VIs (2015, 2026-12-07) " +
+              "and open in LabVIEW 2026. Features newer than the target are refused - maps and sets " +
+              "before 2019, malleable VIs before 2017, channel wires before 2016."
+            : "";
 
     internal static string? WarningForOlderLabView(int? labviewInUse, int? partsRelease) =>
         labviewInUse is { } lv && partsRelease is { } parts && lv < parts
@@ -342,10 +365,12 @@ internal static class AixmlComposer
                   "stamps and version-dependent records rewritten. Its parts were cut from LabVIEW " +
                   $"{parts} VIs; if LabVIEW {lv} still refuses it, quote its error" +
                   (lv < FirstReleaseAfter2019Note
-                      ? $". A VI that uses a LabVIEW class was verified as a LabVIEW {lv} file by " +
-                        $"running it in LabVIEW {parts} and against LabVIEW's own {lv} save, not yet " +
-                        $"in LabVIEW {lv} itself. NI's " +
-                        $"gRPC service does not exist in LabVIEW {lv}, so backend grpc is no way out."
+                      ? (lv < OldestLoadedRelease
+                            ? "." + NotLoadedNote(lv)
+                            : $". A VI that uses a LabVIEW class was verified as a LabVIEW {lv} file by " +
+                              $"running it in LabVIEW {parts} and against LabVIEW's own {lv} save, not yet " +
+                              $"in LabVIEW {lv} itself.") +
+                        $" NI's gRPC service does not exist in LabVIEW {lv}, so backend grpc is no way out."
                       : ".")
             : null;
 
