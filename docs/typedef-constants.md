@@ -124,6 +124,18 @@ typedef) and `Gain` (a DBL typedef):
   normalising, and LabVIEW still refused the VI as "VI has an error of type 200". With the count
   fixed it loads, runs (`[3.5,hello]`, `2`) and has no dots. This line said "one entry per
   holder" until the pane bind (§3d) showed FPEx 0 -> 2 for three holders over two `.ctl` files;
+- **the count is the number of records in the link block, not the old count plus the new ones**
+  (2026-12-07). The paragraph above said "grows by one zero entry per new record", and the script
+  did exactly that. That holds only where the old count already matched the records. The COMPOSER
+  writes BDEx and FPEx EMPTY (count 0, whatever the records), and LabVIEW loads that form. On a
+  composed caller with three IUVI records, one bound constant grew 0 to 1 beside four records.
+  LabVIEW refused the file with Error 74, load error 6 "Could not load block diagram". The answer
+  was `ok`; in the branch acceptance it was `ok: false` only for unrelated coercion dots (F1,
+  `docs/acceptance-branch-composer-tidy-icon-2026-12-07.md`). LabVIEW's own bind of the same
+  caller wrote 4: one zero entry per LIbd record (fixture `bind-typedef/composed`). An empty
+  block and a full count both loaded; a count in between is what breaks. The script now writes
+  the record count. It appends to the existing entries where the old count matched, and writes
+  all zero entries where the old block was all zero. Any other block is written empty;
 - LabVIEW also renumbers uids and heap types in walk order. The script does not, and the content
   is the same.
 
@@ -178,7 +190,14 @@ typedefs, saved by LabVIEW) against `PaneSub bound LV.vi` (LabVIEW's route bound
   524324 for a `ctl=` control (read off Use Config.vi); the script writes LabVIEW's pane value;
 - one TDCC per `.ctl` in LIfp naming the holders. LabVIEW wrote **no VICC**, unlike the constants
   bind;
-- **FPEx grows by one zero entry per new LIfp record** (0 -> 2), as BDEx does for LIbd (§3c);
+- **FPEx counts every LIfp record** (0 -> 2 here), as BDEx does for LIbd (§3c). Until 2026-12-07
+  this line said it "grows by one zero entry per new LIfp record", which is false where the count
+  did not match the records before. A class member's panel holds an FPPI record, the class
+  control's link, with FPEx 0. The pane bind of `Sensor.lvclass:Set Mode.vi` grew that 0 to 1
+  beside FPPI and the new TDCC. LabVIEW refused the file with Error 74, load error 3 "Could not
+  load front panel", and the whole class went eBad, while the answer said `ok` and `verified`
+  (F2 of the branch acceptance). The count 2 loads, and the reproduction ran as an A/B (fixture
+  `bind-typedef/member`);
 - the VI's own connector pane (CONP and CPC2 functions) carries the TypeDef at each bound
   terminal's slot, with the pane flags kept. The in-place hints are those LabVIEW computed at
   load, as `pylv-set-representation.py` writes them;

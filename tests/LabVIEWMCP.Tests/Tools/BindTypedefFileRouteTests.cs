@@ -189,6 +189,69 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         Assert.Equal(before, await File.ReadAllBytesAsync(vi));
     }
 
+    /// <summary>The count a BDEx/FPEx block opens with.</summary>
+    private static int Count(byte[] ex) => ex[0] << 24 | ex[1] << 16 | ex[2] << 8 | ex[3];
+
+    /// <summary>
+    /// A COMPOSED caller writes BDEx empty (count 0) beside its three IUVI records, which LabVIEW
+    /// loads. The route grew that 0 to 1 beside four records, and LabVIEW refused the file:
+    /// Error 74, load error 6 "Could not load block diagram", while the answer said ok
+    /// (acceptance of 2026-12-07, F1). LabVIEW's own bind of the same caller
+    /// (`composed/F/Format Reading bound LV.vi`) writes 4 - one zero entry per LIbd record.
+    /// </summary>
+    [Fact]
+    public async Task A_composed_callers_empty_BDEx_is_written_with_one_entry_per_link_as_LabVIEW_writes_it()
+    {
+        if (!Ready()) return;
+        string Comp(params string[] p) => Path.Combine([RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef", "composed", .. p]);
+        Directory.CreateDirectory(Path.Combine(_dir, "F"));
+        File.Copy(Comp("Types", "Mode.ctl"), Path.Combine(_dir, "Types", "Mode.ctl"), overwrite: true);
+        foreach (var f in new[] { "Average.vi", "Scale Value.vi", "Mode Name.vi" })
+            File.Copy(Comp("F", f), Path.Combine(_dir, "F", f), overwrite: true);
+        var vi = Path.Combine(_dir, "F", "Format Reading.vi");
+        File.Copy(Comp("F", "Format Reading plain.vi"), vi, overwrite: true);
+        Assert.Equal(0, Count((await LinksOf(vi)).BdEx));
+
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+            vi, "Mode Name.vi", "Mode", route: "file"))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        var mine = await LinksOf(vi);
+        var labview = await LinksOf(Comp("F", "Format Reading bound LV.vi"));
+        Assert.Equal(4, Count(labview.BdEx));
+        Assert.Equal(labview.BdEx, mine.BdEx);
+    }
+
+    /// <summary>
+    /// A class member's panel holds an FPPI record (the class control's link) and FPEx 0. The
+    /// route grew it to 1 beside two records, and LabVIEW refused the file: Error 74, load error
+    /// 3 "Could not load front panel", the whole class broken, while the answer said ok and
+    /// verified (acceptance of 2026-12-07, F2). The count is the block's records: 2.
+    /// </summary>
+    [Fact]
+    public async Task A_class_members_FPEx_counts_every_front_panel_link_after_the_bind()
+    {
+        if (!Ready()) return;
+        string Mem(params string[] p) => Path.Combine([RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef", "member", .. p]);
+        var cls = Path.Combine(_dir, "Classes", "Sensor");
+        Directory.CreateDirectory(cls);
+        File.Copy(Mem("Types", "Mode.ctl"), Path.Combine(_dir, "Types", "Mode.ctl"), overwrite: true);
+        foreach (var f in new[] { "Sensor.lvclass", "Set Mode.vi" })
+            File.Copy(Mem("Classes", "Sensor", f), Path.Combine(cls, f), overwrite: true);
+        var vi = Path.Combine(cls, "Set Mode.vi");
+        Assert.Equal(0, Count((await LinksOf(vi)).FpEx));
+
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+            Bindings(("Mode", Path.Combine(_dir, "Types", "Mode.ctl"))),
+            lvclassPath: Path.Combine(cls, "Sensor.lvclass"), route: "file"))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        var fpEx = (await LinksOf(vi)).FpEx;
+        Assert.Equal(2, Count(fpEx));
+        Assert.Equal(4 + 4 * 2, fpEx.Length);
+        Assert.All(fpEx[4..], b => Assert.Equal(0, b));
+    }
+
     [Fact]
     public async Task A_subVI_not_on_the_diagram_is_refused_with_the_names_there()
     {

@@ -611,19 +611,27 @@ class Bind(rep.Edit):
 
     def grow_extra(self, block, k):
         """BDEx / FPEx: a big-endian count and one 4-byte entry per record of the matching link
-        block (LIbd / LIfp); each new TDCC adds a zero entry - BDEx 1 -> 3 for two constants
+        block (LIbd / LIfp), every entry zero in LabVIEW's saves - BDEx 1 -> 3 for two constants
         bound (one IUVI before), FPEx 0 -> 2 for three pane controls bound to two .ctl files
-        (2026-12-06). A stale count breaks the load ("VI has an error of type 200"); an
-        unreadable block is written empty, as the composer writes it, which LabVIEW loads."""
+        (2026-12-06), BDEx 0 -> 4 for one constant bound beside three IUVIs (2026-12-07).
+        The composer writes the block EMPTY (count 0, whatever the records), which LabVIEW loads;
+        a count that is neither 0 nor the record count is stale and breaks the load: "error of
+        type 200" (2026-12-06), Error 74 with load error 6 "Could not load block diagram" /
+        3 "Could not load front panel" (2026-12-07 - 0 grown to 1 beside three IUVIs). So the
+        count is set to the block's records, as LabVIEW writes it, and never grown blindly."""
         sec = self.bundle.main.find(block + "/Section")
         if not k or sec is None or not sec.get("File"):
             return
+        hp = self.bundle.main.find(("LIbd/Section/BDHP" if block == "BDEx" else "LIfp/Section/FPHP"))
+        records = len([r for r in hp if isinstance(r.tag, str)]) if hp is not None else 0
         path = os.path.join(self.dir, sec.get("File"))
         with open(path, "rb") as f:
             data = f.read()
         n = int.from_bytes(data[:4], "big") if len(data) >= 4 else -1
-        if n >= 0 and len(data) == 4 + 4 * n:
-            data = (n + k).to_bytes(4, "big") + data[4:] + b"\0" * (4 * k)
+        if n >= 0 and len(data) == 4 + 4 * n and n == records - k:
+            data = records.to_bytes(4, "big") + data[4:] + b"\0" * (4 * k)
+        elif n >= 0 and len(data) == 4 + 4 * n and not any(data[4:]):
+            data = records.to_bytes(4, "big") + b"\0" * (4 * records)
         else:
             data = b"\0" * 4
         with open(path, "wb") as f:
