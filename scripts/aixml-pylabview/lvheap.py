@@ -82,6 +82,42 @@ def value_text(b):
         return "".join(chr(x) if x in _CP1252_HOLES else bytes([x]).decode("cp1252") for x in b)
 
 
+def flattened_bytes(text):
+    """A `Type="Bin"` class or library property (NI.LVClass.ParentClassLinkInfo, NI.Lib.Icon) as
+    the bytes it stands for: LabVIEW's 6-bit encoding, one character per 6 bits, offset 0x21, most
+    significant bits first - LvClass.Decode in the server. Text already XML-unescaped; whitespace
+    skipped."""
+    out, bits, held = bytearray(), 0, 0
+    for ch in text or "":
+        if ch.isspace():
+            continue
+        bits = ((bits << 6) | ((ord(ch) - 0x21) & 0x3F)) & 0xFFFF
+        held += 6
+        if held >= 8:
+            held -= 8
+            out.append((bits >> held) & 0xFF)
+    return bytes(out)
+
+
+def parent_link_info(text):
+    """NI.LVClass.ParentClassLinkInfo -> (parent class NAME, flattened PTH0 path bytes or None),
+    or (None, None). A class file written before the plain-text Parent item (LabVIEW 2019 and
+    older, issue #177) carries its ONE parent only here: the record spells the qualified name,
+    owning library first, so the parent is the LAST .lvclass name (LvClass.Ancestors); a PTH0
+    path to its file follows - `<vilib>` first for an absolute one, "" per level up for one
+    relative to the class file (measured on LabVIEW 2026's Pane Relief Main UI.lvclass and MGI's
+    Special Monitor.lvclass)."""
+    data = flattened_bytes(text)
+    names = re.findall(rb"[\w \-.()]{2,}\.lvclass", data)
+    if not names:
+        return None, None
+    p = data.find(b"PTH0")
+    path = None
+    if p >= 0 and p + 8 <= len(data):
+        path = data[p:p + 8 + int.from_bytes(data[p + 4:p + 8], "big")]
+    return names[-1].decode("latin-1"), path
+
+
 def value_bytes(s):
     """The inverse of value_text, for the composer."""
     try:

@@ -55,10 +55,21 @@ so an older pin (18.0) is reported in `versionWarning` and the file is written i
 it would otherwise use.
 
 **`lvai_generate_vi` skips the steps that save through LabVIEW** for a VI older than the running
-LabVIEW: the constant tidy, the panel and diagram clean-up and the icon each SAVE, and would
-rewrite the file in the running LabVIEW's version. The answer has a `savingStepsSkipped` step and
-says so in `note`; the diagram is then the composer's own layout. The size measurement still runs
-(a render saves nothing).
+LabVIEW: the panel and diagram clean-up each SAVE, and would rewrite the file in the running
+LabVIEW's version. The answer has a `savingStepsSkipped` step and says so in `note`; the diagram is
+then the composer's own layout (`lvai_layout_diagram` `route: "file"` lays it out and keeps the
+version). The size measurement still runs (a render saves nothing). The constant tidy and the icon
+are written by the COMPOSER on pylabview since 2026-12-04, in the file's own version, and are no
+longer skipped; until that day they were, and a pinned VI came out with labels showing and
+LabVIEW's blank icon (`docs/aixml-reference.md` "The constant tidy is the COMPOSER's",
+`docs/class-icons.md` §9). On grpc all four are still skipped. The PANEL clean-up was LabVIEW's Arrange FP until 2026-12-06 (this text said on 2026-12-05 that
+it stays so, an own panel layout not being wanted); since 2026-12-06 it is NI's Arrange FP PORTED
+and written into the file (`docs/panel-layout.md`), so it would keep the pin - but WHEN it runs did
+not change (the user's word), so a pinned VI still keeps the composer's panel. Measured 2026-12-04 with a branch build over raw stdio: a VI generated into a project pinned to
+20.0 came out a 20.0 file (no 26.0 version word, no compiled code) in 0.9 s, its three constant
+labels hidden, a `
+` string shown as codes, a four-element array showing four, the derived icon
+drawn and read back by LabVIEW 2026 (`lvai_read_icons`), and it ran (40 + 2 = 42).
 
 **`lvai_describe_project`** answers `saveVersion` (the pin, or `Editor version`) and
 `projectFileSavedBy` (the LabVIEW that last saved the `.lvproj`).
@@ -73,7 +84,7 @@ stdio (`mcp_temp`, not committed):
 | `lvai_describe_project` | `saveVersion: "20.0"`, `projectFileSavedBy: "20.0"` |
 | `lvai_generate_vi` of two VIs the project lists | both written as LabVIEW 20.0 files, `executable: true` in LabVIEW 2026, `savingStepsSkipped` |
 | `lvai_run_vi_and_read_values` in LabVIEW 2026 | 2.5 + 40 = 42.5 |
-| `lvai_set_vi_icon` on one of them | saved by LabVIEW 2026 as 26.0; `saveVersionCheck`: `was 20.0`, `savedAs 26.0`, `projectSaveVersion 20.0` |
+| `lvai_set_vi_icon` on one of them | saved by LabVIEW 2026 as 26.0; `saveVersionCheck`: `was 20.0`, `savedAs 26.0`, `projectSaveVersion 20.0` (the LabVIEW route; the default route writes the file since 2026-12-05 and keeps 20.0, `docs/class-icons.md` §9b) |
 | LabVIEW 2020: the other VI | `execState 1`, ran 42.5 |
 | LabVIEW 2020: the one the icon tool re-saved | the reference never opened |
 
@@ -182,7 +193,14 @@ when the save starts.
 
 | kept 20.0 | wrote 26.0 |
 |---|---|
-| `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon`, `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed), `lvai_create_typedef` (no project) |
+| `lvai_create_library` (members and the `.lvlib`, `LVVersion 20008000`), `lvai_add_to_library` (members re-saved, the caller relinked), `lvai_bind_pane_typedef` on a plain VI with `projectPath`, `lvai_set_representation` with `projectPath` (4 VIs), `lvai_remove_from_library` (the disconnected VI, read with `pylv_extract`) | `lvai_layout_diagram(s)`, `lvai_set_vi_icon` (its default route writes the file since 2026-12-05 and keeps the pin), `lvai_swap_subvis` (with its layout), `lvai_set_vi_descriptions` (project closed; its default route writes the file since 2026-12-05 and keeps the pin), `lvai_create_typedef` (no project; its default route composes a plain typedef in the file since 2026-12-06 and keeps the pin, `docs/typedef-disconnect.md` §14) |
+
+`lvai_add_to_class` was not in the measurement. Its FILE route (the default since 2026-12-06,
+`docs/lvclass-creation.md` §10g) rebuilds each file it changes in the version it read and edits the
+`.lvclass` as text, so it keeps the pin. Its LabVIEW route saves the class and the callers through
+LabVIEW: assume the running version there, and read `saveVersionCheck`. `lvai_add_to_library`'s
+file route (the default for `.vi`/`.ctl` items since the same day, `docs/library-creation.md` §8)
+works the same way; its LabVIEW route kept 20.0 in the table above.
 
 So "every save through LabVIEW writes the running version" (CLAUDE.md until this day) was too
 broad, and "the instance decides" does not explain `lvai_swap_subvis`, which runs in the project's
@@ -192,6 +210,40 @@ day: it said "saved in a NEWER version than they had, or than their project pins
 and an agent read a re-save of a file that was 26.0 already as a fresh regression; it now says
 which happened. A member of a library reads `pinFrom: "owner"` (it read `"listed"`, as if the
 project listed the file).
+
+**A file the call CREATED is a third case** (`created: true`, since 2026-12-07). Such a file did not
+exist when the call began, so it has no `was`. Until that day the warning counted it with the
+files that "were that new before the call already, so this call raised none". The branch
+acceptance read that on the new `.lvclass`, `.lvlib` and interface files of `lvai_create_class`,
+`lvai_create_interface` and `lvai_create_library` in a 25.0 project (F5). The warning now names
+each case it counts: created, raised, or that new already.
+
+**`lvai_create_class` and `lvai_create_interface` keep the pin since 2026-12-07.** NI's providers
+run in a throwaway `<name>-loadcheck.lvproj`, so LabVIEW never opens or saves over the user's
+project. Until that day that scratch project carried NO `NI.LV.All.SaveVersion`. Every class and
+interface created into a 25.0-pinned project therefore came out 26.0. In the branch acceptance
+these were `Measurable.lvclass` (an interface) and `Station Actor.lvclass` (an Actor child):
+`LVVersion 26008000`, `NI.Lib.SourceVersion 0x26008000`, and the private data control at 26.0.
+LabVIEW 2025 refused to load `Measurable.lvclass:Describe.vi` with "File version is later than the
+current LabVIEW version" (0x465). The member VI itself was 25.0; its owner was not. Classes of the
+same build that a later step saved through the pinned project were 25.0. The scratch project now
+pins the user project's version. With no `projectPath`, it pins the version of the nearest folder
+holding a project (`SaveVersions.PinAbove`). The answer's `project` step names it under
+`saveVersion`.
+
+Measured in LabVIEW 2026 26.3.1, in a fresh project pinned to 25.0 (`C:\Temp\LVMCP_Pin1`):
+- an interface;
+- an `Actor.lvclass` child with `double.Gain=1`;
+- a plain class with no `projectPath`, one folder below that project.
+
+All three came out `LVVersion 25008000`, the two private data blobs and their controls at 25.0,
+and each answer was `ok`. Not measured: these files loaded by LabVIEW 2025 itself. Only 2026 is
+installed here.
+Test: `LvClassTests.ScratchPinTakesTheUserProjectsPinOrTheNearestFolders`.
+
+**Files created before the fix stay 26.0.** `lvai_save_for_previous` does not cover `.lvclass`
+files. Two ways to bring one back: save it through the pinned project in LabVIEW 2026, or recreate
+it with the fixed tool.
 
 ## 6. Save for Previous Version brings a re-saved VI back to the pin (measured 2026-11-20)
 

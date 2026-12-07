@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="P4 Single.vi" description="Panel arrangement probe.">
+  <Control _name="x" conIdx="0" connection="recommended" description="In." outputs="value:4200.value" type="double" uid="4200" uid_parent="root" value="0"/>
+  <Indicator _name="y" conIdx="4" connection="recommended" description="Out." inputs="value:4200.value" type="double" uid="4201" uid_parent="root" value="0"/>
+  <Control _name="error in" conIdx="11" connection="required" description="In." outputs="value:4202.value" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="[false,0,]"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="Out." inputs="value:4202.value" type="cluster{bool.status,int32.code,string.source}" uid="4203" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="Values pass straight through" uid="4290" uid_parent="root"/>
+</VI>

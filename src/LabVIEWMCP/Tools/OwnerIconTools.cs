@@ -82,13 +82,17 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         owner; with applyToMembers also lays it onto member VIs as their template layer (white is
         transparent, so each VI keeps its own glyph) and SAVES each member - codes per member in
         `members`. For one VI's own pixels use lvai_set_vi_icon instead.
-        THE PROJECT MUST BE CLOSED - open, LabVIEW answers Error 1562 and writes nothing; the call
-        refuses with `projectOpen` (close it with lvai_close_active_project). Files are checked
-        before LabVIEW: owner exists, PNG is 32x32, every named member is a .vi the owner lists.
-        VERIFIED BY READ-BACK: `ownerIcon.pixelsDifferent` (0 for web-safe colours; other colours
-        shift and are reported, not failed) and per member `templateMissing` 0. Side effect: owner
-        and members are re-saved by the running LabVIEW, so an older-version project is upgraded
-        (`ownerLvVersionBefore/After`).
+        ROUTE: by default the owner's NI.Lib.Icon is written into the FILE with no LabVIEW and no
+        project (every other byte and a pinned save version kept) - unless LabVIEW holds the owner
+        (a member VI in memory, or the active project lists it) or applyToMembers is set; then
+        LabVIEW, as below. `route` answers which, `fileRouteSkipped` why.
+        LabVIEW's route: THE PROJECT MUST BE CLOSED - open, LabVIEW answers Error 1562 and writes
+        nothing; the call refuses with `projectOpen` (close it with lvai_close_active_project).
+        Files are checked first: owner exists, PNG is 32x32, every named member is a .vi the owner
+        lists. VERIFIED BY READ-BACK: `ownerIcon.pixelsDifferent` (0 for web-safe colours; other
+        colours shift and are reported, not failed) and per member `templateMissing` 0. Side
+        effect: owner and members are re-saved by the running LabVIEW, so an older-version project
+        is upgraded (`ownerLvVersionBefore/After`).
         """)]
     public async Task<string> SetOwnerIconAsync(
         [Description(@"Absolute path to the .lvclass or plain .lvlib whose icon is set - it is saved in place")]
@@ -120,10 +124,19 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("Keep every member's whole result and every step; by default only failed members and steps.")]
-        bool verbose = false) =>
+        bool verbose = false,
+        [Description("""
+            Omit for the default: the owner FILE is written with no LabVIEW, or LabVIEW when it holds the
+            owner or applyToMembers is set. "file" refuses those (ownerInMemory); "labview" always
+            goes through LabVIEW.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_owner_icon", async () =>
         {
             // ---------------------------------------------------------- the files, no LabVIEW
+            if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
+                return Json.Error("badArguments",
+                    $"route '{route}' is not known: \"{OwnerDescriptionTools.FileRoute}\" or \"{OwnerDescriptionTools.LabViewRoute}\" (omit for the default).");
             if (CheckOwner(ownerPath, out var owner) is { } ownerProblem) return ownerProblem;
             if (CheckPng(pngPath) is { } pngProblem) return pngProblem;
 
@@ -150,6 +163,33 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             var warnings = new JsonArray();
             var source = PngPixels.Decode(Path.GetFullPath(pngPath));
             var offCube = PngPixels.NonWebSafeColours(source);
+
+            // ---------------------------------------------------------- the file route
+            string? fileRouteSkipped = null;
+            if (route != OwnerDescriptionTools.LabViewRoute)
+            {
+                if (applyToMembers)
+                {
+                    if (route == OwnerDescriptionTools.FileRoute)
+                        return Json.Error("badArguments",
+                            "route \"file\" sets the owner's icon only: applyToMembers lays it onto each member " +
+                            "as an icon-editor layer, which goes through LabVIEW. Omit route, or drop applyToMembers.",
+                            new { ownerPath = owner.Path });
+                    fileRouteSkipped = "applyToMembers";
+                }
+                else
+                {
+                    var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(owner.Path), timeoutSeconds, ct);
+                    if (!guard.Held)
+                        return WriteIconFile(owner, Path.GetFullPath(pngPath), source, offCube, ownerPng, guard.Check);
+                    if (route == OwnerDescriptionTools.FileRoute)
+                        return Json.Error("ownerInMemory",
+                            guard.Reason + " Its next save would write the old icon back, so nothing was written. " +
+                            "Close the project, or omit route to go through LabVIEW.",
+                            new { ownerPath = owner.Path });
+                    fileRouteSkipped = "ownerInMemory";
+                }
+            }
             if (offCube.Count > 0)
                 warnings.Add($"The PNG holds {offCube.Count} colour(s) outside the web-safe cube " +
                              $"({string.Join(", ", offCube.Take(6))}{(offCube.Count > 6 ? ", ..." : "")}). " +
@@ -292,6 +332,8 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ["slimmed"] = !verbose,
                 ["membersSucceeded"] = membersSucceeded,
                 ["ok"] = ok,
+                ["route"] = OwnerDescriptionTools.LabViewRoute,
+                ["fileRouteSkipped"] = fileRouteSkipped,
                 ["failedAtStep"] = ok ? null : !ownerOk ? "verifyOwnerIcon" : memberFailedAt ?? "verifyMembers",
                 ["ownerPath"] = owner.Path,
                 ["ownerKind"] = owner.Kind,
@@ -328,7 +370,10 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     [Description("""
         Icon: reads the current icons of VIs, classes and plain libraries out to 32x32 PNGs without
         changing them, and with expectedDir compares each pixel by pixel - the verification step
-        after any icon work, or a "before" copy. THE PROJECT MUST BE CLOSED (checked first).
+        after any icon work, or a "before" copy. A VI's icon, and a class's or library's
+        (NI.Lib.Icon), is read from its FILE with no LabVIEW (route "file", default); an owner whose
+        file carries no NI.Lib.Icon, and route "labview", go through LabVIEW, and THEN THE PROJECT
+        MUST BE CLOSED (checked first).
         `written` is the verdict, not LabVIEW's code: LabVIEW writes nothing into a missing folder
         or past MAX_PATH and still answers 0, so folders are created and a PNG path over 259
         characters is refused before LabVIEW. The compare decodes pixels (status OK / DIFF / SIZE /
@@ -371,9 +416,18 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description("""
+            How icons are read: "file" (default) from the VI's icon resources and the owner's
+            NI.Lib.Icon, no LabVIEW - what is on disk, not unsaved edits; "labview" through
+            LabVIEW's Get VI Icon and Get Icon.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_read_icons", async () =>
         {
+            if (route is { Length: > 0 } && route != IconTools.FileRoute && route != IconTools.LabViewRoute)
+                return Json.Error("badArguments", $"route '{route}' is not known: \"{IconTools.FileRoute}\" (default) or \"{IconTools.LabViewRoute}\".");
+            var viFromFile = route is null or IconTools.FileRoute;
             // ---------------------------------------------------------- the files, no LabVIEW
             var (items, expandProblem) = ExpandPaths(paths);
             if (expandProblem is not null) return expandProblem;
@@ -411,11 +465,21 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ownerInfo[i] = o!;
             }
 
+            // an owner's NI.Lib.Icon decoded from its file (OwnerIconProperty); one that carries none,
+            // or none this decoder reads, still goes through LabVIEW
+            var fileIcons = new Dictionary<int, OwnerIconProperty.Icon>();
+            if (viFromFile)
+                foreach (var i in owners)
+                    if (ownerInfo[i].IconProperty is { Length: > 0 } iconText)
+                        try { fileIcons[i] = OwnerIconProperty.Decode(iconText); }
+                        catch (InvalidDataException) { }
+            var labviewOwners = owners.Where(i => !fileIcons.ContainsKey(i)).ToList();
+
             var needed = new List<string>();
-            if (vis.Count > 0) needed.Add(ReadViIconsHelper);
-            if (ownerInfo.Values.Any(o => o.Kind == IconOwners.Class)) needed.Add(GetClassIconHelper);
-            if (ownerInfo.Values.Any(o => o.Kind == IconOwners.Library)) needed.Add(GetLibraryIconHelper);
-            if (owners.Count > 0) needed.Add(CarrierHelper);
+            if (vis.Count > 0 && !viFromFile) needed.Add(ReadViIconsHelper);
+            if (labviewOwners.Any(i => ownerInfo[i].Kind == IconOwners.Class)) needed.Add(GetClassIconHelper);
+            if (labviewOwners.Any(i => ownerInfo[i].Kind == IconOwners.Library)) needed.Add(GetLibraryIconHelper);
+            if (labviewOwners.Count > 0) needed.Add(CarrierHelper);
             var scripts = StatusTools.ScriptsDirectory();
             if (MissingHelpers(scripts, needed) is { } missingHelpers) return missingHelpers;
 
@@ -436,12 +500,34 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 if (made) generated.Add(name);
             }
 
-            if (await RefuseOpenProjectAsync(timeoutSeconds, warnings, ct) is { } open) return open;
+            if (needed.Count > 0 && await RefuseOpenProjectAsync(timeoutSeconds, warnings, ct) is { } open) return open;
             var started = DateTime.UtcNow;
 
             var written = new bool[items.Count];
             var codes = new int?[items.Count];
-            if (vis.Count > 0)
+            var sources = new string?[items.Count];
+            if (vis.Count > 0 && viFromFile)
+            {
+                // the VI's own icon resources, no LabVIEW (ViIconFile); code 0 = read, 7 = no icon in the file
+                var fileWall = Stopwatch.StartNew();
+                foreach (var i in vis)
+                {
+                    try { sources[i] = ViIconFile.WritePng(items[i], pngs[i]); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        warnings.Add($"{items[i]}: {e.Message}");
+                    }
+                    written[i] = sources[i] is not null;
+                    codes[i] = written[i] ? 0 : 7;
+                }
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "read VI icons from the files",
+                    ["count"] = vis.Count,
+                    ["elapsedMs"] = fileWall.ElapsedMilliseconds,
+                });
+            }
+            else if (vis.Count > 0)
             {
                 var reads = await ReadViIconsAsync(helpers[ReadViIconsHelper],
                     [.. vis.Select(i => items[i])], [.. vis.Select(i => pngs[i])], started,
@@ -452,8 +538,27 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                     codes[vis[k]] = reads.Codes[k];
                 }
             }
+            foreach (var (i, icon) in fileIcons)
+            {
+                try
+                {
+                    File.WriteAllBytes(pngs[i], IconImage.Encode(OwnerIconProperty.Pixels(icon)));
+                    sources[i] = OwnerXmlEdit.IconProperty;
+                    written[i] = true;
+                    codes[i] = 0;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    warnings.Add($"{items[i]}: {e.Message}");
+                }
+            }
+            if (fileIcons.Count > 0)
+                steps.Add(new JsonObject { ["step"] = "read owner icons from the files", ["count"] = fileIcons.Count });
+            if (viFromFile && labviewOwners.Count > 0)
+                warnings.Add($"{labviewOwners.Count} owner(s) carry no NI.Lib.Icon this reader decodes, so their " +
+                             "icon was read through LabVIEW: " + string.Join(", ", labviewOwners.Select(i => Path.GetFileName(items[i]))));
             var ownersFromCache = 0;
-            foreach (var i in owners)
+            foreach (var i in labviewOwners)
             {
                 var o = ownerInfo[i];
                 var result = await ReadOwnerIconAsync(o, helpers[CarrierHelper],
@@ -477,6 +582,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                     ["code"] = codes[i],
                     ["written"] = written[i],
                 };
+                if (sources[i] is not null) r["iconSource"] = sources[i];
                 var good = written[i] && codes[i] == 0;
                 if (expected is not null)
                 {
@@ -525,10 +631,12 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 ["written"] = results.Count - notWritten,
                 ["compared"] = expected is null ? null : compared,
                 ["ownersFromCache"] = ownersFromCache,
+                ["ownersFromFile"] = fileIcons.Count,
                 ["matched"] = expected is null ? null : matched,
                 ["outDir"] = output,
                 ["baseDir"] = root,
                 ["expectedDir"] = expected,
+                ["viRoute"] = vis.Count == 0 ? null : viFromFile ? IconTools.FileRoute : IconTools.LabViewRoute,
                 ["items"] = new JsonArray([.. listed.Select(r => (JsonNode)r)]),
                 ["itemsListed"] = results.Count <= 100 ? "all" : "only the ones not ok",
                 ["helpersGenerated"] = generated,
@@ -1100,6 +1208,100 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     }
 
     // ================================================================== file checks
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-06): the owner's <c>NI.Lib.Icon</c> encoded from the PNG
+    /// (<see cref="OwnerIconProperty"/>) and written into the file as LabVIEW lays it out, every other
+    /// byte unchanged - so the LVVersion and a pinned save version stay. Verified from the file
+    /// re-read: the property decodes to the indices and mask written; on a mismatch the old bytes go
+    /// back. The read-back PNG is what LabVIEW's reader answers for those indices.
+    /// </summary>
+    internal static string WriteIconFile(IconOwners.Owner owner, string png, PngPixels.Image source,
+                                         IReadOnlyList<string> offCube, string ownerPng, string memoryCheck)
+    {
+        byte[] original;
+        OwnerIconProperty.Icon icon;
+        string text;
+        try
+        {
+            original = File.ReadAllBytes(owner.Path);
+            icon = OwnerIconProperty.FromImage(source, OwnerIconProperty.Version(owner.LvVersion));
+            text = OwnerIconProperty.Encode(icon);
+            var file = OwnerXmlEdit.Load(owner.Path);
+            var edited = file with { Content = OwnerXmlEdit.SetIcon(file.Content, text) };
+            XDocument.Parse(edited.Content);
+            File.WriteAllBytes(owner.Path, OwnerXmlEdit.Bytes(edited));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException
+                                     or InvalidDataException or ArgumentException or System.Xml.XmlException)
+        {
+            return Json.Error("writeFailed", $"The icon could not be written into the file: {e.Message}",
+                              new { ownerPath = owner.Path, route = OwnerDescriptionTools.FileRoute });
+        }
+
+        var after = TryRead(owner.Path);
+        OwnerIconProperty.Icon? decoded = null;
+        try { decoded = after?.IconProperty is { } p ? OwnerIconProperty.Decode(p) : null; }
+        catch (InvalidDataException) { }
+        var verified = after?.IconProperty == text && decoded is not null &&
+                       decoded.Indices.AsSpan().SequenceEqual(icon.Indices) && decoded.Mask.AsSpan().SequenceEqual(icon.Mask) &&
+                       after.LvVersion == owner.LvVersion;
+        if (!verified)
+        {
+            File.WriteAllBytes(owner.Path, original);
+            return Json.Error("notVerified",
+                "The written file did not carry the icon as encoded; the old file was put back.",
+                new { ownerPath = owner.Path, route = OwnerDescriptionTools.FileRoute });
+        }
+
+        var ownerIcon = new JsonObject { ["readBackPng"] = ownerPng, ["source"] = "file" };
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ownerPng)!);
+            File.WriteAllBytes(ownerPng, IconImage.Encode(OwnerIconProperty.Pixels(decoded!)));
+            var comparison = PngPixels.Compare(ownerPng, png);
+            ownerIcon["written"] = true;
+            ownerIcon["comparedWith"] = png;
+            ownerIcon["status"] = comparison.Status;
+            ownerIcon["pixelsDifferent"] = comparison.Differing;
+            ownerIcon["firstDifferences"] = new JsonArray([.. comparison.FirstDifferences.Select(d => (JsonNode)d!)]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ownerIcon["written"] = false;
+            ownerIcon["error"] = e.Message;
+        }
+        var exact = ownerIcon["pixelsDifferent"]?.GetValue<int>() == 0;
+        var warnings = new JsonArray();
+        if (offCube.Count > 0)
+            warnings.Add($"The PNG holds {offCube.Count} colour(s) outside the web-safe cube " +
+                         $"({string.Join(", ", offCube.Take(6))}{(offCube.Count > 6 ? ", ..." : "")}). Each is " +
+                         "stored as the NEAREST colour of LabVIEW's palette, so the read-back cannot be an exact " +
+                         "match; that is reported, not failed. LabVIEW's own Set Icon picks another colour for a " +
+                         "few of them (docs/class-icons.md §9c).");
+        var ok = exact || offCube.Count > 0;
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = ok,
+            ["verified"] = true,
+            ["route"] = OwnerDescriptionTools.FileRoute,
+            ["failedAtStep"] = ok ? null : "verifyOwnerIcon",
+            ["ownerPath"] = owner.Path,
+            ["ownerKind"] = owner.Kind,
+            ["pngPath"] = png,
+            ["ownerIcon"] = ownerIcon,
+            ["ownerIconPropertyChanged"] = owner.IconProperty != text,
+            ["ownerLvVersionBefore"] = owner.LvVersion,
+            ["ownerLvVersionAfter"] = after!.LvVersion,
+            ["applied"] = false,
+            ["filesChanged"] = new JsonArray(owner.Path),
+            ["memoryCheck"] = memoryCheck,
+            ["warnings"] = warnings,
+            ["note"] = "Written into the owner file with no LabVIEW and verified from it; nothing else in the " +
+                       "file changed, so a pinned save version stays as it was. The members keep their icons: " +
+                       "applyToMembers lays the new template onto them (through LabVIEW).",
+        });
+    }
 
     private static string? CheckOwner(string ownerPath, out IconOwners.Owner? owner, bool forWriting = true)
     {

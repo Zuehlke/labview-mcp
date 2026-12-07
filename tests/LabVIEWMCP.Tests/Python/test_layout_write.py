@@ -190,6 +190,31 @@ class Wires(unittest.TestCase):
                             for r, s in lines[v]:
                                 self.assertLess(overlap(p, q, r, s), 14, "%s: wires %s and %s" % (name, u, v))
 
+    def test_a_fan_out_with_a_placeholder_table_gets_a_tree_of_its_own(self):
+        """#177's demo caller, 2026-12-07: a class constant feeds two dynamic-dispatch calls. The
+        composer knows the constant's hotpoint only as an estimate, so it left the harvested
+        placeholder 0200087F, which says nothing about where the ends are; the writer kept it and
+        LabVIEW drew the wire through the FIRST call (index 3 in the plan), which it does not feed -
+        the diagram read as Base -> Compute -> Compute. Now the tree is planned from the estimates:
+        it reaches both calls and stays off the first."""
+        answer, heap, before = write("class-constant-fan-out")
+        self.assertIn("0200087F", read(before))
+        root = ET.parse(heap).getroot()
+        sig = next(s for s in root.iter("SL__arrayElement") if s.get("class") == "signal"
+                   and s.find("termList") is not None and len(s.find("termList")) == 3)
+        table = sig.findtext("compressedWireTable").strip()
+        self.assertNotEqual(table, "0200087F")
+        geo = wire_route.Geometry(root)
+        hot = wire_route.Hotpoints(os.path.join(SCRIPTS, "aixml-pylabview", "parts"))
+        ests = [hot.of(*geo.rect(x.get("uid"))) for x in sig.find("termList")]
+        sinks = wire_route.wire_tree.walk(table)
+        self.assertEqual(sorted((ests[0][0] + dy, ests[0][1] + dx) for dy, dx in sinks), sorted(ests[1:]))
+        plan = json.loads(read(os.path.join(FIXTURES, "class-constant-fan-out", "plan.json")))
+        l, t, w, h = next(o["n"] for o in plan["objects"] if o["d"] == "0" and o["i"] == 3)
+        for (y1, x1), (y2, x2) in fr.tree_lines(table, ests):
+            hits = min(x1, x2) <= l + w and max(x1, x2) >= l and min(y1, y2) <= t + h and max(y1, y2) >= t
+            self.assertFalse(hits, "segment %s-%s crosses the first call %s" % ((y1, x1), (y2, x2), (l, t, w, h)))
+
 
 def overlap(p, q, r, s):
     """px two parallel segments run within 2 px of each other."""

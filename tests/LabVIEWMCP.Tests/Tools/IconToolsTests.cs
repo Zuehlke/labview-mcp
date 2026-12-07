@@ -79,7 +79,7 @@ public sealed class IconToolsTests : IDisposable
         var helper = At("helper.vi");
 
         await new IconTools(server.Connection).SetViIconAsync(
-            vi, icon, At("readback.png"), helper, ShippedHelperAixml());
+            vi, icon, At("readback.png"), helper, ShippedHelperAixml(), route: "labview");
 
         var request = server.Service.Last<RunVIAsTopLevelRequest>("RunVIAsTopLevel");
         Assert.Equal(helper, request.ViPath);
@@ -96,7 +96,7 @@ public sealed class IconToolsTests : IDisposable
 
         await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), WritePng("icon.png"), At("readback.png"), At("helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         var order = server.Service.Received.Select(r => r.Method)
             .Where(m => m is "ValidateAIXML" or "ConvertAIXMLToVI" or "RunVIAsTopLevel").ToList();
@@ -111,7 +111,7 @@ public sealed class IconToolsTests : IDisposable
 
         await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), WritePng("icon.png"), At("readback.png"), At("helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         var request = server.Service.Last<ConvertAIXMLToVIRequest>("ConvertAIXMLToVI");
         Assert.Equal(ShippedHelperAixml(), request.AiXMLFilePath);
@@ -129,9 +129,9 @@ public sealed class IconToolsTests : IDisposable
         var icon = WritePng("icon.png");
 
         var first = await tools.SetViIconAsync(
-            vi, icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml());
+            vi, icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
         var second = await tools.SetViIconAsync(
-            vi, icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml());
+            vi, icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.True(Res.Bool(first, "helperGenerated"));
         Assert.False(Res.Bool(second, "helperGenerated"));
@@ -148,9 +148,9 @@ public sealed class IconToolsTests : IDisposable
         var vi = WriteVi();
         var icon = WritePng("icon.png");
 
-        await tools.SetViIconAsync(vi, icon, At("r.png"), At("helper.vi"), ShippedHelperAixml());
+        await tools.SetViIconAsync(vi, icon, At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
         var again = await tools.SetViIconAsync(
-            vi, icon, At("r.png"), At("helper.vi"), ShippedHelperAixml(), regenerateHelper: true);
+            vi, icon, At("r.png"), At("helper.vi"), ShippedHelperAixml(), regenerateHelper: true, route: "labview");
 
         Assert.True(Res.Bool(again, "helperGenerated"));
         Assert.Equal(2, server.Service.CountOf("ConvertAIXMLToVI"));
@@ -165,7 +165,7 @@ public sealed class IconToolsTests : IDisposable
         var readBack = PlantReadBack();
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), readBack, At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), WritePng("icon.png"), readBack, At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.True(Res.Bool(result, "verified"));           // the contract...
         Assert.True(Res.Bool(result, "ok"));
@@ -184,7 +184,7 @@ public sealed class IconToolsTests : IDisposable
         var stale = PlantReadBack(age: TimeSpan.FromHours(1));
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), stale, At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), WritePng("icon.png"), stale, At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "verified"));
         Assert.Contains("NOT applied",
@@ -199,7 +199,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), WritePng("icon.png"), At("never-written.png"), At("helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "verified"));
         Assert.False(Res.Bool(result, "ok"));                // control: unverified is not ok
@@ -214,7 +214,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), WritePng("big.png", 256, 256), PlantReadBack(), At("helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         Assert.Equal("256x256", Res.Str(result, "iconImageSize"));
         Assert.Contains("256x256",
@@ -231,7 +231,7 @@ public sealed class IconToolsTests : IDisposable
         File.WriteAllBytes(bitmap, [0x42, 0x4D, 0x01, 0x02, 0x03, 0x04]);
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), bitmap, PlantReadBack(), At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), bitmap, PlantReadBack(), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.True(Res.IsNull(result, "iconImageSize"));
         Assert.Contains("not a PNG",
@@ -246,7 +246,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             At("no-such.vi"), WritePng("icon.png"), At("r.png"), At("helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("FileNotFoundException", Res.Str(result, "errorKind"));
@@ -260,7 +260,7 @@ public sealed class IconToolsTests : IDisposable
         await using var server = await LvaiTestServer.StartAsync();
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), At("no-such.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), At("no-such.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal(0, server.Service.CountOf("RunVIAsTopLevel"));
@@ -272,7 +272,7 @@ public sealed class IconToolsTests : IDisposable
         await using var server = await LvaiTestServer.StartAsync();
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), At("gone.xml"));
+            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), At("gone.xml"), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Contains("gone.xml", Res.Str(result, "error"));
@@ -287,7 +287,7 @@ public sealed class IconToolsTests : IDisposable
         server.Service.ErrorMessage = "Unsupported SubVI: whatever";
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("helperAixmlInvalid", Res.Str(result, "errorKind"));
@@ -305,7 +305,7 @@ public sealed class IconToolsTests : IDisposable
         server.Service.ErrorMessage = "A LabVIEW file of that name already exists in memory";
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("helperGenerationFailed", Res.Str(result, "errorKind"));
@@ -326,7 +326,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), WritePng("icon.png"), At("r.png"), At(@"helpers\helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         var hint = Res.Obj(result)["detail"]!["hint"]!.GetValue<string>();
         Assert.Contains("does exist", hint);
@@ -342,7 +342,7 @@ public sealed class IconToolsTests : IDisposable
         server.Service.ViFileContent = null;                      // no .vi is written
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml());
+            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("helperGenerationFailed", Res.Str(result, "errorKind"));
@@ -360,7 +360,7 @@ public sealed class IconToolsTests : IDisposable
 
         await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), WritePng("icon.png"), nested, At(@"helpers\helper.vi"),
-            ShippedHelperAixml());
+            ShippedHelperAixml(), route: "labview");
 
         Assert.True(Directory.Exists(Path.GetDirectoryName(nested)));
         Assert.True(Directory.Exists(Path.GetDirectoryName(At(@"helpers\helper.vi"))));
@@ -374,7 +374,7 @@ public sealed class IconToolsTests : IDisposable
         var vi = WriteVi();
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
-            vi, WritePng("icon.png"), PlantReadBack(), At("helper.vi"), ShippedHelperAixml());
+            vi, WritePng("icon.png"), PlantReadBack(), At("helper.vi"), ShippedHelperAixml(), route: "labview");
 
         Assert.Equal(new FileInfo(vi).Length, Res.Long(result, "viBytesBefore"));
         Assert.Equal(new FileInfo(vi).Length, Res.Long(result, "viBytesAfter"));
@@ -397,7 +397,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             vi, iconImagePath: null, readBackPath: PlantReadBack(), helperViPath: At("helper.vi"),
-            helperAixmlPath: ShippedHelperAixml(), line1: "DAQ", line2: "3AI", line3: "TDMS");
+            helperAixmlPath: ShippedHelperAixml(), line1: "DAQ", line2: "3AI", line3: "TDMS", route: "labview");
 
         var drawn = Res.Str(result, "iconImagePath")!;
         Assert.True(Res.Bool(result, "iconRendered"));
@@ -420,7 +420,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml(),
-            line1: "DAQ");
+            line1: "DAQ", route: "labview");
 
         Assert.False(Res.Bool(result, "iconRendered"));
         Assert.Equal(icon, Res.Str(result, "iconImagePath"));
@@ -435,7 +435,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml());
+            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("ArgumentException", Res.Str(result, "errorKind"));
@@ -451,7 +451,7 @@ public sealed class IconToolsTests : IDisposable
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
             helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(),
-            line1: "ACQUISITION");
+            line1: "ACQUISITION", route: "labview");
 
         Assert.True(Res.Bool(result, "iconRendered"));
         Assert.Contains("Only the first 5", Warnings(result));
@@ -468,7 +468,7 @@ public sealed class IconToolsTests : IDisposable
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
             helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(),
-            line1: "A_B", bannerColor: "octarine");
+            line1: "A_B", bannerColor: "octarine", route: "labview");
 
         var warnings = Warnings(result);
         Assert.Contains("cannot draw", warnings);
@@ -487,7 +487,7 @@ public sealed class IconToolsTests : IDisposable
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: PlantReadBack(),
             helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(),
-            line1: "DAQ", bannerColor: "005A9C");   // real NI blue: not web-safe
+            line1: "DAQ", bannerColor: "005A9C", route: "labview");   // real NI blue: not web-safe
 
         var warnings = Warnings(result);
         Assert.Contains("not web-safe", warnings);
@@ -504,7 +504,7 @@ public sealed class IconToolsTests : IDisposable
 
         var result = await new IconTools(server.Connection).SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: PlantReadBack(),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(), line1: "DAQ");
+            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(), line1: "DAQ", route: "labview");
 
         Assert.Equal("", Warnings(result));
     }

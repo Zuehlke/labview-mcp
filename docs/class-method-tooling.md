@@ -327,12 +327,45 @@ Result: method and override `execState 1` on 4815; `Check Three.vi` calling
 to the override, which called the parent. `lvai_add_class_method` stays for the grpc backend and for
 making an EXISTING VI a member.
 
+**The class OUTPUT is `connection="dynamic"` too** (2026-12-07). Every VI of a method must have
+the same pane, flags included, and the parent, `lvai_create_override` and NI's providers write the
+class out as a dynamic-dispatch output. `Instrument.lvclass:Name.vi`, an override of an interface
+method, composed with its class output `recommended`, loaded as "This VI does not match other VIs in
+the method; connector pane terminal(s) are different" - naming neither terminal nor flag. With
+`dynamic` it was executable. `lvai_check_aixml` (and so `lvai_generate_vi`'s `preCheck`) now warns
+`classOutputNotDynamic` for a pane output of the class a dynamic input dispatches on (G1 of
+`acceptance-branch-composer-tidy-icon-2026-12-07b.md`).
+
 **A child object wired into a parent's method** (2026-11-30): the reader names such a call by the
 class that OWNS the method, not by the wired object's class, which LabVIEW's link record carries
 and which named a method that does not exist and crashed LabVIEW on regeneration. A class
 constant keeps the class `class=` or the `<?lvmcp classes?>` trailer names, even where the Call it
 feeds takes the parent - it silently became the parent until then. The test generators name a
 `seedClassPath` the same way. `docs/integration-test-af-branch.md` F3, F4, F6.
+
+**A class file older than the `Parent` item** (issue #177, 2026-12-07). The composer found the
+parent of a `Call Parent Class Method` only in the class file's plain-text `Parent` item. The issue
+found that item in the 2021 and 2025 `Coffee Shop.lvclass` and not in 2019's; the census of
+`docs/lvlib-lvclass-structure.md` §3 found it in no file older than its 2026 ones. An older file
+names its one parent in the encoded `NI.LVClass.ParentClassLinkInfo`. Such a class's override
+was refused: "Node 6: <class> names no parent class". The issue reported it on LabVIEW 2019's
+`Coffee Shop.lvclass`; reproduced here on LabVIEW 2026's own `Pane Relief Main UI.lvclass`
+(LVVersion 15008000, a QuickDrop plugin), whose `Stop Core.vi` failed the read-then-compose round
+trip with exactly that message.
+
+The composer now falls back to that property and takes the last `.lvclass` it names, as
+`LvClass.Ancestors` does (`lvheap.parent_link_info`). The round-tripped `Stop Core.vi` calls
+`Panel Actor.lvclass:Stop Core.vi` and is executable in LabVIEW 2026.
+
+The reader's `dispatch_owner` had the same blind spot: for a call on a child object it walks up to
+the class that owns the method, and it stopped at an old file. It now follows the PTH0 path in the
+same record. On the installed classes: `Pane Relief Main UI` -> `Panel Actor` owns
+`Pre Launch Init.vi` (a `<vilib>` path), and `Special Monitor` -> `Actor Monitor` -> AF's `Actor`
+owns `Launch Nested Actor.vi` (relative paths, two old levels). Both answered None before.
+
+Tests: `ComposerSingleCaseTests.An_override_in_a_class_with_no_Parent_item_calls_its_parent` and
+`ReaderDispatchOwnerTests.The_walk_follows_a_parent_named_only_in_ParentClassLinkInfo`. Both run on
+the classes LabVIEW installs, and both fail without the fix.
 
 ## 4. The orchestration rule
 

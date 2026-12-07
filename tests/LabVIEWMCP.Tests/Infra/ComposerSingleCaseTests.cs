@@ -255,6 +255,51 @@ public sealed class ComposerSingleCaseTests : IDisposable
     }
 
     /// <summary>
+    /// Issue #177: a class file written before the Parent item existed (LabVIEW 2019 and older)
+    /// names its parent only in the encoded NI.LVClass.ParentClassLinkInfo, and the composer
+    /// refused every Call Parent Class Method in its members - "Node 6: ... names no parent
+    /// class", reported on 2019's Coffee Shop.lvclass. The real case here is LabVIEW's own Pane
+    /// Relief Main UI.lvclass (LVVersion 15008000, parent Panel Actor.lvclass), shipped with every
+    /// LabVIEW: its Stop Core.vi failed with that message before the fix (2026-12-07) and was
+    /// executable in LabVIEW 2026 after it.
+    /// </summary>
+    [Fact]
+    public async Task An_override_in_a_class_with_no_Parent_item_calls_its_parent()
+    {
+        var setup = AixmlComposer.Locate(out _);
+        var source = Directory.Exists(@"C:\Program Files (x86)\National Instruments")
+            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+                .Select(d => Path.Combine(d, @"resource\dialog\QuickDrop\plugins\_PaneReliefSupport"))
+                .FirstOrDefault(Directory.Exists)
+            : null;
+        if (setup is null || PyLabview.Locate() is null || source is null) return;
+        var copy = Path.Combine(_dir, "copy");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(copy, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(file, to);
+        }
+        var folder = Path.Combine(copy, @"Classes\Pane Relief Main UI\Pane Relief Main UI");
+        var cls = await File.ReadAllTextAsync(Path.Combine(folder, "Pane Relief Main UI.lvclass"));
+        Assert.DoesNotContain("Type=\"Parent\"", cls);                  // the case of the issue
+        Assert.Contains("NI.LVClass.ParentClassLinkInfo", cls);
+
+        var vi = Path.Combine(folder, "Stop Core.vi");
+        var xml = Path.Combine(_dir, "member.xml");
+        var read = await AixmlComposer.ReadAsync(setup, vi, xml, 300, default);
+        Assert.True(read.Written, read.Message);
+        Assert.Contains("Call Parent Class Method", await File.ReadAllTextAsync(xml));
+        var composed = await AixmlComposer.ComposeAsync(setup, xml, vi, [], 300, default);
+        Assert.True(composed.Written, composed.Message);
+
+        var (heap, main) = await ExtractAsync(vi);
+        Assert.Contains(heap.Descendants("SL__arrayElement"),
+            e => (string?)e.Attribute("class") == "callParentDynIUse");
+        Assert.Contains("Panel Actor.lvclass", main);
+    }
+
+    /// <summary>
     /// Every VISA class composes - `ref{Visa.USB Raw}` as `ref{Visa.Instr}` did, its class in the
     /// refnum's Ident, so the reader reads it back the same (NI's Instrument IO examples were refused
     /// "type 'ref{Visa.USB Raw}' is not composable yet" until 2026-11-07).

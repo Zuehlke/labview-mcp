@@ -87,6 +87,34 @@ public class TypedefToolsTests
     }
 
     /// <summary>
+    /// A dot on ANOTHER subVI, or another terminal, is not this bind's: it is reported in
+    /// `stillCoerced` and leaves `ok` alone (acceptance F7, 2026-12-07 - `ok: false` there for a
+    /// bind that had bound every constant asked for).
+    /// </summary>
+    [Fact]
+    public void A_dot_elsewhere_on_the_diagram_is_reported_but_does_not_fail_the_bind()
+    {
+        var result = Bind(
+            ["CalculateSomething.vi / Borkenkaefer", "Other.vi / x", "CalculateSomething.vi / Fichte"],
+            ["Other.vi / x", "CalculateSomething.vi / Fichte"],
+            BindRun());
+
+        Assert.True(result["ok"]!.GetValue<bool>());
+        Assert.Equal(0, result["coercedAtBoundTerminals"]!.GetValue<int>());
+        Assert.Equal(2, result["coercedAfter"]!.GetValue<int>());
+        Assert.Contains("not this bind's", result["note"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("Mode Name.vi / Mode", "Mode Name.vi", true)]
+    [InlineData("Station.lvlib:Mode Name.vi / Mode", "Mode Name.vi", true)]
+    [InlineData("Mode Name.vi [node 3] / Mode", "Mode Name.vi", true)]
+    [InlineData("Mode Name.vi / Other", "Mode Name.vi", false)]
+    [InlineData("Average.vi / Mode", "Mode Name.vi", false)]
+    public void A_sweep_entry_is_at_a_bound_terminal_by_call_and_terminal(string entry, string subVi, bool expected) =>
+        Assert.Equal(expected, TypedefTools.AtBoundTerminal(entry, subVi, ["Mode"]));
+
+    /// <summary>
     /// No sweep means no verdict. Reporting success from an edit whose effect was never measured
     /// is the failure this whole tool exists to prevent.
     /// </summary>

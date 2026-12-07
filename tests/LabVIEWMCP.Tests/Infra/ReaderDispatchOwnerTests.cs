@@ -45,6 +45,55 @@ public sealed class ReaderDispatchOwnerTests
         }
     }
 
+    /// <summary>
+    /// Issue #177: a class file older than the plain-text Parent item (LabVIEW 2019 and older)
+    /// names its parent only in the encoded NI.LVClass.ParentClassLinkInfo, and the walk stopped
+    /// there - None for every method an ancestor owns. The record carries a PTH0 path to the
+    /// parent: `&lt;vilib&gt;`-anchored in Pane Relief Main UI.lvclass (LVVersion 15008000, parent
+    /// Panel Actor), relative to the class file in MGI's Special Monitor.lvclass (LVVersion
+    /// 13008000, parent Actor Monitor, itself old, then AF's Actor). Both ship with LabVIEW 2026.
+    /// </summary>
+    [Fact]
+    public async Task The_walk_follows_a_parent_named_only_in_ParentClassLinkInfo()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        const string lv = @"C:\Program Files (x86)\National Instruments\LabVIEW 2026";
+        var pane = Path.Combine(lv, @"resource\dialog\QuickDrop\plugins\_PaneReliefSupport\Classes\Pane Relief Main UI\Pane Relief Main UI\Pane Relief Main UI.lvclass");
+        var monitor = Path.Combine(lv, @"examples\MGI\MGI Monitored Actor\Example\Special Monitor\Special Monitor.lvclass");
+        if (!File.Exists(pane) || !File.Exists(monitor)) return;
+        Assert.DoesNotContain("Type=\"Parent\"", await File.ReadAllTextAsync(pane));
+        Assert.DoesNotContain("Type=\"Parent\"", await File.ReadAllTextAsync(monitor));
+
+        var folder = Path.Combine(Path.GetTempPath(), "dispatch-old-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var probe = Path.Combine(folder, "probe.py");
+            await File.WriteAllTextAsync(probe, $$"""
+                import sys
+                sys.path.insert(0, r"{{setup.ComposerDirectory}}")
+                import vi2aixml
+                for cls, vi in ((r"{{pane}}", "Pre Launch Init.vi"), (r"{{pane}}", "Stop Core.vi"),
+                                (r"{{monitor}}", "Launch Nested Actor.vi"), (r"{{pane}}", "No Such Method.vi")):
+                    print("%s|%s" % (vi, vi2aixml.dispatch_owner(cls, vi)))
+                """);
+            var run = await PyLabview.RunProcessAsync(setup.Bundle, probe, [], 120, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+            var got = run.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Assert.Equal(
+            [
+                "Pre Launch Init.vi|Panel Actor.lvlib:Panel Actor.lvclass",                 // <vilib> path
+                "Stop Core.vi|Pane Relief Main UI.lvlib:Pane Relief Main UI.lvclass",      // its own member
+                "Launch Nested Actor.vi|Actor Framework.lvlib:Actor.lvclass",               // relative, two old levels
+                "No Such Method.vi|None",
+            ], got);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     private static int CountOf(string text, string what)
     {
         var n = 0;

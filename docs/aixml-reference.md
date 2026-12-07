@@ -2790,6 +2790,31 @@ UTC (over ActiveX it crosses as a local DATE; measured: `+02:00` in summer time 
 UTC, 3865737600 s). It read `01/01/2000 01:00:00` - local, culture-shaped - and refused every
 timestamp input until that day.
 
+### Error clusters on the panel: NI's palette controls (pylabview, 2026-12-07)
+
+A `Control` or `Indicator` of type `cluster{bool.status,int32.code,string.source}`, with no `ctl=`
+and no `style`, is composed as NI's own palette object: `vi.lib\errclust.llb\Error In 3D.ctl` for
+a control and `Error Out 3D.ctl` for an indicator. Those are the palette's `error in (no error)`
+and `error out`: `status` as the check-mark button, `code` showing its radix, `source` with a
+scroll bar. The label stays what the AIXML names (`error in`). This is the user's rule of
+2026-12-07. Nothing has to be written for it.
+
+Until that day the composer built the cluster field by field from generic parts. The result was
+the same type, with `status` as a slide switch on a control and an LED on an indicator, and the
+three fields stacked in one column. Both controls are harvested whole
+(`parts/fpdco__errClust__{ctl,ind}__Cluster.xml`, `harvest_parts.py` on the two `.ctl` files) and
+keep NI's geometry. The composer reports them as `Control 'error in' <-
+vi.lib/errclust.llb/Error In 3D.ctl`.
+
+Measured on LabVIEW 2026:
+- the VI is executable;
+- an error passed through arrives as status true, code 42, source `here`;
+- the rendered panel matches the palette's objects;
+- in a project pinned to 21.0 the VI is saved as 21.0 and loads the same.
+
+An error cluster INSIDE another cluster or an array keeps the generic parts. On grpc, NI's converter
+decides the look.
+
 ### Any custom control, and the Fuse Design System: `ctl="..."` and `controlStyle`
 
 A Control or Indicator may name a CUSTOM CONTROL file - also one that is NOT a typedef, such as
@@ -2833,6 +2858,44 @@ instance" and carried 43 panes inline. Measured on LabVIEW 2026, read back with 
 Author the plain type of the typedef in `type` and the default in `value` as for any terminal; give
 every `ctl=` constant a label of its own (it is found by label). A refnum TERMINAL whose element is a
 typedef (a subVI taking such a queue) needs a `.ctl` of that refnum type, which no tool makes yet.
+
+**ON pylabview THE COMPOSER BINDS IT IN THE FILE** (since 2026-12-05; until then every `ctl=` was
+stripped and replaced through LabVIEW, a LabVIEW save that a project pinned to an older LabVIEW
+skipped, so the VI came out unbound there). `lvai_generate_vi` keeps a scalar's `ctl=` as the
+resolved absolute path. The composer writes what LabVIEW's own binding writes, read off a VI that
+LabVIEW bound itself (Use Config.vi, Replace'd from Config.ctl and saved):
+
+- the control's fPDCO (a constant's bDConstDCO) is typed with the TypeDef: `TypeDef{<inner type,
+  labelled as the instance, Nested>}` + `Label "Config.ctl"`;
+- its record becomes a HOLDER, `ddo class="typeDef"`, typed the same way. Its parts are the old
+  label (masterPart 8010), on the diagram a glyph cosm (partID 120), the BODY, and the old annex
+  (rsrcID 3403 on the panel, 3411 on the diagram);
+- the BODY is the old record. It gets partID 8010, the inner type WITHOUT its label, a blank label
+  of its own, and `savedSize` = minus the holder's top-left. On the panel its parts sit below the
+  holder's label. Since 2026-12-06 `savedSize` is written only where the body had one or is a
+  cluster: LabVIEW writes none on a scalar body, on the diagram (Gain.ctl) or on the panel. The
+  holder takes the old record's place among its siblings, after typeDesc and dsw, as LabVIEW
+  keeps it. Both were measured for the file bind of an existing VI (`docs/typedef-constants.md`
+  §3c), which uses this code;
+- `TDCC` in LIfp and LIbd names the `.ctl` and the holders' uids (LinkOffsetList), and `VICC` in
+  LIvi names the `.ctl` with its TypeDef.
+
+The report says `typedefBound control|<label>|<path>` (or `constant|...`). `lvai_generate_vi`
+drops those from `controlLook` and answers a `typedefsBound` step. No LabVIEW save is needed, so a
+pinned save version keeps its binding: generated into a 20.0 project, the VI came out a LabVIEW 2020
+file with both TDCC links and no `saveVersionCheck`. The composed probe loaded executable in LabVIEW
+2026 and ran (`[3.5,hello]` through `Config in` to `Config out`). LabVIEW also saved it (layout,
+LabVIEW route) and kept all three holders and every link.
+
+Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|<label>|<why>`:
+- a `.ctl` that is no typedef (an NXG custom control);
+- a typedef owned by a library (its link names the library; not composed yet);
+- a typedef holding a typedef of its own;
+- an array (on a Control or Indicator `ctl=` names the element);
+- a control with a style or class of its own;
+- a type that is not the terminal's.
+
+Not measured: a STRICT typedef. Its body is the composer's look, not the `.ctl`'s.
 
 **On an ARRAY Control or Indicator, `ctl=` names the ELEMENT's typedef** (since 2026-11-30): the
 array's element is replaced (`{LV.Array}` `Array Element` -> `{LV.Control}` `Replace`,
@@ -3762,7 +3825,7 @@ both backends - both drew the same:
 
 | reported | measured | now |
 |---|---|---|
-| constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (helper `lvbd_tidy_constants.xml`, both backends, before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
+| constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (the composer on pylabview since 2026-12-04, the helper `lvbd_tidy_constants.xml` on grpc; before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
 | a white-space string constant looks empty | a space and a tab drawn as blank boxes | the same step switches a string that is only white space to `'\' Codes Display` (`\s`, `\t` visible) |
 | an array constant shows one element, no count | one element plus the index display | the same step shows every element, 1 to 20 (`Number of Columns` - the 1D constant is horizontal) |
 | the error constant is PINK, even as an icon | NI's own converter writes it pink too; NI's examples draw it as a brown icon | the composer writes an error-cluster constant as NI does: `objFlags` 0x10000000 (View Cluster as Icon), frame part (partID 9) `fgColor` 007F7F00, 16 x 22. The flags ALONE gave a pink icon. On grpc it stays pink |
@@ -3774,6 +3837,37 @@ Two traps the tidy helper hit, both in its own description: closing a cast objec
 inside the loop is harmless, but **Save.Instrument and the VI's Close Reference must wait for the
 loop** - without that data dependency they ran beside it and every later cast was Error 1055,
 on some runs from the first constant on.
+
+### The constant tidy is the COMPOSER's on pylabview (2026-12-04)
+
+On the pylabview backend the `tidyConstants` step no longer runs `lvbd_tidy_constants.xml`: the
+composer tidies every diagram constant while it writes the VI, and the step reports its line
+`constants tidied: H of N labels hidden, S strings as codes, A arrays sized` (`composed: true`).
+No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `savingStepsSkipped`
+until that day). gRPC keeps the helper. `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
+What LabVIEW's helper changes, measured file for file on 12 constant kinds and 7 arrays, and
+what the composer now writes:
+
+- **label hidden**: `objFlags |= 8`; every part, the label included, moves LEFT by dx, the ddo's
+  left edge moves RIGHT by dx (its right edge stays), and its bottom becomes top + the largest
+  bottom of the parts that are not the label. dx is the smallest left of the parts other than the
+  label (partID 16) and a string's display marker (partID 15, unless it is the only one). A
+  cluster constant's `paneHierarchy` bounds and `docBounds` move by -dx too; an array's element
+  moves by -dx.
+- **a string of only white space** (space, tab, CR, LF): the text part (partID 11) gets
+  `objFlags |= 0x1000000` and `textRec/mode` low three bits 1 - `'' Codes Display`. The composer
+  writes it as ONE line of codes (`
+`, `	`, `\s`), where LabVIEW's helper kept the line breaks.
+- **1D array**: n = element count clamped to 1..20 elements shown. Parts 28 and 38 widen, 39 and
+  44 move, the frame (part 9) and the ddo's right grow, each by (n - 1) element widths. What LabVIEW
+  DRAWS is `nRC - oRC + 1` elements, not the bounds: with `nRC = oRC` the widened array still shows
+  ONE element. The composer sets `nRC = oRC + (n - 1)` (horizontal) - the renders show 2, 6, 20 and
+  20 for arrays of 2, 6, 20 and 25 elements.
+
+Not done by the composer: a 2D array keeps one element shown; an array element's hidden label
+part, which LabVIEW adds, is left out (no visible difference); a Boolean's `MinButSize` is not
+recomputed. A two-digit `uint8` element or a long string in an array element is clipped by the
+element width - LabVIEW's helper did the same. Tests: `ComposerTidyAndIconTests`.
 
 ## 10. Workflow
 

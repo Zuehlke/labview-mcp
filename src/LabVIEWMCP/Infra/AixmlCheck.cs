@@ -159,8 +159,53 @@ internal static class AixmlCheck
         CheckViServerNames(root, findings);
         CheckClassPropertyNode(root, findings);
         CheckPrimitiveTerminalNames(root, findings);
+        CheckClassOutputNotDynamic(root, findings);
 
         return findings;
+    }
+
+    internal const string ClassOutputNotDynamic = "classOutputNotDynamic";
+
+    /// <summary>
+    /// A class OUTPUT on the pane of a dynamic-dispatch method that is not <c>connection="dynamic"</c>
+    /// while the input of the same class is. Every VI of a method must have the same pane, flags
+    /// included, and LabVIEW's own methods, overrides and NI's providers write the class out as a
+    /// dynamic-dispatch output. Composed with <c>recommended</c>, an override of an interface method
+    /// came out "This VI does not match other VIs in the method; connector pane terminal(s) are
+    /// different" - which names neither the terminal nor the flag (second branch acceptance,
+    /// 2026-12-07, G1). Nothing caught it before the load.
+    /// </summary>
+    private static void CheckClassOutputNotDynamic(XElement root, List<Finding> findings)
+    {
+        static bool IsClass(XElement e) =>
+            ((string?)e.Attribute("type"))?.Replace(" ", "", StringComparison.Ordinal) == "ref{UDClassInst}";
+        static string ClassOf(XElement e)
+        {
+            var c = ((string?)e.Attribute("class") ?? "").Replace("\\5C", "\\", StringComparison.Ordinal)
+                .Replace("\\3A", ":", StringComparison.Ordinal);
+            c = c[(Math.Max(c.LastIndexOf('\\'), c.LastIndexOf('/')) + 1)..];
+            return c[(c.LastIndexOf(':') + 1)..].ToLowerInvariant();
+        }
+        var dispatched = root.Descendants().Where(e => e.Name.LocalName == "Control" && IsClass(e)
+                && (string?)e.Attribute("connection") == "dynamic"
+                && (string?)e.Attribute("conIdx") is { Length: > 0 })
+            .Select(ClassOf).ToHashSet();
+        if (dispatched.Count == 0) return;
+        foreach (var output in root.Descendants().Where(e => e.Name.LocalName == "Indicator" && IsClass(e)
+                     && (string?)e.Attribute("conIdx") is { Length: > 0 }
+                     && (string?)e.Attribute("connection") != "dynamic"))
+        {
+            var cls = ClassOf(output);
+            if (!dispatched.Contains(cls) && !(cls.Length == 0 || dispatched.Contains(""))) continue;
+            var name = (string?)output.Attribute("_name") ?? "Indicator";
+            findings.Add(new Finding(Severity.Warning, ClassOutputNotDynamic,
+                $"Output \"{name}\" carries the class of a dynamic-dispatch input but is "
+                + $"connection=\"{(string?)output.Attribute("connection") ?? ""}\", not \"dynamic\". Every VI "
+                + "of a method must have the same pane, flags included; the parent and NI's providers "
+                + "write the class output as dynamic, so an override composed this way loads as "
+                + "\"This VI does not match other VIs in the method\". Write connection=\"dynamic\".",
+                (string?)output.Attribute("uid")));
+        }
     }
 
     /// <summary>

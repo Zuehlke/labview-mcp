@@ -52,8 +52,11 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `Wait on Notification`. `docs/cold-build-atm-cld.md` §4,
   `scripts/aixml-skeletons/web-browser-title-poll.xml`.
 - **A regeneration drops every typedef on the VI's own pane.** Re-bind it with
-  `lvai_bind_pane_typedef`: a CLASS MEMBER with its `.lvclass`, any other VI with only
-  `projectPath` (measured 2026-11-27; it needs the project open and active). Constants: into a subVI call's typedef input
+  `lvai_bind_pane_typedef`: a CLASS MEMBER with its `.lvclass`, any other VI with nothing
+  more. Both are written into the file with no LabVIEW by default (since 2026-12-06);
+  LabVIEW's route, with the project open and active, only where `fileRouteSkipped` says so - a
+  VI that is no class member then needs `projectPath`, and without it the answer is
+  `projectPathNeeded` naming the file route's refusal. Constants: into a subVI call's typedef input
   `lvai_bind_typedef_constants`; any other (e.g. into `Bundle By Name`) `lvai_swap_subvis`
   `constantsJson` with the `.ctl` as `class`.
   `docs/typedef-disconnect.md` §13a-§13b.
@@ -367,12 +370,20 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
    `labelAmbiguous` list the labels there are - never guess one. Error 1082 means the numeric
    sits in an INSTANCE of a typedef: edit the `.ctl`. A pane that is an UNBOUND copy of the
    cluster does not follow - bind it first (`lvai_bind_pane_typedef`) or edit it by its label.
+   The answer's `route` says how it was written: `file` (a plain numeric whose wire reaches only
+   indicators and subVI inputs - written with no LabVIEW, byte for byte LabVIEW's save, the pin
+   kept, `coercionDots` per result) or `labview` with `fileRouteSkipped` naming why. Leave
+   `route` out; the tool picks.
 2. A conversion that still narrows the value in front of a widened sink:
    `lvai_replace_primitive` with `from` and `to` as the primitives' names
    (`To Unsigned Word Integer` -> `To Long Integer`). It replaces EVERY node named `from`; when
    only some are meant, call with `dryRun: true` first and pass `occurrences` - the indices count
-   the matches of that one call and renumber after every replace.
-3. Read `ok`, `execStateAfter` and `errors` of each answer. A VI that is broken BEFORE the edit is
+   the matches of that one call and renumber after every replace. `route` is `file` for a
+   same-family pair replacing every match (Add/Subtract/Multiply, the comparisons, And/Exclusive
+   Or, ...: written with no LabVIEW, the pin kept) and `labview` with `fileRouteSkipped` otherwise
+   (a conversion, a dry run, some of several matches). Leave `route` out; the tool picks.
+3. Read `ok`, `execStateAfter` and `errors` of each answer (a `file` route reads no execution
+   state: call `lvai_exec_state` on the edited VIs once, together). A VI that is broken BEFORE the edit is
    refused (`brokenBefore`); do not pass `allowBroken` unless the request is to edit it anyway.
    A primitive of another SHAPE (Increment -> Add) leaves a terminal open: the VI is saved broken
    and `backupPath` holds it as it was - copy the backup back and report, do not remove bad wires
@@ -381,8 +392,8 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
    each one; widen it only if the request covers it.
 5. Verify by RUNNING with a value the old type could not hold, where the request is a widening.
 6. **Close the project** with `lvai_close_active_project` and `projectPath`: both tools with
-   `projectPath` OPEN it and LEAVE it open, and `lvai_set_vi_descriptions`, `pylv_apply` and
-   `lvai_save_for_previous` need it closed. Close it after your LAST tool call has answered - a
+   `projectPath` OPEN it and LEAVE it open, and `lvai_set_vi_descriptions` (it skips a VI in
+   memory, `viInMemory`), `pylv_apply` and `lvai_save_for_previous` need it closed. Close it after your LAST tool call has answered - a
    close while other calls of yours still run, or ran in the last 60 s in parallel, is refused
    (`projectChangeWhileParallel`), so do not batch the close with other calls.
 7. **Texts that name the old type go stale**: a VI description or terminal description saying
@@ -467,9 +478,10 @@ Never ask about: naming conventions, whether OpenG/MGI/JKI may be used, the desc
 language (English unless the prompt says otherwise), or the icon design.
 
 **A change to the VI DESCRIPTION ALONE is not a regeneration.** Use `lvai_set_vi_descriptions`
-(`entriesJson=[{"viPath":…,"description":…}]`, project CLOSED) and stop there: it writes `VI
-Description` and saves with `Save.Instrument`, so the diagram, the panel and the icon are left as
-they are, and it verifies from the saved file with the icon checked unchanged. Text outside
+(`entriesJson=[{"viPath":…,"description":…}]`, project CLOSED) and stop there: it writes the
+description into the file with no LabVIEW (a pinned save version is kept), so the diagram, the
+panel and the icon are left as they are, and it verifies from the file with the icon checked
+unchanged. A VI LabVIEW holds in memory is skipped (`viInMemory`). Text outside
 Windows-1252 is refused, because LabVIEW would store it as `?`. `docs/lvclass-creation.md` §10c.
 
 ```

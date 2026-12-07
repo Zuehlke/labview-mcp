@@ -770,7 +770,8 @@ def dispatch_owner(class_file, vi_name, depth=0):
     """A dynamic dispatch call's link names the class of the object WIRED to it and the method by
     name (DyOM `Fast Worker.lvclass` + `Run Job.vi`, path to the .lvclass) - and the method may be
     an ANCESTOR's: Run Job.vi is a member of Worker.lvclass only. Walks the class file's `Parent`
-    item up to the class that lists the VI and answers its qualified name, or None when the chain
+    item - in a file older than that item its NI.LVClass.ParentClassLinkInfo path (issue #177) -
+    up to the class that lists the VI and answers its qualified name, or None when the chain
     leaves what can be read. Writing the wired class's name made a target that does not exist, and
     composing it CRASHED LabVIEW on load (integration test of 2026-11-30, Check Dispatch.vi)."""
     if depth > 32 or not class_file or not os.path.isfile(class_file):
@@ -786,7 +787,12 @@ def dispatch_owner(class_file, vi_name, depth=0):
         return ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(class_file)])
     parent = re.search(r'<Item Name="[^"]+" Type="Parent" URL="([^"]+)"', text)
     if not parent:
-        return None
+        # a class file older than the Parent item (LabVIEW 2019 and older, issue #177): the parent
+        # and the path to its file are in the encoded NI.LVClass.ParentClassLinkInfo
+        info = re.search(r'<Property Name="NI\.LVClass\.ParentClassLinkInfo"[^>]*>([^<]*)<', text)
+        _, pth = lvheap.parent_link_info(html.unescape(info.group(1))) if info else (None, None)
+        nxt = link_file(_path_components(pth), class_file) if pth else None
+        return dispatch_owner(nxt, vi_name, depth + 1) if nxt else None
     url = html.unescape(parent.group(1))
     if url.startswith("/<"):
         comps = url.lstrip("/").split("/")
@@ -968,6 +974,14 @@ def typedef_links_by_uid(main, vi_file):
                 continue
             if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
                 path = comps[0] + ":\\" + "\\".join(comps[1:])
+            if not os.path.isfile(path) and vi_file:
+                # a link whose target moved resolves, as LabVIEW loads it, to the same-named .ctl
+                # BESIDE the VI: Write Drink Type.vi (a fixture copied out of its project) links
+                # ..\..\TypeDefs\Drink Type.ctl, and VI Server's Typedef:Path answered the
+                # Drink Type.ctl next to it (measured 2026-12-05)
+                beside = os.path.join(os.path.dirname(vi_file), os.path.basename(path))
+                if os.path.isfile(beside):
+                    path = beside
             for off in tdcc.findall("LinkOffsetList/Offset"):
                 try:
                     out[str(int(off.text, 16))] = os.path.normpath(path)
@@ -1483,6 +1497,9 @@ class Reader:
         # subVI calls whose callee's pane changed on disk since this file was saved (issue #136's
         # sibling): {call uid: (target, drift | unresolved, [details])}
         self.subvi_findings = {}
+        # per call node: (Call element, [(slot, name, output, coercion dot, into a variant)]) -
+        # the file route of lvai_coercion_dots (--coercion-dots)
+        self.call_terms = []
         if vi_path:
             read_files_at_once(sorted({f for f in (self._checked_callee(p) for p in self.call_paths.values())
                                        if f and newer_than(f, vi_path) and _file_key(f) not in _CALLEE_PANES}),
@@ -2933,6 +2950,8 @@ class Reader:
                 and self._checked_callee(cpath, exists=False):
             self.subvi_findings[node.get("uid")] = (target, "unresolved", [
                 "its file was not found at %s: the terminals are the caller's copy" % link_target_text(cpath, self.vi_path)])
+        terms = []
+        self.call_terms.append((el, terms))
         gained = []
         if disk is not None:
             # slots the callee GAINED, which the call shows unwired: listed IN SLOT ORDER among
@@ -2978,6 +2997,11 @@ class Reader:
                     # sink is void` (Issue136SubVI's Caller.vi once Sub.vi lost X, 2026-11-18)
                     self.term_owner[term.get("uid")] = IGNORED
                     continue
+            # the COERCION DOT LabVIEW saved on this terminal: term objFlags 0x40000 (with dsw
+            # 1024/2048 on its dco) - the composer writes it as LabVIEW does (call_input_dot)
+            inner = aixml2vi.typedef_inner(tree)
+            terms.append((i, name, bool(out), bool(int(term.findtext("objFlags") or 0) & 0x40000),
+                          inner is not None and inner.get("Type") == "LVVariant"))
             self.term_owner[term.get("uid")] = (el, name, not out)
         if disk is not None:
             add_gained(None)
@@ -4936,11 +4960,44 @@ class Reader:
         return out
 
 
+def write_coercion_dots(reader, root, path):
+    """Every subVI call's terminals with the coercion dot the FILE holds - the bit LabVIEW writes
+    on save and the composer writes as LabVIEW does - and, for an input, what feeds it (a
+    Constant, a Control, another node), which decides the repair. A call whose callee's pane
+    DRIFTED since this VI was saved (or could not be checked) is marked: its saved dots may be
+    stale, and lvai_coercion_dots then asks LabVIEW instead."""
+    by_uid = {e.get("uid"): e for e in root.iter() if e.get("uid")}
+    calls = []
+    for el, terms in reader.call_terms:
+        sources = {n: net.split(".")[0] for n, net in aixml2vi.pairs(el.get("inputs")) if net}
+        entry = {"uid": el.get("uid"), "subVi": el.get("target") or "?", "terminals": []}
+        for slot, name, out, dot, variant in terms:
+            t = {"terminal": name, "paneSlot": slot, "output": out, "coercionDot": dot}
+            if dot and variant:
+                t["intoVariant"] = True
+            src = by_uid.get(sources.get(name)) if not out else None
+            if dot and src is not None:
+                t["source"] = {"kind": src.tag, "name": src.get("_name") or src.get("target") or ""}
+            entry["terminals"].append(t)
+        finding = reader.subvi_findings.get(el.get("uid"))
+        if finding is not None:
+            entry["paneCheck"] = {"status": finding[1], "detail": "; ".join(finding[2])}
+        calls.append(entry)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"calls": calls}, f, indent=1)
+
+
 def main(argv):
     # --labview-root / --addon-locations (issue #99); the resolver of an earlier read in the same
     # worker may have been built for another LabVIEW
     global _RESOLVER, FULL_LINK_CHECK
     import resolve
+    dots_json = None
+    if "--coercion-dots" in argv:
+        # the coercion dots of every subVI call, as JSON into this file (lvai_coercion_dots)
+        k = argv.index("--coercion-dots")
+        dots_json = argv[k + 1]
+        argv = argv[:k] + argv[k + 2:]
     argv = resolve.parse_args(argv)
     _RESOLVER = None
     # every linked .ctl and subVI read, whatever its write time (newer_than) - for a tree whose
@@ -4975,6 +5032,8 @@ def main(argv):
             shutil.rmtree(tmp, ignore_errors=True)
     if not src.lower().endswith(".xml"):
         set_typedef_ctls(root, reader.b.main, os.path.abspath(src))
+    if dots_json:
+        write_coercion_dots(reader, root, dots_json)
     escape_illegal_xml_chars(root)
     ET.indent(root, "  ")
     text = ET.tostring(root, encoding="unicode")

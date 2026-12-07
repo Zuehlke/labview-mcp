@@ -229,7 +229,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                                                     stamp.Stamp);
                 var (projectUsed, _, projectStep) =
                     PrepareProject(null, classPath, className, work, parentClassPath,
-                                   stamp.Stamp);
+                                   stamp.Stamp, ScratchPin(userProject, classPath));
                 projectStep["lvVersion"] = stamp.Stamp;
                 projectStep["lvVersionFrom"] = stamp.Source;
                 projectStep["userProject"] = userProject;
@@ -752,7 +752,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                                                     stamp.Stamp);
                 var (projectUsed, _, projectStep) =
                     PrepareProject(null, interfacePath, interfaceName, work, null,
-                                   stamp.Stamp);
+                                   stamp.Stamp, ScratchPin(userProject, interfacePath));
                 projectStep["lvVersion"] = stamp.Stamp;
                 projectStep["lvVersionFrom"] = stamp.Source;
                 projectStep["userProject"] = userProject;
@@ -1255,19 +1255,30 @@ internal sealed class ClassTools(LvaiConnection connection)
         return false;
     }
 
+    /// <summary>
+    /// The save version the throwaway project pins, so NI's provider saves the new class or
+    /// interface in the version of the project that will list it: the user's project's pin, or,
+    /// with no projectPath, the pin of the nearest folder holding projects
+    /// (<see cref="SaveVersions.PinAbove"/>). Null - no pin - saves in the running version.
+    /// </summary>
+    internal static string? ScratchPin(string? userProject, string filePath) =>
+        userProject is { Length: > 0 } ? SaveVersions.Pinned(userProject)
+                                       : SaveVersions.PinAbove(filePath)?.Version;
+
     private static (string Path, bool Scratch, JsonObject Step) PrepareProject(
         string? projectPath, string classPath, string className, string work,
-        string? parentClassPath, string lvVersion)
+        string? parentClassPath, string lvVersion, string? pin = null)
     {
         if (projectPath is not { Length: > 0 })
         {
             var scratchPath = Path.Combine(work, $"{className}-loadcheck.lvproj");
-            LvTextFile.WriteNew(scratchPath, LvClass.Project(ParentEntry(scratchPath), lvVersion));
+            LvTextFile.WriteNew(scratchPath, LvClass.Project(ParentEntry(scratchPath), lvVersion, pin));
             return (scratchPath, true, new JsonObject
             {
                 ["step"] = "project",
                 ["action"] = "scratch",
                 ["projectPath"] = scratchPath,
+                ["saveVersion"] = pin,
                 ["note"] = "No projectPath was given, so a throwaway project was written for the " +
                            "run and the load check, and is deleted afterwards. The class itself " +
                            "is not listed in any project you keep.",
@@ -1877,7 +1888,9 @@ internal sealed class ClassTools(LvaiConnection connection)
         spelling. Run it ONCE PER CLASS on a clean memory: unsaved accessors from a failed run make
         the next run produce "Read X 2.vi"; close the project or restart LabVIEW first.
         SLICED AND RESUMABLE: fromField -1 resumes from the class file's member count, and one call
-        builds slice after slice until done or budgetSeconds is spent; answers `moreToDo`, `slices`,
+        builds slice after slice until done or budgetSeconds is spent, each starting after the
+        fields the one before was given (so an explicit fromField past a field without accessors
+        holds); answers `moreToDo`, `slices`,
         `membersBefore`, `membersAfter`, `nextFromField`. On "Request timed out" call again with
         the same arguments - the work usually completed. A half-built field is REFUSED as
         `halfBuiltAccessors` (delete that accessor and its <Item> with the project closed, then
@@ -2158,6 +2171,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                 // survives a client timeout: the work completes and is saved per field, but the
                 // answer is lost, so a caller needs to see how far it got and resume.
                 var membersBefore = LvClass.Read(lvclassPath).Members.Count;
+                var withAccessorsBefore = FieldsWithAccessorsOnDisk(lvclassPath, accessIndex, fieldNames);
 
                 var answer = await new RunTools(connection).RunViAndReadValuesAsync(
                     helperVi, inputObject.ToJsonString(), includeRawXml: false, helperViPath: null,
@@ -2191,9 +2205,9 @@ internal sealed class ClassTools(LvaiConnection connection)
                 // fieldCount that was asked for.
                 var total = Parsed(verdict) is JsonObject v
                     ? v["fieldCount"]?.GetValue<int>() ?? 0 : 0;
-                var next = FieldsWithAccessorsOnDisk(lvclassPath, accessIndex, fieldNames);
-
-                if (total <= 0 || next >= total || next <= fromField) break;   // done, or not advancing
+                if (NextSliceStart(fromField, fieldCount, total, withAccessorsBefore,
+                        FieldsWithAccessorsOnDisk(lvclassPath, accessIndex, fieldNames)) is not { } next)
+                    break;   // done, or not advancing
 
                 // STOP IF THE NEXT SLICE WOULD NOT FIT, not merely if this one has already used the
                 // budget. Checking `elapsed >= budget` between slices lets a slice that starts at
@@ -3032,6 +3046,24 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// How many fields already have accessors, read off the class file. The counting rule and the
     /// defect it replaces are in <see cref="LvClass.FieldsWithAccessors"/>.
     /// </summary>
+    /// <summary>
+    /// Where the next slice starts, or null to stop: the field after the ones this slice was given
+    /// (fromField + fieldCount), as long as fields are left and the slice added accessors at all.
+    /// NOT the number of fields with accessors on disk: on a class where a field before the slice
+    /// has none (an explicit fromField past it, e.g. after lvai_add_class_field), that count lands on
+    /// a field the slice just built, and NI's wizard builds it again as `Read Baujahr 2.vi`
+    /// (measured 2026-12-06, docs/lvclass-creation.md §10i). The count still decides whether the
+    /// slice advanced, and fromField -1 still resumes from it.
+    /// </summary>
+    internal static int? NextSliceStart(int fromField, int fieldCount, int totalFields,
+                                        int fieldsWithAccessorsBefore, int fieldsWithAccessorsAfter)
+    {
+        var next = fromField + fieldCount;
+        if (totalFields <= 0 || next >= totalFields) return null;
+        if (fieldsWithAccessorsAfter <= fieldsWithAccessorsBefore) return null;
+        return next;
+    }
+
     private static int FieldsWithAccessorsOnDisk(string lvclassPath, int accessIndex,
                                                  IReadOnlyCollection<string>? fieldNames = null)
     {

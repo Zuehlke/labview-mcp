@@ -1766,6 +1766,11 @@ same instance, and LabVIEW died building a shell file dialog. Cause NOT establis
 dialog's purpose is not in the dump. But the open was the only state-changing call in flight, and it
 is the call the rule forbids.
 
+*Corrected 2026-12-07:* the same crash recurred with ONE caller and no agents in parallel, and it is
+not a file dialog. Every project open makes LabVIEW start NI MAX's `nimxsoffline.exe` through the
+Windows shell, and the shell occasionally fails fast while doing so. The parallel agents were not
+needed for it. See the next section.
+
 **The first is not attributed.** Print To HTML is the only LabVIEW work near it, and `mshtml` is on the
 stack. Over the same day `lvai_render_diagrams` ran many times without a crash, though. Record a
 recurrence here with its dump before drawing a conclusion.
@@ -1774,6 +1779,49 @@ The helper DWarns in the same log ("Wiring insanity found and fixed ... forgot t
 loading `lvai_swap_subvis.vi` and `lvbd_layout_apply.vi`) are older than both crashes. They are on
 another thread and are not a cause. They do show that the composer writes wire joints LabVIEW has to
 repair on load.
+
+## A project open starts NI MAX's `nimxsoffline.exe` through the shell, and the shell can fail fast (2026-12-07)
+
+**Symptom.** In the cold build of `C:\Temp\LVMCP_177Demo3`, `lvai_open_file` with a project answered
+`comCallFailed`, `0x800706BE` (RPC failed), after 11.9 s. Every later call answered
+`labviewNotRunning`. The LabVIEW was 70 s old, started by `lvai_ensure_labview` after a kill, and had
+served the class creation and four generations before.
+
+**Evidence.**
+- Windows' Application log, 14:18:57: `LabVIEW.exe` faulted in `Windows.FileExplorer.Common.dll`,
+  offset `0x12b45`, `0xc0000409`.
+- WER dump `%LOCALAPPDATA%\CrashDumps\LabVIEW.exe.150524.dmp`, read with the same small minidump
+  reader as above: `__fastfail(7)`, parameter `0x80070006` = E_HANDLE.
+- The faulting thread is the LAST of 98, with a 9.5 KB stack. Its only strings are
+  `C:\Program Files (x86)\National Instruments\MAX\nimxsoffline.exe` and `UI During Binding`. The
+  second is the shell's bind-context key used when it starts a program.
+- The main thread's stack holds `C:\ProgramData\National Instruments\MAX\Data\mxsjar.ini`.
+- LabVIEW's own log has nothing of the crash; it ends 16 s earlier. Its "out of order close" lines
+  at 14:18:36 are the JKI Design Palette unloading, not LabVIEW exiting. The three
+  `CheckAndRepairSignal` DWarns at 14:18:41 come from the generation of the test caller, 16 s before
+  the crash, and LabVIEW served the next calls after them.
+
+**Mechanism, measured.** A process watcher (50 ms polls) during three `lvai_open_file` +
+`lvai_close_active_project` cycles on the same project saw one new `nimxsoffline.exe` (NI MAX 26.8)
+per OPEN, each inside the open call. `mxsjar.ini` is rewritten with them. So every project open makes
+LabVIEW start NI MAX's offline configuration helper through the Windows shell. On rare occasions
+the shell aborts the whole process while doing so.
+
+**How often.** Twelve more open/close cycles straight after ran clean. The Application log holds
+nine LabVIEW crashes in `Windows.FileExplorer.Common.dll`, all `0xc0000409`, since 2026-10-14. The
+project opens of that period were not counted, but they were many. Only this one dump is still on disk, so the other eight are
+attributed to the same mechanism by signature only, not by stack.
+
+**What follows.**
+- The crash is in Windows, set off by LabVIEW's start of an NI MAX helper. Nothing composed or
+  written by this server is involved: the same `Use 177.vi` loaded with no warning three times after
+  the crash.
+- An open in a cold build is not riskier than any other. Each project open is one more chance, so
+  open a project once per batch rather than per step.
+- The 2026-11-11 crash above (11:18) is the same signature in the same call. Its attribution to the
+  parallel-agents rule is corrected there.
+- Recovery: `lvai_ensure_labview` and repeat the step. Nothing on disk was damaged; the batch's
+  files were all written before the open.
 
 ## `DAbort 0x1A7102DF: Fatal insanities(0x00000020)` loading an NI DAQmx example subVI (2026-11-19)
 

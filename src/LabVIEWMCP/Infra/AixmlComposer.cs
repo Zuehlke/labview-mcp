@@ -224,6 +224,15 @@ internal static class AixmlComposer
             args.Add(pane.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         if (targetRelease is { } release) { args.Add("--lv-version"); args.Add((release - 2000).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        // THE ICON, written by the composer (icl8, icl4, ICON - what LabVIEW's Set VI Icon writes,
+        // pixel for pixel, measured 2026-12-04): only for the VI it was drawn for, never for a
+        // helper composed in the same flow
+        if (Icon.Value is { } icon && File.Exists(icon.Png)
+            && string.Equals(Path.GetFullPath(icon.ViPath), target, StringComparison.OrdinalIgnoreCase))
+        {
+            args.Add("--icon");
+            args.Add(icon.Png);
+        }
         foreach (var search in searchFolders) { args.Add("--search"); args.Add(search); }
         // LabVIEW's project\ folder LAST: vendor toolkits install their scriptable VIs there -
         // Delacor's DQMH libraries among them, three levels down - and NI's converter resolves
@@ -295,6 +304,11 @@ internal static class AixmlComposer
     /// </summary>
     internal static (int? Release, string? Note) PinnedTarget(string viPath, int? wouldWrite)
     {
+        // an explicit release beats every pin: the file this composition becomes part of is
+        // already in that version (lvai_add_class_field's private data control, 2026-12-07)
+        if (WriteRelease.Value is { } forced)
+            return (wouldWrite is { } w && forced >= w) || forced < OldestTargetRelease ? (null, null) : (forced, null);
+        viPath = PinPath.Value ?? viPath;
         var pin = SaveVersions.PinFor(viPath);
         if (pin is null && TargetProject.Value is { } named && File.Exists(named))
         {
@@ -444,6 +458,25 @@ internal static class AixmlComposer
     public static readonly AsyncLocal<string?> TargetProject = new();
 
     /// <summary>
+    /// The file whose pin decides the release of what the composer writes in this async flow, when
+    /// that is not the composed VI itself: lvai_create_typedef's file route composes a carrier in a
+    /// scratch folder and turns it into the .ctl, which must come out in the .ctl's project's
+    /// version (2026-12-06).
+    /// </summary>
+    public static readonly AsyncLocal<string?> PinPath = new();
+
+    /// <summary>
+    /// The release the composer writes in this async flow, whatever any project pins, or null to
+    /// follow the pins. For a composition grafted into a file that is already saved in a version
+    /// other than its project's pin: NI's class provider writes the private data control in the
+    /// RUNNING LabVIEW's version even in a pinned project, and lvai_add_class_field's file route,
+    /// composing at the pin, refused every such class as `versionMismatch` (acceptance F4,
+    /// 2026-12-07). A release newer than the composer writes, or older than
+    /// <see cref="OldestTargetRelease"/>, is not honoured (the composer's own then).
+    /// </summary>
+    public static readonly AsyncLocal<int?> WriteRelease = new();
+
+    /// <summary>
     /// The connector pane PATTERN a new VI is composed on in this async flow (`--default-pane`),
     /// or null for the composer's own. lvai_generate_vi sets its `panePattern` here, so the VI is
     /// written on that pattern instead of repaired onto it afterwards: a class method composed as
@@ -451,6 +484,20 @@ internal static class AixmlComposer
     /// in memory, and the next LabVIEW save wrote 4833 back over the repair (2026-11-29).
     /// </summary>
     public static readonly AsyncLocal<int?> DefaultPane = new();
+
+    /// <summary>
+    /// The 32x32 PNG the composer writes as the icon of <c>ViPath</c> in this async flow
+    /// (`--icon`). lvai_generate_vi sets it, so the icon needs no LabVIEW save - which would write
+    /// the running LabVIEW's version over a VI kept for an older one, and brought compiled code in.
+    /// A VI composed in the same flow under another path (a helper) does not get it.
+    /// </summary>
+    public static readonly AsyncLocal<(string ViPath, string Png)?> Icon = new();
+
+    /// <summary>The composer report line that says the icon was written.</summary>
+    internal const string IconWrittenReport = "icon written from ";
+
+    /// <summary>The composer report line of the constant tidy.</summary>
+    internal const string TidyReport = "constants tidied: ";
 
     /// <summary>The project\ folder of that LabVIEW's installation, or null - the context's, not
     /// the newest installed one's, which a LabVIEW 2024 beside a 2026 would not be.</summary>

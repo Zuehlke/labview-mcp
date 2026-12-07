@@ -161,3 +161,19 @@ two grpc `convert`, three composer `convert`, two composer `lvai_generate_vi`) a
 with its Error List line, `errorsNotReadBecause: null` throughout. Over the five acceptance rounds
 the unread-lines case occurred 4 times in about 40 parallel calls, always with another call in
 flight, never on a call alone, and not once since both routes retry.
+
+## 7. A batch's `failed` entry names the load error (2026-12-07)
+
+An `lvai_exec_state` batch lists a VI whose reference never opened under `couldNotOpenVis` and
+`failed`. Its single answer is `ok: true`, because the tool did answer: `execState` -1,
+`couldNotOpen`, `code` and `source`. The `failed` entry is built from `errorKind` and `error`, which
+an `ok` answer does not carry, so until this day it read `errorKind: null, error: null`. The load
+error stood only deep in `results` (F6 of the branch acceptance, on files a bind route had broken).
+
+The entry now reads:
+- `errorKind: "couldNotOpen"`;
+- `code` (74 there);
+- `error` with LabVIEW's own load-error line from `source`, for example "Error 74 opening the VI:
+  LabVIEW load error code 6: Could not load block diagram.".
+
+`BatchAnswerTests` covers this with the answer measured that day.

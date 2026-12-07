@@ -76,13 +76,20 @@ internal sealed class TypedefTools(LvaiConnection connection)
         terminal. For a dot whose source is a pane CONTROL use lvai_bind_pane_typedef instead.
         Each constant is found by its LABEL: author it as `_name="<terminal name>"`, else pass
         constantLabels.
-        PRECONDITION: a project OPEN and ACTIVE in the IDE (else Error 1055).
+        By default the bind is written INTO THE FILE with no LabVIEW and no project (`route:
+        "file"`; save version kept; `coercedAfter` read from the file). Where that does not fit -
+        a VI LabVIEW holds, a library-owned, array or nested typedef, a constant already bound -
+        LabVIEW's route runs and `fileRouteSkipped` says why. docs/typedef-constants.md §3c.
+        LabVIEW's route needs a project OPEN and ACTIVE in the IDE (else Error 1055): pass
+        projectPath and the call opens it (and closes it again if it opened it), or open it first.
         subViName is resolved first: a bare class-member name maps onto the one qualified name it
         matches; no match (`subViNotOnDiagram`) or several (`subViNameAmbiguous`) is refused before
         any edit, listing the diagram's names. `subViNameResolved` says which name was used.
-        THE VERDICT is `coercedAfter`/`stillCoerced` from a sweep over every subVI node, not the
-        per-terminal rows (wrong when one subVI is called twice). `coercedAfter: 0` is the proof;
-        null means the sweep could not run - conclude nothing.
+        THE VERDICT is a sweep over every subVI node, not the per-terminal rows (wrong when one
+        subVI is called twice): `coercedAtBoundTerminals: 0` - no dot left on the terminals asked
+        for, on any node of that call - is the proof; null means the sweep could not run -
+        conclude nothing. Dots elsewhere stay listed in `stillCoerced`/`coercedAfter` and do not
+        fail the bind.
         Finally broken wires are removed (`removeBadWires`), listed under `badWireCleanup`; a sink
         that lost its source makes `ok` false.
         """)]
@@ -116,12 +123,22 @@ internal sealed class TypedefTools(LvaiConnection connection)
             (`errorKind: badWireCleanupLostConnection`). A VI with no broken wire is not touched.
             """)]
         bool removeBadWires = true,
+        [Description(BindRouteDescription)] string? route = null,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description("""
+            The .lvproj that lists the VI. Used only on LabVIEW's route, which needs it OPEN and
+            ACTIVE: the call opens it and closes it again if it opened it (`projectLeftOpen`).
+            Without it, LabVIEW's route answers Error 1055 unless a project is active already.
+            The file route needs none.
+            """)]
+        string? projectPath = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_bind_typedef_constants", async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
+            if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
+                return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
 
             var wanted = Split(terminals);
             if (wanted.Length == 0)
@@ -137,6 +154,21 @@ internal sealed class TypedefTools(LvaiConnection connection)
                     $"{wanted.Length}; they are matched positionally. Omit constantLabels " +
                     "entirely when the labels equal the terminal names, which is the convention.",
                     new { terminals = wanted, constantLabels = labels });
+
+            // ---- 0. THE FILE ROUTE (2026-12-06): the holders, links and dots written as
+            // LabVIEW's Replace saves them, no LabVIEW, no project (docs/typedef-constants.md §3c)
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
+            JsonObject? fileRouteSkipped = null;
+            if (!InPlaceEditTools.LabViewOnly(route))
+            {
+                var (answer, kind, detail) = await BindInFileAsync(viPath, subViName, wanted, labels, timeoutSeconds, ct);
+                if (answer is not null) return answer;
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this bind ({kind}): {detail}. Nothing was written. Omit " +
+                        "route to let LabVIEW do it.", new { viPath, reason = kind });
+                fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
 
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
@@ -158,78 +190,247 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 helperGenerated = true;
             }
 
-            var sweepBefore = await SweepAsync(viPath, timeoutSeconds, ct: ct);
-            var before = sweepBefore?.Coerced;
-
-            // RESOLVE THE NAME BEFORE THE HELPER SEES IT. The helper matches `{LV.SubVI} VI Name`
-            // exactly, and a class member's VI Name is QUALIFIED (`Channel.lvclass:Write
-            // Config.vi`), so a bare name used to match no node; the helper then read Terminals[]
-            // off an invalid reference, answered Error 1055, and Hint() blamed a missing active
-            // project. The sweep already lists every node's name, so the name is settled here.
-            // A sweep that could not run resolves nothing: the name goes on as given, and the
-            // answer says so in `subViNameResolved`.
-            var resolution = sweepBefore is null
-                ? null
-                : ResolveSubViName(subViName, sweepBefore.SubViNames);
-            if (resolution is { Resolved: null } refused)
-                return refused.Ambiguous.Count > 0
-                    ? Json.Error("subViNameAmbiguous",
-                        $"'{subViName}' is a bare name and matches {refused.Ambiguous.Count} " +
-                        "different qualified subVIs on this diagram, so it does not say which " +
-                        "call is meant. Pass one of the qualified names listed below. Nothing " +
-                        "was edited.",
-                        new
-                        {
-                            subViName, candidates = refused.Ambiguous,
-                            subVisOnDiagram = refused.OnDiagram,
-                        })
-                    : Json.Error("subViNotOnDiagram",
-                        $"No subVI call on this diagram is named '{subViName}'. A class or " +
-                        "library member is matched by its bare name as well as its qualified " +
-                        "one; the names actually on the diagram are listed below. Nothing was " +
-                        "edited.",
-                        new { subViName, subVisOnDiagram = refused.OnDiagram });
-            var helperSubVi = resolution?.Resolved ?? subViName;
-
-            // One helper run per terminal, in order. LabVIEW serialises this work anyway - six
-            // generate calls issued together were measured at 559 ms against 543 ms sequentially -
-            // so there is nothing to win by fanning out, and each run saves the VI, which makes
-            // overlapping them actively unsafe.
-            var runner = new RunTools(connection);
-            var answers = new List<string>(wanted.Length);
-            for (var i = 0; i < wanted.Length; i++)
+            // LabVIEW's route needs the project ACTIVE; a project opened here is closed at the end
+            // (second branch acceptance G2, 2026-12-07: a VI LabVIEW had saved in the pinned
+            // instance carries a data space, the file route refuses it, and this tool - unlike
+            // bind_pane_typedef and set_representation - had no projectPath, so it answered 1055
+            // until the project was opened by hand)
+            var openedHere = false;
+            JsonObject? openStep = null;
+            if (projectPath is { Length: > 0 })
             {
-                var inputs = new JsonObject
-                {
-                    ["vi path"] = Path.GetFullPath(viPath),
-                    ["subvi name"] = helperSubVi,
-                    ["terminal name"] = wanted[i],
-                    ["constant label"] = labels[i],
-                }.ToJsonString();
-
-                answers.Add(await runner.RunViAndReadValuesAsync(
-                    helperVi, inputs, includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+                (var active, openStep) = await TypedefCreateTools.EnsureProjectActiveAsync(
+                    connection, Path.GetFullPath(projectPath), timeoutSeconds, ct);
+                if (!active)
+                    return Json.Error("projectDidNotBecomeActive",
+                        "The project did not become active, and {LV.Constant} Replace is a SILENT no-op " +
+                        "outside the IDE's own application instance. Nothing was edited.",
+                        new JsonObject { ["openProject"] = openStep, ["fileRouteSkipped"] = fileRouteSkipped });
+                openedHere = openStep["alreadyActive"] is null;
             }
+            try
+            {
+                var sweepBefore = await SweepAsync(viPath, timeoutSeconds, ct: ct);
+                var before = sweepBefore?.Coerced;
 
-            // THE VERDICT IS A SWEEP, not the helper's own reading. The helper matches the subVI by
-            // name and can therefore only see ONE call node, so on a diagram that calls the same
-            // subVI twice its dot reading described the wrong node: measured, it reported
-            // `alreadyClean` for constants it had in fact just replaced. A sweep before and after
-            // covers every node and is the only honest proof.
-            // THE CLEANUP RUNS BEFORE THE SWEEP, so the sweep reads the diagram as it is left.
-            var cleanup = removeBadWires
-                ? await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct)
-                : BadWireCleanup.Skipped("removeBadWires was false.");
+                // RESOLVE THE NAME BEFORE THE HELPER SEES IT. The helper matches `{LV.SubVI} VI Name`
+                // exactly, and a class member's VI Name is QUALIFIED (`Channel.lvclass:Write
+                // Config.vi`), so a bare name used to match no node; the helper then read Terminals[]
+                // off an invalid reference, answered Error 1055, and Hint() blamed a missing active
+                // project. The sweep already lists every node's name, so the name is settled here.
+                // A sweep that could not run resolves nothing: the name goes on as given, and the
+                // answer says so in `subViNameResolved`.
+                var resolution = sweepBefore is null
+                    ? null
+                    : ResolveSubViName(subViName, sweepBefore.SubViNames);
+                if (resolution is { Resolved: null } refused)
+                    return refused.Ambiguous.Count > 0
+                        ? Json.Error("subViNameAmbiguous",
+                            $"'{subViName}' is a bare name and matches {refused.Ambiguous.Count} " +
+                            "different qualified subVIs on this diagram, so it does not say which " +
+                            "call is meant. Pass one of the qualified names listed below. Nothing " +
+                            "was edited.",
+                            new
+                            {
+                                subViName, candidates = refused.Ambiguous,
+                                subVisOnDiagram = refused.OnDiagram,
+                            })
+                        : Json.Error("subViNotOnDiagram",
+                            $"No subVI call on this diagram is named '{subViName}'. A class or " +
+                            "library member is matched by its bare name as well as its qualified " +
+                            "one; the names actually on the diagram are listed below. Nothing was " +
+                            "edited.",
+                            new { subViName, subVisOnDiagram = refused.OnDiagram });
+                var helperSubVi = resolution?.Resolved ?? subViName;
 
-            var after = await CoercedTerminalsAsync(viPath, timeoutSeconds, ct: ct);
+                // One helper run per terminal, in order. LabVIEW serialises this work anyway - six
+                // generate calls issued together were measured at 559 ms against 543 ms sequentially -
+                // so there is nothing to win by fanning out, and each run saves the VI, which makes
+                // overlapping them actively unsafe.
+                var runner = new RunTools(connection);
+                var answers = new List<string>(wanted.Length);
+                for (var i = 0; i < wanted.Length; i++)
+                {
+                    var inputs = new JsonObject
+                    {
+                        ["vi path"] = Path.GetFullPath(viPath),
+                        ["subvi name"] = helperSubVi,
+                        ["terminal name"] = wanted[i],
+                        ["constant label"] = labels[i],
+                    }.ToJsonString();
 
-            var described = Describe(answers, wanted, viPath, subViName, helperVi, aixml,
-                                     helperGenerated, before, after, resolution);
-            if (JsonNode.Parse(described) is not JsonObject result) return described;
-            BadWireCleanup.Attach(result, cleanup);
-            return Json.Document(result);
+                    answers.Add(await runner.RunViAndReadValuesAsync(
+                        helperVi, inputs, includeRawXml: false, helperViPath: null,
+                        helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+                }
+
+                // THE VERDICT IS A SWEEP, not the helper's own reading. The helper matches the subVI by
+                // name and can therefore only see ONE call node, so on a diagram that calls the same
+                // subVI twice its dot reading described the wrong node: measured, it reported
+                // `alreadyClean` for constants it had in fact just replaced. A sweep before and after
+                // covers every node and is the only honest proof.
+                // THE CLEANUP RUNS BEFORE THE SWEEP, so the sweep reads the diagram as it is left.
+                var cleanup = removeBadWires
+                    ? await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct)
+                    : BadWireCleanup.Skipped("removeBadWires was false.");
+
+                var after = await CoercedTerminalsAsync(viPath, timeoutSeconds, ct: ct);
+
+                var described = Describe(answers, wanted, viPath, subViName, helperVi, aixml,
+                                         helperGenerated, before, after, resolution);
+                if (JsonNode.Parse(described) is not JsonObject result) return described;
+                BadWireCleanup.Attach(result, cleanup);
+                result["route"] = "labview";
+                result["fileRouteSkipped"] = fileRouteSkipped;
+                if (openStep is not null)
+                {
+                    result["openProject"] = openStep;
+                    result["projectLeftOpen"] = !openedHere;
+                }
+                return Json.Document(result);
+            }
+            finally
+            {
+                if (openedHere)
+                    await new CloseTools(connection).CloseActiveProjectAsync(
+                        projectPath: Path.GetFullPath(projectPath!), timeoutSeconds: timeoutSeconds, ct: ct);
+            }
         }));
+
+    /// <summary>
+    /// THE FILE ROUTE: `pylv-bind-typedef.py` turns each constant into a typedef holder
+    /// as LabVIEW's {LV.Constant} Replace saves it - holder, TDCC (and VICC where LabVIEW writes
+    /// one), the call's coercion dot cleared, BDEx grown - then compiled code is stripped and the
+    /// VI rebuilt over itself, a backup kept first. The verdict is the file's own dot list.
+    /// Answers (null, kind, detail) where the bind is not the file route's to make: the VI is in
+    /// LabVIEW's memory, or the script refused (a library typedef, an array, a nested typedef, a
+    /// constant already bound, ...). Measured against LabVIEW's bind 2026-12-06.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> BindInFileAsync(
+        string viPath, string subViName, IReadOnlyList<string> terminals, IReadOnlyList<string> labels,
+        int timeoutSeconds, CancellationToken ct)
+    {
+        var file = Path.GetFullPath(viPath);
+        if (Path.GetExtension(file).ToLowerInvariant() is not (".vi" or ".vit"))
+            return (null, "fileKind", $"the file route edits .vi and .vit files, not {Path.GetExtension(file)}");
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(file, out var where))
+            return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
+                                        (where.Modified ? ", with UNSAVED changes" : "") + ")");
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-constants", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
+            var pairs = new JsonArray();
+            for (var i = 0; i < terminals.Count; i++)
+                pairs.Add(new JsonObject { ["terminal"] = terminals[i], ["constant"] = labels[i] });
+            var spec = Path.Combine(work, "spec.json");
+            await File.WriteAllTextAsync(spec, new JsonObject
+            {
+                ["viPath"] = file, ["subVi"] = subViName, ["pairs"] = pairs,
+            }.ToJsonString(), ct);
+            var bind = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef.py",
+                [mainXml, spec], "bindConstants", timeoutSeconds, ct);
+            if (bind["exitCode"]?.GetValue<int>() is not 0)
+                return BindRefusal(bind["stderr"]?.GetValue<string>());
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() is not 0)
+                return (Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                   new { viPath = file, step = strip.DeepClone() }), null, null);
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(file));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (Json.Error("writeFailed", "The rebuild failed; the file is untouched.",
+                                   new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
+
+            var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
+            File.Copy(rebuilt, file, overwrite: true);
+
+            JsonArray? bound = null;
+            string? callee = null;
+            try
+            {
+                var report = JsonNode.Parse(bind["stdout"]?.GetValue<string>() ?? "");
+                bound = report?["bound"] as JsonArray;
+                callee = (string?)report?["callee"];
+            }
+            catch (JsonException) { }
+
+            // THE VERDICT is the file's own dot list over every node, as in the LabVIEW route
+            var (dotsAnswer, _, dotsWhy) = await FileDotsAsync(file, subViName, timeoutSeconds, ct);
+            var dots = dotsAnswer is null ? null : JsonNode.Parse(dotsAnswer) as JsonObject;
+            var stillCoerced = dots?["calls"] is JsonArray calls
+                ? calls.OfType<JsonObject>().SelectMany(c => (c["terminals"] as JsonArray ?? []).OfType<JsonObject>()
+                        .Where(t => (bool?)t["coercionDot"] == true && (bool?)t["intoVariant"] != true)
+                        .Select(t => $"{(string?)c["subVi"]} / {(string?)t["terminal"]}")).ToList()
+                : null;
+            // THE VERDICT IS THE BIND'S OWN TERMINALS: a dot elsewhere on the diagram made `ok`
+            // false although every constant asked for was bound (acceptance F7, 2026-12-07)
+            var atBound = stillCoerced?.Where(e => AtBoundTerminal(e, subViName, terminals)).ToList();
+            var ok = bound is { Count: > 0 } && atBound is { Count: 0 };
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = ok,
+                ["viPath"] = file,
+                ["subViName"] = subViName,
+                ["callee"] = callee,
+                ["saved"] = true,
+                ["route"] = "file",
+                ["bound"] = bound?.DeepClone(),
+                ["coercedAfter"] = stillCoerced?.Count,
+                ["coercedAtBoundTerminals"] = atBound?.Count,
+                ["stillCoerced"] = stillCoerced is null ? null : new JsonArray([.. stillCoerced.Select(s => (JsonNode?)s)]),
+                ["dotsNotReadBecause"] = dots is null ? dotsWhy : null,
+                ["backupPath"] = backup,
+                ["savedAs"] = SaveVersions.Of(file),
+                ["note"] = ok
+                    ? "Written into the file with no LabVIEW and no project, as LabVIEW's Replace saves it: each " +
+                      "constant is a typedef instance linked to its .ctl, and the bound terminals carry no dot " +
+                      "(`coercedAtBoundTerminals: 0`, read from the file)" +
+                      (stillCoerced is { Count: > 0 } ? $"; {stillCoerced.Count} dot(s) elsewhere on the diagram remain " +
+                          "(`stillCoerced`) - not this bind's, so they do not make it fail" : "") +
+                      ". The save version is kept. Executability was not read: lvai_exec_state for that."
+                    : stillCoerced is null
+                        ? "Written, but the file's dot list could not be read (`dotsNotReadBecause`) - conclude " +
+                          "nothing; lvai_coercion_dots reads it. backupPath is the file as it was."
+                        : "Written, but a bound terminal still carries a dot (`stillCoerced`, " +
+                          "`coercedAtBoundTerminals`). backupPath is the file as it was.",
+            }), null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (Json.Error("writeFailed", e.Message, new { viPath = file }), null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The script's `CANNOT BIND (kind): detail` line as (null, kind, detail).</summary>
+    internal static (string? Answer, string? Kind, string? Detail) BindRefusal(string? stderr)
+    {
+        var line = (stderr ?? "").Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("CANNOT BIND", StringComparison.Ordinal));
+        var m = line is null ? null : System.Text.RegularExpressions.Regex.Match(line, @"^CANNOT BIND \((\w+)\): (.*)$");
+        return m is { Success: true }
+            ? (null, m.Groups[1].Value, m.Groups[2].Value)
+            : (null, "scriptFailed", (stderr ?? "").Length > 400 ? stderr![^400..] : stderr);
+    }
+
+    internal const string BindRouteDescription = """
+        Omit it: the FILE route, written with no LabVIEW and no project (pinned save version kept),
+        as LabVIEW's Replace saves it; where it does not fit LabVIEW's route runs and
+        `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
+        "labview": LabVIEW's helper only (needs an active project).
+        """;
 
     /// <summary>
     /// How a requested `subViName` maps onto the names a sweep saw. <see cref="Resolved"/> is the
@@ -342,10 +543,14 @@ internal sealed class TypedefTools(LvaiConnection connection)
         // `alreadyClean` for constants it had just replaced. before/after cover every node.
         var stillCoerced = new JsonArray();
         foreach (var t in after ?? []) stillCoerced.Add(t);
+        // ...over the bind's OWN terminals: a dot elsewhere made `ok` false although every
+        // constant asked for was bound (acceptance F7, 2026-12-07)
+        var boundName = resolution?.Resolved ?? subViName;
+        var atBound = after?.Count(e => AtBoundTerminal(e, boundName, wanted));
 
         var result = new JsonObject
         {
-            ["ok"] = failed == 0 && after is not null && after.Count == 0,
+            ["ok"] = failed == 0 && atBound == 0,
             ["viPath"] = Path.GetFullPath(viPath),
             ["subViName"] = subViName,
             ["subViNameResolved"] = resolution?.Resolved,
@@ -353,6 +558,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             ["failed"] = failed,
             ["coercedBefore"] = before?.Count,
             ["coercedAfter"] = after?.Count,
+            ["coercedAtBoundTerminals"] = atBound,
             ["stillCoerced"] = stillCoerced,
             ["terminals"] = rows,
             ["helperViPath"] = helperVi,
@@ -375,11 +581,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         result["note"] = after is null
             ? "The VI was edited but the verifying sweep could not run, so NOTHING here says the " +
               "coercion dots are gone. Check with lvai_coercion_dots before believing this."
-            : failed == 0 && after.Count == 0
-            ? "A sweep over EVERY subVI call node reports no coercion dot left. That sweep is the " +
-              "verdict, not the per-terminal rows: the helper matches one node by name and cannot " +
-              "speak for a diagram that calls the same subVI twice. The VI was saved in place."
-            : "Coercion dots remain - see stillCoerced, which names every call node. The VI may " +
+            : failed == 0 && atBound == 0
+            ? "A sweep over EVERY subVI call node reports no coercion dot left on the bound terminals " +
+              "(`coercedAtBoundTerminals: 0`). That sweep is the verdict, not the per-terminal rows: the " +
+              "helper matches one node by name and cannot speak for a diagram that calls the same subVI " +
+              "twice. The VI was saved in place." +
+              (after.Count > 0 ? $" {after.Count} dot(s) elsewhere remain (`stillCoerced`) - not this bind's." : "")
+            : "Coercion dots remain on the bound terminals - see stillCoerced, which names every call node. The VI may " +
               "have been saved by the terminals that did succeed, so re-run rather than assuming " +
               "nothing changed.";
 
@@ -538,14 +746,19 @@ internal sealed class TypedefTools(LvaiConnection connection)
     /// result, so a probe that cannot run must not turn a working placeholder into an error. Null
     /// means "could not determine", which the caller reports as such instead of as "none".
     ///
-    /// The AIXML export cannot answer this - it renders a typedef as the bare type it wraps and
-    /// names neither the `.ctl` nor its owning library at any depth - so it has to be a VI Server
-    /// read. Measured on CalculateSomething.vi: three of five terminals carry typedefs, including
-    /// an OUTPUT, which the export shows as a plain uint32.
+    /// ON PYLABVIEW IT READS THE FILE (2026-12-05): the reader's export writes `ctl=` on every
+    /// Control and Indicator bound to a typedef, from the file's TDCC links (since 2026-11-29), so
+    /// no LabVIEW is needed. Measured against this method's VI Server helper on eight VIs (af
+    /// branch test, housekeeping fixtures): the same controls with the same paths, except a CLASS
+    /// terminal, which the helper reports as `X.lvclass\X.ctl` (its private data) and the file does
+    /// not - the placeholder removed those again anyway. The helper route stays for grpc.
+    /// Until that day this comment said the export could not name the `.ctl`, which was NI's
+    /// export only.
     /// </summary>
     internal async Task<IReadOnlyDictionary<string, string>?> PaneTypedefsAsync(
         string viPath, int timeoutSeconds, CancellationToken ct)
     {
+        if (BackendRoute.OnPyLabview) return await PaneTypedefsFromFileAsync(viPath, timeoutSeconds, ct);
         try
         {
             if (StatusTools.ScriptsDirectory() is not { } scripts) return null;
@@ -587,6 +800,51 @@ internal sealed class TypedefTools(LvaiConnection connection)
         }
     }
 
+    /// <summary>The pylabview route of <see cref="PaneTypedefsAsync"/>: the reader's export, no LabVIEW.</summary>
+    private async Task<IReadOnlyDictionary<string, string>?> PaneTypedefsFromFileAsync(
+        string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        var target = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panetypedefs",
+                                  Guid.NewGuid().ToString("N")[..12] + ".xml");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+                Path.GetFullPath(viPath), target, returnContent: true, maxContentChars: 0,
+                timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
+            return (JsonNode.Parse(answer) as JsonObject)?["xml"]?.GetValue<string>() is { Length: > 0 } xml
+                ? PaneTypedefsFromExport(xml)
+                : null;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(target); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// Control name -> `.ctl` path of every top-level Control and Indicator of a reader export that
+    /// carries `ctl=`; null when the text is no AIXML.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string>? PaneTypedefsFromExport(string aixml)
+    {
+        XElement root;
+        try { root = XElement.Parse(aixml); }
+        catch (System.Xml.XmlException) { return null; }
+        if (root.Name.LocalName != "VI") return null;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var el in root.Elements())
+            if (el.Name.LocalName is "Control" or "Indicator" &&
+                (string?)el.Attribute("_name") is { Length: > 0 } name &&
+                (string?)el.Attribute("ctl") is { Length: > 0 } ctl)
+                map[name] = ctl.Replace(@"\5C", @"\", StringComparison.OrdinalIgnoreCase);
+        return map;
+    }
+
     /// <summary>Name of the coercion check helper's AIXML source inside the scripts folder.</summary>
     internal const string DotsHelperAixmlFileName = "lvbd_coercion_dots.xml";
 
@@ -598,8 +856,10 @@ internal sealed class TypedefTools(LvaiConnection connection)
         carries a typedef - validation, the swap and a run all pass in that state.
         `repairs` names the fix per source: a diagram CONSTANT -> lvai_bind_typedef_constants, a
         front-panel CONTROL of the caller -> lvai_bind_pane_typedef.
+        By default read from the FILE with no LabVIEW (`route: "file"` in the answer; a coerced input
+        names its `source` and `repair` there); LabVIEW's sweep where the file is unfit, see `route`.
         No active project needed; with one active, the VI is read in that project's instance.
-        One entry per call NODE (`nodeIndex`), so a subVI called twice is reported twice. `clean` is
+        One entry per call NODE (`nodeIndex`, `uid` from the file), so a subVI called twice is reported twice. `clean` is
         true only when nodes were actually examined. A dot on a VARIANT input is not a finding:
         reported as `intoVariant`, counted under `coercedIntoVariant`, and does not make `clean`
         false.
@@ -619,11 +879,27 @@ internal sealed class TypedefTools(LvaiConnection connection)
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(DotsRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_coercion_dots", async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
+
+            // THE FILE ROUTE (2026-12-05): the dots LabVIEW saved - and the composer writes as LabVIEW
+            // does - read from the file by our reader, no LabVIEW. It steps aside for LabVIEW's
+            // sweep where the file may not say what LabVIEW draws now (DotsFileUnfit).
+            if (DotsRoute(route, out var badRoute) is not { } askedFile) return badRoute!;
+            string? fileRouteSkipped = null;
+            if (askedFile || DotsAuto(route))
+            {
+                var (fileAnswer, skipped, detail) = await FileDotsAsync(viPath, subViName, timeoutSeconds, ct);
+                if (fileAnswer is not null) return fileAnswer;
+                if (askedFile)
+                    return Json.Error("fileRouteRefused", detail ?? skipped ?? "",
+                        new { viPath = Path.GetFullPath(viPath), reason = skipped, hint = "route \"labview\" asks LabVIEW" });
+                fileRouteSkipped = skipped;
+            }
 
             var aixml = helperAixmlPath ?? DefaultDotsHelperAixmlPath()
                 ?? throw new FileNotFoundException(
@@ -695,8 +971,178 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var described = DescribeDots(answers, viPath, helperVi, aixml, helperGenerated);
             if (JsonNode.Parse(described) is not JsonObject result) return described;
             result["retriedRuns"] = retriedRuns;
+            result["route"] = "labview";
+            if (fileRouteSkipped is not null) result["fileRouteSkipped"] = fileRouteSkipped;
             return Json.Document(result);
         }));
+
+    internal const string DotsRouteDescription =
+        "Who answers. Omitted (or \"auto\"): the FILE - the dots LabVIEW saved, read with no LabVIEW - " +
+        "unless LabVIEW holds the VI with unsaved changes, a callee's pane changed since the VI was " +
+        "saved, or the reader fails; then LabVIEW's sweep (`fileRouteSkipped` says why). \"file\": the " +
+        "file only, refused in those cases. \"labview\": LabVIEW's sweep of the loaded VI";
+
+    /// <summary>The `route` argument: true for the file only, false otherwise, or a refusal.</summary>
+    internal static bool? DotsRoute(string? route, out string? refusal)
+    {
+        refusal = null;
+        switch ((route ?? "").Trim().ToLowerInvariant())
+        {
+            case "" or "auto" or "labview": return false;
+            case "file": return true;
+            default:
+                refusal = Json.Error("badArguments", $"route is \"auto\", \"file\" or \"labview\", not '{route}'.", new { route });
+                return null;
+        }
+    }
+
+    /// <summary>Whether this `route` is the default that reads the file unless it is unfit.
+    /// LABVIEWMCP_COERCION_READ=labview restores LabVIEW's sweep as the default.</summary>
+    internal static bool DotsAuto(string? route) =>
+        (route ?? "").Trim().ToLowerInvariant() is "" or "auto"
+        && Environment.GetEnvironmentVariable("LABVIEWMCP_COERCION_READ") != "labview";
+
+    /// <summary>
+    /// The file route: our reader with <c>--coercion-dots</c>, then <see cref="DescribeFileDots"/>.
+    /// Answer null with the reason it stepped aside.
+    /// </summary>
+    private async Task<(string? Answer, string? Skipped, string? Detail)> FileDotsAsync(
+        string viPath, string? subViName, int timeoutSeconds, CancellationToken ct)
+    {
+        var full = Path.GetFullPath(viPath);
+        if (AixmlComposer.Locate(out var why) is not { } setup)
+            return (null, "readerMissing", why);
+
+        // a VI LabVIEW holds with UNSAVED changes is drawn from memory, not from the file
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(DiagramLayoutTools.MemoryCheckSeconds, ct);
+        if (memory.Held.TryGetValue(full, out var where) && where.Modified)
+            return (null, "viModifiedInMemory",
+                $"LabVIEW holds '{full}' with UNSAVED changes ({where.Context} instance): its dots are in memory, not in the file.");
+
+        var dir = Directory.CreateTempSubdirectory("dots").FullName;
+        try
+        {
+            var json = Path.Combine(dir, "dots.json");
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [.. AixmlComposer.ContextArgs(LabViewContext.Resolve(full)), full, Path.Combine(dir, "vi.xml"),
+                 "--coercion-dots", json], timeoutSeconds, ct);
+            if (run.ExitCode != 0 || !File.Exists(json))
+                return (null, "readerFailed", (run.StdErr + run.StdOut).Trim() is { Length: > 0 } t ? t[^Math.Min(t.Length, 600)..] : "no output");
+            if (JsonNode.Parse(await File.ReadAllTextAsync(json, ct)) is not JsonObject dots)
+                return (null, "readerFailed", "the reader's dot list is not JSON");
+            if (DotsFileUnfit(dots) is { } unfit)
+                return (null, "calleeChanged", unfit);
+            var answer = DescribeFileDots(dots, full, subViName);
+            if (JsonNode.Parse(answer) is JsonObject a && !memory.Read) { a["memoryCheck"] = "notRead"; answer = Json.Document(a); }
+            return (answer, null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// Why the saved dots may not be what LabVIEW draws now, or null: a callee whose connector pane
+    /// changed since the VI was saved (or could not be read) - LabVIEW loads the caller against
+    /// the callee as it is, and draws the dots for that.
+    /// </summary>
+    internal static string? DotsFileUnfit(JsonObject dots)
+    {
+        var changed = (dots["calls"] as JsonArray ?? [])
+            .OfType<JsonObject>()
+            .Where(c => c["paneCheck"] is JsonObject)
+            .Select(c => $"{(string?)c["subVi"]} ({(string?)c["paneCheck"]!["status"]}: {(string?)c["paneCheck"]!["detail"]})")
+            .ToList();
+        return changed.Count == 0 ? null
+            : "The pane of " + string.Join("; ", changed) + " is not the one this VI was saved against, " +
+              "so the dots in the file may not be the ones LabVIEW draws now.";
+    }
+
+    /// <summary>
+    /// The file route's answer, in the fields of <see cref="DescribeDots"/>. Each call is one node
+    /// (`uid`), and a coerced input names its `source` and the `repair` that source needs - which
+    /// LabVIEW's sweep cannot tell (<see cref="Repairs"/>).
+    /// </summary>
+    internal static string DescribeFileDots(JsonObject dots, string viPath, string? subViName)
+    {
+        var all = (dots["calls"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var chosen = subViName is { Length: > 0 }
+            ? all.Where(c => MatchesSubVi((string?)c["subVi"] ?? "", subViName)).ToList()
+            : all;
+        if (subViName is { Length: > 0 } && chosen.Count == 0)
+            return Json.Error("subViNotOnDiagram",
+                $"No subVI call on this diagram is named '{subViName}'. A class or library member is " +
+                "matched by its bare name as well as its qualified one; the names actually on the " +
+                "diagram are listed below.",
+                new { subViName, subVisOnDiagram = all.Select(c => (string?)c["subVi"]).Distinct().ToArray() });
+
+        var calls = new JsonArray();
+        int coerced = 0, intoVariant = 0, checkedTerminals = 0;
+        foreach (var c in chosen)
+        {
+            var terminals = new JsonArray();
+            var callCoerced = 0;
+            foreach (var t in (c["terminals"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                var dot = (bool?)t["coercionDot"] == true;
+                var variant = dot && (bool?)t["intoVariant"] == true;
+                checkedTerminals++;
+                if (variant) intoVariant++;
+                else if (dot) { callCoerced++; coerced++; }
+                var terminal = new JsonObject
+                {
+                    ["terminal"] = (string?)t["terminal"],
+                    ["paneSlot"] = (int?)t["paneSlot"],
+                    ["coercionDot"] = dot,
+                };
+                if (variant) terminal["intoVariant"] = true;
+                if (dot && !variant && t["source"] is JsonObject source)
+                {
+                    terminal["source"] = source.DeepClone();
+                    terminal["repair"] = (string?)source["kind"] switch
+                    {
+                        "Constant" => "lvai_bind_typedef_constants",
+                        "Control" => "lvai_bind_pane_typedef",
+                        _ => null,
+                    };
+                }
+                terminals.Add(terminal);
+            }
+            calls.Add(new JsonObject
+            {
+                ["subVi"] = (string?)c["subVi"],
+                ["uid"] = (string?)c["uid"],
+                ["coerced"] = callCoerced,
+                ["terminals"] = terminals,
+            });
+        }
+
+        var none = chosen.Count == 0;
+        var result = new JsonObject
+        {
+            ["ok"] = true,
+            ["clean"] = !none && coerced == 0,
+            ["route"] = "file",
+            ["viPath"] = viPath,
+            ["subViCalls"] = chosen.Count,
+            ["terminalsChecked"] = checkedTerminals,
+            ["coerced"] = coerced,
+            ["coercedIntoVariant"] = intoVariant,
+            ["calls"] = calls,
+            ["note"] = none
+                ? "This diagram has no subVI call, read from the file - so there is no terminal a dot could be on."
+                : coerced == 0
+                    ? intoVariant > 0
+                        ? $"Nothing to repair. The {intoVariant} dot(s) there are on VARIANT inputs (marked " +
+                          "intoVariant) - an ordinary conversion into a Variant, which no typedef binding changes."
+                        : "No coercion dot on any subVI call terminal. Nothing to repair."
+                    : $"{coerced} terminal(s) are coerced. Each names its `source` and the `repair` for it " +
+                      "(read from the file: what is wired into the terminal).",
+        };
+        if (coerced > 0) result["repairs"] = Repairs();
+        return Json.Document(result);
+    }
 
     /// <summary>
     /// How often one sweep run is tried. Measured 2026-10-13 with a project active and the caller
@@ -1070,8 +1516,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         Use it for a coercion dot whose source is the VI's own pane CONTROL (AIXML has no typedef, so
         a generated subVI's pane is the bare type) - lvai_bind_typedef_constants reaches only
         constants.
-        PRECONDITION: a project OPEN and ACTIVE (pass projectPath) - Replace is a SILENT no-op
-        outside the IDE's instance. Whether it bound is `verified`, never the route.
+        A VI that is no class member is bound IN THE FILE by default, with no LabVIEW and no
+        project (`route: "file"`, descriptions kept, save version kept); where that does not fit -
+        a VI LabVIEW holds, a class member, a library-owned, array or nested typedef, a styled
+        control, a primitive on the control's wire - LabVIEW's route runs and `fileRouteSkipped`
+        says why. docs/typedef-constants.md §3d.
+        LabVIEW's route needs a project OPEN and ACTIVE (pass projectPath) - Replace is a SILENT
+        no-op outside the IDE's instance. Whether it bound is `verified`, never the route.
         THE VERDICT IS `verified`, three conditions: each terminal's type on the SAVED VI's
         connector pane is its .ctl (read with pylabview - a .ctl used elsewhere in the VI does not
         count), every requested terminal is on the panel, and the helper matched as many as asked.
@@ -1090,22 +1541,26 @@ internal sealed class TypedefTools(LvaiConnection connection)
         string bindingsJson,
         [Description("""
             A CLASS MEMBER: absolute path to the .lvclass owning the VI - its Save commits the
-            binding. Omit for any other VI; projectPath is then required.
+            binding on LabVIEW's route. Omit for any other VI.
             """)]
         string? lvclassPath = null,
-        [Description("The .lvproj to open first; omit only if you opened one yourself")]
+        [Description("""
+            The .lvproj LabVIEW's route opens first. The file route needs none; where it refuses
+            (`projectPathNeeded` names why) a VI that is no class member needs this.
+            """)]
         string? projectPath = null,
         [Description("Where to keep the generated helper VI")] string? helperViPath = null,
         [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
         string? helperAixmlPath = null,
         [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
+        [Description(PaneBindRouteDescription)] string? route = null,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
             Task<string> Bind() => BindPaneCoreAsync(viPath, lvclassPath, bindingsJson, projectPath, helperViPath,
-                                                     helperAixmlPath, regenerateHelper, timeoutSeconds, ct);
+                                                     helperAixmlPath, regenerateHelper, timeoutSeconds, route, ct);
             // No second run through NI's service when the saved pane does not show the binding: the
             // fork this came from retried there, behind a probe of the service that this repository
             // removed (#158), and gRPC is being phased out. `verified` false is the answer.
@@ -1114,19 +1569,55 @@ internal sealed class TypedefTools(LvaiConnection connection)
 
     private async Task<string> BindPaneCoreAsync(
         string viPath, string? lvclassPath, string bindingsJson, string? projectPath, string? helperViPath,
-        string? helperAixmlPath, bool regenerateHelper, int timeoutSeconds, CancellationToken ct)
+        string? helperAixmlPath, bool regenerateHelper, int timeoutSeconds, string? route, CancellationToken ct)
     {
         if (!File.Exists(viPath)) return Json.Error("badArguments", $"No .vi at '{viPath}'.");
         var plain = string.IsNullOrWhiteSpace(lvclassPath);
         if (!plain && !File.Exists(lvclassPath))
             return Json.Error("badArguments", $"No .lvclass at '{lvclassPath}'.");
+        if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
+
+        // ---- 0. THE FILE ROUTE (2026-12-06): holders, TDCC in LIfp, the pane's TypeDefs and the
+        // dots written as LabVIEW's Replace saves them, no LabVIEW, no project
+        // (docs/typedef-constants.md §3d)
+        JsonObject? fileRouteSkipped = null;
+        if (!InPlaceEditTools.LabViewOnly(route))
+        {
+            IReadOnlyList<PaneBinding> asked;
+            try { asked = ParseBindings(bindingsJson); }
+            catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message); }
+            // A CLASS MEMBER TOO (2026-12-06): LabVIEW's bind of an accessor changed the member VI
+            // and only the member's cached NI.ClassItem.State in the .lvclass, a copy LabVIEW does
+            // not read back; the member bound in the file, the .lvclass untouched, loaded
+            // executable with its siblings (docs/typedef-constants.md §3d)
+            var (fileAnswer, kind, detail) = await BindPaneInFileAsync(viPath, asked, timeoutSeconds, ct);
+            if (fileAnswer is not null) return fileAnswer;
+            if (fileOnly)
+                return Json.Error("fileRouteRefused",
+                    $"The file route does not take this bind ({kind}): {detail}. Nothing was written. Omit " +
+                    "route to let LabVIEW do it.", new { viPath, reason = kind });
+            fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+        }
+
         // THE PROJECT IS THE PRECONDITION A PLAIN VI CANNOT DO WITHOUT: the 2026-09-18 refusal was
         // measured on a VI in no project (Replace a silent no-op), and the 2026-11-18 bind that
         // worked had the project open and active.
+        // THE FILE ROUTE'S REFUSAL IS PART OF THE ANSWER: without it the caller read "needs
+        // projectPath" as the tool's whole rule and the file route as broken (acceptance F3,
+        // 2026-12-07: Mode Name.vi's control feeds Format Into String, `typePropagates`)
         if (plain && string.IsNullOrWhiteSpace(projectPath))
-            return Json.Error("badArguments",
-                "A VI that is not a class member needs projectPath - the project that lists it, opened " +
-                "and made active here: Replace is a silent no-op outside the IDE's instance.");
+            return fileRouteSkipped is not null
+                ? Json.Error("projectPathNeeded",
+                    $"The file route does not take this bind ({(string?)fileRouteSkipped["reason"]}): " +
+                    $"{(string?)fileRouteSkipped["detail"]}. LabVIEW's route does, and for a VI that is " +
+                    "no class member it needs projectPath - the project that lists the VI, opened and " +
+                    "made active here: Replace is a silent no-op outside the IDE's instance. Nothing " +
+                    "was written.",
+                    new { viPath, fileRouteSkipped = fileRouteSkipped.DeepClone() })
+                : Json.Error("badArguments",
+                    "A VI that is not a class member needs projectPath on LabVIEW's route - the project " +
+                    "that lists it, opened and made active here: Replace is a silent no-op outside the " +
+                    "IDE's instance.");
         if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
             return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
 
@@ -1210,9 +1701,130 @@ internal sealed class TypedefTools(LvaiConnection connection)
             steps.Add(new JsonObject { ["step"] = "bindRetry", ["answer"] = Parse(answer) });
         }
 
-        return DescribePaneBind(answer, bindings, viPath, lvclassPath, helperVi, aixml,
-                                helperGenerated, retried, steps,
-                                await SavedTypedefsAsync(viPath, timeoutSeconds, ct));
+        var described = DescribePaneBind(answer, bindings, viPath, lvclassPath, helperVi, aixml,
+                                         helperGenerated, retried, steps,
+                                         await SavedTypedefsAsync(viPath, timeoutSeconds, ct));
+        if (JsonNode.Parse(described) is not JsonObject result) return described;
+        result["route"] = "labview";
+        result["fileRouteSkipped"] = fileRouteSkipped;
+        return Json.Document(result);
+    }
+
+    internal const string PaneBindRouteDescription = """
+        Omit it: the FILE route, a class member's included (its .lvclass is not touched), written
+        with no LabVIEW and no project (pinned save version kept), as LabVIEW's Replace saves it -
+        descriptions kept; where
+        it does not fit LabVIEW's route runs and `fileRouteSkipped` says why. "file": that route
+        only, refused where it does not fit. "labview": LabVIEW's helper only.
+        """;
+
+    /// <summary>
+    /// THE FILE ROUTE of the pane bind: `pylv-bind-typedef.py` in pane mode turns each panel
+    /// control into a typedef holder as LabVIEW's {LV.Control} Replace saves it - holder, TDCC in
+    /// LIfp, FPEx grown, the connector pane's type at the terminal's slot, the dots on its wire -
+    /// then compiled code is stripped and the VI rebuilt over itself, a backup kept. The verdict
+    /// is the saved pane's own typedefs (<see cref="SavedTypedefsAsync"/>), as on LabVIEW's route.
+    /// Unlike LabVIEW's Replace the controls keep their descriptions (LabVIEW's dropped all three
+    /// on PaneSub, 2026-12-06).
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> BindPaneInFileAsync(
+        string viPath, IReadOnlyList<PaneBinding> bindings, int timeoutSeconds, CancellationToken ct)
+    {
+        var file = Path.GetFullPath(viPath);
+        if (Path.GetExtension(file).ToLowerInvariant() is not (".vi" or ".vit"))
+            return (null, "fileKind", $"the file route edits .vi and .vit files, not {Path.GetExtension(file)}");
+        if (bindings.FirstOrDefault(b => !File.Exists(b.CtlPath)) is { } gone)
+            return (Json.Error("badArguments", $"No .ctl at '{gone.CtlPath}' for terminal '{gone.Terminal}'."), null, null);
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(file, out var where))
+            return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
+                                        (where.Modified ? ", with UNSAVED changes" : "") + ")");
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-pane", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
+            var pairs = new JsonArray();
+            foreach (var b in bindings)
+                pairs.Add(new JsonObject { ["terminal"] = b.Terminal, ["ctlPath"] = Path.GetFullPath(b.CtlPath) });
+            var spec = Path.Combine(work, "spec.json");
+            await File.WriteAllTextAsync(spec, new JsonObject
+            {
+                ["viPath"] = file, ["mode"] = "pane", ["pairs"] = pairs,
+            }.ToJsonString(), ct);
+            var bind = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-bind-typedef.py",
+                [mainXml, spec], "bindPane", timeoutSeconds, ct);
+            if (bind["exitCode"]?.GetValue<int>() is not 0)
+                return BindRefusal(bind["stderr"]?.GetValue<string>());
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() is not 0)
+                return (Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                   new { viPath = file, step = strip.DeepClone() }), null, null);
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(file));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (Json.Error("writeFailed", "The rebuild failed; the file is untouched.",
+                                   new { viPath = file, rebuild = rebuild?.DeepClone() }), null, null);
+
+            var backup = InPlaceEditTools.Backup(file, InPlaceEditTools.BackupFolder());
+            File.Copy(rebuilt, file, overwrite: true);
+
+            JsonArray? bound = null;
+            try { bound = JsonNode.Parse(bind["stdout"]?.GetValue<string>() ?? "")?["bound"] as JsonArray; }
+            catch (JsonException) { }
+
+            // THE VERDICT: each terminal's type on the SAVED pane is its .ctl, read from the file
+            var onDisk = await SavedTypedefsAsync(file, timeoutSeconds, ct);
+            var notOnPane = bindings.Where(b => onDisk?.Pane?.Any(p => p.Terminal == b.Terminal &&
+                    string.Equals(p.Ctl, Path.GetFileName(b.CtlPath), StringComparison.OrdinalIgnoreCase)) != true)
+                .Select(b => b.Terminal).ToList();
+            var verified = onDisk?.Pane is null ? (bool?)null : notOnPane.Count == 0;
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = verified is true,
+                ["verified"] = verified,
+                ["viPath"] = file,
+                ["saved"] = true,
+                ["route"] = "file",
+                ["terminalsAsked"] = bindings.Count,
+                ["terminalsBound"] = bound?.Count ?? 0,
+                ["bound"] = bound?.DeepClone(),
+                ["terminalsNotBoundOnSavedPane"] = new JsonArray([.. notOnPane.Select(t => (JsonNode?)t)]),
+                ["savedPaneTypedefs"] = onDisk?.Pane is { } pane
+                    ? new JsonArray([.. pane.Select(p => (JsonNode)new JsonObject { ["terminal"] = p.Terminal, ["ctl"] = p.Ctl })])
+                    : null,
+                ["backupPath"] = backup,
+                ["savedAs"] = SaveVersions.Of(file),
+                ["note"] = verified switch
+                {
+                    true => "Written into the file with no LabVIEW and no project, as LabVIEW's Replace saves it: " +
+                            "each terminal's type on the saved connector pane is its typedef (read from the file), " +
+                            "the controls keep their descriptions, and the dots on their wires follow " +
+                            "(`bound[].dots`). The save version is kept. Callers relink when LabVIEW loads them - " +
+                            "lvai_coercion_dots on a caller shows what the binding changed there. Executability " +
+                            "was not read: lvai_exec_state.",
+                    false => "Written, but the saved pane does not carry every typedef asked " +
+                             "(`terminalsNotBoundOnSavedPane`). backupPath is the file as it was.",
+                    null => "Written, but the saved pane could not be read - conclude nothing. backupPath is the " +
+                            "file as it was.",
+                },
+            }), null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (Json.Error("writeFailed", e.Message, new { viPath = file }), null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>
@@ -1606,6 +2218,20 @@ internal sealed class TypedefTools(LvaiConnection connection)
     /// `ok: false` - measured 2026-09-25 on the third TypedefAfterGDevCon build, where the agent had
     /// to find the qualified spelling by itself. A qualified request still matches only itself.
     /// </summary>
+    /// <summary>
+    /// Whether a sweep entry ("Name / terminal", or "Name [node 2] / terminal") is a dot on one of
+    /// the terminals a bind of <paramref name="subVi"/> asked for.
+    /// </summary>
+    internal static bool AtBoundTerminal(string entry, string subVi, IReadOnlyList<string> terminals)
+    {
+        var at = entry.LastIndexOf(" / ", StringComparison.Ordinal);
+        if (at < 0) return false;
+        var name = entry[..at];
+        var node = name.IndexOf(" [node ", StringComparison.Ordinal);
+        if (node >= 0) name = name[..node];
+        return MatchesSubVi(name, subVi) && terminals.Contains(entry[(at + 3)..], StringComparer.Ordinal);
+    }
+
     internal static bool MatchesSubVi(string nodeName, string requested) =>
         string.Equals(nodeName, requested, StringComparison.Ordinal)
         || (!requested.Contains(':') &&

@@ -40,10 +40,13 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
     [McpServerTool(Name = "lvai_set_vi_descriptions", Destructive = true, OpenWorld = true,
         Title = "Set the descriptions of many VIs without regenerating them")]
     [Description("""
-        Edit: sets the VI Description of many VIs and saves each - NO REGENERATION, so diagram,
-        panel and ICON stay as they are. For a class or library description use
-        lvai_set_class_description.
-        THE PROJECT MUST BE CLOSED (`projectActive` otherwise - lvai_close_active_project first).
+        Edit: sets the VI Description of many VIs - NO REGENERATION, so diagram, panel and ICON
+        stay as they are. For a class or library description use lvai_set_class_description.
+        Written INTO THE FILE with no LabVIEW (route "file", the default): the file keeps its save
+        version (a project pinned to an older LabVIEW stays so) and comes out source-only. A VI
+        LabVIEW holds in memory is left alone (`viInMemory`: close it or its project). route
+        "labview" saves through LabVIEW instead - the project must then be CLOSED (`projectActive`),
+        and the file is written in the RUNNING LabVIEW's version.
         Text outside Windows-1252, or a control character other than TAB/CR/LF, refuses the whole
         batch before LabVIEW (`textNotCp1252`, naming each character). An empty description is
         refused; only .vi files. A VI with unsaved changes is left alone (`viHasUnsavedChanges`).
@@ -59,11 +62,19 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds, per VI")] int timeoutSeconds = 120,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description("""
+            "file" (default): written into each file, no LabVIEW. "labview": opened, set and saved
+            through LabVIEW (project closed; the running LabVIEW's version).
+            """)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_vi_descriptions", async () =>
         {
             var (entries, refusal) = Parse(entriesJson);
             if (refusal is not null) return refusal;
+            var routeName = (route ?? FileRoute).Trim().ToLowerInvariant();
+            if (routeName is not (FileRoute or LabViewRoute))
+                return Json.Error("badArguments", $"route '{route}' is neither \"file\" nor \"labview\".");
+            if (routeName == FileRoute) return await FileRouteAsync(entries, timeoutSeconds, ct);
 
             var (active, activeNote, activePath) =
                 await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
@@ -121,6 +132,143 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
                     : "At least one VI was not verified - read each result's errorKind and note.",
             });
         }));
+
+    internal const string FileRoute = "file";
+    internal const string LabViewRoute = "labview";
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-05): the description is the VI's STRG resource (CP1252, CRLF) and
+    /// nothing else, so it is written there - extract, `pylv-set-description.py`, strip compiled
+    /// code, rebuild beside the VI, copy over it. LabVIEW takes no part, so the file keeps its
+    /// version: the LabVIEW route wrote 26.0 into a project pinned to 20.0 (2026-11-27). A VI
+    /// LabVIEW holds in memory is skipped - its next save would write the old description back
+    /// over the file (docs/save-version.md).
+    /// </summary>
+    private async Task<string> FileRouteAsync(List<Entry> entries, int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle)
+            return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts)
+            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - lvai_status " +
+                                                    "reports it as scriptsDirectory.");
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+
+        var directories = entries.Select(e => Path.GetDirectoryName(e.ViPath)!)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var before = FileStamps.Take(directories);
+        var results = new JsonArray();
+        foreach (var entry in entries)
+            results.Add(await WriteIntoFileAsync(entry, bundle, scripts, memory, timeoutSeconds, ct));
+        var after = FileStamps.Take(directories);
+        var targets = entries.Select(e => e.ViPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var others = after.ChangedSince(before).Where(p => !targets.Contains(p)).ToList();
+        var allOk = results.All(r => r?["ok"]?.GetValue<bool>() is true);
+
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = allOk && others.Count == 0,
+            ["route"] = FileRoute,
+            ["count"] = entries.Count,
+            ["verifiedCount"] = results.Count(r => r?["verified"]?.GetValue<bool>() is true),
+            ["results"] = results,
+            ["otherFilesChanged"] = new JsonArray([.. others.Select(p => (JsonNode)p)]),
+            ["filesChangedComplete"] = before.Complete && after.Complete,
+            ["memoryCheck"] = memory.Read ? "read" : "notRead",
+            ["note"] = allOk
+                ? others.Count == 0
+                    ? "Every description is in its file, no icon changed, and each file kept its version."
+                    : "Every description is on disk, but other files under the VIs' folders changed " +
+                      "during the call - read otherFilesChanged."
+                : "At least one VI was not written or not verified - read each result's errorKind and note.",
+        });
+    }
+
+    private async Task<JsonObject> WriteIntoFileAsync(Entry entry, PyLabview.Bundle bundle, string scripts,
+        StaleInMemoryGuard.Reading memory, int timeoutSeconds, CancellationToken ct)
+    {
+        var result = new JsonObject { ["index"] = entry.Index, ["viPath"] = entry.ViPath };
+        if (memory.Held.TryGetValue(entry.ViPath, out var where))
+        {
+            result["ok"] = false;
+            result["verified"] = false;
+            result["errorKind"] = "viInMemory";
+            result["note"] = $"LabVIEW holds this VI in memory ({where.Context} instance" +
+                             (where.Modified ? ", with UNSAVED changes" : "") + "), and its next save would " +
+                             "write the old description back. Nothing was written. Close it or its project " +
+                             "(lvai_close_active_project, lvai_close_vi), then call again.";
+            return result;
+        }
+        try { result["descriptionBefore"] = ViFile.Description(entry.ViPath); }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException
+                                      or OverflowException) { }
+        var iconBefore = SafeIconHash(entry.ViPath);
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "vi-descriptions", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(entry.ViPath, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml))
+                return Failed(result, "extractFailed", "pylabview could not read the VI; nothing was written.", extract);
+
+            var text = Path.Combine(work, "description.txt");
+            await File.WriteAllTextAsync(text, entry.Description, new System.Text.UTF8Encoding(false), ct);
+            var set = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-set-description.py", [mainXml, text],
+                                                     "setDescription", timeoutSeconds, ct);
+            if (set["exitCode"]?.GetValue<int>() != 0)
+                return Failed(result, "writeFailed", "The description could not be set in the bundle; nothing was written.", set);
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() != 0)
+                return Failed(result, "writeFailed", "Stripping compiled code failed; nothing was written.", strip);
+
+            // rebuilt in the work folder and copied over the VI only when whole
+            var rebuilt = Path.Combine(work, "rebuilt.vi");
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return Failed(result, "writeFailed", "The rebuild failed; the VI is untouched.", rebuild);
+            File.Copy(rebuilt, entry.ViPath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return Failed(result, "writeFailed", e.Message, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        string? onDisk = null;
+        try { onDisk = ViFile.Description(entry.ViPath); }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException
+                                      or OverflowException)
+        {
+            result["note"] = $"The written VI could not be read back: {e.Message}";
+        }
+        var verified = onDisk is not null && AnsiText.Comparable(onDisk) == AnsiText.Comparable(entry.Description);
+        var iconAfter = SafeIconHash(entry.ViPath);
+        var iconUnchanged = iconBefore is not null && iconBefore == iconAfter;
+        result["verified"] = verified;
+        result["iconUnchanged"] = iconBefore is null || iconAfter is null ? null : JsonValue.Create(iconUnchanged);
+        result["ok"] = verified && (iconBefore is null || iconUnchanged);
+        if (!verified && result["note"] is null)
+            result["note"] = "The written file does not carry the text asked for.";
+        else if (verified && iconBefore is not null && !iconUnchanged)
+            result["note"] = "The description is on disk, but the icon pixels changed - which this call must " +
+                             "never do. Inspect the icon.";
+        return result;
+    }
+
+    private static JsonObject Failed(JsonObject result, string kind, string note, JsonNode? detail)
+    {
+        result["ok"] = false;
+        result["verified"] = false;
+        result["errorKind"] = kind;
+        result["note"] = note;
+        if (detail is not null) result["detail"] = detail.DeepClone();
+        return result;
+    }
 
     internal sealed record Entry(int Index, string ViPath, string Description);
 

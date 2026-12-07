@@ -250,6 +250,23 @@ internal sealed class ExecStateTools(LvaiConnection connection)
             else if (r["broken"]?.GetValue<bool>() == true) broken.Add(vi);
             else executable.Add(vi);
         }
+        // A VI WHOSE REFERENCE NEVER OPENED is in `failed`, but its single answer is `ok` (the tool
+        // did answer), so the aggregate wrote errorKind and error null there - and the load error,
+        // the one fact that says what is wrong with the file, stood only deep in `results`
+        // (acceptance F6, 2026-12-07: Error 74, "LabVIEW load error code 6: Could not load block
+        // diagram", on a file a bind route had written).
+        if (batch["failed"] is JsonArray failedList)
+            foreach (var f in failedList.OfType<JsonObject>())
+            {
+                if (f["errorKind"] is not null) continue;
+                var vi = (string?)f["viPath"];
+                var r = batch["results"]!.AsArray().OfType<JsonObject>()
+                    .FirstOrDefault(x => string.Equals((string?)x["viPath"], vi, StringComparison.OrdinalIgnoreCase));
+                if (r?["couldNotOpen"]?.GetValue<bool>() != true) continue;
+                f["errorKind"] = "couldNotOpen";
+                f["error"] = OpenFailure(r);
+                if (r["code"] is JsonValue code && code.TryGetValue<int>(out var n) && n != 0) f["code"] = n;
+            }
         batch["brokenVis"] = broken;
         batch["executableVis"] = executable;
         batch["couldNotOpenVis"] = couldNotOpen;
@@ -258,6 +275,21 @@ internal sealed class ExecStateTools(LvaiConnection connection)
                         "verdict; `brokenVis` names the VIs LabVIEW cannot run, `failed` the ones this " +
                         "tool could not read at all. Each VI's full single answer is under `results`.";
         return batch;
+    }
+
+    /// <summary>
+    /// Why a reference never opened, in one line: LabVIEW's load-error line from `source` when it
+    /// has one ("LabVIEW load error code 6: Could not load block diagram."), else the error code.
+    /// </summary>
+    internal static string OpenFailure(JsonObject result)
+    {
+        var source = (string?)result["source"] ?? "";
+        var load = source.Split('\n').Select(l => l.Trim())
+            .FirstOrDefault(l => l.StartsWith("LabVIEW load error", StringComparison.OrdinalIgnoreCase));
+        var code = result["code"] is JsonValue c && c.TryGetValue<int>(out var n) ? n : 0;
+        return (code != 0 ? $"Error {code} opening the VI" : "The VI reference never opened") +
+               (load is not null ? $": {load}" : source.Length > 0 ? $": {source.Split('\n')[0].Trim()}" : "") +
+               " - LabVIEW did not open the file, so this is no verdict about whether it runs.";
     }
 
     private async Task<string> ExecStateOneAsync(string viPath, string? helperAixmlPath, string? helperViPath,

@@ -46,20 +46,24 @@ public class LayoutManyResumableTests
         Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi"], 4, true, true, "pylabview"));
         Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, false, true, "pylabview"));
         Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "grpc"));
-        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview", fileRoute: true));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview", route: "file"));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview", route: "auto"));
     }
 
-    /// <summary>route: omitted and "labview" are LabVIEW's route, "file" the file route, anything
-    /// else refused by name - a typo must not fall back to the route that loads and saves.</summary>
+    /// <summary>route: "file" is the file route ASKED for (a held VI refused); omitted or "auto" the
+    /// file route that steps aside for a held VI (the default since 2026-12-05); "labview" LabVIEW's.
+    /// Anything else is refused by name - a typo must not fall back to the route that loads and saves.</summary>
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("", false)]
-    [InlineData("labview", false)]
-    [InlineData(" File ", true)]
-    public void The_route_argument_names_one_of_two_routes(string? route, bool file)
+    [InlineData(null, false, true)]
+    [InlineData("", false, true)]
+    [InlineData(" Auto ", false, true)]
+    [InlineData("labview", false, false)]
+    [InlineData(" File ", true, false)]
+    public void The_route_argument_names_one_of_three_routes(string? route, bool asked, bool auto)
     {
-        Assert.Equal(file, DiagramLayoutTools.FileRoute(route, out var refusal));
+        Assert.Equal(asked, DiagramLayoutTools.FileRoute(route, out var refusal));
         Assert.Null(refusal);
+        Assert.Equal(auto, DiagramLayoutTools.IsAuto(route));
     }
 
     [Fact]

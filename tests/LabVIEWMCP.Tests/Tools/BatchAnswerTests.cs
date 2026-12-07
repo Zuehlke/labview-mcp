@@ -86,6 +86,38 @@ public sealed class BatchAnswerTests
         Assert.Equal(3, answer["results"]!.AsArray().Count);
     }
 
+    /// <summary>
+    /// A VI whose reference never opened: its `failed` entry says why, with LabVIEW's load-error
+    /// line, instead of errorKind and error null (acceptance F6, 2026-12-07). The single answer is
+    /// the one measured that day on a file a bind route had broken.
+    /// </summary>
+    [Fact]
+    public async Task Exec_state_batch_names_the_load_error_of_a_VI_that_never_opened()
+    {
+        var tools = new ExecStateTools(null!)
+        {
+            SingleOverride = vi => Task.FromResult(vi == A
+                ? State(A, 1)
+                : new JsonObject
+                {
+                    ["ok"] = true, ["viPath"] = C, ["execState"] = -1, ["broken"] = false, ["couldNotOpen"] = true,
+                    ["code"] = 74,
+                    ["source"] = "Open VI Reference in lvai_exec_state.vi<APPEND>\nAn error occurred loading VI 'Format Reading.vi'.\n" +
+                                 "LabVIEW load error code 6: Could not load block diagram.\n\nVI Path: <b>C:\\fixtures\\C.vi</b>",
+                }.ToJsonString()),
+        };
+
+        foreach (var verbose in new[] { false, true })
+        {
+            var answer = Parse(await tools.ExecStateAsync(viPaths: $"{A}\n{C}", verbose: verbose));
+            var failed = answer["failed"]!.AsArray().Single()!;
+            Assert.Equal("couldNotOpen", failed["errorKind"]!.GetValue<string>());
+            Assert.Equal(74, failed["code"]!.GetValue<int>());
+            Assert.Contains("LabVIEW load error code 6: Could not load block diagram.", failed["error"]!.GetValue<string>());
+            Assert.Contains("Error 74", failed["error"]!.GetValue<string>());
+        }
+    }
+
     [Fact]
     public async Task Exec_state_batch_of_executable_VIs_is_ok_and_allExecutable()
     {

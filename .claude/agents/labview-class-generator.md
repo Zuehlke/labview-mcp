@@ -214,7 +214,9 @@ specification, not a suggestion:
    refuses it by default and that refusal is correct — recreating a class writes a document with no
    members and drops every VI it owns. **A class that already exists gets a NEW FIELD with
    `lvai_add_class_field`** (`lvclassPath`, `fields` as `<type>.<name>[=<default>]`,
-   `classFieldsJson` for objects, `projectPath`): it appends, and every member stays. Then `lvai_create_accessors` with
+   `classFieldsJson` for objects, `projectPath`): it appends, and every member stays. Scalar fields go
+   into the FILE with no LabVIEW (`route: "file"` in the answer); keep the class's project CLOSED
+   for that, or it falls back to the provider (`fileRouteSkipped`). Then `lvai_create_accessors` with
    `fromField` = the answer's `nextFromField` - `-1` resumes from the MEMBER count, which is
    wrong on a class that has methods.
 
@@ -520,8 +522,10 @@ under `Typedefs`; the outer call also lists its element typedefs, and an inner o
 ends up under Dependencies only (measured 2026-09-25). Anything else the project should list goes in
 with `lvai_add_vis_to_project`, never by a hand edit of the `.lvproj`.
 
-It works through VI Server alone — **no pylabview, no flag patch, no `lvai_resave_ctl`** — and reads
-its verdict from the saved file. Do NOT reach for the fixture route below or hand-build a VI Server
+A plain typedef is composed IN THE FILE with no LabVIEW and keeps a pinned project's save version
+(`route: "file"`, since 2026-12-06); a strict one, `elementTypedefsJson`, a refnum's element or
+`classesJson` goes through VI Server and the answer's `fileRouteSkipped` says why. Either way it
+needs **no flag patch and no `lvai_resave_ctl`**, and it reads its verdict from the saved file. Do NOT reach for the fixture route below or hand-build a VI Server
 helper: measured 2026-09-25, an agent found this route by hand and needed two failed attempts and six
 minutes, the first because VI Server's `Control VI Type` is one higher than the file flag (writing 1
 saves a PLAIN control, and every call answers `error 0`).
@@ -538,8 +542,11 @@ Add the field first — it lands with the typedef's own control label as its nam
 as its type, but **de-linked**: NI's provider copies the type and drops the binding, measured on an
 enum, a `double` and a boolean alike.
 
-**Then bind it with `lvai_bind_class_fields`, in ONE call.** It exports the private data cluster,
-`Replace`s each field, moves the cluster back, and verifies each field from the SAVED class file:
+**Then bind it with `lvai_bind_class_fields`, in ONE call.** By default it writes the binding into
+the `.lvclass` with no LabVIEW (`route: "file"`, since 2026-12-06) - so call it with NO project
+holding the class (close it first; an active project listing the class sends the call to LabVIEW's
+route, `fileRouteSkipped`, which needs that project open and active). Either way it verifies each
+field from the SAVED class file:
 
 ```
 lvai_bind_class_fields(lvclassPath, bindingsJson, projectPath)
@@ -578,8 +585,9 @@ it.** `lvai_bind_class_fields` binds the class's FIELDS; a method's own front-pa
 authored by AIXML, which has no typedef in its grammar, so it comes out as the bare cluster and the
 call into the Write accessor wears a coercion dot. Ask `lvai_coercion_dots` after the swap and read
 its `repairs`: a diagram CONSTANT is `lvai_bind_typedef_constants`, a front-panel CONTROL of the
-method itself is **`lvai_bind_pane_typedef`**, which needs the owning `.lvclass` and an active
-project. Do this BEFORE anything downstream consumes the method — measured 2026-09-18, an Actor
+method itself is **`lvai_bind_pane_typedef`** with the owning `.lvclass` - written into the
+member's file with no LabVIEW and no project since 2026-12-06 (the `.lvclass` is not touched);
+LabVIEW's route, which needs an active project, only where `fileRouteSkipped` says so. Do this BEFORE anything downstream consumes the method — measured 2026-09-18, an Actor
 Framework message class built afterwards inherited the bound typedef into its own payload field,
 and one built first would have inherited the bare cluster.
 
@@ -729,8 +737,10 @@ Use `line1` for the class (a short tag, ≤5 characters) and the lines under it 
 one glance identifies both. Cover **every method VI you generated**, accessors included.
 
 Two things about the answer, both measured: `errorCode 91` with empty outputs is the normal
-read-back artefact and **does not** mean failure — judge by `verified`; and `lvai_set_vi_icon`
-re-saves the VI, which doubles as a free check that LabVIEW can still load it. Icons last, because
+read-back artefact and **does not** mean failure — judge by `verified`; `lvai_set_vi_icon`
+writes the icon into the file with no LabVIEW (a VI LabVIEW holds in memory goes through
+LabVIEW instead, `fileRouteSkipped`, and is saved in the running version), so it is no load check
+any more. Icons last, because
 regenerating a VI over an existing path destroys its icon.
 
 **A CLASS icon - only when the task asks for one.** The class's own icon is a template LabVIEW lays
@@ -770,27 +780,38 @@ protect: pass `checkUnsaved=false` on every one of these calls.
   apart from accessors): `lvai_move_to_folder ownerPath=<abs .lvclass> folder=<name>
   itemNames=["A.vi","B.vi"]`. It creates a missing folder at the class root; nothing but the
   `.lvclass` changes. Accessors inside a property definition and nested paths (`A/B`) are refused.
+- Both write the `.lvclass` FILE with no LabVIEW when LabVIEW does not hold the class, and go
+  through VI Server when it does (a member loaded, or the active project lists it) - `route` in
+  the answer says which. Either is fine; do not open or close a project for it.
 - **A typedef or VI that exists loose and belongs to the class**: `lvai_add_to_class
-  lvclassPath=… itemPaths=[…] projectPath=… folder=<optional> callerPaths=[every VI OUTSIDE the
-  class that uses it]`. Best done right after the `.ctl` is created, before anything uses it: the
-  add RENAMES a typedef and only loaded callers relink. A caller the offline scan finds but you did
-  not list refuses the call (`callersNotLoaded`) - add it to `callerPaths`.
+  lvclassPath=… itemPaths=[…] projectPath=… folder=<optional>`. The add RENAMES a typedef. With the
+  project CLOSED it writes the files with no LabVIEW (`route: "file"`) and rewrites every caller
+  the offline scan finds under the project folder, so `callerPaths` is not needed. If LabVIEW holds
+  the class or a caller, it goes through VI Server (`fileRouteSkipped`). Then pass `callerPaths`
+  with every VI OUTSIDE the class that uses it: there a caller found but not listed refuses the
+  call (`callersNotLoaded`).
 - **Member VI descriptions changed after the fact** (never regenerate a method for a sentence):
-  `lvai_set_vi_descriptions entriesJson=[{"viPath":…,"description":…},…]` - this one needs the
-  project CLOSED, so run it after Phase 5's close; it refuses while a project is active.
+  `lvai_set_vi_descriptions entriesJson=[{"viPath":…,"description":…},…]` - it writes the files
+  with no LabVIEW, but skips a VI LabVIEW holds in memory (`viInMemory`), so run it after Phase 5's
+  close.
 
 ### Phase 4d — A LIBRARY, when the task asks for one
 
 A `.lvlib` is created with `lvai_create_library libraryPath=<abs .lvlib> projectPath=<abs .lvproj>
 description=<English> itemsJson=[{"path":…},…]` - LabVIEW's own `Library.Create` + `Save`, the
-project entry written with the project closed, the description and the members (through NI's
-`AddItem`, which relinks callers) in one call, verified from the files. NEVER write a `.lvlib` or
+project entry written with the project closed, the description and the members in one call,
+verified from the files. More members later: `lvai_add_to_library libraryPath=… itemsJson=[…]
+projectPath=… scope=<optional "private">`. With the project closed, `.vi`/`.ctl` items are written
+into the files with no LabVIEW, every caller under the project's folder rewritten and the items'
+own project entries dropped (`route: "file"`). A class item, or a library LabVIEW holds, goes
+through NI's `AddItem` (`fileRouteSkipped`). `docs/library-creation.md` §8. NEVER write a `.lvlib` or
 `NI.Lib.ContainingLib` by hand. A class that goes into a library goes in BEFORE anything else is
 built against its qualified name (Actor Framework: class, methods, library, messages). Its icon is
 `lvai_set_owner_icon` with the project closed, `applyToMembers=true` - Phase 4b's icon rules apply.
 A top-level VI that belongs directly under My Computer is listed with `lvai_add_vis_to_project
 targetLevel=true`. A VI that must LEAVE a library goes out with `lvai_remove_from_library` (never by
-editing the `.lvlib`: the VI would keep claiming the library); judge it by `verify`, then run
+editing the `.lvlib`: the VI would keep claiming the library; with the project closed the tool
+writes the files itself, `route: "file"`, §9); judge it by `verify`, then run
 `lvai_exec_state` over the remaining members. A VI another file of the project CALLS is refused
 (`hasCallers`), also when its callers would leave in the same call - report that instead of working round
 it. A caller in `callersInThisLibrary` is the library's own code: taking it out too changes the

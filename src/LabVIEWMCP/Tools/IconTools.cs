@@ -94,7 +94,14 @@ internal sealed class IconTools(LvaiConnection connection)
             """)]
         string? iconsJson = null,
         [Description("With iconsJson: keep every VI's whole answer under `results`; by default only a failed VI's.")]
-        bool verbose = false) =>
+        bool verbose = false,
+        [Description("""
+            Omit it: write the icon into the VI file with no LabVIEW - the pinned save version is
+            kept; a VI LabVIEW holds in memory goes to LabVIEW's route (`fileRouteSkipped`), which
+            saves in the running version. "file": that route only, a held VI refused (viInMemory).
+            "labview": Set VI Icon through LabVIEW. keepOwnLayer is always LabVIEW.
+            """)]
+        string? route = null) =>
         await Rpc.GuardAsync(async () =>
         {
             if (iconsJson is { Length: > 0 })
@@ -102,10 +109,12 @@ internal sealed class IconTools(LvaiConnection connection)
                     entry => SetViIconAsync(entry.ViPath, entry.IconImagePath, readBackPath, helperViPath,
                         helperAixmlPath, regenerateHelper, entry.Line1, entry.Line2, entry.Line3,
                         bannerColor, backgroundColor, borderColor, timeoutSeconds, keepOwnLayer,
-                        ownerPath, ct, backend), verbose);
+                        ownerPath, ct, backend, route: route), verbose);
             if (viPath is not { Length: > 0 })
                 return BatchAnswer.NothingAsked("lvai_set_vi_icon", "viPath", "iconsJson");
 
+            if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
+                return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" (default) or \"{LabViewRoute}\".");
             if (!AixmlBackend.TryResolve(backend, "lvai_set_vi_icon", out var choice, out var badBackend))
                 return AixmlBackend.Refusal(badBackend);
             if (!File.Exists(viPath))
@@ -172,6 +181,26 @@ internal sealed class IconTools(LvaiConnection connection)
                     nameof(line1));
             }
 
+            // A VI LabVIEW holds goes to LabVIEW's route unless route "file" was asked for, as the
+            // layout's file route does: the default refused it until 2026-12-06, and every icon
+            // lvai_create_accessors set (through DefaultIcon, with the project holding the new
+            // accessors) answered viInMemory and stayed unset.
+            JsonObject? skipped = null;
+            if (route is null or FileRoute)
+            {
+                var inFile = await SetIconInFileAsync(viPath, iconImagePath, readBackPath, imageNotes,
+                                                      iconRendered, timeoutSeconds, ct);
+                if (route == FileRoute || !HeldInMemory(inFile, out var held)) return inFile;
+                skipped = new JsonObject { ["reason"] = "viInMemory", ["detail"] = held };
+            }
+            string Skipped(string answer)
+            {
+                if (skipped is null || JsonNode.Parse(answer) is not JsonObject o) return answer;
+                o["route"] = LabViewRoute;
+                o["fileRouteSkipped"] = skipped.DeepClone();
+                return Json.Document(o);
+            }
+
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     $"The helper's AIXML source could not be located: no scripts folder next to " +
@@ -181,9 +210,9 @@ internal sealed class IconTools(LvaiConnection connection)
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
             if (choice.Name == AixmlBackend.PyLabview)
-                return AixmlTools.WithBackend(
+                return Skipped(AixmlTools.WithBackend(
                     await SetIconOverComAsync(viPath, iconImagePath, readBackPath, imageNotes,
-                                              iconRendered, timeoutSeconds, ct), choice);
+                                              iconRendered, timeoutSeconds, ct), choice));
 
             var helperVi = Path.GetFullPath(helperViPath ?? DefaultHelperViPath());
             var readBack = Path.GetFullPath(readBackPath ?? DefaultReadBackPath(viPath));
@@ -232,7 +261,7 @@ internal sealed class IconTools(LvaiConnection connection)
                 warnings.Add("No read-back file was written, so the icon was probably NOT applied. " +
                              "Check errorMessage, and that the VI is not read-only or locked by a library.");
 
-            return Verdict(Json.Message(response,
+            return Skipped(Verdict(Json.Message(response,
                 ("verified", JsonValue.Create(verified)),
                 ("helperViPath", JsonValue.Create(helperVi)),
                 ("helperAixmlPath", JsonValue.Create(Path.GetFullPath(aixml))),
@@ -252,7 +281,7 @@ internal sealed class IconTools(LvaiConnection connection)
                     "RunVIAsTopLevel, which cannot read this helper's indicators back and answers " +
                     "91 on success; on a verified run that 91 is dropped, and any other runner " +
                     "code is kept under runnerErrorCode. Open readBackPath to see the icon now " +
-                    "stored in the VI."))), verified);
+                    "stored in the VI."))), verified));
         });
 
     /// <summary>One VI of an iconsJson batch, after the fallbacks to the call's own parameters.</summary>
@@ -417,6 +446,182 @@ internal sealed class IconTools(LvaiConnection connection)
         });
     }
 
+    internal const string FileRoute = "file";
+    internal const string LabViewRoute = "labview";
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-05): an icon is three resources of the VI - icl8, icl4, ICON - plus
+    /// the icon editor's layers in the VITS tag `NI_IconEditor`, which LabVIEW's Set VI Icon
+    /// removes. `pylv-set-icon.py` writes exactly that (the composer's write_icon, matched to
+    /// LabVIEW pixel for pixel on 2026-12-04), then compiled code is stripped and the VI rebuilt
+    /// beside itself and copied over only when its icon reads back as written. LabVIEW takes no
+    /// part, so the file keeps its version: the LabVIEW route wrote 26.0 into a project pinned to
+    /// 20.0 (2026-11-27). A VI LabVIEW holds in memory is refused - its next save would write the
+    /// old icon back.
+    /// </summary>
+    /// <summary>Whether the file route refused because LabVIEW holds the VI; its message as detail.</summary>
+    internal static bool HeldInMemory(string answer, out string? detail)
+    {
+        detail = null;
+        try
+        {
+            if (JsonNode.Parse(answer) is not JsonObject o || o["errorKind"]?.GetValue<string>() != "viInMemory")
+                return false;
+            detail = o["error"]?.GetValue<string>();
+            return true;
+        }
+        catch (System.Text.Json.JsonException) { return false; }
+    }
+
+    private async Task<string> SetIconInFileAsync(string viPath, string iconImagePath, string? readBackPath,
+                                                  List<string> imageNotes, bool iconRendered,
+                                                  int timeoutSeconds, CancellationToken ct)
+    {
+        viPath = Path.GetFullPath(viPath);
+        iconImagePath = Path.GetFullPath(iconImagePath);
+        if (PyLabview.Locate() is not { } bundle)
+            return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts)
+            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - lvai_status " +
+                                                    "reports it as scriptsDirectory.");
+        if (PngSize(iconImagePath) is not "32x32" and var size)
+            return Json.Error("badIconImage",
+                size is null ? $"'{iconImagePath}' is not a PNG." : $"The icon image is {size}, not 32x32.",
+                new { iconImagePath });
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(viPath, out var where))
+            return Json.Error("viInMemory",
+                $"LabVIEW holds this VI in memory ({where.Context} instance" +
+                (where.Modified ? ", with UNSAVED changes" : "") + "), and its next save would write the old " +
+                "icon back. Nothing was written. Close it or its project (lvai_close_active_project, " +
+                "lvai_close_vi), then call again - or pass route \"labview\".", new { viPath });
+
+        var readBack = Path.GetFullPath(readBackPath ?? DefaultReadBackPath(viPath));
+        EnsureDirectoryOf(readBack);
+        var viBefore = Snapshot(viPath);
+        var layersBefore = ViIconLayers.Read(viPath);
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "vi-icons", Guid.NewGuid().ToString("N")[..12]);
+        JsonNode? Step(JsonNode? n) => n?.DeepClone();
+        bool layersRemoved;
+        byte[] expected;
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(viPath, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml))
+                return Json.Error("extractFailed", "pylabview could not read the VI; nothing was written.",
+                                  new { viPath, extract = Step(extract) });
+            var set = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-set-icon.py", [mainXml, iconImagePath],
+                                                     "setIcon", timeoutSeconds, ct);
+            if (set["exitCode"]?.GetValue<int>() != 0)
+                return Json.Error("writeFailed", "The icon could not be set in the bundle; nothing was written.",
+                                  new { viPath, step = Step(set) });
+            layersRemoved = set["stdout"]?.GetValue<string>().Contains("layers removed") is true;
+            var baseName = Path.GetFileNameWithoutExtension(mainXml);
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [work, baseName], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() != 0)
+                return Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                  new { viPath, step = Step(strip) });
+
+            // the icl8 INDICES the script wrote are what the rebuilt VI must carry
+            if (ViIconFile.IndicesOfPylabviewIcl8(Path.Combine(work, baseName + "_icl8.png")) is not { } indices)
+                return Json.Error("writeFailed", "The bundle's icl8 is not a 32x32 image in LabVIEW's palette; " +
+                                                 "nothing was written.", new { viPath });
+            expected = indices;
+
+            var rebuilt = Path.Combine(work, "rebuilt.vi");
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return Json.Error("writeFailed", "The rebuild failed; the VI is untouched.",
+                                  new { viPath, rebuild = Step(rebuild) });
+            if (ViIconFile.Icl8Indices(File.ReadAllBytes(rebuilt)) is not { } built || !built.SequenceEqual(expected))
+                return Json.Error("writeFailed", "The rebuilt VI does not carry the icon written into it; " +
+                                                 "the VI is untouched.", new { viPath });
+            File.Copy(rebuilt, viPath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+                                      or InvalidDataException or PngPixels.PngException)
+        {
+            return Json.Error("writeFailed", e.Message, new { viPath });
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        // verified from the FILE: its icl8 indices are the ones written; the read-back PNG shows them
+        // in the colours LabVIEW's own reader answers (ViIconFile)
+        var verified = false;
+        IconImage.Rgb[] shown = [];
+        try
+        {
+            var file = File.ReadAllBytes(viPath);
+            verified = ViIconFile.Icl8Indices(file) is { } onDisk && onDisk.SequenceEqual(expected);
+            if (ViIconFile.Read(file) is { } icon)
+            {
+                shown = icon.Pixels;
+                File.WriteAllBytes(readBack, IconImage.Encode(shown));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            imageNotes.Add($"Read-back failed: {e.Message}");
+        }
+        var layersAfter = ViIconLayers.Read(viPath);
+
+        var warnings = new JsonArray();
+        foreach (var note in imageNotes) warnings.Add(note);
+        var quantised = QuantisedPixels(iconImagePath, shown);
+        if (quantised > 0)
+            warnings.Add($"{quantised} pixel(s) read back in another colour than the image's: LabVIEW keeps 256 " +
+                         "colours, stores the nearest (as its own Set VI Icon does) and reads a few of them back " +
+                         "web-safe. readBackPath shows the icon as LabVIEW reads it.");
+        if (!verified)
+            warnings.Add("The icon read back out of the VI differs from the one written. Inspect readBackPath.");
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = verified,
+            ["verified"] = verified,
+            ["route"] = FileRoute,
+            ["viBytesBefore"] = viBefore.Bytes,
+            ["viBytesAfter"] = Snapshot(viPath).Bytes,
+            ["readBackPath"] = readBack,
+            ["readBackSize"] = File.Exists(readBack) ? PngSize(readBack) : null,
+            ["iconImagePath"] = iconImagePath,
+            ["iconRendered"] = iconRendered,
+            ["iconLayersRemoved"] = layersRemoved,
+            ["iconLayersBefore"] = layersBefore.HasIconEditorData,
+            ["iconLayersAfter"] = layersAfter.HasIconEditorData,
+            ["quantisedPixels"] = quantised,
+            ["memoryCheck"] = memory.Read ? "read" : "notRead",
+            ["warnings"] = warnings,
+            ["note"] = "Written into the file with no LabVIEW (route \"file\"), so the file kept its save " +
+                       "version; `verified` compares the icon read back out of the file with the one written. " +
+                       "The icon editor's layers are removed, as LabVIEW's Set VI Icon removes them.",
+        });
+    }
+
+    /// <summary>Pixels of the source image (composited on white) whose colour the palette changed.</summary>
+    private static int QuantisedPixels(string iconImagePath, IconImage.Rgb[] stored)
+    {
+        try
+        {
+            var source = PngPixels.Decode(iconImagePath);
+            var count = 0;
+            for (var i = 0; i < stored.Length && i < source.Pixels.Length; i++)
+            {
+                var p = source.Pixels[i];
+                byte Over(byte c) => (byte)((c * p.A + 255 * (255 - p.A) + 127) / 255);
+                if (new IconImage.Rgb(Over(p.R), Over(p.G), Over(p.B)) != stored[i]) count++;
+            }
+            return count;
+        }
+        catch (PngPixels.PngException) { return 0; }
+    }
+
     /// <summary>RunVIAsTopLevel's code on a SUCCESSFUL run of a helper whose outputs it cannot read.</summary>
     internal const int RunnerReadBackArtefact = 91;
 
@@ -513,9 +718,9 @@ internal sealed class IconTools(LvaiConnection connection)
     /// wrote and the icon read back out of the VI are the same image, and comparing them is
     /// therefore meaningful rather than a guaranteed mismatch.
     /// </summary>
-    private static readonly IconImage.Rgb NiBlue = new(0x00, 0x66, 0x99);
-    private static readonly IconImage.Rgb White = new(0xFF, 0xFF, 0xFF);
-    private static readonly IconImage.Rgb Black = new(0x00, 0x00, 0x00);
+    internal static readonly IconImage.Rgb NiBlue = new(0x00, 0x66, 0x99);
+    internal static readonly IconImage.Rgb White = new(0xFF, 0xFF, 0xFF);
+    internal static readonly IconImage.Rgb Black = new(0x00, 0x00, 0x00);
 
     private static bool HasAnyLine(params string?[] lines) =>
         lines.Any(l => !string.IsNullOrWhiteSpace(l));

@@ -44,8 +44,10 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         leaving every member alone - use it instead of lvai_create_class's `overwrite`, which drops
         every member. ADDS ONLY: no remove, no rename; a field name the class already has is refused
         before LabVIEW is touched. OBJECT fields (a class, or an array of it) go in
-        classFieldsJson. NEEDS A PROJECT OPEN AND ACTIVE (Error 1055 otherwise) - pass
-        projectPath and this call opens it.
+        classFieldsJson. SCALAR fields on a class of scalar fields are written INTO THE FILE with no
+        LabVIEW and no project (pinned save version kept; `route`); the rest goes to LabVIEW's
+        provider, which NEEDS A PROJECT OPEN AND ACTIVE (Error 1055 otherwise) - pass projectPath
+        and this call opens it.
         NO ACCESSORS are created: follow with lvai_create_accessors with `fromField` = the answer's
         `nextFromField` (the old field count) - fromField -1 resumes from the MEMBER count, which is
         wrong on a class that also has methods. Verified from the saved file; `ok` requires the old
@@ -81,6 +83,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_add_class_field", async () =>
         {
@@ -159,6 +162,22 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                         ["fieldsAlreadyThere"] =
                             new JsonArray([.. before.Labels.Select(l => (JsonNode)l)]),
                     });
+
+            // ---- THE FILE ROUTE (2026-12-06): the private data control, the class version and its
+            // mutation history written as LabVIEW's add writes them, no LabVIEW, no project
+            // (docs/lvclass-creation.md §10i)
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
+            JsonObject? fileRouteSkipped = null;
+            if (!InPlaceEditTools.LabViewOnly(route))
+            {
+                var (fileAnswer, kind, detail) = await AddInFileAsync(classPath, parsed, objects, before, timeoutSeconds, ct);
+                if (fileAnswer is not null) return fileAnswer;
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this add ({kind}): {detail}. Nothing was written. Omit " +
+                        "route to let LabVIEW's provider do it.", new { lvclassPath = classPath, reason = kind });
+                fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
 
             var aixml = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, HelperAixmlFileName) : null)
@@ -242,6 +261,8 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                 return Json.Document(new JsonObject
                 {
                     ["ok"] = false,
+                    ["route"] = "labview",
+                    ["fileRouteSkipped"] = fileRouteSkipped,
                     ["errorKind"] = "providerFailed",
                     ["errorCode"] = code,
                     ["errorSource"] = ErrorSource(Values(answer)),
@@ -295,6 +316,8 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             return Json.Document(new JsonObject
             {
                 ["ok"] = verified,
+                ["route"] = "labview",
+                ["fileRouteSkipped"] = fileRouteSkipped,
                 ["lvclassPath"] = classPath,
                 ["fieldsAdded"] = new JsonArray([
                     .. parsed.Select(f => (JsonNode)new JsonObject { ["name"] = f.Name, ["type"] = f.Type }),
@@ -325,6 +348,220 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                       "change in measured behaviour and is worth reporting.",
             });
         }));
+
+    internal const string RouteDescription = """
+        Omit it: the FILE route for scalar fields on a class whose fields are all scalars, written
+        with no LabVIEW and no project (pinned save version kept) - the private data control, the
+        class version and its mutation history as LabVIEW's add writes them; anything else goes to
+        LabVIEW's provider and `fileRouteSkipped` says why. "file": that route only, refused where it
+        does not fit. "labview": the provider only.
+        """;
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-06, docs/lvclass-creation.md §10i). The private data control is read
+    /// out of the class, exported by the reader (as a VI, so its panel cluster comes out), the new
+    /// fields appended to the cluster literal, composed and turned into a typedef
+    /// (`pylv-compose-ctl.py`), and grafted onto the OLD control (`pylv-class-add-fields.py`), which
+    /// keeps its class link and head. Then what LabVIEW's add changes besides: <c>NI.Lib.Version</c>
+    /// counted up and an entry appended to <c>NI.LVClass.Geneology</c> (<see cref="ClassGeneology"/>,
+    /// byte for byte LabVIEW's on two measured adds). Only plain scalar fields on both sides: an
+    /// object field, a typedef field already in the class, a timestamp or a default this cannot
+    /// flatten go to LabVIEW's provider.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> AddInFileAsync(
+        string classPath, List<LvClass.Field> fields, List<LvClass.ClassField> objects,
+        ClassBindTools.PrivateDataFields before, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
+        if (objects.Count > 0) return (null, "objectField", "an object field is added through LabVIEW's provider");
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+
+        // the new defaults, flattened as the history stores them, and as cluster literal values
+        byte[] defaults;
+        try { defaults = [.. fields.SelectMany(f => ClassGeneology.FlattenDefault(f.Type, f.Default))]; }
+        catch (ClassGeneology.Refused r) { return (null, r.Kind, r.Message); }
+        var literals = fields.Select(f => f.Default ?? LvClass.LiteralFor(f.Type) ?? "").ToList();
+        if (literals.FirstOrDefault(l => l.IndexOfAny([',', '[', ']', '{', '}', '"', '\\', '<', '>', '&']) >= 0) is { } odd)
+            return (null, "fieldDefault", $"the default '{odd}' is not written into a cluster literal by the file route");
+
+        var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(classPath), timeoutSeconds, ct);
+        if (guard.Held) return (null, "ownerInMemory", guard.Reason);
+
+        var (text, style) = LvTextFile.Read(classPath);
+        var privateData = ClassGeneology.PrivateData.Matches(text);
+        var version = ClassGeneology.LibVersion.Matches(text);
+        var history = ClassGeneology.Property.Matches(text);
+        if (privateData.Count != 1) return (null, "noPrivateData", $"the class file carries {privateData.Count} private data properties");
+        if (version.Count != 1) return (null, "noVersion", $"the class file carries {version.Count} NI.Lib.Version properties");
+        if (history.Count > 1) return (null, "geneologyUnread", "the class file carries more than one history");
+        var classFile = Path.GetFileName(classPath);
+        var ctlName = Path.GetFileNameWithoutExtension(classPath) + ".ctl";
+        byte[] control;
+        try
+        {
+            control = LvClass.Unwrap(privateData[0].Groups[2].Value);
+            ClassGeneology.EntryTypes(control, classFile);          // every existing field a plain scalar
+        }
+        catch (ClassGeneology.Refused r) { return (null, r.Kind, r.Message); }
+        catch (Exception e) when (e is InvalidDataException or FormatException) { return (null, "privateDataUnreadable", e.Message); }
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "add-class-field", Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(work);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            // ---- 1. the cluster as AIXML: the reader writes a .ctl's panel control only for a VI
+            var asVi = Path.Combine(work, "private data.vi");
+            await File.WriteAllBytesAsync(asVi, control, ct);
+            var read = await BulkTools.RunScriptAsync(bundle, scripts, Path.Combine("aixml-pylabview", "vi2aixml.py"),
+                [asVi], "readPrivateData", timeoutSeconds, ct);
+            if (read["exitCode"]?.GetValue<int>() is not 0)
+                return (null, "readerFailed", read["stderr"]?.GetValue<string>() ?? "the reader failed");
+            var exported = read["stdout"]?.GetValue<string>() ?? "";
+            var end = exported.IndexOf("</VI>", StringComparison.Ordinal);
+            if (end < 0) return (null, "readerFailed", "the reader wrote no VI");
+            var doc = XDocument.Parse(exported[..(end + 5)]);
+            var clusters = doc.Root!.Elements().ToList();
+            if (clusters.Count != 1 || clusters[0].Name != "Control" ||
+                (string?)clusters[0].Attribute("type") is not { } type || !type.StartsWith("cluster{", StringComparison.Ordinal) ||
+                !type.EndsWith('}') || (string?)clusters[0].Attribute("value") is not { } value ||
+                !value.StartsWith('[') || !value.EndsWith(']'))
+                return (null, "privateDataUnread", "the reader did not export the private data as one cluster control");
+            var cluster = clusters[0];
+            var sep = before.Labels.Count > 0 ? "," : "";
+            cluster.SetAttributeValue("type", type[..^1] + sep + string.Join(",", fields.Select(f => $"{f.Type}.{f.Name}")) + "}");
+            cluster.SetAttributeValue("value", value[..^1] + sep + string.Join(",", literals) + "]");
+            doc.Root.SetAttributeValue("_name", "private data.vi");
+            // the reader's notes: a control has no diagram terminal, which it notes as a loss
+            doc.DescendantNodes().OfType<XComment>().ToList().ForEach(c => c.Remove());
+            var carrierXml = Path.Combine(work, "carrier.xml");
+            await File.WriteAllTextAsync(carrierXml, doc.Root.ToString(), ct);
+
+            // ---- 2. composed in the version the private data control is ALREADY saved in, made a
+            // typedef. Not the project's pin: NI's provider writes the control in the running
+            // LabVIEW's version in a pinned project too, and composing at the pin refused every
+            // class created there (`versionMismatch`, acceptance F4, 2026-12-07). The class keeps
+            // the version it has; lvai_save_for_previous does not cover .lvclass files.
+            var carrierVi = Path.Combine(work, "carrier.vi");
+            var pinBefore = AixmlComposer.PinPath.Value;
+            var releaseBefore = AixmlComposer.WriteRelease.Value;
+            AixmlComposer.PinPath.Value = classPath;
+            AixmlComposer.WriteRelease.Value = SaveVersions.Of(asVi) is { } own ? SaveVersions.Release(own) : null;
+            string? refused;
+            try { refused = await BackendRoute.ConvertAsync(connection, carrierXml, carrierVi, timeoutSeconds, ct); }
+            finally
+            {
+                AixmlComposer.PinPath.Value = pinBefore;
+                AixmlComposer.WriteRelease.Value = releaseBefore;
+            }
+            if (refused is not null || !File.Exists(carrierVi)) return (null, "composerRefused", refused ?? "no carrier written");
+            if (SaveVersions.Of(carrierVi) is { } composedVersion && SaveVersions.Of(asVi) is { } oldVersion && composedVersion != oldVersion)
+                return (null, "versionMismatch", $"the private data control is saved as {oldVersion}, the composer wrote {composedVersion}");
+            var composed = JsonNode.Parse(await py.ExtractAsync(carrierVi, Path.Combine(work, "new"), annotate: false, timeoutSeconds, ct))?["mainXml"]?.GetValue<string>();
+            if (composed is null || !File.Exists(composed)) return (null, "extractFailed", "pylabview could not read the composed control");
+            var made = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-compose-ctl.py", [composed, ctlName], "composeCtl", timeoutSeconds, ct);
+            if (made["exitCode"]?.GetValue<int>() is not 0)
+                return InPlaceEditTools.ScriptRefusal(made["stderr"]?.GetValue<string>());
+
+            // ---- 3. grafted onto the old control
+            var oldCtl = Path.Combine(work, ctlName);
+            await File.WriteAllBytesAsync(oldCtl, control, ct);
+            var oldMain = JsonNode.Parse(await py.ExtractAsync(oldCtl, Path.Combine(work, "old"), annotate: false, timeoutSeconds, ct))?["mainXml"]?.GetValue<string>();
+            if (oldMain is null || !File.Exists(oldMain)) return (null, "extractFailed", "pylabview could not read the private data control");
+            var merged = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-class-add-fields.py", [oldMain, composed, classFile], "addFields", timeoutSeconds, ct);
+            if (merged["exitCode"]?.GetValue<int>() is not 0)
+                return InPlaceEditTools.ScriptRefusal(merged["stderr"]?.GetValue<string>());
+            var rebuilt = Path.Combine(work, "rebuilt.ctl");
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(oldMain, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (null, "rebuildFailed", "pylabview could not rebuild the private data control");
+            var newControl = await File.ReadAllBytesAsync(rebuilt, ct);
+
+            // ---- 4. the class: control, version, history
+            var oldVersionText = version[0].Groups[2].Value;
+            string newVersionText;
+            byte[]? newHistory = null;
+            try
+            {
+                newVersionText = ClassGeneology.NextVersion(oldVersionText);
+                var (_, labels) = ClassGeneology.EntryTypes(newControl, classFile);
+                if (!labels.SequenceEqual([.. before.Labels, .. fields.Select(f => f.Name)]))
+                    return (null, "composedFieldsDiffer", $"the composed control's fields are {string.Join(", ", labels)}");
+                if (history.Count == 1)
+                    newHistory = ClassGeneology.Append(LvClass.DecodeProperty(history[0].Groups[2].Value), control, newControl,
+                                                       classFile, oldVersionText, newVersionText, defaults);
+            }
+            catch (ClassGeneology.Refused r) { return (null, r.Kind, r.Message); }
+
+            var edits = new List<(Group At, string With)>
+            {
+                (privateData[0].Groups[2], LvClass.Rewrap(privateData[0].Groups[2].Value, newControl)),
+                (version[0].Groups[2], newVersionText),
+            };
+            if (newHistory is not null) edits.Add((history[0].Groups[2], LvClass.EncodeProperty(newHistory)));
+            var edited = text;
+            foreach (var (at, with) in edits.OrderByDescending(e => e.At.Index))
+                edited = edited[..at.Index] + with + edited[(at.Index + at.Length)..];
+            try { XDocument.Parse(edited); }
+            catch (System.Xml.XmlException e) { return (null, "classEditFailed", e.Message); }
+
+            var backupFolder = InPlaceEditTools.BackupFolder();
+            if (InPlaceEditTools.Backup(classPath, backupFolder) is not { } backup)
+                return (null, "backupFailed", "the class file could not be backed up, so it was not written");
+            var membersBefore = MemberCount(classPath);
+            await LvTextFile.WriteAsync(classPath, edited, style, ct);
+
+            // ---- 5. verify from the FILE
+            var after = await ClassBindTools.PrivateDataFields.ReadAsync(classPath, timeoutSeconds, ct: ct);
+            var wanted = before.Labels.Concat(fields.Select(f => f.Name)).ToList();
+            var verified = after.Unavailable is null && after.Labels.SequenceEqual(wanted) && MemberCount(classPath) == membersBefore;
+            if (!verified)
+            {
+                // put back as it was, and let LabVIEW's provider do the add (or refuse under route "file")
+                var membersWritten = MemberCount(classPath);
+                File.Copy(backup, classPath, overwrite: true);
+                return (null, "verifyFailed",
+                    $"the written class read back with fields [{string.Join(", ", after.Labels)}] and " +
+                    $"{membersWritten} members, not as asked, so it was put back from {backup}");
+            }
+            return (Json.Document(new JsonObject
+            {
+                ["ok"] = verified,
+                ["route"] = "file",
+                ["lvclassPath"] = classPath,
+                ["fieldsAdded"] = new JsonArray([.. fields.Select(f => (JsonNode)new JsonObject { ["name"] = f.Name, ["type"] = f.Type })]),
+                ["nextFromField"] = before.Labels.Count,
+                ["classVersion"] = new JsonObject { ["before"] = oldVersionText, ["after"] = newVersionText },
+                ["historyEntryAppended"] = newHistory is not null,
+                ["dataSpaceDropped"] = JsonNode.Parse(merged["stdout"]?.GetValue<string>() ?? "{}")?["dataSpaceDropped"]?.DeepClone(),
+                ["verify"] = new JsonObject
+                {
+                    ["fieldsBefore"] = new JsonArray([.. before.Labels.Select(l => (JsonNode)l)]),
+                    ["fieldsAfter"] = new JsonArray([.. after.Labels.Select(l => (JsonNode)l)]),
+                    ["membersBefore"] = membersBefore,
+                    ["source"] = "the saved .lvclass, read with pylabview - no LabVIEW involved",
+                },
+                ["backupPath"] = backup,
+                ["savedAs"] = SaveVersions.Of(classPath),
+                ["note"] = verified
+                    ? "Added in the file with no LabVIEW and no project, as LabVIEW's provider writes it: the private " +
+                      "data control, NI.Lib.Version counted up and an entry in the class's mutation history " +
+                      "(NI.LVClass.Geneology). The new field has NO accessors - call lvai_create_accessors with " +
+                      "fromField set to `nextFromField`. Executability was not read: lvai_exec_state."
+                    : "Written, but the saved class does not read back as asked, so the backup was put back - read verify.",
+            }), null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or System.Xml.XmlException)
+        {
+            return (null, "fileRouteFailed", e.Message);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     /// <summary>
     /// How many members the class lists, read straight out of the `.lvclass` XML. It is here as a

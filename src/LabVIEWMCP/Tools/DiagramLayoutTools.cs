@@ -46,10 +46,11 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         The saved file is opened again: one LabVIEW cannot load gets LabVIEW's own save of the
         layout back (`postLayoutUndone`), or the backup (`errorKind: loadFailed`).
         Needs no project open; for many VIs use lvai_layout_diagrams.
-        route "file" does the whole layout IN THE FILE - diagram read, positions and wire tables
+        BY DEFAULT THE LAYOUT IS WRITTEN IN THE FILE - diagram read, positions and wire tables
         written by pylabview, LabVIEW neither loads nor saves the VI, so a pinned save version is
-        kept and no LabVIEW is needed; about 0.1 s a VI in a batch against 4 s. `verify` is then
-        the load check alone (the file is opened in a RUNNING LabVIEW; `loadCheck` says whether).
+        kept and no LabVIEW is needed; about 0.1 s a VI in a batch against 4 s. A VI LabVIEW holds
+        in memory goes to LabVIEW's route instead (`fileRouteSkipped`). `verify` is then the load
+        check alone (the file is opened in a RUNNING LabVIEW; `loadCheck` says whether).
         """)]
     public async Task<string> LayoutDiagramAsync(
         [Description("Absolute path of the VI to lay out. Saved in place")] string viPath,
@@ -66,16 +67,27 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             () => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, route: route)));
 
     internal const string RouteDescription =
-        "Who writes the layout: \"labview\" (when omitted) moves the objects by VI Server and LabVIEW saves the VI; " +
-        "\"file\" writes positions and wires into the file with pylabview and LabVIEW takes no part - a VI " +
-        "LabVIEW holds in memory is refused there (viInMemory, nothing written): close it or its project first";
+        "Who writes the layout. Omitted (or \"auto\"): the FILE route, unless LabVIEW holds the VI in memory or " +
+        "does not say - then LabVIEW's (`fileRouteSkipped` says why). \"file\": positions and wires written into " +
+        "the file with pylabview, LabVIEW takes no part; a VI LabVIEW holds is refused there (viInMemory, nothing " +
+        "written). \"labview\": the objects moved by VI Server and the VI saved by LabVIEW, in the running version";
+
+    /// <summary>The route an omitted `route` takes: the file route, stepping aside when LabVIEW
+    /// holds the VI (2026-12-05; LabVIEW's until then). LABVIEWMCP_LAYOUT_READ=labview restores that.</summary>
+    internal const string AutoRoute = "auto";
+
+    /// <summary>Whether this `route` is the default that picks the file route unless the VI is held.</summary>
+    internal static bool IsAuto(string? route) =>
+        (route ?? "").Trim().ToLowerInvariant() is "" or AutoRoute
+        && Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") != "labview";
 
     /// <summary>How long the file route waits for LabVIEW to say which VIs it holds.</summary>
     internal const int MemoryCheckSeconds = 20;
 
     /// <summary>Whether a call with this <paramref name="route"/> ends on the file route.</summary>
     private static bool WantsFile(string? route) =>
-        FileRoute(route, out _) == true || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
+        FileRoute(route, out _) == true || IsAuto(route)
+        || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
 
     /// <summary>The `route` argument read: true for the file route, false for LabVIEW's, or a refusal.</summary>
     internal static bool? FileRoute(string? route, out string? refusal)
@@ -83,10 +95,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         refusal = null;
         switch ((route ?? "").Trim().ToLowerInvariant())
         {
-            case "" or "labview": return false;
+            case "" or AutoRoute or "labview": return false;
             case "file": return true;
             default:
-                refusal = Json.Error("badArguments", $"route is \"labview\" or \"file\", not '{route}'.", new { route });
+                refusal = Json.Error("badArguments", $"route is \"auto\", \"file\" or \"labview\", not '{route}'.", new { route });
                 return null;
         }
     }
@@ -100,7 +112,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         after another (`parallel` reported as 1). Answers one compact row per VI plus totals; a
         failed VI is named with its errorKind and the others go on. Past answerWithinSeconds it
         answers `stillRunning` with `progress` (VIs done, failed, in work): the layout goes on in the
-        server, and the SAME call again collects the whole answer. route "file" lays every VI out
+        server, and the SAME call again collects the whole answer. By default every VI is laid out
         in its file with LabVIEW taking no part (see lvai_layout_diagram): a project of 82 VIs in
         9 s; with `verify` each file is then opened in a running LabVIEW (`loadCheck`).
         """)]
@@ -124,7 +136,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             var targets = ResolveTargets(viPaths, out var refusal);
             if (refusal is not null) return Task.FromResult(refusal);
             if (FileRoute(route, out var badRoute) is not { } fileRoute) return Task.FromResult(badRoute!);
-            var key = LayoutManyKey(targets!, parallel, verify, routeFans, BackendRoute.Current, fileRoute);
+            var key = LayoutManyKey(targets!, parallel, verify, routeFans, BackendRoute.Current,
+                                    fileRoute ? "file" : IsAuto(route) ? AutoRoute : "labview");
             var progress = new LayoutProgress(targets!.Count);
             return ResumableCall.RunAsync("lvai_layout_diagrams", key, TimeSpan.FromSeconds(answerWithinSeconds),
                 // the CLIENT's cancellation must not stop the run: a VI cut off between apply and
@@ -181,9 +194,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// answerWithinSeconds still collects the run it repeats.
     /// </summary>
     internal static string LayoutManyKey(IEnumerable<string> targets, int parallel, bool verify, bool routeFans, string backend,
-                                         bool fileRoute = false) =>
+                                         string route = "labview") =>
         string.Join("|", string.Join(";", targets.Select(t => t.ToUpperInvariant())), parallel, verify, routeFans, backend,
-                    fileRoute ? "file" : "labview");
+                    route);
 
     /// <summary>How far a running lvai_layout_diagrams got - read into its `stillRunning` answer.</summary>
     internal sealed class LayoutProgress(int total)
@@ -301,7 +314,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         // LABVIEWMCP_LAYOUT_APPLY=file is the hybrid before it: positions written into the file, checked by the
         // verify step; a wire lost or an object far off -> the VI as it was, and the scripted apply
         if (FileRoute(route, out var badRoute) is not { } asked) return badRoute!;
-        var readFile = asked || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
+        // an omitted route is the file route that steps aside (IsAuto, 2026-12-05), as the environment's is
+        var readFile = asked || IsAuto(route) || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_READ") == "file";
         // A VI LABVIEW HOLDS IN MEMORY IS NOT WRITTEN BEHIND ITS BACK (docs/diagram-layout.md 8j/8k):
         // LabVIEW goes on with its copy, answers the load check from it, and its next save writes
         // the old diagram over the layout. Asked for by name, the file route REFUSES such a VI;

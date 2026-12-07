@@ -52,19 +52,21 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
         Title = "Add existing VIs or typedefs to a LabVIEW class")]
     [Description("""
         Class: adds EXISTING .vi and .ctl files to ONE .lvclass, at the root or into a virtual
-        folder (created when missing and createFolder), through NI's AddItem and a library save.
-        PROJECT REQUIRED: projectPath is opened and must become active.
-        ADDING A TYPEDEF RENAMES IT (Class.lvclass:X.ctl) and only LOADED callers relink - pass every
-        caller outside the class in callerPaths; they are opened through the project first and each
-        is saved afterwards (`callersNotSaved` otherwise). An OFFLINE link scan of the project
-        folder that finds a caller not listed REFUSES the call (`callersNotLoaded`) unless
-        acceptUnlistedCallers. Nothing else is saved (`modifiedNotSaved`).
+        folder (created when missing and createFolder). ADDING A FILE RENAMES IT (Class.lvclass:X.ctl).
+        DEFAULT: the FILE route - class, items and every file under the project folder that links to
+        an item (found by an offline link scan, callerPaths not needed) rewritten with no LabVIEW,
+        a pinned save version kept (`route: "file"`, `callersRewritten`, `membersRelabelled`).
+        LabVIEW's route where LabVIEW holds the class or one of those files (`fileRouteSkipped`):
+        projectPath opened and made active, NI's AddItem and a library save; only LOADED callers
+        relink there - pass every caller outside the class in callerPaths, opened first and saved
+        afterwards (`callersNotSaved` otherwise); a scanned caller not listed REFUSES the call
+        (`callersNotLoaded`) unless acceptUnlistedCallers. Nothing else is saved (`modifiedNotSaved`).
         Refused before LabVIEW: a file already owned by a class or library, already listed here,
         not .vi/.ctl; a nested folder path; an ambiguous or (createFolder false) missing folder;
         unsaved changes in the project's instance (`unsavedChangesBefore`, see checkUnsaved) or
         unreadable ones (`unsavedCheckFailed`).
         Verified from the files: the .lvclass lists every item, each item's LIBN names the class;
-        `filesChanged` lists every rewritten file. docs/lvclass-creation.md §10d.
+        `filesChanged` lists every rewritten file. docs/lvclass-creation.md §10d, §10g.
         """)]
     public async Task<string> AddToClassAsync(
         [Description("Absolute path to the .lvclass the files should belong to")] string lvclassPath,
@@ -93,12 +95,63 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds, per LabVIEW step")] int timeoutSeconds = 180,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description(AddRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_add_to_class", async () =>
         {
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
+            // the unlisted callers are a refusal on LabVIEW's route only: the file route rewrites them
             var plan = Plan(lvclassPath, itemPaths, projectPath, folder, createFolder, callerPaths,
-                            acceptUnlistedCallers);
+                            acceptUnlistedCallers: true);
             if (plan.Refusal is not null) return plan.Refusal;
+
+            JsonObject? skipped = null;
+            if (!InPlaceEditTools.LabViewOnly(route))
+            {
+                var (answer, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+                    new OwnerMembershipFileRoute.Request(plan.ClassPath!, plan.Items, plan.Folder, PrivateScope: false,
+                        [.. plan.Callers, .. plan.UnlistedCallers], plan.ProjectPath), timeoutSeconds, ct);
+                if (answer is not null)
+                {
+                    answer["lvclassPath"] = plan.ClassPath;
+                    answer["folderCreated"] = plan.Folder is not null && !plan.FolderExists;
+                    answer["note"] = answer["verified"]!.GetValue<bool>()
+                        ? "Written into the files with no LabVIEW: the class lists every item, each item's LIBN " +
+                          "names the class, and every file under the project folder that links to an item now " +
+                          "names it qualified - the callers found by the offline scan included, so callerPaths " +
+                          "is not needed. A pinned save version stays as it was. LabVIEW fills in the items' " +
+                          "class properties on its next save of the class."
+                        : "The written files did not read back as asked (problems); every file was put back.";
+                    return Json.Document(answer);
+                }
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this add ({why}): {detail}. Nothing was written. " +
+                        "Omit route to let LabVIEW do it.", new { lvclassPath = plan.ClassPath, reason = why });
+                skipped = new JsonObject { ["reason"] = why, ["detail"] = detail };
+            }
+            if (plan.UnlistedCallers.Count > 0 && !acceptUnlistedCallers)
+                return UnlistedRefusal(plan.UnlistedCallers);
+            var labview = await AddThroughLabViewAsync(plan, checkUnsaved, timeoutSeconds, ct);
+            if (JsonNode.Parse(labview) is not JsonObject o) return labview;
+            o["route"] = OwnerDescriptionTools.LabViewRoute;
+            if (skipped is not null) o["fileRouteSkipped"] = skipped;
+            return Json.Document(o);
+        }));
+
+    internal const string AddRouteDescription = """
+        Omit it: the FILE route - the class, the added files and every file under the project folder
+        that links to them written with no LabVIEW (a pinned save version kept, callerPaths not
+        needed); LabVIEW's route where LabVIEW holds the class or one of those files, and the answer
+        says why. "file": that route only, refused where it does not fit. "labview": NI's AddItem
+        and a library save, as before 2026-12-06
+        """;
+
+    /// <summary>LabVIEW's route: NI's AddItem on the class, a library save, the callers saved.</summary>
+    private async Task<string> AddThroughLabViewAsync(AddPlan plan, bool checkUnsaved, int timeoutSeconds,
+                                                      CancellationToken ct)
+    {
+        {
 
             var helpers = new HousekeepingHelpers(connection);
             var steps = new JsonArray();
@@ -197,7 +250,8 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
                               ["addHelperViPath"] = addVi, ["saveHelperViPath"] = saveVi,
                               ["helpersGenerated"] = addGenerated || saveGenerated,
                           });
-        }));
+        }
+    }
 
     /// <summary>Everything settled from the files, before LabVIEW.</summary>
     internal sealed record AddPlan(
@@ -304,16 +358,19 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
         var unlisted = PossibleCallers(Path.GetDirectoryName(project)!, items, className)
             .Where(p => !callers.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
         if (unlisted.Count > 0 && !acceptUnlistedCallers)
-            return Refuse(Json.Error("callersNotLoaded",
-                "These files under the project folder link to an item and are not in callerPaths: " +
-                string.Join(", ", unlisted.Select(Path.GetFileName)) + ". Adding the item renames it, and a " +
-                "caller that is not LOADED keeps the old link in silence. Pass them in callerPaths, or set " +
-                "acceptUnlistedCallers if they are not callers (the scan matches the paths in their " +
-                "link records).",
-                new { unlistedCallers = Names(unlisted) }));
+            return Refuse(UnlistedRefusal(unlisted));
 
         return new AddPlan(null, classPath, project, items, folderName, folderExists, callers, unlisted);
     }
+
+    internal static string UnlistedRefusal(IReadOnlyList<string> unlisted) =>
+        Json.Error("callersNotLoaded",
+            "These files under the project folder link to an item and are not in callerPaths: " +
+            string.Join(", ", unlisted.Select(Path.GetFileName)) + ". Adding the item renames it, and a " +
+            "caller that is not LOADED keeps the old link in silence. Pass them in callerPaths, or set " +
+            "acceptUnlistedCallers if they are not callers (the scan matches the paths in their " +
+            "link records).",
+            new { unlistedCallers = Names(unlisted) });
 
     /// <summary>
     /// Files under <paramref name="root"/> whose link records point at an item's PATH, excluding

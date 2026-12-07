@@ -309,6 +309,65 @@ def typedef_body(holder):
     return None
 
 
+# A TYPEDEF INSTANCE COMPOSED BOUND (`ctl=` on a Control, Indicator or Constant naming a typedef
+# .ctl, 2026-12-05). Until that day the composer wrote the plain control and lvai_generate_vi
+# replaced it through LabVIEW ({LV.Control} Replace, step controlLook) - a LabVIEW save, which a
+# project pinned to an older LabVIEW could not take. Read off a VI LabVIEW bound itself (the plain
+# probe Replace'd from Config.ctl and saved), field for field:
+#   the fPDCO (a constant's bDConstDCO) is typed with the TypeDef - TypeDef{Cluster Nested,
+#   labelled as the INSTANCE} + Label "Config.ctl";
+#   its ddo becomes a HOLDER, class typeDef, the TypeDef typed too: the old label (masterPart
+#   8010), on the diagram a glyph cosm, the BODY - the old ddo, partID 8010, typed with the inner
+#   type WITHOUT its label, its own label a blank one - and the old annex;
+#   TDCC in LIfp / LIbd names the .ctl and the holders' uids (LinkOffsetList), VICC in LIvi the
+#   .ctl with the TypeDef as the .ctl defines it.
+# Bound here: a typedef .ctl outside any library, holding no typedef of its own, of exactly the
+# terminal's type. Anything else is composed plain and left to LabVIEW's Replace (reported as
+# typedefNotBound, read by lvai_generate_vi). Not measured: a STRICT typedef, whose look LabVIEW
+# takes from the .ctl - the body is the composer's own look.
+TYPEDEF_BOUND_REPORT = "typedefBound "
+TYPEDEF_NOT_BOUND_REPORT = "typedefNotBound "
+_CTL_TYPEDEFS = {}
+
+
+def ctl_typedef(path):
+    """(the TypeDef a .ctl defines, its owner libraries, None) or (None, [], why not)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None, [], "the file does not exist"
+    key = (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size)
+    if key in _CTL_TYPEDEFS:
+        return _CTL_TYPEDEFS[key]
+    tmp = tempfile.mkdtemp(prefix="ctl_")
+    try:
+        b = lvheap.Bundle(lvheap.extract(path, tmp))
+        libs = [l.text.strip() for l in b.main.findall("LIBN/Section/Library") if (l.text or "").strip()]
+        cons = b.main.find("CONP/Section/TypeDesc")
+        tree = b.tree(b.flat_of_consolidated(int(cons.get("TypeID")))) if cons is not None else None
+        if tree is None or tree.get("Type") != "TypeDef":
+            result = (None, libs, "it is no typedef (a plain custom control)")
+        else:
+            result = (tree, libs, None)
+    except Exception as ex:      # an unreadable file is composed plain, never a failed VI
+        result = (None, [], "%s: %s" % (type(ex).__name__, str(ex)[:200]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    _CTL_TYPEDEFS[key] = result
+    return result
+
+
+def _type_shape(tree, top=True):
+    """A type's structure for comparing a terminal with its .ctl: every attribute but layout and
+    the outermost label (the instance's own)."""
+    attrs = tuple(sorted((k, v) for k, v in tree.attrib.items()
+                         if k not in ("Format", "Nested") and not k.startswith("ref.")
+                         and not (top and k in ("Label", "HasLabel"))))
+    kids = tuple(_type_shape(c, False) if c.tag == "TypeDesc" else (c.tag, tuple(sorted(c.attrib.items())))
+                 for c in tree if isinstance(c.tag, str))
+    return (attrs, kids)
+
+
 def _set_obj_flags(rec, mask, bits):
     f = rec.find("objFlags")
     if f is None:
@@ -653,6 +712,14 @@ def _cleanup_callees():
 
 import atexit  # noqa: E402
 atexit.register(_cleanup_callees)
+
+
+def _parent_from_link_info(cls_root):
+    """The parent class NAME an older class file stores in NI.LVClass.ParentClassLinkInfo (issue
+    #177), or None - lvheap.parent_link_info."""
+    text = next((p.text or "" for p in cls_root.iter("Property")
+                 if p.get("Name") == "NI.LVClass.ParentClassLinkInfo"), "")
+    return lvheap.parent_link_info(text)[0]
 
 
 def _extract_callee(path):
@@ -1479,6 +1546,34 @@ def wire_mismatch(src, want):
     return a != b
 
 
+def call_input_dot(wired, want):
+    """The `dsw` of the coercion dot LabVIEW draws where a wire of type `wired` feeds a subVI input
+    of type `want`, or None for no dot. A PLAIN value into a TYPEDEF terminal: 1024 (NI's
+    converter, mxLvGetProjectPath.vi's `Item`). A non-variant into a VARIANT, and a number into a
+    number of another representation (an array of numbers element-wise): 2048, as LabVIEW saved an
+    int32 constant into a double and into a variant input of a subVI (2026-12-05) - the composer
+    wrote neither until then, so a file it composed showed no dot LabVIEW draws, and the file
+    route of lvai_coercion_dots reads these bits. A TYPEDEF wire into a PLAIN sink: 1024 as well,
+    as LabVIEW saved a Gain.ctl control wired to a plain DBL indicator after its pane bind
+    (PaneSub, 2026-12-06)."""
+    if wired is None or want is None:
+        return None
+    if (want.get("Type") == "TypeDef") != (wired.get("Type") == "TypeDef"):
+        return 1024
+    a, b = typedef_inner(wired), typedef_inner(want)
+    if a is None or b is None:
+        return None
+    if b.get("Type") == "LVVariant":
+        return 2048 if a.get("Type") != "LVVariant" else None
+    while a.get("Type") == "Array" and b.get("Type") == "Array" and fields(a) and fields(b):
+        a, b = typedef_inner(elem_of(a)), typedef_inner(elem_of(b))
+        if a is None or b is None:
+            return None
+    if a.get("Type") in NUM_RANK and b.get("Type") in NUM_RANK and a.get("Type") != b.get("Type"):
+        return 2048
+    return None
+
+
 def class_text(c):
     return "array of %s" % c[1] if isinstance(c, tuple) else c
 
@@ -1650,6 +1745,7 @@ def _pair_values(c):
 # reaching to it; one far BELOW it (a donor's pair left at a new place) is "Insane Array Constant
 # {graphics} (0x80)" (2026-10-09).
 ANCHOR_K = "_anchor_k"
+SHOWN_K = "_shown"         # elements a 1D array constant shows (Composer._size_array), for its nRC
 COLLECTION_CLASSES = ("Class0185", "Class0186")   # the set and the map object
 MAP_DOC_K = "_map_doc"     # a map key/value cluster: where the donor array sat (_place_map_documents)
 ANCHOR_K_SANE = ((0, 200), (0, 120))
@@ -1756,6 +1852,52 @@ def move_obj(o, dy, dx, scales=True):
         # a Formula / script node's code box is ABSOLUTE, 8 px inside its bounds (prep.vi)
         _shift_bounds(o.find("contRect"), dy, dx)
     internal_shift(o, -dy, -dx)
+
+
+def write_icon(png, out_dir, base, main):
+    """THE VI's ICON from a 32x32 image, as LabVIEW's Set VI Icon from File writes it - with no
+    LabVIEW. Measured 2026-12-04 (C:\\Temp\\LVMCP_Tidy, one composed VI with and without the
+    lvai_set_vi_icon step): LabVIEW wrote three resources and nothing else - icl8 (8 bpp), icl4
+    (4 bpp, ADDED; the skeleton has none) and ICON (1 bpp) - no icon-editor layers, so the icon is
+    flat as it is from the VI Server route. Each pixel is the NEAREST colour of LabVIEW's palette:
+    icl8 from the image, icl4 and ICON from that icl8 colour, which matched LabVIEW's own icl4
+    and ICON pixel for pixel. A transparent pixel is white."""
+    from PIL import Image
+    from pylabview.LVmisc import (LABVIEW_COLOR_PALETTE_256 as p256, LABVIEW_COLOR_PALETTE_16 as p16,
+                                  LABVIEW_COLOR_PALETTE_2 as p2)
+    src = Image.open(png).convert("RGBA")
+    if src.size != (32, 32):
+        raise Unsupported("the icon image %s is %dx%d, not 32x32" % (png, src.size[0], src.size[1]))
+    white = Image.new("RGBA", (32, 32), (255, 255, 255, 255))
+    white.alpha_composite(src)
+    flat = white.convert("RGB")
+    pixels = [flat.getpixel((x, y)) for y in range(32) for x in range(32)]
+
+    def rgb(c):
+        return ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+
+    def nearest(pal, px, cache):
+        if px not in cache:
+            cache[px] = min(range(len(pal)), key=lambda i: sum((a - b) ** 2 for a, b in zip(rgb(pal[i]), px)))
+        return cache[px]
+
+    c8, c4, c2 = {}, {}, {}
+    idx8 = [nearest(p256, px, c8) for px in pixels]
+    lv8 = [rgb(p256[i]) for i in idx8]
+    for tag, pal, data in (("icl8", p256, idx8),
+                           ("icl4", p16, [nearest(p16, px, c4) for px in lv8]),
+                           ("ICON", p2, [nearest(p2, px, c2) for px in lv8])):
+        img = Image.new("P", (32, 32))
+        flat = [v for c in pal for v in rgb(c)]
+        img.putpalette(flat + [0] * (768 - len(flat)), rawmode="RGB")
+        img.putdata(data)
+        img.save(os.path.join(out_dir, "%s_%s.png" % (base, tag)), format="PNG")
+        if main.find(tag) is None:
+            # in LabVIEW's order, ICON - icl4 - icl8
+            el = ET.Element(tag)
+            ET.SubElement(el, "Section", {"Index": "0", "Format": "png", "File": "%s_%s.png" % (base, tag)})
+            after = main.find("ICON")
+            main.insert(list(main).index(after) + 1 if after is not None else len(main), el)
 
 
 def place_obj(o, top, left):
@@ -2613,7 +2755,9 @@ class Composer:
         self.links = {}              # callee path -> {"name", "flat", "cons", "offsets": [uid]}
         self.dyn_links = {}          # dynamic-dispatch callee path -> resolver result + dynLink uids
         self.class_consts = {}       # .lvclass path -> {"qual", "lib_ref", "uids": [ddo uid]}
-        self.tcpi = {}               # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
+        self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None)
+        self.tidy_codes = 0          # white-space string constants switched to '\' codes
+        self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
         self.class_props = {}        # .lvclass path -> {"qual", "lib_ref", "items": [(VI name, propItem uid, accessor key)]}
         self.prop_accessors = {}     # accessor VI path -> resolver result + "pane" (its VIVI in LIvi)
         self.target_major = None     # --lv-version: the LabVIEW major to write for (25 for 2025)
@@ -3029,6 +3173,15 @@ class Composer:
                           if pane.find("origin") is not None else (y0, x0))
                 ph = max(y - y0, y - oy + 3)
                 pw = max(w, x0 + w - ox + 3)
+                if prefix == "fpdco" and not in_array and kids:
+                    # A FRONT-PANEL cluster's pane is EXACTLY around its fields, as LabVIEW sizes
+                    # it when it loads the VI (measured 2026-12-06, docs/panel-layout.md): the rule
+                    # above left 4 px under the last field and, read through the donor's origin,
+                    # made an error-in pane 186 px wide for 100 px of fields - LabVIEW drew 100, and
+                    # a panel arranged from the file's 186 put the next column 96 px too far right
+                    fb = [lvheap.parse_bounds(k.find("bounds").text) for k in kids if k.find("bounds") is not None]
+                    ph = max(f[2] for f in fb) - min(f[0] for f in fb)
+                    pw = max(f[3] for f in fb) - min(f[1] for f in fb)
                 if prefix == "const" and in_array:
                     # THE ELEMENT OF A CLUSTER-ARRAY CONSTANT gets NI's shape, the pane exactly
                     # around its fields and the frame 3 px outside (NI's t74: pane (3, 3, 37, 16),
@@ -3447,6 +3600,185 @@ class Composer:
         txt = "".join("&#x%02X;" % ord(c) if ord(c) < 32 and c not in "\n\t" else c for c in txt)
         ET.SubElement(fpdco, "DefaultData").text = '"%s"' % txt
 
+    def _typedef_binding(self, el, tree, name, kind, plain_look=True):
+        """The TypeDef an instance with ctl= is composed as (TYPEDEF_BOUND_REPORT says how), or
+        None - then it is composed plain and named in the report for LabVIEW's Replace."""
+        ctl = el.get("ctl")
+        if not ctl:
+            return None
+
+        def no(why):
+            self.report.append(TYPEDEF_NOT_BOUND_REPORT + "%s|%s|%s" % (kind, name, why))
+            return None
+        path = unescape(ctl)
+        if not plain_look:
+            return no("it has a style or class of its own, which LabVIEW's Replace keeps")
+        if tree.get("Type") == "Array":
+            return no("an array: ctl= names the ELEMENT's typedef, which LabVIEW's Replace places")
+        if not os.path.isabs(path):
+            return no("the .ctl path is not absolute")
+        td, libs, why = ctl_typedef(path)
+        if td is None:
+            return no(why)
+        if libs:
+            return no("a member of %s: its link names the library" % ":".join(libs))
+        inner = next((c for c in td if c.tag == "TypeDesc"), None)
+        if inner is None:
+            return no("the typedef wraps no type")
+        if any(e.get("Type") == "TypeDef" for e in inner.iter()):
+            return no("it holds a typedef of its own")
+        if inner.get("Type") == "Array":
+            return no("an array typedef is not composed bound yet")
+        if _type_shape(inner) != _type_shape(tree):
+            return no("its type is not the terminal's")
+        inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
+        body = copy.deepcopy(tree)
+        body.set("Nested", "True")
+        inst.append(body)
+        for lab in td.findall("Label"):
+            inst.append(copy.deepcopy(lab))
+        self.report.append(TYPEDEF_BOUND_REPORT + "%s|%s|%s" % (kind, name, path))
+        return inst
+
+    def bind_typedef_instances(self):
+        """Each instance _typedef_binding bound becomes LabVIEW's typedef holder, after layout so
+        it takes the control's final bounds (TYPEDEF_BOUND_REPORT has the measurement)."""
+        self.typedef_links = {}
+        for where, outer, ddo, td, ctl in self.typedef_binds:
+            inner = lvheap.strip_label(next(c for c in td if c.tag == "TypeDesc"))
+            inner.attrib.pop("Nested", None)
+            fp = where == "fp"
+            outer.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
+            t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))[:4]
+            parts = ddo.find("partsList")
+            labels = [p for p in parts if p.findtext("partID") in ("16", str(CAPTION_PART_ID))]
+            annex = next((p for p in parts if p.get("class") == "annex"), None)
+            label = next((p for p in labels if p.findtext("partID") == "16"), None)
+            lh = lvheap.parse_bounds(label.findtext("bounds"))[2] if fp and label is not None else 0
+
+            holder = ET.Element("ddo", {"class": "typeDef", "uid": ddo.get("uid")})
+            flags = int(ddo.findtext("objFlags") or 0)
+            ET.SubElement(holder, "objFlags").text = str((524324 if fp else 36) | (flags & FP_HIDDEN_BIT))
+            ET.SubElement(holder, "bounds").text = "(%d, %d, %d, %d)" % (t, l, b, r)
+            hparts = ET.SubElement(holder, "partsList")
+            for p in labels:
+                parts.remove(p)
+                mp = p.find("masterPart")
+                if mp is not None:
+                    mp.text = "8010"
+                if p is label:
+                    f = p.find("objFlags")
+                    f.text = str(int(f.text) & ~0x4 if fp else int(f.text) | 0x4)
+                hparts.append(p)
+            if not fp:
+                glyph = ET.SubElement(hparts, "SL__arrayElement", {"class": "cosm", "uid": str(self.alloc())})
+                for tag, text in (("objFlags", "2096"), ("partID", "120"), ("masterPart", "9"),
+                                  ("howGrow", "240"), ("bounds", "(0, 0, 8, 8)")):
+                    ET.SubElement(glyph, tag).text = text
+                ET.SubElement(ET.SubElement(glyph, "image", {"class": "Image"}), "ImageResID").text = "-768"
+                ET.SubElement(glyph, "fgColor").text = "00464646"
+
+            # the BODY: the old record, a part of the holder now, with a blank label of its own
+            # the holder takes the record's place: a bDConstDCO LabVIEW saved keeps typeDesc and
+            # dsw BEFORE its ddo, and its Replace leaves them there (2026-12-06,
+            # pylv-bind-typedef.py)
+            at = list(outer).index(ddo)
+            outer.remove(ddo)
+            outer.insert(at, holder)
+            ddo.tag = "SL__arrayElement"
+            ddo.set("uid", str(self.alloc()))
+            if flags & FP_HIDDEN_BIT:
+                ddo.find("objFlags").text = str(flags & ~FP_HIDDEN_BIT)
+            at = list(ddo).index(ddo.find("objFlags")) + 1 if ddo.find("objFlags") is not None else 0
+            ddo.insert(at, ET.Element("partID"))
+            ddo[at].text = "8010"
+            if not fp:
+                ddo.insert(at + 1, ET.Element("howGrow"))
+                ddo[at + 1].text = "240"
+            ddo.find("bounds").text = "(%d, 0, %d, %d)" % (lh, b - t, r - l)
+            if lh:
+                # the body's parts are drawn relative to it, which now starts below the label
+                for p in list(parts) + [ddo.find("paneHierarchy")]:
+                    if p is not None and p.find("bounds") is not None:
+                        _shift_bounds(p.find("bounds"), -lh, 0)
+            blank = ET.Element("SL__arrayElement", {"class": "label", "uid": str(self.alloc())})
+            lt, ll = (-15, 0) if fp else ((lvheap.parse_bounds(label.findtext("bounds"))[:2]) if label is not None
+                                          else (-15, 0))
+            for tag, text in (("objFlags", "1507662" if fp else "1507658"), ("partID", "16"), ("masterPart", "9"),
+                              ("howGrow", "4096"), ("bounds", "(%d, %d, %d, %d)" % (lt, ll, lt + 15, ll + 8))):
+                ET.SubElement(blank, tag).text = text
+            ET.SubElement(ET.SubElement(blank, "image", {"class": "Image"}), "ImageResID").text = "-9"
+            ET.SubElement(blank, "fgColor").text = "01000000"
+            ET.SubElement(blank, "bgColor").text = "01000000"
+            tr = ET.SubElement(blank, "textRec", {"class": "textHair"})
+            ET.SubElement(tr, "mode").text = "1028"
+            ET.SubElement(tr, "text").text = '"&#x00;"'
+            ET.SubElement(tr, "bgColor").text = "01000000"
+            parts.insert(0, blank)
+            if annex is not None:
+                own = copy.deepcopy(annex)
+                own.set("uid", str(self.alloc()))
+                if fp and own.find("rsrcID") is not None:
+                    own.remove(own.find("rsrcID"))
+                parts.remove(annex)
+                parts.append(own)
+                rs = annex.find("rsrcID")
+                if rs is None:
+                    rs = ET.SubElement(annex, "rsrcID")
+                rs.text = "3403" if fp else "3411"
+            parts.set("elements", str(len(parts)))
+            ddo.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(inner)
+            # savedSize on a body that has one, or is a cluster: LabVIEW's Replace of a SCALAR
+            # constant wrote none (Gain.ctl into a DBL constant, 2026-12-06)
+            ss = ddo.find("savedSize")
+            if ss is None and ddo.get("class") == "stdClust":
+                ss = ET.SubElement(ddo, "savedSize")
+            if ss is not None:
+                ss.text = "(%d, %d, %d, %d)" % (-t, -l, -t, -l)
+            hparts.append(ddo)
+            if annex is not None:
+                hparts.append(annex)
+            hparts.set("elements", str(len(hparts)))
+            ET.SubElement(holder, "typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
+            ET.SubElement(holder, "MouseWheelSupport").text = "0"
+            ET.SubElement(holder, "kSLHDefaultValueMatchesCtlVI").text = "True"
+            self.typedef_links.setdefault(os.path.normcase(unescape(ctl)), (unescape(ctl), td, [], []))[
+                2 if fp else 3].append(int(holder.get("uid")))
+
+    def write_typedef_links(self, lvin, path_ref, attrs):
+        """VICC in LIvi per bound .ctl, TDCC in LIfp and LIbd naming its holders."""
+        links = getattr(self, "typedef_links", None) or {}
+        if not links:
+            return
+        fphp = self.main.find("LIfp/Section/FPHP")
+        bdhp = self.main.find("LIbd/Section/BDHP")
+        if self.resolver is None:
+            self.resolver = resolve.Resolver()
+        for path, td, fp_uids, bd_uids in links.values():
+            ref = self.resolver.ref(path, getattr(self, "caller_file", None))
+            qual = [l.get("Text") or "" for l in td.findall("Label")]
+            own = copy.deepcopy(td)          # the TypeDef as the .ctl defines it, its own label
+            cons = self.types.use(self.types.register(own))
+            rec = ET.SubElement(lvin, "VICC", dict(attrs))
+            q = ET.SubElement(rec, "LinkSaveQualName")
+            for x in qual:
+                ET.SubElement(q, "String").text = x
+            path_ref(rec, "LinkSavePathRef", *ref)
+            ET.SubElement(rec, "TypeDesc", {"TypeID": str(cons)})
+            for holder, uids in ((fphp, fp_uids), (bdhp, bd_uids)):
+                if not uids:
+                    continue
+                rec = ET.SubElement(holder, "TDCC", dict(attrs))
+                q = ET.SubElement(rec, "LinkSaveQualName")
+                for x in qual:
+                    ET.SubElement(q, "String").text = x
+                path_ref(rec, "LinkSavePathRef", *ref)
+                ET.SubElement(rec, "TypeDesc", {"TypeID": "0"})
+                ol = ET.SubElement(rec, "LinkOffsetList")
+                for uid in sorted(uids):
+                    ET.SubElement(ol, "Offset").text = "0x%04X" % uid
+                ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
+
     def add_fp(self, el, row):
         name = unescape(el.get("_name"))
         is_ind = el.tag == "Indicator"
@@ -3537,8 +3869,23 @@ class Composer:
                 else:
                     self.graph_styles = getattr(self, "graph_styles", {})
                     self.graph_styles[name] = "fpclass:" + force
+        if force is None and not xctl and style in (None, "") and not el.get("ctl") \
+                and (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE \
+                and self.parts.get("fpdco/errClust/%s/Cluster" % want) is not None:
+            # an ERROR CLUSTER control or indicator is NI's own palette object, `error in
+            # (no error)` / `error out` from vi.lib\errclust.llb (Error In 3D.ctl, Error Out
+            # 3D.ctl): status as NI's check-mark button, code with its radix, source with a
+            # scroll bar (the user's rule of 2026-12-07). Composed field by field from generic
+            # parts it was the same cluster with a slide switch (an LED as indicator), a numeric
+            # and a string stacked in a column. The parts are harvested whole and keep NI's
+            # geometry; a ctl= or a style keeps its own route
+            force = "errClust"
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
         fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=force)
+        # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
+        bound = self._typedef_binding(el, tree, name, "control", plain_look=force is None and not xctl)
+        if bound is not None:
+            self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, el.get("ctl")))
         self._listbox_rsrc = None
         if xctl:
             self._xcontrol_instance(fpdco, xctl)
@@ -3679,7 +4026,8 @@ class Composer:
             if con != "0":
                 c.set("index", con)
             ET.SubElement(c, "ConnectionDCO", {"uid": fpdco.get("uid")})
-            self.pane_terms.append((int(con), tree, is_ind, el.get("connection") or "required"))
+            self.pane_terms.append((int(con), bound if bound is not None else tree, is_ind,
+                                    el.get("connection") or "required"))
         # the diagram terminal goes where the AIXML puts the control: a control read INSIDE a
         # loop has its terminal in the loop's diagram, and so does its wire
         term, _, _ = self.instantiate("fpterm/%s" % want)
@@ -3892,6 +4240,7 @@ class Composer:
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
         diag.placed.append((ddo, el))
+        self.tidy_consts.append((ddo, None))
         for net in nets:
             self.net_type[net] = lvheap.strip_label(cls_tree)
         c = self.class_consts.setdefault(res["owner"], {"qual": qual, "lib_ref": res["lib_ref"], "uids": []})
@@ -3909,6 +4258,9 @@ class Composer:
         term, src, _, _ = self.build_ddo(tree, None, "const", None)
         dco = term.find("dco")
         ddo = dco.find("ddo")
+        bound = self._typedef_binding(el, tree, name, "constant", plain_look=True)
+        if bound is not None:
+            self.typedef_binds.append(("bd", dco, ddo, bound, el.get("ctl")))
         old = int(ddo.get("uid"))
         ddo.set("uid", str(self.claim(el.get("uid"))))
         self.used_uids.discard(old)
@@ -3924,6 +4276,11 @@ class Composer:
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
         diag.placed.append((ddo, el))
+        count = None
+        if ddo.get("class") == "indArr" and (aixml_type or "").replace(" ", "").startswith("array{"):
+            vals = parse_literal(el.get("value") or "[]")
+            count = len(vals) if isinstance(vals, list) else 0
+        self.tidy_consts.append((ddo, count))
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = type_tree(aixml_type, constant=True)
@@ -4088,7 +4445,13 @@ class Composer:
         mcosm, cosm = parts.get(("multiCosm", "15")), parts.get(("cosm", "9"))
         if label is None or text is None or cosm is None:
             return
-        if cls == "stdString":
+        if cls == "stdString" and self._white_space_only(unescape(value or "")):
+            # A WHITE-SPACE STRING is shown in '\' Codes Display, as a developer leaves it: one
+            # line of codes (`\n`, `\s`), sized to that text - LabVIEW's own switch (the tidy
+            # helper) left the box at the plain text's size, a `\n` two lines tall
+            lines = [self._codes_text(unescape(value or ""))]
+            self._codes_display(text)
+        elif cls == "stdString":
             lines = unescape(value or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
         else:
             lines = [numeric_display(value, t)]
@@ -4114,6 +4477,112 @@ class Composer:
     # own pane ORIGIN the constant was an empty frame: the origin is where the pane's view sits, and
     # NI's own file drew empty too with the donor's origin written in (A/B). set_anchors writes it.
     CLUSTER_ORIGIN = "_cluster_origin"
+
+    # ---- the constant tidy ------------------------------------------------------------------
+    # What lvbd_tidy_constants.vi made LabVIEW do to every diagram constant after the compose, now
+    # written by the composer, so no LabVIEW save is needed (and a project's pinned save version
+    # survives). Measured 2026-12-04 by a diff of one composed VI before and after the helper
+    # (C:\Temp\LVMCP_Tidy, twelve constants of eleven kinds): LabVIEW changed nothing but
+    #  - the LABEL: objFlags | 8, and the whole object's parts moved LEFT by dx while its left edge
+    #    moved RIGHT by dx - the visible box stays where it was, the hidden label lies left of it.
+    #    dx is where the value's own parts begin (the frame, the button, the index): the leftmost
+    #    part that is neither the label nor a string's display-mode marker (partID 15). A
+    #    cluster's pane (bounds and docBounds) and an array's element move with the parts;
+    #    the object's bottom shrinks to its visible parts (a Boolean 15 -> 14 px);
+    #  - a WHITE-SPACE STRING's value text: objFlags | 0x1000000 and textRec mode 4 -> 1;
+    #  - a 1D ARRAY: as many elements shown as it holds, at least one, at most twenty - parts 28
+    #    and 38 span the elements, 39 and 44 mark the last one, the frame 9 ends 3 px after them.
+    WHITE_SPACE = " \t\r\n"
+    CODES = {" ": "\\s", "\t": "\\t", "\r": "\\r", "\n": "\\n"}
+    ARRAY_MOST_SHOWN = 20
+
+    @classmethod
+    def _white_space_only(cls, s):
+        """The helper's test: not empty, and Match Pattern `[~ \\t\\r\\n]` finds nothing."""
+        return bool(s) and not s.strip(cls.WHITE_SPACE)
+
+    @classmethod
+    def _codes_text(cls, s):
+        return "".join(cls.CODES.get(c, c) for c in s)
+
+    def _codes_display(self, text_part):
+        flags = text_part.find("objFlags")
+        if flags is not None:
+            flags.text = str(int(flags.text or "0") | 0x1000000)
+        mode = text_part.find("textRec/mode")
+        if mode is not None:
+            mode.text = str((int(mode.text or "0") & ~0x7) | 0x1)
+        self.tidy_codes += 1
+
+    def tidy_constants(self):
+        """Hide every diagram constant's label and show each 1D array at its size (see above).
+        Runs BEFORE the layout, which then places the compact objects. AIXML2VI_NO_TIDY=1 leaves
+        the constants as composed - the state the measurement compared against."""
+        if os.environ.get("AIXML2VI_NO_TIDY") == "1":
+            self.report.append("constants tidied: skipped (AIXML2VI_NO_TIDY)")
+            return
+        hidden = sized = 0
+        for ddo, count in self.tidy_consts:
+            if self._tidy_label(ddo):
+                hidden += 1
+            if count is not None and self._size_array(ddo, count):
+                sized += 1
+        self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
+                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized))
+
+    @staticmethod
+    def _tidy_label(ddo):
+        parts = ddo.find("partsList")
+        if parts is None:
+            return False
+        label = next((p for p in parts if p.get("class") == "label" and p.findtext("partID") == "16"), None)
+        if label is None or int(label.findtext("objFlags") or 0) & 8:
+            return False
+        rest = [p for p in parts if p is not label and p.find("bounds") is not None and p.find("bounds").text]
+        value = [p for p in rest if p.findtext("partID") != "15"] or rest
+        if not value:
+            return False
+        dx = min(lvheap.parse_bounds(p.findtext("bounds"))[1] for p in value)
+        label.find("objFlags").text = str(int(label.findtext("objFlags") or 0) | 8)
+        for p in [label] + rest:
+            _shift_bounds(p.find("bounds"), 0, -dx)
+        if ddo.get("class") == "stdClust" and ddo.find("paneHierarchy") is not None:
+            _shift_bounds(ddo.find("paneHierarchy/bounds"), 0, -dx)
+            _shift_bounds(ddo.find("paneHierarchy/docBounds"), 0, -dx)
+        inner = ddo.find("ddo") if ddo.get("class") == "indArr" else None
+        if inner is not None:
+            move_obj(inner, 0, -dx)
+        t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))
+        bottom = max(lvheap.parse_bounds(p.findtext("bounds"))[2] for p in rest)
+        ddo.find("bounds").text = lvheap.fmt_bounds((t, l + dx, t + bottom if bottom > 0 else b, r))
+        return True
+
+    def _size_array(self, ddo, count):
+        """A 1D array constant showing `count` elements (1..20): the element area 28/38 widened, the
+        last-element marks 39/44 and the frame 9 moved along, the object's right edge with them."""
+        n = max(1, min(self.ARRAY_MOST_SHOWN, count))
+        inner = ddo.find("ddo")
+        parts = {p.findtext("partID"): p for p in ddo.find("partsList") if p.find("bounds") is not None}
+        if inner is None or not all(k in parts for k in ("28", "38", "39", "44", "9")):
+            return False
+        it, il, ib, ir = lvheap.parse_bounds(inner.findtext("bounds"))
+        area = lvheap.parse_bounds(parts["28"].findtext("bounds"))
+        shown = (area[3] - area[1]) // max(1, ir - il)
+        grow = (n - shown) * (ir - il)
+        if ddo.get(ANCHOR_K) is not None:
+            ddo.set(SHOWN_K, str(n))    # the box alone does not say it: set_array_anchors' nRC
+        if grow == 0:
+            return False
+        for k in ("28", "38"):
+            t, l, b, r = lvheap.parse_bounds(parts[k].findtext("bounds"))
+            parts[k].find("bounds").text = lvheap.fmt_bounds((t, l, b, r + grow))
+        for k in ("39", "44"):
+            _shift_bounds(parts[k].find("bounds"), 0, grow)
+        t, l, b, r = lvheap.parse_bounds(parts["9"].findtext("bounds"))
+        parts["9"].find("bounds").text = lvheap.fmt_bounds((t, l, b, r + grow))
+        t, l, b, r = lvheap.parse_bounds(ddo.findtext("bounds"))
+        ddo.find("bounds").text = lvheap.fmt_bounds((t, l, b, r + grow))
+        return True
 
     @staticmethod
     def _hide_label(obj):
@@ -7087,7 +7556,8 @@ class Composer:
             raise Unsupported("Node %s: class %s not found" % (el.get("uid"), ":".join(owner)))
         cls_file = resolve.materialize(owners[0]) or owners[0]
         parent = None
-        for item in ET.parse(cls_file).getroot().iter("Item"):
+        cls_root = ET.parse(cls_file).getroot()
+        for item in cls_root.iter("Item"):
             if item.get("Type") != "Parent" or not item.get("URL"):
                 continue
             url = item.get("URL")
@@ -7106,9 +7576,16 @@ class Composer:
                 if not is_iface:
                     parent = cand
                     break
-        if parent is None:
-            raise Unsupported("Node %s: %s names no parent class" % (el.get("uid"), ":".join(owner)))
-        target = "%s:%s" % (os.path.basename(parent), self.vi_name.split(":")[-1])
+        # A class file written before the Parent item existed (LabVIEW 2019 and older, issue #177:
+        # 2019's Coffee Shop.lvclass; MGI's Special Monitor.lvclass, LVVersion 13008000, ships with
+        # LabVIEW 2026) names its parent only in the encoded NI.LVClass.ParentClassLinkInfo. That
+        # record is ONE parent, the last .lvclass it spells - as LvClass.Ancestors reads it. Such a
+        # file predates interfaces, so the parent is a class.
+        parent_name = os.path.basename(parent) if parent else _parent_from_link_info(cls_root)
+        if parent_name is None:
+            raise Unsupported("Node %s: %s names no parent class - neither a Parent item nor "
+                              "NI.LVClass.ParentClassLinkInfo in %s" % (el.get("uid"), ":".join(owner), owners[0]))
+        target = "%s:%s" % (parent_name, self.vi_name.split(":")[-1])
         res = self.resolver.resolve(target, self.search_dirs, getattr(self, "caller_file", None))
         if "error" in res:
             raise Unsupported("Node %s: the parent method %s - %s" % (el.get("uid"), target, res["error"]))
@@ -7361,13 +7838,15 @@ class Composer:
             # came from - reported by the pump-station cold build, 2026-11-01
             wired = self.net_type.get(net) if net else None
             t, want = by_dir["in"][tname]
-            if wired is not None and want.get("Type") == "TypeDef" and wired.get("Type") != "TypeDef":
+            dot = call_input_dot(wired, want)
+            if dot is not None:
                 # a PLAIN value into a TYPEDEF terminal is a coercion: term objFlags 0x40000 (the
                 # dot) and dsw 1024, as NI's converter wrote a uint64 control into
                 # mxLvGetProjectPath.vi's `Item` (ItemRef.ctl); a typedef into a plain sink - the
                 # same Item into the uint64 indicator - carries no dot there. Matches NI's file,
                 # repairs nothing: measured 2026-10-10 as an A/B, the VI loads executable without
-                # it (that VI's FATAL "Insane Wire" was out_key's shared terminal).
+                # it (that VI's FATAL "Insane Wire" was out_key's shared terminal). A number into
+                # another representation and anything into a variant too, dsw 2048 (call_input_dot).
                 f = t.find("objFlags")
                 if f is None:
                     f = ET.Element("objFlags")
@@ -7378,7 +7857,7 @@ class Composer:
                 if dsw is None:
                     dsw = ET.Element("dsw")
                     dco.insert(list(dco).index(dco.find("typeDesc")) + 1, dsw)
-                dsw.text = "1024"
+                dsw.text = str(dot)
         for tname, net in listed["out"]:
             if net:
                 self.net_type[net] = by_dir["out"][tname][1]
@@ -8149,6 +8628,7 @@ class Composer:
             ET.SubElement(rec, "TypeDesc", {"TypeID": str(self.types.use(self.types.register(link["pane"])))})
             link["rec"] = rec
         self.write_class_links(lvin, bdhp, path_ref)
+        self.write_typedef_links(lvin, path_ref, attrs)
         self.write_xctl_links(lvin, path_ref)
         self.write_clfn_links(bdhp, path_ref)
         for rec in getattr(self, "xnode_vi", []):
@@ -12808,6 +13288,7 @@ class Composer:
                 self.report.append("NOTE: %s is not beside the VI - written as a loose VI" % quals[-2])
                 self.class_member_of = None
         self.pane_terms = []
+        self.typedef_binds = []
         self.con_taken = {}
         self.term_label = {}
         self.thread_flat_seq_skips(vi)
@@ -13043,6 +13524,7 @@ class Composer:
         self.check_wiring(elements)
         for el in labels:
             self.add_label(el)
+        self.tidy_constants()
         self.layout(nets)
         for hidden, slave in getattr(self, "fb_pairs", []):
             slave.find("bounds").text = hidden.find("bounds").text   # one node on the diagram
@@ -13069,6 +13551,7 @@ class Composer:
                 absolute_owners=[h.get("uid") for h, _ in getattr(self, "fb_pairs", [])])
             self.report.append("wires routed: %d, left generic: %d" % (routed, left))
         self.flat_pair_wires()
+        self.bind_typedef_instances()
         self.connector_pane()
         # escaped as NI escapes it (\2C, \3A, \0A, a doubled backslash), like a control's below
         self.description = unescape(vi.get("description") or "")
@@ -13214,6 +13697,7 @@ class Composer:
             self._set_cluster_frames(heap, parent)
             for arr in [e for e in heap.iter() if e.get(ANCHOR_K) is not None]:
                 arr.attrib.pop(ANCHOR_K)
+                shown = int(arr.attrib.pop(SHOWN_K, "1"))
                 if heap is self.fp:
                     continue
                 t, l, b, r = lvheap.parse_bounds(arr.findtext("bounds"))
@@ -13225,6 +13709,13 @@ class Composer:
                 # pump station's constants drawn with rows of greyed elements beside them.
                 k = ((r - l) // 2, (b - t) // 2)
                 k_old = k               # oRC's offset - nRC's, except in a map (below)
+                # HOW MANY ELEMENTS LabVIEW DRAWS is nRC - oRC + 1, not the box: a 1D constant
+                # sized to six cells with nRC = oRC drew ONE element and five empty cells; with
+                # nRC one pixel right of oRC, two; with five, six (rendered 2026-12-04, probe
+                # C:\Temp\LVMCP_Tidy). LabVIEW's own Number of Visible Elements write leaves the
+                # same pair: oRC at the centre, nRC (shown - 1) px right of it.
+                if shown > 1:
+                    k = (k[0] - (shown - 1), k[1])
                 frame, e = None, arr
                 while e in parent:
                     e = parent[e]
@@ -13511,6 +14002,9 @@ class Composer:
         for sec in m.iter():
             if sec.get("File"):
                 sec.set("File", sec.get("File").replace("skeleton", base))
+        if getattr(self, "icon_png", None):
+            write_icon(self.icon_png, out_dir, base, m)
+            self.report.append("icon written from %s" % os.path.basename(self.icon_png))
         m.find("LVSR/Section").set("Name", self.vi_name)
         exe = m.find("LVSR/Section/Execution")
         ins = m.find("LVSR/Section/Instrument")
@@ -13713,6 +14207,7 @@ def main(argv):
     target = None
     default_pane = None
     validating = False
+    icon = None
     rebuild_timeout = 120
     i = 0
     while i < len(argv):
@@ -13733,6 +14228,9 @@ def main(argv):
             validating = True; i += 1
         elif argv[i] == "--keep":
             keep = argv[i + 1]; i += 2
+        elif argv[i] == "--icon":
+            # a 32x32 image written as the VI's icon (write_icon) - no LabVIEW save afterwards
+            icon = argv[i + 1]; i += 2
         elif argv[i] == "--search":
             # more folders to resolve a Call in, after the output VI's own (an NI export is
             # composed with its callees beside the ORIGINAL VI)
@@ -13745,6 +14243,7 @@ def main(argv):
         c.use_default_pane(default_pane)
     c.target_major = target
     c.validating = validating
+    c.icon_png = icon
     c.search_dirs = [os.path.dirname(os.path.abspath(out_vi))] + search
     c.caller_file = os.path.abspath(out_vi)   # relative links are computed from the caller FILE
     try:

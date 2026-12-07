@@ -64,7 +64,8 @@ terminal, which `PlaceholderTools.CloneTerminals` writes as a `path` stand-in.
 **One reporting gap is real and was measured in passing.** `lvbd_pane_typedefs.xml` reads
 `Panel → Controls[]` only, so it sees the outer typedef and **not** the one nested inside it: the
 subject's `Mode` never appears. A cluster that is not itself a typedef but contains one reports
-`typedefTerminals: 0`.
+`typedefTerminals: 0`. The file read that replaces the helper on pylabview (2026-12-05,
+`docs/typedef-constants.md` §3a) reads the top-level controls only as well.
 
 ## 2. `Discon Typedef` kills LabVIEW **outside the IDE's application instance** — five deaths
 
@@ -1466,3 +1467,50 @@ and the cheap way to settle it is the close's own `nothingToClose` flag rather t
 through what you did.
 
 `section 13d`'s file-count tell did the work here: 17 files said stop before anything was patched.
+
+## 14. A typedef `.ctl` composed in the file - measured 2026-12-06
+
+Until this day `lvai_create_typedef` built every typedef through LabVIEW (a carrier VI, VI
+Server's `Control VI Type` 2, a save). That save wrote the RUNNING version, so a typedef created
+for a project pinned to 20.0 came out as 26.0 (the save-version rule in CLAUDE.md named it). The
+default route now composes the `.ctl` with no LabVIEW (`scripts/pylv-compose-ctl.py`), in the
+save version of the `.ctl`'s project, and answers `route: "file"`.
+
+**What LabVIEW writes.** Measured by saving `Gain.ctl` (a DBL), `Mode.ctl` (a U16 enum),
+`Limits.ctl` (a cluster of two DBL) and a strict DBL with LabVIEW's route, and reading each
+against the composer's VI of the same one control:
+
+- the RSRC type is `LVCC` (a VI is `LVIN`); LVSR is named after the file, with `TypeDefVI` 1,
+  `InlinableDiagram` 0, the run and abort buttons hidden (`ViBhBit2`-`4`, `FreeRunButton`,
+  `AbortButton`) and `Instrument Type="Control"` without `InStBit23`;
+- no `BDPW` and no `STRG` block; `LIvi` holds an empty `<LVCC/>`;
+- consolidated type 1 is `TypeDef{the control's type (Nested), Label "<file>.ctl"}`, and `CONP`
+  and `CPC2` name it; the panel's heap types follow (`DTHP IndexShift` 2). LabVIEW also lists
+  data-space types (DSInit tables and so on). A composed VI carries none either, and LabVIEW
+  loads both;
+- the panel's control is a PLAIN control typed with its heap type. It has no typedef holder,
+  which is what an INSTANCE carries, and no `termListLength`;
+- the diagram is one root node with no terminals.
+
+**Verified live.** Mode, Gain and a cluster with a string were created with no LabVIEW beside a
+project pinned to 20.0 and came out as 20.0. `lvai_describe_ctl` read each one as bindable and
+`lvai_exec_state` answered 1 for all three. A VI bound to them through `ctl=` (step
+`typedefsBound`) ran, and Mode=Current with Gain=1.5 gave 3. Then `lvai_set_representation`
+widened `Gain.ctl` to SGL through LabVIEW's route. LabVIEW saved the caller with it
+(`callersSaved`), and the caller then ran with an SGL output. LabVIEW treats the composed `.ctl`
+as a real typedef that its instances follow.
+
+**What still goes to LabVIEW** (`fileRouteSkipped` with the reason; `route: "file"` refuses it
+as `fileRouteRefused`):
+
+- `strict`: LabVIEW writes the TypeDef's `Flag1` as 0xE73B0149 for a strict DBL, a value whose
+  derivation was not worked out;
+- `elementTypedefs`: they are bound by LabVIEW's `Replace`;
+- `refnumElement`: LabVIEW types such a refnum from a wire;
+- `classObjects`: measured on LabVIEW's route only;
+- `ctlInMemory`: on an overwrite, LabVIEW holds a `.ctl` of that path in memory;
+- `backend`: the request is not on the pylabview backend.
+
+Where LabVIEW places the control on the `.ctl`'s panel depends on how it was pasted. The
+composer's position is kept, which is cosmetic. Test: `TypedefFileRouteTests`, against LabVIEW's
+saves in `tests/LabVIEWMCP.Tests/Fixtures/typedef-file`.

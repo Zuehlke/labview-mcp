@@ -160,6 +160,9 @@ internal static class LvClass
     /// </summary>
     public static byte[] DecodeProperty(string propertyText) => Decode(Unescape(propertyText));
 
+    /// <summary>The inverse of <see cref="DecodeProperty"/>: bytes as XML-escaped property text.</summary>
+    public static string EncodeProperty(ReadOnlySpan<byte> data) => Escape(Encode(data));
+
     public static byte[] Unwrap(string propertyText)
     {
         var blob = DecodeProperty(propertyText);
@@ -178,6 +181,25 @@ internal static class LvClass
                 "or the text is truncated.");
 
         return blob[(LengthFieldOffset + 4)..(LengthFieldOffset + 4 + length)];
+    }
+
+    /// <summary>
+    /// A changed <c>.ctl</c> put back into an existing class's property text, under THAT class's
+    /// own header (its version bytes and the opaque rest) rather than <see cref="Header"/>:
+    /// <c>lvai_bind_class_fields</c>' file route (2026-12-06) changes the control and nothing else.
+    /// </summary>
+    public static string Rewrap(string propertyText, ReadOnlySpan<byte> ctl)
+    {
+        var old = DecodeProperty(propertyText);
+        Unwrap(propertyText);                         // the same checks: a header and a length field
+        var blob = new byte[LengthFieldOffset + 4 + ctl.Length + Trailer.Length];
+        old.AsSpan(0, LengthFieldOffset).CopyTo(blob);
+        blob[LengthFieldOffset + 0] = (byte)(ctl.Length >> 24);
+        blob[LengthFieldOffset + 1] = (byte)(ctl.Length >> 16);
+        blob[LengthFieldOffset + 2] = (byte)(ctl.Length >> 8);
+        blob[LengthFieldOffset + 3] = (byte)ctl.Length;
+        ctl.CopyTo(blob.AsSpan(LengthFieldOffset + 4));
+        return Escape(Encode(blob));
     }
 
     private static string Escape(string text) => text
@@ -1189,11 +1211,21 @@ internal static class LvClass
     /// 2026-09-07, which made every class tool unusable on a LabVIEW 2025 station - the throwaway
     /// `-loadcheck.lvproj` this writes could not be opened, `Error 1125`.
     /// </param>
-    public static string Project(IEnumerable<(string Name, string Url)> classes, string lvVersion)
+    /// <param name="saveVersion">
+    /// The user project's pin (<c>NI.LV.All.SaveVersion</c>, "25.0"), or null for none. A class
+    /// NI's provider creates in this project is saved in THIS project's version: the throwaway
+    /// <c>-loadcheck.lvproj</c> carried no pin until 2026-12-07, and every class and interface
+    /// created into a 25.0-pinned project came out 26.0, refused by LabVIEW 2025 as "File version
+    /// is later than the current LabVIEW version" (0x465).
+    /// </param>
+    public static string Project(IEnumerable<(string Name, string Url)> classes, string lvVersion,
+                                 string? saveVersion = null)
     {
         var text = new StringBuilder();
         text.Append("<?xml version='1.0' encoding='UTF-8'?>\r\n");
         text.Append($"<Project Type=\"Project\" LVVersion=\"{lvVersion}\">\r\n");
+        if (saveVersion is { Length: > 0 })
+            text.Append($"\t<Property Name=\"NI.LV.All.SaveVersion\" Type=\"Str\">{Xml(saveVersion)}</Property>\r\n");
         // TRUE - "Separate compiled code from new project items". It decides whether NI's accessor
         // wizard writes compiled code into every accessor it creates: measured 2026-10-12 as a
         // clean A/B in one LabVIEW, the same class built twice through lvai_create_accessors - with

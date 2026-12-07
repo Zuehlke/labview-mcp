@@ -484,7 +484,8 @@ What the step does:
 The DQMH-Main skip stays in the automatic pipeline until the user lifts it. A direct
 `lvai_layout_diagram` call does lay out a DQMH `Main.vi`.
 
-The front panel is still LabVIEW's own algorithm (`cleanUpPanel`).
+The front panel is LabVIEW's own algorithm (`cleanUpPanel`), since 2026-12-06 ported and written
+into the file - `docs/panel-layout.md` (this line said "still LabVIEW's own algorithm", run by LabVIEW, until then).
 
 ## 6. Independent chains as bands, 2026-10-17
 
@@ -3323,3 +3324,54 @@ Measured, the build driven by `scripts/mcp_drive.py`:
 The reading itself is the 0.2 s of the first row. Not covered: a VI LabVIEW loads BETWEEN the
 reading and the write, and a reading that fails on an asked route - the answer then says
 `memoryCheck: "notRead"` and `loadCheck` cannot vouch for the file.
+
+### 8l. The file route is the default, 2026-12-05
+
+8j left one measurement standing against the default, a held VI losing its layout in silence; 8k
+closed it. So an omitted `route` (or `"auto"`) is now the file route that steps aside: a VI LabVIEW
+holds, or a reading that did not answer in 20 s, goes to LabVIEW's route, and `fileRouteSkipped`
+says why. Until that day an omitted route was LabVIEW's. `route: "file"` still refuses a held VI
+(`viInMemory`), and `route: "labview"` is LabVIEW's. `LABVIEWMCP_LAYOUT_READ=labview` on the server
+puts the old default back.
+
+The callers:
+
+| caller | route |
+|---|---|
+| `lvai_layout_diagram(s)`, route omitted | auto |
+| `lvai_generate_vi`'s `cleanUpDiagram` | auto |
+| the same for a VI kept for an OLDER LabVIEW, on pylabview | `"file"` - it was SKIPPED until that day (`savingStepsSkipped`), now laid out in the pinned version |
+| a tool that scripted into the loaded VI (place_handler, AF hooks, graft, swap, bind references, dynamic events, class methods, LUnit) | `"labview"`: the VI is in memory by construction (8j) |
+
+Measured with the build driven by `scripts/mcp_drive.py`, LabVIEW 2026 running, on copies of the
+typedef probe:
+
+| case | answer |
+|---|---|
+| `lvai_layout_diagram`, route omitted, VI not loaded | `route: "file"`, `loadCheck: "loaded"`, 0.4 s |
+| the same VI opened with `lvai_open_file` first | `route: "labview"`, `fileRouteSkipped: "viInMemory"`, laid out |
+| `lvai_generate_vi` | `cleanUpDiagram` `route: "file"`, executable |
+| `lvai_generate_vi` into a project pinned to 20.0 | `cleanUpDiagram` `route: "file"`, only `cleanUpPanel` skipped, the VI a 20.0 file with its TDCC links, no `saveVersionCheck`, executable |
+
+Not covered: a VI LabVIEW loads between the reading and the write (8k).
+
+### 8m. A fan-out with a placeholder table is planned from the estimates, 2026-12-07
+
+Symptom, in issue #177's demo caller (`C:\Temp\LVMCP_177Demo`): a Child class constant feeds a
+second Compute and a Describe. After `lvai_generate_vi` its wire ran straight THROUGH the first
+Compute, which is called on a Base and does not take the Child, so the diagram read as
+Base -> Compute -> Compute -> Describe. The VI was executable and computed right.
+
+Cause: the composer gives a fan-out its own tree only when it knows every end's hotpoint EXACTLY
+(`wire_route.route_heap`). A class constant (`const:udClassDDO`) is an estimate, so the composer kept
+the harvested placeholder for three ends, `0200087F`, which `wire_tree.walk` cannot read. The writer
+needed a readable table to match the ends, kept the placeholder ("tree: table not read"), and LabVIEW
+drew its own route on load.
+
+Now `rewire` plans such a wire from the estimated hotpoints, as it already did for two-ended wires,
+when the table cannot be walked and exactly one end drives the wire (`source_end`: bit 0 of the
+DCO's objFlags, or a constant). A readable table whose ends do not match is handled as before. The
+estimate was checked against LabVIEW: after LabVIEW's own layout, its table for the same wire walks
+to the same two sinks, (77, 58) and (77, 122), from the constant's estimated hotpoint (64, 182).
+Test: `test_a_fan_out_with_a_placeholder_table_gets_a_tree_of_its_own`, on the real heap and plan
+(`Fixtures/layout/file-route/class-constant-fan-out`); it fails with the writer as it was.

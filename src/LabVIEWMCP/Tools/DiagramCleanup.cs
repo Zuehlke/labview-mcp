@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
@@ -17,7 +18,8 @@ namespace LabVIEWMcp.Tools;
 /// The step keeps its name, `cleanUpDiagram`, and says which ran in `engine`. A layout that does not
 /// finish puts the VI back as it was generated, from the copy the pipeline keeps.
 ///
-/// THE FRONT PANEL is still LabVIEW's own algorithm (`cleanUpPanel`, below).
+/// THE FRONT PANEL is LabVIEW's own algorithm, ported and written into the file since 2026-12-06
+/// (`cleanUpPanel`, <see cref="RunPanelAsync"/>); LabVIEW runs it only where the file route steps aside.
 ///
 /// A SAVE BY LabVIEW CAN WRITE COMPILED CODE, which the VIs we write must never carry. So the file
 /// is checked afterwards: a VI that had no VICD before and has one now is stripped back to source
@@ -115,9 +117,13 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// for a LabVIEW refusal: the answer's `ok` says whether the diagram was laid out and saved.
     /// <paramref name="includeDqmhMain"/>: a tool that has just SCRIPTED WIRES into a DQMH Main.vi
     /// lays it out too (the user's rule of 2026-11-12: scripted connections are always followed by
-    /// a layout); every other caller leaves Main.vi as Delacor drew it.</summary>
+    /// a layout); every other caller leaves Main.vi as Delacor drew it.
+    /// <paramref name="route"/>: "labview" for a tool that has just SCRIPTED into the loaded VI (the
+    /// VI is in memory by construction, docs/diagram-layout.md 8j); lvai_generate_vi passes "auto",
+    /// the file route that steps aside for a VI LabVIEW holds.</summary>
     public async Task<JsonObject> RunAsync(string viPath, string backend, int timeoutSeconds,
-                                           CancellationToken ct, bool includeDqmhMain = false)
+                                           CancellationToken ct, bool includeDqmhMain = false,
+                                           string route = "labview")
     {
         var full = Path.GetFullPath(viPath);
         var step = new JsonObject { ["step"] = "cleanUpDiagram", ["backend"] = backend, ["engine"] = Engine };
@@ -128,11 +134,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var answer = JsonNode.Parse(await BackendRoute.WithBackendAsync(backend, "cleanUpDiagram",
             () => new DiagramLayoutTools(connection).LayoutCoreAsync(full, dryRun: false, verify: false,
                                                                      render: false, renderDirectory: null,
-                                                                     timeoutSeconds, ct))) as JsonObject;
+                                                                     timeoutSeconds, ct, route: route))) as JsonObject;
         foreach (var key in new[] { "before", "planned", "moves", "structuresSized", "tunnelsMoved",
                                     "structuresKeptAsTheyAre", "heldInMemory", "moveErrors", "sizeErrors",
                                     "tunnelErrors", "compiledCodeStripped", "plannedCrossings", "tooDense",
-                                    "niCleanup", "wireMetrics", "tangledFallback", "tangled", "fileRouteSkipped" })
+                                    "niCleanup", "wireMetrics", "tangledFallback", "tangled", "fileRouteSkipped", "route" })
             if (answer?[key] is { } value) step[key] = value.DeepClone();
         // a diagram too dense for our engine may have been saved with LabVIEW's layout instead
         if (answer?["layoutEngine"]?.GetValue<string>() is { } engine) step["engine"] = engine;
@@ -187,11 +193,103 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         return step;
     }
 
-    /// <summary>The `cleanUpPanel` step for one VI; `skipped` when its panel holds a tab control
-    /// or a splitter, which the algorithm would answer with a modal dialog.</summary>
-    public Task<JsonObject> RunPanelAsync(string viPath, string backend, int timeoutSeconds,
-                                          CancellationToken ct) =>
-        RunAsync(Panel, viPath, backend, timeoutSeconds, ct);
+    /// <summary>The script that arranges a panel in the file: a port of NI's Arrange FP.</summary>
+    internal const string PanelScript = "pylv-arrange-panel.py";
+
+    /// <summary>What the `engine` field of a `cleanUpPanel` step names on the file route.</summary>
+    internal const string PanelFileEngine = "pylv-arrange-panel.py (NI's Arrange FP, ported)";
+
+    /// <summary>
+    /// The `cleanUpPanel` step for one VI; `skipped` when its panel holds a tab control or a
+    /// splitter, which the algorithm would answer with a modal dialog.
+    ///
+    /// THE PANEL IS ARRANGED IN THE FILE since 2026-12-06, with no LabVIEW: <see cref="PanelScript"/>
+    /// ports NI's own Arrange FP (resource\dialog\QuickDrop\plugins\_Arrange VIWin SubVIs) - columns
+    /// by the connector pane terminals' left edges, rows by their top edges, the bottom row (error
+    /// in, error out) on one height, a 12 px grid - and wrote what LabVIEW's run wrote on ten probe
+    /// VIs, position for position (docs/panel-layout.md). Until then this step ran that G code
+    /// through a helper and saved through LabVIEW. A VI LabVIEW holds, a turned pane or a pattern
+    /// never measured goes to LabVIEW's route still (`fileRouteSkipped`).
+    /// </summary>
+    public async Task<JsonObject> RunPanelAsync(string viPath, string backend, int timeoutSeconds,
+                                                CancellationToken ct)
+    {
+        var full = Path.GetFullPath(viPath);
+        if (!File.Exists(full) || IsDqmhMain(full)) return await RunAsync(Panel, viPath, backend, timeoutSeconds, ct);
+        var (done, kind, detail) = await ArrangePanelInFileAsync(full, backend, timeoutSeconds, ct);
+        if (done is not null) return done;
+        var step = await RunAsync(Panel, viPath, backend, timeoutSeconds, ct);
+        step["route"] = "labview";
+        step["fileRouteSkipped"] = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+        return step;
+    }
+
+    /// <summary>`CANNOT ARRANGE (kind): detail` of the script's stderr, or (scriptFailed, tail).</summary>
+    internal static (string Kind, string Detail) PanelScriptRefusal(string? stderr)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stderr ?? "", @"CANNOT ARRANGE \((\w+)\): (.*)");
+        if (m.Success) return (m.Groups[1].Value, m.Groups[2].Value.Trim());
+        var text = (stderr ?? "").Trim();
+        return ("scriptFailed", text.Length > 400 ? text[^400..] : text);
+    }
+
+    /// <summary>The file route of the panel step: (the step, null, null) when it ran or skipped
+    /// a tab/splitter panel, (null, kind, detail) when LabVIEW's route must take it.</summary>
+    private async Task<(JsonObject? Step, string? Kind, string? Detail)> ArrangePanelInFileAsync(
+        string full, string backend, int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
+        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        if (memory.Held.TryGetValue(full, out var where))
+            return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
+                                        (where.Modified ? ", with UNSAVED changes" : "") + ")");
+
+        var step = new JsonObject
+        {
+            ["step"] = Panel.Step, ["backend"] = backend, ["route"] = "file", ["engine"] = PanelFileEngine,
+        };
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "arrange-panel", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(full, work, annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
+            var run = await BulkTools.RunScriptAsync(bundle, scripts, PanelScript, [mainXml], "arrangePanel", timeoutSeconds, ct);
+            if (run["exitCode"]?.GetValue<int>() is not 0)
+            {
+                var (kind, detail) = PanelScriptRefusal(run["stderr"]?.GetValue<string>());
+                if (kind != "tabOrSplitter") return (null, kind, detail);
+                step["ok"] = true;
+                step["skipped"] = true;
+                step["note"] = "The front panel holds a tab control or a splitter, on which LabVIEW's " +
+                               "arrangement answers with a modal dialog, so it was left as generated.";
+                return (step, null, null);
+            }
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(full));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return (null, "rebuildFailed", rebuild?["error"]?.GetValue<string>() ?? "pylabview could not rebuild the VI");
+            File.Copy(rebuilt, full, overwrite: true);
+
+            JsonObject? answer = null;
+            try { answer = JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "") as JsonObject; }
+            catch (JsonException) { }
+            step["arranged"] = answer?["arranged"]?.DeepClone();
+            step["moved"] = (answer?["moved"] as JsonArray)?.Count;
+            step["panelBounds"] = answer?["panelBounds"]?.DeepClone();
+            step["ok"] = true;
+            step["note"] = "The front panel was arranged in the file as LabVIEW's Clean Up Panel arranges it " +
+                           "(NI's Arrange FP, ported: columns and rows from the connector pane, error in and " +
+                           "error out on the bottom row, the window fitted) - no LabVIEW save, the save version kept.";
+            return (step, null, null);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     private async Task<JsonObject> RunAsync(Kind kind, string viPath, string backend, int timeoutSeconds,
                                             CancellationToken ct)

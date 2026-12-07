@@ -660,6 +660,25 @@ def unstack(new_root, gn, hot, tables, info, fan, tr, note):
                 break
 
 
+def source_end(root, uids):
+    """Which of a wire's terminals drives it, by the heap alone, or None: the one whose DCO has
+    bit 0 of its objFlags set (lvbd_file_dump.py's SOURCE), a constant always. None unless
+    exactly one end says so - a Feedback Node or a bundler's second term is not guessed."""
+    terms = {t.get("uid"): t for t in root.iter("SL__arrayElement") if t.get("uid") in uids
+             and t.get("class") in ("term", "fPTerm")}
+    found = []
+    for i, u in enumerate(uids):
+        t = terms.get(u)
+        if t is None:
+            return None
+        dco = t.find("dco")
+        if dco is None or dco.get("class") is None:
+            return None
+        if dco.get("class") == "bDConstDCO" or int(dco.findtext("objFlags") or 0) & 1:
+            found.append(i)
+    return found[0] if len(found) == 1 else None
+
+
 def wire_route_tree_walk(table):
     import wire_route
     return wire_route.wire_tree.walk(table)
@@ -784,13 +803,23 @@ def rewire(old_text, new_text):
                                 table = table_back(src, snk, boxes)
                                 note(sig, "backward", src, snk)
                             reason = "two ends: no backward route"
-            elif same and not hugs(fan.tree_lines(cw, hn) or [], mine) and not any(
+            elif same and wire_route.wire_tree.walk(cw) and not hugs(fan.tree_lines(cw, hn) or [], mine) and not any(
                     _hit([p, q], others, 0) for p, q in fan.tree_lines(cw, hn) or []):
                 continue
             else:
                 sinks = wire_route.wire_tree.walk(cw)
                 m = tr.match(None, sinks, ho) if sinks and len(sinks) == len(uids) - 1 else None
                 reason = "tree: ends not matched" if sinks else "tree: table not read"
+                if m is None and not sinks:
+                    # a table that says nothing about where its ends are - the composer's
+                    # placeholder for a fan-out whose hotpoints it does not know exactly (a class
+                    # constant into two dynamic-dispatch calls, #177's demo, 2026-12-07) - is
+                    # planned from the estimates, as a two-ended wire is; LabVIEW bends the ends
+                    # to their terminals on load. Kept, LabVIEW drew it through the first call.
+                    s = source_end(new_root, uids)
+                    if s is not None:
+                        m = (s, [i for i in range(len(uids)) if i != s], None)
+                        note(sig, "tree: planned from the estimates (" + reason[6:] + ")")
                 if m is not None:
                     src, assign, _ = m
                     offs = [(hn[k][0] - hn[src][0], hn[k][1] - hn[src][1]) for k in assign]

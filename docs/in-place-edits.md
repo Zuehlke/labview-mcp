@@ -399,3 +399,180 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
 
 **Not kept: the diagram layout.** The nodes are new objects; our layout engine lays them out
 again, and since 2026-11-29 a layout that loses a wire is rolled back (`wiresLost`).
+
+## 11. `lvai_set_constant` writes the FILE (2026-12-05)
+
+**The default route writes the constant into the VI with no LabVIEW** (`route: "file"`); `route:
+"labview"` is VI Server's `Value` write, unchanged (`docs/cold-build-typedef-gdevcon.md` §7). The
+tool still finds the constant and its type in an export (the pylabview reader, no LabVIEW) and
+verifies from a fresh export after the write.
+
+What a constant IS in the file, measured that day on `Const Probe.vi` - seven labelled constants
+(int32, double, bool, string, enum `uint16{Off,On,Auto}`, `array{string}`,
+`cluster{int32.id,string.tag}`), composed into a project pinned to 20.0
+(`C:\Temp\LVMCP_SetConst_20261205`) - by a diff of the VI before and after the LabVIEW route set
+all seven: each constant's `ConstValue` in the diagram heap (big-endian flattened data) and DISPLAY
+CACHES only - the box grown to the new text, a boolean's image index (`multiCosm` `index`), an
+enum's shown item (`index` of the ring text part). Everything else in the diff was the resave
+(TypeIDs renumbered, `objFlags`, `fontid` of the panel terminals). LabVIEW draws a constant from its
+data: the composed enum carries no shown-item index and is drawn `On`.
+
+So `scripts/pylv-set-constant.py` writes the composer's bytes for the AIXML literal (`const_value`)
+and refits a numeric or string box as the composer sizes a new constant (label shown for the fit,
+hidden again, left edge kept); compiled code is stripped, the VI rebuilt beside itself and copied
+over it. Measured against the LabVIEW route on the same values:
+
+| | file route | LabVIEW route |
+|---|---|---|
+| `ConstValue` of all seven | byte-identical to the LabVIEW route's | - |
+| save version | 20.0 kept, no `saveVersionCheck` | the running version |
+| run afterwards | `12345`, `2.25`, `True`, `longer text here`, `Auto`, `[x,y,z]`, `{42, hello}` | the same |
+| drawn | like the LabVIEW route's (rendered by LabVIEW) | - |
+| time per constant | 0.6 s | 0.4 s with LabVIEW running and the helper cached |
+
+`ConstValue` ALONE also runs, but LabVIEW autosizes such a box on load to the LEFT (the right edge
+kept) - hence the refit. An array or cluster box is not refitted by the script; LabVIEW sized both
+on load as its own write had.
+
+Two differences of the composer's literal reading are bridged in the tool: a fraction into an
+integer constant is ROUNDED to even (VI Server coerces so - the composer truncates), reported as
+`roundedTo` (`2.5` -> `2`); and a plain string is passed as it stands (the composer would undo
+AIXML's `\XX` escapes in it). A VI LabVIEW holds in memory is refused (`viInMemory`): its next save
+would write the old value back.
+
+The verdict compared an exported string wrongly on BOTH routes until that day: an export doubles a
+backslash in a value (`C:\\5C` is `C:\5C`, NI's spelling), and the comparison undid only `\XX` - a
+string with a backslash never verified. Fixed in `ConstantTools.Unescape`.
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/constants/` (the probe and LabVIEW's write of
+it), `Tools/ConstantFileRouteTests.cs`.
+
+## 12. `lvai_set_representation` writes the FILE (2026-12-06)
+
+**The default route writes the representation into the VI with no LabVIEW** (`route: "file"` in
+the answer) wherever it can judge the edit, and hands everything else to the VI Server route of §2
+(`route: "labview"`, `fileRouteSkipped` naming why). `route: "file"` refuses instead of handing
+over (`fileRouteRefused`); `route: "labview"` is §2 alone. Until that day every call went through
+LabVIEW and saved the running version.
+
+**How it was measured.** A probe (`Rep Probe.vi`: U16 `a` -> U16 indicator `r`, unwired U16 `u`,
+I32 `p` -> `Add` with a constant -> `s`, U16 constant `k` -> U16 indicator `kk`) and the subVI
+caller of §4a of `docs/typedef-constants.md` (`Caller2.vi`/`Sub2.vi`) were resaved by LabVIEW 2026
+unchanged and then edited by LabVIEW's own route, one edit per copy; each result was extracted and
+diffed against the resave. 17 edits: controls to I32, DBL, SGL, I64, U8; indicators to I32 (dot
+set; dot cleared); constants to I32, DBL, SGL, I64, U8, DBL then back to U16 (identical to the
+start); DBL to SGL on a constant and a control; a constant into a subVI's double input made DBL; a
+caller's indicator whose type the callee's terminal shared; and `p` into `Add`.
+
+**What LabVIEW changes**, and `scripts/pylv-set-representation.py` therefore writes:
+
+| what | where | rule as measured |
+|---|---|---|
+| the type | VCTP | LabVIEW REBUILDS the table on every save: the consolidated types walked in index order, each registered children first, identical types merged. A rebuild by that rule reproduced the flat list of all 17 saved files. So a type the object shared with another (the caller's `y` and Sub2's `y`, both `NumFloat64 "y"`) is SPLIT - a new flat type, every later flat id renumbered - and one that now equals another is MERGED (`x` made DBL folded into Sub2's `x`). The consolidated (heap) ids do not move |
+| the BDPW salt | `Password SaltFlatTypeID` | follows its flat type through the renumbering (12 -> 13) |
+| the pane | the VI's own CONP and CPC2 Function types | the slot of a pane control carries the new type; slot 0 has no `conNum` in the file, the wrapper's `0x10000` says it is on the pane |
+| range | a control's `StdNumMin/Max/Inc` | the new type's full range (`-inf`/`inf` for floating point) - what `adapt_numeric` writes |
+| format | a control's number format | changed only between integer and floating point: `%.0f` <-> `%#_g`; U16 -> I32 and DBL -> SGL keep it |
+| format, colour | a constant's number format and its `multiCosm`/`cosm` colour | only between integer and floating point: `%.0f`/`000000FF` <-> DBL `%#_13g`, SGL `%#_6g`/`00FF7F00`; DBL -> SGL kept `%#_13g`, and a composed `%#_g` too |
+| value | a control's `DefaultData`, a constant's `ConstValue` | the same number in the new type, encoded as the composer encodes a new one (7 as SGL is `40E00000`; 0 writes no DefaultData) |
+| coercion dot | each sink's term `objFlags` 0x40000 and its dco's `dsw` 2048 | set where the source's and the sink's types now differ, cleared where they agree - an indicator's fPDCO and a subVI input's iUseDCO alike |
+| the wire | `signal` `state` 0x10, `lastSignalKind` | 0x10 while any sink on it is coerced; the low byte of the kind is the SOURCE's type code (0x103 I32, 0x10A DBL; a constant's wire 0x41..) |
+| in-place hint | CONP slot `Flags` 0x0400 \| partner slot | for an output wired straight from a pane control: the hint LabVIEW's compile AT LOAD computed, i.e. from the state BEFORE the edit - `Rep A.vi` (a I32 -> r U16) kept 0x0D00 from the U16 state it was loaded in; making `r` I32 then saved 0x0900 |
+| the VI | `Instrument` | `InStBit13` 1, a new `Signature`; a new RTSG `Guid` |
+
+**Not reproduced:** `Field50Hash` and `Field78Hash` of the LVSR `Unknown` record change with every
+edit; they are MD5s of input we do not know, and the composer never wrote them either (LabVIEW
+loads its files). The tests and the measurement leave these, the random Signature and Guid, and the
+section name out of the comparison.
+
+**Measured result:** for all 16 edits the file route takes, the main catalogue, front-panel heap
+and diagram heap of the file route's VI were IDENTICAL to LabVIEW's save but for those fields; the
+file route's VIs load executable and run (`a` 7 -> `r` 7, `k` 5 as SGL -> `kk` 5). On a project
+pinned to 20.0 (`Const Probe.vi`) the file came out at 20.0 with no `saveVersionCheck`, where
+LabVIEW's route wrote 26.0 (and rewrote all of a composer-written file - no byte comparison is
+possible there).
+
+**What the file route refuses** (`fileRouteSkipped.reason`; LabVIEW's route then runs):
+
+| reason | why |
+|---|---|
+| `typePropagates` | the wire reaches anything but an indicator or a subVI input - `p` into `Add` made Add's output DBL, its other input coerced (`dsw` 4096 -> 5120 on a prim input) and its indicator dotted: types LabVIEW derives through the node |
+| `notPlainNumeric`, `clusterElement`, `representationNotSupported`, `typedefFile` | an enum or ring, a cluster element, a typedef instance, EXT or complex, a `.ctl` |
+| `customFormat`, `customRange` | a format or data range of the object's own where LabVIEW's change was measured on defaults only (a kind change), or any custom range |
+| `valueNotRepresentable` | a value the new type cannot hold exactly (VI Server coerces it; how, is not measured) |
+| `typeShared` | the object shares a heap type id with another object |
+| `callersToSave` | `projectPath` with `saveCallers` and files that link this one - they are saved through LabVIEW |
+| `viInMemory` | LabVIEW holds the VI; its next save would write the old type back |
+| `dataSpace` | the VI carries a DFDS block |
+
+The file route does not read executability (no LabVIEW) - `lvai_exec_state` does; `brokenBefore`
+and `allowBroken` apply to LabVIEW's route. A backup is kept (`backupPath`).
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/representation/` (LabVIEW's saves: the probe,
+`a` to I32, `k` to DBL, `r` to I32 after that, the caller's `y` to I32),
+`Tools/RepresentationFileRouteTests.cs` - removing the dots from the script fails all four
+comparisons.
+
+## 13. `lvai_replace_primitive` writes the FILE (2026-12-06)
+
+**The default route replaces a primitive inside the VI with no LabVIEW** (`route: "file"` in the
+answer) for a pair whose result it knows, and hands everything else to the VI Server route of §4
+(`route: "labview"`, `fileRouteSkipped` naming why). `route: "file"` refuses instead of handing
+over (`fileRouteRefused`); `route: "labview"` is §4 alone. Until that day every call went through
+LabVIEW and saved the running version - a VI of a project pinned to 20.0 came out 26.0.
+
+**How it was measured.** A probe (`x`, `y` DBL into `Add`, `Greater?` and `To Unsigned Word
+Integer`, each into an indicator) was composed, its `Greater?` replaced by LabVIEW (`Base.vi`), and
+three copies of Base edited by LabVIEW's route: `Add` -> `Subtract`, `Less?` -> `Greater Or Equal?`,
+`To Unsigned Word Integer` -> `To Long Integer`. Each was extracted and diffed against Base.
+
+**What LabVIEW changes.** It inserts a NEW prim node with fresh uids at the FRONT of the diagram's
+node list and the z-order, and drops the old one. The new node differs from the old in two fields
+only: `primResID` (1050 -> 1051, 1111 -> 1103) and `primIndex`, on the node AND on every terminal's
+dco (103 -> 104, 114 -> 110). Bounds, termBounds, dco classes and their other fields (an
+`overridableParm`'s `dcoFiller`, `inplace`, ...) stay as they were. The rest of the diff follows
+from the node's new place - the type table renumbered by node order - or is compile output
+(`shortCount`, `clumpNum`) and the VI's `Instrument` Signature and RTSG Guid. The conversion also
+changed the output's type and dotted its U16 indicator (`state` 1 -> 17): a type LabVIEW derives.
+
+So `scripts/pylv-replace-primitive.py` patches `primResID` and every `primIndex` of the matched
+nodes IN PLACE - uids, node order and types kept - and writes `InStBit13`, a new Signature and
+Guid; compiled code is stripped and the VI rebuilt over itself, after a listing of the REBUILT file
+shows the counts asked for (`fromAfter`, `toAfter`; otherwise nothing is written). The new
+`primIndex` comes from the harvested part of the target (`aixml-pylabview/parts/prim__<rid>.xml`).
+
+**Which pairs it takes**: both primitives in one FAMILY, the two parts with the same terminal layout
+(count, dco class, parmIndex, termBounds) and the node with that layout too, and every terminal of
+a type the family takes alike:
+
+| family | primitives | terminal types |
+|---|---|---|
+| arithmetic | Add, Subtract, Multiply | plain numerics - no timestamp (ts - ts is DBL), no unit (Multiply combines units) |
+| incrementDecrement | Increment, Decrement | plain numerics |
+| ordering | Greater?, Less?, Greater Or Equal?, Less Or Equal? | numeric, boolean, string |
+| equality | Equal?, Not Equal? | numeric, boolean, string - apart from ordering, since they also take refnums |
+| compareToZero | Greater Than 0? ... Not Equal To 0? | numeric, boolean (Equal To 0? carries no primIndex and pairs with none) |
+| logic | And, Or, Exclusive Or, Not And, Not Or, Not Exclusive Or | boolean, integers. And, Exclusive Or, Not And and Not Exclusive Or pair; Or (10-pixel terminals) and Not Or (one 25 high) pair with none |
+
+**What the file route refuses** (`fileRouteSkipped.reason`): `dryRun`; `fileKind` (a `.vim`);
+`occurrences` (unreadable); `unknownPrimitive`; `primitiveNotFound`; `notOneFamily` (a conversion,
+Add -> Divide); `shapeDiffers`; `termTypes`; `occurrenceRange`; `occurrenceOrder` - `occurrences`
+picking SOME of several matches, because LabVIEW's traversal order is not heap order: the dry run
+listed two `Add` nodes as (159, 100), (104, 120) that stand in the heap the other way round (and 6
+pixels up and left: LabVIEW's position is not the node's `bounds`); `viInMemory`; `noDonor`.
+
+**Measured result** (branch build, LabVIEW 2026, 2026-12-06): on Base, `Add` -> `Subtract` and
+`Less?` -> `Greater Or Equal?` gave, node by node, the same primitives, primIndex, dco classes,
+termBounds and wires as LabVIEW's saves. On a probe composed into a project pinned to 20.0
+(`Prim File.vi`: two Add in a chain, Greater?, two And in a chain) three file-route calls replaced
+2 Add, 1 Greater? and 2 And, each 0.4-0.5 s with no LabVIEW; the VI stayed 20.0, `lvai_exec_state`
+read 1, and a run gave the new answers (x 5, y 3: sum (5-3)-3 = -1, `Less?` false; a false, b true:
+Exclusive Or chain true where And gave false). Exclusive Or -> Or and `occurrences` "1" of two
+were refused with `route: "file"`, the file unchanged.
+
+The file route does not read executability (no LabVIEW); a pair it takes keeps every wire and type,
+so a VI executable before is executable after - `lvai_exec_state` confirms it. `brokenBefore` and
+`allowBroken` apply to LabVIEW's route. A backup is kept (`backupPath`).
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/replace-primitive/` (`Base.vi`, LabVIEW's
+`Swap1.vi` and `Swap3.vi`, the 20.0 `Prim File 20.vi`), `Tools/ReplacePrimitiveFileRouteTests.cs`.

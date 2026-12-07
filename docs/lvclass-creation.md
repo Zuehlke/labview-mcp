@@ -497,6 +497,11 @@ new class's name, so a donor blob is a legitimate way to get an empty-cluster cl
 longer produces any of what follows; it is here so the failure is recognisable, and because the
 derivation at the end is the specification anyone would need to lift the limit after all.
 
+*Added 2026-12-06:* this section is about a control BUILT from a source VI. An EXISTING private
+data control edited with its data space dropped is another case: it loads, and LabVIEW derives the
+data space on load and writes it back on its next save. `lvai_bind_class_fields`' file route
+depends on that (§10h).
+
 Every class the old route produced carried a private data control that LabVIEW reported normally
 and refused to compile:
 
@@ -1958,6 +1963,36 @@ under the owner's folder may have changed (`otherFilesChanged`).
 
 ### 10c. `lvai_set_vi_descriptions` - VI descriptions without a regeneration
 
+**Since 2026-12-05 the default route writes the FILE, with no LabVIEW** (`route: "file"`): the
+description is the VI's `STRG` resource and nothing else, so the tool extracts the VI with
+pylabview, sets `STRG` (`scripts/pylv-set-description.py`: CP1252, CRLF, through the composer's
+MacRoman mapping, a CR carried as `&#13;` because XML element text turns it into LF), strips
+compiled code, rebuilds beside the VI and copies over it. Measured that day on a VI kept for
+LabVIEW 20.0: a two-line text with umlauts, a degree sign and an en dash landed byte for byte
+(`Gr\xf6\xdfe in \xb0C \x96 first line\r\nSecond line`), the file stayed 20.0, and LabVIEW 2026
+read the text back unchanged (`descriptionBefore` of a LabVIEW-route call on the same file). The
+same LabVIEW-route call then saved the file as 26.0 (`saveVersionCheck`: was 20.0) - the reason
+for the file route. It needs no closed project; a VI LabVIEW holds in memory is skipped
+(`viInMemory`, nothing written), because LabVIEW's next save of it would write the old text back.
+Over raw stdio with the branch build the same day: one VI in 1.0 s (`verified`, `iconUnchanged`, still 20.0), and LabVIEW then read it as executable. A VI `lvai_exec_state` had read was NOT held afterwards (its helper closes the reference), so the second write went through; the `viInMemory` refusal itself is covered by `ViDescriptionFileRouteTests` only. `route: "labview"` is the route below, unchanged. The layout measurements in
+`docs/diagram-layout.md` that used this tool "to have LabVIEW load and save" a VI used the LabVIEW
+route - with the default now the file, such a check needs `route: "labview"`.
+
+**A VI that never had a description has NO `STRG` block** (measured 2026-12-06). The cold ATM
+build (`docs/cold-build-atm-pc-cold-1.md` §3.3) set the description of the grafted CLD template
+(saved by LabVIEW 17) and the file route answered `writeFailed`, "NO STRG: the bundle has no
+description section 0" - the script only replaced an existing section; the LabVIEW route wrote it.
+Such VIs are common: about 1 300 of 3 000 small `vi.lib` VIs carry no `STRG` tag in their block
+map. Since that day the script creates the block where LabVIEW's own save puts it - after `BDPW`,
+before `ICON`, read from the same VI after the LabVIEW route had set its description. Verified on a
+fresh copy of the template: the file route answered `verified`, `iconUnchanged`, the VI stayed 17.0
+and executable, and after a LabVIEW save of it (`lvai_layout_diagram route: "labview"`) the
+re-extracted `STRG` still held the text - LabVIEW read the created block. Test:
+`ViDescriptionFileRouteTests.A_VI_without_a_description_block_gets_one` (`Lever\Pry.vi`, a
+fixture with no `STRG`).
+
+The LabVIEW route (the only one until 2026-12-05):
+
 A description edit used to be a full regeneration, which costs `Error 1357`, the whole swap cycle
 and an icon reset for one sentence (CLAUDE.md). `{LV.VI}` `VI Description` plus `Save.Instrument`
 changes the description and nothing else. The route was measured by a field run on 2026-10-12 with
@@ -2121,3 +2156,319 @@ for a `.vi` in 10d, and the `callersNotLoaded` and `projectActive` guards.
   write and save, verified from the files.
 - **The fork read the resource blocks through `ViIconLayers`**, part of its icon tools. That reader
   is now `RsrcMap.Blocks`, beside the block-type reader this repository already had.
+
+### 10f. Description and folders written into the FILE (2026-12-05)
+
+**`lvai_set_class_description` and `lvai_move_to_folder` write the `.lvclass` / `.lvlib` with no
+LabVIEW by default** - unless LabVIEW holds the owner, and then they take the VI Server route of
+§10a/§10b as before, answering `route: "labview"` and `routeReason: "ownerInMemory"`. `route:
+"file"` refuses a held owner (`ownerInMemory`, nothing written); `route: "labview"` is the old
+route. The file route needs no project and no LabVIEW, and it keeps a pinned save version, because
+it changes nothing but the description or the items moved.
+
+**Held** means one of two things, both read before the write (`OwnerMemoryGuard`):
+- LabVIEW holds the owner's path or a member's path in memory (loading a class loads every member);
+- the ACTIVE project lists the owner (a project loads the libraries it lists, though not their
+  VIs).
+
+A held owner is saved again by LabVIEW later, for example when its project closes, and that save
+would write the old state back. So the orchestrator's library step (`lvai_move_to_folder` with the
+project open, `docs/orchestrator-brief.md`) still goes through VI Server, unchanged.
+
+**What LabVIEW's save writes**, measured that day by a diff before and after the VI Server route.
+The subjects were `Driver.lvclass` (an LMock evaluation project) and `Dosing Line.lvlib` (a cold
+build), both kept for 20.0, saved by LabVIEW 2026 (`C:\Temp\LVMCP_Owner_20261205`):
+- **The description** is the top-level `NI.Lib.Description` property, placed in name order among
+  the properties (before `NI.Lib.Icon`). The file is UTF-8, as is everything else in it: `ö` is
+  `C3 B6` on disk. The text is XML-escaped (`&amp; &lt; &gt;`) and a line break is CRLF. The
+  CP1252 limit of §10a is LabVIEW's memory, not the file.
+- **A moved member** lands in its folder in name order, ignoring case: `High Flow.vi` before
+  `Scale Flow.vi`. A NEW folder lands in the root the same way: `Alpha` before `API`, `Format`
+  before `Helpers`. The private data control stays first.
+- **A folder left empty** is written self-closed, `<Item Name="UI" Type="Folder"/>`.
+- **The class save also changed what nobody asked for.** It dropped `NI.Lib.SourceVersion`,
+  re-flattened `NI.LVClass.FlattenedPrivateDataCTL` in LabVIEW 2026's form, and rewrote the
+  Geneology's line breaks as CR CR LF. `LVVersion` stayed `20008000`. The library save changed
+  only what was asked.
+
+`OwnerXmlEdit` edits the TEXT, never a re-serialised XML document, so every byte it does not touch
+stays as it was. Measured against LabVIEW's saves on fresh copies of the same two files:
+
+| | file route | LabVIEW route |
+|---|---|---|
+| the library after a description and four moves (two of them into new folders) | byte-identical to LabVIEW's file | - |
+| the class after a description and a move of two members into a new folder | exactly those changes, nothing else | plus the three unasked changes above |
+| loaded by LabVIEW afterwards | description read back exactly (`descriptionBefore` of a LabVIEW-route call); Create.vi, Scale Flow.vi, Dosing Main.vi executable | - |
+| time per call | 0.2 - 0.9 s | 1.3 - 12 s (the first call generates and opens) |
+| with the project open | default route fell back to VI Server; `route: "file"` refused | - |
+
+Each write is verified from the file re-read as XML, and on a mismatch the old bytes go back.
+Tests: `Infra/OwnerXmlEditTests.cs`; fixtures `tests/LabVIEWMCP.Tests/Fixtures/owner-edit/` (the
+library as it was, and as LabVIEW saved it after the first three and after all five edits).
+
+**`lvai_set_owner_icon` without `applyToMembers` writes `NI.Lib.Icon` into the file too** since
+2026-12-06 (`docs/class-icons.md` §9c). Until that day this paragraph said it stayed on LabVIEW
+because neither format was written by our code. `applyToMembers` still goes to LabVIEW.
+
+### 10g. `lvai_add_to_class` in the FILE (2026-12-06)
+
+**`lvai_add_to_class` writes the membership into the files with no LabVIEW by default.** If LabVIEW
+holds the class or any file the add changes, it takes the route of §10d instead, answering
+`route: "labview"` and `fileRouteSkipped`. `route: "file"` refuses that case instead; `route:
+"labview"` is the old route. The file route needs no project open, no `callerPaths` (the offline
+scan of §10d supplies the callers and the file route rewrites them) and no LabVIEW, and it keeps a
+pinned save version. Until that day §10d was the only route: it needed the project active, every
+caller named and opened, and it saved in the running version.
+
+**What LabVIEW writes on the add**, read off a probe that day: `Mode.ctl` (a typedef enum) and
+`Helper.vi` added to `Pump.lvclass` in a folder `Types`, with `Use.vi` outside the class calling
+both and saved afterwards. The files were extracted with pylabview before and after
+(`C:\Temp\LVMCP_AddCls_20261206`):
+- **The `.lvclass`** gets an `<Item>` per file, with `NI.ClassItem.*` properties. A BARE item is
+  enough: LabVIEW fills the properties in on its next save (measured on 2026-11-29 too, for
+  composed class methods).
+- **Each added file** gets a `LIBN` block naming the class.
+- **Every typedef of an added `.ctl`** gets the labels `[Pump.lvclass, Mode.ctl]` instead of
+  `[Mode.ctl]`, in EVERY file that holds it: the `.ctl` itself, the class's members and the
+  callers.
+- **A link record from a file OUTSIDE the class to an added file** (`VIVI`/`VICC` in `LIvi`, `TDCC`
+  in `LIfp`, `IUVI` in `LIbd`) gets the class in its qualified name, `[Pump.lvclass, Helper.vi]`.
+  Where the record carries a library path (`VILSPathRef`, `ZeroFill` before), that path becomes a
+  path to the class file relative to the file: `["", "Pump", "Pump.lvclass"]`, where `""` is one
+  level up.
+- **A link between two members** keeps the bare name.
+- **The project close** drops the items' own `.lvproj` entries, because they are listed through
+  the class now (`movedIntoLibraryOrClass`).
+
+LabVIEW ALSO wrote two things the file route does not: a `VILB` link to the class, and in a member
+VI a `VICC` link to the class's private data control. Composed class methods carry neither and
+load. LabVIEW writes both on its next save of the member.
+
+**A caller left unpatched is not visible from the session.** LabVIEW relinks on load: in the probe
+an unpatched `Use.vi` was executable and its Mods bitsets were clear. So `exec_state` cannot tell a
+rewritten caller from a forgotten one, and the test compares the FILES with LabVIEW's.
+
+**The route** (`OwnerMembershipFileRoute`, shared with `lvai_add_to_library` since the same day, `docs/library-creation.md` §8; `scripts/pylv-add-to-class.py`):
+1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`, as in §10f) or any file it would
+   change (`StaleInMemoryGuard`).
+2. Each file it changes is extracted, patched by the script and rebuilt with its compiled code
+   stripped. These are the items (`LIBN` plus their own links), the class members that link to an
+   item, and the callers the scan found.
+3. The `.lvclass` gets bare `<Item>`s in name order, moved into `folder`
+   (`OwnerXmlEdit.AddItems`, the text edit of §10f).
+4. Everything it touches is backed up first. Then it drops the items' entries from the `.lvproj`
+   where that project lists the class, or a library that holds it (see the end of this section).
+5. It verifies by re-reading the files: each item at its place, each item's `LIBN` naming only the
+   class, no member lost, and each caller still linking. On a mismatch everything goes back.
+
+| | file route | LabVIEW route (§10d) |
+|---|---|---|
+| owner, link names and paths, typedef labels in `Mode.ctl`, `Helper.vi`, `Use.vi` | equal to LabVIEW's files (`AddToClassFileRouteTests`) | - |
+| loaded afterwards | members listed as `Pump.lvclass:Helper.vi`, `Pump.lvclass:Mode.ctl`; `Use.vi` ran (`Mode` = Voltage -> 1) | - |
+| project closed afterwards | `movedIntoLibraryOrClassCount` 0, nothing left to drop | drops the entries on close |
+| time | 1.5 s | needs the project active and the callers opened |
+
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-to-class/` (`before` as composed, `labview` as
+LabVIEW's add and caller save left the three files).
+
+**A class inside a library is named by the whole chain (2026-12-07).** Until that day, step 2
+wrote `LIBN` with the class alone, `Rack.lvclass`, and the verify in step 5 checked exactly that. In
+the second branch acceptance (`docs/acceptance-branch-composer-tidy-icon-2026-12-07b.md`, G3),
+`Rack.lvclass` lived in `Lab.lvlib`. After `add_to_class` of `Rack Helper.vi`, the answer said `ok`
+and `verified`, yet the class broke and so did every member and caller: "Missing subVI
+Lab.lvlib:Rack.lvclass:Rack Helper.vi", "Owning library has blocked execution".
+
+A member that LabVIEW saved (`Total.vi`) lists both levels, outermost first: `<Library>Lab.lvlib`,
+`<Library>Rack.lvclass`. A caller's qualified name carries the same chain. The route now reads that
+chain from `NI.Lib.ContainingLib`/`ContainingLibPath`, upward from the owner file
+(`OwnerMembershipFileRoute.OwnerChain`). It passes the chain as `ownerChain` to
+`scripts/pylv-add-to-class.py`, which uses it for `LIBN`, the qualified-name prefix and the typedef
+labels. The verify compares `LIBN` with the whole chain.
+
+A caller that already spells the full name counts as linking. Before this, it read "no link record
+named an item", and the route undid the add. `lvai_remove_from_library` passes the chain too.
+
+Fixture: `tests/LabVIEWMCP.Tests/Fixtures/add-to-nested-class/` holds the real pre-add files and
+`labview/Total.vi` as the reference. Without the chain the test fails, and so does the route's own
+verify.
+
+**The project entry follows the chain too (2026-12-07, G5).** A project lists such a class through
+its library, not by itself. Step 4 dropped the items' entries only where the project listed the
+class, so after an `add_to_class` into `Demo.lvlib:Box.lvclass` (`C:\Temp\LVMCP_FixDemo`) the
+project still listed `Box Helper.vi` loose, beside the class that now owned it
+(`projectEntriesDropped: []`). LabVIEW's next save of the project dropped it
+(`movedIntoLibraryOrClass`); until then the file was listed twice. Step 4 now drops the entries
+where the project lists any owner in the chain (`OwnerMembershipFileRoute.OwnerChainPaths`).
+Measured on a copy of that project, reset to before the add: `projectEntriesDropped` named the
+helper, and the project opened with every VI executable. The test is
+`A_class_inside_a_library_gets_the_whole_owner_chain` (the fixture's `P.lvproj` lists the library
+and the helper, as Accept2's did), plus
+`Project_entries_go_where_the_project_lists_a_library_that_holds_the_class`.
+
+### 10h. `lvai_bind_class_fields` in the FILE (2026-12-06)
+
+**`lvai_bind_class_fields` binds the typedefs into the `.lvclass` with no LabVIEW and no project by
+default.** It answers `route: "file"`. It takes LabVIEW's route (export, `Replace`, import) where
+LabVIEW holds the class: an active project that lists it counts, as in §10f. It does the same for a
+field that is a styled control or not of the typedef's type, and for a `force` bind of a
+non-typedef. Each of those answers `route: "labview"` with `fileRouteSkipped`. `route: "file"`
+refuses those cases instead; `route: "labview"` is the old route. Until that day LabVIEW's route was
+the only one: the project had to be open and active, and it stayed open.
+
+**What LabVIEW writes on the bind**, read off a probe that day. `Pump.lvclass` had the fields
+`Gain` (DBL), `Mode` (U16) and `Rate` (DBL). `Gain` was bound to `Gain.ctl` (DBL) and `Mode` to
+`Mode.ctl` (U16). The private data control was decoded (`scripts/pylv-class-privatedata.py
+decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
+- **On the panel**, each element of the cluster becomes a typedef HOLDER, in the same shape as a
+  bound pane control (`docs/typedef-constants.md` §3d): the old label, the body with `partID` 8010,
+  and an annex with `rsrcID` 3403. The holder keeps the element's place in `zPlaneList`, and
+  `ddoList` names the holder's uid.
+- **Links:** a `TDCC` per `.ctl` in `LIfp/FPHP` with the holder's uid as offset, and a `VICC` per
+  `.ctl` in `LIvi` (a `.ctl` keeps them in `LVCC`). A VI's pane bind writes no `VICC`; this one
+  does. Both paths count from the CLASS AS A FOLDER: `Pump.lvclass\Pump.ctl` to `..\..\Gain.ctl`,
+  written as `["", "", "", "Gain.ctl"]`.
+- **Types:** the cluster's heap types and the pane's `TypeDef(Pump.lvclass, Pump.ctl)` carry each
+  bound element as `TypeDef(Gain.ctl)` around the old type, its label kept. The `VICC` types are
+  first in the consolidated list, before `CONP`'s.
+- **The data space** (`TM80`, `DFDS`) was recomputed, with a new cluster and TypeDef entries.
+- **The class file:** `NI.Lib.Version` stayed at 1.0.0.1 and the entry count at 2, but the LAST
+  `NI.LVClass.Geneology` entry was REWRITTEN (327 -> 371 bytes): each bound field's descriptor
+  became a TypeDef of its `.ctl` around the old type, and the class TypeDef carries the new
+  `Flag1`. The index map, the defaults and the parent section stayed. Until 2026-12-06 (evening)
+  this said the version went to 1.0.0.2 and an entry was appended (327 -> 599, count 2 -> 3); the
+  saved fixture (`bind-class-fields/labview`) shows the rewrite, and `ClassGeneology.ReplaceLast`
+  reproduces it byte for byte from the class before and LabVIEW's control (`ClassGeneologyTests`).
+- `InStBit23` was set on the control (a VI's edit sets `InStBit13`). The top TypeDef's `Flag1`
+  changed (`0xE73B2179` -> `0xE73B21A0`): the type's modification time (§10i), in the control and
+  in the rewritten history entry alike.
+
+**What the file route does NOT reproduce, and why that is enough:**
+- **The data space and compiled code** (`VICD`, `TM80`, `DFDS`, `CCST`, `LIds`, `GCDI`) are
+  DROPPED. LabVIEW's control with exactly these dropped loaded. Accessors generated afterwards
+  were executable, and LabVIEW's next save of the class wrote every block back with the bindings
+  kept. §2a and `pylv-class-privatedata.py` call the type space "compiler output". They are still
+  right that it cannot be synthesised from a source VI. Leaving it out of an existing control is
+  a different case: LabVIEW derives it on load.
+- Nothing else. **Version, Geneology and `Flag1` are written as LabVIEW's bind writes them** (since
+  2026-12-06, evening): the version kept, the last history entry rewritten with the bound types,
+  `Flag1` set to the time of the bind in the control and in that entry - the history equal to
+  LabVIEW's but for those four bytes. Until then the route KEPT history and `Flag1`; that class
+  loaded and its accessors were executable, but its control and history then disagreed with what
+  LabVIEW writes, and an ADD that kept `Flag1` was seen to mislead LabVIEW (§10i).
+- **Fallbacks.** Where the last entry cannot be found or read (`ClassGeneology.ReplaceLast`
+  refuses - also when the entry for the class's fields is not the history's LAST), the bind keeps
+  history and `Flag1` as the earlier route did (`historyKeptBecause` says why). Where the written
+  class does not read back bound (`verifyFailed`), the backup goes back and LabVIEW's route does
+  the bind (`fileRouteSkipped`; refused under `route: "file"`).
+
+**The route** (`ClassBindTools.BindInFileAsync`; `scripts/pylv-bind-typedef.py`, mode
+`classFields`):
+1. It refuses if LabVIEW holds the class (`OwnerMemoryGuard`) or a source is no typedef.
+2. It unwraps the control from `NI.LVClass.FlattenedPrivateDataCTL` and extracts it.
+3. The script drops the data space and writes holders, types, `TDCC`, `VICC` and `FPEx`. It
+   refuses a nested field, a styled control, a type mismatch, a library-owned or nested typedef,
+   and an array (`CANNOT BIND (<kind>)`).
+4. It rebuilds the control and wraps it again under the CLASS'S OWN header (`LvClass.Rewrap`:
+   the first 29 bytes kept and the length rewritten).
+5. It writes the class text with that property and the history changed, after a backup. It reads
+   the saved fields back: each asked field must be a TypeDef of its `.ctl` and every other field
+   as before. Otherwise the backup goes back and LabVIEW's route takes over.
+
+| | file route | LabVIEW route |
+|---|---|---|
+| fields, links, link paths, pane type | equal to LabVIEW's (`BindClassFieldsFileRouteTests`) | - |
+| loaded afterwards | `lvai_describe_class` `isTypedef` true for both; all six accessors generated afterwards executable, with `TDCC` links to `Gain.ctl` / `Mode.ctl`. With the rewritten history (2026-12-06, evening): accessors for Gain and Mode, then LabVIEW's provider ADDED two fields (it appended 1.0.0.2 after our entry) and built their accessors - all eight executable | - |
+| version, Geneology | version kept, last entry rewritten: LabVIEW's but for `Flag1` | the same |
+| time | 1.3 s, no LabVIEW | project open and active, three helpers |
+
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/bind-class-fields/` (`before` as `lvai_create_class` and
+`lvai_create_typedef` left it, `labview` as LabVIEW's bind left the class).
+
+### 10i. `lvai_add_class_field` in the FILE (2026-12-06)
+
+Scalar fields are added with no LabVIEW and no project by default. The private data control keeps
+the save version it already has (see "In a pinned project" below). Anything the route does not take goes to LabVIEW's provider, and `fileRouteSkipped` says
+why. `route: "file"` refuses instead (`fileRouteRefused`), and `route: "labview"` skips the file
+route.
+
+**What LabVIEW writes on an add**, read off two adds that day. `Pump.lvclass` had `Gain`, `Mode`
+and `Rate`. LabVIEW added `string.Hersteller,int32.Baujahr` (1.0.0.2), then
+`double.Faktor=1.5,string.Name=abc,bool.On=true,path.Datei` (1.0.0.3):
+- **The private data control** gets the new elements. In its head only the Signature, the hashes
+  and the `RTSG` Guid change. The class link (`LIvi`) stays as it was.
+- **`NI.Lib.Version`** counts up its last part.
+- **`NI.LVClass.Geneology`** gains one entry: the version, every field's type descriptor and the
+  class TypeDef, a map from each field to its previous index (-1 for a new one), and the new
+  defaults flattened. `ClassGeneology` writes that entry byte for byte as LabVIEW did on both adds
+  (`ClassGeneologyTests`). The header rule was checked on 22 classes.
+- **The TypeDef's `Flag1` is a TIMESTAMP**: the time the type last changed, in LabVIEW seconds since
+  1904 UTC. LabVIEW's three values that day, `0xE73B2179`, `0xE73B36A9` and `0xE73B3B0F`, decode to
+  14:28:09, 15:58:33 and 16:17:19 UTC, the times of the creation and the two adds. The bind of §10h
+  moved it by 39 s (`0xE73B21A0`). Until that day this document called it "a rule not known here".
+
+**`Flag1` must move on.** The first file route KEPT the old `Flag1`, as §10h's bind does. The class
+loaded and its existing accessors stayed executable. LabVIEW's provider even built accessors for
+the new fields. But for a new STRING field it built `Read Hersteller.vi` around an `Unbundle By
+Name` of the FIRST field (`Gain`), and both Hersteller accessors were broken (double wired to
+string). The integer field beside it was fine. This was reproduced with the string field alone,
+and also with the two fields in reverse order. LabVIEW's own class at 1.0.0.2 gave executable
+Hersteller accessors in the same run. With `Flag1` set to the time of the add, all six accessors
+were executable. So the type was taken for the old one while its timestamp was unchanged. The
+bind of §10h moves `Flag1` too, as LabVIEW's does, since the evening of that day.
+
+**The route** (`ClassFieldTools.AddInFileAsync`; `scripts/pylv-class-add-fields.py`):
+1. It refuses an object field, a default the history cannot flatten (a timestamp, a non-empty
+   path, a non-ASCII string; `ClassGeneology.FlattenDefault`), a class LabVIEW holds
+   (`OwnerMemoryGuard`), and a class whose existing fields are not all plain scalars (a typedef
+   field, a cluster, an array).
+2. It unwraps the private data control. The reader exports it as a VI, because a `.ctl` export
+   omits the panel control. The new fields are appended to the cluster's type and value literals.
+   The reader's notes are dropped: it notes a control with no diagram terminal as a loss.
+3. That cluster is composed in the version the private data control is ALREADY saved in
+   (`AixmlComposer.WriteRelease`), and made a typedef (`pylv-compose-ctl.py`).
+4. `pylv-class-add-fields.py` grafts it onto the OLD control. The old control keeps its head, its
+   class link and its diagram. It takes the panel heap, the type tables and the font table from
+   the composed one. The TypeDef gets the class's two names and a new `Flag1`. The data space is
+   dropped, as in §10h.
+5. `NI.Lib.Version` is counted up and the Geneology entry appended. The class is written after a
+   backup, with only those three properties changed. It is verified from the file: the fields must
+   read as old + new, and the member count must be unchanged. Otherwise the backup goes back.
+
+| | file route | LabVIEW route |
+|---|---|---|
+| version, fields | equal to LabVIEW's (`AddClassFieldFileRouteTests`) | - |
+| Geneology | LabVIEW's byte for byte, but for `Flag1` (4 bytes) | - |
+| loaded afterwards | existing accessors executable; accessors for both new fields created by LabVIEW's provider, all executable | - |
+| time | about 1 s, no LabVIEW | project open and active, carrier and helper VIs |
+
+Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/add-class-field/` (`Pump-1.0.0.1` before, `-1.0.0.2`
+and `-1.0.0.3` as LabVIEW's adds left the class).
+
+**In a pinned project** (2026-12-07). Step 3 composed at the PROJECT's pin until that day, and the
+route refused when the composed control's version differed from the old one (`versionMismatch`).
+That refusal hit every class CREATED in a pinned project. NI's provider writes the private data
+control in the running LabVIEW's version even there: 26.0 in a project pinned to 25.0 (branch
+acceptance F4, `Config.lvclass`). So the file route never ran in such a project, and every add
+went to the provider. The provider left the class at 26.0 too, and `lvai_save_for_previous` does
+not cover `.lvclass` files. Since the evening of the same day, `lvai_create_class` and
+`lvai_create_interface` pin their scratch project to the user project's version. A class they
+create in a 25.0 project is now 25.0 throughout (`docs/save-version.md` §5). The route now composes in the control's own version. The class keeps
+the version it has, and the file route takes the add.
+
+Measured:
+- `Probe.lvclass` was created by the provider in a copy of `Accept.lvproj` (pinned 25.0), with its
+  control at 26.0. `int32.Retries=3` then went through the file route with no project: ok,
+  `route: "file"`.
+- A composed method and an outside caller were run and read Rate 10, Retries 3.
+- In an unpinned project the route had already worked before the fix.
+
+Test: `AddClassFieldFileRouteTests`, a class listed in a project pinned to 25.0.
+
+**Seen on the way, fixed the same evening:** `lvai_create_accessors` with an explicit `fromField`
+started every slice after the first at the number of fields WITH accessors. On a class with a
+field that has none (`Rate` here), that landed on a field just built, and NI's wizard built it
+again as `Read Baujahr 2.vi`. A slice now starts after the fields the one before was given
+(`ClassTools.NextSliceStart`, `AccessorSliceStartTests`); the count still decides whether a slice
+advanced, and `fromField` -1 still resumes from it. Measured after the fix: `fromField` 3,
+`fieldCount` 1 on Gain/Mode/Rate/Hersteller/Baujahr with accessors for Gain and Mode built two
+slices, `Read Hersteller.vi` and `Read Baujahr.vi`, no numbered copy.

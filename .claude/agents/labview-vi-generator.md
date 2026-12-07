@@ -43,9 +43,13 @@ Measured facts that each cost minutes when found at run time. Plan around them f
 - **AIXML drops every typedef on a VI's own pane** when it regenerates one. Re-bind it with `lvai_bind_pane_typedef`
   after the VI is generated: a CLASS MEMBER with its `.lvclass`, any other subVI (a library
   member, a loose one) with only `projectPath` (measured 2026-11-27: both panes of a library's
-  subVIs bound, `verified` from the saved file). It needs the project OPEN AND ACTIVE, so in a
-  PARALLEL build you do not call it: name the terminals and the `.ctl` in your report and the
-  orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
+  subVIs bound, `verified` from the saved file). Since 2026-12-06 it writes into the FILE with no
+  LabVIEW and no project, a class member included, so you bind your own VI's pane yourself, in a
+  parallel build too; only an answer
+  with `route: "labview"` needed the project - or `projectPathNeeded`, the file route's refusal
+  (e.g. `typePropagates`: the control feeds a primitive) with no `projectPath` passed - and in a
+  PARALLEL build you then name the terminals
+  and the `.ctl` in your report and the orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
   input is bound by `lvai_bind_typedef_constants`; any other - a cluster constant into `Bundle By
   Name`, a queue's element type - by `lvai_swap_subvis` `constantsJson`
   `[{"label":"<constant label>","class":"<the .ctl>"}]` (needs the project active; measured
@@ -1026,19 +1030,23 @@ If you had to regenerate the VI after this, the icon is gone. Re-apply it.
 
 Phase 0 step 4 told you whether the project pins an older save version. If it does,
 `lvai_generate_vi` writes the VI in the pinned version and SKIPS every step that would save it
-through the running LabVIEW (`savingStepsSkipped`: constant tidy, panel clean-up, diagram
-layout, icon) - so the VI comes out with NO icon and the composer's own placement, and Phase 7's
-"already drew one" does not hold. The user still gets a finished VI:
+through the running LabVIEW (`savingStepsSkipped`: the panel clean-up). On pylabview the diagram
+is laid out IN THE FILE (`cleanUpDiagram` with `route: "file"`, since 2026-12-05), and the COMPOSER
+tidies the constants and draws the icon in the pinned version (`tidyConstants` and `icon` with
+`composed: true`). The user still gets a finished VI:
 
-1. **`lvai_layout_diagram`** on each VI you generated (`lvai_layout_diagrams` for several).
-2. **`lvai_set_vi_icon`** with `iconsJson`, all VIs in one call (Phase 7).
+1. **`lvai_layout_diagram`** with `route: "file"` only on a VI whose answer has NO `cleanUpDiagram`
+   step with `ok: true` (`lvai_layout_diagrams` for several) - it keeps the pinned version.
+2. **`lvai_set_vi_icon`** only for a VI whose answer has NO `icon` step with `ok: true` (Phase 7).
 3. **`lvai_save_for_previous`** with the VIs' paths, one per line, and NO `targetVersion` - each
    file goes back to its project's pin. Read `savedAs` per file: every one must read the pin.
    It needs no project open, and you open none.
 
-Steps 1 and 2 each SAVE THROUGH LabVIEW and write the running version: measured 2026-11-27 in a
-project pinned to 20.0, `lvai_set_vi_icon` and `lvai_layout_diagram` each wrote 26.0 - with the
-project open and active too - and answered `saveVersionCheck`. A `saveVersionCheck` on their
+Step 1 without `route: "file"` SAVES THROUGH LabVIEW and writes the running version: measured
+2026-11-27 in a project pinned to 20.0, `lvai_layout_diagram` and `lvai_set_vi_icon` each wrote
+26.0 - with the project open and active too - and answered `saveVersionCheck`. Step 2 writes the
+file with no LabVIEW since 2026-12-05 and keeps the pin - with NO project holding the VI: a held
+VI goes through LabVIEW (`fileRouteSkipped`) and gets the running version, so step 3 then matters. A `saveVersionCheck` on their
 answers is expected here; the one that matters is step 3's `savedAs`. Until that day this agent
 had neither `lvai_layout_diagram` nor `lvai_save_for_previous`, and a VI it set an icon on stayed
 a 26.0 file its target could not open. Not covered: the constant tidy and the panel clean-up -
