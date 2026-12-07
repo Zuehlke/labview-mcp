@@ -151,8 +151,11 @@ with `route: "file"` it answers `fileRouteRefused` and writes nothing. Refused:
 - a typedef that a library owns, that holds a typedef, or that is an array;
 - a constant of another type, or one already bound (`alreadyBound`).
 
-The verdict is `coercedAfter` read from the file (§4a). Executability is not read: use
-`lvai_exec_state` for it.
+The verdict is `coercedAtBoundTerminals`, read from the file (§4a): no dot left on the terminals
+asked for, on any node of that call. Until 2026-12-07 the verdict was `coercedAfter`, every dot on
+the diagram. A bind that had bound every constant answered `ok: false` for dots on other calls (F7
+of the branch acceptance). Those dots are still listed in `stillCoerced` and `coercedAfter`, and
+LabVIEW's route judges the same way. Executability is not read: use `lvai_exec_state` for it.
 
 ### 3d. A VI's own PANE controls are bound IN THE FILE (2026-12-06)
 

@@ -84,9 +84,11 @@ internal sealed class TypedefTools(LvaiConnection connection)
         subViName is resolved first: a bare class-member name maps onto the one qualified name it
         matches; no match (`subViNotOnDiagram`) or several (`subViNameAmbiguous`) is refused before
         any edit, listing the diagram's names. `subViNameResolved` says which name was used.
-        THE VERDICT is `coercedAfter`/`stillCoerced` from a sweep over every subVI node, not the
-        per-terminal rows (wrong when one subVI is called twice). `coercedAfter: 0` is the proof;
-        null means the sweep could not run - conclude nothing.
+        THE VERDICT is a sweep over every subVI node, not the per-terminal rows (wrong when one
+        subVI is called twice): `coercedAtBoundTerminals: 0` - no dot left on the terminals asked
+        for, on any node of that call - is the proof; null means the sweep could not run -
+        conclude nothing. Dots elsewhere stay listed in `stillCoerced`/`coercedAfter` and do not
+        fail the bind.
         Finally broken wires are removed (`removeBadWires`), listed under `badWireCleanup`; a sink
         that lost its source makes `ok` false.
         """)]
@@ -325,9 +327,12 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var stillCoerced = dots?["calls"] is JsonArray calls
                 ? calls.OfType<JsonObject>().SelectMany(c => (c["terminals"] as JsonArray ?? []).OfType<JsonObject>()
                         .Where(t => (bool?)t["coercionDot"] == true && (bool?)t["intoVariant"] != true)
-                        .Select(t => $"{(string?)c["subVi"]}:{(string?)t["terminal"]}")).ToList()
+                        .Select(t => $"{(string?)c["subVi"]} / {(string?)t["terminal"]}")).ToList()
                 : null;
-            var ok = bound is { Count: > 0 } && stillCoerced is { Count: 0 };
+            // THE VERDICT IS THE BIND'S OWN TERMINALS: a dot elsewhere on the diagram made `ok`
+            // false although every constant asked for was bound (acceptance F7, 2026-12-07)
+            var atBound = stillCoerced?.Where(e => AtBoundTerminal(e, subViName, terminals)).ToList();
+            var ok = bound is { Count: > 0 } && atBound is { Count: 0 };
             return (Json.Document(new JsonObject
             {
                 ["ok"] = ok,
@@ -338,20 +343,23 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 ["route"] = "file",
                 ["bound"] = bound?.DeepClone(),
                 ["coercedAfter"] = stillCoerced?.Count,
+                ["coercedAtBoundTerminals"] = atBound?.Count,
                 ["stillCoerced"] = stillCoerced is null ? null : new JsonArray([.. stillCoerced.Select(s => (JsonNode?)s)]),
                 ["dotsNotReadBecause"] = dots is null ? dotsWhy : null,
                 ["backupPath"] = backup,
                 ["savedAs"] = SaveVersions.Of(file),
                 ["note"] = ok
                     ? "Written into the file with no LabVIEW and no project, as LabVIEW's Replace saves it: each " +
-                      "constant is a typedef instance linked to its .ctl, and the call's coercion dots are gone " +
-                      "(`coercedAfter: 0`, read from the file). The save version is kept. Executability was not " +
-                      "read: lvai_exec_state for that."
+                      "constant is a typedef instance linked to its .ctl, and the bound terminals carry no dot " +
+                      "(`coercedAtBoundTerminals: 0`, read from the file)" +
+                      (stillCoerced is { Count: > 0 } ? $"; {stillCoerced.Count} dot(s) elsewhere on the diagram remain " +
+                          "(`stillCoerced`) - not this bind's, so they do not make it fail" : "") +
+                      ". The save version is kept. Executability was not read: lvai_exec_state for that."
                     : stillCoerced is null
                         ? "Written, but the file's dot list could not be read (`dotsNotReadBecause`) - conclude " +
                           "nothing; lvai_coercion_dots reads it. backupPath is the file as it was."
-                        : "Written, but dots remain (`stillCoerced`) - from sources other than the constants named. " +
-                          "backupPath is the file as it was.",
+                        : "Written, but a bound terminal still carries a dot (`stillCoerced`, " +
+                          "`coercedAtBoundTerminals`). backupPath is the file as it was.",
             }), null, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
@@ -493,10 +501,14 @@ internal sealed class TypedefTools(LvaiConnection connection)
         // `alreadyClean` for constants it had just replaced. before/after cover every node.
         var stillCoerced = new JsonArray();
         foreach (var t in after ?? []) stillCoerced.Add(t);
+        // ...over the bind's OWN terminals: a dot elsewhere made `ok` false although every
+        // constant asked for was bound (acceptance F7, 2026-12-07)
+        var boundName = resolution?.Resolved ?? subViName;
+        var atBound = after?.Count(e => AtBoundTerminal(e, boundName, wanted));
 
         var result = new JsonObject
         {
-            ["ok"] = failed == 0 && after is not null && after.Count == 0,
+            ["ok"] = failed == 0 && atBound == 0,
             ["viPath"] = Path.GetFullPath(viPath),
             ["subViName"] = subViName,
             ["subViNameResolved"] = resolution?.Resolved,
@@ -504,6 +516,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             ["failed"] = failed,
             ["coercedBefore"] = before?.Count,
             ["coercedAfter"] = after?.Count,
+            ["coercedAtBoundTerminals"] = atBound,
             ["stillCoerced"] = stillCoerced,
             ["terminals"] = rows,
             ["helperViPath"] = helperVi,
@@ -526,11 +539,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         result["note"] = after is null
             ? "The VI was edited but the verifying sweep could not run, so NOTHING here says the " +
               "coercion dots are gone. Check with lvai_coercion_dots before believing this."
-            : failed == 0 && after.Count == 0
-            ? "A sweep over EVERY subVI call node reports no coercion dot left. That sweep is the " +
-              "verdict, not the per-terminal rows: the helper matches one node by name and cannot " +
-              "speak for a diagram that calls the same subVI twice. The VI was saved in place."
-            : "Coercion dots remain - see stillCoerced, which names every call node. The VI may " +
+            : failed == 0 && atBound == 0
+            ? "A sweep over EVERY subVI call node reports no coercion dot left on the bound terminals " +
+              "(`coercedAtBoundTerminals: 0`). That sweep is the verdict, not the per-terminal rows: the " +
+              "helper matches one node by name and cannot speak for a diagram that calls the same subVI " +
+              "twice. The VI was saved in place." +
+              (after.Count > 0 ? $" {after.Count} dot(s) elsewhere remain (`stillCoerced`) - not this bind's." : "")
+            : "Coercion dots remain on the bound terminals - see stillCoerced, which names every call node. The VI may " +
               "have been saved by the terminals that did succeed, so re-run rather than assuming " +
               "nothing changed.";
 
@@ -2161,6 +2176,20 @@ internal sealed class TypedefTools(LvaiConnection connection)
     /// `ok: false` - measured 2026-09-25 on the third TypedefAfterGDevCon build, where the agent had
     /// to find the qualified spelling by itself. A qualified request still matches only itself.
     /// </summary>
+    /// <summary>
+    /// Whether a sweep entry ("Name / terminal", or "Name [node 2] / terminal") is a dot on one of
+    /// the terminals a bind of <paramref name="subVi"/> asked for.
+    /// </summary>
+    internal static bool AtBoundTerminal(string entry, string subVi, IReadOnlyList<string> terminals)
+    {
+        var at = entry.LastIndexOf(" / ", StringComparison.Ordinal);
+        if (at < 0) return false;
+        var name = entry[..at];
+        var node = name.IndexOf(" [node ", StringComparison.Ordinal);
+        if (node >= 0) name = name[..node];
+        return MatchesSubVi(name, subVi) && terminals.Contains(entry[(at + 3)..], StringComparer.Ordinal);
+    }
+
     internal static bool MatchesSubVi(string nodeName, string requested) =>
         string.Equals(nodeName, requested, StringComparison.Ordinal)
         || (!requested.Contains(':') &&
