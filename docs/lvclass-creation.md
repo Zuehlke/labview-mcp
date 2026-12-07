@@ -1978,6 +1978,19 @@ Over raw stdio with the branch build the same day: one VI in 1.0 s (`verified`, 
 `docs/diagram-layout.md` that used this tool "to have LabVIEW load and save" a VI used the LabVIEW
 route - with the default now the file, such a check needs `route: "labview"`.
 
+**A VI that never had a description has NO `STRG` block** (measured 2026-12-06). The cold ATM
+build (`docs/cold-build-atm-pc-cold-1.md` §3.3) set the description of the grafted CLD template
+(saved by LabVIEW 17) and the file route answered `writeFailed`, "NO STRG: the bundle has no
+description section 0" - the script only replaced an existing section; the LabVIEW route wrote it.
+Such VIs are common: about 1 300 of 3 000 small `vi.lib` VIs carry no `STRG` tag in their block
+map. Since that day the script creates the block where LabVIEW's own save puts it - after `BDPW`,
+before `ICON`, read from the same VI after the LabVIEW route had set its description. Verified on a
+fresh copy of the template: the file route answered `verified`, `iconUnchanged`, the VI stayed 17.0
+and executable, and after a LabVIEW save of it (`lvai_layout_diagram route: "labview"`) the
+re-extracted `STRG` still held the text - LabVIEW read the created block. Test:
+`ViDescriptionFileRouteTests.A_VI_without_a_description_block_gets_one` (`Lever\Pry.vi`, a
+fixture with no `STRG`).
+
 The LabVIEW route (the only one until 2026-12-05):
 
 A description edit used to be a full regeneration, which costs `Error 1357`, the whole swap cycle

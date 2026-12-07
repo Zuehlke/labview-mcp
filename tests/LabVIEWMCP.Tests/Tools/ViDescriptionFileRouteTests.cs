@@ -4,6 +4,7 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Infra;
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -56,6 +57,32 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         Assert.Equal(iconBefore, ViFile.IconHash(vi));
         Assert.Equal(version, SaveVersions.Of(vi));
         Assert.False(BulkTools.ContainsCompiledCode(vi));
+    }
+
+    /// <summary>
+    /// A VI that never had a description carries NO STRG block. The cold ATM build of 2026-12-06
+    /// set the grafted CLD template's description and got `writeFailed`, "NO STRG: the bundle has
+    /// no description section 0"; the script now creates the block where LabVIEW's save puts it.
+    /// Pry.vi is such a VI as LabVIEW saved it (no STRG in its block map).
+    /// </summary>
+    [Fact]
+    public async Task A_VI_without_a_description_block_gets_one()
+    {
+        if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null) return;
+        var vi = Path.Combine(_dir, "Pry.vi");
+        File.Copy(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "basic-interfaces",
+                               "Lever", "Pry.vi"), vi);
+        Assert.DoesNotContain("STRG", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(vi)));
+        var version = SaveVersions.Of(vi);
+        var iconBefore = ViFile.IconHash(vi);
+
+        var answer = JsonNode.Parse(await new ViDescriptionTools(null!)
+            .SetViDescriptionsAsync(Entries(vi, "Pries with the lever.\nSecond line.")))!;
+
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("Pries with the lever.\r\nSecond line.", ViFile.Description(vi));
+        Assert.Equal(iconBefore, ViFile.IconHash(vi));
+        Assert.Equal(version, SaveVersions.Of(vi));
     }
 
     [Fact]
