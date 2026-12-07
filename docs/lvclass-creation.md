@@ -2240,9 +2240,12 @@ both and saved afterwards. The files were extracted with pylabview before and af
 - **The project close** drops the items' own `.lvproj` entries, because they are listed through
   the class now (`movedIntoLibraryOrClass`).
 
-LabVIEW ALSO wrote two things the file route does not: a `VILB` link to the class, and in a member
-VI a `VICC` link to the class's private data control. Composed class methods carry neither and
-load. LabVIEW writes both on its next save of the member.
+LabVIEW ALSO wrote a `VILB` link to the class in each added file - written by the file route too
+since 2026-12-07, equal to LabVIEW's in the fixture (`AddToClassFileRouteTests`) - and in a member VI
+a `VICC` link to the class's private data control, which the file route does not write; LabVIEW
+writes it on its next save of the member. Until 2026-12-07 this paragraph said the same of `VILB`,
+and that cost the access scope: without it LabVIEW did not enforce a private scope (issue #184,
+`docs/library-creation.md` §8b). Not measured: a private class member added on the file route.
 
 **A caller left unpatched is not visible from the session.** LabVIEW relinks on load: in the probe
 an unpatched `Use.vi` was executable and its Mods bitsets were clear. So `exec_state` cannot tell a

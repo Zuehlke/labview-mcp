@@ -230,8 +230,9 @@ LabVIEW's route, and the project was closed. `Inner.vi` and `Use.vi` both call `
 (`docs/lvclass-creation.md` §10g), with the library's name in place of the class's:
 - **The `.lvlib`** gets a bare `<Item Name="Helper.vi" Type="VI" URL="../../Helper.vi"/>` per file,
   in name order. A private item carries `NI.LibItem.Scope` 2 as its one property (§4).
-- **Each added file** gets a `LIBN` block naming `Lib.lvlib`, plus a `VILB` link that the file route
-  does not write.
+- **Each added file** gets a `LIBN` block naming `Lib.lvlib`, plus a `VILB` link to the library
+  file. The file route writes that link too since 2026-12-07; until then it did not, and a private
+  scope was not enforced without it (§8b).
 - **Every typedef of `Mode.ctl`** gets the labels `[Lib.lvlib, Mode.ctl]`, in all four files.
 - **`Use.vi`, outside the library**, gets `[Lib.lvlib, Helper.vi]` / `[Lib.lvlib, Mode.ctl]` in its
   link records. Its `TDCC` and `IUVI` also get a library path `["", "Lib", "Lib.lvlib"]`.
@@ -299,6 +300,34 @@ would read them relative to a loose file's name. That is the case in which LabVI
 
 `VILinkField4` was 2 on the `VIVI` records after LabVIEW's re-save and 1 after its add (the fixture).
 The script leaves it, and both runs above read 1.
+
+### 8b. A private scope needs the member's `VILB` link (2026-12-07, issue #184)
+
+**The symptom** (reported in issue #184 on LabVIEW 2025, reproduced here on 2026). A helper put into
+a library with `scope: "private"` on the file route stayed callable from a VI outside the library:
+the caller read `execState 1`. The same add on LabVIEW's route broke that caller with "This VI
+cannot access the referenced item in private scope". The answer was `ok` and `verified`, and every
+member was executable, so nothing showed it. A source-only member that nobody edits is never saved
+again, so the scope stayed open for good.
+
+**The cause.** The `.lvlib` (`NI.LibItem.Scope` 2) and the member's `LIBN` were LabVIEW's. Only the
+member's `VILB` link to the library file was missing, and §8 had left it to LabVIEW's next save.
+LabVIEW enforces the scope only when that link is there.
+
+**What the route writes now.** `scripts/pylv-add-to-class.py` writes the record as LabVIEW saved it
+in the fixtures: `VILB`, `LinkSaveFlag` 2, an empty `LinkSaveQualName`, a `LinkSavePathRef` with the
+owner's path relative to the file (`["", "Lib", "Lib.lvlib"]`), as the LAST record of the file's
+own list (`LVIN` for a VI, `LVCC` for a `.ctl`). It is equal to LabVIEW's for `Helper.vi` and
+`Mode.ctl` in both fixtures, library and class, and the file-route tests now compare it. The script
+answers `vilb` per file.
+
+| probe `C:\Temp\LVMCP_Issue184_20261207`, LabVIEW 2026 | caller outside the library |
+|---|---|
+| `HelperA.vi` private on the file route as it was, no `VILB` | executable (`execState 1`) - the bug |
+| `HelperB.vi` the same, then given the `VILB` record above, nothing else changed | broken: "This VI cannot access the referenced item in private scope" |
+
+Both members stayed executable. Not measured: a private CLASS member on the file route
+(`lvai_add_to_class` runs the same script, so it gets the record too).
 
 ## 9. `lvai_remove_from_library` in the FILE (2026-12-06)
 

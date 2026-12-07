@@ -3,8 +3,9 @@
 // (Fixtures/add-to-class: `before` as composed, `labview` as LabVIEW's add and caller save left
 // them): the owner each file names, the qualified names and library paths of the link records that
 // point at an added file, and the labels of every typedef of an added .ctl must be what LabVIEW
-// wrote. Not compared: what LabVIEW adds on any save of a member (the VILB link to the class, a
-// member VI's link to the private data control), the order of link records, type-table numbering.
+// wrote, and so must each added file's VILB link to the class (compared since 2026-12-07, issue
+// #184). Not compared: a member VI's link to the private data control, which LabVIEW adds on any
+// save, the order of link records, type-table numbering.
 // SKIPS where the bundled interpreter is missing.
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
@@ -64,7 +65,14 @@ public sealed class AddToClassFileRouteTests : IDisposable
             foreach (var record in main.Elements(block).Elements("Section").Elements().Elements())
             {
                 var names = record.Elements("LinkSaveQualName").Elements("String").Select(s => s.Value).ToList();
-                if (record.Name == "VILB" || names.LastOrDefault() is not ("Mode.ctl" or "Helper.vi")) continue;
+                if (record.Name == "VILB")
+                {
+                    // the link to the owner FILE: without it LabVIEW does not enforce the scope (#184)
+                    var path = record.Elements("LinkSavePathRef").Elements("String").Select(s => s.Value);
+                    facts.Add($"{block} VILB flag {(string?)record.Attribute("LinkSaveFlag")} tp {(string?)record.Element("LinkSavePathRef")?.Attribute("TpVal")} [{string.Join(",", path)}]");
+                    continue;
+                }
+                if (names.LastOrDefault() is not ("Mode.ctl" or "Helper.vi")) continue;
                 var library = record.Elements("VILSPathRef").Elements("String").Select(s => s.Value);
                 facts.Add($"{block} {record.Name} flag {(string?)record.Attribute("LinkSaveFlag")} [{string.Join(",", names)}] lib [{string.Join(",", library)}]");
             }
