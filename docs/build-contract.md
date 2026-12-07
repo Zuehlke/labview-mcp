@@ -422,3 +422,35 @@ non-default value; that failure says nothing about the test.
 
 Not measured: a class subject (not stubbed at all, 9), a `setup` VI that is itself still a stub,
 and a test run started while its subject is being written (the same `staleInMemory` race as 9).
+
+### 9d. The library at the START instead of the end (measured 2026-12-07; not adopted)
+
+The question: should the orchestrator create the library BEFORE the builders, so the stubs are
+members from the start, every caller and test is composed against the qualified name, and nothing
+is renamed after the last wave? Fixture `C:\Temp\LibFirst\`: `Scale\LF Scale.vi` and
+`Main\LF Main.vi` (calls LF Scale) both `owner: LibFirst.lvlib`, a `kind: test` entry for
+LF Scale, a minimal `LibFirst.lvproj`, no library on disk; pylabview, LabVIEW 2026 32-bit,
+`scripts/mcp_drive.py`, every answer and extract kept beside the contract (`out*.txt`, `x-*`).
+
+| step | result |
+|---|---|
+| `lvai_generate_contract_stubs` (library absent, 9b) | `LF Scale.vi` stubbed LOOSE; `LF Main.vi` skipped - nobody calls it |
+| `lvai_create_library` with both | library created, members `[]`, `itemFileMissing` for `LF Main.vi`: an UNSTUBBED VI cannot join at the start |
+| the same with the stub alone | `ok`; `plan` then answers no `ownerCreatedLater`, and `callAs` / the Call skeleton are `LibFirst.lvlib:LF Scale.vi` |
+| `lvai_generate_test` against the MEMBER stub | `ok`, route `direct`, call target `LibFirst.lvlib:LF Scale.vi`, executable |
+| real `LF Main.vi` (loose, Call `LibFirst.lvlib\3ALF Scale.vi`) against the member stub | `ok`, executable |
+| real `LF Scale.vi` over the member stub, bare `_name` | `ok`; still a member - `LIBN` LibFirst.lvlib and its `VILB` link (flag 2), from `LibraryMembership` (library-creation §5) |
+| Main and test `execState`; Main run; Caraya | 1, 1; `doubled` 42 for x 21; 2 tests, 0 failures; `verify` match |
+| `lvai_add_to_library` with `LF Main.vi` at the end | file route, 0.8 s; Main `LIBN` + `VILB`, its link to LF Scale stays qualified with `LinkSaveFlag` 0; execState 1, 42 |
+| Main regenerated as a member, bare `_name` | owner and `VILB` kept, sibling link qualified, flag 0 (LabVIEW's save writes it bare with 2, library-creation §8a); execState 1, 42; Caraya 2/0 |
+| `lvai_add_to_library` `scope: "private"` on the member LF Scale | refused, `itemAlreadyInLibrary` - a member's scope is not changed afterwards |
+
+So it WORKS with today's tools in the order stubs -> `lvai_create_library` with the stubs ->
+builders, and it changes nothing that can be measured: the end step it would save is the file
+route's 1 s, which rewrites every caller and test in the files (library-creation §8). It costs
+three things instead: a VI nobody calls is not stubbed and joins at the end anyway; a private
+member must be private from the start (`itemAlreadyInLibrary`), so a test outside the library
+could never be composed against it; and a library created after `lvai_generate_contract_stubs`
+makes it refuse every VI of that owner ("owned"). The library therefore stays the orchestrator's
+step after the last wave (CLAUDE.md). Not measured: the members loaded by a freshly started
+LabVIEW - every check above ran in one LabVIEW instance.
