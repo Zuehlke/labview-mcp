@@ -3480,9 +3480,15 @@ composer (`Composer.add_clfn`) registers the types, renumbers the uids, pairs a 
 with the n-th terminal of that name, and writes the NEXF record naming the new uid
 (`write_clfn_links`); a TpVal 1 path of more than one component is re-anchored on the composed
 file where the original's library is found. Without the instruction - a document from NI's
-export, or hand-written - the CLFN is still refused, now by name. NI's service ignores what
-stands after `</VI>` (`aixml-frontpanel-extension.md`). Writing a NEW CLFN from AIXML is not
-covered: the payload is LabVIEW's own object, not an authoring format.
+export - the CLFN is still refused, now by name. NI's service ignores what stands after `</VI>`
+(`aixml-frontpanel-extension.md`).
+
+**A NEW CLFN is DECLARED** (issue #183, 2026-12-07): `library=`, `function=`,
+`callingConvention=`, `thread=` on the Node and one `<Return>` / `<Param>` child per slot, which
+`Composer.clfn_payload_from_decl` expands into the same `extFunc` object; the payload stays the
+reader's round-trip carrier, not an authoring input. Until that day this paragraph said a new CLFN
+was not covered. The form, what each `pass` becomes and what was measured:
+`aixml-reference.md`, "Call Library Function Node".
 
 **Two reader defects it surfaced**:
 

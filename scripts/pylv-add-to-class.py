@@ -38,11 +38,15 @@ saves the caller Use.vi, read off its saves of 2026-12-06 (docs/lvclass-creation
 A library gets the same edits, with its name in place of the class's (Lib.lvlib, measured the same
 day, docs/library-creation.md §8); lvai_add_to_library's file route runs this script too.
 
-Not written (LabVIEW writes them on its next save; a composed class method carries none of them
-and loads, 2026-11-29): the VILB link to the owner and a member VI's VICC to the class's private
-data control.
+- an added file links to its owner FILE: a VILB record (LinkSaveFlag 2, no qualified name, the
+  owner relative to the file), the last of its link list. Written since 2026-12-07: until then it
+  was left to LabVIEW's next save, and until that save LabVIEW did not enforce the owner's access
+  scope - a private member stayed callable from outside (issue #184).
 
-Prints {"file", "libn", "links", "labels", "siblingLinks"}. Refuses (exit 2, `CANNOT SET (<kind>): ...`) a member
+Not written (LabVIEW writes it on its next save; a composed class method carries none and loads,
+2026-11-29): a member VI's VICC to the class's private data control.
+
+Prints {"file", "libn", "vilb", "links", "labels", "siblingLinks"}. Refuses (exit 2, `CANNOT SET (<kind>): ...`) a member
 that already names an owner.
 """
 import json
@@ -76,6 +80,26 @@ def link_target(ref, own_path):
     return p
 
 
+def add_vilb(main, own_path, owner_path):
+    """The added file's link to its owner FILE, as LabVIEW's save writes it: VILB, LinkSaveFlag 2,
+    an empty qualified name, the owner's path relative to the file ("" leaves the file), the LAST
+    record of the file's own link list (LVIN for a VI, LVCC for a .ctl). Without it LabVIEW does
+    not enforce the owner's access scope: a caller outside the library called a PRIVATE member and
+    stayed executable, where LabVIEW's route gave "This VI cannot access the referenced item in
+    private scope" (issue #184, 2026-12-07). Returns whether the record was written."""
+    lst = main.find("LIvi/Section")
+    lst = lst[0] if lst is not None and len(lst) else None
+    if lst is None or any(rec.tag == "VILB" for rec in lst):
+        return False
+    kind, comps = resolve.link_ref(own_path, owner_path)
+    rec = ET.SubElement(lst, "VILB", {"LinkSaveFlag": "2"})
+    ET.SubElement(rec, "LinkSaveQualName")
+    ref = ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": kind})
+    for c in comps:
+        ET.SubElement(ref, "String").text = c or None
+    return True
+
+
 def patch(main_xml, own_path, spec):
     owner = spec["owner"]
     # a class or library inside a library is named by the WHOLE chain, outermost first
@@ -90,7 +114,7 @@ def patch(main_xml, own_path, spec):
     library_path = spec.get("libraryPath", True)
     tree = ET.parse(main_xml)
     main = tree.getroot()
-    result = {"file": os.path.basename(own_path), "libn": False, "links": 0, "labels": 0, "siblingLinks": 0}
+    result = {"file": os.path.basename(own_path), "libn": False, "vilb": False, "links": 0, "labels": 0, "siblingLinks": 0}
 
     if remove_libn:
         libn = main.find("LIBN")
@@ -121,6 +145,7 @@ def patch(main_xml, own_path, spec):
             ET.SubElement(sec, "Library").text = n
         main.insert(0, libn)
         result["libn"] = True
+        result["vilb"] = add_vilb(main, own_path, spec["ownerPath"])
 
     # the owner's members once the add is done: a member's link to any of them is a SIBLING link
     siblings = set(items) | {norm(p) for p in spec.get("members", [])}

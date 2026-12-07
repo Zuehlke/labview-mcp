@@ -237,6 +237,70 @@ public sealed class PylabviewSweepGapTests
         Assert.Equal(2, inputs.Count(i => i.StartsWith("type for the shift register:", StringComparison.Ordinal)));
     }
 
+    // A NEW CLFN DECLARED in the AIXML (issue #183): library, function, convention, thread and one
+    // <Param> per argument, expanded by the composer into the extFunc object the reader writes for an
+    // existing node. Measured 2026-12-07: the expansion equals the reader's payload for 54 of NI's 56
+    // DLL Calling VIs nodes, and six declared VIs RAN against CLF_Example.dll and kernel32
+    // (docs/aixml-reference.md, "Call Library Function Node").
+    private const string DeclaredClfn = """
+        <VI _name="Gap.vi" description="Declared CLFN probe.">
+          <FreeLabel comment="One call into kernel32" uid="4200" uid_parent="root"/>
+          <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" outputs="value:4202.value" uid="4202" uid_parent="root"/>
+          <Constant _name="nSize" type="uint32" value="256" outputs="value:4209.value" uid="4209" uid_parent="root"/>
+          <Constant _name="buffer" type="array{uint8}" value="[0,0,0,0]" outputs="value:4208.value" uid="4208" uid_parent="root"/>
+          <Node _name="Call Library Function Node" uid="4203" uid_parent="root" library="kernel32.dll" function="GetComputerNameA" callingConvention="C" thread="any" inputs="error in (no error):4202.value,lpBuffer:4208.value,nSize:4209.value" outputs="error out:4203.error out,success:4203.success,lpBuffer:4203.lpBuffer,nSize:4203.nSize">
+            <Return name="success" type="int32"/>
+            <Param name="lpBuffer" pass="arrayData" type="uint8" const="true"/>
+            <Param name="nSize" pass="pointer" type="uint32"/>
+          </Node>
+          <Indicator _name="success" type="int32" value="0" inputs="value:4203.success" uid="4210" uid_parent="root"/>
+          <Indicator _name="nSize" type="uint32" value="0" inputs="value:4203.nSize" uid="4212" uid_parent="root"/>
+          <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4203.error out" uid="4205" uid_parent="root"/>
+        </VI>
+        """;
+
+    [Fact]
+    public async Task A_declared_call_library_function_node_composes_and_reads_back_configured()
+    {
+        if (!ComposerHere()) return;
+        await using var server = await LvaiTestServer.StartAsync();
+        var xml = server.TempPath("decl.xml");
+        var vi = server.TempPath("decl.vi");
+        await File.WriteAllTextAsync(xml, DeclaredClfn);
+        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false, backend: "pylabview");
+        Assert.True(Res.Int(composed, "errorCode") == 0, Res.Str(composed, "errorMessage"));
+
+        var back = server.TempPath("decl-back.xml");
+        var read = await AixmlComposer.ReadAsync(AixmlComposer.Locate(out _)!, vi, back, 120, default);
+        Assert.True(read.Written, read.Message);
+        var text = await File.ReadAllTextAsync(back);
+        var payload = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(
+            text, "<\\?lvmcp\\s+clfn\\s+uid=\"[^\"]*\"\\s+node=\"([^\"]*)\"").Groups[1].Value);
+        var node = XElement.Parse(payload);
+        Assert.Equal("\"GetComputerNameA\"", node.Element("nodeName")!.Value);
+        Assert.Equal("01", node.Element("callType")!.Value);           // C
+        Assert.Equal("01", node.Element("threadInfo")!.Value);         // any thread
+        var signature = node.Element("funcTD")!.Element("TypeDesc")!.Elements("TypeDesc")
+            .Select(t => (string?)t.Attribute("Type")).ToList();
+        Assert.Equal(["NumInt32", "ArrayDataPtr", "PtrTo"], signature);
+        Assert.Equal(["00", "01", "00"], node.Element("paramInfo")!.Elements().Select(p => p.Element("Tag0000")!.Value));
+        Assert.Equal("kernel32.dll", node.Element("lvmcpLink")!.Element("Qual")!.Value);
+        var wired = XElement.Parse(text.Split("</VI>")[0] + "</VI>").Descendants("Node")
+            .Single(n => (string?)n.Attribute("_name") == "Call Library Function Node");
+        Assert.Contains("success:", (string?)wired.Attribute("outputs"));
+    }
+
+    [Fact]
+    public async Task A_declared_parameter_passed_in_an_unknown_way_is_refused_by_name()
+    {
+        if (!ComposerHere()) return;
+        var (code, message, _) = await RoundTripAsync(DeclaredClfn.Replace("pass=\"pointer\"", "pass=\"byRef\""));
+        Assert.NotEqual(0, code);
+        Assert.Contains("nSize", message);
+        Assert.Contains("byRef", message);
+    }
+
     [Fact]
     public async Task A_character_the_code_page_lacks_is_replaced_not_fatal()
     {

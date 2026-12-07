@@ -22,7 +22,7 @@ public sealed class ErrorConstantLookTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
-    private async Task<XElement?> ComposedClusterAsync(string type)
+    private async Task<XElement?> ComposedClusterAsync(string type, string value = "[false,0,]")
     {
         var setup = AixmlComposer.Locate(out _);
         var bundle = PyLabview.Locate();
@@ -31,8 +31,8 @@ public sealed class ErrorConstantLookTests : IDisposable
         var vi = Path.Combine(_dir, "Probe.vi");
         await File.WriteAllTextAsync(xml, $"""
             <VI _name="Probe.vi" description="x">
-              <Constant _name="c" outputs="value:4230.value" type="{type}" uid="4230" uid_parent="root" value="[false,0,]"/>
-              <Indicator _name="o" inputs="value:4230.value" type="{type}" uid="4231" uid_parent="root" value="[false,0,]"/>
+              <Constant _name="c" outputs="value:4230.value" type="{type}" uid="4230" uid_parent="root" value="{value}"/>
+              <Indicator _name="o" inputs="value:4230.value" type="{type}" uid="4231" uid_parent="root" value="{value}"/>
             </VI>
             """);
         var composed = await AixmlComposer.ComposeAsync(setup, xml, vi, [], 300, default);
@@ -64,6 +64,25 @@ public sealed class ErrorConstantLookTests : IDisposable
         if (await ComposedClusterAsync("cluster{bool.flag,int32.n,string.name}") is not { } ddo) return;
         Assert.Equal(0, long.Parse(ddo.Element("objFlags")!.Value) & 0x10000000);
         Assert.Equal("00FF00FF", Frame(ddo));
+    }
+
+    // A numeric-only cluster constant is framed BROWN, as NI's examples save it (00993300 on
+    // {double,double}, {uint16,int16}, {uint32,uint32}; user feedback 2026-12-07). A cluster that
+    // holds a cluster is pink on LabVIEW's wire, so its frame stays pink; the inner one is brown.
+    [Fact]
+    public async Task A_numeric_only_cluster_constant_has_the_brown_frame()
+    {
+        if (await ComposedClusterAsync("cluster{double.fpass,int32.n}", "[100,8]") is not { } ddo) return;
+        Assert.Equal("00993300", Frame(ddo));
+    }
+
+    [Fact]
+    public async Task A_cluster_holding_a_numeric_cluster_is_pink_around_a_brown_one()
+    {
+        if (await ComposedClusterAsync("cluster{double.a,cluster{uint16.b,int8.c}.inner}", "[1,[2,3]]") is not { } outer) return;
+        Assert.Equal("00FF00FF", Frame(outer));
+        var inner = outer.Descendants("SL__arrayElement").Single(e => (string?)e.Attribute("class") == "stdClust");
+        Assert.Equal("00993300", Frame(inner));
     }
 
     private static string Size(string bounds)
