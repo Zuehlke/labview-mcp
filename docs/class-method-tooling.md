@@ -327,6 +327,15 @@ Result: method and override `execState 1` on 4815; `Check Three.vi` calling
 to the override, which called the parent. `lvai_add_class_method` stays for the grpc backend and for
 making an EXISTING VI a member.
 
+**The class OUTPUT is `connection="dynamic"` too** (2026-12-07). Every VI of a method must have
+the same pane, flags included, and the parent, `lvai_create_override` and NI's providers write the
+class out as a dynamic-dispatch output. `Instrument.lvclass:Name.vi`, an override of an interface
+method, composed with its class output `recommended`, loaded as "This VI does not match other VIs in
+the method; connector pane terminal(s) are different" - naming neither terminal nor flag. With
+`dynamic` it was executable. `lvai_check_aixml` (and so `lvai_generate_vi`'s `preCheck`) now warns
+`classOutputNotDynamic` for a pane output of the class a dynamic input dispatches on (G1 of
+`acceptance-branch-composer-tidy-icon-2026-12-07b.md`).
+
 **A child object wired into a parent's method** (2026-11-30): the reader names such a call by the
 class that OWNS the method, not by the wired object's class, which LabVIEW's link record carries
 and which named a method that does not exist and crashed LabVIEW on regeneration. A class

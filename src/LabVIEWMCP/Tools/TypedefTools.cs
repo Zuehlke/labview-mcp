@@ -80,7 +80,8 @@ internal sealed class TypedefTools(LvaiConnection connection)
         "file"`; save version kept; `coercedAfter` read from the file). Where that does not fit -
         a VI LabVIEW holds, a library-owned, array or nested typedef, a constant already bound -
         LabVIEW's route runs and `fileRouteSkipped` says why. docs/typedef-constants.md §3c.
-        LabVIEW's route needs a project OPEN and ACTIVE in the IDE (else Error 1055).
+        LabVIEW's route needs a project OPEN and ACTIVE in the IDE (else Error 1055): pass
+        projectPath and the call opens it (and closes it again if it opened it), or open it first.
         subViName is resolved first: a bare class-member name maps onto the one qualified name it
         matches; no match (`subViNotOnDiagram`) or several (`subViNameAmbiguous`) is refused before
         any edit, listing the diagram's names. `subViNameResolved` says which name was used.
@@ -124,11 +125,20 @@ internal sealed class TypedefTools(LvaiConnection connection)
         bool removeBadWires = true,
         [Description(BindRouteDescription)] string? route = null,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
+        [Description("""
+            The .lvproj that lists the VI. Used only on LabVIEW's route, which needs it OPEN and
+            ACTIVE: the call opens it and closes it again if it opened it (`projectLeftOpen`).
+            Without it, LabVIEW's route answers Error 1055 unless a project is active already.
+            The file route needs none.
+            """)]
+        string? projectPath = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_bind_typedef_constants", async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
+            if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
+                return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
 
             var wanted = Split(terminals);
             if (wanted.Length == 0)
@@ -180,79 +190,111 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 helperGenerated = true;
             }
 
-            var sweepBefore = await SweepAsync(viPath, timeoutSeconds, ct: ct);
-            var before = sweepBefore?.Coerced;
-
-            // RESOLVE THE NAME BEFORE THE HELPER SEES IT. The helper matches `{LV.SubVI} VI Name`
-            // exactly, and a class member's VI Name is QUALIFIED (`Channel.lvclass:Write
-            // Config.vi`), so a bare name used to match no node; the helper then read Terminals[]
-            // off an invalid reference, answered Error 1055, and Hint() blamed a missing active
-            // project. The sweep already lists every node's name, so the name is settled here.
-            // A sweep that could not run resolves nothing: the name goes on as given, and the
-            // answer says so in `subViNameResolved`.
-            var resolution = sweepBefore is null
-                ? null
-                : ResolveSubViName(subViName, sweepBefore.SubViNames);
-            if (resolution is { Resolved: null } refused)
-                return refused.Ambiguous.Count > 0
-                    ? Json.Error("subViNameAmbiguous",
-                        $"'{subViName}' is a bare name and matches {refused.Ambiguous.Count} " +
-                        "different qualified subVIs on this diagram, so it does not say which " +
-                        "call is meant. Pass one of the qualified names listed below. Nothing " +
-                        "was edited.",
-                        new
-                        {
-                            subViName, candidates = refused.Ambiguous,
-                            subVisOnDiagram = refused.OnDiagram,
-                        })
-                    : Json.Error("subViNotOnDiagram",
-                        $"No subVI call on this diagram is named '{subViName}'. A class or " +
-                        "library member is matched by its bare name as well as its qualified " +
-                        "one; the names actually on the diagram are listed below. Nothing was " +
-                        "edited.",
-                        new { subViName, subVisOnDiagram = refused.OnDiagram });
-            var helperSubVi = resolution?.Resolved ?? subViName;
-
-            // One helper run per terminal, in order. LabVIEW serialises this work anyway - six
-            // generate calls issued together were measured at 559 ms against 543 ms sequentially -
-            // so there is nothing to win by fanning out, and each run saves the VI, which makes
-            // overlapping them actively unsafe.
-            var runner = new RunTools(connection);
-            var answers = new List<string>(wanted.Length);
-            for (var i = 0; i < wanted.Length; i++)
+            // LabVIEW's route needs the project ACTIVE; a project opened here is closed at the end
+            // (second branch acceptance G2, 2026-12-07: a VI LabVIEW had saved in the pinned
+            // instance carries a data space, the file route refuses it, and this tool - unlike
+            // bind_pane_typedef and set_representation - had no projectPath, so it answered 1055
+            // until the project was opened by hand)
+            var openedHere = false;
+            JsonObject? openStep = null;
+            if (projectPath is { Length: > 0 })
             {
-                var inputs = new JsonObject
-                {
-                    ["vi path"] = Path.GetFullPath(viPath),
-                    ["subvi name"] = helperSubVi,
-                    ["terminal name"] = wanted[i],
-                    ["constant label"] = labels[i],
-                }.ToJsonString();
-
-                answers.Add(await runner.RunViAndReadValuesAsync(
-                    helperVi, inputs, includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+                (var active, openStep) = await TypedefCreateTools.EnsureProjectActiveAsync(
+                    connection, Path.GetFullPath(projectPath), timeoutSeconds, ct);
+                if (!active)
+                    return Json.Error("projectDidNotBecomeActive",
+                        "The project did not become active, and {LV.Constant} Replace is a SILENT no-op " +
+                        "outside the IDE's own application instance. Nothing was edited.",
+                        new JsonObject { ["openProject"] = openStep, ["fileRouteSkipped"] = fileRouteSkipped });
+                openedHere = openStep["alreadyActive"] is null;
             }
+            try
+            {
+                var sweepBefore = await SweepAsync(viPath, timeoutSeconds, ct: ct);
+                var before = sweepBefore?.Coerced;
 
-            // THE VERDICT IS A SWEEP, not the helper's own reading. The helper matches the subVI by
-            // name and can therefore only see ONE call node, so on a diagram that calls the same
-            // subVI twice its dot reading described the wrong node: measured, it reported
-            // `alreadyClean` for constants it had in fact just replaced. A sweep before and after
-            // covers every node and is the only honest proof.
-            // THE CLEANUP RUNS BEFORE THE SWEEP, so the sweep reads the diagram as it is left.
-            var cleanup = removeBadWires
-                ? await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct)
-                : BadWireCleanup.Skipped("removeBadWires was false.");
+                // RESOLVE THE NAME BEFORE THE HELPER SEES IT. The helper matches `{LV.SubVI} VI Name`
+                // exactly, and a class member's VI Name is QUALIFIED (`Channel.lvclass:Write
+                // Config.vi`), so a bare name used to match no node; the helper then read Terminals[]
+                // off an invalid reference, answered Error 1055, and Hint() blamed a missing active
+                // project. The sweep already lists every node's name, so the name is settled here.
+                // A sweep that could not run resolves nothing: the name goes on as given, and the
+                // answer says so in `subViNameResolved`.
+                var resolution = sweepBefore is null
+                    ? null
+                    : ResolveSubViName(subViName, sweepBefore.SubViNames);
+                if (resolution is { Resolved: null } refused)
+                    return refused.Ambiguous.Count > 0
+                        ? Json.Error("subViNameAmbiguous",
+                            $"'{subViName}' is a bare name and matches {refused.Ambiguous.Count} " +
+                            "different qualified subVIs on this diagram, so it does not say which " +
+                            "call is meant. Pass one of the qualified names listed below. Nothing " +
+                            "was edited.",
+                            new
+                            {
+                                subViName, candidates = refused.Ambiguous,
+                                subVisOnDiagram = refused.OnDiagram,
+                            })
+                        : Json.Error("subViNotOnDiagram",
+                            $"No subVI call on this diagram is named '{subViName}'. A class or " +
+                            "library member is matched by its bare name as well as its qualified " +
+                            "one; the names actually on the diagram are listed below. Nothing was " +
+                            "edited.",
+                            new { subViName, subVisOnDiagram = refused.OnDiagram });
+                var helperSubVi = resolution?.Resolved ?? subViName;
 
-            var after = await CoercedTerminalsAsync(viPath, timeoutSeconds, ct: ct);
+                // One helper run per terminal, in order. LabVIEW serialises this work anyway - six
+                // generate calls issued together were measured at 559 ms against 543 ms sequentially -
+                // so there is nothing to win by fanning out, and each run saves the VI, which makes
+                // overlapping them actively unsafe.
+                var runner = new RunTools(connection);
+                var answers = new List<string>(wanted.Length);
+                for (var i = 0; i < wanted.Length; i++)
+                {
+                    var inputs = new JsonObject
+                    {
+                        ["vi path"] = Path.GetFullPath(viPath),
+                        ["subvi name"] = helperSubVi,
+                        ["terminal name"] = wanted[i],
+                        ["constant label"] = labels[i],
+                    }.ToJsonString();
 
-            var described = Describe(answers, wanted, viPath, subViName, helperVi, aixml,
-                                     helperGenerated, before, after, resolution);
-            if (JsonNode.Parse(described) is not JsonObject result) return described;
-            BadWireCleanup.Attach(result, cleanup);
-            result["route"] = "labview";
-            result["fileRouteSkipped"] = fileRouteSkipped;
-            return Json.Document(result);
+                    answers.Add(await runner.RunViAndReadValuesAsync(
+                        helperVi, inputs, includeRawXml: false, helperViPath: null,
+                        helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+                }
+
+                // THE VERDICT IS A SWEEP, not the helper's own reading. The helper matches the subVI by
+                // name and can therefore only see ONE call node, so on a diagram that calls the same
+                // subVI twice its dot reading described the wrong node: measured, it reported
+                // `alreadyClean` for constants it had in fact just replaced. A sweep before and after
+                // covers every node and is the only honest proof.
+                // THE CLEANUP RUNS BEFORE THE SWEEP, so the sweep reads the diagram as it is left.
+                var cleanup = removeBadWires
+                    ? await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct)
+                    : BadWireCleanup.Skipped("removeBadWires was false.");
+
+                var after = await CoercedTerminalsAsync(viPath, timeoutSeconds, ct: ct);
+
+                var described = Describe(answers, wanted, viPath, subViName, helperVi, aixml,
+                                         helperGenerated, before, after, resolution);
+                if (JsonNode.Parse(described) is not JsonObject result) return described;
+                BadWireCleanup.Attach(result, cleanup);
+                result["route"] = "labview";
+                result["fileRouteSkipped"] = fileRouteSkipped;
+                if (openStep is not null)
+                {
+                    result["openProject"] = openStep;
+                    result["projectLeftOpen"] = !openedHere;
+                }
+                return Json.Document(result);
+            }
+            finally
+            {
+                if (openedHere)
+                    await new CloseTools(connection).CloseActiveProjectAsync(
+                        projectPath: Path.GetFullPath(projectPath!), timeoutSeconds: timeoutSeconds, ct: ct);
+            }
         }));
 
     /// <summary>

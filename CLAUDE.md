@@ -200,7 +200,9 @@ runs it:** a `uid_parent` naming no element (silently placed on the top-level di
 LABEL (discarded to `0`); a `timestamp` value that is no literal - ISO 8601 or LabVIEW seconds
 since 1904, which the pylabview composer writes and NI's converter discards (2026-11-29,
 `docs/aixml-reference.md` "Timestamp literals"); `uid_parent` contradicting the nesting (the NESTING
-decides, in both directions); a `FreeLabel` that must be written INSIDE its loop or frame.
+decides, in both directions); a `FreeLabel` that must be written INSIDE its loop or frame; a
+class output beside a dynamic class input that is not `connection="dynamic"` itself
+(`classOutputNotDynamic`: an override loads as "does not match other VIs in the method").
 `uid="0"` is a sentinel LabVIEW renumbers. **Number uids from 4200**: low uids fall in LabVIEW's
 reserved range and each costs a DWarn. `AixmlCheck.SafeUidBase` and `scripts/aixml_lint.py` must
 agree. `docs/aixml-reference.md`, `docs/aixml-lint.md`.

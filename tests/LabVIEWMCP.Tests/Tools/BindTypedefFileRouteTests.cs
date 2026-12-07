@@ -283,6 +283,21 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         Assert.Contains("Sub.vi", answer["error"]!.GetValue<string>());
     }
 
+    /// <summary>G2 of the second branch acceptance (2026-12-07): LabVIEW's route needs an active
+    /// project, and the tool had no projectPath - unlike bind_pane_typedef and set_representation.
+    /// A projectPath that names no file is refused before anything is read or opened.</summary>
+    [Fact]
+    public async Task A_projectPath_that_names_no_file_is_refused()
+    {
+        if (!Ready()) return;
+        var vi = Stage("Caller plain LV.vi");
+        var before = await File.ReadAllBytesAsync(vi);
+        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+            vi, "Sub.vi", "Gain", projectPath: Path.Combine(Path.GetDirectoryName(vi)!, "nowhere.lvproj")))!;
+        Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
+        Assert.Equal(before, await File.ReadAllBytesAsync(vi));
+    }
+
     [Fact]
     public void The_scripts_refusal_line_becomes_a_kind_and_a_detail()
     {

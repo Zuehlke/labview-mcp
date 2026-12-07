@@ -45,7 +45,7 @@ against its expected values.
 
 ## 3. Findings
 
-### G1. A class method composed with a `recommended` class output breaks every override
+### G1. A class method composed with a `recommended` class output breaks every override (fixed)
 
 If the class OUTPUT terminal of an interface method is `connection="recommended"` instead of
 `dynamic`, the override is composed with a different pane type. LabVIEW then reports: "This VI does
@@ -53,10 +53,16 @@ not match other VIs in the method; connector pane terminal(s) are different". Th
 at the override, not at the declaration, and neither `check_aixml` nor validation catches the cause.
 
 Repaired by authoring the output as `connection="dynamic"`, as `docs/class-method-tooling.md` §3f
-shows. **Open:** `check_aixml` or the composer could treat a class output that sits beside a
-dynamic class input of the same class as dynamic, or name it.
+shows.
 
-### G2. Files LabVIEW saved in the pinned instance carry a data space, and three file routes refuse them
+**Fix:** `lvai_check_aixml`, and therefore `lvai_generate_vi`'s `preCheck`, now warns
+`classOutputNotDynamic`. It names the output, its flag and the consequence. The check covers a pane
+output of the same class as a dynamic input; a `Lib.lvlibAX.lvclass` qualifier counts as `X`.
+Measured on a copy of the project: composing the failing AIXML again gave the warning beside
+LabVIEW's error, and the `dynamic` version was executable. Tests: `AixmlCheckClassOutputTests`.
+The composer does not change the flag itself, because a non-dispatch class output is legal.
+
+### G2. Files LabVIEW saved in the pinned instance carry a data space, and three file routes refuse them (fixed where it failed)
 
 LabVIEW saved several files in the pinned 21.0 instance: the members of `create_library`, the
 members of a class that joined a library, Actor Core and Do.vi. Those files carry DFDS.
@@ -70,8 +76,21 @@ file route (`dataSpace`, documented in `in-place-edits.md` §12) and fall back t
 - `bind_typedef_constants` has no `projectPath` parameter, so it failed with 1055 until
   `lvai_open_file` had made the project active. Then it bound and kept 21.0.
 
-The routes did what they document. **Open:** `bind_typedef_constants` could take `projectPath`
-like its two siblings.
+The routes did what they document.
+
+**Fix:** `bind_typedef_constants` now takes `projectPath`, like its two siblings. It opens the
+project for LabVIEW's route and closes it again if it opened it (`projectLeftOpen`, `openProject`).
+Measured on `C:\Temp\LVMCP_Accept2_G` (21.0): bound with `coercedAtBoundTerminals: 0`, project
+closed afterwards, every file still 21.0.
+
+That copy also showed a further case, which the route handled correctly. `Format Value.vi` was
+taken from before `Unit Name.vi`'s pane was bound, so the caller held a stale picture of the
+callee. The file route bound the constant and reported the remaining dot (`ok: false`,
+`stillCoerced`) instead of claiming success; LabVIEW's route then bound it. Documented in
+`typedef-constants.md` §3c.
+
+That `set_representation` falls back to LabVIEW's route and saves as 26.0 is unchanged: it is
+reported by `saveVersionCheck` and undone by `save_for_previous`.
 
 ### G3. `add_to_class` into a class inside a library wrote an incomplete owner (fixed)
 

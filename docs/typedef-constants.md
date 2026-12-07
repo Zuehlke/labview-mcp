@@ -157,6 +157,19 @@ the diagram. A bind that had bound every constant answered `ok: false` for dots 
 of the branch acceptance). Those dots are still listed in `stillCoerced` and `coercedAfter`, and
 LabVIEW's route judges the same way. Executability is not read: use `lvai_exec_state` for it.
 
+**`projectPath` for LabVIEW's route (2026-12-07).** Where the file route refuses (a VI LabVIEW
+saved in a pinned project's instance carries a data space, `dataSpace`), LabVIEW's route runs, and
+it needs the project open and active. Until that day this tool had no `projectPath`, unlike
+`lvai_bind_pane_typedef` and `lvai_set_representation`, so it answered Error 1055 until
+`lvai_open_file` had been called by hand (G2 of
+`acceptance-branch-composer-tidy-icon-2026-12-07b.md`). Now it opens the project itself, closes
+it again if it opened it (`projectLeftOpen: false`), and answers `openProject`. Measured on a copy
+of that project, pinned to 21.0: bound, `coercedAtBoundTerminals: 0`, file still 21.0.
+
+A caller saved before its callee's pane was bound has a stale picture of that pane, and the
+file route then leaves a dot on the bound terminal. It says so (`ok: false`, `stillCoerced`)
+rather than claiming the bind; LabVIEW's route, which reads the loaded callee, binds it.
+
 ### 3d. A VI's own PANE controls are bound IN THE FILE (2026-12-06)
 
 `lvai_bind_pane_typedef` binds a VI's pane in the file by default, with no LabVIEW and no project:
