@@ -802,16 +802,12 @@ internal sealed class PlaceholderTools(LvaiConnection connection)
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signature)))[..10].ToLowerInvariant();
 
     /// <summary>
-    /// user.lib of the installation the tools actually talk to - the same discovery and preference
-    /// order as everywhere else, so the placeholder lands beside the LabVIEW that will resolve it.
+    /// user.lib of the LabVIEW in use (<see cref="LabViewContext"/>), so the placeholder lands
+    /// beside the LabVIEW that will resolve it. It was the newest INSTALLED one until 2026-12-07
+    /// (issue #178), which is not the running one on a station with an older LabVIEW open.
     /// </summary>
-    internal static string? UserLibFolder()
-    {
-        var install = LabViewLocator.Select(LabViewLocator.Discover());
-        if (install is null) return null;
-        var directory = Path.GetDirectoryName(install.ExePath);
-        return directory is null ? null : Path.Combine(directory, "user.lib", FolderName);
-    }
+    internal static string? UserLibFolder() =>
+        LabViewContext.Resolve().Root is { } directory ? Path.Combine(directory, "user.lib", FolderName) : null;
 
     /// <summary>
     /// AIXML attribute escaping. `&` and `<` are XML; `"` would end the attribute. The `\3A`-style

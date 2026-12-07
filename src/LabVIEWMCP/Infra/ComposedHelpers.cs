@@ -20,16 +20,31 @@ namespace LabVIEWMcp.Infra;
 /// </summary>
 internal static class ComposedHelpers
 {
-    public static string Folder => Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers-pylabview");
+    /// <summary>Where every installation's subfolder lives.</summary>
+    public static string Root => Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers-pylabview");
+
+    /// <summary>
+    /// The helpers of the LabVIEW in use: one subfolder per installation
+    /// (<see cref="LabViewContext.CacheKey"/>), since 2026-12-07. Until then every LabVIEW shared
+    /// one folder, and a helper's stamp named the parts and - below 2026 only - the release, never
+    /// the installation: a DQMH wrapper composed against one LabVIEW's Delacor VIs was kept for
+    /// another one of the same release (32 and 64 bit, or another DQMH), and a switch between two
+    /// releases rebuilt every helper each time.
+    /// </summary>
+    public static string Folder => Path.Combine(Root, LabViewContext.Current().CacheKey);
 
     /// <summary>The composed helper for <paramref name="aixmlFileName"/>, or null with the reason.</summary>
+    /// <param name="dependsOn">Files outside our own tree the helper calls - a DQMH wrapper's
+    /// Delacor VIs. Their size and write time join the stamp, so an update of the toolkit in the
+    /// same LabVIEW rebuilds the helper against the new connector panes.</param>
     public static async Task<(string? Vi, string? Problem)> EnsureAsync(
-        string aixmlFileName, int timeoutSeconds, CancellationToken ct)
+        string aixmlFileName, int timeoutSeconds, CancellationToken ct,
+        IReadOnlyList<string>? dependsOn = null)
     {
         if (StatusTools.ScriptsDirectory() is not { } scripts
             || !File.Exists(Path.Combine(scripts, aixmlFileName)))
             return (null, $"{aixmlFileName} was not found in the scripts folder beside the server.");
-        return await EnsurePathAsync(Path.Combine(scripts, aixmlFileName), null, timeoutSeconds, ct);
+        return await EnsurePathAsync(Path.Combine(scripts, aixmlFileName), null, timeoutSeconds, ct, dependsOn);
     }
 
     /// <summary>
@@ -38,7 +53,8 @@ internal static class ComposedHelpers
     /// in <see cref="Folder"/>, and is rebuilt on the same rules.
     /// </summary>
     public static async Task<(string? Vi, string? Problem)> EnsurePathAsync(
-        string aixmlPath, string? viName, int timeoutSeconds, CancellationToken ct)
+        string aixmlPath, string? viName, int timeoutSeconds, CancellationToken ct,
+        IReadOnlyList<string>? dependsOn = null)
     {
         var aixml = Path.GetFullPath(aixmlPath);
         if (!File.Exists(aixml)) return (null, $"No helper AIXML at '{aixml}'.");
@@ -56,7 +72,8 @@ internal static class ComposedHelpers
         // a helper composed for one LabVIEW release is not one for another (Error 1125 in 2025)
         var partsInUse = ExpectedStamp(PartsStamp(setup.PartsDirectory) + "|" +
                                        AixmlComposer.TargetRelease(AixmlBackend.LabViewInUse(),
-                                                                   AixmlComposer.PartsRelease(setup.PartsDirectory)),
+                                                                   AixmlComposer.PartsRelease(setup.PartsDirectory))
+                                       + DependencyStamp(dependsOn),
                                        aixml);
         if (!IsStale(aixml, vi, stamp, partsInUse)) return (vi, null);
 
@@ -85,6 +102,27 @@ internal static class ComposedHelpers
     internal static bool IsStale(string aixmlPath, string viPath, string stampPath, string expected) =>
         !File.Exists(viPath) || HelperCache.NeedsRebuild(aixmlPath, viPath)
         || !File.Exists(stampPath) || File.ReadAllText(stampPath) != expected;
+
+    /// <summary>
+    /// Size and write time of every file in <paramref name="dependsOn"/>, in order; empty for none.
+    /// A missing file stamps as such, so its arrival rebuilds too.
+    /// </summary>
+    internal static string DependencyStamp(IReadOnlyList<string>? dependsOn)
+    {
+        if (dependsOn is not { Count: > 0 }) return "";
+        var sb = new System.Text.StringBuilder("|deps");
+        foreach (var file in dependsOn)
+        {
+            sb.Append('|').Append(Path.GetFullPath(file).ToLowerInvariant()).Append('@');
+            try
+            {
+                var info = new FileInfo(file);
+                sb.Append(info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "missing");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { sb.Append('?'); }
+        }
+        return "|deps@" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sb.ToString())))[..16];
+    }
 
     /// <summary>Which parts, and of when - a changed table or a different folder rebuilds the helper.</summary>
     private static string PartsStamp(string partsDirectory)

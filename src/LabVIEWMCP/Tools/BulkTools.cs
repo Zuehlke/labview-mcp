@@ -1561,6 +1561,13 @@ internal sealed class BulkTools(LvaiConnection connection)
         // must know (ClassMemberListing)
         if (convertAnswer?["classMembership"] is JsonObject classMembership)
             compact["classMembership"] = classMembership.DeepClone();
+        // the composer's notes on an OLDER target: the file's version and what is not measured for
+        // it (AixmlComposer.PinnedTarget, WarningForOlderLabView). Slimmed away until 2026-12-07,
+        // so a 2015 VI's "no LabVIEW 2015 has loaded a composed file yet" reached no agent
+        foreach (var key in new[] { "versionWarning", "warning" })
+            if (convertAnswer?[key] is JsonValue note && note.TryGetValue<string>(out var text)
+                && !string.IsNullOrWhiteSpace(text))
+                compact[key] = text;
         if ((Named("repair")?["answer"] as JsonObject)?["repairs"] is { } repairs)
             compact["repairs"] = repairs.DeepClone();
         if (full["paneWarnings"] is JsonValue pw && pw.TryGetValue<int>(out var paneWarnings)

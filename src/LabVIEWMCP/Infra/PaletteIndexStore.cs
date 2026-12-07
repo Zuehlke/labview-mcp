@@ -109,13 +109,20 @@ internal static class PaletteIndexStore
             if (!File.Exists(path)) return null;
 
             var envelope = JsonSerializer.Deserialize<Envelope>(File.ReadAllText(path), Options);
-            return envelope is null || envelope.Version != FormatVersion
+            return envelope is null || envelope.Version != FormatVersion ||
+                   !string.Equals(envelope.Key, key, StringComparison.OrdinalIgnoreCase)
                 ? null
                 : DateTime.Parse(envelope.BuiltUtc).ToUniversalTime();
         }
         catch { return null; }
     }
 
+    /// <summary>
+    /// The file name's hash: of the key UP TO <see cref="AddonTree.TreeStampMarker"/>, so one
+    /// installation keeps ONE file - a changed tree stamp (a toolkit installed or updated) is a
+    /// miss on the full key stored inside, and the rebuild replaces the file rather than leaving
+    /// the old one behind (since 2026-12-07).
+    /// </summary>
     private static string Fingerprint(string key) =>
-        Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(key.ToLowerInvariant())))[..12];
+        Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(AddonTree.FileKey(key).ToLowerInvariant())))[..12];
 }

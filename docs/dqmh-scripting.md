@@ -1697,6 +1697,22 @@ generation off each installation's FILES - 7.x when `Parse Project for DQMH Modu
 `dqmhGeneration` and the wrapper that ran under `wrapper`. The suffix keeps the `lvdqmh_` prefix,
 so the helper filters and the project sweep treat a twin like any other helper.
 
+**The generation is read in ONE installation: the LabVIEW in use** (`LabViewContext.Resolve` - the
+settings file's `labviewExe`, the running LabVIEW, the one last seen running, the newest
+installed; since 2026-12-07, issue #178). Until then every resolver took the FIRST installation in
+`LabViewLocator.Discover()`'s order that held all its targets - the order of the program-files
+roots, not of the release - and skipped one lacking a target in silence. Reported on a station
+with LabVIEW 2015 x86 (classic DQMH) beside a running LabVIEW 2026 x64 (DQMH Event Scripter
+7.2.0.1633): `lvai_dqmh_new_module` chose the 2015 scripter and refused its 7.x inputs as
+`badArguments`; a rebuilt palette or example index changed nothing, because the indexes were
+never the cause. Another installation is no fallback now: when the LabVIEW in use lacks a target,
+the answer is `dqmhMissing`, names the installation searched and its DQMH generation, and lists
+any OTHER installation carrying DQMH - start that LabVIEW to work there. The reporter's patch
+(fork `matthiasbaudot/labview-mcp`, branch `fix/dqmh-active-labview-root`) fixed
+`lvai_dqmh_new_module` alone; this covers every DQMH tool and the server's other installation
+lookups (`LabViewRoots`, `AixmlBackend.LabViewInUse`, the placeholder's `user.lib`, a class's
+`/<vilib>/` links), held by `InstallationChoiceTests`.
+
 ### 10a. What moved, what changed
 
 | Delacor VI | 7.x |

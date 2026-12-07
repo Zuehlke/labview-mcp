@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace LabVIEWMcp.Infra;
 
 /// <summary>One add-on subtree to scan: the folder, and the add-on it belongs to.</summary>
@@ -179,8 +182,44 @@ internal static class AddonTree
         var persist = context.OnlyDefaultLocations;
         // "sel1": the add-on SELECTION is part of the key since 2026-10-26 - an index cached before
         // read every version of every add-on, and is rebuilt once rather than served
-        var key = root + "|sel1|" + (persist ? context.LocationsKey : "ctx|" + context.Fingerprint());
+        var key = root + "|sel1|" + (persist ? context.LocationsKey : "ctx|" + context.Fingerprint())
+                  + TreeStampMarker + TreeStamp([Path.Combine(root, folderName), .. folders.Select(f => f.Folder)]);
         return new IndexPlan(root, key, persist, folders, skipped);
+    }
+
+    /// <summary>Where a key's tree stamp starts; what comes before it names the file.</summary>
+    internal const string TreeStampMarker = "|tree@";
+
+    /// <summary>The part of an index key that names its file: everything before the tree stamp.</summary>
+    internal static string FileKey(string key) =>
+        key.IndexOf(TreeStampMarker, StringComparison.Ordinal) is var at and >= 0 ? key[..at] : key;
+
+    /// <summary>
+    /// A hash over the write times of every DIRECTORY under <paramref name="trees"/> (the trees
+    /// themselves included), in order - what installing, updating or removing a toolkit moves:
+    /// VIPM and NI Package Manager delete and recreate files, which stamps their folders. Since
+    /// 2026-12-07 part of the palette and example index keys, which until then were rebuilt after an
+    /// install only on `refresh=true`, so a DQMH update in the same LabVIEW kept the old index.
+    /// A file REPLACED in place moves no folder - that case still needs `refresh=true`. Measured on
+    /// LabVIEW 2026 (32-bit), warm file system: menus 85 folders in 41 ms, examples 823 in 137 ms.
+    /// </summary>
+    internal static string TreeStamp(IEnumerable<string> trees)
+    {
+        var sb = new StringBuilder();
+        foreach (var tree in trees)
+        {
+            sb.Append('|').Append(tree.ToLowerInvariant());
+            if (!Directory.Exists(tree)) { sb.Append("@missing"); continue; }
+            try
+            {
+                sb.Append('@').Append(Directory.GetLastWriteTimeUtc(tree).Ticks);
+                foreach (var directory in Directory.EnumerateDirectories(tree, "*", SearchOption.AllDirectories)
+                                                   .Order(StringComparer.OrdinalIgnoreCase))
+                    sb.Append('|').Append(Directory.GetLastWriteTimeUtc(directory).Ticks);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { sb.Append("|unreadable"); }
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16];
     }
 
     /// <summary>

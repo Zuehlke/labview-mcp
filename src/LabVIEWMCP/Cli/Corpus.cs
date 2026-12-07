@@ -419,9 +419,10 @@ internal static class Corpus
             catch { /* already gone, or not ours to kill - the launch below is the real test */ }
         }
 
-        var install = LabViewLocator.Select(LabViewLocator.Discover());
+        // the same LabVIEW lvai_ensure_labview would start (issue #178)
+        var (install, pref, _) = LabViewContext.ToStart();
         if (install is null) return false;
-        if (!(await LabViewLauncher.StartAndConfirmAsync(install)).Ok) return false;
+        if (!(await LabViewLauncher.StartAndConfirmAsync(install, default, pref)).Ok) return false;
 
         var giveUpAt = DateTime.UtcNow.AddSeconds(waitSeconds);
         while (DateTime.UtcNow < giveUpAt)

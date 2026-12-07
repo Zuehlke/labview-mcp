@@ -50,9 +50,11 @@ beside `Legacy2020.lvproj` (20.0), one folder below a 26.0 project, with `projec
 20.0 project - the composer wrote 26.0, ran every saving step and answered no `saveVersionCheck`.
 That is the standard flow (agents generate, the orchestrator lists afterwards), so a pinned project
 got newer files from every build. Listed and regenerated, the same VI came out 20.0 with
-`savingStepsSkipped`. The composer writes files for LabVIEW 2019 and later only (2020 until upstream #150, 2026-11-24),
-so an older pin (18.0) is reported in `versionWarning` and the file is written in the newest version
-it would otherwise use.
+`savingStepsSkipped`. The composer writes files for LabVIEW 2015 and later (2019 until 2026-12-07,
+2020 until upstream #150, 2026-11-24), so a pin of 18.0 is honoured since, with the note that no
+LabVIEW of 2015 to 2018 has loaded a composed file yet (`docs/aixml-backends.md`); an older pin
+(14.0) is reported in `versionWarning` and the file is written in the newest version it would
+otherwise use.
 
 **`lvai_generate_vi` skips the steps that save through LabVIEW** for a VI older than the running
 LabVIEW: the panel and diagram clean-up each SAVE, and would rewrite the file in the running

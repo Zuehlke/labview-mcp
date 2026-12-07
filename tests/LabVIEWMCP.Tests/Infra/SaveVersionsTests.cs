@@ -420,7 +420,7 @@ public sealed class SaveVersionsTests : IDisposable
             Assert.Equal((null, null), AixmlComposer.PinnedTarget(target, 2026));   // the composer's own
             AixmlComposer.WriteRelease.Value = 2023;
             Assert.Equal((2023, null), AixmlComposer.PinnedTarget(target, 2026));
-            AixmlComposer.WriteRelease.Value = 2015;                                // older than it writes
+            AixmlComposer.WriteRelease.Value = 2014;                                // older than it writes
             Assert.Equal((null, null), AixmlComposer.PinnedTarget(target, 2026));
         }
         finally { AixmlComposer.WriteRelease.Value = null; }
@@ -441,10 +441,20 @@ public sealed class SaveVersionsTests : IDisposable
         Assert.Equal((null, null), AixmlComposer.PinnedTarget(target, 2021));     // already that old
     }
 
+    /// <summary>An 18.0 pin is honoured since 2026-12-07, with the note that no 2018 loaded such a file.</summary>
+    [Fact]
+    public void A_pin_from_2015_to_2018_is_honoured_with_the_not_loaded_note()
+    {
+        Project("18.0");
+        var (release, note) = AixmlComposer.PinnedTarget(Path.Combine(_dir, "New.vi"), 2026);
+        Assert.Equal(2018, release);
+        Assert.Contains("No LabVIEW 2018 has loaded", note);
+    }
+
     [Fact]
     public void A_pin_older_than_the_composer_can_write_is_reported_not_honoured()
     {
-        Project("18.0");
+        Project("14.0");
         var (release, note) = AixmlComposer.PinnedTarget(Path.Combine(_dir, "New.vi"), 2025);
         Assert.Null(release);
         Assert.Contains("older than the oldest the composer writes", note);

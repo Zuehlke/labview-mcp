@@ -123,17 +123,19 @@ public sealed class AixmlBackendTests
     /// <summary>
     /// LabVIEW 2025 refused every composed VI with Error 1125 until the composer wrote files AS the
     /// release in use; from 2019 on - measured on a LabVIEW 2019 station 2026-11-23 for VIs that
-    /// call no class.
+    /// call no class - and from 2015 on since 2026-12-07, checked against LabVIEW's own 2015 save.
     /// </summary>
     [Theory]
     [InlineData(2025, 2026, 2025)]
     [InlineData(2020, 2026, 2020)]
     [InlineData(2019, 2026, 2019)]
-    [InlineData(2018, 2026, null)]
+    [InlineData(2018, 2026, 2018)]
+    [InlineData(2015, 2026, 2015)]
+    [InlineData(2014, 2026, null)]
     [InlineData(2026, 2026, null)]
     [InlineData(null, 2026, null)]
     [InlineData(2025, null, null)]
-    public void The_composer_writes_for_an_older_LabVIEW_from_2019_on(int? inUse, int? parts, int? expected) =>
+    public void The_composer_writes_for_an_older_LabVIEW_from_2015_on(int? inUse, int? parts, int? expected) =>
         Assert.Equal(expected, AixmlComposer.TargetRelease(inUse, parts));
 
     /// <summary>
@@ -156,13 +158,29 @@ public sealed class AixmlBackendTests
         Assert.DoesNotContain("backend grpc", newer);
     }
 
+    /// <summary>
+    /// 2015 to 2018 get the file written in their version and a note that no such LabVIEW has
+    /// loaded one yet, with the features refused for them; 2019 gets no such note.
+    /// </summary>
+    [Fact]
+    public void The_composer_warns_LabVIEW_2015_that_no_such_LabVIEW_loaded_a_composed_file()
+    {
+        var why = AixmlComposer.WarningForOlderLabView(2015, 2026);
+        Assert.NotNull(why);
+        Assert.Contains("written as a LabVIEW 2015 file", why);
+        Assert.Contains("No LabVIEW 2015 has loaded", why);
+        Assert.Contains("channel wires before 2016", why);
+        Assert.Contains("no way out", why);
+        Assert.DoesNotContain("No LabVIEW 2019", AixmlComposer.WarningForOlderLabView(2019, 2026));
+    }
+
     /// <summary>Below the oldest target the warning says the file keeps the parts' stamp.</summary>
     [Fact]
-    public void The_composer_warns_a_LabVIEW_older_than_2019_that_the_file_is_refused()
+    public void The_composer_warns_a_LabVIEW_older_than_2015_that_the_file_is_refused()
     {
-        var why = AixmlComposer.WarningForOlderLabView(2018, 2026);
+        var why = AixmlComposer.WarningForOlderLabView(2014, 2026);
         Assert.NotNull(why);
-        Assert.Contains("LabVIEW 2019 and later only", why);
+        Assert.Contains("LabVIEW 2015 and later only", why);
         Assert.Contains("Error 1125", why);
     }
 

@@ -124,6 +124,29 @@ without. (This said "19 fails either way" until 2026-11-23 - a reading of the 8-
 later bracketing in `experiments/aixml-without-grpc/FINDINGS.md` already put the list's start at 20
 with 19 PASSING without it, and see below.) Composed helpers are cached per target release.
 
+**LabVIEW 2015 TO 2018 ARE TARGETS SINCE 2026-12-07 - checked against LabVIEW's own 2015 files,
+NOT LOADED in any LabVIEW of that age.** `OldestTargetRelease` went from 2019 to 2015. The
+evidence: ten skeletons of `scripts/aixml-skeletons` (cluster-array-loop, error-case, find-by-key,
+record-update, string-command-queue, panel-close-event, control-group-disable, log-append,
+user-event-two-loops, path-beside-vi) composed as 26, loaded in LabVIEW 2026 and saved by its IDE
+dialog File > Save for Previous Version > 2015, against the same skeletons composed with
+`--lv-version 15`. Per VI: `LVSR`/`vers` 15.0 in both; `VITS`, `VPDP`, `HIST`, `FPEx` and the
+block-diagram link records (`LIbd`) byte-identical; the front-panel heap differs only in TypeID
+numbering, the block-diagram heap only in `clumpNum`, `dsw`, `inplace` and `dIdx` (compile results
+LabVIEW recomputes on load); LabVIEW writes the same extra compiled-code blocks (`TM80`, `DFDS`,
+`CPMp`, `GCDI`, `NUID`, `SUID`, `BNID`, ...) that LabVIEW 2019 loaded our files without. The ONE
+new difference was `LVSR` `Field90`: 16 ZERO bytes in every 2015 file, where 2019 and later write
+the MD5 of nothing (`d41d8cd9...`). `retarget_version` writes the zeros for a target of 15; 2016 to
+2018 were not measured and keep the later value. Both sets of files open in LabVIEW 2026 and show
+version 15.0. `ComposerLv2015ReferenceTests` keeps the comparison (the saved files its fixtures,
+`Fixtures/lv2015/`). Features newer than the target are REFUSED (`UNSUPPORTED`), not written:
+maps and sets before 2019, Calls of malleable VIs (`.vim`) before 2017, channel wires before 2016
+(`NEWER_THAN_TARGET` in `aixml2vi.py`). The warning for 2015 to 2018 says that no such LabVIEW has
+loaded a composed file yet (`NotLoadedNote`); the same note comes with a project pin of 15.0 to
+18.0, which is now honoured (it was reported and ignored below 19.0). Classes were not part of
+the 2015 comparison. Below 2015 the composer still writes its own version, which that LabVIEW
+refuses with Error 1125.
+
 **LabVIEW 2019 IS A TARGET TOO SINCE 2026-11-23** (issue #149). On a user's
 LabVIEW 2019 (19.0f2, 32-bit) station the default output was refused with Error 1125, and the
 same AIXML composed with `aixml2vi.py --lv-version 19 --labview-root <LabVIEW 2019>` loaded and ran
@@ -143,7 +166,7 @@ reference showed and loads either way: LabVIEW drops the `VIVI` from LIvi, write
 `APILinkLibVersion` 1.0.0.0, and leaves the tail byte uninitialised. **The ActiveX method
 `SaveForPrevious(path, version)` writes a 25 file for EVERY version string** - "19.0", "2019",
 "20.0", even "2019 SP1", no error - so the "LabVIEW 2026 saves back to 2025 only" below is a
-statement about that method, not the IDE. `TargetRelease` now starts at 2019, and the warning for
+statement about that method, not the IDE. `TargetRelease` started at 2019 then (2015 since 2026-12-07, above), and the warning for
 2019 says that a class-using VI was not loaded in LabVIEW 2019 itself and that NI's gRPC service,
 which 2019 does not have, is no way out. Measured in
 LabVIEW 2026 only; a load in LabVIEW 2025 itself is the user's test. The text below records the
@@ -557,6 +580,27 @@ reads the running LabVIEW's executable and command line (`ProcessCommandLine`, n
 `-pref` INI - else `LabVIEW.ini` beside the exe - and passes `--labview-root` and
 `--addon-locations` to `aixml2vi.py` and `vi2aixml.py` on every call, so the resident worker follows
 a switch. The palette and example indexes read the same add-on folders (`AddonTree.PlanIndex`).
+
+**`LabViewContext` IS THE ONLY CHOICE OF INSTALLATION** (since 2026-12-07, issue #178): the DQMH
+resolvers, `LabViewRoots.InUse` (Caraya's assert, XNodes, Actor Framework's Message class),
+`AixmlBackend.LabViewInUse`, the placeholder's `user.lib`, a class's `/<vilib>/` links and the
+station pane default all ask it, and none falls back to another installation. Only listing tools,
+`lvai_check_links` (a release the caller names) and the export cache's "is this an installation
+file" test enumerate installations (`InstallationChoiceTests`). The palette and example indexes
+were already per installation, version and bitness (`AddonTree.PlanIndex`'s key), so a station
+with several LabVIEW versions keeps one pair of index files per version. To switch versions, start
+the other LabVIEW (or pin it with `labviewExe`); the first index build for it is cold.
+
+**THE CACHES ARE KEPT APART PER INSTALLATION** (2026-12-07, after issue #178): helper VIs in a
+subfolder per installation (above, "Composed helpers"); a READER export and a panel list carry
+`lv@<LabViewContext.CacheKey>` in their key, because the reader resolves a VI's `<vilib>` links in
+the LabVIEW in use - one file read for two LabVIEWs (an add-on version folder both load, a VI of
+another installation) is two entries. Every reader entry written before is a miss once and is
+read again by the pre-warm. NI's entries keep their key: NI's service exists only for LabVIEW 2026,
+and `CachedReader` still serves one to a reader call - for a file shared by several LabVIEWs that
+answer came from 2026's links (not measured on a station with two versions). The indexes carry a
+stamp of their folders (`docs/example-corpus.md`). `LabViewContext.Current()` serves the context
+for these keys for 5 s, so a switch of LabVIEW reaches them within seconds.
 
 | key in `[LabVIEW]` | missing (a stock INI has none) | present |
 |---|---|---|
@@ -1163,8 +1207,13 @@ to run its helpers over ActiveX (2026-10-10), and it answered the instance quest
 main instance NI's class provider found the active project and built the same class. The whole
 class-and-test chain followed on 2026-10-11 - next section. All of it needs those parts: without
 them a call answers `helperNotComposable`. Composed helpers are cached in
-`%TEMP%\LabVIEWMCP\helpers-pylabview`, apart from NI's, and rebuilt when their AIXML or the parts in
-use change.
+`%TEMP%\LabVIEWMCP\helpers-pylabview\<installation>`, apart from NI's, and rebuilt when their AIXML or the parts in
+use change. `<installation>` is `LabViewContext.CacheKey` - version, bitness and a hash of the
+installation and its add-on locations, e.g. `26.3-32bit-1A2B3C4D` - since 2026-12-07; until then
+every LabVIEW shared one folder, so a DQMH wrapper composed against one installation's Delacor VIs
+was run in another of the same release, and a switch between two releases rebuilt every helper
+each time. A DQMH wrapper's stamp also carries the size and write time of the Delacor VIs it calls
+(`ComposedHelpers.DependencyStamp`), so a DQMH update in the same LabVIEW recomposes it.
 `experiments/aixml-without-grpc/FINDINGS.md` §7a has the per-kind table (source tree only).
 
 ## A class, an interface and Caraya tests with NI's service unreachable (measured 2026-10-11)

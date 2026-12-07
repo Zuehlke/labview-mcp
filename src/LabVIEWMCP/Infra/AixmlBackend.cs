@@ -45,18 +45,17 @@ internal static class AixmlBackend
     public const int FirstGrpcRelease = 2026;
 
     /// <summary>
-    /// The LabVIEW release in use: the newest RUNNING instance, else the newest INSTALLED - the one
-    /// lvai_ensure_labview would start. Null when neither can be read (no LabVIEW on the machine,
-    /// a process that refuses its module path); the older-LabVIEW rule then does not apply.
+    /// The LabVIEW release in use: the one <see cref="LabViewContext"/> chooses - the settings
+    /// file's pin, the running LabVIEW, the one last seen running, the newest installed - the one
+    /// lvai_ensure_labview would start. Null when none can be read (no LabVIEW on the machine);
+    /// the older-LabVIEW rule then does not apply. It was the newest RUNNING, else the newest
+    /// INSTALLED until 2026-12-07 (issue #178), which ignored a pin.
     /// </summary>
     internal static int? LabViewInUse()
     {
         try
         {
-            var running = LabViewVersionStamp.RunningReleases();
-            if (running.Count > 0) return running.Max(r => r.Release);
-            return global::LabVIEWMcp.Grpc.LabViewLocator.Select(
-                global::LabVIEWMcp.Grpc.LabViewLocator.Discover())?.Release;
+            return LabViewContext.Resolve().Release;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -89,12 +88,11 @@ internal static class AixmlBackend
     /// <summary>
     /// The folder helper VIs are built in for the backend in force: NI's converter writes
     /// <c>%TEMP%\LabVIEWMCP\helpers</c>, the composer <c>helpers-pylabview</c> - the folder
-    /// <see cref="ComposedHelpers"/> uses - so a route on one backend never runs, or overwrites, a
-    /// helper the other one built.
+    /// <see cref="ComposedHelpers"/> uses, one subfolder per installation since 2026-12-07 - so a
+    /// route on one backend never runs, or overwrites, a helper the other one built.
     /// </summary>
     public static string HelperFolder() =>
-        Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-                     InEffect == PyLabview ? "helpers-pylabview" : "helpers");
+        InEffect == PyLabview ? ComposedHelpers.Folder : Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers");
 
     /// <summary>
     /// What a verification export IS on the route in force, for an answer's wording: NI's

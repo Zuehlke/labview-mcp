@@ -110,8 +110,10 @@ never palette functions.
 
 **Check whether NI already built it** with `lvai_example_index`, and read the hit with
 `lvai_convert_vi_to_aixml`. Do this first for anything pattern-shaped. Toolkit-only examples
-(FPGA, RT) are held back unless `includeSpecialised`; the index is cached, and after a LabVIEW or
-add-on install it needs `refresh=true` once. A hit may be a `.lvproj` - use
+(FPGA, RT) are held back unless `includeSpecialised`; the index is cached per installation and
+rebuilds itself once when a folder under its trees moves - an install or update, since 2026-12-07
+(until then it needed `refresh=true` after every install); a file replaced in place still needs
+`refresh=true`. A hit may be a `.lvproj` - use
 `lvai_describe_project` then. `docs/example-corpus.md`.
 
 **Exports of installation VIs are cached** under `%USERPROFILE%\.labviewmcp\cache\aixml` (not
@@ -623,7 +625,7 @@ LabVIEW dialogs yourself with the least-change button and report it.
 
 **A PROJECT KEPT FOR AN OLDER LabVIEW PINS ITS SAVE VERSION** (`NI.LV.All.SaveVersion`;
 `lvai_describe_project` answers `saveVersion`). The composer writes the pinned version (LabVIEW
-2019 at the oldest) - for a VI no project lists yet the pin of the `projectPath` the call names,
+2015 at the oldest, 2019 until 2026-12-07; below 2019 checked against LabVIEW's own save, not loaded) - for a VI no project lists yet the pin of the `projectPath` the call names,
 else of the NEAREST folder holding a project (since 2026-11-30; a VI generated before the
 orchestrator listed it came out in the running version until then) and `lvai_generate_vi` then skips the steps that would save through the
 running LabVIEW (`savingStepsSkipped`: the clean-ups; on grpc also tidy and icon, which the
