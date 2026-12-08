@@ -138,6 +138,21 @@ double; it is now an array of the cluster's field type (`docs/pylabview-palette-
 - **The graft placed the 9 reference stand-ins and `error out` in the default style** on the panel;
   `panelIdentical` false because of them, the supplied controls unchanged. Left as in run 1.
 - **The test agent's fixture paths are absolute**; a copied build folder breaks three test VIs.
+
+**Settled 2026-12-08:**
+- **Fixture paths - fixed.** `lvai_generate_test` builds every fixture path inside the test VI's
+  folder as `Current VI's Path` -> `Strip Path` -> `Build Path` (`FixturePaths`): a path input or
+  expectation, a setup input, and a top-level `path` field of a cluster, written in with `Bundle By
+  Name` (the cluster constant keeps the other fields, the path empty). A path outside that folder
+  stays an absolute constant. Measured on `C:\Temp\FixtureRel_1` (two subject VIs, one with the
+  accounts file inside a state cluster, six cases): suite 6/6, the folder moved, 6/6 again with no
+  file regenerated; the test VIs' exports hold no drive letter.
+- **Graft style - nothing to fix.** `error out` on the grafted VI is NI's Error Out 3D, and the
+  reference stand-ins disappear when `lvai_bind_control_references` replaces them; the
+  `panelIdentical` false is the stand-ins' interim state.
+- **26.0 save - as designed.** A project with no pin gets the running version from every route,
+  the composer's included; a pinned project is covered by `saveVersionCheck` and
+  `lvai_save_for_previous` (`docs/save-version.md`).
 - **What the tests do not cover** (the agent's list): a missing accounts file, what Update Balance
   leaves in the file, seven of ten message types directly, and most commands of Handle ATM
   Command. Run 1's suite (30 assertions) had a similar scope.
