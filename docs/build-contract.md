@@ -84,6 +84,7 @@ For every `new` VI:
 | `errorClusterType` | `cluster{bool.status,int32.code,string.source}` on both |
 | `errorInNotRequired` | a VI generated new has `error in` required (the user's rule of 2026-10-31) |
 | `outputRequired` | an output that is required, or has no `connection` (which LabVIEW reads as required), breaks every caller that leaves it unwired |
+| `classUnnamed` | a class-object terminal (`ref{UDClassInst}`) of a VI that is no class member names no `class`: no stub can be written for it (section 9f) and its builder does not know the class. A member's own class terminals carry the owner's class. Since 2026-12-08: until then the first sign was a skipped stub, after `plan` was ok (`docs/cold-build-atm-af-cold-2.md` §3.2) |
 | `patternWidened` (warning) | a VI with no `panePattern` whose conIdx exceed the station pattern but fit 4834 is checked against 4834, because the generator widens it by itself |
 | `noConIdx`, `pane` | every terminal on a slot of the pattern; inputs on the left edge, outputs on the right; `error in` and `error out` in the bottom corners (`ConnectorPane.Review`, the same verdict as `lvai_connector_pane`) |
 
@@ -357,6 +358,8 @@ What follows for the workflow, and what is NOT measured yet:
 - the whole workflow in a real build - stubs, every builder and the test agent at once, the
   library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1;
   with `messages` (section 10) `docs/cold-build-atm-pc-cold-3.md`: 13.0 min, no correction.
+  On the Actor Framework design, the class and the message class first and the methods stubbed as
+  members, `docs/cold-build-atm-af-cold-2.md`: 20.3 min against 46.7 min for AF run 1.
 
 Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
 nothing against a contract with errors; it stubs only VIs some contract VI calls, `kind: new`, not
@@ -538,7 +541,9 @@ Productised the same day:
   The class is a file we write: create it BEFORE the stubs (`lvai_create_class`) and leave no
   project holding it open;
 - a class-object terminal carries its owner's class on a member, otherwise the terminal's new
-  `class` key (relative to `root`); one with neither, or whose class does not exist yet, is skipped
+  `class` key (relative to `root`, or absolute - an installation class such as
+  `Message Enqueuer.lvclass` in `vi.lib`, measured in `docs/cold-build-atm-af-cold-2.md` §3.2);
+  one with neither, or whose class does not exist yet, is skipped
   with that reason;
 - the class wire runs through the stub from the first class input to the first class output of
   the same class, as `error in` to `error out`, so a caller's object passes unchanged;

@@ -822,6 +822,18 @@ internal static class BuildContract
                 "A VI generated new has `error in` as required (the user's rule of 2026-10-31).",
                 "connection: required"));
 
+        // ---- a class object names its class: a member's own class terminals carry the owner's, any
+        // other needs `class`. Without it lvai_generate_contract_stubs skips the VI ("a class object
+        // of no named class"), which the ATM AF cold build 2 of 2026-12-08 met only AFTER plan was
+        // ok, on four `Message Enqueuer` terminals (docs/cold-build-atm-af-cold-2.md §3.2).
+        if (!vi.IsClassMember)
+            foreach (var t in vi.Terminals.Where(t => t.IsClassObject && t.Class is null))
+                errors.Add(new Finding("error", "classUnnamed", vi.Path, t.Name,
+                    "A class-object terminal of a VI that is no class member names no class, so no stub can be " +
+                    "written for the VI and its builder does not know the class.",
+                    "write \"class\": the .lvclass path, relative to root or absolute (an installation class " +
+                    "such as vi.lib's Message Enqueuer.lvclass)"));
+
         // ---- outputs: never required, and an omitted connection MEANS required
         foreach (var o in vi.Outputs)
             if (o.Connection is null or "required")

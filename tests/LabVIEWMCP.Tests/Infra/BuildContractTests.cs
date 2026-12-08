@@ -115,6 +115,30 @@ public class BuildContractTests
         Assert.Contains(result.Errors, e => e.Rule == "sameFileNameTwice");
     }
 
+    /// <summary>
+    /// The ATM AF cold build of 2026-12-08: four `Message Enqueuer` terminals with no `class` passed
+    /// plan and were then skipped by the stub tool. Plan names them now; an absolute `class` (an
+    /// installation class) and a class member's own class terminal pass.
+    /// </summary>
+    [Fact]
+    public void AClassObjectWithNoNamedClassIsAPlanError()
+    {
+        string Vi(string path, string enqueuer, string owner = "") =>
+            $"{{\"path\": \"{path}\", \"builder\": \"main\", {owner}" +
+            Pane(enqueuer + "," + T("error in", Err, 11, "required"), T("error out", Err, 15, "recommended")) + "}";
+        const string bare = "{\"name\": \"Enqueuer\", \"type\": \"ref{UDClassInst}\", \"conIdx\": 0, \"connection\": \"required\"}";
+        const string named = "{\"name\": \"Enqueuer\", \"type\": \"ref{UDClassInst}\", \"conIdx\": 0, \"connection\": \"required\", " +
+                             "\"class\": \"C:\\\\vi.lib\\\\Message Enqueuer.lvclass\"}";
+
+        var missing = Plan(Vi(@"Main\\Send.vi", bare)).Errors.Single(e => e.Rule == "classUnnamed");
+        Assert.Equal("Enqueuer", missing.Terminal);
+        Assert.Contains("\"class\"", missing.Fix);
+
+        Assert.DoesNotContain(Plan(Vi(@"Main\\Send.vi", named)).Errors, e => e.Rule == "classUnnamed");
+        Assert.DoesNotContain(Plan(Vi(@"Pump\\Get.vi", bare, "\"owner\": \"Pump.lvclass\", ")).Errors,
+                              e => e.Rule == "classUnnamed");
+    }
+
     [Fact]
     public void TheHouseRulesForANewVIAreEachNamed()
     {
