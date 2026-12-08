@@ -294,6 +294,13 @@ internal static class DiagramLayout
             foreach (var (f, (fa, _)) in shape.Frames)
                 Straighten(ctx, f, fa.Pos);
         }
+        if (LooseIndicatorsColumn == 1)
+        {
+            IndicatorsInColumn(ctx, model.Top, top.Pos);
+            foreach (var shape in ctx.Shapes.Values.ToList())
+            foreach (var (f, (fa, _)) in shape.Frames)
+                IndicatorsInColumn(ctx, f, fa.Pos);
+        }
         if (Trace is not null)
         {
             var rg = Graph.Build(model.Top, top.Pos.Keys.Where(o => !o.IsText).ToList());
@@ -2234,6 +2241,7 @@ internal static class DiagramLayout
     public static int PinOrder = 1;
     public static int StraightenWires = 1;
     public static int RoomUnderRail = 1;
+    public static int LooseIndicatorsColumn = 1;
 
     /// <summary>THE FEEDERS OF A NODE WITH MANY INPUTS STAND IN THE ORDER OF ITS INPUTS, and what feeds
     /// them in the order of what it feeds (the user's review of 2026-12-08, the ATM main VI of
@@ -2453,6 +2461,66 @@ internal static class DiagramLayout
                                          && pos[to].Y + TermY(ctx, to, e.ToTerm) is var ty && ty >= nb.T - 2 && ty <= nb.B + 2);
             Trace?.Invoke($"CONSTLEVEL {c.Key} {pos[c]} -> {nx},{ny} hit={hit?.Key} wire={wire}");
             if (hit is null && !wire) pos[c] = (nx, ny);
+        }
+    }
+
+    /// <summary>INDICATORS WIRED TO NOTHING STAND IN ONE COLUMN, ONE UNDER THE OTHER WITH EVEN GAPS
+    /// (the user's review of 2026-12-08: in the ATM AF main VI the ATM Messages, Left Menu and Right
+    /// Menu indicators, written through references only, stood right of the event loop at three
+    /// heights and two lefts). Each side of the diagram on its own: those whose middle lies right
+    /// of the diagram's middle form one column, the rest another. The column stands on the line of
+    /// the panel terminals at that edge - under `error out` on the right - and starts at the top
+    /// of the highest; the order stays. Kept only where it lays nothing onto anything.</summary>
+    private static void IndicatorsInColumn(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        if (code.Count < 3) return;
+        var g = Graph.Build(d, code);
+        Box Ext(DObject o, int x, int y) => Extent(ctx, o, x, y);
+        var area = Box.Union(code.Select(o => Ext(o, pos[o].X, pos[o].Y)));
+        var middle = area.L + area.W / 2;
+        var loose = code.Where(o => o.IsControlTerminal && !o.OwnSource && g.In(o).Count == 0 && g.Out(o).Count == 0
+                                    && !g.LeftFed.ContainsKey(o) && !g.RightFed.ContainsKey(o)).ToList();
+        foreach (var side in loose.GroupBy(o => pos[o].X + Size(ctx, o).W / 2 > middle))
+        {
+            var group = side.OrderBy(o => Ext(o, pos[o].X, pos[o].Y).T).ToList();
+            if (group.Count < 2) continue;
+            // on the line of the panel terminals at that EDGE: on the right the left edge of the
+            // terminal furthest right, wired ones included (the user's review: the ATM AF's three
+            // belong under `error out`, at the diagram's right edge, not where the furthest left
+            // of them stood); on the left that of the terminal furthest left. The BOX's edge,
+            // labels above it, as LabVIEW aligns left edges
+            var rightSide = side.Key;
+            var edge = code.Where(o => o.IsControlTerminal && (pos[o].X + Size(ctx, o).W / 2 > middle) == rightSide).ToList();
+            var left = rightSide ? edge.Max(o => pos[o].X) : edge.Min(o => pos[o].X);
+            var top = group.Min(o => Ext(o, pos[o].X, pos[o].Y).T);
+            var next = new Dictionary<DObject, (int X, int Y)>();
+            foreach (var o in group)
+            {
+                var e = Ext(o, left, pos[o].Y);
+                var ny = pos[o].Y + top - e.T;
+                next[o] = (left, ny);
+                top = Ext(o, left, ny).B + RowGap;
+            }
+            // what blocks the column below goes first: the column rises above it, where the diagram
+            // has room (the ATM AF's Right Menu stood further right because Stop Actor sat on the
+            // rail where the third indicator of the column would come)
+            var others = code.Except(group).ToList();
+            DObject? Hit() => others.FirstOrDefault(q => group.Any(o => Ext(q, pos[q].X, pos[q].Y).Overlaps(Ext(o, next[o].X, next[o].Y), StackGap)));
+            for (var tries = 0; tries < 4 && Hit() is { } hit; tries++)
+            {
+                var column = Box.Union(group.Select(o => Ext(o, next[o].X, next[o].Y)));
+                var up = column.B - (Ext(hit, pos[hit].X, pos[hit].Y).T - RowGap);
+                if (up <= 0 || column.T - up < area.T) break;
+                foreach (var o in group) next[o] = (next[o].X, next[o].Y - up);
+            }
+            if (Hit() is not null)
+            {
+                Trace?.Invoke($"INDCOL {string.Join(",", group.Select(o => o.Key))} would lie on something");
+                continue;
+            }
+            foreach (var (o, p) in next) pos[o] = p;
+            Trace?.Invoke($"INDCOL {string.Join(",", group.Select(o => o.Key))} at {left}");
         }
     }
 

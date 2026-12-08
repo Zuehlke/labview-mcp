@@ -3510,3 +3510,34 @@ With the rule off, the test finds both cases. With it on, no tunnel in the main 
 
 Not changed: the moved-up frame's own node still meets the rail with a step (inner wire at 84,
 tunnel at 110). That step was there before (114 against 140).
+
+### 8r. Indicators wired to nothing stand in one column, 2026-12-08
+
+The user's review of the ATM AF main VI (`C:\Temp\ATM_AF_Cold_2`). Three indicators stood right of
+the event loop: ATM Messages, Left Menu and Right Menu. They are written only through references,
+so no wire holds them. They stood at uneven heights, and Right Menu stood 120 px further right
+than the other two. Asked whether to make a row or a column, the user chose one column with even
+gaps.
+
+`IndicatorsInColumn` runs on the top diagram and in every frame. It takes the indicators with no
+wire in or out. The ones whose middle lies right of the diagram's middle form one column, the
+rest another; only a group of two or more is moved.
+
+- The column stands on the line of the panel terminals at its edge: on the right, the left edge of
+  the terminal furthest right, wired ones included (`error out` here); on the left, that of the
+  terminal furthest left. It is the box's edge, not the label's. The first version took the left
+  edge of the indicator furthest left (x 976, in the middle of the free room). The user's review
+  wanted the column under `error out`, at the diagram's right edge.
+- It starts at the highest top, labels included.
+- It keeps the order, with `RowGap` between one extent and the next.
+- Where something blocks the column below, the column rises above it as far as the diagram's top
+  allows. In the ATM AF, Stop Actor stood on the rail where the third indicator would come; that
+  is why Right Menu had stood further right.
+- If it still lies on something, it stays as it was.
+
+The ATM AF main VI after the rule: all three at x 1096, the left edge of `error out`, with their
+labels at y 164, 213 and 262, 18 px apart. `error out` is at y 301, below them. It is wired, so it
+is not one of them.
+
+Switch: `DiagramLayout.LooseIndicatorsColumn`. Tests: `IndicatorsInColumnTests` on
+`atm-af-main-laid-out.txt`.
