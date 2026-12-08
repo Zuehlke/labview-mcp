@@ -3884,6 +3884,7 @@ both backends - both drew the same:
 | constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (the composer on pylabview since 2026-12-04, the helper `lvbd_tidy_constants.xml` on grpc; before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
 | a white-space string constant looks empty | a space and a tab drawn as blank boxes | the same step switches a string that is only white space to `'\' Codes Display` (`\s`, `\t` visible) |
 | an array constant shows one element, no count | one element plus the index display | the same step shows every element, 1 to 20 (`Number of Columns` - the 1D constant is horizontal) |
+| a cluster constant takes room nobody needs (the user, 2026-12-08: "Konstanten im Block Diagram nur als Icon darstellen - den genauen Inhalt muss ich nicht sehen") | every cluster constant composed expanded, its fields on the diagram | the composer views EVERY cluster constant as an icon, 16 x 22, in its own frame colour - see "Cluster constants as icons" below. Arrays stay sized |
 | the error constant is PINK, even as an icon | NI's own converter writes it pink too; NI's examples draw it as a brown icon | the composer writes an error-cluster constant as NI does: `objFlags` 0x10000000 (View Cluster as Icon), frame part (partID 9) `fgColor` 007F7F00, 16 x 22. The flags ALONE gave a pink icon. On grpc it stays pink |
 | a numeric-only cluster constant has a PINK frame (2026-12-07: "Use the correct cluster type for numeric only data (the brown border)") | the frame colour is the frame part's (partID 9) `fgColor`, saved in the file, not derived from the type on load; the composer kept the donor's pink 00FF00FF for every cluster. NI's examples save 00993300 on `{double,double}`, `{uint16,int16}`, `{uint32,uint32}`, pink on any cluster with a bool or string | the composer writes 00993300 on a cluster constant whose fields are ALL numeric scalars, nested clusters included as their own constants. A cluster that HOLDS a cluster stays pink: LabVIEW draws its wire and terminal pink (rendered on LabVIEW 2026), while a flat numeric one gets a brown wire and terminal. An array constant's cluster element is not recoloured (not measured). On grpc unchanged |
 | a GREEN stop terminal | a `stop` Condition draws red on both backends; green is `value="continue"` (continue while true) | nothing to fix; write `stop` and drop the `Not` in front of it |
@@ -3925,6 +3926,39 @@ Not done by the composer: a 2D array keeps one element shown; an array element's
 part, which LabVIEW adds, is left out (no visible difference); a Boolean's `MinButSize` is not
 recomputed. A two-digit `uint8` element or a long string in an array element is clipped by the
 element width - LabVIEW's helper did the same. Tests: `ComposerTidyAndIconTests`.
+
+### Cluster constants as icons (2026-12-08)
+
+The user switched three cluster constants of a generated ATM main VI to View Cluster as Icon by
+hand (a cluster of nine control references, a `Timeout` cluster, a cluster of Booleans with an
+index) and wanted every generated diagram so: the content need not show, the room is worth more.
+LabVIEW 2026 saved those three, beside seven left expanded in the same file, as:
+
+- the ddo's `objFlags` gain `0x10000020` (NI's error constant carries `0x01000000` as well - kept
+  there only);
+- the object is 16 x 22; frame part 9 `(0, 0, 16, 22)`, inner part 28 `(3, 3, 13, 19)`; the label
+  part stays where it was (hidden);
+- the pane: `bounds` equal to part 28, its `objFlags` lose `0x4`, its scroll-bar parts 39, 38, 44
+  and its own part 28 at `(0, 16, 10, 33)`, `(10, 0, 27, 16)`, `(10, 16, 27, 33)`, `(0, 0, 10, 16)`;
+- `savedSize` holds the EXPANDED object's box (an expanded cluster carries a placeholder there);
+- the frame colour is unchanged: pink, brown for a numeric-only cluster;
+- the fields' own objects are not touched.
+
+The composer writes exactly that for every cluster constant (`_cluster_icon_look`; the error
+constant goes through it too, in its brown). Measured: the flag ALONE already draws the icon,
+but leaves the expanded box around it - the size is what frees the room. Rendered on LabVIEW 2026:
+an error constant into `Merge Errors.vi` (brown), a cluster holding a cluster and a cluster as
+`Bundle By Name`'s type (pink), a `{double,int32}` (brown); every probe executable, one diagram
+200 -> 154 px high. The tidy line reports `C clusters as icons` (`clustersAsIcons` in the step).
+`AIXML2VI_NO_CLUSTER_ICON=1` composes them expanded, for a measurement - the composer's worker is
+persistent, so the variable must be set where the SERVER starts.
+
+**Arrays are NOT viewed as icons**: the same flag on an array constant's ddo changed nothing in
+LabVIEW's render, and no array constant switched by LabVIEW was at hand to measure. They keep the
+sized display above. A cluster constant that a `ctl=` binds through LabVIEW's Replace (a library's
+typedef, a cluster typedef) takes the `.ctl`'s look - not measured whether Replace keeps the icon
+view. Not done for existing VIs: `lvai_layout_diagram` does not switch constants. Tests:
+`ErrorConstantLookTests`. Probes: `C:\Temp\LVMCP_ConstIcon` (not shipped).
 
 ## 10. Workflow
 

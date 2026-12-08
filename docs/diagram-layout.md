@@ -3375,3 +3375,72 @@ estimate was checked against LabVIEW: after LabVIEW's own layout, its table for 
 to the same two sinks, (77, 58) and (77, 122), from the constant's estimated hotpoint (64, 182).
 Test: `test_a_fan_out_with_a_placeholder_table_gets_a_tree_of_its_own`, on the real heap and plan
 (`Fixtures/layout/file-route/class-constant-fan-out`); it fails with the writer as it was.
+
+### 8n. `laidOut` at the top of every answer that wrote a VI, 2026-12-08
+
+A user sent a generated diagram that had none of our layout: every constant in one column at the
+left edge, far from what it feeds, a vertical bundle of wires beside it, an error wire running
+back to the left, wires stacked on one another, comparison nodes sitting on through-wires, a For
+Loop much larger than its contents. The constants' labels were hidden and the arrays sized, so
+the composer had written it (the constant tidy is the composer's since 2026-12-04) - and nothing
+after it had laid the diagram out. The VI itself was not at hand; how it was made is not known.
+
+What lets that happen without a word, read from the code:
+
+- `lvai_convert_aixml_to_vi` called by the client composes and writes, and lays out nothing - the
+  composer's own placement is the column of constants;
+- `cleanUpDiagram: false` or `measureDiagram: false` (meant for helpers and carriers) skip the step;
+- a FAILED layout puts the VI back as generated and keeps `ok` true; the failure is the
+  `cleanUpDiagram` step's `note`, and a compacted answer keeps only failed steps' bodies;
+- `openVI` skips the clean-ups.
+
+A model with little context reads `ok` and stops. So every answer that wrote a VI now carries
+`laidOut` at the top level, and `false` comes with `notLaidOut` `{reason, note}`:
+
+| reason | when |
+|---|---|
+| `layoutFailed` | the `cleanUpDiagram` step ran and did not finish (the VI is as generated) |
+| `notAsked` | `cleanUpDiagram`/`measureDiagram` false - right for a helper, wrong for a deliverable |
+| `skipped` | asked for, but no step ran (`savingStepsSkipped` on grpc for a pinned project) |
+| `openVI` | `openVI` skips the clean-ups |
+| `dqmhMain` | a DQMH Main.vi, left as Delacor drew it on purpose |
+| `convertOnly` | the client's own `lvai_convert_aixml_to_vi`; the server's tools that convert inside a pipeline are not marked |
+
+Report-only: `ok` is never changed. Both VI agents read it and lay out a deliverable that is not
+laid out. Tests: `LayoutVerdictTests`.
+
+### 8o. Feeders in the order of the inputs they feed, 2026-12-08
+
+The user's review of the ATM main VI of `C:\Temp\ATM_PC_Cold_3`, as our layout left it: nine
+`To More Generic Class` casts feed a nine-input `Bundle By Name`, and they stood in the order they
+had been made. The User Input reference at the BOTTOM fed the two TOP inputs, and its wires ran up
+across all the others.
+
+`InPinOrder` runs after the layering and before `ReferencesLeft`. It looks at every node with three
+or more inputs on its LEFT edge, each fed by its own node that stands left of it. A bundle's
+`input cluster`, on the right, and a top-entered terminal are not counted.
+
+1. The feeders trade their places in the order of the pins they feed. Each keeps its X, and the
+   gaps stay as they were.
+2. The sources of those feeders trade heights too. A source is something with nothing wired into
+   it that feeds only feeders: references, constants. They sort by the mean height of the inputs
+   they feed. If trading lays one onto another, they stack from the first top instead. A constant
+   that enters SEVERAL feeders from the top stays where it is: the Control class constant, into
+   seven casts.
+
+The result is kept only when nothing lies on anything and fewer data wires cross, counted as
+straight segments. The ATM's count:
+
+| what moved | crossings |
+|---|---|
+| nothing | 15 |
+| only the feeders | 45 |
+| the feeders and their sources | 8 |
+
+Moving the feeders alone made it worse. The references kept the old order, and the User Input
+reference feeds TWO casts. Until a source feeding several feeders was allowed to move, it stayed
+at the bottom.
+
+A cast fed from the top by the shared class constant still crosses that constant's wires; that is
+left. Switch: `DiagramLayout.PinOrder`. Tests: `PinOrderTests` on the dumps
+`atm3-main-casts-original.txt` and `-ours.txt`.

@@ -58,12 +58,24 @@ public sealed class ErrorConstantLookTests : IDisposable
         Assert.Equal("(16, 22)", Size(ddo.Element("bounds")!.Value));
     }
 
+    // EVERY cluster constant is viewed as an icon since 2026-12-08 (the user: "Konstanten im Block
+    // Diagram nur als Icon darstellen"), in its own frame colour - written as LabVIEW 2026 saved
+    // three such constants of the user's ATM main VI: 0x10000020, 16 x 22, the pane at part 28,
+    // savedSize the expanded box. Until then a cluster other than the error cluster kept the full
+    // look and this test asserted it.
     [Fact]
-    public async Task Any_other_cluster_keeps_the_cluster_look()
+    public async Task Any_other_cluster_is_an_icon_in_its_own_colour()
     {
         if (await ComposedClusterAsync("cluster{bool.flag,int32.n,string.name}") is not { } ddo) return;
-        Assert.Equal(0, long.Parse(ddo.Element("objFlags")!.Value) & 0x10000000);
+        var flags = long.Parse(ddo.Element("objFlags")!.Value);
+        Assert.Equal(0x10000020, flags & 0x10000020);
+        Assert.Equal(0, flags & 0x01000000);                        // the error constant's bit only
         Assert.Equal("00FF00FF", Frame(ddo));
+        Assert.Equal("(16, 22)", Size(ddo.Element("bounds")!.Value));
+        var pane = ddo.Element("paneHierarchy")!;
+        Assert.Equal("(3, 3, 13, 19)", pane.Element("bounds")!.Value);
+        Assert.Equal(0, long.Parse(pane.Element("objFlags")!.Value) & 0x4);
+        Assert.NotEqual("(16, 22)", Size(ddo.Element("savedSize")!.Value));   // the expanded box
     }
 
     // A numeric-only cluster constant is framed BROWN, as NI's examples save it (00993300 on

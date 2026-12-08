@@ -760,7 +760,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         if (searchProblem is not null)
             return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs, nothingWritten = true });
         using var search = ComposerSearch.Use(folders, projectPath);
-        return WithBackend(await Rpc.GuardAsync(async () =>
+        var converted = WithBackend(await Rpc.GuardAsync(async () =>
         {
             // BEFORE THE RPC, because after it there may be no LabVIEW left to answer: the preCheck
             // further down is reported in the answer, which a crashed LabVIEW never produces.
@@ -848,6 +848,28 @@ internal sealed class AixmlTools(LvaiConnection connection)
                  ("schemaHint", SchemaHint(response.ErrorCode)),
                  ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds))]);
         }), choice);
+        return AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" ? WithNotLaidOut(converted) : converted;
+    }
+
+    /// <summary>
+    /// A VI the CLIENT converted itself is not laid out: this RPC composes and writes, and only
+    /// lvai_generate_vi runs our layout after it. A user's diagram of 2026-12-08 - constants in a
+    /// column at the left edge, wires running back - looked exactly like that, and the answer gave
+    /// no hint. The server's own tools convert through here too and lay out afterwards, so only the
+    /// client's call is marked.
+    /// </summary>
+    internal static string WithNotLaidOut(string answer)
+    {
+        if (JsonNode.Parse(answer) is not JsonObject o || o["viExistsNow"]?.GetValue<bool>() != true) return answer;
+        o["laidOut"] = false;
+        o["notLaidOut"] = new JsonObject
+        {
+            ["reason"] = "convertOnly",
+            ["note"] = "lvai_convert_aixml_to_vi writes the VI as composed - the block diagram is NOT laid out " +
+                       "and the panel not cleaned up. For a deliverable use lvai_generate_vi, or lay this VI out " +
+                       "now with lvai_layout_diagram.",
+        };
+        return o.ToJsonString(Indented);
     }
 
     [McpServerTool(Name = "lvai_apply_aixml_to_vi", Destructive = true, OpenWorld = true,

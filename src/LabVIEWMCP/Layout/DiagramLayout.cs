@@ -271,6 +271,13 @@ internal static class DiagramLayout
                     Trace?.Invoke($"EQUAL {l.Key} +{add}");
                 }
             }
+        if (PinOrder == 1)
+        {
+            InPinOrder(ctx, model.Top, top.Pos);
+            foreach (var shape in ctx.Shapes.Values.ToList())
+            foreach (var (f, (fa, _)) in shape.Frames)
+                InPinOrder(ctx, f, fa.Pos);
+        }
         if (RefsLeft == 1) ReferencesLeft(ctx, model.Top, top.Pos);
         if (LevelConstants == 1) ConstantsLevel(ctx, model.Top, top.Pos);
         if (LevelSources == 1)
@@ -2211,6 +2218,156 @@ internal static class DiagramLayout
     public static int RefsLeft = 1;
     public static int TerminalOrder = 1;
     public static int LevelConstants = 1;
+    public static int PinOrder = 1;
+
+    /// <summary>THE FEEDERS OF A NODE WITH MANY INPUTS STAND IN THE ORDER OF ITS INPUTS, and what feeds
+    /// them in the order of what it feeds (the user's review of 2026-12-08, the ATM main VI of
+    /// Cold_3: nine To More Generic Class casts into a nine-input Bundle By Name stood in the order
+    /// they were made, the User Input reference at the BOTTOM fed the two TOP inputs, and its wires
+    /// ran up across all the others). Two steps, each a permutation of the places the objects already
+    /// hold - nothing new is laid out, so nothing else moves:
+    ///  1. a node with three or more inputs, each fed by its own node that feeds nothing else and
+    ///     stands left of it: those feeders take their places in the order of the inputs they feed;
+    ///  2. the SOURCES left of the feeders (references, constants, terminals - nothing wired into
+    ///     them, feeding only feeders) trade their heights in the order of the mean height of the
+    ///     inputs they feed, or stack from the first top where trading lays one onto another; one
+    ///     that enters a node from the TOP sorts just above it; one entering several from the top
+    ///     stays.
+    /// It is kept only when it lays nothing onto anything and crosses fewer data wires (straight
+    /// segments; the ATM: 15 -> 8).</summary>
+    private static void InPinOrder(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        if (code.Count < 4) return;
+        var g = Graph.Build(d, code);
+        foreach (var target in code.Where(o => !o.IsStructure).ToList())
+        {
+            // the inputs on its LEFT edge: a Bundle's cluster input sits on the right, its constant
+            // above it (the ATM's bundle), and a top-entered terminal is fed from above
+            var ins = g.In(target).Where(e => !e.Error && e.From != target && pos.ContainsKey(e.From)
+                                              && e.ToTerm is { } tt && tt.Box.L - target.Box.L <= 2
+                                              && !IsTopEntered(target, tt)).ToList();
+            var feeders = ins.Select(e => e.From).Distinct().ToList();
+            if (feeders.Count < 3 || feeders.Count != ins.Count) continue;
+            // a feeder may feed more, further right (the ATM's Card Simulator cast feeds a property
+            // node beside the bundle too); the crossing count below decides whether that costs
+            if (feeders.Any(f => f.IsStructure || f.IsText || pos[f].X + Size(ctx, f).W > pos[target].X
+                                 || g.Out(f).Any(e => e.To != target && pos.ContainsKey(e.To) && pos[e.To].X < pos[target].X)))
+                continue;
+            int PinY(DObject f) => TermY(ctx, target, ins.First(e => e.From == f).ToTerm);
+            var wanted = feeders.OrderBy(PinY).ToList();
+            var moved = Permuted(ctx, pos, feeders, wanted);
+            if (moved is null) continue;
+
+            // the sources of those feeders, in the order of what they feed
+            var set = feeders.ToHashSet();
+            var sources = feeders.SelectMany(f => g.In(f)).Select(e => e.From)
+                .Where(s => pos.ContainsKey(s) && !s.IsStructure && g.In(s).All(e => e.From == s)
+                            && g.Out(s).All(e => set.Contains(e.To)))
+                .Distinct().ToList();
+            // a constant that enters SEVERAL feeders from the top (the ATM's Control class
+            // constant, into seven casts) stays where it is: no height suits all of them. Moving
+            // the feeders alone made it worse (15 -> 45 crossings): the references kept the old
+            // order, and the User Input reference feeds TWO casts, so it moves too
+            Dictionary<DObject, (int X, int Y)>? moved2 = null;
+            var followers = sources.Where(s => g.Out(s).Count(e => e.ToTerm is { } t && IsTopEntered(e.To, t)) <= 1).ToList();
+            if (followers.Count >= 1)
+            {
+                // they trade the heights they hold, each keeping its X, in the order of the mean
+                // height of the inputs they feed (one entering from the top first, so its wire
+                // comes down in front of its feeder); where that lays one onto another (the ATM's
+                // sources stand in three staggered columns), they stack from the first top instead
+                double Key(DObject s) => g.Out(s).Average(e =>
+                    e.ToTerm is { } t && IsTopEntered(e.To, t) ? moved[e.To].Y - 0.5 : moved[e.To].Y + TermY(ctx, e.To, e.ToTerm));
+                var order = followers.OrderBy(Key).ToList();
+                var slots = followers.Select(s => pos[s].Y).OrderBy(y => y).ToList();
+                var traded = new Dictionary<DObject, (int X, int Y)>(moved);
+                for (var i = 0; i < order.Count; i++) traded[order[i]] = (pos[order[i]].X, slots[i]);
+                var stacked = new Dictionary<DObject, (int X, int Y)>(moved);
+                var top = followers.Min(s => Extent(ctx, s, pos[s].X, pos[s].Y).T);
+                foreach (var s in order)
+                {
+                    var e = Extent(ctx, s, pos[s].X, pos[s].Y);
+                    var ny = pos[s].Y + top - e.T;
+                    stacked[s] = (pos[s].X, ny);
+                    top = Extent(ctx, s, pos[s].X, ny).B + StackGap;
+                }
+                bool Clear(Dictionary<DObject, (int X, int Y)> p) => followers.All(s =>
+                {
+                    var b = Extent(ctx, s, p[s].X, p[s].Y);
+                    return !code.Any(q => q != s && Extent(ctx, q, p[q].X, p[q].Y).Overlaps(b, 2));
+                });
+                moved2 = Clear(traded) ? traded : Clear(stacked) ? stacked : null;
+            }
+            var best = moved2 ?? moved;
+            int Cross(Dictionary<DObject, (int X, int Y)> p) => Crossings(ctx, g, code, p);
+            var before = Cross(pos);
+            if (moved2 is not null && Cross(moved2) >= Cross(moved)) best = moved;
+            var after = Cross(best);
+            Trace?.Invoke($"PINORDER {target.Key} feeders={feeders.Count} followers={followers.Count} cross {before} -> {after}");
+            if (after >= before) continue;
+            foreach (var (o, p) in best) pos[o] = p;
+        }
+    }
+
+    /// <summary>The places <paramref name="objs"/> hold, handed out again in the order of
+    /// <paramref name="order"/>: each keeps its own X, the heights are stacked from the first top
+    /// with each gap as it was. Null when the order is already the order, or when an object would
+    /// then lie on one that does not move.</summary>
+    private static Dictionary<DObject, (int X, int Y)>? Permuted(Context ctx, Dictionary<DObject, (int X, int Y)> pos,
+                                                               List<DObject> objs, List<DObject> order)
+    {
+        Box Ext(DObject o, int y) => Extent(ctx, o, pos[o].X, y);
+        var now = objs.OrderBy(o => Ext(o, pos[o].Y).T).ToList();
+        if (now.SequenceEqual(order)) return null;
+        var gaps = new List<int>();
+        for (var i = 1; i < now.Count; i++)
+            gaps.Add(Math.Max(StackGap, Ext(now[i], pos[now[i]].Y).T - Ext(now[i - 1], pos[now[i - 1]].Y).B));
+        var result = new Dictionary<DObject, (int X, int Y)>(pos);
+        var top = Ext(now[0], pos[now[0]].Y).T;
+        for (var i = 0; i < order.Count; i++)
+        {
+            var o = order[i];
+            var e = Ext(o, pos[o].Y);
+            var ny = pos[o].Y + top - e.T;
+            result[o] = (pos[o].X, ny);
+            top = Extent(ctx, o, pos[o].X, ny).B + (i < gaps.Count ? gaps[i] : StackGap);
+        }
+        var still = pos.Keys.Where(o => !o.IsText && !objs.Contains(o)).ToList();
+        foreach (var o in objs)
+        {
+            var b = Extent(ctx, o, result[o].X, result[o].Y);
+            if (still.Any(q => Extent(ctx, q, pos[q].X, pos[q].Y).Overlaps(b, 2))) return null;
+        }
+        return result;
+    }
+
+    /// <summary>Data wires of one diagram drawn as straight segments from source to sink terminal,
+    /// crossed - the measure <see cref="InPinOrder"/> keeps a permutation by.</summary>
+    private static int Crossings(Context ctx, Graph g, List<DObject> code, Dictionary<DObject, (int X, int Y)> p)
+    {
+        var wires = code.SelectMany(n => g.Out(n)).Where(e => !e.Error && e.From != e.To && p.ContainsKey(e.To))
+            .Select(e => (A: ((double)p[e.From].X + Size(ctx, e.From).W, (double)p[e.From].Y + TermY(ctx, e.From, e.FromTerm)),
+                          B: ((double)p[e.To].X, (double)p[e.To].Y + TermY(ctx, e.To, e.ToTerm)), (object)e.From, (object)e.To))
+            .ToList();
+        var n = 0;
+        for (var i = 0; i < wires.Count; i++)
+        for (var j = i + 1; j < wires.Count; j++)
+        {
+            var (a, b) = (wires[i], wires[j]);
+            if (a.Item3 == b.Item3 || a.Item4 == b.Item4) continue;
+            if (SegmentsCross(a.A, a.B, b.A, b.B)) n++;
+        }
+        return n;
+    }
+
+    private static bool SegmentsCross((double X, double Y) p1, (double X, double Y) p2, (double X, double Y) q1, (double X, double Y) q2)
+    {
+        static double Cr((double X, double Y) o, (double X, double Y) a, (double X, double Y) b) =>
+            (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        var d1 = Cr(q1, q2, p1); var d2 = Cr(q1, q2, p2); var d3 = Cr(p1, p2, q1); var d4 = Cr(p1, p2, q2);
+        return d1 * d2 < 0 && d3 * d4 < 0;
+    }
 
     /// <summary>THE CONTROL REFERENCES OF THE TOP DIAGRAM STAND IN ONE COLUMN AT ITS LEFT EDGE, where
     /// there is room (the user's review of 2026-12-04: two of the five references of the ATM's

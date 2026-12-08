@@ -113,6 +113,12 @@ public sealed class ComposerTidyAndIconTests : IDisposable
         Assert.True(step["ok"]!.GetValue<bool>());
         Assert.Equal(5, step["labelsHidden"]!.GetValue<int>());
         Assert.Equal(6, step["constants"]!.GetValue<int>());
+        Assert.Null(step["clustersAsIcons"]);   // a line written before 2026-12-08
+
+        var icons = BulkTools.ComposedTidyStep(new JsonArray(
+            "constants tidied: 5 of 6 labels hidden, 2 strings as codes, 1 arrays sized, 3 clusters as icons"));
+        Assert.Equal(3, icons["clustersAsIcons"]!.GetValue<int>());
+        Assert.Equal(1, icons["arraysSized"]!.GetValue<int>());
 
         var skipped = BulkTools.ComposedTidyStep(new JsonArray("constants tidied: skipped (AIXML2VI_NO_TIDY)"));
         Assert.True(skipped["ok"]!.GetValue<bool>());

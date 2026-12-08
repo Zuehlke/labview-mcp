@@ -194,7 +194,9 @@ to be written.
 goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle By Name status`
 (`errorStatusUnbundled`). `lvai_generate_vi` hides every constant's LABEL (`tidyConstants`; the
 text stays, so binding by label works), shows white-space strings as codes and array constants at
-full size - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
+full size, and since 2026-12-08 EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
+LabVIEW 2026 saves View Cluster as Icon, frame colour kept; arrays not - the flag did nothing on
+them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
 to LabVIEW's Set VI Icon), so neither saves through LabVIEW (2026-12-04; both were LabVIEW saves
 until then). The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
 
@@ -251,7 +253,11 @@ engine (`cleanUpDiagram`; never on a DQMH Main.vi) and cleans up the panel of ev
 the main GUI (`cleanUpPanel` false for the main VI) - NI's Arrange FP PORTED and written into the
 file since 2026-12-06 (columns and rows from the connector pane, `error in`/`error out` on the
 bottom row; LabVIEW's route for a VI it holds, `fileRouteSkipped`; `docs/panel-layout.md`). `ok: false` with `failedAtStep: connectorPane`
-still wrote the VI. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
+still wrote the VI. **Every answer that wrote a VI says `laidOut` at the TOP** (2026-12-08): `false`
+carries `notLaidOut.reason` - `layoutFailed`, `notAsked`, `skipped`, `openVI`, `dqmhMain`, and
+`convertOnly` on a client's own `lvai_convert_aixml_to_vi` - while `ok` stays as it was. A user's
+diagram with the composer's tidy and none of our layout showed why: a failed layout and a skipped
+one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
 
 **Validate, then verify by RUNNING.** Validation says nothing about behaviour, and for a class wire
 it is STRICTER than conversion (convert writes, validate refuses). Run with

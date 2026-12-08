@@ -201,6 +201,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         answer = choice.Name == AixmlBackend.PyLabview ? WithUnmeasuredExecutability(answer)
                                                        : WithExecTrailerIgnored(answer, aiXmlFilePath);
         answer = WithFrontPanelStateIgnored(answer, stateIgnored);
+        answer = WithLayoutVerdict(answer, cleanDiagram, openVI);
         if (xnodes.Count > 0)
             answer = await WithXNodesPlacedAsync(answer, viPath, xnodes, timeoutSeconds, ct);
         try
@@ -296,7 +297,8 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// </summary>
     /// <summary>
     /// The `tidyConstants` step of a COMPOSED VI, read from the composer's report line
-    /// "constants tidied: H of N labels hidden, S strings as codes, A arrays sized".
+    /// "constants tidied: H of N labels hidden, S strings as codes, A arrays sized, C clusters as
+    /// icons" (the cluster count since 2026-12-08; a line without it is still read).
     /// </summary>
     internal static JsonObject ComposedTidyStep(JsonArray? composerReport)
     {
@@ -312,6 +314,9 @@ internal sealed class BulkTools(LvaiConnection connection)
             step["constants"] = int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
             step["stringsAsCodes"] = int.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
             step["arraysSized"] = int.Parse(m.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var icons = System.Text.RegularExpressions.Regex.Match(line!, @"(\d+) clusters as icons");
+            if (icons.Success)
+                step["clustersAsIcons"] = int.Parse(icons.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         }
         else
         {
@@ -549,6 +554,40 @@ internal sealed class BulkTools(LvaiConnection connection)
                                 Path.GetFileNameWithoutExtension(aiXmlFilePath) + $".fpstate-{Guid.NewGuid():N}.xml");
         File.WriteAllText(copy, aixml);
         return (copy, ignored);
+    }
+
+    /// <summary>
+    /// `laidOut` at the TOP of a generate answer, and `notLaidOut` with the reason when the block
+    /// diagram was NOT laid out by our engine. A user's generated diagram (2026-12-08: constants in
+    /// a column at the left edge, wires running back, nodes on wires) showed the composer's tidy but
+    /// no layout - and nothing in an answer said so above a step's note: a failed layout puts the
+    /// VI back as generated and keeps `ok` true, and `cleanUpDiagram: false` or `measureDiagram:
+    /// false` (helpers) skip it in silence. A model with little context reads `ok` and stops there.
+    /// Report-only: `ok` is never changed. Nothing is added for a VI that was not written.
+    /// </summary>
+    internal static string WithLayoutVerdict(string answer, bool layoutAsked, bool openVI)
+    {
+        if (Parsed(answer) is not JsonObject o || !IsTrue(o["viExistsNow"])) return answer;
+        var step = (o["steps"] as JsonArray)?.OfType<JsonObject>()
+            .LastOrDefault(s => s["step"]?.GetValue<string>() == "cleanUpDiagram");
+        string? reason = null, note = null;
+        if (step is not null && IsTrue(step["ok"]) && IsTrue(step["skipped"]))
+            (reason, note) = ("dqmhMain", step["note"]?.GetValue<string>());
+        else if (step is not null && !IsTrue(step["ok"]))
+            (reason, note) = ("layoutFailed", (step["note"]?.GetValue<string>() ?? "") +
+                              " Lay it out with lvai_layout_diagram.");
+        else if (step is null && openVI)
+            (reason, note) = ("openVI", "openVI skips the layout. Lay it out with lvai_layout_diagram.");
+        else if (step is null && !layoutAsked)
+            (reason, note) = ("notAsked", "cleanUpDiagram (or measureDiagram) was false - right for a helper " +
+                              "or a carrier, wrong for a deliverable. Lay a deliverable out with lvai_layout_diagram.");
+        else if (step is null)
+            (reason, note) = ("skipped", "The layout step did not run (read savingStepsSkipped). Lay the VI " +
+                              "out with lvai_layout_diagram.");
+        o["laidOut"] = reason is null;
+        if (reason is not null)
+            o["notLaidOut"] = new JsonObject { ["reason"] = reason, ["note"] = note?.Trim() };
+        return o.ToJsonString(Indented);
     }
 
     /// <summary>
