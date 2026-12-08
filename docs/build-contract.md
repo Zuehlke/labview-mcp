@@ -355,7 +355,8 @@ What follows for the workflow, and what is NOT measured yet:
 - a callee in a library that exists during the build, or in a class inside one: measured
   2026-12-08, section 9g;
 - the whole workflow in a real build - stubs, every builder and the test agent at once, the
-  library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1.
+  library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1;
+  with `messages` (section 10) `docs/cold-build-atm-pc-cold-3.md`: 13.0 min, no correction.
 
 Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
 nothing against a contract with errors; it stubs only VIs some contract VI calls, `kind: new`, not
@@ -596,6 +597,12 @@ sides build against one sentence. The VI agents are told to send exactly then wi
 rely on nothing more when handling, and to ask the orchestrator for a message the slice lacks
 instead of assuming one.
 
-Not measured yet: a cold build written with `messages`. The check is about agreement, not
-behaviour - `mode=verify` cannot see whether a producer sends on the stated condition; the
-caller's run does, once the callees are real.
+**Measured in a cold build the same morning** (`docs/cold-build-atm-pc-cold-3.md`): run 2's
+contract plus seven `messages` entries. The main builder implemented every entry as written, from
+its slice alone, and reported the event and condition for each; `Card Inserted` was sent only on
+TRUE with no correction from the orchestrator (run 2 needed one). A drive of the delivered VI
+signalled Card Simulator FALSE in Idle and nothing was inserted. Until that day this section said
+it was not measured yet.
+
+The check is about agreement, not behaviour - `mode=verify` cannot see whether a producer sends on
+the stated condition; the caller's run does, once the callees are real.
