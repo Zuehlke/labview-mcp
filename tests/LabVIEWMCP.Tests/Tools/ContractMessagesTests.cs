@@ -32,6 +32,7 @@ public class ContractMessagesTests
     private static string Contract(string messages) => $$"""
         {
           "root": "C:\\Build",
+          "panePattern": 4833,
           "vis": [
             {{Vi(@"SubVIs\\Read.vi", "leaf")}},
             {{Vi(@"Controller\\Handle ATM Command.vi", "controller", ", \"calls\": [\"Read.vi\"]")}},
