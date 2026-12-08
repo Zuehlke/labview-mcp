@@ -14,8 +14,19 @@ internal static class ServerInstructions
 {
     internal const string ResourceName = "orchestrator-brief.md";
 
-    /// <summary>The brief as served; read once per process like every embedded document.</summary>
-    internal static string Text => KnowledgeTools.Load(ResourceName);
+    /// <summary>
+    /// The brief as served, with LF line endings whatever the checkout: Claude Code keeps the first
+    /// <see cref="ClientCut"/> characters of a server's instructions, so a CRLF build would lose a
+    /// character per line at the end.
+    /// </summary>
+    internal static string Text => KnowledgeTools.Load(ResourceName).Replace("\r\n", "\n");
+
+    /// <summary>
+    /// Where Claude Code cuts a server's instructions: measured 2026-12-08 from a session's own
+    /// system prompt, which held the brief of e90cc841 up to character 4096 and then "[truncated]".
+    /// Everything past it never reached the orchestrator. (docs/server-instructions.md)
+    /// </summary>
+    internal const int ClientCut = 4096;
 
     /// <summary>
     /// Everything the server announces about itself in <c>initialize</c>. Program.cs and the test

@@ -28,7 +28,8 @@ The agent definitions carry rules a session working directly never reads. Relay 
 answer it on the user's behalf.
 
 **A plugin user's main session never sees this file**: it reads `docs/orchestrator-brief.md`, the
-server's MCP `instructions`. Keep that brief in step with every change to this section.
+server's MCP `instructions`. Keep that brief in step with every change to this section - and
+under 3 900 characters: Claude Code keeps only the first 4096 (measured 2026-12-08).
 `docs/server-instructions.md`.
 
 **A MULTI-VI APPLICATION STARTS WITH A BUILD CONTRACT, written by the orchestrator BEFORE the first

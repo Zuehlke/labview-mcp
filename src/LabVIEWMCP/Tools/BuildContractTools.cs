@@ -32,7 +32,9 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         and cycles. Answers the build WAVES (what can be built in parallel, in order) and, for the
         names in `callSkeletonsFor`, a ready `<Call>` per VI so a caller needs no lvai_vi_terminals.
         A BUILDER asks with `forBuilder` and gets only ITS part - its VIs' entries, the types they
-        name, a `<Call>` per callee and its waves - instead of reading the whole contract file.
+        name, a `<Call>` per callee and its waves - instead of reading the whole contract file -
+        and the `messages` (sender, handler, WHEN it is sent, what its DATA carries) its VIs send or
+        handle, so both sides read one entry.
         mode=verify (after a wave): exports each built VI named in `vis` (default: all that exist)
         and compares its pane with the contract - missing or extra terminals, type, conIdx,
         connection, direction. `ok` is false on any difference or on a named VI not yet built.

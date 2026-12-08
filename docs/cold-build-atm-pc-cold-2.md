@@ -118,6 +118,9 @@ With every agent starting at once, such an assumption is made against a stub and
 the reports: **the contract should name each command's sender condition and Data**, as run 1's
 contract did for Enter and the buttons.
 
+**Productised 2026-12-08:** the contract's `messages` section (`docs/build-contract.md` §10) names
+each message's sender, handler, `when` and `data`, and `forBuilder` hands the entry to both sides.
+
 ### 3.4 Composer: `Cluster To Array` on a cluster of strings, again
 
 The controller agent hit the same refusal as in run 1 §3.4 - "Case Structure: string selectors on

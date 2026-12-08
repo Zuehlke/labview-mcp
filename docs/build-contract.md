@@ -49,6 +49,12 @@ Three costs came from interfaces nobody had fixed in advance:
     {"path": "Libraries\\Account Manager\\Deposit.vi", "owner": "Account Manager.lvlib", "kind": "existing", "builder": "dqmh"},
     {"path": "Automatic Teller Machine (ATM).vi", "kind": "supplied", "builder": "main",
      "calls": ["Account Manager.lvlib:Deposit.vi", "SubVIs\\Read Accounts File.vi"]}
+  ],
+  "messages": [
+    {"name": "Card Inserted", "sentBy": "Automatic Teller Machine (ATM).vi", "handledBy": "Handle ATM Command.vi",
+     "when": "Card Simulator changes to TRUE - not when it goes back to FALSE",
+     "data": "none - the handler ignores Data",
+     "effect": "only in Mode Idle: a card is in, input enabled, Mode Account"}
   ]
 }
 ```
@@ -62,6 +68,7 @@ Three costs came from interfaces nobody had fixed in advance:
 | `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous. A `.lvlib` that does not exist yet - found neither in the VI's folder or above it nor under `root` - on a `kind: new` VI is the library the orchestrator creates after the last wave: during the build the VI is LOOSE (stubbed, `callAs` and its Call skeleton the bare name, two such namesakes `sameFileNameTwice`), and `plan` warns `ownerCreatedLater` (section 9b) |
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
+| `messages` | optional: every message - command, event, request - one contract VI SENDS and another HANDLES, one entry each (2026-12-08, section 10). `name`; `sentBy` and `handledBy`, a VI name as `calls` writes it, or an array of them; `when`, the sender's CONDITION (`changes to TRUE`, not `on change`); `data`, what the data carries (`none` is an answer); optional `effect`. `when` and `data` are required: they are what the entry is for |
 | terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
@@ -92,6 +99,7 @@ Over the whole contract:
 | `installationNamesake` (a palette VI of the same name) | warning |
 | `sharedOutputDirectory` | warning |
 | `duplicateTerminalName`, `noType`, `badConnection` | error |
+| `duplicateMessage` (two `messages` entries of one name), `messageVi` (a `sentBy`/`handledBy` naming no contract VI, or several) | error |
 
 The answer carries the **waves**. Wave 0 calls nothing in the contract; wave *n* calls only
 earlier waves. Everything in one wave can be built in parallel. `callSkeletonsFor` returns a
@@ -100,7 +108,9 @@ no export of a callee that does not exist yet.
 
 **`forBuilder` answers ONE builder's part** (`slice`, since 2026-11-18): its VIs' entries as the
 contract wrote them (with `callAs` and `fullPath` added), only the named `types` they use, a
-`<Call>` for every VI they call, and the waves they fall into. The application's `waves` and the
+`<Call>` for every VI they call, the waves they fall into, and the `messages` its VIs send or
+handle - or that a VI it calls handles, which is what a test of that handler drives - each as
+the contract wrote it, with `you` (`send`, `handle`, `call the handler`). The application's `waves` and the
 warnings about other builders' VIs are left out (`warningsAboutOtherVis` counts them); errors stay,
 because a broken contract concerns everyone. An unknown name is refused as `noSuchBuilder` with
 the names that exist. Measured over 94 agent runs: the contract file was read whole 59 times at
@@ -566,3 +576,26 @@ Productised the same day:
 Test: `ContractClassStubTests` on `tests/LabVIEWMCP.Tests/Fixtures/contract-stub-lib/` (the
 measured `Lab.lvlib` and `Pump.lvclass` before their members): both stubs written, the library and
 the class list them, LIBN as above.
+
+## 10. Messages: when the sender sends, and what the data carries (2026-12-08)
+
+The second ATM cold build with stubs (`docs/cold-build-atm-pc-cold-2.md` §3.3) built a main VI
+whose producer sent `Card Inserted` on EVERY Value Change of the Card Simulator, with Data
+"TRUE"/"FALSE", and a controller whose `Handle ATM Command` ignores Data and inserts a card in Mode
+Idle - so taking the card out in Idle would have inserted one. Both VIs matched the contract: the
+handler's `purpose` said what a command does, nothing said when the producer sends it. With every
+builder starting at once against stubs, such an assumption is made by one side alone, and only the
+orchestrator reading both reports caught it. Run 1's contract had avoided it for Enter and the
+buttons by writing the condition into a `purpose` - which only the handler's builder reads.
+
+So the contract has a `messages` section (section 2): one entry per message, naming sender,
+handler, WHEN it is sent and what its DATA carries. `mode=plan` refuses an entry without `when` or
+`data` and one whose sender or handler is no contract VI; `forBuilder` hands each entry to EVERY
+builder it concerns - the sender's, the handler's, and the test agent of the handler - so both
+sides build against one sentence. The VI agents are told to send exactly then with that data, to
+rely on nothing more when handling, and to ask the orchestrator for a message the slice lacks
+instead of assuming one.
+
+Not measured yet: a cold build written with `messages`. The check is about agreement, not
+behaviour - `mode=verify` cannot see whether a producer sends on the stated condition; the
+caller's run does, once the callees are real.

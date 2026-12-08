@@ -44,7 +44,8 @@ internal static class BuildContract
     // so a caller is composed against the dispatch kind the builder's method will have
     private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
-    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis"];
+    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages"];
+    private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
     private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description", "ctl", "class"];
@@ -104,7 +105,22 @@ internal static class BuildContract
         string Root,
         string? Project,
         int? PanePattern,
-        IReadOnlyList<Vi> Vis);
+        IReadOnlyList<Vi> Vis)
+    {
+        public IReadOnlyList<Message> Messages { get; init; } = [];
+    }
+
+    /// <summary>
+    /// One message - a command, event or request - that one VI of the contract SENDS and another
+    /// HANDLES (contract key `messages`, 2026-12-08). Both sides read the same entry: WHEN the sender
+    /// sends it and what its DATA carries, the two things a VI's `purpose` names for one side only.
+    /// WHY: in the second ATM cold build with stubs (docs/cold-build-atm-pc-cold-2.md §3.3) the main
+    /// VI sent `Card Inserted` on every change of the Card Simulator with Data TRUE/FALSE, and the
+    /// controller, which ignores Data, inserted a card on either. Both matched the contract; with every
+    /// builder starting at once only the reports showed it.
+    /// </summary>
+    internal sealed record Message(int Index, string Name, string Data, string When,
+                                   IReadOnlyList<string> SentBy, IReadOnlyList<string> HandledBy, string? Effect);
 
     /// <summary>One thing wrong (or worth knowing) about the contract.</summary>
     internal sealed record Finding(string Severity, string Rule, string? Vi, string? Terminal, string Message,
@@ -191,8 +207,55 @@ internal static class BuildContract
         }
 
         return new Document(Str(top, "application", "the contract"), root, Str(top, "project", "the contract"),
-                            Int(top, "panePattern", "the contract"), vis);
+                            Int(top, "panePattern", "the contract"), vis)
+        {
+            Messages = ParseMessages(top),
+        };
     }
+
+    private static List<Message> ParseMessages(JsonObject top)
+    {
+        if (top["messages"] is null) return [];
+        if (top["messages"] is not JsonArray array)
+            throw new ArgumentException("\"messages\" must be an array - one entry per message one VI sends and another handles.");
+
+        var list = new List<Message>();
+        for (var i = 0; i < array.Count; i++)
+        {
+            var where = $"messages[{i}]";
+            if (array[i] is not JsonObject m) throw new ArgumentException($"{where} must be an object.");
+            RejectUnknown(m, MessageKeys, where);
+            var name = Str(m, "name", where);
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException($"{where} has no \"name\".");
+            where = $"messages[{i}] ({name})";
+
+            // `data` and `when` are REQUIRED: they are what the entry is for. "none" is an answer.
+            var data = Str(m, "data", where);
+            if (string.IsNullOrWhiteSpace(data))
+                throw new ArgumentException($"{where} has no \"data\": say what the message's data carries " +
+                                            "(\"none\" when it carries nothing, so the handler ignores it).");
+            var when = Str(m, "when", where);
+            if (string.IsNullOrWhiteSpace(when))
+                throw new ArgumentException($"{where} has no \"when\": say on what the sender sends it " +
+                                            "(\"Card Simulator changes to TRUE\", not \"on Card Simulator\").");
+
+            list.Add(new Message(i, name.Trim(), data.Trim(), when.Trim(),
+                VisNamed(m, "sentBy", where), VisNamed(m, "handledBy", where), Str(m, "effect", where)));
+        }
+        return list;
+    }
+
+    /// <summary>One VI name, or an array of them - as a `calls` entry names a VI.</summary>
+    private static List<string> VisNamed(JsonObject m, string key, string where) =>
+        m[key] switch
+        {
+            null => throw new ArgumentException($"{where} has no \"{key}\": name the VI as a call names it."),
+            JsonValue v when v.TryGetValue<string>(out var s) && s.Trim().Length > 0 => [s.Trim()],
+            JsonArray a when a.Count > 0 => [.. a.Select((x, j) => x is JsonValue xv && xv.TryGetValue<string>(out var s) && s.Trim().Length > 0
+                ? s.Trim()
+                : throw new ArgumentException($"{where}.{key}[{j}] must be a non-empty VI name."))],
+            _ => throw new ArgumentException($"{where}: \"{key}\" must be a VI name or a non-empty array of them."),
+        };
 
     /// <summary>
     /// Whether the owner exists: a `.lvlib` named by its file name, found in the VI's folder or one
@@ -395,6 +458,26 @@ internal static class BuildContract
                         $"'{call}' is not a VI of this contract - taken as an installation or vendor VI and not checked."));
             }
         }
+
+        // ---- messages: one name, one entry; every sender and handler a VI of the contract
+        foreach (var twice in doc.Messages.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            errors.Add(new Finding("error", "duplicateMessage", null, twice.Key,
+                $"{twice.Count()} entries of \"messages\" are called '{twice.Key}'. Sender and handler would read different ones.",
+                "one entry per message, with every sender in its sentBy"));
+        foreach (var message in doc.Messages)
+            foreach (var (role, names) in new[] { ("sentBy", message.SentBy), ("handledBy", message.HandledBy) })
+                foreach (var name in names)
+                {
+                    var hit = Resolve(doc, byQualified, name);
+                    if (hit is null)
+                        errors.Add(new Finding("error", "messageVi", null, message.Name,
+                            $"{role} '{name}' is not a VI of this contract. The entry reaches a builder only through a VI it builds.",
+                            "name the VI as a call names it"));
+                    else if (hit.Count > 1)
+                        errors.Add(new Finding("error", "messageVi", null, message.Name,
+                            $"{role} '{name}' matches {string.Join(" and ", hit.Select(h => $"{h.QualifiedName} ({h.Path})"))}.",
+                            "name it by its qualified name or its path"));
+                }
 
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)

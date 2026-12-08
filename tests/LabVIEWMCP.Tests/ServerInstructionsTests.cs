@@ -60,17 +60,17 @@ public class ServerInstructionsTests
     }
 
     /// <summary>
-    /// The brief is sent with EVERY session's initialize, so it has to stay compact: about
-    /// 1.5k tokens, taken here as 4 characters per token.
+    /// Claude Code keeps only the first 4096 characters of a server's instructions (measured
+    /// 2026-12-08, <see cref="ServerInstructions.ClientCut"/>); the brief was held to 6000 until
+    /// then, and its last third never reached the orchestrator. A margin is left for edits.
     /// </summary>
     [Fact]
-    public void TheBriefStaysCompact()
+    public void TheBriefFitsBeforeTheClientsCut()
     {
-        // Counted WITHOUT carriage returns: a CRLF checkout (the CI runner) adds one per line, and
-        // on 2026-11-22 the same brief read 5911 here and 6017 in CI - green locally, red there.
-        var length = ServerInstructions.Text.Replace("\r\n", "\n").Length;
-        Assert.True(length is > 1500 and < 6000,
-                    $"orchestrator brief is {length} chars; budget about 1.5k tokens (< 6000 chars)");
+        var length = ServerInstructions.Text.Length;
+        Assert.DoesNotContain("\r", ServerInstructions.Text);
+        Assert.True(length is > 1500 and <= ServerInstructions.ClientCut - 200,
+                    $"orchestrator brief is {length} chars; Claude Code cuts at {ServerInstructions.ClientCut} - stay under {ServerInstructions.ClientCut - 200}");
     }
 
     /// <summary>

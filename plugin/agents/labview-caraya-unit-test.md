@@ -208,6 +208,10 @@ specification, not a suggestion:
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
   AIXML from it verbatim. A named type `@X` is the literal under `types.X`.
+- **`slice.messages` says WHEN a message is sent and what its `data` carries** - the entry the
+  other side reads too (`you`: send, handle, or call the handler). Send it exactly then, with that
+  data; handle it relying on nothing more; a test drives the handler with it. A message you need
+  that the slice lacks goes to the orchestrator as a question, never as your own assumption.
 - **A callee's terminals come from the contract, not from its file**: `slice.callSkeletons`, or
   `callSkeletonsFor=<names>` for a VI outside your slice - never `lvai_vi_terminals` per callee.
   The callee may not exist yet; author against the contract anyway and generate once it does.
