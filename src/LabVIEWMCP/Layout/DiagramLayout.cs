@@ -2075,6 +2075,12 @@ internal static class DiagramLayout
         if (shape.Rail is null && (s.Terms.Any(t => IsError(t.Name))
                                    || s.Tunnels.Concat(s.ShiftRegs).Any(b => OuterIsError(ctx, s, b))))
             shape.Rail = shape.H - ib - 8;      // an error tunnel with no rail inside: low, where one would be
+        // the rail keeps that room under it inside the border too (the user's review of 2026-12-08:
+        // the ATM producer's Left/Right Button cases had their error tunnels ON the bottom border,
+        // 2 px above the structure's bottom - a frame moved up under its label left its rail below
+        // its code, and the border's room for the ports then pushed it down to the edge)
+        if (RoomUnderRail == 1 && shape.Rail is { } r1 && r1 > shape.H - ib - 8)
+            shape.H = r1 + ib + 8;
         // a border holds its ports: five shift registers and two tunnels on the ATM's consumer
         // loop, no taller than its code, were pushed onto each other at the top. The room goes
         // above the code, where the ports stack over the error port
@@ -2227,6 +2233,7 @@ internal static class DiagramLayout
     public static int LevelConstants = 1;
     public static int PinOrder = 1;
     public static int StraightenWires = 1;
+    public static int RoomUnderRail = 1;
 
     /// <summary>THE FEEDERS OF A NODE WITH MANY INPUTS STAND IN THE ORDER OF ITS INPUTS, and what feeds
     /// them in the order of what it feeds (the user's review of 2026-12-08, the ATM main VI of

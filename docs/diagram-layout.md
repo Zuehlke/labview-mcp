@@ -3485,3 +3485,28 @@ re-planned from the files our layout had left:
 The main VI's references now feed their casts straight. The casts still meet the bundle with one
 bend each: the bundle's pins are 20 px apart, the casts with their references and labels about
 50 px. Switch: `DiagramLayout.StraightenWires`. Tests: `StraightenTests`.
+
+### 8q. Room under the error wire inside a structure, 2026-12-08
+
+The user's review of the ATM main VI: in the producer's Left Button and Right Button cases the
+error wire ran along the frame's bottom border with no room under it. In the file, both error
+tunnels lay at y 601 and the structure ended at 607, so they sat ON the border.
+
+How it came about, read from a trace of `Shape`:
+
+1. The frame had moved up under its own label (dy -26), but its rail had not moved with it. The
+   rail stood at 79 px, the code ended at 57 px, and the bottom inset of 24 px came under that.
+   So the rail lay inside the inset.
+2. The border then needed room for its five ports (`BorderNeed`: 67 px against 6). Growing the
+   structure moved the rail down with it, to 140 of 142 px.
+
+A structure whose rail lies lower than `H - inset - 8` now grows until it does not. That is the
+place a frame with no rail of its own already gets for its error tunnel. Both cases now hold
+their error tunnels at 110 of 142 px, 32 px over the bottom edge.
+
+Switch: `DiagramLayout.RoomUnderRail`. Tests: `RoomUnderRailTests` on `atm3-main-laid-out.txt`.
+With the rule off, the test finds both cases. With it on, no tunnel in the main VI lies within
+16 px of its structure's bottom.
+
+Not changed: the moved-up frame's own node still meets the rail with a step (inner wire at 84,
+tunnel at 110). That step was there before (114 against 140).
