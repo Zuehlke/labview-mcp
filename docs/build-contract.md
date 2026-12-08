@@ -340,7 +340,9 @@ What follows for the workflow, and what is NOT measured yet:
 - a callee whose library is created after the build: section 9b;
 - a callee being written while another agent's `exec_state` loads its caller: measured, section
   9e - no `staleInMemory`, no stale copy;
-- not measured: a callee in a library or class that exists during the build.
+- not measured: a callee in a library or class that exists during the build;
+- the whole workflow in a real build - stubs, every builder and the test agent at once, the
+  library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1.
 
 Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
 nothing against a contract with errors; it stubs only VIs some contract VI calls, `kind: new`, not

@@ -136,8 +136,10 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         }
 
         answer["note"] = result.Errors.Count == 0
-            ? "Hand each builder the contract path and its wave. Build wave by wave; after each, run " +
-              "mode=verify on that wave before building the next."
+            ? "Run lvai_generate_contract_stubs next, then spawn every builder and test agent at once, " +
+              "each with the contract path and its builder name. The waves order only what was not " +
+              "stubbed (`skipped`) and when a caller may be RUN: after its callees are real. Run " +
+              "mode=verify on each builder's VIs as it finishes."
             : "Fix the errors in the contract before any agent builds against it.";
         return Json.Document(answer);
     }
