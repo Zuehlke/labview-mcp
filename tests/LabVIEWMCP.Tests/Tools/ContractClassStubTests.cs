@@ -35,7 +35,7 @@ public sealed class ContractClassStubTests : IDisposable
         const string err = BuildContract.ErrorClusterType;
         var contract = Path.Combine(_dir, "build-contract.json");
         await File.WriteAllTextAsync(contract, $$"""
-            { "root": "{{_dir.Replace("\\", "\\\\")}}", "vis": [
+            { "root": "{{_dir.Replace("\\", "\\\\")}}", "panePattern": 4833, "vis": [
               { "path": "Pump\\Get Rate.vi", "owner": "Pump.lvclass", "builder": "pump",
                 "inputs":  [ { "name": "Pump in", "type": "ref{UDClassInst}", "conIdx": 11, "connection": "dynamic" },
                              { "name": "error in", "type": "{{err}}", "conIdx": 8, "connection": "required" } ],
@@ -79,7 +79,7 @@ public sealed class ContractClassStubTests : IDisposable
         const string err = BuildContract.ErrorClusterType;
         var contract = Path.Combine(_dir, "build-contract.json");
         await File.WriteAllTextAsync(contract, $$"""
-            { "root": "{{_dir.Replace("\\", "\\\\")}}", "vis": [
+            { "root": "{{_dir.Replace("\\", "\\\\")}}", "panePattern": 4833, "vis": [
               { "path": "Lib\\Pump\\Get Rate.vi", "owner": "Lab.lvlib:Pump.lvclass", "builder": "pump",
                 "inputs":  [ { "name": "Pump in", "type": "ref{UDClassInst}", "conIdx": 11, "connection": "dynamic" },
                              { "name": "error in", "type": "{{err}}", "conIdx": 8, "connection": "required" } ],
