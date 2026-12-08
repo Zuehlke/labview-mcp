@@ -756,6 +756,33 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         try { Directory.Delete(shared.Directory, recursive: true); } catch { /* best effort */ }
     }
 
+    internal const string ClusterIconsScript = "lvbd_cluster_icons.py";
+
+    /// <summary>1: the file route views every expanded cluster constant as an icon before it
+    /// lays the diagram out, as the composer writes one since 2026-12-08 (the user's review that
+    /// day: a VI generated before kept its full `Display` cluster). 0: left as they are. Also off
+    /// with LABVIEWMCP_LAYOUT_CLUSTER_ICONS=0.</summary>
+    internal static int ClusterConstantsAsIcons = 1;
+
+    /// <summary>The cluster constants of the SHARED heap viewed as icons (lvbd_cluster_icons.py),
+    /// before the dump reads it, so the plan sees their icon size. Answers how many, or null where
+    /// the step did not run - no shared extraction, the switch off, the script failed.</summary>
+    internal async Task<int?> ClusterIconsAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        if (ClusterConstantsAsIcons != 1 || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CLUSTER_ICONS") == "0")
+            return null;
+        if (!Shared.TryGetValue(viPath, out var shared) || !File.Exists(shared.Heap)) return null;
+        if (PyLabview.Locate() is not { } bundle || StatusTools.ScriptsDirectory() is not { } scripts) return null;
+        var run = await EventStructureTools.RunScriptAsync(bundle, scripts, ClusterIconsScript, [shared.Heap], "clusterIcons",
+                                                           timeoutSeconds, ct);
+        if (run["exitCode"]?.GetValue<int>() != 0) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(run["stdout"]?.GetValue<string>() ?? "", @"clusters as icons (\d+)");
+        if (!m.Success) return null;
+        var count = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        if (count > 0) shared.Dirty = true;
+        return count;
+    }
+
     internal const string LayoutWriteScript = "lvbd_layout_write.py";
     internal const string FileDumpScript = "lvbd_file_dump.py";
 

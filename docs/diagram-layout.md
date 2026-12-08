@@ -3541,3 +3541,33 @@ is not one of them.
 
 Switch: `DiagramLayout.LooseIndicatorsColumn`. Tests: `IndicatorsInColumnTests` on
 `atm-af-main-laid-out.txt`.
+
+### 8s. The layout views old cluster constants as icons, 2026-12-08
+
+The user's review of the ATM AF main VI (`C:\Temp\ATM_AF_Cold_2`) after the layout of §8r: the
+`Display` cluster constant in the `Display Event` frame still showed every field. Since 2026-12-08
+the composer writes every cluster constant as an icon (§9 of `aixml-reference.md`). It does that
+only when it generates a VI, and this VI had been generated before. In the file it was a plain
+`stdClust` (no typedef), objFlags `0x600004`, 227 x 54 px. The layout moved it and left its look
+as it was.
+
+The file route now runs `scripts/lvbd_cluster_icons.py` on the shared extraction, right after the
+extraction and before the dump, so the plan already lays out the 16 x 22 icon. The step:
+
+- takes every `bDConstDCO` whose `ddo` is a `stdClust` without `0x10000000`;
+- leaves alone a cluster nested in another constant, a typedef instance, and one already an icon;
+- applies the composer's own `_cluster_icon_look` (imported, not copied), so both write the same
+  flags, boxes, pane parts and `savedSize`;
+- gives an error cluster (fields `status`, `code`, `source`) NI's brown icon, via
+  `_error_constant_look`;
+- patches the heap as text, line by line, like `lvbd_layout_write.py`. Only `objFlags`,
+  `bounds`, `savedSize` and `fgColor` lines change.
+
+The answer counts what it changed in `clustersAsIcons`; `null` means the step did not run.
+`dryRun` changes nothing. LabVIEW's route, used for a VI LabVIEW holds, does not do it.
+
+The ATM AF project after the step: `Display` became an icon. A check over all 31 VIs found no
+expanded cluster constant left, and all of them are executable.
+
+Switch: `DiagramCleanup.ClusterConstantsAsIcons`, or `LABVIEWMCP_LAYOUT_CLUSTER_ICONS=0`. Tests:
+`ClusterIconsTests` on `Fixtures/layout/file-route/atm-main` (two expanded constants).
