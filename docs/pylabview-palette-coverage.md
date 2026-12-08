@@ -39,6 +39,19 @@ makes LabVIEW 2026 abort on load (`DAbort 0x1A7102DF: Fatal insanities(0x0000002
 fpsane.cpp) - alone, with no composed caller; LabVIEW then hangs and must be ended. A load check
 over the composed DAQmx examples has to leave its callers out.
 
+## Closed after the sweep
+
+- **`Cluster To Array` typed its output as its part donor's** (2D Explorer.vi: an array of
+  double) whatever cluster was wired. A cluster of strings indexed into a string case was refused
+  as "Case Structure: string selectors on a NumFloat64 wire" in two ATM cold builds in a row
+  (`docs/cold-build-atm-pc-cold-1.md`, `-cold-2.md` §3.4). The sweep did not see it: the two
+  NI exports in the cache that use the node convert clusters of numbers, which the donor's type
+  happens to fit. Since 2026-12-08 the output is a 1D array of the wired cluster's field type, and a
+  cluster whose fields differ in type is refused by name. Measured: a cluster of three strings
+  into Index Array and a string case, and a `Select` of two such clusters beside a cluster of
+  booleans into Search 1D Array, both executable and right for every input set; the cached NI
+  export still composes executable. Test: `PylabviewClusterToArrayTests`.
+
 ## Method
 
 1. **Usage census** (`experiments/palette-sweep/census.py`): every cached AIXML export of an NI

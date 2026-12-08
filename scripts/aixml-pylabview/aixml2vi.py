@@ -4879,6 +4879,27 @@ class Composer:
             out.append(f)
         return out
 
+    def _cluster_to_array_type(self, el, net):
+        """Cluster To Array's output: a 1D array of the wired cluster's field type. The part's
+        donor (2D Explorer.vi) converts a cluster of two doubles, and its output kept that array
+        of double whatever was wired: a cluster of three STRINGS came out a double array, and a
+        string case behind Index Array was refused as "string selectors on a NumFloat64 wire" -
+        two ATM cold builds in a row (docs/cold-build-atm-pc-cold-1.md §3.4, -cold-2.md §3.4),
+        reproduced in isolation 2026-12-08. LabVIEW accepts only a cluster whose fields share
+        one type, so a mixed cluster is refused here rather than composed broken."""
+        cl = self.net_type.get(net) if net else None
+        cl = typedef_inner(cl) if cl is not None else None
+        if cl is None or cl.get("Type") != "Cluster" or not fields(cl):
+            raise Unsupported("Cluster To Array %s: needs a wired cluster to type its array" % el.get("uid"))
+        items = [unlabel(lvheap.strip_label(copy.deepcopy(f))) for f in fields(cl)]
+        if len({ET.tostring(i) for i in items}) != 1:
+            raise Unsupported("Cluster To Array %s: the cluster's fields differ in type - LabVIEW "
+                              "converts only a cluster of one type" % el.get("uid"))
+        out = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
+        ET.SubElement(out, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
+        out.append(items[0])
+        return out
+
     def add_node(self, el):
         name = unescape(el.get("_name"))
         rid = self.prim_by_name.get(name)
@@ -5271,6 +5292,10 @@ class Composer:
             out_term = next(t for t in terms if int(t.find("dco").findtext("objFlags") or 0) & 1)
             arr_net = next((n for k, n in ins if k.lower() == "array"), None)
             new_types[idx_of[id(out_term)]] = self._array_to_cluster_type(el, arr_net)
+        if name == "Cluster To Array":
+            out_term = next(t for t in terms if int(t.find("dco").findtext("objFlags") or 0) & 1)
+            cl_net = next((n for k, n in ins if k.lower() == "cluster"), None)
+            new_types[idx_of[id(out_term)]] = self._cluster_to_array_type(el, cl_net)
         # A Network Stream's DATA TYPE travels with its endpoint: the parts carry their donor's
         # (the Host example's, which reads waveform arrays), and LabVIEW re-derives the refnum
         # from `data type` on load - but a node AFTER Read Single Element needs `data out` typed

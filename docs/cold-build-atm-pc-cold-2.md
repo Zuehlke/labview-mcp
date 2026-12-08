@@ -125,6 +125,10 @@ a NumFloat64 wire" when the menu item came from `Cluster To Array` on a `Select`
 clusters - and used Unbundle By Name + Build Array. Two cold builds in a row; still not reproduced
 in isolation and not on `docs/pylabview-palette-coverage.md`.
 
+**Reproduced and fixed 2026-12-08:** the composer typed the output as its part donor's array of
+double; it is now an array of the cluster's field type (`docs/pylabview-palette-coverage.md`,
+"Closed after the sweep"). This section said until then that it was not reproduced in isolation.
+
 ### 3.5 Smaller
 
 - **The supplied VI was saved as 26.0** by the graft (17.0 file); the project pins nothing (as run 1).
