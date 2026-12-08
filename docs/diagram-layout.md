@@ -3444,3 +3444,44 @@ at the bottom.
 A cast fed from the top by the shared class constant still crosses that constant's wires; that is
 left. Switch: `DiagramLayout.PinOrder`. Tests: `PinOrderTests` on the dumps
 `atm3-main-casts-original.txt` and `-ours.txt`.
+
+### 8p. No wire keeps a step it does not need, 2026-12-08
+
+The user's review of the same ATM project, after 8o: the wires still had "unnecessary steps", in
+the main VI and in the subVIs. The casts stood level neither with the references feeding them nor
+with the bundle pins they feed, so both wires stepped.
+
+`Straighten` is the last pass, on the top diagram and in every frame. Each node is offered the
+heights that would make one of its wires straight. It takes the one that straightens the most of
+its wires, if that is more wires than it bends. Ties go to the shorter move. A move is kept only
+when all of these hold:
+
+- the node SLIDES there through free diagram, the stacking gap kept. It passes nothing, so a
+  column keeps its order: the casts keep the pin order of 8o;
+- it stays inside the diagram's present height;
+- the diagram's data wires cross no more often than before (orthogonal routes, terminal centres,
+  as `DataCrossings` counts them). Without this check, the main VI went from 18 to 40 crossings:
+  the casts levelled with references whose wires then ran across the others.
+
+Each move straightens more wires than it bends, so the passes end. Three kinds of node stay where
+they are:
+
+- a structure;
+- a node wired to its frame's border, because its tunnel was placed to it;
+- a node on the error rail.
+
+The last two guards came from failing tests: rail, row-gap, density and constant rules broke
+without them.
+
+`WireSteps(model, plan)` counts the wires whose two terminals are not at one height. It leaves out
+wires into a structure's border and terminals entered from the top. The ATM project, 22 VIs,
+re-planned from the files our layout had left:
+
+| | steps | crossings |
+|---|---|---|
+| without the pass | 281 | 97 |
+| with it | 248 | 97 |
+
+The main VI's references now feed their casts straight. The casts still meet the bundle with one
+bend each: the bundle's pins are 20 px apart, the casts with their references and labels about
+50 px. Switch: `DiagramLayout.StraightenWires`. Tests: `StraightenTests`.

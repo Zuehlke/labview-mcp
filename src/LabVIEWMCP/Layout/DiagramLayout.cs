@@ -287,6 +287,13 @@ internal static class DiagramLayout
             foreach (var (f, (fa, _)) in shape.Frames)
                 LevelWithConsumer(ctx, f, fa.Pos);
         }
+        if (StraightenWires == 1)
+        {
+            Straighten(ctx, model.Top, top.Pos);
+            foreach (var shape in ctx.Shapes.Values.ToList())
+            foreach (var (f, (fa, _)) in shape.Frames)
+                Straighten(ctx, f, fa.Pos);
+        }
         if (Trace is not null)
         {
             var rg = Graph.Build(model.Top, top.Pos.Keys.Where(o => !o.IsText).ToList());
@@ -2219,6 +2226,7 @@ internal static class DiagramLayout
     public static int TerminalOrder = 1;
     public static int LevelConstants = 1;
     public static int PinOrder = 1;
+    public static int StraightenWires = 1;
 
     /// <summary>THE FEEDERS OF A NODE WITH MANY INPUTS STAND IN THE ORDER OF ITS INPUTS, and what feeds
     /// them in the order of what it feeds (the user's review of 2026-12-08, the ATM main VI of
@@ -2438,6 +2446,77 @@ internal static class DiagramLayout
                                          && pos[to].Y + TermY(ctx, to, e.ToTerm) is var ty && ty >= nb.T - 2 && ty <= nb.B + 2);
             Trace?.Invoke($"CONSTLEVEL {c.Key} {pos[c]} -> {nx},{ny} hit={hit?.Key} wire={wire}");
             if (hit is null && !wire) pos[c] = (nx, ny);
+        }
+    }
+
+    /// <summary>NO WIRE KEEPS A STEP IT DOES NOT NEED (the user's review of 2026-12-08: the casts of
+    /// the ATM's main VI stood level neither with the references feeding them nor with the bundle
+    /// pins they feed, so both wires stepped; the subVIs likewise). Once everything stands, each
+    /// node is offered the heights that would make one of its wires straight, and takes the one
+    /// that straightens the most of its wires - more than it bends - onto free diagram, inside the
+    /// diagram's present height. Each move straightens more wires than it bends, so the passes end.
+    /// A node wired to its frame's border stays: its tunnel was placed to it.</summary>
+    private static void Straighten(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        if (code.Count < 2) return;
+        var g = Graph.Build(d, code);
+        var area = Box.Union(code.Select(o => Extent(ctx, o, pos[o].X, pos[o].Y)));
+        var bordered = g.LeftEdges.Select(le => le.Node).ToHashSet();
+        List<(DObject Other, Term? Mine, Term? Theirs)> Wires(DObject n) =>
+            g.In(n).Where(e => e.From != n && pos.ContainsKey(e.From) && e.ToTerm is { } t && !IsTopEntered(n, t))
+                .Select(e => (e.From, e.ToTerm, e.FromTerm))
+                .Concat(g.Out(n).Where(e => e.To != n && pos.ContainsKey(e.To) && !(e.ToTerm is { } t && IsTopEntered(e.To, t)))
+                    .Select(e => (e.To, e.FromTerm, e.ToTerm)))
+                .Where(w => w.Item2 is not null && w.Item3 is not null).ToList();
+        int Straight(DObject n, int y, List<(DObject Other, Term? Mine, Term? Theirs)> ws) =>
+            ws.Count(w => y + TermY(ctx, n, w.Mine) == pos[w.Other].Y + TermY(ctx, w.Other, w.Theirs));
+        // a straight wire is not worth a crossing (the ATM's main VI: 18 -> 40 crossings without
+        // this, the casts levelled with references whose wires then ran across the others)
+        var data = code.SelectMany(o => g.Out(o)).Where(e => !e.Error && e.From != e.To && pos.ContainsKey(e.To)).ToList();
+        // the wire ends as DataCrossings takes them: terminal centres
+        (double X, double Y) End(DObject o, Term? t, bool source) => t is { } tt
+            ? (pos[o].X + tt.Box.L - o.Box.L + tt.Box.W / 2.0, pos[o].Y + tt.Box.T - o.Box.T + tt.Box.H / 2.0)
+            : (pos[o].X + (source ? Size(ctx, o).W : 0), pos[o].Y + Size(ctx, o).H / 2.0);
+        int Crossed() => OrthogonalCrossings(data.Select(e =>
+            (End(e.From, e.FromTerm, true), End(e.To, e.ToTerm, false), (object)e.From, (object)e.To)).ToList());
+        var crossed = Crossed();
+        for (var round = 0; round < 6; round++)
+        {
+            var changed = false;
+            // a node on the error rail stays on it
+            foreach (var n in code.Where(o => !o.IsStructure && !bordered.Contains(o) && !g.OnErrorChain(o)))
+            {
+                var ws = Wires(n);
+                if (ws.Count == 0) continue;
+                var now = Straight(n, pos[n].Y, ws);
+                var old = pos[n];
+                var best = ws.Select(w => pos[w.Other].Y + TermY(ctx, w.Other, w.Theirs) - TermY(ctx, n, w.Mine))
+                    .Distinct().Where(y => y != old.Y)
+                    .Select(y => (Y: y, Gain: Straight(n, y, ws) - now))
+                    .Where(c => c.Gain > 0)
+                    .OrderByDescending(c => c.Gain).ThenBy(c => Math.Abs(c.Y - old.Y))
+                    .Where(c =>
+                    {
+                        // it SLIDES there through free diagram: it passes nothing, so the order of
+                        // a column stays (the bundle's casts kept their pin order)
+                        var b = Extent(ctx, n, old.X, c.Y);
+                        var swept = Box.Union([b, Extent(ctx, n, old.X, old.Y)]);
+                        if (b.T < area.T || b.B > area.B
+                            || code.Any(q => q != n && Extent(ctx, q, pos[q].X, pos[q].Y).Overlaps(swept, StackGap))) return false;
+                        pos[n] = (old.X, c.Y);
+                        var x = Crossed();
+                        pos[n] = old;
+                        return x <= crossed;
+                    })
+                    .Select(c => (int?)c.Y).FirstOrDefault();
+                if (best is not { } ny) continue;
+                Trace?.Invoke($"STRAIGHTEN {n.Key} y {old.Y} -> {ny}");
+                pos[n] = (old.X, ny);
+                crossed = Crossed();
+                changed = true;
+            }
+            if (!changed) break;
         }
     }
 
@@ -5479,6 +5558,31 @@ internal static class DiagramLayout
         var wires = nodes.SelectMany(n => g.Out(n)).Where(e => !e.Error && e.From != e.To)
             .Select(e => (At(e.From, e.FromTerm, true), At(e.To, e.ToTerm, false), (object)e.From, (object)e.To)).ToList();
         return (OrthogonalCrossings(wires), wires.Count);
+    }
+
+    /// <summary>WIRES WITH A STEP, in every diagram: the two terminals they join are not at one
+    /// height (the user's review of 2026-12-08: "unnecessary steps", the ATM's main VI and its
+    /// subVIs). A terminal entered from the top and a wire into a structure's border are left out -
+    /// LabVIEW bends the first by design, and the engine places tunnels to their wires.</summary>
+    internal static List<string> WireSteps(DiagramModel model, LayoutPlan plan)
+    {
+        var result = new List<string>();
+        foreach (var d in model.Diagrams.Values)
+        {
+            var nodes = d.Objects.Where(o => !o.IsText && !o.IsDecoration && !o.IsLoopTerminal).ToList();
+            var g = Graph.Build(d, nodes);
+            double Y(DObject o, Term t) =>
+                t.Box.T + t.Box.H / 2.0 + ((plan.Predicted.TryGetValue(o.Key, out var p) ? p : o.Box).T - o.Box.T);
+            foreach (var e in nodes.SelectMany(n => g.Out(n)))
+            {
+                if (e.From == e.To || e.FromTerm is not { } ft || e.ToTerm is not { } tt) continue;
+                if (e.From.IsStructure || e.To.IsStructure || IsTopEntered(e.To, tt)) continue;
+                var dy = Y(e.To, tt) - Y(e.From, ft);
+                if (Math.Abs(dy) >= 1)
+                    result.Add($"{e.From.Key} {e.From.Class}.{ft.Name} -> {e.To.Key} {e.To.Class}.{tt.Name} dy {dy}");
+            }
+        }
+        return result;
     }
 
     /// <summary>Wires of the top diagram, data or error, whose sink lies left of their source's
