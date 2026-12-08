@@ -271,6 +271,13 @@ internal static class DiagramLayout
                     Trace?.Invoke($"EQUAL {l.Key} +{add}");
                 }
             }
+        if (PinOrder == 1)
+        {
+            InPinOrder(ctx, model.Top, top.Pos);
+            foreach (var shape in ctx.Shapes.Values.ToList())
+            foreach (var (f, (fa, _)) in shape.Frames)
+                InPinOrder(ctx, f, fa.Pos);
+        }
         if (RefsLeft == 1) ReferencesLeft(ctx, model.Top, top.Pos);
         if (LevelConstants == 1) ConstantsLevel(ctx, model.Top, top.Pos);
         if (LevelSources == 1)
@@ -279,6 +286,20 @@ internal static class DiagramLayout
             foreach (var shape in ctx.Shapes.Values.ToList())
             foreach (var (f, (fa, _)) in shape.Frames)
                 LevelWithConsumer(ctx, f, fa.Pos);
+        }
+        if (StraightenWires == 1)
+        {
+            Straighten(ctx, model.Top, top.Pos);
+            foreach (var shape in ctx.Shapes.Values.ToList())
+            foreach (var (f, (fa, _)) in shape.Frames)
+                Straighten(ctx, f, fa.Pos);
+        }
+        if (LooseIndicatorsColumn == 1)
+        {
+            IndicatorsInColumn(ctx, model.Top, top.Pos);
+            foreach (var shape in ctx.Shapes.Values.ToList())
+            foreach (var (f, (fa, _)) in shape.Frames)
+                IndicatorsInColumn(ctx, f, fa.Pos);
         }
         if (Trace is not null)
         {
@@ -2061,6 +2082,12 @@ internal static class DiagramLayout
         if (shape.Rail is null && (s.Terms.Any(t => IsError(t.Name))
                                    || s.Tunnels.Concat(s.ShiftRegs).Any(b => OuterIsError(ctx, s, b))))
             shape.Rail = shape.H - ib - 8;      // an error tunnel with no rail inside: low, where one would be
+        // the rail keeps that room under it inside the border too (the user's review of 2026-12-08:
+        // the ATM producer's Left/Right Button cases had their error tunnels ON the bottom border,
+        // 2 px above the structure's bottom - a frame moved up under its label left its rail below
+        // its code, and the border's room for the ports then pushed it down to the edge)
+        if (RoomUnderRail == 1 && shape.Rail is { } r1 && r1 > shape.H - ib - 8)
+            shape.H = r1 + ib + 8;
         // a border holds its ports: five shift registers and two tunnels on the ATM's consumer
         // loop, no taller than its code, were pushed onto each other at the top. The room goes
         // above the code, where the ports stack over the error port
@@ -2211,6 +2238,159 @@ internal static class DiagramLayout
     public static int RefsLeft = 1;
     public static int TerminalOrder = 1;
     public static int LevelConstants = 1;
+    public static int PinOrder = 1;
+    public static int StraightenWires = 1;
+    public static int RoomUnderRail = 1;
+    public static int LooseIndicatorsColumn = 1;
+
+    /// <summary>THE FEEDERS OF A NODE WITH MANY INPUTS STAND IN THE ORDER OF ITS INPUTS, and what feeds
+    /// them in the order of what it feeds (the user's review of 2026-12-08, the ATM main VI of
+    /// Cold_3: nine To More Generic Class casts into a nine-input Bundle By Name stood in the order
+    /// they were made, the User Input reference at the BOTTOM fed the two TOP inputs, and its wires
+    /// ran up across all the others). Two steps, each a permutation of the places the objects already
+    /// hold - nothing new is laid out, so nothing else moves:
+    ///  1. a node with three or more inputs, each fed by its own node that feeds nothing else and
+    ///     stands left of it: those feeders take their places in the order of the inputs they feed;
+    ///  2. the SOURCES left of the feeders (references, constants, terminals - nothing wired into
+    ///     them, feeding only feeders) trade their heights in the order of the mean height of the
+    ///     inputs they feed, or stack from the first top where trading lays one onto another; one
+    ///     that enters a node from the TOP sorts just above it; one entering several from the top
+    ///     stays.
+    /// It is kept only when it lays nothing onto anything and crosses fewer data wires (straight
+    /// segments; the ATM: 15 -> 8).</summary>
+    private static void InPinOrder(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        if (code.Count < 4) return;
+        var g = Graph.Build(d, code);
+        foreach (var target in code.Where(o => !o.IsStructure).ToList())
+        {
+            // the inputs on its LEFT edge: a Bundle's cluster input sits on the right, its constant
+            // above it (the ATM's bundle), and a top-entered terminal is fed from above
+            var ins = g.In(target).Where(e => !e.Error && e.From != target && pos.ContainsKey(e.From)
+                                              && e.ToTerm is { } tt && tt.Box.L - target.Box.L <= 2
+                                              && !IsTopEntered(target, tt)).ToList();
+            var feeders = ins.Select(e => e.From).Distinct().ToList();
+            if (feeders.Count < 3 || feeders.Count != ins.Count) continue;
+            // a feeder may feed more, further right (the ATM's Card Simulator cast feeds a property
+            // node beside the bundle too); the crossing count below decides whether that costs
+            if (feeders.Any(f => f.IsStructure || f.IsText || pos[f].X + Size(ctx, f).W > pos[target].X
+                                 || g.Out(f).Any(e => e.To != target && pos.ContainsKey(e.To) && pos[e.To].X < pos[target].X)))
+                continue;
+            int PinY(DObject f) => TermY(ctx, target, ins.First(e => e.From == f).ToTerm);
+            var wanted = feeders.OrderBy(PinY).ToList();
+            var moved = Permuted(ctx, pos, feeders, wanted);
+            if (moved is null) continue;
+
+            // the sources of those feeders, in the order of what they feed
+            var set = feeders.ToHashSet();
+            var sources = feeders.SelectMany(f => g.In(f)).Select(e => e.From)
+                .Where(s => pos.ContainsKey(s) && !s.IsStructure && g.In(s).All(e => e.From == s)
+                            && g.Out(s).All(e => set.Contains(e.To)))
+                .Distinct().ToList();
+            // a constant that enters SEVERAL feeders from the top (the ATM's Control class
+            // constant, into seven casts) stays where it is: no height suits all of them. Moving
+            // the feeders alone made it worse (15 -> 45 crossings): the references kept the old
+            // order, and the User Input reference feeds TWO casts, so it moves too
+            Dictionary<DObject, (int X, int Y)>? moved2 = null;
+            var followers = sources.Where(s => g.Out(s).Count(e => e.ToTerm is { } t && IsTopEntered(e.To, t)) <= 1).ToList();
+            if (followers.Count >= 1)
+            {
+                // they trade the heights they hold, each keeping its X, in the order of the mean
+                // height of the inputs they feed (one entering from the top first, so its wire
+                // comes down in front of its feeder); where that lays one onto another (the ATM's
+                // sources stand in three staggered columns), they stack from the first top instead
+                double Key(DObject s) => g.Out(s).Average(e =>
+                    e.ToTerm is { } t && IsTopEntered(e.To, t) ? moved[e.To].Y - 0.5 : moved[e.To].Y + TermY(ctx, e.To, e.ToTerm));
+                var order = followers.OrderBy(Key).ToList();
+                var slots = followers.Select(s => pos[s].Y).OrderBy(y => y).ToList();
+                var traded = new Dictionary<DObject, (int X, int Y)>(moved);
+                for (var i = 0; i < order.Count; i++) traded[order[i]] = (pos[order[i]].X, slots[i]);
+                var stacked = new Dictionary<DObject, (int X, int Y)>(moved);
+                var top = followers.Min(s => Extent(ctx, s, pos[s].X, pos[s].Y).T);
+                foreach (var s in order)
+                {
+                    var e = Extent(ctx, s, pos[s].X, pos[s].Y);
+                    var ny = pos[s].Y + top - e.T;
+                    stacked[s] = (pos[s].X, ny);
+                    top = Extent(ctx, s, pos[s].X, ny).B + StackGap;
+                }
+                bool Clear(Dictionary<DObject, (int X, int Y)> p) => followers.All(s =>
+                {
+                    var b = Extent(ctx, s, p[s].X, p[s].Y);
+                    return !code.Any(q => q != s && Extent(ctx, q, p[q].X, p[q].Y).Overlaps(b, 2));
+                });
+                moved2 = Clear(traded) ? traded : Clear(stacked) ? stacked : null;
+            }
+            var best = moved2 ?? moved;
+            int Cross(Dictionary<DObject, (int X, int Y)> p) => Crossings(ctx, g, code, p);
+            var before = Cross(pos);
+            if (moved2 is not null && Cross(moved2) >= Cross(moved)) best = moved;
+            var after = Cross(best);
+            Trace?.Invoke($"PINORDER {target.Key} feeders={feeders.Count} followers={followers.Count} cross {before} -> {after}");
+            if (after >= before) continue;
+            foreach (var (o, p) in best) pos[o] = p;
+        }
+    }
+
+    /// <summary>The places <paramref name="objs"/> hold, handed out again in the order of
+    /// <paramref name="order"/>: each keeps its own X, the heights are stacked from the first top
+    /// with each gap as it was. Null when the order is already the order, or when an object would
+    /// then lie on one that does not move.</summary>
+    private static Dictionary<DObject, (int X, int Y)>? Permuted(Context ctx, Dictionary<DObject, (int X, int Y)> pos,
+                                                               List<DObject> objs, List<DObject> order)
+    {
+        Box Ext(DObject o, int y) => Extent(ctx, o, pos[o].X, y);
+        var now = objs.OrderBy(o => Ext(o, pos[o].Y).T).ToList();
+        if (now.SequenceEqual(order)) return null;
+        var gaps = new List<int>();
+        for (var i = 1; i < now.Count; i++)
+            gaps.Add(Math.Max(StackGap, Ext(now[i], pos[now[i]].Y).T - Ext(now[i - 1], pos[now[i - 1]].Y).B));
+        var result = new Dictionary<DObject, (int X, int Y)>(pos);
+        var top = Ext(now[0], pos[now[0]].Y).T;
+        for (var i = 0; i < order.Count; i++)
+        {
+            var o = order[i];
+            var e = Ext(o, pos[o].Y);
+            var ny = pos[o].Y + top - e.T;
+            result[o] = (pos[o].X, ny);
+            top = Extent(ctx, o, pos[o].X, ny).B + (i < gaps.Count ? gaps[i] : StackGap);
+        }
+        var still = pos.Keys.Where(o => !o.IsText && !objs.Contains(o)).ToList();
+        foreach (var o in objs)
+        {
+            var b = Extent(ctx, o, result[o].X, result[o].Y);
+            if (still.Any(q => Extent(ctx, q, pos[q].X, pos[q].Y).Overlaps(b, 2))) return null;
+        }
+        return result;
+    }
+
+    /// <summary>Data wires of one diagram drawn as straight segments from source to sink terminal,
+    /// crossed - the measure <see cref="InPinOrder"/> keeps a permutation by.</summary>
+    private static int Crossings(Context ctx, Graph g, List<DObject> code, Dictionary<DObject, (int X, int Y)> p)
+    {
+        var wires = code.SelectMany(n => g.Out(n)).Where(e => !e.Error && e.From != e.To && p.ContainsKey(e.To))
+            .Select(e => (A: ((double)p[e.From].X + Size(ctx, e.From).W, (double)p[e.From].Y + TermY(ctx, e.From, e.FromTerm)),
+                          B: ((double)p[e.To].X, (double)p[e.To].Y + TermY(ctx, e.To, e.ToTerm)), (object)e.From, (object)e.To))
+            .ToList();
+        var n = 0;
+        for (var i = 0; i < wires.Count; i++)
+        for (var j = i + 1; j < wires.Count; j++)
+        {
+            var (a, b) = (wires[i], wires[j]);
+            if (a.Item3 == b.Item3 || a.Item4 == b.Item4) continue;
+            if (SegmentsCross(a.A, a.B, b.A, b.B)) n++;
+        }
+        return n;
+    }
+
+    private static bool SegmentsCross((double X, double Y) p1, (double X, double Y) p2, (double X, double Y) q1, (double X, double Y) q2)
+    {
+        static double Cr((double X, double Y) o, (double X, double Y) a, (double X, double Y) b) =>
+            (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        var d1 = Cr(q1, q2, p1); var d2 = Cr(q1, q2, p2); var d3 = Cr(p1, p2, q1); var d4 = Cr(p1, p2, q2);
+        return d1 * d2 < 0 && d3 * d4 < 0;
+    }
 
     /// <summary>THE CONTROL REFERENCES OF THE TOP DIAGRAM STAND IN ONE COLUMN AT ITS LEFT EDGE, where
     /// there is room (the user's review of 2026-12-04: two of the five references of the ATM's
@@ -2281,6 +2461,137 @@ internal static class DiagramLayout
                                          && pos[to].Y + TermY(ctx, to, e.ToTerm) is var ty && ty >= nb.T - 2 && ty <= nb.B + 2);
             Trace?.Invoke($"CONSTLEVEL {c.Key} {pos[c]} -> {nx},{ny} hit={hit?.Key} wire={wire}");
             if (hit is null && !wire) pos[c] = (nx, ny);
+        }
+    }
+
+    /// <summary>INDICATORS WIRED TO NOTHING STAND IN ONE COLUMN, ONE UNDER THE OTHER WITH EVEN GAPS
+    /// (the user's review of 2026-12-08: in the ATM AF main VI the ATM Messages, Left Menu and Right
+    /// Menu indicators, written through references only, stood right of the event loop at three
+    /// heights and two lefts). Each side of the diagram on its own: those whose middle lies right
+    /// of the diagram's middle form one column, the rest another. The column stands on the line of
+    /// the panel terminals at that edge - under `error out` on the right - and starts at the top
+    /// of the highest; the order stays. Kept only where it lays nothing onto anything.</summary>
+    private static void IndicatorsInColumn(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        if (code.Count < 3) return;
+        var g = Graph.Build(d, code);
+        Box Ext(DObject o, int x, int y) => Extent(ctx, o, x, y);
+        var area = Box.Union(code.Select(o => Ext(o, pos[o].X, pos[o].Y)));
+        var middle = area.L + area.W / 2;
+        var loose = code.Where(o => o.IsControlTerminal && !o.OwnSource && g.In(o).Count == 0 && g.Out(o).Count == 0
+                                    && !g.LeftFed.ContainsKey(o) && !g.RightFed.ContainsKey(o)).ToList();
+        foreach (var side in loose.GroupBy(o => pos[o].X + Size(ctx, o).W / 2 > middle))
+        {
+            var group = side.OrderBy(o => Ext(o, pos[o].X, pos[o].Y).T).ToList();
+            if (group.Count < 2) continue;
+            // on the line of the panel terminals at that EDGE: on the right the left edge of the
+            // terminal furthest right, wired ones included (the user's review: the ATM AF's three
+            // belong under `error out`, at the diagram's right edge, not where the furthest left
+            // of them stood); on the left that of the terminal furthest left. The BOX's edge,
+            // labels above it, as LabVIEW aligns left edges
+            var rightSide = side.Key;
+            var edge = code.Where(o => o.IsControlTerminal && (pos[o].X + Size(ctx, o).W / 2 > middle) == rightSide).ToList();
+            var left = rightSide ? edge.Max(o => pos[o].X) : edge.Min(o => pos[o].X);
+            var top = group.Min(o => Ext(o, pos[o].X, pos[o].Y).T);
+            var next = new Dictionary<DObject, (int X, int Y)>();
+            foreach (var o in group)
+            {
+                var e = Ext(o, left, pos[o].Y);
+                var ny = pos[o].Y + top - e.T;
+                next[o] = (left, ny);
+                top = Ext(o, left, ny).B + RowGap;
+            }
+            // what blocks the column below goes first: the column rises above it, where the diagram
+            // has room (the ATM AF's Right Menu stood further right because Stop Actor sat on the
+            // rail where the third indicator of the column would come)
+            var others = code.Except(group).ToList();
+            DObject? Hit() => others.FirstOrDefault(q => group.Any(o => Ext(q, pos[q].X, pos[q].Y).Overlaps(Ext(o, next[o].X, next[o].Y), StackGap)));
+            for (var tries = 0; tries < 4 && Hit() is { } hit; tries++)
+            {
+                var column = Box.Union(group.Select(o => Ext(o, next[o].X, next[o].Y)));
+                var up = column.B - (Ext(hit, pos[hit].X, pos[hit].Y).T - RowGap);
+                if (up <= 0 || column.T - up < area.T) break;
+                foreach (var o in group) next[o] = (next[o].X, next[o].Y - up);
+            }
+            if (Hit() is not null)
+            {
+                Trace?.Invoke($"INDCOL {string.Join(",", group.Select(o => o.Key))} would lie on something");
+                continue;
+            }
+            foreach (var (o, p) in next) pos[o] = p;
+            Trace?.Invoke($"INDCOL {string.Join(",", group.Select(o => o.Key))} at {left}");
+        }
+    }
+
+    /// <summary>NO WIRE KEEPS A STEP IT DOES NOT NEED (the user's review of 2026-12-08: the casts of
+    /// the ATM's main VI stood level neither with the references feeding them nor with the bundle
+    /// pins they feed, so both wires stepped; the subVIs likewise). Once everything stands, each
+    /// node is offered the heights that would make one of its wires straight, and takes the one
+    /// that straightens the most of its wires - more than it bends - onto free diagram, inside the
+    /// diagram's present height. Each move straightens more wires than it bends, so the passes end.
+    /// A node wired to its frame's border stays: its tunnel was placed to it.</summary>
+    private static void Straighten(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        if (code.Count < 2) return;
+        var g = Graph.Build(d, code);
+        var area = Box.Union(code.Select(o => Extent(ctx, o, pos[o].X, pos[o].Y)));
+        var bordered = g.LeftEdges.Select(le => le.Node).ToHashSet();
+        List<(DObject Other, Term? Mine, Term? Theirs)> Wires(DObject n) =>
+            g.In(n).Where(e => e.From != n && pos.ContainsKey(e.From) && e.ToTerm is { } t && !IsTopEntered(n, t))
+                .Select(e => (e.From, e.ToTerm, e.FromTerm))
+                .Concat(g.Out(n).Where(e => e.To != n && pos.ContainsKey(e.To) && !(e.ToTerm is { } t && IsTopEntered(e.To, t)))
+                    .Select(e => (e.To, e.FromTerm, e.ToTerm)))
+                .Where(w => w.Item2 is not null && w.Item3 is not null).ToList();
+        int Straight(DObject n, int y, List<(DObject Other, Term? Mine, Term? Theirs)> ws) =>
+            ws.Count(w => y + TermY(ctx, n, w.Mine) == pos[w.Other].Y + TermY(ctx, w.Other, w.Theirs));
+        // a straight wire is not worth a crossing (the ATM's main VI: 18 -> 40 crossings without
+        // this, the casts levelled with references whose wires then ran across the others)
+        var data = code.SelectMany(o => g.Out(o)).Where(e => !e.Error && e.From != e.To && pos.ContainsKey(e.To)).ToList();
+        // the wire ends as DataCrossings takes them: terminal centres
+        (double X, double Y) End(DObject o, Term? t, bool source) => t is { } tt
+            ? (pos[o].X + tt.Box.L - o.Box.L + tt.Box.W / 2.0, pos[o].Y + tt.Box.T - o.Box.T + tt.Box.H / 2.0)
+            : (pos[o].X + (source ? Size(ctx, o).W : 0), pos[o].Y + Size(ctx, o).H / 2.0);
+        int Crossed() => OrthogonalCrossings(data.Select(e =>
+            (End(e.From, e.FromTerm, true), End(e.To, e.ToTerm, false), (object)e.From, (object)e.To)).ToList());
+        var crossed = Crossed();
+        for (var round = 0; round < 6; round++)
+        {
+            var changed = false;
+            // a node on the error rail stays on it
+            foreach (var n in code.Where(o => !o.IsStructure && !bordered.Contains(o) && !g.OnErrorChain(o)))
+            {
+                var ws = Wires(n);
+                if (ws.Count == 0) continue;
+                var now = Straight(n, pos[n].Y, ws);
+                var old = pos[n];
+                var best = ws.Select(w => pos[w.Other].Y + TermY(ctx, w.Other, w.Theirs) - TermY(ctx, n, w.Mine))
+                    .Distinct().Where(y => y != old.Y)
+                    .Select(y => (Y: y, Gain: Straight(n, y, ws) - now))
+                    .Where(c => c.Gain > 0)
+                    .OrderByDescending(c => c.Gain).ThenBy(c => Math.Abs(c.Y - old.Y))
+                    .Where(c =>
+                    {
+                        // it SLIDES there through free diagram: it passes nothing, so the order of
+                        // a column stays (the bundle's casts kept their pin order)
+                        var b = Extent(ctx, n, old.X, c.Y);
+                        var swept = Box.Union([b, Extent(ctx, n, old.X, old.Y)]);
+                        if (b.T < area.T || b.B > area.B
+                            || code.Any(q => q != n && Extent(ctx, q, pos[q].X, pos[q].Y).Overlaps(swept, StackGap))) return false;
+                        pos[n] = (old.X, c.Y);
+                        var x = Crossed();
+                        pos[n] = old;
+                        return x <= crossed;
+                    })
+                    .Select(c => (int?)c.Y).FirstOrDefault();
+                if (best is not { } ny) continue;
+                Trace?.Invoke($"STRAIGHTEN {n.Key} y {old.Y} -> {ny}");
+                pos[n] = (old.X, ny);
+                crossed = Crossed();
+                changed = true;
+            }
+            if (!changed) break;
         }
     }
 
@@ -5322,6 +5633,31 @@ internal static class DiagramLayout
         var wires = nodes.SelectMany(n => g.Out(n)).Where(e => !e.Error && e.From != e.To)
             .Select(e => (At(e.From, e.FromTerm, true), At(e.To, e.ToTerm, false), (object)e.From, (object)e.To)).ToList();
         return (OrthogonalCrossings(wires), wires.Count);
+    }
+
+    /// <summary>WIRES WITH A STEP, in every diagram: the two terminals they join are not at one
+    /// height (the user's review of 2026-12-08: "unnecessary steps", the ATM's main VI and its
+    /// subVIs). A terminal entered from the top and a wire into a structure's border are left out -
+    /// LabVIEW bends the first by design, and the engine places tunnels to their wires.</summary>
+    internal static List<string> WireSteps(DiagramModel model, LayoutPlan plan)
+    {
+        var result = new List<string>();
+        foreach (var d in model.Diagrams.Values)
+        {
+            var nodes = d.Objects.Where(o => !o.IsText && !o.IsDecoration && !o.IsLoopTerminal).ToList();
+            var g = Graph.Build(d, nodes);
+            double Y(DObject o, Term t) =>
+                t.Box.T + t.Box.H / 2.0 + ((plan.Predicted.TryGetValue(o.Key, out var p) ? p : o.Box).T - o.Box.T);
+            foreach (var e in nodes.SelectMany(n => g.Out(n)))
+            {
+                if (e.From == e.To || e.FromTerm is not { } ft || e.ToTerm is not { } tt) continue;
+                if (e.From.IsStructure || e.To.IsStructure || IsTopEntered(e.To, tt)) continue;
+                var dy = Y(e.To, tt) - Y(e.From, ft);
+                if (Math.Abs(dy) >= 1)
+                    result.Add($"{e.From.Key} {e.From.Class}.{ft.Name} -> {e.To.Key} {e.To.Class}.{tt.Name} dy {dy}");
+            }
+        }
+        return result;
     }
 
     /// <summary>Wires of the top diagram, data or error, whose sink lies left of their source's

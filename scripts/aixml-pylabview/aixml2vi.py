@@ -2758,6 +2758,7 @@ class Composer:
         self.class_consts = {}       # .lvclass path -> {"qual", "lib_ref", "uids": [ddo uid]}
         self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None)
         self.tidy_codes = 0          # white-space string constants switched to '\' codes
+        self.tidy_icons = 0          # cluster constants viewed as an icon
         self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
         self.class_props = {}        # .lvclass path -> {"qual", "lib_ref", "items": [(VI name, propItem uid, accessor key)]}
         self.prop_accessors = {}     # accessor VI path -> resolver result + "pane" (its VIVI in LIvi)
@@ -4271,6 +4272,8 @@ class Composer:
             self._fit_cluster(ddo, name, tree, vals if isinstance(vals, list) else [])
             if (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE:
                 self._error_constant_look(ddo)
+            elif os.environ.get("AIXML2VI_NO_CLUSTER_ICON") != "1":
+                self._cluster_icon_look(ddo)
         else:
             self._fit_const(ddo, name, tree, el.get("value"))
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": term.get("uid")}))
@@ -4302,10 +4305,32 @@ class Composer:
         the flags alone gave a PINK icon. Rendered both ways on LabVIEW 2026."""
         flags = ddo.find("objFlags")
         if flags is not None:
-            flags.text = str(int(flags.text or "0") | 0x10000000 | 0x01000000 | 0x20)
+            flags.text = str(int(flags.text or "0") | 0x01000000)
+        self._cluster_icon_look(ddo, frame_color="007F7F00")
+
+    # A CLUSTER CONSTANT VIEWED AS AN ICON (View Cluster as Icon), as LabVIEW 2026 saves one -
+    # measured 2026-12-08 on the user's ATM main VI, three cluster constants switched by hand and
+    # saved (a cluster of nine control references, a Timeout cluster, a cluster of Booleans and
+    # an index), against seven left expanded in the same file: the ddo's objFlags gain 0x10000020,
+    # the object is 16 x 22, frame part 9 (0, 0, 16, 22) and inner part 28 (3, 3, 13, 19), the
+    # pane's bounds equal part 28 and its objFlags lose 0x4, the pane's scroll-bar parts (39, 38,
+    # 44) and its own part 28 sit around a 10 x 16 view, and savedSize holds the EXPANDED object's
+    # box. The frame colour stays the cluster's (pink, or brown for a numeric one). The fields'
+    # own objects are left as they are. The user's request: "Konstanten im Block Diagram nur als
+    # Icon darstellen - den genauen Inhalt muss ich nicht sehen" - the diagram gains the room.
+    ICON_PANE_PARTS = {"39": "(0, 16, 10, 33)", "38": "(10, 0, 27, 16)", "44": "(10, 16, 27, 33)",
+                       "28": "(0, 0, 10, 16)"}
+
+    def _cluster_icon_look(self, ddo, frame_color=None):
+        flags = ddo.find("objFlags")
+        if flags is not None:
+            flags.text = str(int(flags.text or "0") | 0x10000000 | 0x20)
         b = ddo.find("bounds")
         if b is not None and b.text:
             t, l = [int(v) for v in b.text.strip("()").split(",")][:2]
+            ss = ddo.find("savedSize")
+            if ss is not None:
+                ss.text = b.text
             b.text = "(%d, %d, %d, %d)" % (t, l, t + 16, l + 22)
         parts = ddo.find("partsList")
         for part in (list(parts) if parts is not None else []):
@@ -4317,8 +4342,21 @@ class Composer:
                 if pb is not None:
                     pb.text = "(0, 0, 16, 22)"
                 fg = part.find("fgColor")
-                if fg is not None:
-                    fg.text = "007F7F00"
+                if fg is not None and frame_color:
+                    fg.text = frame_color
+        pane = ddo.find("paneHierarchy")
+        if pane is not None:
+            pf = pane.find("objFlags")
+            if pf is not None:
+                pf.text = str(int(pf.text or "0") & ~0x4)
+            pb = pane.find("bounds")
+            if pb is not None:
+                pb.text = "(3, 3, 13, 19)"
+            for part in (list(pane.find("partsList")) if pane.find("partsList") is not None else []):
+                box = self.ICON_PANE_PARTS.get(part.findtext("partID"))
+                if box and part.find("bounds") is not None:
+                    part.find("bounds").text = box
+        self.tidy_icons += 1
 
     def _class_const_links(self, term, ddo, names):
         """A constant HOLDING classes - an array of them, NI's 2D Math Plot facades' `Data` -
@@ -4529,7 +4567,8 @@ class Composer:
             if count is not None and self._size_array(ddo, count):
                 sized += 1
         self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
-                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized))
+                           ", %d clusters as icons"
+                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons))
 
     @staticmethod
     def _tidy_label(ddo):

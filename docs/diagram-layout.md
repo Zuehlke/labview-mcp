@@ -3375,3 +3375,199 @@ estimate was checked against LabVIEW: after LabVIEW's own layout, its table for 
 to the same two sinks, (77, 58) and (77, 122), from the constant's estimated hotpoint (64, 182).
 Test: `test_a_fan_out_with_a_placeholder_table_gets_a_tree_of_its_own`, on the real heap and plan
 (`Fixtures/layout/file-route/class-constant-fan-out`); it fails with the writer as it was.
+
+### 8n. `laidOut` at the top of every answer that wrote a VI, 2026-12-08
+
+A user sent a generated diagram that had none of our layout: every constant in one column at the
+left edge, far from what it feeds, a vertical bundle of wires beside it, an error wire running
+back to the left, wires stacked on one another, comparison nodes sitting on through-wires, a For
+Loop much larger than its contents. The constants' labels were hidden and the arrays sized, so
+the composer had written it (the constant tidy is the composer's since 2026-12-04) - and nothing
+after it had laid the diagram out. The VI itself was not at hand; how it was made is not known.
+
+What lets that happen without a word, read from the code:
+
+- `lvai_convert_aixml_to_vi` called by the client composes and writes, and lays out nothing - the
+  composer's own placement is the column of constants;
+- `cleanUpDiagram: false` or `measureDiagram: false` (meant for helpers and carriers) skip the step;
+- a FAILED layout puts the VI back as generated and keeps `ok` true; the failure is the
+  `cleanUpDiagram` step's `note`, and a compacted answer keeps only failed steps' bodies;
+- `openVI` skips the clean-ups.
+
+A model with little context reads `ok` and stops. So every answer that wrote a VI now carries
+`laidOut` at the top level, and `false` comes with `notLaidOut` `{reason, note}`:
+
+| reason | when |
+|---|---|
+| `layoutFailed` | the `cleanUpDiagram` step ran and did not finish (the VI is as generated) |
+| `notAsked` | `cleanUpDiagram`/`measureDiagram` false - right for a helper, wrong for a deliverable |
+| `skipped` | asked for, but no step ran (`savingStepsSkipped` on grpc for a pinned project) |
+| `openVI` | `openVI` skips the clean-ups |
+| `dqmhMain` | a DQMH Main.vi, left as Delacor drew it on purpose |
+| `convertOnly` | the client's own `lvai_convert_aixml_to_vi`; the server's tools that convert inside a pipeline are not marked |
+
+Report-only: `ok` is never changed. Both VI agents read it and lay out a deliverable that is not
+laid out. Tests: `LayoutVerdictTests`.
+
+### 8o. Feeders in the order of the inputs they feed, 2026-12-08
+
+The user's review of the ATM main VI of `C:\Temp\ATM_PC_Cold_3`, as our layout left it: nine
+`To More Generic Class` casts feed a nine-input `Bundle By Name`, and they stood in the order they
+had been made. The User Input reference at the BOTTOM fed the two TOP inputs, and its wires ran up
+across all the others.
+
+`InPinOrder` runs after the layering and before `ReferencesLeft`. It looks at every node with three
+or more inputs on its LEFT edge, each fed by its own node that stands left of it. A bundle's
+`input cluster`, on the right, and a top-entered terminal are not counted.
+
+1. The feeders trade their places in the order of the pins they feed. Each keeps its X, and the
+   gaps stay as they were.
+2. The sources of those feeders trade heights too. A source is something with nothing wired into
+   it that feeds only feeders: references, constants. They sort by the mean height of the inputs
+   they feed. If trading lays one onto another, they stack from the first top instead. A constant
+   that enters SEVERAL feeders from the top stays where it is: the Control class constant, into
+   seven casts.
+
+The result is kept only when nothing lies on anything and fewer data wires cross, counted as
+straight segments. The ATM's count:
+
+| what moved | crossings |
+|---|---|
+| nothing | 15 |
+| only the feeders | 45 |
+| the feeders and their sources | 8 |
+
+Moving the feeders alone made it worse. The references kept the old order, and the User Input
+reference feeds TWO casts. Until a source feeding several feeders was allowed to move, it stayed
+at the bottom.
+
+A cast fed from the top by the shared class constant still crosses that constant's wires; that is
+left. Switch: `DiagramLayout.PinOrder`. Tests: `PinOrderTests` on the dumps
+`atm3-main-casts-original.txt` and `-ours.txt`.
+
+### 8p. No wire keeps a step it does not need, 2026-12-08
+
+The user's review of the same ATM project, after 8o: the wires still had "unnecessary steps", in
+the main VI and in the subVIs. The casts stood level neither with the references feeding them nor
+with the bundle pins they feed, so both wires stepped.
+
+`Straighten` is the last pass, on the top diagram and in every frame. Each node is offered the
+heights that would make one of its wires straight. It takes the one that straightens the most of
+its wires, if that is more wires than it bends. Ties go to the shorter move. A move is kept only
+when all of these hold:
+
+- the node SLIDES there through free diagram, the stacking gap kept. It passes nothing, so a
+  column keeps its order: the casts keep the pin order of 8o;
+- it stays inside the diagram's present height;
+- the diagram's data wires cross no more often than before (orthogonal routes, terminal centres,
+  as `DataCrossings` counts them). Without this check, the main VI went from 18 to 40 crossings:
+  the casts levelled with references whose wires then ran across the others.
+
+Each move straightens more wires than it bends, so the passes end. Three kinds of node stay where
+they are:
+
+- a structure;
+- a node wired to its frame's border, because its tunnel was placed to it;
+- a node on the error rail.
+
+The last two guards came from failing tests: rail, row-gap, density and constant rules broke
+without them.
+
+`WireSteps(model, plan)` counts the wires whose two terminals are not at one height. It leaves out
+wires into a structure's border and terminals entered from the top. The ATM project, 22 VIs,
+re-planned from the files our layout had left:
+
+| | steps | crossings |
+|---|---|---|
+| without the pass | 281 | 97 |
+| with it | 248 | 97 |
+
+The main VI's references now feed their casts straight. The casts still meet the bundle with one
+bend each: the bundle's pins are 20 px apart, the casts with their references and labels about
+50 px. Switch: `DiagramLayout.StraightenWires`. Tests: `StraightenTests`.
+
+### 8q. Room under the error wire inside a structure, 2026-12-08
+
+The user's review of the ATM main VI: in the producer's Left Button and Right Button cases the
+error wire ran along the frame's bottom border with no room under it. In the file, both error
+tunnels lay at y 601 and the structure ended at 607, so they sat ON the border.
+
+How it came about, read from a trace of `Shape`:
+
+1. The frame had moved up under its own label (dy -26), but its rail had not moved with it. The
+   rail stood at 79 px, the code ended at 57 px, and the bottom inset of 24 px came under that.
+   So the rail lay inside the inset.
+2. The border then needed room for its five ports (`BorderNeed`: 67 px against 6). Growing the
+   structure moved the rail down with it, to 140 of 142 px.
+
+A structure whose rail lies lower than `H - inset - 8` now grows until it does not. That is the
+place a frame with no rail of its own already gets for its error tunnel. Both cases now hold
+their error tunnels at 110 of 142 px, 32 px over the bottom edge.
+
+Switch: `DiagramLayout.RoomUnderRail`. Tests: `RoomUnderRailTests` on `atm3-main-laid-out.txt`.
+With the rule off, the test finds both cases. With it on, no tunnel in the main VI lies within
+16 px of its structure's bottom.
+
+Not changed: the moved-up frame's own node still meets the rail with a step (inner wire at 84,
+tunnel at 110). That step was there before (114 against 140).
+
+### 8r. Indicators wired to nothing stand in one column, 2026-12-08
+
+The user's review of the ATM AF main VI (`C:\Temp\ATM_AF_Cold_2`). Three indicators stood right of
+the event loop: ATM Messages, Left Menu and Right Menu. They are written only through references,
+so no wire holds them. They stood at uneven heights, and Right Menu stood 120 px further right
+than the other two. Asked whether to make a row or a column, the user chose one column with even
+gaps.
+
+`IndicatorsInColumn` runs on the top diagram and in every frame. It takes the indicators with no
+wire in or out. The ones whose middle lies right of the diagram's middle form one column, the
+rest another; only a group of two or more is moved.
+
+- The column stands on the line of the panel terminals at its edge: on the right, the left edge of
+  the terminal furthest right, wired ones included (`error out` here); on the left, that of the
+  terminal furthest left. It is the box's edge, not the label's. The first version took the left
+  edge of the indicator furthest left (x 976, in the middle of the free room). The user's review
+  wanted the column under `error out`, at the diagram's right edge.
+- It starts at the highest top, labels included.
+- It keeps the order, with `RowGap` between one extent and the next.
+- Where something blocks the column below, the column rises above it as far as the diagram's top
+  allows. In the ATM AF, Stop Actor stood on the rail where the third indicator would come; that
+  is why Right Menu had stood further right.
+- If it still lies on something, it stays as it was.
+
+The ATM AF main VI after the rule: all three at x 1096, the left edge of `error out`, with their
+labels at y 164, 213 and 262, 18 px apart. `error out` is at y 301, below them. It is wired, so it
+is not one of them.
+
+Switch: `DiagramLayout.LooseIndicatorsColumn`. Tests: `IndicatorsInColumnTests` on
+`atm-af-main-laid-out.txt`.
+
+### 8s. The layout views old cluster constants as icons, 2026-12-08
+
+The user's review of the ATM AF main VI (`C:\Temp\ATM_AF_Cold_2`) after the layout of §8r: the
+`Display` cluster constant in the `Display Event` frame still showed every field. Since 2026-12-08
+the composer writes every cluster constant as an icon (§9 of `aixml-reference.md`). It does that
+only when it generates a VI, and this VI had been generated before. In the file it was a plain
+`stdClust` (no typedef), objFlags `0x600004`, 227 x 54 px. The layout moved it and left its look
+as it was.
+
+The file route now runs `scripts/lvbd_cluster_icons.py` on the shared extraction, right after the
+extraction and before the dump, so the plan already lays out the 16 x 22 icon. The step:
+
+- takes every `bDConstDCO` whose `ddo` is a `stdClust` without `0x10000000`;
+- leaves alone a cluster nested in another constant, a typedef instance, and one already an icon;
+- applies the composer's own `_cluster_icon_look` (imported, not copied), so both write the same
+  flags, boxes, pane parts and `savedSize`;
+- gives an error cluster (fields `status`, `code`, `source`) NI's brown icon, via
+  `_error_constant_look`;
+- patches the heap as text, line by line, like `lvbd_layout_write.py`. Only `objFlags`,
+  `bounds`, `savedSize` and `fgColor` lines change.
+
+The answer counts what it changed in `clustersAsIcons`; `null` means the step did not run.
+`dryRun` changes nothing. LabVIEW's route, used for a VI LabVIEW holds, does not do it.
+
+The ATM AF project after the step: `Display` became an icon. A check over all 31 VIs found no
+expanded cluster constant left, and all of them are executable.
+
+Switch: `DiagramCleanup.ClusterConstantsAsIcons`, or `LABVIEWMCP_LAYOUT_CLUSTER_ICONS=0`. Tests:
+`ClusterIconsTests` on `Fixtures/layout/file-route/atm-main` (two expanded constants).

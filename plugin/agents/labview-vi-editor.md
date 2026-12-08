@@ -1107,7 +1107,10 @@ now, with two numbers and a fixed procedure:
    `cleanUpDiagram` on every deliverable, BEFORE `diagramSize` is measured, and `cleanUpPanel` (the
    algorithm behind Edit - Clean Up Panel) on every VI that is NOT the application's MAIN VI.
    **Since 2026-10-16 `cleanUpDiagram` is OUR layout engine, the pipeline of `lvai_layout_diagram`**,
-   no longer LabVIEW's Clean Up Diagram (the user's decision). The step says so in `engine`. What it
+   no longer LabVIEW's Clean Up Diagram (the user's decision). The step says so in `engine`. **Read `laidOut` at the top of
+   the answer (since 2026-12-08): `false` comes with `notLaidOut.reason` - `layoutFailed`, `notAsked`,
+   `skipped`, `openVI`, `dqmhMain` - and a deliverable that is not laid out is not done: run
+   `lvai_layout_diagram` on it. `ok` stays true either way.** What it
    does:
    - parallel loops stacked in one column;
    - one straight error rail along the bottom;
