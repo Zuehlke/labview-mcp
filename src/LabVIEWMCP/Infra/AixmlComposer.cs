@@ -416,8 +416,15 @@ internal static class AixmlComposer
                (context.AddonsEnabled ? string.Join("; ", context.AddonLocations) : "nowhere (LVAddons.Enabled=False)") +
                (context.Notes.Count == 0 ? "" : " - " + string.Join(" ", context.Notes))];
 
-    /// <summary>One front-panel object: its label, its AIXML type, and whether it is an indicator.</summary>
-    internal sealed record PanelItem(string Name, string Type, bool Indicator);
+    /// <summary>
+    /// One front-panel object: its label, its AIXML type, and whether it is an indicator.
+    /// <paramref name="InputType"/> is the type a value written INTO it converts by, where that
+    /// differs (<see cref="RingInputType"/>); <see cref="SetType"/> picks it.
+    /// </summary>
+    internal sealed record PanelItem(string Name, string Type, bool Indicator, string? InputType = null)
+    {
+        internal string SetType => InputType ?? Type;
+    }
 
     /// <summary>
     /// The LABEL behind an exported `_name`, as LabVIEW and ActiveX know the control: a doubled
@@ -428,6 +435,28 @@ internal static class AixmlComposer
     internal static string LabelOf(string exported) =>
         System.Text.RegularExpressions.Regex.Replace(exported, @"\\\\|\\([0-9A-Fa-f]{2})",
             m => m.Value == @"\\" ? @"\" : ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
+
+    /// <summary>
+    /// The type a value written INTO a ring converts by, or null. A RING's items are not in its type - the reader
+    /// writes <c>type="uint16" style="Ring" items="Off,Slow" values="[0,1]"</c> - so a ring whose
+    /// values are its indices gets them folded in, <c>uint16{Off,Slow}</c>, and takes an item NAME
+    /// or an index like an enum (<see cref="ComValues.FromText"/>); what is READ from it stays a number. Until 2026-12-08 a ring input
+    /// named by its item was refused as "not a whole number" (found on the issue #186 demo VI).
+    /// A ring with other values keeps its bare type: there an index is not the value.
+    /// </summary>
+    internal static string? RingInputType(System.Xml.Linq.XElement e)
+    {
+        var type = (string?)e.Attribute("type") ?? "";
+        if ((string?)e.Attribute("style") != "Ring" || (string?)e.Attribute("items") is not { Length: > 0 } items
+            || type.Contains('{', StringComparison.Ordinal))
+            return null;
+        var count = items.Split(',').Length;
+        if ((string?)e.Attribute("values") is { } values
+            && values.Replace(" ", "", StringComparison.Ordinal) !=
+               "[" + string.Join(",", Enumerable.Range(0, count)) + "]")
+            return null;
+        return $"{type}{{{items}}}";
+    }
 
     /// <summary>
     /// A VI's controls and indicators, read from the FILE by vi2aixml.py - ActiveX can set and get
@@ -441,8 +470,9 @@ internal static class AixmlComposer
         // it was most of the call (PanelCache)
         // the panel's types come from the reader, which resolves typedef links in the LabVIEW in
         // use - so that LabVIEW is part of the entry (since 2026-12-07, after issue #178)
+        // `|ring` since 2026-12-08: entries made before that day carry a ring's bare integer type
         var stamp = AixmlExportStore.ReaderStamp() is { } reader
-            ? reader + "|lv@" + LabViewContext.Current().CacheKey
+            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring"
             : null;
         if (PanelCache.TryGet(viPath, stamp) is { } cached) return (cached, null);
         var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panel-read",
@@ -456,7 +486,7 @@ internal static class AixmlComposer
                 .Where(e => e.Name.LocalName is "Control" or "Indicator")
                 .Select(e => new PanelItem(LabelOf((string?)e.Attribute("_name") ?? ""),
                                            (string?)e.Attribute("type") ?? "",
-                                           e.Name.LocalName == "Indicator"))
+                                           e.Name.LocalName == "Indicator", RingInputType(e)))
                 .Where(i => i.Name.Length > 0)
                 .ToList() ?? [];
             PanelCache.Put(viPath, stamp, items);

@@ -46,7 +46,7 @@ internal sealed class RunningViTools
         scenario with `steps` (prefer it: each call is a model turn):
         start - set valuesJson's controls, open the front panel (it keeps the VI in memory), run
         WITHOUT waiting, return. A broken VI is not run; one already running is left as it is.
-        read - the execution state and values; `controls` names them, one per line, else every
+        read - the execution state and values (an enum as its item name); `controls` names them, one per line, else every
         control and indicator of the panel (read from the file).
         set - valuesJson's controls with SetControlValue: NO Value Change event fires.
         press - each boolean in `controls` written TRUE with Value (Signaling): its Value Change
@@ -56,7 +56,7 @@ internal sealed class RunningViTools
         brings it to the front; a button that is disabled does not react, as for a person. Only
         a TOP-LEVEL latched boolean: one inside a cluster is driven by signalling the whole cluster.
         signal - signalsJson, a JSON array of {"control":..,"value":..} in order, each written with
-        Value (Signaling) (a boolean TRUE/1, a numeric its number, a string its text, a cluster or
+        Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring or enum an item name or its number, a string its text, a cluster or
         array WHOLE as a bracket literal [false,true,false] or LabVIEW XML), signalGapMs between.
         stop - press `stopControl` if given, wait up to waitMs for the VI to end, then ABORT it if
         it still runs (abort: false to leave it) - Abort runs no cleanup - and close its panel.
@@ -171,6 +171,9 @@ internal sealed class RunningViTools
             names = [.. panel.Select(p => p.Name).Distinct()];
         }
         var (state, values) = await LabViewCom.ReadRunningAsync(vi, names, timeoutSeconds, ct);
+        // an ENUM crosses ActiveX as its index: answered by item name since 2026-12-08, as
+        // lvai_run_vi_and_read_values does (the issue #186 demo's `Direction shown` read "1")
+        var enumTypes = await EnumTypesAsync(vi, timeoutSeconds, ct);
         var read = new JsonObject();
         var problems = new JsonObject();
         foreach (var value in values)
@@ -181,7 +184,9 @@ internal sealed class RunningViTools
                     ? "not a control or indicator on the panel - a cluster's element is read as " +
                       "Cluster.Element in a steps read (LabVIEW: " + p.Trim() + ")"
                     : p;
-            else read[value.Name] = value.Value;
+            else read[value.Name] = enumTypes.TryGetValue(value.Name, out var enumType)
+                                    && ComValues.EnumItemName(enumType, value.Value) is { } item
+                ? item : value.Value;
         }
         if (props.Count > 0)
             return await ReadPropertiesAsync(vi, props, timeoutSeconds, ct, read, problems, state);
@@ -193,6 +198,19 @@ internal sealed class RunningViTools
                 : "The VI is not running; these are its panel's values - or, when it had left memory (a stop that " +
                   "closed its panel), the values saved in the file.",
         });
+    }
+
+    /// <summary>
+    /// The panel's ENUM types by label, read from the file (PanelCache makes a repeat free); empty
+    /// when the reader is not there - a read then answers indices, as before.
+    /// </summary>
+    private static async Task<Dictionary<string, string>> EnumTypesAsync(string vi, int timeoutSeconds, CancellationToken ct)
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return [];
+        var (panel, _) = await AixmlComposer.ReadPanelAsync(setup, vi, timeoutSeconds, ct);
+        return panel is null ? []
+            : panel.Where(p => ComValues.EnumItemName(p.Type, "0") is not null)
+                   .GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First().Type, StringComparer.Ordinal);
     }
 
     internal const string PropsHelperFileName = "lvai_control_props.xml";
@@ -632,8 +650,8 @@ internal sealed class RunningViTools
             var control = panel.FirstOrDefault(i => !i.Indicator && i.Name == name)
                 ?? throw new ArgumentException($"'{name}' is not a control on this VI's panel. Controls: " +
                                                string.Join(", ", panel.Where(i => !i.Indicator).Select(i => i.Name)));
-            var value = ComValues.FromText(text, control.Type, out var why)
-                ?? throw new ArgumentException($"'{name}' ({control.Type}): {why}");
+            var value = ComValues.FromText(text, control.SetType, out var why)
+                ?? throw new ArgumentException($"'{name}' ({control.SetType}): {why}");
             inputs.Add(new LabViewCom.Input(name, value, text));
         }
         return inputs;

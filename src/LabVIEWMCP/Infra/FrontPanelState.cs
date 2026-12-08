@@ -24,6 +24,8 @@ namespace LabVIEWMcp.Infra;
 /// format"): <c>format="%.2f"</c> is the format string of the number label (numLabel, partID 10),
 /// which aixml2vi.set_format writes - VI Server's Numeric Text.Format String, from which LabVIEW
 /// derives Format and Precision. Only on a plain numeric of <see cref="FormatTypes"/>.
+///
+/// A control's palette LOOK, <c>look=</c> (<see cref="ControlLooks"/>, 2026-12-08), is stripped the same way.
 /// </summary>
 internal static class FrontPanelState
 {
@@ -73,7 +75,7 @@ internal static class FrontPanelState
     }
 
     private static readonly Regex Tag = new(@"<(Control|Indicator)\b[^>]*?/?>", RegexOptions.Compiled);
-    private static readonly Regex StateAttr = new(@"\s(visible|disabled|caption|captionVisible|format)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
+    private static readonly Regex StateAttr = new(@"\s(visible|disabled|caption|captionVisible|format|look)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
     private static readonly Regex NameAttr = new(@"\s_name\s*=\s*""([^""]*)""", RegexOptions.Compiled);
 
     /// <summary>
@@ -100,7 +102,7 @@ internal static class FrontPanelState
     private static bool IsDefault(string attribute, string value) => attribute switch
     {
         "visible" or "captionVisible" => value == "true",
-        "caption" or "format" => false,   // always something NI's converter cannot write
+        "caption" or "format" or "look" => false,   // always something NI's converter cannot write
         _ => value == "false",
     };
 }

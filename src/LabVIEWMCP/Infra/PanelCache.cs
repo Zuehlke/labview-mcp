@@ -33,7 +33,7 @@ internal static class PanelCache
     /// <summary>For a test that reads an entry back from disk, as a new process would.</summary>
     internal static void ForgetMemory() => Memory.Clear();
 
-    private sealed record Entry(string Name, string Type, bool Indicator);
+    private sealed record Entry(string Name, string Type, bool Indicator, string? InputType = null);
 
     /// <summary>
     /// The entry's name: the path's hash, a dash, the content's hash. Null when there is nothing
@@ -63,7 +63,7 @@ internal static class PanelCache
             if (!File.Exists(file)) return null;
             var entries = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(file));
             if (entries is null) return null;
-            var items = entries.Select(e => new AixmlComposer.PanelItem(e.Name, e.Type, e.Indicator)).ToList();
+            var items = entries.Select(e => new AixmlComposer.PanelItem(e.Name, e.Type, e.Indicator, e.InputType)).ToList();
             Memory[key.Name] = items;
             return items;
         }
@@ -83,7 +83,7 @@ internal static class PanelCache
             Directory.CreateDirectory(dir);
             var target = Path.Combine(dir, key.Name + ".json");
             var tmp = Path.Combine(dir, key.Name + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp");
-            File.WriteAllText(tmp, JsonSerializer.Serialize(items.Select(i => new Entry(i.Name, i.Type, i.Indicator))));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(items.Select(i => new Entry(i.Name, i.Type, i.Indicator, i.InputType))));
             File.Move(tmp, target, overwrite: true);
             // what this path held before is no longer its content
             foreach (var old in Directory.GetFiles(dir, key.PathPart + "-*.json"))

@@ -1,0 +1,167 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/stdBool@21741/ctl/Boolean" source="Palette Looks (New VI Object).vi" clean="1"><types><TypeDesc Type="Boolean" Format="inline" Label="Boolean 9" /><TypeDesc Type="Boolean" Format="inline" Label="Boolean 9" /></types><heap><SL__arrayElement class="fPDCO" uid="161">
+          <typeDesc>TypeID(11)</typeDesc>
+          <ddo class="stdBool" uid="76">
+            <objFlags>4</objFlags>
+            <bounds>(140, 500, 203, 555)</bounds>
+            <partsList elements="5">
+              <SL__arrayElement class="label" uid="154">
+                <objFlags>1507651</objFlags>
+                <partID>16</partID>
+                <masterPart>21</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(0, 0, 15, 55)</bounds>
+                <image class="Image">
+                  <ImageResID>-9</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"Boolean 9"</text>
+                  <bgColor>01000000</bgColor>
+                  </textRec>
+                </SL__arrayElement>
+              <SL__arrayElement class="bigMultiCosm" uid="155">
+                <objFlags>2352</objFlags>
+                <partID>86</partID>
+                <masterPart>21</masterPart>
+                <howGrow>3840</howGrow>
+                <bounds>(19, 2, 63, 16)</bounds>
+                <fgColor>00BCBCBC</fgColor>
+                <bgColor>00BCBCBC</bgColor>
+                <table elements="4">
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>00BCBCBC</FGColor>
+                    <BGColor>00BCBCBC</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-550</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>00BCBCBC</FGColor>
+                    <BGColor>00BCBCBC</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-553</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>00BCBCBC</FGColor>
+                    <BGColor>00BCBCBC</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-550</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>00BCBCBC</FGColor>
+                    <BGColor>00BCBCBC</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-553</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  </table>
+                </SL__arrayElement>
+              <SL__arrayElement class="bigMultiCosm" uid="156">
+                <objFlags>2353</objFlags>
+                <partID>88</partID>
+                <masterPart>21</masterPart>
+                <howGrow>3840</howGrow>
+                <bounds>(17, 0, 63, 16)</bounds>
+                <fgColor>00B3B3B3</fgColor>
+                <bgColor>007F7F7F</bgColor>
+                <table elements="4">
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 46, 16)</Bounds>
+                    <FGColor>00B3B3B3</FGColor>
+                    <BGColor>007F7F7F</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-551</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 46, 16)</Bounds>
+                    <FGColor>00B3B3B3</FGColor>
+                    <BGColor>007F7F7F</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-551</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 46, 16)</Bounds>
+                    <FGColor>007F7F7F</FGColor>
+                    <BGColor>007F7F7F</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-551</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 46, 16)</Bounds>
+                    <FGColor>007F7F7F</FGColor>
+                    <BGColor>007F7F7F</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-551</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  </table>
+                </SL__arrayElement>
+              <SL__arrayElement class="bigMultiCosm" uid="157">
+                <objFlags>2320</objFlags>
+                <partID>21</partID>
+                <howGrow>3840</howGrow>
+                <bounds>(19, 2, 63, 16)</bounds>
+                <fgColor>006D6D83</fgColor>
+                <bgColor>006D6D83</bgColor>
+                <table elements="4">
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>006D6D83</FGColor>
+                    <BGColor>006D6D83</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-552</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>006D6D83</FGColor>
+                    <BGColor>006D6D83</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-552</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>006D6D83</FGColor>
+                    <BGColor>006D6D83</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-552</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="SubCosm">
+                    <Bounds>(0, 0, 44, 14)</Bounds>
+                    <FGColor>006D6D83</FGColor>
+                    <BGColor>006D6D83</BGColor>
+                    <Image class="Image">
+                      <ImageResID>-552</ImageResID>
+                      </Image>
+                    </SL__arrayElement>
+                  </table>
+                </SL__arrayElement>
+              <SL__arrayElement class="annex" uid="158">
+                <partID>66</partID>
+                <refListLength>0</refListLength>
+                <hGrowNodeListLength>0</hGrowNodeListLength>
+                <rsrcID>21741</rsrcID>
+                </SL__arrayElement>
+              </partsList>
+            <typeDesc>TypeID(12)</typeDesc>
+            <MouseWheelSupport>0</MouseWheelSupport>
+            <MinButSize>(14, 44)</MinButSize>
+            </ddo>
+          <conNum>-1</conNum>
+          <termListLength>1</termListLength>
+          </SL__arrayElement>
+        </heap></part>

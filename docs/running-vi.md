@@ -93,6 +93,20 @@ cluster is refused so, as `lvai_set_constant` refuses it. Gives up: one panel re
 (pylabview, no LabVIEW) when a value is a bracket literal. NI's gRPC route of
 `lvai_run_vi_and_read_values` still passes the text (it is being phased out).
 
+## Rings and enums: driven by item name, an enum read by item name (2026-12-08)
+
+Found on the issue #186 demo VIs (`C:	emp\LookDemo`, `C:	emp\LookDemo2`): a `signal` to a ring
+or an enum answered Error 1103 by name and by number alike - the signal helper chose its conversion
+by Class Name and had no Ring or Enum frame, so both fell to Unflatten From XML. Both signal helpers
+now look the text up in the control's `Strings []` and otherwise read it as a number. A `start` or
+`set` value for a ring whose values are its indices takes an item name too (`PanelItem.InputType`).
+
+A `read` - and so an `expect` - answered an ENUM by its index, which ActiveX hands over
+(`Direction shown` read `1`); `lvai_run_vi_and_read_values` answers the item name. The read now
+names the item too, from the panel's types read from the file (`ComValues.EnumItemName`), so an
+expectation names the item: `{"Direction shown":"Reverse"}`. A RING still reads as its number, as
+in `lvai_run_vi_and_read_values`. `RingSignalTests`.
+
 ## Latched booleans are pressed by key (2026-11-27)
 
 A `press` - or a `signal` with TRUE - on a latched boolean first meets Error 1193, as every write

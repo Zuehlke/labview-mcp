@@ -629,6 +629,53 @@ def read_format(ddo, tree):
     return None if not text or text == FORMAT_DEFAULTS[kind] or format_problem(text) else text
 
 COMBO_BOX_STYLES = ("Combo Box", "ComboBox")
+# A control's LOOK, `look=` (issue #186, 2026-12-08): WHICH palette object of its class it is. A
+# Boolean or a ring is one object class whatever the palette showed (stdBool, stdRing), and the
+# look is the class's annex `rsrcID` - the palette object's STYLE ID, the value LabVIEW's own
+# `New VI Object` style ring gives each name (read off that ring in vi.lib, 1 089 names; the Modern
+# palette's 3dbool.mnu and 3dring.mnu list exactly these ids). Until that day the reader wrote no
+# look and the composer built every Boolean as a Push Button (an LED as indicator) and every ring
+# as a Text Ring: a Menu Ring came back with increment arrows and a Stop Button without STOP, in
+# silence. The names are LabVIEW's style names; each has a part harvested from a real panel object
+# (harvest_parts.py keys it `fpdco/<class>@<id>/...`). A name without its `(modern)` suffix is
+# taken too. A Pict Ring is left out: its pictures are content, not a look.
+CONTROL_LOOKS = {
+    "Push Button": ("stdBool", 21001),
+    "Rocker": ("stdBool", 21002),
+    "Vert Rocker": ("stdBool", 21740),
+    "Round LED (modern)": ("stdBool", 21012),
+    "Square LED (modern)": ("stdBool", 21013),
+    "Horizontal Toggle Switch (modern)": ("stdBool", 21700),
+    "Vertical Toggle Switch (modern)": ("stdBool", 21005),
+    "Slide Switch": ("stdBool", 21011),
+    "Vertical Slide Switch (modern)": ("stdBool", 21741),
+    "OK Button (modern)": ("stdBool", 21738),
+    "Cancel Button (modern)": ("stdBool", 21739),
+    "Stop Button": ("stdBool", 21230),
+    "Text Ring (modern)": ("stdRing", 21601),
+    "Menu Ring (modern)": ("stdRing", 21600),
+}
+# the look the composer builds with no look= - the class's default part, so the reader writes none
+DEFAULT_LOOKS = {("stdBool", "ctl"): 21001, ("stdBool", "ind"): 21012,
+                 ("stdRing", "ctl"): 21601, ("stdRing", "ind"): 21601}
+
+
+def look_wanted(name):
+    """(canonical name, class, style id) for a look= value, or None for one the composer does not
+    know. `Menu Ring` is `Menu Ring (modern)`; case is ignored."""
+    if not name:
+        return None
+    k = name.strip().lower()
+    for full, (cls, rid) in CONTROL_LOOKS.items():
+        if k in (full.lower(), full.lower().replace(" (modern)", "")):
+            return full, cls, rid
+    return None
+
+
+def look_names():
+    return ", ".join(sorted(CONTROL_LOOKS))
+
+
 IMAGE_DISPLAY_STYLES = {
     "Image Display": "Image Display.ctl",
     "Image Display (Classic)": "Image Display (Classic).ctl",
@@ -3850,6 +3897,7 @@ class Composer:
         elif style not in (None, "") and style not in MECHANICAL_ACTIONS:
             self.report.append("style %r of %r not composed - shown as a plain %s" % (style, name, tree.get("Type")))
             self._note_degraded(name, style, tree)
+        look_key = self._look_part(el, name, tree, is_ind, force)
         xctl = getattr(self, "xcontrol_given", {}).get(el.get("uid"))
         if xctl:
             # an XCONTROL INSTANCE, named after </VI> by the reader: an xControl object typed
@@ -3883,9 +3931,10 @@ class Composer:
             # geometry; a ctl= or a style keeps its own route
             force = "errClust"
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
-        fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=force)
+        fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=look_key or force)
         # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
-        bound = self._typedef_binding(el, tree, name, "control", plain_look=force is None and not xctl)
+        bound = self._typedef_binding(el, tree, name, "control",
+                                      plain_look=force is None and not xctl and look_key is None)
         if bound is not None:
             self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, el.get("ctl")))
         self._listbox_rsrc = None
@@ -3924,6 +3973,11 @@ class Composer:
                 f = ET.Element("objFlags")
                 ddo.insert(0, f)
             f.text = str((int(f.text or 0) & ~MECHANICAL_ACTION_MASK) | MECHANICAL_ACTIONS[style])
+        elif look_key and ddo.get("class") == "stdBool" and ddo.find("objFlags") is not None:
+            # a look's part keeps its PALETTE action (a Stop Button latches when released); the
+            # action is style='s alone, absent being Switch When Pressed, as the reader writes it
+            f = ddo.find("objFlags")
+            f.text = str(int(f.text or 0) & ~MECHANICAL_ACTION_MASK)
         # visible= / disabled=: the control record's own objFlags (FP_DISABLED says where)
         set_fp_state(ddo, *fp_state_wanted(el))
         # format=: the number label's format string (FORMAT_DEFAULTS says where), over the default
@@ -9630,6 +9684,36 @@ class Composer:
         self.subpanel_uid = getattr(self, "subpanel_uid", {})
         self.subpanel_uid[name] = sp.get("uid")
         self.report.append("Sub panel %r <- %s" % (name, src))
+
+    def _look_part(self, el, name, tree, is_ind, force):
+        """The force_class build_ddo takes for `look=` (CONTROL_LOOKS): `<class>@<style id>`, whose
+        parts harvest_parts.py cut from real panel objects - or None for no look, the class's
+        default look, or a look with no part for this type (reported, never silent)."""
+        look = el.get("look")
+        if look in (None, ""):
+            if look == "":
+                raise Unsupported("%s %r: look=\"\" - omit look= for the default; known looks: %s"
+                                  % (el.tag, name, look_names()))
+            return None
+        got = look_wanted(unescape(look))
+        if got is None:
+            raise Unsupported("%s %r: look %r is not one the composer knows - known looks: %s"
+                              % (el.tag, name, look, look_names()))
+        full, cls, rid = got
+        if cls == "stdBool" and tree.get("Type") != "Boolean":
+            raise Unsupported("%s %r: look %r is a Boolean's, not a %s's" % (el.tag, name, full, tree.get("Type")))
+        if cls == "stdRing" and force != "stdRing":
+            raise Unsupported("%s %r: look %r is a ring's - it needs style=\"Ring\" and items=" % (el.tag, name, full))
+        want, other = ("ind", "ctl") if is_ind else ("ctl", "ind")
+        if DEFAULT_LOOKS.get((cls, want)) == rid:
+            return None
+        key, _ = self.pick("fpdco/%s@%d/" % (cls, rid), want, other, lvheap.type_key(tree))
+        if key is None:
+            self.report.append("look %r of %r not composed (no part for this type) - shown as the default %s"
+                               % (full, name, "Boolean" if cls == "stdBool" else "Text Ring"))
+            return None
+        self.report.append("look %s|%s" % (name, full))
+        return "%s@%d" % (cls, rid)
 
     def _note_degraded(self, name, style, tree):
         """A control whose STYLE had no part and was composed as its plain type (a chart as a

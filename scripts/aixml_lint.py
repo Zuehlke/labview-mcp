@@ -1835,6 +1835,63 @@ def takes_format(type_: str | None) -> bool:
     return "{" not in t or bare in ("single", "double", "extended")
 
 
+#: look= on a Control or Indicator - the palette object of a Boolean or ring (issue #186,
+#: 2026-12-08): name -> (class, style id). Kept equal to aixml2vi.CONTROL_LOOKS and
+#: ControlLooks.Names on the C# side.
+CONTROL_LOOKS = {
+    "Push Button": ("stdBool", 21001), "Rocker": ("stdBool", 21002), "Vert Rocker": ("stdBool", 21740),
+    "Round LED (modern)": ("stdBool", 21012), "Square LED (modern)": ("stdBool", 21013),
+    "Horizontal Toggle Switch (modern)": ("stdBool", 21700),
+    "Vertical Toggle Switch (modern)": ("stdBool", 21005), "Slide Switch": ("stdBool", 21011),
+    "Vertical Slide Switch (modern)": ("stdBool", 21741), "OK Button (modern)": ("stdBool", 21738),
+    "Cancel Button (modern)": ("stdBool", 21739), "Stop Button": ("stdBool", 21230),
+    "Text Ring (modern)": ("stdRing", 21601), "Menu Ring (modern)": ("stdRing", 21600),
+}
+
+
+def resolve_look(value: str | None) -> str | None:
+    """The look a value names - full name or without `(modern)`, case ignored - or None."""
+    if not value or not value.strip():
+        return None
+    k = value.strip().lower()
+    return next((n for n in CONTROL_LOOKS if k in (n.lower(), n.lower().replace(" (modern)", ""))), None)
+
+
+def check_look(elements: list[_El]) -> list[Finding]:
+    """look= the composer refuses: unknown, a Boolean's look on another type, a ring's look on no
+    ring; on a Constant ignored (a warning). Kept equal to AixmlCheck.CheckLook."""
+    findings: list[Finding] = []
+    for e in elements:
+        if e.tag not in ("Control", "Indicator", "Constant") or e.el.get("look") is None:
+            continue
+        raw = e.el.get("look")
+        if e.tag == "Constant":
+            findings.append(Finding(
+                "warning", "look-on-constant", e.uid, e.label(), e.path,
+                f'look="{raw}" on a Constant: the composer builds a look on a front-panel Control or '
+                "Indicator only and ignores it here. Remove it."))
+            continue
+        look = resolve_look(unescape(raw))
+        if look is None:
+            findings.append(Finding(
+                "error", "look-unknown", e.uid, e.label(), e.path,
+                f'look="{raw}" is not a look the composer knows - it refuses the whole document. '
+                "Known looks: " + ", ".join(sorted(CONTROL_LOOKS)) + ". Omit look= for the default."))
+            continue
+        cls = CONTROL_LOOKS[look][0]
+        t = (e.el.get("type") or "").strip()
+        if cls == "stdBool" and t != "bool":
+            findings.append(Finding(
+                "error", "look-wrong-type", e.uid, e.label(), e.path,
+                f'look="{look}" is a Boolean look, on type {t} - the composer refuses the whole document.'))
+        elif cls == "stdRing" and e.el.get("style") != "Ring" and (e.el.get("items") is None or "{" in t):
+            findings.append(Finding(
+                "error", "look-wrong-type", e.uid, e.label(), e.path,
+                f'look="{look}" is a ring look and needs style="Ring" with items= - the composer '
+                "refuses the whole document."))
+    return findings
+
+
 def check_front_panel_state(elements: list[_El]) -> list[Finding]:
     """An unknown `visible=` / `disabled=` / `captionVisible=` value on a Control or Indicator - the
     composer refuses the whole document for it - an empty `caption=` or a `captionVisible=` without
@@ -2223,6 +2280,7 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
     findings += check_timestamp_values(elements)
     findings += check_non_finite_constants(elements)
     findings += check_front_panel_state(elements)
+    findings += check_look(elements)
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             findings += check_window_trailer(f.read())

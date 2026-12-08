@@ -638,6 +638,19 @@ internal static class ComValues
 
     // ------------------------------------------------------------ the AIXML spellings
 
+    /// <summary>
+    /// An ENUM's value as its item name - LabVIEW's ActiveX server hands an enum over as its
+    /// index - or null when <paramref name="type"/> is no enum or the text no index of it. A ring
+    /// keeps its number (its type carries no items), as lvai_run_vi_and_read_values answers.
+    /// </summary>
+    internal static string? EnumItemName(string type, string? text)
+    {
+        if (Braces(type.Trim()) is not { } parts || !Integers.ContainsKey(parts.Head)) return null;
+        var items = SplitTop(parts.Body);
+        return int.TryParse(text?.Trim(), NumberStyles.Integer, Invariant, out var index)
+               && index >= 0 && index < items.Count ? items[index] : null;
+    }
+
     /// <summary>`head{body}` split at the first brace, or null for a type without one.</summary>
     internal static (string Head, string Body)? Braces(string type)
     {

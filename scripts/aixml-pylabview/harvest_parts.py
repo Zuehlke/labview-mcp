@@ -105,6 +105,19 @@ def graph_class(ddo):
     return "stdGraph"
 
 
+def look_class(ddo):
+    """`stdBool@21230` for a Boolean or ring whose annex style id is one of aixml2vi.CONTROL_LOOKS
+    (issue #186), else None. The look's id is the class's annex rsrcID, as a graph's kind is."""
+    if ddo is None or ddo.get("class") not in ("stdBool", "stdRing"):
+        return None
+    pl = ddo.find("partsList")
+    rid = next((p.findtext("rsrcID") for p in (pl if pl is not None else []) if p.get("class") == "annex"), None)
+    ids = {(c, i) for c, i in aixml2vi.CONTROL_LOOKS.values()}
+    if rid and rid.isdigit() and (ddo.get("class"), int(rid)) in ids:
+        return "%s@%s" % (ddo.get("class"), rid)
+    return None
+
+
 def variant_ids(el):
     """The STR sections a part needs: a tag control or a refnum (DAQmx terminal, VISA, NI
     System Configuration ...) keeps its I/O-name attributes - displayFilter, typeClass - in the
@@ -524,6 +537,12 @@ class Harvester:
                 tk = lvheap.type_key(types[0])
                 self.save("fpdco", "fpdco/%s/%s/%s" % (graph_class(ddo), ind, tk),
                           source, fpdco, types)
+                look = look_class(ddo)
+                if look:
+                    # a Boolean or ring of a palette LOOK the composer builds on look= (aixml2vi.
+                    # CONTROL_LOOKS): filed by its style id beside the plain key, which the class's
+                    # default look keeps
+                    self.save("fpdco", "fpdco/%s/%s/%s" % (look, ind, tk), source, fpdco, types)
                 inner = ddo.find("ddo") if ddo is not None else None
                 if tk == "Refnum.LVObjCtl" and inner is not None:
                     # a CONTROL refnum control (ref{LV.String}) holds an object of the control's

@@ -1917,7 +1917,9 @@ class Reader:
                 el.set("style", mechanical_action(int(ddo.findtext("objFlags") or 0)))
             elif cls == "stdRing" and t is not None and "{" not in t:
                 self._ring(el, ring, t)
-            elif cls == "tableControl":
+            if ddo.get("class") == "stdBool" or (ddo.get("class") == "stdRing" and el.get("style") == "Ring"):
+                self._look(el, ddo, "ind" if ind else "ctl")
+            if cls == "tableControl":
                 el.set("style", "Table")
             elif cls == "stdComboBox":
                 # a COMBO BOX: NI's export writes a plain string and loses the items; the style
@@ -2277,6 +2279,51 @@ class Reader:
         labels = [heap_text(x.text) for x in (elems if elems is not None else [])]
         if labels:
             el.set("items", ",".join(escape(x).replace(",", "\\2C") for x in labels))
+
+    # The Boolean and ring styles LabVIEW's New VI Object style ring names (2026-12-08), so a note
+    # about a look no look= carries says WHICH palette object it is - an id alone told nobody
+    STYLE_NAMES = {
+        3014: "Text Ring (classic)", 3015: "Pict Ring (classic)", 3016: "Text & Pict Ring (classic)",
+        3017: "Menu-Popup Ring", 3018: "Menu Ring (classic)", 3019: "Recessed Menu Ring",
+        3060: "Text Ring (system)", 3061: "Pulldown Menu Ring", 3100: "Round Button", 3101: "Square Button",
+        3102: "Flat Round Button", 3103: "Flat Square Button", 3104: "Round Light", 3105: "Square Light",
+        3106: "Round Radio Button", 3107: "Square Radio Button", 3108: "Horizontal Switch",
+        3109: "Vertical Switch", 3110: "Horizontal Toggle Switch (classic)",
+        3111: "Vertical Toggle Switch (classic)", 3112: "Round Push Button (profile)",
+        3113: "Square Push Button (profile)", 3114: "Horizontal Slide Switch",
+        3115: "Vertical Slide Switch (classic)", 3116: "LED Button", 3117: "Checkbox (classic)",
+        3118: "Round Push Button", 3119: "Square Push Button", 3120: "Round LED (classic)",
+        3121: "Square LED (classic)", 3122: "Labeled Round Button", 3123: "Labeled Square Button",
+        3124: "Labeled Rectangular Button", 3125: "Labeled Oblong Button", 3127: "Round Stop Button",
+        3128: "Rectangular Stop Button", 3130: "OK Button (system)", 3131: "Cancel Button (system)",
+        3132: "Checkbox (system)", 3133: "Radio Button (system)", 3134: "Platform Flat Square Button",
+        21015: "Text Button", 21020: "Split Button", 21333: "Mixed Checkbox (system)",
+        21602: "Pict Ring (modern)", 21603: "Text & Pict Ring (modern)", 21924: "CheckBox (modern)",
+        21925: "Pict Ring (system)",
+    }
+
+    def _look(self, el, ddo, direction):
+        """A Boolean's or ring's LOOK (issue #186): its annex rsrcID is the palette object's style
+        id (aixml2vi.CONTROL_LOOKS). A known look other than the composer's default goes into
+        `look=`; any other is NOTED, since the composer would build the default in its place - a
+        Menu Ring came back a Text Ring and a Stop Button a Push Button in silence until
+        2026-12-08."""
+        pl = ddo.find("partsList")
+        rid = next((p.findtext("rsrcID") for p in (pl if pl is not None else []) if p.get("class") == "annex"), None)
+        if not (rid and rid.isdigit()):
+            return
+        cls, rid = ddo.get("class"), int(rid)
+        if aixml2vi.DEFAULT_LOOKS.get((cls, direction)) == rid:
+            return
+        full = next((n for n, v in aixml2vi.CONTROL_LOOKS.items() if v == (cls, rid)), None)
+        if full is not None:
+            el.set("look", escape(full))
+        else:
+            what = "%s (style id %d)" % (self.STYLE_NAMES[rid], rid) if rid in self.STYLE_NAMES \
+                else "the palette object of style id %d" % rid
+            self.notes.append("look not carried: %s %r is %s, which no look= names - composed again it is "
+                              "the default %s" % (el.tag, label_text(ddo), what,
+                                                  "Boolean" if cls == "stdBool" else "Text Ring"))
 
     @staticmethod
     def _ring(el, ring, t):
