@@ -505,12 +505,20 @@ default 0). The stub `Pump.lvclass:Get Rate.vi` was composed as the member (`_na
 |---|---|---|---|
 | 1 | static (`required`/`recommended`) | static | `classMembership: listed` at the stub, `alreadyListed` at the real VI; caller `execState 1`, Rate 0 against the stub, 2.5 after - the link kept, nothing regenerated |
 | 2 | dynamic (`dynamic` on both) | dynamic | the same: listed, executable, 2.5 |
-| 3 | static | dynamic | caller executable, 2.5 - but dispatch to a CHILD through it is not measured |
+| 3 | static | dynamic | caller executable, 2.5; and it DISPATCHES to a child (below) |
 | 4 | a loose `Pump Rate Text.vi` with a `Pump` input (class by path) | its real version, calling `Get Rate.vi` | `Show Rate.vi`, generated against the stub, `Text` "2.500000" |
 
-Arm 3 works, but nothing says LabVIEW's call node then dispatches as a dynamic call would; so the
-stub takes the dispatch kind the contract writes, and the contract can say it: `connection:
-"dynamic"` is accepted since that day.
+Arm 3 left open whether LabVIEW's call node, saved against a STATIC stub, dispatches once the
+method is dynamic. Measured the same day (fixture `C:\Temp\StubDispatch\`): a child `Fast
+Pump.lvclass` of `Pump` (`lvai_create_class` with the parent), the static stub from the tools, a
+loose `Use Rate.vi` composed against it with a `Fast Pump` constant into `Pump in`, then the real
+DYNAMIC `Pump.lvclass:Get Rate.vi` (Rate plus 2.5) over the stub and an override `Fast
+Pump.lvclass:Get Rate.vi` answering 100, both composed in one pass. `Use Rate.vi` read Rate 100 -
+the child's override ran - and all three VIs were `execState 1`, the caller not regenerated. The
+stub was not in memory at the run (it would have answered 0), so the caller was loaded from its
+file. Whether LabVIEW marks the caller modified on that load is not measured.
+So a contract that writes the wrong dispatch kind costs nothing at run time; the stub still takes
+the kind the contract writes, and `connection: "dynamic"` is accepted since that day.
 
 Productised the same day:
 - a class member (`owner` a plain `X.lvclass`) is stubbed when its class file sits in the VI's
