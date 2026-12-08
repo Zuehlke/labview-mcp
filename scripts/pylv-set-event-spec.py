@@ -185,6 +185,16 @@ def resolve_control(bundle, base, name):
             continue
         found.append((lab.group(1), m.group(2), m.group(1)))
         if lab.group(1) == name:
+            if m.group(1) == "typeDef":
+                # a TYPEDEF instance: the event binds to the control INSIDE the holder (its part
+                # with partID 8010), not to the holder. Measured 2026-12-08 on a composed probe:
+                # with the holder's uid a Value (Signaling) on a typedef cluster fired NO event,
+                # with the inner stdClust's uid it fired (Count A 0 -> 1); a plain cluster beside
+                # it fired either way.
+                inner = re.search(r'<SL__arrayElement class="(\w+)" uid="(\d+)">\s*<objFlags>-?\d+</objFlags>'
+                                  r'\s*<partID>8010</partID>', seg)
+                if inner is not None:
+                    return inner.group(2), "typeDef->" + inner.group(1)
             return m.group(2), m.group(1)
     raise SystemExit(
         "no front-panel control labelled %r in %s.\n  labels present: %s"
