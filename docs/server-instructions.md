@@ -36,9 +36,17 @@ Each of these is a rule in "Agents first" that the session had no way to read.
 The rules of "Agents first", rewritten in the second person for a model: the agent table, the
 build-contract workflow (plan, waves, verify), Caraya as the default, one agent per output
 directory, projects and swaps only in the orchestrator, and two lines on not adding work nobody
-asked for. It is deliberately short - about 4 000 characters, roughly 1k tokens - because it is
-sent with every session's initialize and paid for on every turn. `ServerInstructionsTests` pins
-the budget (under 6 000 characters).
+asked for. It is sent with every session's initialize and paid for on every turn - and
+**Claude Code keeps only its first 4096 characters** (measured 2026-12-08: a session's own system
+prompt held the brief of commit e90cc841 exactly up to character 4096, cut mid-sentence in "Reuse
+what the project already holds", then "[truncated]"). Until that day the budget was "under 6 000
+characters", a token estimate nobody had checked against the client: the last third of the brief
+- one agent per folder, the station check, the whole "Only you open and close projects" section -
+never reached an orchestrator. The brief was rewritten the same day to about 3 500 characters,
+the rules that cost most when broken first, and `ServerInstructionsTests` now holds it to the cut
+minus 200 (`ServerInstructions.ClientCut`). The server serves it with LF line endings whatever the
+checkout, because a CRLF build would count one more character per line. The 6 000 had nothing to
+do with NI's gRPC service.
 
 It refers to `docs/build-contract.md` for the contract format; `docs\` is shipped beside the exe
 (`bin\docs\` in the release archive).

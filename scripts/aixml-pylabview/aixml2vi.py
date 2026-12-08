@@ -31,6 +31,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
@@ -4878,6 +4879,27 @@ class Composer:
             out.append(f)
         return out
 
+    def _cluster_to_array_type(self, el, net):
+        """Cluster To Array's output: a 1D array of the wired cluster's field type. The part's
+        donor (2D Explorer.vi) converts a cluster of two doubles, and its output kept that array
+        of double whatever was wired: a cluster of three STRINGS came out a double array, and a
+        string case behind Index Array was refused as "string selectors on a NumFloat64 wire" -
+        two ATM cold builds in a row (docs/cold-build-atm-pc-cold-1.md §3.4, -cold-2.md §3.4),
+        reproduced in isolation 2026-12-08. LabVIEW accepts only a cluster whose fields share
+        one type, so a mixed cluster is refused here rather than composed broken."""
+        cl = self.net_type.get(net) if net else None
+        cl = typedef_inner(cl) if cl is not None else None
+        if cl is None or cl.get("Type") != "Cluster" or not fields(cl):
+            raise Unsupported("Cluster To Array %s: needs a wired cluster to type its array" % el.get("uid"))
+        items = [unlabel(lvheap.strip_label(copy.deepcopy(f))) for f in fields(cl)]
+        if len({ET.tostring(i) for i in items}) != 1:
+            raise Unsupported("Cluster To Array %s: the cluster's fields differ in type - LabVIEW "
+                              "converts only a cluster of one type" % el.get("uid"))
+        out = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
+        ET.SubElement(out, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
+        out.append(items[0])
+        return out
+
     def add_node(self, el):
         name = unescape(el.get("_name"))
         rid = self.prim_by_name.get(name)
@@ -5270,6 +5292,10 @@ class Composer:
             out_term = next(t for t in terms if int(t.find("dco").findtext("objFlags") or 0) & 1)
             arr_net = next((n for k, n in ins if k.lower() == "array"), None)
             new_types[idx_of[id(out_term)]] = self._array_to_cluster_type(el, arr_net)
+        if name == "Cluster To Array":
+            out_term = next(t for t in terms if int(t.find("dco").findtext("objFlags") or 0) & 1)
+            cl_net = next((n for k, n in ins if k.lower() == "cluster"), None)
+            new_types[idx_of[id(out_term)]] = self._cluster_to_array_type(el, cl_net)
         # A Network Stream's DATA TYPE travels with its endpoint: the parts carry their donor's
         # (the Host example's, which reads waveform arrays), and LabVIEW re-derives the refnum
         # from `data type` on load - but a node AFTER Read Single Element needs `data out` typed
@@ -14479,6 +14505,19 @@ def retarget_version(bdir, base, major):
             open(p, "wb").write(data.replace(bytes.fromhex(word_old + "0000"), bytes.fromhex(word_new + "0000")))
 
 
+def replace_file(src, dst, attempts=40, pause=0.05):
+    """os.replace, retried while another process (LabVIEW loading the old file) has dst open
+    without delete sharing - Windows refuses the rename for that moment (PermissionError)."""
+    for n in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if n == attempts - 1:
+                raise
+            time.sleep(pause)
+
+
 def main(argv):
     # --labview-root / --addon-locations: the LabVIEW the server works for (issue #99). Set per
     # call, as this runs once per request in the resident worker
@@ -14542,7 +14581,17 @@ def main(argv):
         main_xml = c.write(bdir, base)
         if target is not None:
             retarget_version(bdir, base, target)
-        lvheap.rebuild(main_xml, out_vi, timeout=rebuild_timeout)
+        # ATOMIC: rebuilt beside the target, then renamed over it. Written in place, a parallel
+        # agent's lvai_exec_state of a CALLER could load this file half-written (a contract stub
+        # replaced by its builder while another builder checks its VI against it, 2026-12-07);
+        # a rename hands LabVIEW either the old file or the new one
+        part = out_vi + ".part~"
+        try:
+            lvheap.rebuild(main_xml, part, timeout=rebuild_timeout)
+            replace_file(part, out_vi)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
     finally:
         if not keep:
             shutil.rmtree(bdir, ignore_errors=True)

@@ -3048,6 +3048,14 @@ class Reader:
             changes.append("%r carries typedef %s, which changed since this VI was saved" % (lab, td))
         elif typ != mine:
             changes.append("%r changed type from %s to %s - a wire to it may break" % (lab, mine, typ))
+        elif (td or None) != (typedef_name(tree) or None):
+            # the same type, but BOUND to a typedef (or unbound) since this VI was saved: a
+            # contract stub's plain double replaced by the builder's Gain.ctl (2026-12-07).
+            # LabVIEW then draws a coercion dot the file does not hold, and the saved dots said
+            # `clean` while LabVIEW's sweep found one
+            changes.append("%r is now %s (was %s) - the coercion dots LabVIEW draws may differ"
+                           % (lab, "typedef %s" % td if td else "no typedef",
+                              "typedef %s" % typedef_name(tree) if typedef_name(tree) else "no typedef"))
         return lab
 
     def loop(self, node, parent_uid):

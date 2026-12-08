@@ -363,11 +363,27 @@ specification, not a suggestion:
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
   AIXML from it verbatim. A named type `@X` is the literal under `types.X`.
+- **`slice.messages` says WHEN a message is sent and what its `data` carries** - the entry the
+  other side reads too (`you`: send, handle, or call the handler). Send it exactly then, with that
+  data; handle it relying on nothing more; a test drives the handler with it. A message you need
+  that the slice lacks goes to the orchestrator as a question, never as your own assumption.
 - **A callee's terminals come from the contract, not from its file**: `slice.callSkeletons`, or
   `callSkeletonsFor=<names>` for a VI outside your slice - never `lvai_vi_terminals` per callee.
   The callee may not exist yet; author against the contract anyway and generate once it does.
+- **A CONTRACT STUB is a VI, not a gap** (`lvai_generate_contract_stubs`, 2026-12-07): a VI whose
+  description begins `Contract stub of` and whose diagram says `Contract stub - its builder
+  replaces it` has the contract's pane and no logic. YOUR VI at your path may be one: generate
+  over it with `lvai_generate_vi` as if the path were free. Another agent's checks cannot hold
+  it (the server runs LabVIEW calls one at a time), so a `staleInMemory` there means a project
+  or the IDE holds it: report the path to the orchestrator, do not retry. A CALLEE that is still a stub links and is
+  executable, so generate against it at once - but it answers its outputs' DEFAULTS. Gate on
+  `executable` then; a run whose values depend on a stubbed callee proves nothing, so name the
+  stubbed callees in your report and leave that run to the orchestrator instead of debugging it.
+- **A contract terminal with `ctl` is a TYPEDEF instance**: write that full path as `ctl=` on
+  your Control/Indicator (`\5C` for backslashes) - `mode=verify` holds the binding to it.
 - **Call an owned VI by the qualified name the contract gives** (`Account Manager.lvlib:Deposit.vi`),
-  never by its bare file name.
+  never by its bare file name - as its slice's `callAs` says: a VI whose library is created after
+  the build (`ownerCreatedLater`) is loose until then and is called by its bare name.
 - **Build only the VIs whose `builder` is you, in the folder the contract gives.**
 - **When you are done, run `lvai_check_build_contract mode=verify vis=<your VIs>`** and report
   its answer. `ok: false` is not done: fix the VI. If the contract itself is wrong (a type that
@@ -468,8 +484,9 @@ The third row is the one that gets forgotten. "Is this VI broken", "list a proje
    need telling). When a `.lvproj` is given or the target folder holds one, list its VIs with
    `lvai_describe_project` and Glob `*.vi` in the project folder; read the terminals of every
    name that could do the job (`lvai_vi_terminals`). A fit is CALLED by its bare name - or its
-   `Library.lvlib\3A` qualifier - once it is LOADED through the project (`lvai_open_file`
-   `viPaths`, see "A GENERATED VI CALLS PROJECT-LOCAL CODE" below). Rebuilding what the project
+   `Library.lvlib\3A` qualifier - on `pylabview` BY FILE, with `projectPath` on the generating
+   call and nothing opened ("On `pylabview`" point 2); on `grpc` once it is LOADED through the
+   project ("A GENERATED VI CALLS PROJECT-LOCAL CODE" below). Rebuilding what the project
    already holds is the same failure as rebuilding a palette VI, and the report says which project
    VIs were looked at.
 1. **Palette next**, for anything computation-shaped. Query `lvai_palette_index` with the
@@ -1155,8 +1172,13 @@ report, and if the VI does not load there, stop and say so - do not switch to
    `lvai_set_event_data_fields`); those tools would reach NI's service.
 2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
    beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Keep a project's VIs in one tree. Do not open callees with
-   `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses a VI.
+   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
+   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
+   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
+   loaded project: in a parallel build do not wait for anyone to open a project, and use no
+   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
+   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
+   a VI.
 3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
    `errorCode 0` means the composer CAN build the document; executability and a run stay the
    verdict, as always.
@@ -1302,7 +1324,7 @@ the `Event Data Node` - so there the documented route stands: a labelled placeho
 into a PRIM input, plus `lvai_set_event_data_fields` as a third build step. Do not generalise the
 shortcut past front-panel events; the two cases look alike on a diagram and are not.
 
-**A GENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.**
+**A GENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.** On `pylabview`, the default, this paragraph and the placeholder fallback below are NI's converter's route (`grpc`): there a callee resolves BY FILE ("On `pylabview`" point 2), and a callee that exists on disk needs no open, no placeholder and no swap. Never opening or closing a project while other agents run still holds on both.
 This paragraph said until 2026-09-25 that `lvai_placeholder_subvi` plus `lvai_swap_subvis` was the
 ONLY route; that is superseded. Open each callee through its project with `lvai_open_file` (it is
 then loaded), write `<Call target="Find Account.vi" .../>`, and generate with `lvai_generate_vi`:

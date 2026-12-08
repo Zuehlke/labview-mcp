@@ -32,7 +32,9 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         and cycles. Answers the build WAVES (what can be built in parallel, in order) and, for the
         names in `callSkeletonsFor`, a ready `<Call>` per VI so a caller needs no lvai_vi_terminals.
         A BUILDER asks with `forBuilder` and gets only ITS part - its VIs' entries, the types they
-        name, a `<Call>` per callee and its waves - instead of reading the whole contract file.
+        name, a `<Call>` per callee and its waves - instead of reading the whole contract file -
+        and the `messages` (sender, handler, WHEN it is sent, what its DATA carries) its VIs send or
+        handle, so both sides read one entry.
         mode=verify (after a wave): exports each built VI named in `vis` (default: all that exist)
         and compares its pane with the contract - missing or extra terminals, type, conIdx,
         connection, direction. `ok` is false on any difference or on a named VI not yet built.
@@ -136,8 +138,10 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         }
 
         answer["note"] = result.Errors.Count == 0
-            ? "Hand each builder the contract path and its wave. Build wave by wave; after each, run " +
-              "mode=verify on that wave before building the next."
+            ? "Run lvai_generate_contract_stubs next, then spawn every builder and test agent at once, " +
+              "each with the contract path and its builder name. The waves order only what was not " +
+              "stubbed (`skipped`) and when a caller may be RUN: after its callees are real. Run " +
+              "mode=verify on each builder's VIs as it finishes."
             : "Fix the errors in the contract before any agent builds against it.";
         return Json.Document(answer);
     }
@@ -147,7 +151,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
     /// writer serves both. Only pane terminals - a contract has no others.
     /// </summary>
     internal static ViTerminals.Result ToResult(BuildContract.Vi vi) =>
-        new(vi.QualifiedName,
+        new(vi.BuildName,
             [.. vi.Inputs.Select(t => new ViTerminals.Terminal(t.Name, t.Type, t.ConIdx ?? 0, t.Connection))],
             [.. vi.Outputs.Select(t => new ViTerminals.Terminal(t.Name, t.Type, t.ConIdx ?? 0, t.Connection))],
             [], null);
@@ -168,6 +172,221 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         {
             return null; // no installation here - the check is advisory
         }
+    }
+
+    // ------------------------------------------------------------------ stubs
+
+    [McpServerTool(Name = "lvai_generate_contract_stubs", Destructive = false, OpenWorld = false,
+                   Title = "Write a stub VI for every called VI of a build contract")]
+    [Description("""
+        Build: write a STUB for every VI of a build contract that another contract VI calls - the
+        contract's pane (names, types, conIdx, connection, pattern; a terminal's `ctl` typedef
+        BOUND when the .ctl exists - create typedefs first, `typedefsNotBound` names the rest), `error in` wired to
+        `error out`, no logic - so EVERY builder can start at once: a caller is composed against
+        its callees' stubs, and each builder's lvai_generate_vi replaces its own stub at the same
+        path. The caller's link holds (measured, docs/build-contract.md §9), so the waves collapse.
+        A caller's BEHAVIOUR - a run, a test - is checked only once its callees are real.
+        Composed in the file, NO LabVIEW; the contract must pass mode=plan first. Never overwrites
+        a file (`exists`). A CLASS MEMBER (owner `X.lvclass` or `L.lvlib:X.lvclass`) is stubbed
+        as that class's member and listed in it (`classMembership`); a member of an EXISTING
+        library joins it in the files (`libraryMembership`) - create classes and libraries first,
+        with no project holding them open. A class-object terminal carries its owner's class or
+        the terminal's `class`. Not stubbed, and built in waves as before: a deeper nesting, kind
+        other than `new`, a VI nobody calls (`skipped` says which). Run it once, before spawning
+        the builders.
+        """)]
+    public async Task<string> GenerateContractStubsAsync(
+        [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
+        [Description("The VIs to stub, one per line, as contract paths or names. Empty: every called VI")]
+        string? vis = null,
+        [Description("Local budget in seconds per stub")] int timeoutSeconds = 120,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(contractPath))
+            return Json.Error("fileNotFound", $"No contract at '{contractPath}'.", new { contractPath });
+
+        BuildContract.Document doc;
+        try { doc = BuildContract.Parse(await File.ReadAllTextAsync(contractPath, ct), contractPath); }
+        catch (ArgumentException e) { return Json.Error("badContract", e.Message, new { contractPath }); }
+
+        var station = StationPaneDefault.ForNewViHere();
+        var plan = BuildContract.Plan(doc, station.Pattern, InstallationNamesake);
+        if (plan.Errors.Count > 0)
+            return Json.Error("contractHasErrors",
+                $"The contract has {plan.Errors.Count} error(s); no stub is written against a contract that " +
+                "fails mode=plan. Run lvai_check_build_contract mode=plan and fix them.",
+                new { contractPath, errors = plan.Errors.Select(f => f.ToJson().ToJsonString()).ToArray() });
+
+        var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
+                                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var called = new HashSet<int>();
+        foreach (var caller in doc.Vis)
+            foreach (var call in caller.Calls)
+                if (BuildContract.Resolve(doc, byQualified, call) is { Count: 1 } hit)
+                    called.Add(hit[0].Index);
+
+        var named = Lines(vis).ToList();
+        List<BuildContract.Vi> selected;
+        if (named.Count == 0)
+            selected = [.. doc.Vis];
+        else
+        {
+            selected = [];
+            foreach (var name in named)
+            {
+                var hit = BuildContract.Resolve(doc, byQualified, name);
+                if (hit is not { Count: 1 })
+                    return Json.Error("badArguments",
+                        $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : "ambiguous - name it by its qualified name")}.",
+                        new { name });
+                selected.Add(hit[0]);
+            }
+        }
+
+        AixmlComposer.Setup? setup = null;
+        var stubbed = new JsonArray();
+        var skipped = new JsonArray();
+        var failed = new JsonArray();
+        var folder = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "contract-stubs");
+
+        foreach (var vi in selected)
+        {
+            string? reason = BuildContract.StubRefusal(vi);
+            if (reason is null && named.Count == 0 && !called.Contains(vi.Index))
+                reason = "no VI of the contract calls it, so no builder waits for it";
+            if (reason is null && File.Exists(vi.FullPath))
+                reason = "exists: a file at this path is never overwritten - it may be the real VI";
+            if (reason is not null)
+            {
+                skipped.Add(new JsonObject { ["vi"] = vi.Path, ["reason"] = reason });
+                continue;
+            }
+
+            if (setup is null && (setup = AixmlComposer.Locate(out var missing)) is null)
+                return Json.Error("backendNotAvailable",
+                    $"The pylabview composer is not available, so no stub was written: {missing}",
+                    new { stubbed });
+
+            var pattern = BuildContract.EffectivePattern(vi, doc, station.Pattern, out _);
+            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(vi.FullPath)!);
+            var aixml = Path.Combine(folder, $"{Guid.NewGuid():N}.xml");
+            await File.WriteAllTextAsync(aixml, BuildContract.StubAixml(vi), ct);
+
+            AixmlComposer.Result result;
+            var previousPane = AixmlComposer.DefaultPane.Value;
+            try
+            {
+                AixmlComposer.DefaultPane.Value = pattern;
+                result = await AixmlComposer.ComposeAsync(setup, aixml, vi.FullPath, [], timeoutSeconds, ct);
+            }
+            finally
+            {
+                AixmlComposer.DefaultPane.Value = previousPane;
+            }
+
+            // a CLASS MEMBER's stub is composed as the member; the class must list it, or the VI
+            // reads "library does not claim to own this VI" (ClassMemberListing, measured 2026-11-29)
+            var listing = result.Written && vi.IsClassMember ? ClassMemberListing.Ensure(vi.FullPath) : null;
+            if (listing is not null && listing.Action is not ("listed" or "alreadyListed"))
+            {
+                failed.Add(new JsonObject
+                {
+                    ["vi"] = vi.Path,
+                    ["errorKind"] = "classMembership",
+                    ["message"] = $"The stub was written but its class does not list it ({listing.Action}): {listing.Note}",
+                    ["classMembership"] = listing.Fact(),
+                });
+                continue;
+            }
+
+            // a member of an EXISTING LIBRARY joins it through lvai_add_to_library's file route (no
+            // LabVIEW: library item and LIBN as LabVIEW's add writes them). No caller exists yet.
+            JsonObject? joined = null;
+            if (result.Written && vi.IsLibraryMember && BuildContract.OwnerLibraryFile(vi) is { } library)
+            {
+                var (added, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+                    new OwnerMembershipFileRoute.Request(library, [vi.FullPath], Folder: null, PrivateScope: false,
+                        Callers: [], ProjectPath: doc.Project is { Length: > 0 } p
+                            ? Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(doc.Root, p)) : null),
+                    timeoutSeconds, ct);
+                if (added is null || added["verified"]?.GetValue<bool>() != true)
+                {
+                    // a loose stub at the member's path would answer `exists` to the next run and
+                    // resolve under the wrong name: it goes
+                    try { File.Delete(vi.FullPath); File.Delete(aixml); } catch (IOException) { }
+                    failed.Add(new JsonObject
+                    {
+                        ["vi"] = vi.Path,
+                        ["errorKind"] = "libraryMembership",
+                        ["message"] = $"The stub could not join {vi.Owner} in the files ({why ?? "not verified"}): " +
+                                      $"{detail ?? added?["problems"]?.ToJsonString()}. It was removed; its callers wait for the real VI.",
+                    });
+                    continue;
+                }
+                joined = new JsonObject { ["library"] = library, ["route"] = "file" };
+            }
+
+            if (result.Written)
+            {
+                File.Delete(aixml);
+                var entry = new JsonObject
+                {
+                    ["vi"] = vi.Path,
+                    ["path"] = vi.FullPath,
+                    ["panePattern"] = pattern,
+                    ["builder"] = vi.Builder,
+                };
+                if (listing is not null) entry["classMembership"] = listing.Fact();
+                if (joined is not null) entry["libraryMembership"] = joined;
+                // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
+                // plain copy - a .ctl not on disk yet, a library's typedef, an array. A caller saved
+                // against a plain copy holds no coercion dot the bound VI will draw; the dots' file
+                // route recognises that drift and asks LabVIEW (measured 2026-12-07, build-contract.md §9)
+                var bound = ControlLook.BoundByComposer(new JsonArray([.. result.Report.Select(r => (JsonNode)JsonValue.Create(r)!)]))
+                    .Select(b => b.Label).ToHashSet(StringComparer.Ordinal);
+                var typed = vi.Terminals.Where(t => t.Ctl is not null).ToList();
+                if (typed.Count > 0)
+                {
+                    entry["typedefsBound"] = new JsonArray([.. typed.Where(t => bound.Contains(t.Name))
+                        .Select(t => (JsonNode)JsonValue.Create(t.Name)!)]);
+                    var plain = typed.Where(t => !bound.Contains(t.Name)).ToList();
+                    if (plain.Count > 0)
+                        entry["typedefsNotBound"] = new JsonArray([.. plain.Select(t => (JsonNode)new JsonObject
+                        {
+                            ["terminal"] = t.Name,
+                            ["ctl"] = t.Ctl,
+                            ["why"] = File.Exists(t.Ctl) ? "the composer binds only a scalar typedef outside a library in the file"
+                                                         : "the .ctl does not exist yet - create the typedefs before the stubs",
+                        })]);
+                }
+                stubbed.Add(entry);
+            }
+            else
+                failed.Add(new JsonObject
+                {
+                    ["vi"] = vi.Path,
+                    ["errorKind"] = result.Kind,
+                    ["message"] = result.Message,
+                    ["aixml"] = aixml,
+                });
+        }
+
+        var answer = new JsonObject
+        {
+            ["ok"] = failed.Count == 0,
+            ["contractPath"] = contractPath,
+            ["stubbed"] = stubbed,
+            ["skipped"] = skipped,
+            ["failed"] = failed,
+            ["note"] = failed.Count > 0
+                ? "A stub failed: its callers wait for the real VI, as in the waves."
+                : "Spawn every builder whose callees are stubbed or built now - waves no longer order them. " +
+                  "Tell each builder its VI may exist as a stub (it regenerates it; staleInMemory there means a " +
+                  "project you left open holds it - close it). Run and test a caller only after its " +
+                  "callees are real, and run mode=verify per VI as each builder finishes.",
+        };
+        return Json.Document(answer);
     }
 
     // ------------------------------------------------------------------ verify

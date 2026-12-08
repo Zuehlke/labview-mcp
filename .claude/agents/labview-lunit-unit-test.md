@@ -367,8 +367,13 @@ report, and if the VI does not load there, stop and say so - do not switch to
    `lvai_set_event_data_fields`); those tools would reach NI's service.
 2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
    beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Keep a project's VIs in one tree. Do not open callees with
-   `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses a VI.
+   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
+   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
+   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
+   loaded project: in a parallel build do not wait for anyone to open a project, and use no
+   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
+   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
+   a VI.
 3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
    `errorCode 0` means the composer CAN build the document; executability and a run stay the
    verdict, as always.
@@ -495,7 +500,7 @@ the `Event Data Node` - so there the documented route stands: a labelled placeho
 into a PRIM input, plus `lvai_set_event_data_fields` as a third build step. Do not generalise the
 shortcut past front-panel events; the two cases look alike on a diagram and are not.
 
-**A GENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.**
+**A GENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.** On `pylabview`, the default, this paragraph and the placeholder fallback below are NI's converter's route (`grpc`): there a callee resolves BY FILE ("On `pylabview`" point 2), and a callee that exists on disk needs no open, no placeholder and no swap. Never opening or closing a project while other agents run still holds on both.
 This paragraph said until 2026-09-25 that `lvai_placeholder_subvi` plus `lvai_swap_subvis` was the
 ONLY route; that is superseded. With each callee opened through its project (`lvai_open_file`),
 `<Call target="Find Account.vi" .../>` converts; `ValidateAIXML` refuses it with `Unsupported

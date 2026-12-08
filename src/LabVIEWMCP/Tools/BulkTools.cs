@@ -280,9 +280,11 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// deliverable (one whose diagram is measured - helpers, carriers and class methods on their way
     /// into a class pass measureDiagram false) gets the user's rule of 2026-10-31: a required input.
     /// The existence is read BEFORE anything is written, which is the only moment it means "new".
+    /// A contract STUB (lvai_generate_contract_stubs) counts as absent: it stands in for the
+    /// builder's first version, which is the new VI.
     /// </summary>
     internal static AixmlCheck.PanePolicy PanePolicyFor(string viPath, bool deliverable) =>
-        File.Exists(viPath) ? AixmlCheck.PanePolicy.KeepAsIs
+        File.Exists(viPath) && !BuildContract.IsStubFile(viPath) ? AixmlCheck.PanePolicy.KeepAsIs
         : deliverable ? AixmlCheck.PanePolicy.NewVi
         : AixmlCheck.PanePolicy.Authored;
 

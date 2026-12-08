@@ -208,12 +208,28 @@ specification, not a suggestion:
 - **Read `spec.txt` / `panel.xml` when the prompt names them, never the PDF or the supplied VI.**
 - **Names, types, `conIdx` and `connection` of every terminal come from the contract.** Author the
   AIXML from it verbatim. A named type `@X` is the literal under `types.X`.
+- **`slice.messages` says WHEN a message is sent and what its `data` carries** - the entry the
+  other side reads too (`you`: send, handle, or call the handler). Send it exactly then, with that
+  data; handle it relying on nothing more; a test drives the handler with it. A message you need
+  that the slice lacks goes to the orchestrator as a question, never as your own assumption.
 - **A callee's terminals come from the contract, not from its file**: `slice.callSkeletons`, or
   `callSkeletonsFor=<names>` for a VI outside your slice - never `lvai_vi_terminals` per callee.
   The callee may not exist yet; author against the contract anyway and generate once it does.
 - **Call an owned VI by the qualified name the contract gives** (`Account Manager.lvlib:Deposit.vi`),
   never by its bare file name.
 - **Build only the VIs whose `builder` is you, in the folder the contract gives.**
+- **YOUR SUBJECT MAY STILL BE A CONTRACT STUB** - you are spawned WITH its builder (2026-12-07):
+  a VI whose description begins `Contract stub of` has the contract's pane and no logic. Generate
+  the test VIs and the runner against it at once, `leaveProjectOpen: true` on both (a shared
+  LabVIEW: nothing is opened on pylabview, nothing is closed or listed). The link holds when the
+  real VI replaces the stub - measured, the test VI unchanged and green afterwards
+  (docs/build-contract.md §9c). Two things change:
+  - expectations come from `spec.txt` and the entry's `purpose`, never from the subject's code -
+    a stub has none; what the spec does not settle is a NEEDS CLARIFICATION as always;
+  - do NOT run against a stub: every case expecting a non-default value fails and proves
+    nothing. Run once the subject's description no longer begins `Contract stub of`; if it still
+    does when your suite is written, report it as GENERATED, NOT RUN, with the runner path - the
+    orchestrator runs it when the subject is real.
 - **When you are done, run `lvai_check_build_contract mode=verify vis=<your VIs>`** and report
   its answer. `ok: false` is not done: fix the VI. If the contract itself is wrong (a type that
   cannot work, a missing terminal), STOP and say so in your report - never change an interface
@@ -662,8 +678,13 @@ report, and if the VI does not load there, stop and say so - do not switch to
    `lvai_set_event_data_fields`); those tools would reach NI's service.
 2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
    beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Keep a project's VIs in one tree. Do not open callees with
-   `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses a VI.
+   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
+   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
+   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
+   loaded project: in a parallel build do not wait for anyone to open a project, and use no
+   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
+   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
+   a VI.
 3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
    `errorCode 0` means the composer CAN build the document; executability and a run stay the
    verdict, as always.
@@ -793,7 +814,7 @@ the `Event Data Node` - so there the documented route stands: a labelled placeho
 into a PRIM input, plus `lvai_set_event_data_fields` as a third build step. Do not generalise the
 shortcut past front-panel events; the two cases look alike on a diagram and are not.
 
-**A GENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.**
+**A GENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.** On `pylabview`, the default, this paragraph and the placeholder fallback below are NI's converter's route (`grpc`): there a callee resolves BY FILE ("On `pylabview`" point 2), and a callee that exists on disk needs no open, no placeholder and no swap. Never opening or closing a project while other agents run still holds on both.
 This paragraph said until 2026-09-25 that `lvai_placeholder_subvi` plus `lvai_swap_subvis` was the
 ONLY route; that is superseded. With each callee opened through its project (`lvai_open_file`),
 `<Call target="Find Account.vi" .../>` converts; `ValidateAIXML` refuses it with `Unsupported

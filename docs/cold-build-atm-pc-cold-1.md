@@ -143,6 +143,10 @@ propagated. It used Unbundle By Name + Build Array instead. The main VI's produc
 `Cluster To Array` on the BOOLEAN button clusters without trouble. Not reproduced in isolation
 here; it belongs on `docs/pylabview-palette-coverage.md`'s list once it is.
 
+**Reproduced and fixed 2026-12-08:** the composer typed the output as its part donor's array of
+double; it is now an array of the cluster's field type (`docs/pylabview-palette-coverage.md`,
+"Closed after the sweep"). This section said until then that it was not reproduced in isolation.
+
 ### 3.5 What the CLD documentation asks and AIXML cannot carry
 
 - **Wire labels** ("labels on appropriate wires") - not authorable in AIXML; the delivered VIs have

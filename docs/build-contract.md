@@ -49,6 +49,12 @@ Three costs came from interfaces nobody had fixed in advance:
     {"path": "Libraries\\Account Manager\\Deposit.vi", "owner": "Account Manager.lvlib", "kind": "existing", "builder": "dqmh"},
     {"path": "Automatic Teller Machine (ATM).vi", "kind": "supplied", "builder": "main",
      "calls": ["Account Manager.lvlib:Deposit.vi", "SubVIs\\Read Accounts File.vi"]}
+  ],
+  "messages": [
+    {"name": "Card Inserted", "sentBy": "Automatic Teller Machine (ATM).vi", "handledBy": "Handle ATM Command.vi",
+     "when": "Card Simulator changes to TRUE - not when it goes back to FALSE",
+     "data": "none - the handler ignores Data",
+     "effect": "only in Mode Idle: a card is in, input enabled, Mode Account"}
   ]
 }
 ```
@@ -59,10 +65,11 @@ Three costs came from interfaces nobody had fixed in advance:
 | `panePattern` | the pattern of new VIs; default the station's `DefaultConPane`, else LabVIEW's own 4815 - the generator's rule; `stationPaneSource` says which (until 2026-11-18 an INI without the key answered `patternUnknown` and checked no slot). A class member (`owner` ending `.lvclass`) is always checked against 4815, because the class tools re-pane it there |
 | `types` | named type literals; a terminal writes `"type": "@Accounts"`. The long state cluster of a CLD application is written once instead of in every VI |
 | `kind` | `new` (default): a VI this build creates, held to the house rules. `supplied`: a panel the program is grafted into, with no pane rules. `existing`: made by a scripting tool (DQMH, class providers) or already there; terminals are optional. `test`: a unit test VI |
-| `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous |
+| `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous. A `.lvlib` that does not exist yet - found neither in the VI's folder or above it nor under `root` - on a `kind: new` VI is the library the orchestrator creates after the last wave: during the build the VI is LOOSE (stubbed, `callAs` and its Call skeleton the bare name, two such namesakes `sameFileNameTwice`), and `plan` warns `ownerCreatedLater` (section 9b) |
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
-| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection`, optional `description` |
+| `messages` | optional: every message - command, event, request - one contract VI SENDS and another HANDLES, one entry each (2026-12-08, section 10). `name`; `sentBy` and `handledBy`, a VI name as `calls` writes it, or an array of them; `when`, the sender's CONDITION (`changes to TRUE`, not `on change`); `data`, what the data carries (`none` is an answer); optional `effect`. `when` and `data` are required: they are what the entry is for |
+| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
 key dropped in silence has made a test assert the opposite of what was asked.
@@ -77,6 +84,7 @@ For every `new` VI:
 | `errorClusterType` | `cluster{bool.status,int32.code,string.source}` on both |
 | `errorInNotRequired` | a VI generated new has `error in` required (the user's rule of 2026-10-31) |
 | `outputRequired` | an output that is required, or has no `connection` (which LabVIEW reads as required), breaks every caller that leaves it unwired |
+| `classUnnamed` | a class-object terminal (`ref{UDClassInst}`) of a VI that is no class member names no `class`: no stub can be written for it (section 9f) and its builder does not know the class. A member's own class terminals carry the owner's class. Since 2026-12-08: until then the first sign was a skipped stub, after `plan` was ok (`docs/cold-build-atm-af-cold-2.md` §3.2) |
 | `patternWidened` (warning) | a VI with no `panePattern` whose conIdx exceed the station pattern but fit 4834 is checked against 4834, because the generator widens it by itself |
 | `noConIdx`, `pane` | every terminal on a slot of the pattern; inputs on the left edge, outputs on the right; `error in` and `error out` in the bottom corners (`ConnectorPane.Review`, the same verdict as `lvai_connector_pane`) |
 
@@ -92,6 +100,7 @@ Over the whole contract:
 | `installationNamesake` (a palette VI of the same name) | warning |
 | `sharedOutputDirectory` | warning |
 | `duplicateTerminalName`, `noType`, `badConnection` | error |
+| `duplicateMessage` (two `messages` entries of one name), `messageVi` (a `sentBy`/`handledBy` naming no contract VI, or several) | error |
 
 The answer carries the **waves**. Wave 0 calls nothing in the contract; wave *n* calls only
 earlier waves. Everything in one wave can be built in parallel. `callSkeletonsFor` returns a
@@ -100,7 +109,9 @@ no export of a callee that does not exist yet.
 
 **`forBuilder` answers ONE builder's part** (`slice`, since 2026-11-18): its VIs' entries as the
 contract wrote them (with `callAs` and `fullPath` added), only the named `types` they use, a
-`<Call>` for every VI they call, and the waves they fall into. The application's `waves` and the
+`<Call>` for every VI they call, the waves they fall into, and the `messages` its VIs send or
+handle - or that a VI it calls handles, which is what a test of that handler drives - each as
+the contract wrote it, with `you` (`send`, `handle`, `call the handler`). The application's `waves` and the
 warnings about other builders' VIs are left out (`warningsAboutOtherVis` counts them); errors stay,
 because a broken contract concerns everyone. An unknown name is refused as `noSuchBuilder` with
 the names that exist. Measured over 94 agent runs: the contract file was read whole 59 times at
@@ -127,17 +138,32 @@ wave.
       paths: a PDF read by an agent cost about 139 k characters each time, 40 times in 94 runs.
    2. Write `build-contract.json`.
    3. Run `lvai_check_build_contract mode=plan` until `ok`.
-2. **Spawn wave 0's builders** with the contract path and their `builder` name; each starts with
-   `mode=plan forBuilder=<name>`.
+2. **Write the stubs** with `lvai_generate_contract_stubs` (no LabVIEW, since 2026-12-07, §9):
+   every VI another contract VI calls gets a stub with its pane at its path. Then **spawn every
+   builder at once** with the contract path and its `builder` name; each starts with
+   `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
+   terminal, not `new`) is built first, and its callers wait for it as in the waves below.
 3. **At the same time, spawn the main-VI builder** to author its scaffold against the contract.
-   It writes AIXML and plans the graft, and does not generate until its callees exist.
+   It writes AIXML and plans the graft, and generates against its callees' stubs at once (or,
+   for a callee without one, once it exists).
 4. **After each wave:**
    1. Run `mode=verify` with that wave's VIs.
    2. If a VI differs, fix the VI, or change the contract and tell every builder whose VIs call
       it.
    3. Never build the next wave against a VI that differs.
+   4. Open NO project between waves. On pylabview a caller resolves its callees by file
+      (`projectPath` on the generating call, nothing opened, issue #163), so a next-wave builder
+      starts as soon as ITS OWN callees are verified, not when the whole wave is. Until
+      2026-12-07 the orchestrator opened the project after each wave, which only NI's converter
+      (grpc) needed: it resolves a project VI only once it is loaded.
 5. **Test builders** take the contract too: their subjects' panes come from it, and their calls
-   use the qualified names it prescribes.
+   use the names it prescribes (`callAs`). Since 2026-12-07 they are **spawned with the builders**
+   (§9c): each generates its test VIs and runner against its subjects' stubs at once
+   (`leaveProjectOpen: true`), takes its expectations from `spec.txt` and the entry's `purpose` -
+   a stub has no code to read them from - and runs only once its subjects are real. A suite it
+   reports GENERATED, NOT RUN, the orchestrator runs with `lvai_run_caraya_tests` after the
+   subject's builder ends and `mode=verify` matched. Until then the test agent waited for the
+   built VI.
 
 ## 6. Measured: the second ATM cold build, 2026-11-01
 
@@ -291,3 +317,297 @@ status reads, the knowledge tools, `lvai_check_aixml`, `lvai_check_build_contrac
 `lvai_audit_files` beside `lvai_exec_state` with no agent left running, and its own project close
 was refused for the full 60 s window. Replayed in
 `ParallelCallsTests.The_offline_audit_beside_an_exec_state_does_not_block_the_close`.
+
+## 9. Measured: a contract stub in place of a callee (2026-12-07)
+
+The question: can every builder start at once, with the callers composed against STUBS written
+from the contract's panes, and each stub then replaced in place by its builder's real VI? That
+would collapse the waves; the critical path would be the slowest builder, not the sum of the waves.
+
+Fixture `C:\Temp\StubProbe\`, pylabview, LabVIEW 2026 32-bit, nothing of it loaded before:
+`Sub\SP Scale.vi` (x, factor, `error in` -> y, `error out`; pane 4833) and `Main\SP Caller.vi`,
+which calls it by bare name (found near the caller, no project).
+
+| step | result |
+|---|---|
+| generate the STUB (y left 0, error passed through) | `ok`, `executable: true` |
+| generate the caller against the stub | `ok`, `executable: true`; afterwards nothing of it in memory (`lvai_vis_in_memory`) |
+| run the caller, x=2, factor=3 | y = 0 - the stub answers |
+| arm A: regenerate `SP Scale.vi` as the REAL VI (x*factor) at the same path, same pane, nothing loaded | `ok` |
+| arm A: caller `lvai_exec_state`, then run (2, 3) and (-1.5, 4) | `execState 1`, no linker error; y = 6 and -6. The caller was NOT regenerated, and its file is byte-identical before and after |
+| arm B: the caller HELD in LabVIEW (an ActiveX `GetVIReference` from another process; the stub then loaded as its subVI), regenerate the stub | refused, `staleInMemory`, nothing written |
+
+So the link of a caller to a VI whose file is replaced with the SAME connector pane survives
+untouched, and the one hazard - LabVIEW serving the old copy - is refused by `lvai_generate_vi`
+instead of happening in silence. A caller's generate gate does not keep the callee loaded.
+
+What follows for the workflow, and what is NOT measured yet:
+
+- a caller's executability is checked against the stub, its BEHAVIOUR only once its callees are
+  real: a run or a test of a caller belongs after the last callee is in;
+- a callee whose pane DIFFERS from the stub's (a builder deviating from the contract) is not
+  measured; `mode=verify` per VI is the gate for it;
+- a typedef on the pane: measured the same day, below;
+- a callee whose library is created after the build: section 9b;
+- a callee being written while another agent's `exec_state` loads its caller: measured, section
+  9e - no `staleInMemory`, no stale copy;
+- a callee that is a CLASS MEMBER, static or dynamic, and a loose callee with a class-object
+  terminal: measured 2026-12-08, section 9f;
+- a callee in a library that exists during the build, or in a class inside one: measured
+  2026-12-08, section 9g;
+- the whole workflow in a real build - stubs, every builder and the test agent at once, the
+  library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1;
+  with `messages` (section 10) `docs/cold-build-atm-pc-cold-3.md`: 13.0 min, no correction.
+  On the Actor Framework design, the class and the message class first and the methods stubbed as
+  members, `docs/cold-build-atm-af-cold-2.md`: 20.3 min against 46.7 min for AF run 1.
+
+Productised the same day as `lvai_generate_contract_stubs`: it runs `mode=plan` first and writes
+nothing against a contract with errors; it stubs only VIs some contract VI calls, `kind: new`, not
+owned, with no class-typed terminal; it never overwrites a file; and it puts each stub on the
+pattern the builder's VI will get (`EffectivePattern`: the entry's, the contract's, or the
+station's widened to 4834 for a conIdx past 15). A stub's description begins `Contract stub of`,
+which LabVIEW keeps as plain text in the file, and `lvai_generate_vi` then treats the path as a
+NEW VI (`BulkTools.PanePolicyFor`): the builder's first version gets the new-VI pane rules, and a
+stub's blank icon is not kept.
+
+### 9a. A typedef on the pane (measured 2026-12-07)
+
+Fixture `C:\Temp\StubTypedef\` (kept as `tests/LabVIEWMCP.Tests/Fixtures/stub-typedef/`): the same
+`SP Scale.vi`, with `factor` bound to `Gain.ctl` (a plain double typedef) in the real VI;
+`SP Caller.vi` feeds it from a plain double control.
+
+| arm | result |
+|---|---|
+| 1: stub with `factor` a PLAIN double, caller generated against it, real VI (bound) generated over it | link kept, `execState 1`, y = 6 and -6. But the caller's file holds NO coercion dot on `factor`, and LabVIEW's sweep draws one: the file route of `lvai_coercion_dots` answered `clean` |
+| 2: stub with `factor` BOUND (`ctl=`), caller generated against it, real VI (bound) over it | link kept, y = 6 and -6; the composer wrote the dot at the caller's generation, and the file route and LabVIEW's sweep agree (dot on `factor`, source `Control`, repair `lvai_bind_pane_typedef`) |
+
+The dot itself is right in both arms: a caller generated directly against the real VI draws it
+too, because its control is not the typedef. What arm 1 broke was the FILE route: its pane check
+(`vi2aixml.py --coercion-dots`, `_compare_slot`) compared the callee's type with the type the
+caller saved and saw `double` = `double`, so it read the stale saved dots. Fixed the same day: a
+slot bound to a typedef (or unbound) since the save is drift too, `paneCheck` names it
+(`'factor' is now typedef Gain.ctl (was no typedef)`), and the tool steps aside to LabVIEW
+(`CoercionDotsFileRouteTests.A_callee_terminal_bound_to_a_typedef_since_the_save_makes_the_file_unfit`,
+on the arm-1 artefacts). Before the fix the answer was `clean` with no `paneCheck`.
+
+Productised as the terminal key `ctl` (section 2): `lvai_generate_contract_stubs` writes it into
+the stub's AIXML when the `.ctl` exists, the composer binds it in the file, and the answer lists
+`typedefsBound` per stub - or `typedefsNotBound` with the reason (the `.ctl` not there yet; a
+library's typedef or an array, which only LabVIEW's Replace binds). A stub left plain is safe since
+the fix above, but its callers' saved dots are only right once they are regenerated or LabVIEW
+answers for them. So: create the typedefs BEFORE the stubs.
+
+### 9b. A library that is created after the build (2026-12-07)
+
+CLAUDE.md puts two or more related new VIs into one new library, which the orchestrator creates
+after the last wave. A contract that names that library as `owner` from the start - the brief asks
+for every VI's owner - made `lvai_generate_contract_stubs` refuse every one of its VIs ("owned"),
+so the waves ran one after another again in exactly the build the library rule makes the normal
+case, and the builders got `callAs: "Lib.lvlib:X.vi"` for a library nobody had made yet.
+
+Since then an owner that is a plain `.lvlib` (no qualifier chain, no path), named on a `kind: new`
+VI and found neither in the VI's folder or above it nor under `root`, is `OwnerCreatedLater`: the
+VI is built LOOSE - stubbed, `callAs` and its Call skeleton the bare name - and `plan` warns
+`ownerCreatedLater` with the qualified name it gets once `lvai_create_library` /
+`lvai_add_to_library` take it in. Two such VIs of one file name are two loose namesakes during the
+build and are refused as `sameFileNameTwice`. A library that exists, a class, and every owner of a
+VI the build does not create (`existing`, `test`, `supplied`) keep their owner as before. This is
+the build as it already ran without an `owner` key, so nothing new is measured; it is held by
+`BuildContractStubTests`.
+
+### 9c. A test VI generated against a stub (measured 2026-12-07)
+
+The question: can the test agent start with the builders - its test VI composed against the
+subject's STUB, run once the subject is real - instead of waiting for the subject? Fixture
+`C:\Temp\StubTest\`: the contract of 9 (`Sub\SP Scale.vi`) plus a `kind: test` entry
+`Tests\Test SP Scale.vi` that calls it, and a minimal `StubTest.lvproj` listing the subject.
+pylabview, LabVIEW 2026 32-bit, server driven by `scripts/mcp_drive.py`; nothing opened.
+
+| step | result |
+|---|---|
+| `lvai_generate_contract_stubs` | the `test` entry's call is enough: `SP Scale.vi` stubbed (the test entry itself `skipped`, kind `test`) |
+| `lvai_generate_test` against the stub, 2 cases (2 x 3 = 6, -1.5 x 4 = -6), `leaveProjectOpen: true` | `ok`, route `direct`: the subject called as a static subVI, found by file - no placeholder, no retarget, no project opened; 8.3 s |
+| `lvai_generate_caraya_test_runner`, `leaveProjectOpen: true` | `ok`, 6.2 s |
+| `lvai_run_caraya_tests` on the stub | 2 tests, 2 failures - the stub answers y = 0 |
+| the REAL `SP Scale.vi` generated over the stub | `ok`, `executable: true` |
+| test VI `lvai_exec_state`, then `lvai_run_caraya_tests` again | `execState 1`; 2 tests, 0 failures. Test VI and runner NOT regenerated: both byte-identical (MD5) before and after |
+| `mode=verify` | `SP Scale.vi` `match` |
+
+So a test VI composed against a stub keeps its link to the subject that replaces it, exactly as a
+caller does (9): the test agent can generate its suite while the subject is being built, and only
+the RUN waits for the real subject. One thing changes for the test agent: a stub has no logic,
+so the expectations cannot be read from the subject's code - they come from the specification
+(`spec.txt`, the entry's `purpose`). A run against a stub fails every case that expects a
+non-default value; that failure says nothing about the test.
+
+Not measured: a class subject (not stubbed at all, 9), a `setup` VI that is itself still a stub,
+and a test run started while its subject is being written (the same `staleInMemory` race as 9).
+
+### 9d. The library at the START instead of the end (measured 2026-12-07; not adopted)
+
+The question: should the orchestrator create the library BEFORE the builders, so the stubs are
+members from the start, every caller and test is composed against the qualified name, and nothing
+is renamed after the last wave? Fixture `C:\Temp\LibFirst\`: `Scale\LF Scale.vi` and
+`Main\LF Main.vi` (calls LF Scale) both `owner: LibFirst.lvlib`, a `kind: test` entry for
+LF Scale, a minimal `LibFirst.lvproj`, no library on disk; pylabview, LabVIEW 2026 32-bit,
+`scripts/mcp_drive.py`, every answer and extract kept beside the contract (`out*.txt`, `x-*`).
+
+| step | result |
+|---|---|
+| `lvai_generate_contract_stubs` (library absent, 9b) | `LF Scale.vi` stubbed LOOSE; `LF Main.vi` skipped - nobody calls it |
+| `lvai_create_library` with both | library created, members `[]`, `itemFileMissing` for `LF Main.vi`: an UNSTUBBED VI cannot join at the start |
+| the same with the stub alone | `ok`; `plan` then answers no `ownerCreatedLater`, and `callAs` / the Call skeleton are `LibFirst.lvlib:LF Scale.vi` |
+| `lvai_generate_test` against the MEMBER stub | `ok`, route `direct`, call target `LibFirst.lvlib:LF Scale.vi`, executable |
+| real `LF Main.vi` (loose, Call `LibFirst.lvlib\3ALF Scale.vi`) against the member stub | `ok`, executable |
+| real `LF Scale.vi` over the member stub, bare `_name` | `ok`; still a member - `LIBN` LibFirst.lvlib and its `VILB` link (flag 2), from `LibraryMembership` (library-creation §5) |
+| Main and test `execState`; Main run; Caraya | 1, 1; `doubled` 42 for x 21; 2 tests, 0 failures; `verify` match |
+| `lvai_add_to_library` with `LF Main.vi` at the end | file route, 0.8 s; Main `LIBN` + `VILB`, its link to LF Scale stays qualified with `LinkSaveFlag` 0; execState 1, 42 |
+| Main regenerated as a member, bare `_name` | owner and `VILB` kept, sibling link qualified, flag 0 (LabVIEW's save writes it bare with 2, library-creation §8a); execState 1, 42; Caraya 2/0 |
+| `lvai_add_to_library` `scope: "private"` on the member LF Scale | refused, `itemAlreadyInLibrary` - a member's scope is not changed afterwards |
+
+So it WORKS with today's tools in the order stubs -> `lvai_create_library` with the stubs ->
+builders, and it changes nothing that can be measured: the end step it would save is the file
+route's 1 s, which rewrites every caller and test in the files (library-creation §8). It costs
+three things instead: a VI nobody calls is not stubbed and joins at the end anyway; a private
+member must be private from the start (`itemAlreadyInLibrary`), so a test outside the library
+could never be composed against it; and a library created after `lvai_generate_contract_stubs`
+makes it refuse every VI of that owner ("owned"). The library therefore stays the orchestrator's
+step after the last wave (CLAUDE.md). Not measured: the members loaded by a freshly started
+LabVIEW - every check above ran in one LabVIEW instance.
+
+### 9e. A callee written while another agent checks its caller (measured 2026-12-07)
+
+The question, left open in 9: a builder regenerates its stub while another builder's
+`lvai_exec_state` loads the CALLER, and with it the stub. Would the builder get `staleInMemory`,
+or worse, would its generate steps open the stub LabVIEW had just loaded and save it over the new
+file (the hazard of issue #163)? Fixture `C:\Temp\RaceProbe\`: `Sub\RP Scale.vi` stubbed from a
+contract, `Main\RP Main.vi` (calls it, doubles x) generated against the stub; one server process
+driven by `scripts/mcp_drive.py`, as the agents of one session share one.
+
+| step | result |
+|---|---|
+| `lvai_exec_state` on the caller, then `lvai_vis_in_memory` | `execState 1`; nothing of the fixture in memory afterwards |
+| 5 rounds: stub restored, then SENT TOGETHER - the real `RP Scale.vi` generated over the stub and four `lvai_exec_state` on the caller | every call `ok`; generate `executable: true`, never `staleInMemory`; the file the real VI after each round; the caller run x = 21 -> `doubled` 42 every round |
+
+Why it cannot go wrong inside one server: every ActiveX operation passes ONE process-wide gate
+(`LabViewCom.ComGate`, since 2026-10-14), and `lvai_exec_state` opens and releases the VI inside
+its one operation. So no copy loaded by a check is still held when a generate's
+`StaleInMemoryGuard` reads LabVIEW's memory or its later steps open the VI by path.
+`staleInMemory` during a build therefore means a HOLDER outside that - a project the orchestrator
+left open, the IDE, a second server process - and a retry does not clear it.
+
+The one window left was the composer's own write, which needs no LabVIEW and so passes no gate:
+pylabview wrote the target in place, and a check loading the caller at that moment could read a
+half-written callee. Since that day `aixml2vi.py` rebuilds into `<target>.part~` beside the target
+and renames it over the target (`os.replace`, retried while another process has the file open).
+The name of the file written is not in it: the composer's output differs in the same 64 bytes
+between two runs of the old in-place write as between the old and the new route
+(`RP Scale.vi`, 5 884 bytes). Not measured: a torn read itself - it was never caught in the act.
+
+### 9f. A class member, and a class-object terminal, as a stub (measured 2026-12-08)
+
+Until that day `lvai_generate_contract_stubs` skipped a class member ("a library or class member
+as a stub is not measured") and any VI with a `ref{UDClassInst}` terminal, so their callers waited
+in waves. Fixtures `C:\Temp\StubClass\`, `StubClassDyn\`, `StubClassMix\`: each a copy of the
+`Pump` class of `tests/LabVIEWMCP.Tests/Fixtures/add-to-class/before/` (one field, `Rate`, double,
+default 0). The stub `Pump.lvclass:Get Rate.vi` was composed as the member (`_name`
+`Pump.lvclass\3AGet Rate.vi`, `class=` the class's path on both class terminals, `Pump in` wired to
+`Pump out`, pane 4815); a loose `Use Rate.vi` called it on a class constant; then the real method
+(Unbundle `Rate`, plus 2.5) was generated over the stub at the same path.
+
+| arm | stub | real method | result |
+|---|---|---|---|
+| 1 | static (`required`/`recommended`) | static | `classMembership: listed` at the stub, `alreadyListed` at the real VI; caller `execState 1`, Rate 0 against the stub, 2.5 after - the link kept, nothing regenerated |
+| 2 | dynamic (`dynamic` on both) | dynamic | the same: listed, executable, 2.5 |
+| 3 | static | dynamic | caller executable, 2.5; and it DISPATCHES to a child (below) |
+| 4 | a loose `Pump Rate Text.vi` with a `Pump` input (class by path) | its real version, calling `Get Rate.vi` | `Show Rate.vi`, generated against the stub, `Text` "2.500000" |
+
+Arm 3 left open whether LabVIEW's call node, saved against a STATIC stub, dispatches once the
+method is dynamic. Measured the same day (fixture `C:\Temp\StubDispatch\`): a child `Fast
+Pump.lvclass` of `Pump` (`lvai_create_class` with the parent), the static stub from the tools, a
+loose `Use Rate.vi` composed against it with a `Fast Pump` constant into `Pump in`, then the real
+DYNAMIC `Pump.lvclass:Get Rate.vi` (Rate plus 2.5) over the stub and an override `Fast
+Pump.lvclass:Get Rate.vi` answering 100, both composed in one pass. `Use Rate.vi` read Rate 100 -
+the child's override ran - and all three VIs were `execState 1`, the caller not regenerated. The
+stub was not in memory at the run (it would have answered 0), so the caller was loaded from its
+file. Whether LabVIEW marks the caller modified on that load is not measured.
+So a contract that writes the wrong dispatch kind costs nothing at run time; the stub still takes
+the kind the contract writes, and `connection: "dynamic"` is accepted since that day.
+
+Productised the same day:
+- a class member (`owner` a plain `X.lvclass`) is stubbed when its class file sits in the VI's
+  folder or up to three above it - where the composer and the listing look - and the stub is listed
+  in the class (`classMembership` in the answer; a stub whose class does not list it is `failed`).
+  The class is a file we write: create it BEFORE the stubs (`lvai_create_class`) and leave no
+  project holding it open;
+- a class-object terminal carries its owner's class on a member, otherwise the terminal's new
+  `class` key (relative to `root`, or absolute - an installation class such as
+  `Message Enqueuer.lvclass` in `vi.lib`, measured in `docs/cold-build-atm-af-cold-2.md` §3.2);
+  one with neither, or whose class does not exist yet, is skipped
+  with that reason;
+- the class wire runs through the stub from the first class input to the first class output of
+  the same class, as `error in` to `error out`, so a caller's object passes unchanged;
+- a member of a class inside a library (`Lib.lvlib:X.lvclass`) and a member of a library that
+  exists during the build: skipped that day, stubbed since the same day's section 9g.
+
+Tests: `BuildContractStubTests` (the AIXML, the refusals, the `class` key) and
+`ContractClassStubTests` (the tool on a copy of the real `Pump` class: stub written, listed in the
+`.lvclass`, LIBN naming the class).
+
+### 9g. A member of an existing library, and of a class inside it, as a stub (measured 2026-12-08)
+
+Until then both were skipped (9f). Fixture `C:\Temp\StubLib\`: `Lib\Lab.lvlib` holding
+`Pump\Pump.lvclass` (the `Pump` class of 9f moved into it), neither with any member VI yet; the
+contract names `Lab.lvlib:Pump.lvclass:Get Rate.vi` (static, Rate) and `Lab.lvlib:Scale Rate.vi`
+(Rate times ten), and a loose `Use Lab.vi` calls both by their qualified names.
+
+| arm | stub | result |
+|---|---|---|
+| class inside the library | composed as the member with the whole chain, `_name` `Lab.lvlibAPump.lvclassAGet Rate.vi`; `classMembership: listed`; LIBN `Lab.lvlib`, `Pump.lvclass` | executable; the real method over it kept the listing |
+| member of the existing library | composed LOOSE (`_name` the bare file name), then joined to the library in the files by `lvai_add_to_library`'s file route (`OwnerMembershipFileRoute`, verified); lvlib `<Item URL="../Scale Rate.vi">`, LIBN `Lab.lvlib` | executable; the real VI, generated with a bare `_name` over it, kept the membership (`libraryMembership.kept`) |
+
+`Use Lab.vi`, generated against both stubs, read Rate 0 and Scaled 0; after the two real VIs
+replaced them, 2.5 and 25 - every VI `execState 1`, nothing regenerated.
+
+Productised the same day:
+- a member of a library that exists (`owner` `L.lvlib`, the library found in the VI's folder or any
+  folder above it) is composed loose and added to the library through the file route; the answer
+  names `libraryMembership`, and a stub the route does not verify is deleted and `failed`
+  (`libraryMembership`). The library is a file we write: no project may hold it open;
+- a member of `L.lvlib:X.lvclass` is composed with the whole chain and listed in its class, as in 9f;
+- still skipped, with the reason: a member of a NESTED library (`A.lvlib:B.lvlib`), a class nested
+  deeper than one library, a library not in the VI's folder or above it, and a class that does not
+  exist yet - none measured, and the last is the orchestrator's to create first.
+
+Test: `ContractClassStubTests` on `tests/LabVIEWMCP.Tests/Fixtures/contract-stub-lib/` (the
+measured `Lab.lvlib` and `Pump.lvclass` before their members): both stubs written, the library and
+the class list them, LIBN as above.
+
+## 10. Messages: when the sender sends, and what the data carries (2026-12-08)
+
+The second ATM cold build with stubs (`docs/cold-build-atm-pc-cold-2.md` §3.3) built a main VI
+whose producer sent `Card Inserted` on EVERY Value Change of the Card Simulator, with Data
+"TRUE"/"FALSE", and a controller whose `Handle ATM Command` ignores Data and inserts a card in Mode
+Idle - so taking the card out in Idle would have inserted one. Both VIs matched the contract: the
+handler's `purpose` said what a command does, nothing said when the producer sends it. With every
+builder starting at once against stubs, such an assumption is made by one side alone, and only the
+orchestrator reading both reports caught it. Run 1's contract had avoided it for Enter and the
+buttons by writing the condition into a `purpose` - which only the handler's builder reads.
+
+So the contract has a `messages` section (section 2): one entry per message, naming sender,
+handler, WHEN it is sent and what its DATA carries. `mode=plan` refuses an entry without `when` or
+`data` and one whose sender or handler is no contract VI; `forBuilder` hands each entry to EVERY
+builder it concerns - the sender's, the handler's, and the test agent of the handler - so both
+sides build against one sentence. The VI agents are told to send exactly then with that data, to
+rely on nothing more when handling, and to ask the orchestrator for a message the slice lacks
+instead of assuming one.
+
+**Measured in a cold build the same morning** (`docs/cold-build-atm-pc-cold-3.md`): run 2's
+contract plus seven `messages` entries. The main builder implemented every entry as written, from
+its slice alone, and reported the event and condition for each; `Card Inserted` was sent only on
+TRUE with no correction from the orchestrator (run 2 needed one). A drive of the delivered VI
+signalled Card Simulator FALSE in Idle and nothing was inserted. Until that day this section said
+it was not measured yet.
+
+The check is about agreement, not behaviour - `mode=verify` cannot see whether a producer sends on
+the stated condition; the caller's run does, once the callees are real.

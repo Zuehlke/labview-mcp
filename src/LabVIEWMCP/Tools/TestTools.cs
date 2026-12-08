@@ -2713,6 +2713,7 @@ internal sealed class TestTools(LvaiConnection connection)
         var assertions = new List<int>();
         var expectedCount = 0;
         var typedefLabels = new Dictionary<string, int>(StringComparer.Ordinal);
+        var fixtures = new FixturePaths(testViPath);
         foreach (var (test, index) in cases.Select((c, i) => (c, i)))
         {
             // NO XML COMMENT MARKS THE CASE, and it is not for want of trying. A `<!-- case 1 -->`
@@ -2725,7 +2726,7 @@ internal sealed class TestTools(LvaiConnection connection)
             // THE SETUP CALLS, in order, each one's error out into the next one's error in and the
             // last one's into the SUBJECT's - the error wire is what orders them on the diagram.
             var chain = test.Calls.Count > 0
-                ? EmitSetupCalls(sb, ref uid, test.Calls, setups!)
+                ? EmitSetupCalls(sb, ref uid, test.Calls, setups!, fixtures)
                 : null;
 
             // One constant per supplied input, typed from the subject's own terminal.
@@ -2751,15 +2752,14 @@ internal sealed class TestTools(LvaiConnection connection)
                 // A TYPEDEF case constant is bound by its label (controlLook), and a label two
                 // constants share reaches only one of them - measured live 2026-11-30: 2 of 3 `Mode`
                 // constants kept their dots. So the second and later ones are `Mode 2`, `Mode 3`.
-                var constant = uid++;
                 string? label = null;
                 if (terminal.TypedefPath is { Length: > 0 })
                 {
                     var n = typedefLabels[terminal.Name] = typedefLabels.GetValueOrDefault(terminal.Name) + 1;
                     if (n > 1) label = $"{terminal.Name} {n}";
                 }
-                sb.AppendLine(InputConstant(constant, terminal, value, label));
-                wired.Add($"{terminal.Name}:{constant}.value");
+                // a fixture path in the test VI's folder is built relative to the VI (FixturePaths)
+                wired.Add($"{terminal.Name}:{fixtures.Wire(sb, ref uid, terminal.Type, value, label ?? terminal.Name, terminal.TypedefPath)}");
             }
 
             var call = uid++;
@@ -2775,13 +2775,12 @@ internal sealed class TestTools(LvaiConnection connection)
             foreach (var (name, expected) in test.Expect)
             {
                 var terminal = terminals.First(t => t.Name == name);
-                var wanted = uid++;
                 // LABELLED `expected <n>`, numbered over the suite in the order ExpectedConstants
                 // lists them, so lvai_set_constant can break one for a negative control. They were
                 // unlabelled until 2026-09-25, and the third ATM build could not do its negative
-                // control on any suite this tool wrote.
-                sb.AppendLine(Constant(wanted, terminal.Type, ValueFor(terminal.Type, expected),
-                                       $"expected {++expectedCount}"));
+                // control on any suite this tool wrote. A fixture path in it is built relative to
+                // the test VI, as the input that put it there (FixturePaths).
+                var wanted = fixtures.Wire(sb, ref uid, terminal.Type, expected, $"expected {++expectedCount}");
 
                 var label = uid++;
                 var text = test.Expect.Count > 1 ? $"{test.Label} - {name}" : test.Label;
@@ -2796,7 +2795,7 @@ internal sealed class TestTools(LvaiConnection connection)
                     sb.AppendLine(Constant(tol, "double", Invariant(tolerance), "Tolerance"));
                     sb.AppendLine(
                         $"  <Call target=\"{AssertAlmostEqual}\" inputs=\"Label:{label}.value," +
-                        $"error in (no error):{define}.error out,Expected:{wanted}.value," +
+                        $"error in (no error):{define}.error out,Expected:{wanted}," +
                         $"Actual:{call}.{name},Assert Only? (F):,Tolerance:{tol}.value," +
                         "Use Percentage of X (F):,Execution time (s):\" " +
                         $"outputs=\"error out:{assertion}.error out,Properties.Assert:\" " +
@@ -2805,7 +2804,7 @@ internal sealed class TestTools(LvaiConnection connection)
                 }
 
                 var actual = $"{call}.{name}";
-                var wantedNet = $"{wanted}.value";
+                var wantedNet = wanted;
                 if (test.Tolerance is { } arrayTolerance && IsFloatArray(terminal.Type))
                 {
                     // ELEMENT BY ELEMENT, AND THE LENGTHS: Subtract truncates to the shorter
@@ -2904,7 +2903,8 @@ internal sealed class TestTools(LvaiConnection connection)
     /// has no setup. The first call's error in is left unwired: there is nothing before it.
     /// </summary>
     internal static string? EmitSetupCalls(StringBuilder sb, ref int uid, IReadOnlyList<SetupCall> calls,
-                                           IReadOnlyDictionary<string, SetupShape> setups)
+                                           IReadOnlyDictionary<string, SetupShape> setups,
+                                           FixturePaths? fixtures = null)
     {
         string? chain = null;
         foreach (var setup in calls)
@@ -2921,10 +2921,15 @@ internal sealed class TestTools(LvaiConnection connection)
                     setupWired.Add($"{terminal.Name}:{chain ?? NoErrorConstant(sb, ref uid, terminal)}");
                 else if (setup.Inputs.TryGetValue(terminal.Name, out var value))
                 {
-                    var constant = uid++;
-                    sb.AppendLine(Constant(constant, terminal.Type,
-                                           ValueFor(terminal.Type, value), terminal.Name));
-                    setupWired.Add($"{terminal.Name}:{constant}.value");
+                    if (fixtures is not null)
+                        setupWired.Add($"{terminal.Name}:{fixtures.Wire(sb, ref uid, terminal.Type, value, terminal.Name)}");
+                    else
+                    {
+                        var constant = uid++;
+                        sb.AppendLine(Constant(constant, terminal.Type,
+                                               ValueFor(terminal.Type, value), terminal.Name));
+                        setupWired.Add($"{terminal.Name}:{constant}.value");
+                    }
                 }
                 else setupWired.Add($"{terminal.Name}:");
             }

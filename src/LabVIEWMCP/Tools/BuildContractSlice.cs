@@ -38,13 +38,23 @@ internal static class BuildContractSlice
             var entry = rawVis is not null && vi.Index < rawVis.Count && rawVis[vi.Index] is JsonObject raw
                 ? (JsonObject)raw.DeepClone()
                 : new JsonObject { ["path"] = vi.Path };
-            entry["callAs"] = vi.QualifiedName;
+            entry["callAs"] = vi.BuildName;
+            if (vi.OwnerCreatedLater)
+                entry["ownerCreatedLater"] = $"{vi.Owner} is created after the build: built loose, " +
+                                             $"{vi.QualifiedName} once the library takes it in";
             entry["fullPath"] = vi.FullPath;
             foreach (var side in new[] { "inputs", "outputs" })
                 if (entry[side] is JsonArray terminals)
                     foreach (var terminal in terminals)
+                    {
                         if (terminal?["type"] is JsonValue t && t.TryGetValue<string>(out var type))
                             Collect(type, rawTypes, typeNames, 0);
+                        // a typedef the terminal is bound to, as the FULL path the builder writes
+                        // into its AIXML's ctl= (the contract names it relative to the root)
+                        if (terminal is JsonObject to && to["ctl"] is not null
+                            && vi.Terminals.FirstOrDefault(x => x.Name == (string?)to["name"])?.Ctl is { } ctl)
+                            to["ctl"] = ctl;
+                    }
             entries.Add(entry);
         }
 
@@ -78,7 +88,32 @@ internal static class BuildContractSlice
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var vi in mine) { names.Add(vi.Path); names.Add(vi.QualifiedName); names.Add(vi.FileName); }
 
-        return new Result(new JsonObject
+        // the messages my VIs send or handle - and those a VI I call handles, which is what a test of
+        // that handler drives - each as the contract wrote it, with my role. Sender and handler read
+        // the SAME entry (docs/build-contract.md §10).
+        var myIndexes = mine.Select(v => v.Index).ToHashSet();
+        var calledIndexes = mine.SelectMany(v => v.Calls)
+                                .Select(c => BuildContract.Resolve(doc, byQualified, c))
+                                .Where(h => h is { Count: 1 }).Select(h => h![0].Index).ToHashSet();
+        var rawMessages = top?["messages"] as JsonArray;
+        var messages = new JsonArray();
+        foreach (var message in doc.Messages)
+        {
+            bool Any(IEnumerable<string> vis, ISet<int> indexes) =>
+                vis.Any(n => BuildContract.Resolve(doc, byQualified, n) is { Count: 1 } h && indexes.Contains(h[0].Index));
+            var roles = new List<string>();
+            if (Any(message.SentBy, myIndexes)) roles.Add("send");
+            if (Any(message.HandledBy, myIndexes)) roles.Add("handle");
+            if (roles.Count == 0 && Any(message.HandledBy, calledIndexes)) roles.Add("call the handler");
+            if (roles.Count == 0) continue;
+            var entry = rawMessages is not null && message.Index < rawMessages.Count && rawMessages[message.Index] is JsonObject raw
+                ? (JsonObject)raw.DeepClone()
+                : new JsonObject { ["name"] = message.Name };
+            entry["you"] = string.Join(" and ", roles);
+            messages.Add(entry);
+        }
+
+        var json = new JsonObject
         {
             ["builder"] = builder,
             ["project"] = doc.Project,
@@ -87,7 +122,9 @@ internal static class BuildContractSlice
             ["types"] = types,
             ["callSkeletons"] = skeletons,
             ["waves"] = myWaves,
-        }, names);
+        };
+        if (messages.Count > 0) json["messages"] = messages;
+        return new Result(json, names);
     }
 
     /// <summary>

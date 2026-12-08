@@ -32,7 +32,10 @@ namespace LabVIEWMcp.Infra;
 /// </summary>
 internal static class ViTerminals
 {
-    internal readonly record struct Terminal(string Name, string Type, int? ConIdx, string? Connection);
+    /// <param name="Ctl">The typedef a bound instance names (the export's `ctl=`, written by the
+    /// pylabview reader from the file's TDCC links), as exported; null when it is none.</param>
+    internal readonly record struct Terminal(string Name, string Type, int? ConIdx, string? Connection,
+                                             string? Ctl = null);
 
     internal readonly record struct Instance(string Name, string Inputs, string Outputs);
 
@@ -248,7 +251,8 @@ internal static class ViTerminals
                 (string?)e.Attribute("_name") ?? "",
                 (string?)e.Attribute("type") ?? "",
                 int.TryParse((string?)e.Attribute("conIdx"), out var idx) ? idx : null,
-                (string?)e.Attribute("connection")))
+                (string?)e.Attribute("connection"),
+                (string?)e.Attribute("ctl")))
             .ToList();
 
     /// <summary>

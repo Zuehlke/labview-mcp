@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -89,6 +90,46 @@ public sealed class CoercionDotsFileRouteTests
             Assert.Null(v["repair"]);
             var second = answer["calls"]!.AsArray().Single(c => (string?)c!["uid"] == "4210")!;
             Assert.Equal(0, (int)second["coerced"]!);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>
+    /// A callee terminal BOUND to a typedef after its caller was saved makes the file unfit too,
+    /// though the type underneath is the same. Fixtures/stub-typedef holds the artefacts of the
+    /// contract-stub measurement of 2026-12-07: `SP Caller.vi` saved against a stub whose `factor`
+    /// was a plain double, `SP Scale.vi` regenerated over it with `factor` bound to `Gain.ctl`.
+    /// LabVIEW then drew a coercion dot on `factor` that the caller's file did not hold, and the
+    /// file route answered `clean` - the pane check compared only `double` with `double`.
+    /// </summary>
+    [Fact]
+    public async Task A_callee_terminal_bound_to_a_typedef_since_the_save_makes_the_file_unfit()
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var source = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "stub-typedef");
+        var dir = Directory.CreateTempSubdirectory("dotst").FullName;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(dir, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+            // the reader skips a callee written before its caller (a checkout's times say nothing):
+            // the callee was regenerated AFTER the caller's save, as in the measurement
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "Main", "SP Caller.vi"), DateTime.UtcNow.AddMinutes(-2));
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "Sub", "SP Scale.vi"), DateTime.UtcNow.AddMinutes(-1));
+            var json = Path.Combine(dir, "dots.json");
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [Path.Combine(dir, "Main", "SP Caller.vi"), Path.Combine(dir, "out.xml"), "--coercion-dots", json], 120, default);
+            Assert.True(run.ExitCode == 0, run.StdErr);
+
+            var unfit = TypedefTools.DotsFileUnfit((JsonObject)JsonNode.Parse(await File.ReadAllTextAsync(json))!);
+            Assert.NotNull(unfit);
+            Assert.Contains("SP Scale.vi", unfit);
+            Assert.Contains("Gain.ctl", unfit);
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

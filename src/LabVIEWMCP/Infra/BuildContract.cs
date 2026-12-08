@@ -40,14 +40,27 @@ internal static class BuildContract
     public const int WidenedPattern = 4834;
 
     private static readonly string[] Kinds =[KindNew, KindSupplied, KindExisting, KindTest];
-    private static readonly string[] Connections = ["required", "recommended", "optional"];
+    // `dynamic`: a class member's dynamic-dispatch class terminal (2026-12-08). A stub carries it,
+    // so a caller is composed against the dispatch kind the builder's method will have
+    private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
-    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis"];
+    private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis", "messages"];
+    private static readonly string[] MessageKeys = ["name", "data", "sentBy", "when", "handledBy", "effect"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
-    private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description"];
+    private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description", "ctl", "class"];
 
-    internal sealed record Terminal(string Name, string Type, int? ConIdx, string? Connection, bool IsOutput);
+    /// <param name="Ctl">The typedef the terminal is an instance of, as a full path (contract key
+    /// `ctl`, relative to the root; 2026-12-07): the stub is written BOUND to it, as the builder's VI
+    /// will be, so a caller generated against the stub saves the coercion dots it will keep.</param>
+    /// <param name="Class">The `.lvclass` a `ref{UDClassInst}` terminal carries, as a full path
+    /// (contract key `class`, relative to the root; 2026-12-08). A class member's own class terminals
+    /// need none: they are its owner's class.</param>
+    internal sealed record Terminal(string Name, string Type, int? ConIdx, string? Connection, bool IsOutput,
+                                    string? Ctl = null, string? Class = null)
+    {
+        public bool IsClassObject => Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal sealed record Vi(
         int Index,
@@ -68,6 +81,22 @@ internal static class BuildContract
 
         public bool IsClassMember => Owner?.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase) == true;
 
+        /// <summary>A member of a library that EXISTS during the build (one still to come is loose).</summary>
+        public bool IsLibraryMember => Owner?.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase) == true
+                                       && !OwnerCreatedLater;
+
+        /// <summary>
+        /// The owner is a `.lvlib` that does not exist yet: the library the orchestrator creates
+        /// AFTER the last wave (CLAUDE.md, "TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY").
+        /// During the build the VI is LOOSE - stubbed, built and called by its bare name - and it
+        /// takes its qualified name only when the library takes it in. Until 2026-12-07 such an
+        /// entry was refused a stub ("owned"), and its callers named a library nobody had made.
+        /// </summary>
+        public bool OwnerCreatedLater { get; init; }
+
+        /// <summary>The name a caller writes DURING the build: bare while the owner is still to come.</summary>
+        public string BuildName => OwnerCreatedLater ? FileName : QualifiedName;
+
         public IEnumerable<Terminal> Terminals => Inputs.Concat(Outputs);
     }
 
@@ -76,7 +105,22 @@ internal static class BuildContract
         string Root,
         string? Project,
         int? PanePattern,
-        IReadOnlyList<Vi> Vis);
+        IReadOnlyList<Vi> Vis)
+    {
+        public IReadOnlyList<Message> Messages { get; init; } = [];
+    }
+
+    /// <summary>
+    /// One message - a command, event or request - that one VI of the contract SENDS and another
+    /// HANDLES (contract key `messages`, 2026-12-08). Both sides read the same entry: WHEN the sender
+    /// sends it and what its DATA carries, the two things a VI's `purpose` names for one side only.
+    /// WHY: in the second ATM cold build with stubs (docs/cold-build-atm-pc-cold-2.md §3.3) the main
+    /// VI sent `Card Inserted` on every change of the Card Simulator with Data TRUE/FALSE, and the
+    /// controller, which ignores Data, inserted a card on either. Both matched the contract; with every
+    /// builder starting at once only the reports showed it.
+    /// </summary>
+    internal sealed record Message(int Index, string Name, string Data, string When,
+                                   IReadOnlyList<string> SentBy, IReadOnlyList<string> HandledBy, string? Effect);
 
     /// <summary>One thing wrong (or worth knowing) about the contract.</summary>
     internal sealed record Finding(string Severity, string Rule, string? Vi, string? Terminal, string Message,
@@ -149,19 +193,97 @@ internal static class BuildContract
 
             var full = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(root, path));
 
-            vis.Add(new Vi(i, path, full, Str(v, "owner", where), kind, Str(v, "builder", where),
+            var owner = Str(v, "owner", where);
+            vis.Add(new Vi(i, path, full, owner, kind, Str(v, "builder", where),
                 Int(v, "panePattern", where),
-                Terminals(v, "inputs", where, types, isOutput: false),
-                Terminals(v, "outputs", where, types, isOutput: true),
-                Calls(v, where)));
+                Terminals(v, "inputs", where, types, root, isOutput: false),
+                Terminals(v, "outputs", where, types, root, isOutput: true),
+                Calls(v, where))
+            {
+                // only a VI this build creates can wait for its library: an existing one (DQMH,
+                // class providers) lives in one that exists, even where a test names no real path
+                OwnerCreatedLater = kind == KindNew && owner is { Length: > 0 } && !OwnerOnDisk(owner, full, root),
+            });
         }
 
         return new Document(Str(top, "application", "the contract"), root, Str(top, "project", "the contract"),
-                            Int(top, "panePattern", "the contract"), vis);
+                            Int(top, "panePattern", "the contract"), vis)
+        {
+            Messages = ParseMessages(top),
+        };
+    }
+
+    private static List<Message> ParseMessages(JsonObject top)
+    {
+        if (top["messages"] is null) return [];
+        if (top["messages"] is not JsonArray array)
+            throw new ArgumentException("\"messages\" must be an array - one entry per message one VI sends and another handles.");
+
+        var list = new List<Message>();
+        for (var i = 0; i < array.Count; i++)
+        {
+            var where = $"messages[{i}]";
+            if (array[i] is not JsonObject m) throw new ArgumentException($"{where} must be an object.");
+            RejectUnknown(m, MessageKeys, where);
+            var name = Str(m, "name", where);
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException($"{where} has no \"name\".");
+            where = $"messages[{i}] ({name})";
+
+            // `data` and `when` are REQUIRED: they are what the entry is for. "none" is an answer.
+            var data = Str(m, "data", where);
+            if (string.IsNullOrWhiteSpace(data))
+                throw new ArgumentException($"{where} has no \"data\": say what the message's data carries " +
+                                            "(\"none\" when it carries nothing, so the handler ignores it).");
+            var when = Str(m, "when", where);
+            if (string.IsNullOrWhiteSpace(when))
+                throw new ArgumentException($"{where} has no \"when\": say on what the sender sends it " +
+                                            "(\"Card Simulator changes to TRUE\", not \"on Card Simulator\").");
+
+            list.Add(new Message(i, name.Trim(), data.Trim(), when.Trim(),
+                VisNamed(m, "sentBy", where), VisNamed(m, "handledBy", where), Str(m, "effect", where)));
+        }
+        return list;
+    }
+
+    /// <summary>One VI name, or an array of them - as a `calls` entry names a VI.</summary>
+    private static List<string> VisNamed(JsonObject m, string key, string where) =>
+        m[key] switch
+        {
+            null => throw new ArgumentException($"{where} has no \"{key}\": name the VI as a call names it."),
+            JsonValue v when v.TryGetValue<string>(out var s) && s.Trim().Length > 0 => [s.Trim()],
+            JsonArray a when a.Count > 0 => [.. a.Select((x, j) => x is JsonValue xv && xv.TryGetValue<string>(out var s) && s.Trim().Length > 0
+                ? s.Trim()
+                : throw new ArgumentException($"{where}.{key}[{j}] must be a non-empty VI name."))],
+            _ => throw new ArgumentException($"{where}: \"{key}\" must be a VI name or a non-empty array of them."),
+        };
+
+    /// <summary>
+    /// Whether the owner exists: a `.lvlib` named by its file name, found in the VI's folder or one
+    /// above it, or anywhere under the root. A class, or an owner written as a qualified chain
+    /// (`A.lvlib:B.lvclass`), is taken as existing - only a plain library is created after a build.
+    /// </summary>
+    internal static bool OwnerOnDisk(string owner, string viFullPath, string root)
+    {
+        if (!owner.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase) || owner.Contains(':')
+            || owner.IndexOfAny(['\\', '/']) >= 0)
+            return true;
+        try
+        {
+            for (var dir = System.IO.Path.GetDirectoryName(viFullPath); dir is not null;
+                 dir = System.IO.Path.GetDirectoryName(dir))
+                if (File.Exists(System.IO.Path.Combine(dir, owner))) return true;
+            return Directory.Exists(root) && Directory.EnumerateFiles(root, owner, new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                MaxRecursionDepth = 8,
+            }).Any();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static List<Terminal> Terminals(JsonObject v, string key, string where,
-                                            IReadOnlyDictionary<string, string> types, bool isOutput)
+                                            IReadOnlyDictionary<string, string> types, string root, bool isOutput)
     {
         if (v[key] is null) return [];
         if (v[key] is not JsonArray array) throw new ArgumentException($"{where}: \"{key}\" must be an array.");
@@ -178,7 +300,21 @@ internal static class BuildContract
 
             var type = ExpandNamed(Str(t, "type", at) ?? "", types, $"{at} ('{name}')");
 
-            list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput));
+            var ctl = Str(t, "ctl", at) is { Length: > 0 } c
+                ? System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(c) ? c : System.IO.Path.Combine(root, c))
+                : null;
+            if (ctl is not null && !ctl.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{at} ('{name}'): \"ctl\" must name a .ctl file.");
+
+            var cls = Str(t, "class", at) is { Length: > 0 } k
+                ? System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(k) ? k : System.IO.Path.Combine(root, k))
+                : null;
+            if (cls is not null && !cls.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{at} ('{name}'): \"class\" must name a .lvclass file.");
+            if (cls is not null && !type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{at} ('{name}'): \"class\" belongs on a ref{{UDClassInst}} terminal, not on {type}.");
+
+            list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput, ctl, cls));
         }
         return list;
     }
@@ -279,7 +415,8 @@ internal static class BuildContract
 
         foreach (var same in doc.Vis.GroupBy(v => v.FileName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
-            var loose = same.Where(v => v.Owner is null).ToList();
+            // a VI whose library comes after the build is loose while it is built
+            var loose = same.Where(v => v.Owner is null || v.OwnerCreatedLater).ToList();
             if (loose.Count > 1)
                 errors.Add(new Finding("error", "sameFileNameTwice", same.Key, null,
                     $"{loose.Count} loose VIs are called '{same.Key}' ({string.Join(", ", loose.Select(v => v.Path))}). " +
@@ -322,35 +459,51 @@ internal static class BuildContract
             }
         }
 
+        // ---- messages: one name, one entry; every sender and handler a VI of the contract
+        foreach (var twice in doc.Messages.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            errors.Add(new Finding("error", "duplicateMessage", null, twice.Key,
+                $"{twice.Count()} entries of \"messages\" are called '{twice.Key}'. Sender and handler would read different ones.",
+                "one entry per message, with every sender in its sentBy"));
+        foreach (var message in doc.Messages)
+            foreach (var (role, names) in new[] { ("sentBy", message.SentBy), ("handledBy", message.HandledBy) })
+                foreach (var name in names)
+                {
+                    var hit = Resolve(doc, byQualified, name);
+                    if (hit is null)
+                        errors.Add(new Finding("error", "messageVi", null, message.Name,
+                            $"{role} '{name}' is not a VI of this contract. The entry reaches a builder only through a VI it builds.",
+                            "name the VI as a call names it"));
+                    else if (hit.Count > 1)
+                        errors.Add(new Finding("error", "messageVi", null, message.Name,
+                            $"{role} '{name}' matches {string.Join(" and ", hit.Select(h => $"{h.QualifiedName} ({h.Path})"))}.",
+                            "name it by its qualified name or its path"));
+                }
+
         // ---- the pane of every VI this build creates
         foreach (var vi in doc.Vis)
         {
-            var pattern = vi.PanePattern ?? (vi.IsClassMember ? 4815 : doc.PanePattern ?? stationPattern);
-
-            // The generator widens the pane by itself when the AIXML names a conIdx the default
-            // pattern lacks - measured 2026-09-25, conIdx up to 19 came out on 4834 (CLAUDE.md).
-            // The contract follows it rather than reporting every terminal as off the pane; the
-            // ATM build's Find Account.vi and ATM Step.vi are both on 4834 that way.
-            if (vi.PanePattern is null && !vi.IsClassMember && pattern is { } station &&
-                vi.Kind == KindNew && vi.Terminals.Any(t => t.ConIdx is not null))
+            var pattern = EffectivePattern(vi, doc, stationPattern, out var widenedFrom);
+            if (widenedFrom is { } station)
             {
                 var used = vi.Terminals.Where(t => t.ConIdx is not null).Select(t => t.ConIdx!.Value).ToList();
-                if (ConnectorPane.ConIdxNotOnPattern(used, station).Count > 0 &&
-                    ConnectorPane.ConIdxNotOnPattern(used, WidenedPattern).Count == 0)
-                {
-                    pattern = WidenedPattern;
-                    warnings.Add(new Finding("warning", "patternWidened", vi.Path, null,
-                        $"conIdx {string.Join(", ", ConnectorPane.ConIdxNotOnPattern(used, station))} are not slots " +
-                        $"of {station}, so the generator puts this VI on {WidenedPattern}; checked against that.",
-                        $"write \"panePattern\": {WidenedPattern} on the entry to say so"));
-                }
+                warnings.Add(new Finding("warning", "patternWidened", vi.Path, null,
+                    $"conIdx {string.Join(", ", ConnectorPane.ConIdxNotOnPattern(used, station))} are not slots " +
+                    $"of {station}, so the generator puts this VI on {WidenedPattern}; checked against that.",
+                    $"write \"panePattern\": {WidenedPattern} on the entry to say so"));
             }
             if (pattern is { } p) patternOf[vi.Index] = p;
 
             CheckNames(vi, errors);
             if (vi.Kind == KindNew) CheckNewVi(vi, pattern, errors, warnings);
 
-            if (vi.Owner is null && installationVi?.Invoke(vi.FileName) is { } namesake)
+            if (vi.OwnerCreatedLater)
+                warnings.Add(new Finding("warning", "ownerCreatedLater", vi.Path, vi.Owner,
+                    $"{vi.Owner} does not exist yet, so the VI is LOOSE during the build: stubbed, built and " +
+                    $"called as '{vi.FileName}'. It becomes {vi.QualifiedName} when the library is created " +
+                    "after the last wave (lvai_create_library / lvai_add_to_library).",
+                    "nothing to do if that library is created after the build; otherwise create it first"));
+
+            if ((vi.Owner is null || vi.OwnerCreatedLater) && installationVi?.Invoke(vi.FileName) is { } namesake)
                 warnings.Add(new Finding("warning", "installationNamesake", vi.Path, null,
                     $"The installation has a VI of the same name: {namesake}. A bare-name Call may resolve to it.",
                     "rename the VI"));
@@ -370,6 +523,227 @@ internal static class BuildContract
 
         var waves = Waves(doc, edges, errors);
         return new PlanResult(errors, warnings, waves, patternOf);
+    }
+
+    /// <summary>
+    /// The connector pane PATTERN the VI ends up on: its own, a class member's 4815, the
+    /// contract's, else the station's - widened to <see cref="WidenedPattern"/> when a conIdx is
+    /// not a slot of the station's, as the generator widens it by itself (measured 2026-09-25,
+    /// conIdx up to 19 came out on 4834; CLAUDE.md). The ATM build's Find Account.vi and ATM
+    /// Step.vi are both on 4834 that way. <paramref name="widenedFrom"/> is the station pattern
+    /// when it was widened. A contract STUB must land on this same pattern: a caller linked to a
+    /// stub on another pattern is "Bad linkage" once the real VI replaces it (CLAUDE.md, "a
+    /// wrong-looking pane is often the PATTERN").
+    /// </summary>
+    internal static int? EffectivePattern(Vi vi, Document doc, int? stationPattern, out int? widenedFrom)
+    {
+        widenedFrom = null;
+        var pattern = vi.PanePattern ?? (vi.IsClassMember ? 4815 : doc.PanePattern ?? stationPattern);
+        if (vi.PanePattern is null && !vi.IsClassMember && pattern is { } station &&
+            vi.Kind == KindNew && vi.Terminals.Any(t => t.ConIdx is not null))
+        {
+            var used = vi.Terminals.Where(t => t.ConIdx is not null).Select(t => t.ConIdx!.Value).ToList();
+            if (ConnectorPane.ConIdxNotOnPattern(used, station).Count > 0 &&
+                ConnectorPane.ConIdxNotOnPattern(used, WidenedPattern).Count == 0)
+            {
+                widenedFrom = station;
+                return WidenedPattern;
+            }
+        }
+        return pattern;
+    }
+
+    // ------------------------------------------------------------------ stubs
+
+    /// <summary>
+    /// Why no contract STUB is written for this VI, or null when one may be. A stub is a VI with
+    /// the contract's pane and no logic, written before the builders start, so a CALLER can be
+    /// composed against it at once and every builder of the application runs in parallel - the
+    /// real VI later replaces the stub at the same path, and the caller's link holds (measured
+    /// 2026-12-07, docs/build-contract.md §9). Only what that measurement covered is stubbed.
+    /// </summary>
+    internal static string? StubRefusal(Vi vi)
+    {
+        if (vi.Kind != KindNew)
+            return $"kind \"{vi.Kind}\": only a VI this build creates from scratch is stubbed";
+        if (vi.IsLibraryMember)
+        {
+            if (vi.Owner!.Contains(':'))
+                return $"owned by {vi.Owner}: a member of a nested library as a stub is not measured";
+            if (OwnerLibraryFile(vi) is null)
+                return $"{vi.Owner} is not in the VI's folder or above it";
+        }
+        if (vi.IsClassMember)
+        {
+            if (vi.Owner!.Split(':').Length > 2)
+                return $"owned by {vi.Owner}: a class nested deeper than one library as a stub is not measured";
+            if (OwnerClassFile(vi) is null)
+                return $"{vi.Owner} is not in the VI's folder or the {ClassLevelsUp} above it: create the class " +
+                       "before the stubs (the stub is composed as its member and listed in it)";
+        }
+        foreach (var t in vi.Terminals.Where(t => t.IsClassObject))
+        {
+            var cls = ClassFileOf(vi, t);
+            if (cls is null)
+                return $"terminal '{t.Name}' is a class object of no named class: write \"class\" on it";
+            if (!File.Exists(cls))
+                return $"terminal '{t.Name}': {cls} does not exist yet - create the class before the stubs";
+        }
+        if (vi.Terminals.FirstOrDefault(t => t.Type.Length == 0) is { } untyped)
+            return $"terminal '{untyped.Name}' has no type";
+        return null;
+    }
+
+    /// <summary>How many folders above a member the composer and the listing look for its class.</summary>
+    private const int ClassLevelsUp = 3;
+
+    /// <summary>
+    /// A class member's own class file: its owner (a plain `X.lvclass`) in the VI's folder or up to
+    /// <see cref="ClassLevelsUp"/> above it - where the composer and <c>ClassMemberListing</c> look.
+    /// </summary>
+    internal static string? OwnerClassFile(Vi vi)
+    {
+        if (!vi.IsClassMember) return null;
+        var parts = vi.Owner!.Split(':');
+        if (parts.Length > 2) return null;
+        return Near(vi.FullPath, parts[^1], ClassLevelsUp);
+    }
+
+    /// <summary>
+    /// An EXISTING library member's library: its owner (a plain `X.lvlib`) in the VI's folder or one
+    /// above it. A library that does not exist is `OwnerCreatedLater` and never reaches here.
+    /// </summary>
+    internal static string? OwnerLibraryFile(Vi vi) =>
+        vi.IsLibraryMember && !vi.Owner!.Contains(':') ? Near(vi.FullPath, vi.Owner, int.MaxValue) : null;
+
+    private static string? Near(string viPath, string file, int levelsUp)
+    {
+        var dir = System.IO.Path.GetDirectoryName(viPath);
+        for (var level = 0; dir is not null && level <= levelsUp; level++, dir = System.IO.Path.GetDirectoryName(dir))
+        {
+            var candidate = System.IO.Path.Combine(dir, file);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The class a class-object terminal carries: its `class`, else - on a class member - the
+    /// owner's class. Null when neither names one.
+    /// </summary>
+    internal static string? ClassFileOf(Vi vi, Terminal t) =>
+        t.Class ?? (vi.IsClassMember ? OwnerClassFile(vi) : null);
+
+    /// <summary>Line of the stub's diagram comment (under 45 chars).</summary>
+    public const string StubComment = "Contract stub - its builder replaces it";
+
+    /// <summary>
+    /// How a stub's VI description begins - and how a stub FILE is recognised: LabVIEW keeps the VI
+    /// description as plain text in the file (unlike the compressed diagram), so a byte search
+    /// needs neither LabVIEW nor pylabview.
+    /// </summary>
+    public const string StubDescriptionPrefix = "Contract stub of ";
+
+    /// <summary>
+    /// Whether the file at <paramref name="viPath"/> is a contract stub. lvai_generate_vi treats
+    /// one as a NEW VI: a stub is a placeholder for the builder's first version, so the new-VI pane
+    /// rules apply to that version and nothing of the stub is kept.
+    /// </summary>
+    internal static bool IsStubFile(string viPath)
+    {
+        try
+        {
+            var info = new FileInfo(viPath);
+            if (!info.Exists || info.Length > 256 * 1024) return false;   // a stub is a few KB
+            var bytes = File.ReadAllBytes(viPath);
+            var marker = System.Text.Encoding.ASCII.GetBytes(StubDescriptionPrefix);
+            return bytes.AsSpan().IndexOf(marker) >= 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>
+    /// The stub as AIXML: every pane terminal of the contract entry with its name, type, conIdx and
+    /// connection, at the type's default value, and nothing else - except `error in` wired to
+    /// `error out`, so a caller run against the stub passes its error chain on. Outputs are left
+    /// unwired: their default is what the stub answers.
+    /// </summary>
+    internal static string StubAixml(Vi vi)
+    {
+        const int uidBase = 4200;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        // a CLASS MEMBER is composed as its member (`X.lvclass\3AM.vi`, LIBN written by the composer)
+        // and then listed in the class by the tool; measured 2026-12-08, docs/build-contract.md §9f
+        // A LIBRARY member's stub is composed LOOSE and then joins its library through the file route
+        // of lvai_add_to_library, which writes what LabVIEW's add writes; the builder's VI over it
+        // keeps the membership (LibraryMembership). Measured the same day, §9g.
+        var name = vi.IsClassMember ? vi.Owner!.Replace(":", @"\3A") + @"\3A" + vi.FileName : vi.FileName;
+        sb.Append("<VI _name=\"").Append(Xml(name)).Append("\" description=\"")
+          .Append(StubDescriptionPrefix).Append(Xml(vi.FileName))
+          .Append(": the pane of build-contract.json and no logic. Its builder replaces it.")
+          .AppendLine("\">");
+
+        var errorIn = vi.Inputs.FirstOrDefault(t => t.Name == "error in" && Normalise(t.Type) == Normalise(ErrorClusterType));
+        var errorOut = vi.Outputs.FirstOrDefault(t => t.Name == "error out" && Normalise(t.Type) == Normalise(ErrorClusterType));
+        var chain = errorIn is not null && errorOut is not null;
+        // the CLASS wire runs through as the error chain does: the first class input into the first
+        // class output of the same class, so a caller's object passes the stub unchanged
+        var classIn = vi.Inputs.FirstOrDefault(t => t.IsClassObject);
+        var classOut = classIn is null ? null
+            : vi.Outputs.FirstOrDefault(t => t.IsClassObject && SameClassFile(ClassFileOf(vi, t), ClassFileOf(vi, classIn)));
+
+        var uid = uidBase;
+        var errorInUid = 0;
+        var classInUid = 0;
+        foreach (var t in vi.Inputs)
+        {
+            var id = uid++;
+            var wired = (chain && ReferenceEquals(t, errorIn)) || (classOut is not null && ReferenceEquals(t, classIn));
+            if (chain && ReferenceEquals(t, errorIn)) errorInUid = id;
+            if (classOut is not null && ReferenceEquals(t, classIn)) classInUid = id;
+            sb.Append("  <Control _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t)).Append(Cls(vi, t))
+              .Append(" description=\"\" outputs=\"value:").Append(wired ? $"{id}.value" : "")
+              .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
+              .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
+        }
+        sb.Append("  <FreeLabel comment=\"").Append(StubComment).Append("\" uid=\"").Append(uid++)
+          .AppendLine("\" uid_parent=\"root\"/>");
+        foreach (var t in vi.Outputs)
+        {
+            var id = uid++;
+            var source = chain && ReferenceEquals(t, errorOut) ? errorInUid
+                       : classOut is not null && ReferenceEquals(t, classOut) ? classInUid : 0;
+            sb.Append("  <Indicator _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t)).Append(Cls(vi, t))
+              .Append(" description=\"\" inputs=\"value:").Append(source != 0 ? $"{source}.value" : "")
+              .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
+              .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
+        }
+        sb.AppendLine("</VI>");
+        return sb.ToString();
+
+        // an omitted connection is written omitted: LabVIEW then makes it required, exactly as
+        // the builder's VI from the same entry will be (plan refuses that for an output)
+        static string Pane(Terminal t) =>
+            (t.ConIdx is { } c ? $" conIdx=\"{c}\"" : "") +
+            (t.Connection is { Length: > 0 } k ? $" connection=\"{k}\"" : "");
+
+        // a typedef the contract names is written BOUND when its .ctl exists (the composer binds a
+        // scalar one outside a library in the file; any other it reports typedefNotBound, and the
+        // stub stays a plain copy - which the coercion-dot file route then recognises as drift)
+        static string Ctl(Terminal t) =>
+            t.Ctl is { } c && File.Exists(c) ? $" ctl=\"{Xml(c).Replace(@"\", @"\5C")}\"" : "";
+
+        // a class object names its class by full path (the composer resolves a path anywhere)
+        static string Cls(Vi vi, Terminal t) =>
+            t.IsClassObject && ClassFileOf(vi, t) is { } c ? $" class=\"{Xml(c).Replace(@"\", @"\5C")}\"" : "";
+
+        static bool SameClassFile(string? a, string? b) =>
+            a is not null && b is not null && string.Equals(System.IO.Path.GetFileName(a), System.IO.Path.GetFileName(b),
+                                                            StringComparison.OrdinalIgnoreCase);
+
+        static string Xml(string text) =>
+            text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
     }
 
     /// <summary>
@@ -447,6 +821,18 @@ internal static class BuildContract
             errors.Add(new Finding("error", "errorInNotRequired", vi.Path, errorIn.Name,
                 "A VI generated new has `error in` as required (the user's rule of 2026-10-31).",
                 "connection: required"));
+
+        // ---- a class object names its class: a member's own class terminals carry the owner's, any
+        // other needs `class`. Without it lvai_generate_contract_stubs skips the VI ("a class object
+        // of no named class"), which the ATM AF cold build 2 of 2026-12-08 met only AFTER plan was
+        // ok, on four `Message Enqueuer` terminals (docs/cold-build-atm-af-cold-2.md §3.2).
+        if (!vi.IsClassMember)
+            foreach (var t in vi.Terminals.Where(t => t.IsClassObject && t.Class is null))
+                errors.Add(new Finding("error", "classUnnamed", vi.Path, t.Name,
+                    "A class-object terminal of a VI that is no class member names no class, so no stub can be " +
+                    "written for the VI and its builder does not know the class.",
+                    "write \"class\": the .lvclass path, relative to root or absolute (an installation class " +
+                    "such as vi.lib's Message Enqueuer.lvclass)"));
 
         // ---- outputs: never required, and an omitted connection MEANS required
         foreach (var o in vi.Outputs)
@@ -551,6 +937,10 @@ internal static class BuildContract
                 differences.Add($"'{p.Name}' type {b.t.Type}, promised {p.Type}");
             if (p.ConIdx is { } c && b.t.ConIdx != c)
                 differences.Add($"'{p.Name}' sits on conIdx {b.t.ConIdx}, promised {c}");
+            if (p.Ctl is { } pctl && !SameCtl(pctl, b.t.Ctl))
+                differences.Add(b.t.Ctl is null
+                    ? $"'{p.Name}' is not bound to a typedef, promised {System.IO.Path.GetFileName(pctl)}"
+                    : $"'{p.Name}' is bound to {b.t.Ctl}, promised {pctl}");
             var builtConnection = b.t.Connection ?? "required";
             if (p.Connection is { } pc && builtConnection != pc)
                 differences.Add($"'{p.Name}' is {builtConnection}, promised {pc}");
@@ -560,5 +950,15 @@ internal static class BuildContract
             differences.Add($"'{extra}' is on the built pane but not in the contract");
 
         return differences;
+    }
+
+    /// <summary>The same .ctl: by full path, or by file name where the export named it relatively.</summary>
+    private static bool SameCtl(string promised, string? built)
+    {
+        if (built is null) return false;
+        built = built.Replace(@"\5C", @"\").Replace(@"\3A", ":").Replace('/', '\\');
+        return System.IO.Path.IsPathRooted(built)
+            ? string.Equals(System.IO.Path.GetFullPath(built), promised, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(System.IO.Path.GetFileName(built), System.IO.Path.GetFileName(promised), StringComparison.OrdinalIgnoreCase);
     }
 }
