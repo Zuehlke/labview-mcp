@@ -1,4 +1,5 @@
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
