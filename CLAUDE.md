@@ -43,7 +43,8 @@ link when the real VI replaces it (measured; until then the waves ran one after 
 main-VI agent only authored its scaffold in parallel). A caller's run waits for real callees.
 A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a). A CLASS
 MEMBER is stubbed as the member and listed in its class since 2026-12-08: create the classes
-before the stubs too, with no project open (§9f).
+before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a
+class inside one, the same day (§9g); a nested library is still skipped.
 Test agents are spawned WITH the builders: a test VI generated against a stub keeps its link
 (measured), expectations come from the spec, and the suite runs once its subject is real (§9c).
 `docs/build-contract.md` §9.

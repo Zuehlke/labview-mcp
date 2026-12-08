@@ -80,6 +80,10 @@ internal static class BuildContract
 
         public bool IsClassMember => Owner?.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase) == true;
 
+        /// <summary>A member of a library that EXISTS during the build (one still to come is loose).</summary>
+        public bool IsLibraryMember => Owner?.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase) == true
+                                       && !OwnerCreatedLater;
+
         /// <summary>
         /// The owner is a `.lvlib` that does not exist yet: the library the orchestrator creates
         /// AFTER the last wave (CLAUDE.md, "TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY").
@@ -479,12 +483,17 @@ internal static class BuildContract
     {
         if (vi.Kind != KindNew)
             return $"kind \"{vi.Kind}\": only a VI this build creates from scratch is stubbed";
-        if (vi.Owner is { Length: > 0 } && !vi.OwnerCreatedLater && !vi.IsClassMember)
-            return $"owned by {vi.Owner}: a member of an existing library as a stub is not measured";
-        if (vi.IsClassMember)
+        if (vi.IsLibraryMember)
         {
             if (vi.Owner!.Contains(':'))
-                return $"owned by {vi.Owner}: a class inside a library as a stub is not measured";
+                return $"owned by {vi.Owner}: a member of a nested library as a stub is not measured";
+            if (OwnerLibraryFile(vi) is null)
+                return $"{vi.Owner} is not in the VI's folder or above it";
+        }
+        if (vi.IsClassMember)
+        {
+            if (vi.Owner!.Split(':').Length > 2)
+                return $"owned by {vi.Owner}: a class nested deeper than one library as a stub is not measured";
             if (OwnerClassFile(vi) is null)
                 return $"{vi.Owner} is not in the VI's folder or the {ClassLevelsUp} above it: create the class " +
                        "before the stubs (the stub is composed as its member and listed in it)";
@@ -511,11 +520,25 @@ internal static class BuildContract
     /// </summary>
     internal static string? OwnerClassFile(Vi vi)
     {
-        if (!vi.IsClassMember || vi.Owner!.Contains(':')) return null;
-        var dir = System.IO.Path.GetDirectoryName(vi.FullPath);
-        for (var level = 0; dir is not null && level <= ClassLevelsUp; level++, dir = System.IO.Path.GetDirectoryName(dir))
+        if (!vi.IsClassMember) return null;
+        var parts = vi.Owner!.Split(':');
+        if (parts.Length > 2) return null;
+        return Near(vi.FullPath, parts[^1], ClassLevelsUp);
+    }
+
+    /// <summary>
+    /// An EXISTING library member's library: its owner (a plain `X.lvlib`) in the VI's folder or one
+    /// above it. A library that does not exist is `OwnerCreatedLater` and never reaches here.
+    /// </summary>
+    internal static string? OwnerLibraryFile(Vi vi) =>
+        vi.IsLibraryMember && !vi.Owner!.Contains(':') ? Near(vi.FullPath, vi.Owner, int.MaxValue) : null;
+
+    private static string? Near(string viPath, string file, int levelsUp)
+    {
+        var dir = System.IO.Path.GetDirectoryName(viPath);
+        for (var level = 0; dir is not null && level <= levelsUp; level++, dir = System.IO.Path.GetDirectoryName(dir))
         {
-            var candidate = System.IO.Path.Combine(dir, vi.Owner);
+            var candidate = System.IO.Path.Combine(dir, file);
             if (File.Exists(candidate)) return candidate;
         }
         return null;
@@ -526,7 +549,7 @@ internal static class BuildContract
     /// owner's class. Null when neither names one.
     /// </summary>
     internal static string? ClassFileOf(Vi vi, Terminal t) =>
-        t.Class ?? (vi.IsClassMember ? OwnerClassFile(vi) ?? (vi.Owner!.Contains(':') ? null : vi.Owner) : null);
+        t.Class ?? (vi.IsClassMember ? OwnerClassFile(vi) : null);
 
     /// <summary>Line of the stub's diagram comment (under 45 chars).</summary>
     public const string StubComment = "Contract stub - its builder replaces it";
@@ -569,7 +592,10 @@ internal static class BuildContract
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
         // a CLASS MEMBER is composed as its member (`X.lvclass\3AM.vi`, LIBN written by the composer)
         // and then listed in the class by the tool; measured 2026-12-08, docs/build-contract.md §9f
-        var name = vi.IsClassMember ? vi.Owner + @"\3A" + vi.FileName : vi.FileName;
+        // A LIBRARY member's stub is composed LOOSE and then joins its library through the file route
+        // of lvai_add_to_library, which writes what LabVIEW's add writes; the builder's VI over it
+        // keeps the membership (LibraryMembership). Measured the same day, §9g.
+        var name = vi.IsClassMember ? vi.Owner!.Replace(":", @"\3A") + @"\3A" + vi.FileName : vi.FileName;
         sb.Append("<VI _name=\"").Append(Xml(name)).Append("\" description=\"")
           .Append(StubDescriptionPrefix).Append(Xml(vi.FileName))
           .Append(": the pane of build-contract.json and no logic. Its builder replaces it.")

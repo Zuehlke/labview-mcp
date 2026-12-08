@@ -136,8 +136,11 @@ public class BuildContractStubTests
             var entry = Scale(", \"owner\": \"Scale Tools.lvlib\"").Replace(@"Sub\\SP", "Sub/SP");
             var vi = BuildContract.Parse($"{{ \"vis\": [{entry}] }}", Path.Combine(dir, "build-contract.json")).Vis[0];
             Assert.False(vi.OwnerCreatedLater);
-            Assert.Contains("owned", BuildContract.StubRefusal(vi));
             Assert.Equal("Scale Tools.lvlib:SP Scale.vi", vi.BuildName);
+            // stubbed since 2026-12-08 (§9g): composed LOOSE, then it joins the library in the files
+            Assert.Null(BuildContract.StubRefusal(vi));
+            Assert.Equal(Path.Combine(dir, "Scale Tools.lvlib"), BuildContract.OwnerLibraryFile(vi));
+            Assert.Equal("SP Scale.vi", (string?)XElement.Parse(BuildContract.StubAixml(vi)).Attribute("_name"));
         }
         finally { Directory.Delete(dir, recursive: true); }
 
@@ -174,7 +177,8 @@ public class BuildContractStubTests
     [Theory]
     [InlineData(", \"kind\": \"existing\"", "kind")]
     [InlineData(", \"owner\": \"ATM.lvclass\"", "create the class before the stubs")]
-    [InlineData(", \"owner\": \"ATM.lvlib:ATM.lvclass\"", "class inside a library")]
+    [InlineData(", \"owner\": \"ATM.lvlib:ATM.lvclass\"", "create the class before the stubs")]
+    [InlineData(", \"owner\": \"A.lvlib:B.lvlib:ATM.lvclass\"", "nested deeper")]
     public void OnlyANewVIIsStubbedAndAClassMemberOnlyOnceItsClassExists(string extra, string reasonWord)
     {
         var vi = Doc(Scale(extra)).Vis[0];
@@ -239,6 +243,35 @@ public class BuildContractStubTests
             var uid = (string)pumpIn.Attribute("uid")!;
             Assert.Equal($"value:{uid}.value", (string?)pumpOut.Attribute("inputs"));
             Assert.Equal(4815, BuildContract.EffectivePattern(vi, BuildContract.Parse(json, Path.Combine(dir, "c.json")), 4833, out _));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>A CLASS INSIDE A LIBRARY (measured 2026-12-08, §9g): the stub is named with the
+    /// whole owner chain, `Lab.lvlib\3APump.lvclass\3AGet Rate.vi`, and finds its class file by the
+    /// class's own name near the VI.</summary>
+    [Fact]
+    public void AMemberOfAClassInsideALibraryIsNamedWithTheWholeChain()
+    {
+        var dir = Directory.CreateTempSubdirectory("stubclass").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Pump"));
+            var cls = Path.Combine(dir, "Pump", "Pump.lvclass");
+            File.WriteAllText(cls, "<LVClass/>");
+            var json = $$"""
+                { "root": "{{dir.Replace(@"\", @"\\")}}", "vis": [
+                  {"path": "Pump\\Get Rate.vi", "owner": "Lab.lvlib:Pump.lvclass", "inputs": [
+                    {"name": "Pump in", "type": "ref{UDClassInst}", "conIdx": 11, "connection": "dynamic"},
+                    {"name": "error in", "type": "{{Err}}", "conIdx": 8, "connection": "required"}],
+                   "outputs": [{"name": "error out", "type": "{{Err}}", "conIdx": 0, "connection": "recommended"}]}]}
+                """;
+            var vi = BuildContract.Parse(json, Path.Combine(dir, "build-contract.json")).Vis[0];
+
+            Assert.Null(BuildContract.StubRefusal(vi));
+            Assert.Equal(cls, BuildContract.OwnerClassFile(vi));
+            var root = XElement.Parse(BuildContract.StubAixml(vi));
+            Assert.Equal(@"Lab.lvlib\3APump.lvclass\3AGet Rate.vi", (string?)root.Attribute("_name"));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

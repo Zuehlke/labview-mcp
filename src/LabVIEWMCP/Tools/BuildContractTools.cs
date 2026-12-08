@@ -185,12 +185,13 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         path. The caller's link holds (measured, docs/build-contract.md §9), so the waves collapse.
         A caller's BEHAVIOUR - a run, a test - is checked only once its callees are real.
         Composed in the file, NO LabVIEW; the contract must pass mode=plan first. Never overwrites
-        a file (`exists`). A CLASS MEMBER (owner `X.lvclass`) is stubbed as that class's member and
-        listed in it (`classMembership`) - create the class first, with no project holding it open;
-        a class-object terminal carries its owner's class or the terminal's `class`. Not stubbed,
-        and built in waves as before: a member of an existing library or of a class inside one,
-        kind other than `new`, a VI nobody calls (`skipped` says which). Run it once, before
-        spawning the builders.
+        a file (`exists`). A CLASS MEMBER (owner `X.lvclass` or `L.lvlib:X.lvclass`) is stubbed
+        as that class's member and listed in it (`classMembership`); a member of an EXISTING
+        library joins it in the files (`libraryMembership`) - create classes and libraries first,
+        with no project holding them open. A class-object terminal carries its owner's class or
+        the terminal's `class`. Not stubbed, and built in waves as before: a deeper nesting, kind
+        other than `new`, a VI nobody calls (`skipped` says which). Run it once, before spawning
+        the builders.
         """)]
     public async Task<string> GenerateContractStubsAsync(
         [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
@@ -297,6 +298,33 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                 continue;
             }
 
+            // a member of an EXISTING LIBRARY joins it through lvai_add_to_library's file route (no
+            // LabVIEW: library item and LIBN as LabVIEW's add writes them). No caller exists yet.
+            JsonObject? joined = null;
+            if (result.Written && vi.IsLibraryMember && BuildContract.OwnerLibraryFile(vi) is { } library)
+            {
+                var (added, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+                    new OwnerMembershipFileRoute.Request(library, [vi.FullPath], Folder: null, PrivateScope: false,
+                        Callers: [], ProjectPath: doc.Project is { Length: > 0 } p
+                            ? Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(doc.Root, p)) : null),
+                    timeoutSeconds, ct);
+                if (added is null || added["verified"]?.GetValue<bool>() != true)
+                {
+                    // a loose stub at the member's path would answer `exists` to the next run and
+                    // resolve under the wrong name: it goes
+                    try { File.Delete(vi.FullPath); File.Delete(aixml); } catch (IOException) { }
+                    failed.Add(new JsonObject
+                    {
+                        ["vi"] = vi.Path,
+                        ["errorKind"] = "libraryMembership",
+                        ["message"] = $"The stub could not join {vi.Owner} in the files ({why ?? "not verified"}): " +
+                                      $"{detail ?? added?["problems"]?.ToJsonString()}. It was removed; its callers wait for the real VI.",
+                    });
+                    continue;
+                }
+                joined = new JsonObject { ["library"] = library, ["route"] = "file" };
+            }
+
             if (result.Written)
             {
                 File.Delete(aixml);
@@ -308,6 +336,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                     ["builder"] = vi.Builder,
                 };
                 if (listing is not null) entry["classMembership"] = listing.Fact();
+                if (joined is not null) entry["libraryMembership"] = joined;
                 // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
                 // plain copy - a .ctl not on disk yet, a library's typedef, an array. A caller saved
                 // against a plain copy holds no coercion dot the bound VI will draw; the dots' file

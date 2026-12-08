@@ -342,7 +342,8 @@ What follows for the workflow, and what is NOT measured yet:
   9e - no `staleInMemory`, no stale copy;
 - a callee that is a CLASS MEMBER, static or dynamic, and a loose callee with a class-object
   terminal: measured 2026-12-08, section 9f;
-- not measured: a callee in a library that exists during the build, or in a class inside one;
+- a callee in a library that exists during the build, or in a class inside one: measured
+  2026-12-08, section 9g;
 - the whole workflow in a real build - stubs, every builder and the test agent at once, the
   library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1.
 
@@ -522,9 +523,38 @@ Productised the same day:
   with that reason;
 - the class wire runs through the stub from the first class input to the first class output of
   the same class, as `error in` to `error out`, so a caller's object passes unchanged;
-- still skipped: a member of a class inside a library (`Lib.lvlib:X.lvclass`), and a member of a
-  library that exists during the build - neither measured.
+- a member of a class inside a library (`Lib.lvlib:X.lvclass`) and a member of a library that
+  exists during the build: skipped that day, stubbed since the same day's section 9g.
 
 Tests: `BuildContractStubTests` (the AIXML, the refusals, the `class` key) and
 `ContractClassStubTests` (the tool on a copy of the real `Pump` class: stub written, listed in the
 `.lvclass`, LIBN naming the class).
+
+### 9g. A member of an existing library, and of a class inside it, as a stub (measured 2026-12-08)
+
+Until then both were skipped (9f). Fixture `C:\Temp\StubLib\`: `Lib\Lab.lvlib` holding
+`Pump\Pump.lvclass` (the `Pump` class of 9f moved into it), neither with any member VI yet; the
+contract names `Lab.lvlib:Pump.lvclass:Get Rate.vi` (static, Rate) and `Lab.lvlib:Scale Rate.vi`
+(Rate times ten), and a loose `Use Lab.vi` calls both by their qualified names.
+
+| arm | stub | result |
+|---|---|---|
+| class inside the library | composed as the member with the whole chain, `_name` `Lab.lvlibAPump.lvclassAGet Rate.vi`; `classMembership: listed`; LIBN `Lab.lvlib`, `Pump.lvclass` | executable; the real method over it kept the listing |
+| member of the existing library | composed LOOSE (`_name` the bare file name), then joined to the library in the files by `lvai_add_to_library`'s file route (`OwnerMembershipFileRoute`, verified); lvlib `<Item URL="../Scale Rate.vi">`, LIBN `Lab.lvlib` | executable; the real VI, generated with a bare `_name` over it, kept the membership (`libraryMembership.kept`) |
+
+`Use Lab.vi`, generated against both stubs, read Rate 0 and Scaled 0; after the two real VIs
+replaced them, 2.5 and 25 - every VI `execState 1`, nothing regenerated.
+
+Productised the same day:
+- a member of a library that exists (`owner` `L.lvlib`, the library found in the VI's folder or any
+  folder above it) is composed loose and added to the library through the file route; the answer
+  names `libraryMembership`, and a stub the route does not verify is deleted and `failed`
+  (`libraryMembership`). The library is a file we write: no project may hold it open;
+- a member of `L.lvlib:X.lvclass` is composed with the whole chain and listed in its class, as in 9f;
+- still skipped, with the reason: a member of a NESTED library (`A.lvlib:B.lvlib`), a class nested
+  deeper than one library, a library not in the VI's folder or above it, and a class that does not
+  exist yet - none measured, and the last is the orchestrator's to create first.
+
+Test: `ContractClassStubTests` on `tests/LabVIEWMCP.Tests/Fixtures/contract-stub-lib/` (the
+measured `Lab.lvlib` and `Pump.lvclass` before their members): both stubs written, the library and
+the class list them, LIBN as above.
