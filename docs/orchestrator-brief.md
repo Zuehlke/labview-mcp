@@ -38,11 +38,12 @@ Before you spawn the first agent for an application of more than one VI:
 2. Write `build-contract.json` in the build folder: every VI with its path, owner (a library
    made after the build is fine: its VIs build loose), builder, connector pane (terminal names,
    types, conIdx, connection) and the VIs it calls. Format: `docs/build-contract.md` beside the exe.
-3. Run `lvai_check_build_contract mode=plan` until it answers `ok`. It needs no LabVIEW and
-   answers the build WAVES: wave 0 calls nothing in the contract, wave n only earlier waves.
-4. Run `lvai_generate_contract_stubs`: every called VI gets a stub with its pane. Then spawn
-   EVERY builder at once, each with the contract path and its `builder` name (it asks for its
-   part with `forBuilder`). A `skipped` VI's callers wait for it (waves).
+3. Run `lvai_check_build_contract mode=plan` until it answers `ok` (no LabVIEW needed). Its
+   WAVES order what cannot be stubbed: wave n calls only earlier waves.
+4. Create its typedefs and classes, then run `lvai_generate_contract_stubs`: every called VI
+   gets a stub with its pane (a class member in its class). Spawn EVERY builder at once with
+   the contract path and its `builder` name (it asks for `forBuilder`). A `skipped` VI's
+   callers wait for it.
 5. As each builder ends, run `lvai_check_build_contract mode=verify` for its VIs; fix a VI that
    differs before its callers rely on it. Test a caller once its callees are real.
    Open NO project during the build: callers resolve callees BY FILE (`projectPath`).

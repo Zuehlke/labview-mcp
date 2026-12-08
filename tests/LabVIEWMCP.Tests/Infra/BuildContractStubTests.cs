@@ -173,8 +173,9 @@ public class BuildContractStubTests
 
     [Theory]
     [InlineData(", \"kind\": \"existing\"", "kind")]
-    [InlineData(", \"owner\": \"ATM.lvclass\"", "owned")]
-    public void OnlyANewLooseVIIsStubbed(string extra, string reasonWord)
+    [InlineData(", \"owner\": \"ATM.lvclass\"", "create the class before the stubs")]
+    [InlineData(", \"owner\": \"ATM.lvlib:ATM.lvclass\"", "class inside a library")]
+    public void OnlyANewVIIsStubbedAndAClassMemberOnlyOnceItsClassExists(string extra, string reasonWord)
     {
         var vi = Doc(Scale(extra)).Vis[0];
         Assert.Contains(reasonWord, BuildContract.StubRefusal(vi));
@@ -182,10 +183,93 @@ public class BuildContractStubTests
     }
 
     [Fact]
-    public void AClassTerminalIsNotStubbed()
+    public void AClassTerminalOfNoNamedClassIsNotStubbed()
     {
         var vi = Doc("{\"path\": \"A.vi\", \"inputs\": [" + T("obj", "ref{UDClassInst}", 0, "required") + "]}").Vis[0];
-        Assert.Contains("class object", BuildContract.StubRefusal(vi));
+        Assert.Contains("write \"class\"", BuildContract.StubRefusal(vi));
+    }
+
+    [Fact]
+    public void ClassBelongsOnAClassObjectAndNamesALvclass()
+    {
+        var onDouble = Assert.Throws<ArgumentException>(() => Doc("{\"path\": \"A.vi\", \"inputs\": [" +
+            "{\"name\": \"x\", \"type\": \"double\", \"conIdx\": 0, \"connection\": \"required\", \"class\": \"P.lvclass\"}]}"));
+        Assert.Contains("ref{UDClassInst}", onDouble.Message);
+        var notAClass = Assert.Throws<ArgumentException>(() => Doc("{\"path\": \"A.vi\", \"inputs\": [" +
+            "{\"name\": \"p\", \"type\": \"ref{UDClassInst}\", \"conIdx\": 0, \"connection\": \"required\", \"class\": \"P.ctl\"}]}"));
+        Assert.Contains(".lvclass", notAClass.Message);
+    }
+
+    /// <summary>
+    /// A CLASS MEMBER (measured 2026-12-08, docs/build-contract.md §9f): composed as the member it
+    /// names, its class terminals carrying the class by path, `dynamic` kept, and the class wire
+    /// running through from the class input to the class output - a static and a dynamic stub each
+    /// kept its caller's link when the real method replaced it, and the caller ran the real logic.
+    /// </summary>
+    [Fact]
+    public void AClassMembersStubIsComposedAsTheMemberWithTheClassWireThrough()
+    {
+        var dir = Directory.CreateTempSubdirectory("stubclass").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Pump"));
+            var cls = Path.Combine(dir, "Pump", "Pump.lvclass");
+            File.WriteAllText(cls, "<LVClass/>");
+            var json = $$"""
+                { "root": "{{dir.Replace(@"\", @"\\")}}", "vis": [
+                  {"path": "Pump\\Get Rate.vi", "owner": "Pump.lvclass", "inputs": [
+                    {"name": "Pump in", "type": "ref{UDClassInst}", "conIdx": 11, "connection": "dynamic"},
+                    {"name": "error in", "type": "{{Err}}", "conIdx": 8, "connection": "required"}],
+                   "outputs": [
+                    {"name": "Pump out", "type": "ref{UDClassInst}", "conIdx": 3, "connection": "dynamic"},
+                    {"name": "Rate", "type": "double", "conIdx": 2, "connection": "recommended"},
+                    {"name": "error out", "type": "{{Err}}", "conIdx": 0, "connection": "recommended"}]}]}
+                """;
+            var vi = BuildContract.Parse(json, Path.Combine(dir, "build-contract.json")).Vis[0];
+
+            Assert.Null(BuildContract.StubRefusal(vi));
+            var root = XElement.Parse(BuildContract.StubAixml(vi));
+            Assert.Equal(@"Pump.lvclass\3AGet Rate.vi", (string?)root.Attribute("_name"));
+
+            var pumpIn = root.Elements("Control").Single(e => (string?)e.Attribute("_name") == "Pump in");
+            var pumpOut = root.Elements("Indicator").Single(e => (string?)e.Attribute("_name") == "Pump out");
+            Assert.Equal(cls.Replace(@"\", @"\5C"), (string?)pumpIn.Attribute("class"));
+            Assert.Equal("dynamic", (string?)pumpIn.Attribute("connection"));
+            Assert.Equal("dynamic", (string?)pumpOut.Attribute("connection"));
+            var uid = (string)pumpIn.Attribute("uid")!;
+            Assert.Equal($"value:{uid}.value", (string?)pumpOut.Attribute("inputs"));
+            Assert.Equal(4815, BuildContract.EffectivePattern(vi, BuildContract.Parse(json, Path.Combine(dir, "c.json")), 4833, out _));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>A LOOSE VI with a class-object terminal is stubbed once the terminal names its
+    /// `class` and the file exists (measured 2026-12-08: caller kept its link, ran the real VI).</summary>
+    [Fact]
+    public void ALooseVIsClassTerminalCarriesItsNamedClass()
+    {
+        var dir = Directory.CreateTempSubdirectory("stubclass").FullName;
+        try
+        {
+            var json = $$"""
+                { "root": "{{dir.Replace(@"\", @"\\")}}", "vis": [
+                  {"path": "Rate Text.vi", "inputs": [
+                    {"name": "Pump", "type": "ref{UDClassInst}", "conIdx": 0, "connection": "required", "class": "Pump\\Pump.lvclass"},
+                    {"name": "error in", "type": "{{Err}}", "conIdx": 8, "connection": "required"}],
+                   "outputs": [{"name": "error out", "type": "{{Err}}", "conIdx": 11, "connection": "recommended"}]}]}
+                """;
+            var vi = BuildContract.Parse(json, Path.Combine(dir, "build-contract.json")).Vis[0];
+            Assert.Contains("does not exist yet", BuildContract.StubRefusal(vi));
+
+            Directory.CreateDirectory(Path.Combine(dir, "Pump"));
+            File.WriteAllText(Path.Combine(dir, "Pump", "Pump.lvclass"), "<LVClass/>");
+            Assert.Null(BuildContract.StubRefusal(vi));
+            var pump = XElement.Parse(BuildContract.StubAixml(vi)).Elements("Control")
+                .Single(e => (string?)e.Attribute("_name") == "Pump");
+            Assert.EndsWith(@"\5CPump\5CPump.lvclass", (string?)pump.Attribute("class"));
+            Assert.Equal("value:", (string?)pump.Attribute("outputs"));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 
     /// <summary>

@@ -40,18 +40,26 @@ internal static class BuildContract
     public const int WidenedPattern = 4834;
 
     private static readonly string[] Kinds =[KindNew, KindSupplied, KindExisting, KindTest];
-    private static readonly string[] Connections = ["required", "recommended", "optional"];
+    // `dynamic`: a class member's dynamic-dispatch class terminal (2026-12-08). A stub carries it,
+    // so a caller is composed against the dispatch kind the builder's method will have
+    private static readonly string[] Connections = ["required", "recommended", "optional", "dynamic"];
 
     private static readonly string[] TopKeys = ["application", "root", "project", "panePattern", "types", "vis"];
     private static readonly string[] ViKeys =
         ["path", "owner", "kind", "builder", "purpose", "panePattern", "inputs", "outputs", "calls"];
-    private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description", "ctl"];
+    private static readonly string[] TerminalKeys = ["name", "type", "conIdx", "connection", "description", "ctl", "class"];
 
     /// <param name="Ctl">The typedef the terminal is an instance of, as a full path (contract key
     /// `ctl`, relative to the root; 2026-12-07): the stub is written BOUND to it, as the builder's VI
     /// will be, so a caller generated against the stub saves the coercion dots it will keep.</param>
+    /// <param name="Class">The `.lvclass` a `ref{UDClassInst}` terminal carries, as a full path
+    /// (contract key `class`, relative to the root; 2026-12-08). A class member's own class terminals
+    /// need none: they are its owner's class.</param>
     internal sealed record Terminal(string Name, string Type, int? ConIdx, string? Connection, bool IsOutput,
-                                    string? Ctl = null);
+                                    string? Ctl = null, string? Class = null)
+    {
+        public bool IsClassObject => Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal sealed record Vi(
         int Index,
@@ -231,7 +239,15 @@ internal static class BuildContract
             if (ctl is not null && !ctl.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"{at} ('{name}'): \"ctl\" must name a .ctl file.");
 
-            list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput, ctl));
+            var cls = Str(t, "class", at) is { Length: > 0 } k
+                ? System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(k) ? k : System.IO.Path.Combine(root, k))
+                : null;
+            if (cls is not null && !cls.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{at} ('{name}'): \"class\" must name a .lvclass file.");
+            if (cls is not null && !type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{at} ('{name}'): \"class\" belongs on a ref{{UDClassInst}} terminal, not on {type}.");
+
+            list.Add(new Terminal(name, type, Int(t, "conIdx", at), Str(t, "connection", at), isOutput, ctl, cls));
         }
         return list;
     }
@@ -463,15 +479,54 @@ internal static class BuildContract
     {
         if (vi.Kind != KindNew)
             return $"kind \"{vi.Kind}\": only a VI this build creates from scratch is stubbed";
-        if (vi.Owner is { Length: > 0 } && !vi.OwnerCreatedLater)
-            return $"owned by {vi.Owner}: a library or class member as a stub is not measured";
-        if (vi.Terminals.FirstOrDefault(t => t.Type.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase))
-            is { } cls)
-            return $"terminal '{cls.Name}' is a class object: not measured as a stub";
+        if (vi.Owner is { Length: > 0 } && !vi.OwnerCreatedLater && !vi.IsClassMember)
+            return $"owned by {vi.Owner}: a member of an existing library as a stub is not measured";
+        if (vi.IsClassMember)
+        {
+            if (vi.Owner!.Contains(':'))
+                return $"owned by {vi.Owner}: a class inside a library as a stub is not measured";
+            if (OwnerClassFile(vi) is null)
+                return $"{vi.Owner} is not in the VI's folder or the {ClassLevelsUp} above it: create the class " +
+                       "before the stubs (the stub is composed as its member and listed in it)";
+        }
+        foreach (var t in vi.Terminals.Where(t => t.IsClassObject))
+        {
+            var cls = ClassFileOf(vi, t);
+            if (cls is null)
+                return $"terminal '{t.Name}' is a class object of no named class: write \"class\" on it";
+            if (!File.Exists(cls))
+                return $"terminal '{t.Name}': {cls} does not exist yet - create the class before the stubs";
+        }
         if (vi.Terminals.FirstOrDefault(t => t.Type.Length == 0) is { } untyped)
             return $"terminal '{untyped.Name}' has no type";
         return null;
     }
+
+    /// <summary>How many folders above a member the composer and the listing look for its class.</summary>
+    private const int ClassLevelsUp = 3;
+
+    /// <summary>
+    /// A class member's own class file: its owner (a plain `X.lvclass`) in the VI's folder or up to
+    /// <see cref="ClassLevelsUp"/> above it - where the composer and <c>ClassMemberListing</c> look.
+    /// </summary>
+    internal static string? OwnerClassFile(Vi vi)
+    {
+        if (!vi.IsClassMember || vi.Owner!.Contains(':')) return null;
+        var dir = System.IO.Path.GetDirectoryName(vi.FullPath);
+        for (var level = 0; dir is not null && level <= ClassLevelsUp; level++, dir = System.IO.Path.GetDirectoryName(dir))
+        {
+            var candidate = System.IO.Path.Combine(dir, vi.Owner);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The class a class-object terminal carries: its `class`, else - on a class member - the
+    /// owner's class. Null when neither names one.
+    /// </summary>
+    internal static string? ClassFileOf(Vi vi, Terminal t) =>
+        t.Class ?? (vi.IsClassMember ? OwnerClassFile(vi) ?? (vi.Owner!.Contains(':') ? null : vi.Owner) : null);
 
     /// <summary>Line of the stub's diagram comment (under 45 chars).</summary>
     public const string StubComment = "Contract stub - its builder replaces it";
@@ -512,7 +567,10 @@ internal static class BuildContract
         const int uidBase = 4200;
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-        sb.Append("<VI _name=\"").Append(Xml(vi.FileName)).Append("\" description=\"")
+        // a CLASS MEMBER is composed as its member (`X.lvclass\3AM.vi`, LIBN written by the composer)
+        // and then listed in the class by the tool; measured 2026-12-08, docs/build-contract.md §9f
+        var name = vi.IsClassMember ? vi.Owner + @"\3A" + vi.FileName : vi.FileName;
+        sb.Append("<VI _name=\"").Append(Xml(name)).Append("\" description=\"")
           .Append(StubDescriptionPrefix).Append(Xml(vi.FileName))
           .Append(": the pane of build-contract.json and no logic. Its builder replaces it.")
           .AppendLine("\">");
@@ -520,15 +578,22 @@ internal static class BuildContract
         var errorIn = vi.Inputs.FirstOrDefault(t => t.Name == "error in" && Normalise(t.Type) == Normalise(ErrorClusterType));
         var errorOut = vi.Outputs.FirstOrDefault(t => t.Name == "error out" && Normalise(t.Type) == Normalise(ErrorClusterType));
         var chain = errorIn is not null && errorOut is not null;
+        // the CLASS wire runs through as the error chain does: the first class input into the first
+        // class output of the same class, so a caller's object passes the stub unchanged
+        var classIn = vi.Inputs.FirstOrDefault(t => t.IsClassObject);
+        var classOut = classIn is null ? null
+            : vi.Outputs.FirstOrDefault(t => t.IsClassObject && SameClassFile(ClassFileOf(vi, t), ClassFileOf(vi, classIn)));
 
         var uid = uidBase;
         var errorInUid = 0;
+        var classInUid = 0;
         foreach (var t in vi.Inputs)
         {
             var id = uid++;
-            var wired = chain && ReferenceEquals(t, errorIn);
-            if (wired) errorInUid = id;
-            sb.Append("  <Control _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t))
+            var wired = (chain && ReferenceEquals(t, errorIn)) || (classOut is not null && ReferenceEquals(t, classIn));
+            if (chain && ReferenceEquals(t, errorIn)) errorInUid = id;
+            if (classOut is not null && ReferenceEquals(t, classIn)) classInUid = id;
+            sb.Append("  <Control _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t)).Append(Cls(vi, t))
               .Append(" description=\"\" outputs=\"value:").Append(wired ? $"{id}.value" : "")
               .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
               .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
@@ -538,9 +603,10 @@ internal static class BuildContract
         foreach (var t in vi.Outputs)
         {
             var id = uid++;
-            var wired = chain && ReferenceEquals(t, errorOut);
-            sb.Append("  <Indicator _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t))
-              .Append(" description=\"\" inputs=\"value:").Append(wired ? $"{errorInUid}.value" : "")
+            var source = chain && ReferenceEquals(t, errorOut) ? errorInUid
+                       : classOut is not null && ReferenceEquals(t, classOut) ? classInUid : 0;
+            sb.Append("  <Indicator _name=\"").Append(Xml(t.Name)).Append('"').Append(Pane(t)).Append(Ctl(t)).Append(Cls(vi, t))
+              .Append(" description=\"\" inputs=\"value:").Append(source != 0 ? $"{source}.value" : "")
               .Append("\" type=\"").Append(Xml(t.Type)).Append("\" uid=\"").Append(id)
               .AppendLine("\" uid_parent=\"root\" value=\"\"/>");
         }
@@ -558,6 +624,14 @@ internal static class BuildContract
         // stub stays a plain copy - which the coercion-dot file route then recognises as drift)
         static string Ctl(Terminal t) =>
             t.Ctl is { } c && File.Exists(c) ? $" ctl=\"{Xml(c).Replace(@"\", @"\5C")}\"" : "";
+
+        // a class object names its class by full path (the composer resolves a path anywhere)
+        static string Cls(Vi vi, Terminal t) =>
+            t.IsClassObject && ClassFileOf(vi, t) is { } c ? $" class=\"{Xml(c).Replace(@"\", @"\5C")}\"" : "";
+
+        static bool SameClassFile(string? a, string? b) =>
+            a is not null && b is not null && string.Equals(System.IO.Path.GetFileName(a), System.IO.Path.GetFileName(b),
+                                                            StringComparison.OrdinalIgnoreCase);
 
         static string Xml(string text) =>
             text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");

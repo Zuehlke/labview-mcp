@@ -185,9 +185,12 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         path. The caller's link holds (measured, docs/build-contract.md §9), so the waves collapse.
         A caller's BEHAVIOUR - a run, a test - is checked only once its callees are real.
         Composed in the file, NO LabVIEW; the contract must pass mode=plan first. Never overwrites
-        a file (`exists`). Not stubbed, and built in waves as before: a library or class member,
-        a class-typed terminal, kind other than `new`, a VI nobody calls (`skipped` says which).
-        Run it once, before spawning the builders.
+        a file (`exists`). A CLASS MEMBER (owner `X.lvclass`) is stubbed as that class's member and
+        listed in it (`classMembership`) - create the class first, with no project holding it open;
+        a class-object terminal carries its owner's class or the terminal's `class`. Not stubbed,
+        and built in waves as before: a member of an existing library or of a class inside one,
+        kind other than `new`, a VI nobody calls (`skipped` says which). Run it once, before
+        spawning the builders.
         """)]
     public async Task<string> GenerateContractStubsAsync(
         [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
@@ -279,6 +282,21 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                 AixmlComposer.DefaultPane.Value = previousPane;
             }
 
+            // a CLASS MEMBER's stub is composed as the member; the class must list it, or the VI
+            // reads "library does not claim to own this VI" (ClassMemberListing, measured 2026-11-29)
+            var listing = result.Written && vi.IsClassMember ? ClassMemberListing.Ensure(vi.FullPath) : null;
+            if (listing is not null && listing.Action is not ("listed" or "alreadyListed"))
+            {
+                failed.Add(new JsonObject
+                {
+                    ["vi"] = vi.Path,
+                    ["errorKind"] = "classMembership",
+                    ["message"] = $"The stub was written but its class does not list it ({listing.Action}): {listing.Note}",
+                    ["classMembership"] = listing.Fact(),
+                });
+                continue;
+            }
+
             if (result.Written)
             {
                 File.Delete(aixml);
@@ -289,6 +307,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                     ["panePattern"] = pattern,
                     ["builder"] = vi.Builder,
                 };
+                if (listing is not null) entry["classMembership"] = listing.Fact();
                 // A TYPEDEF THE CONTRACT NAMES (`ctl`): bound by the composer in the file, or left a
                 // plain copy - a .ctl not on disk yet, a library's typedef, an array. A caller saved
                 // against a plain copy holds no coercion dot the bound VI will draw; the dots' file

@@ -41,7 +41,9 @@ implements against it, and `mode=verify` gates each VI before its callers rely o
 called VI first, so EVERY builder starts at once: a caller composed against a stub keeps its
 link when the real VI replaces it (measured; until then the waves ran one after another and the
 main-VI agent only authored its scaffold in parallel). A caller's run waits for real callees.
-A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a).
+A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a). A CLASS
+MEMBER is stubbed as the member and listed in its class since 2026-12-08: create the classes
+before the stubs too, with no project open (§9f).
 Test agents are spawned WITH the builders: a test VI generated against a stub keeps its link
 (measured), expectations come from the spec, and the suite runs once its subject is real (§9c).
 `docs/build-contract.md` §9.

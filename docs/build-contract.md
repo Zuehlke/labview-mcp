@@ -62,7 +62,7 @@ Three costs came from interfaces nobody had fixed in advance:
 | `owner` | the `.lvlib` or `.lvclass` the VI belongs to. It makes the qualified name `Owner:File.vi`, which a call must use where the bare name is ambiguous. A `.lvlib` that does not exist yet - found neither in the VI's folder or above it nor under `root` - on a `kind: new` VI is the library the orchestrator creates after the last wave: during the build the VI is LOOSE (stubbed, `callAs` and its Call skeleton the bare name, two such namesakes `sameFileNameTwice`), and `plan` warns `ownerCreatedLater` (section 9b) |
 | `builder` | which agent builds it. Two builders in one folder are warned about (CLAUDE.md, "ONE AGENT, ONE OUTPUT DIRECTORY") |
 | `calls` | callees, by qualified name, path or bare name. A name matching no contract VI is taken as an installation VI and listed as `externalCall` |
-| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection`, optional `description`, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
+| terminal | `name`, `type` (the AIXML type literal), `conIdx`, `connection` (`required`, `recommended`, `optional`, or `dynamic` for a class member's dynamic-dispatch class terminal), optional `description`, optional `class` - the `.lvclass` a `ref{UDClassInst}` terminal carries, relative to `root`; a class member's own class terminals need none (section 9f) -, optional `ctl` - the typedef `.ctl` the terminal is an instance of, relative to `root` (2026-12-07): the stub is written BOUND to it, `forBuilder` hands it on as a full path for the builder's `ctl=`, and `mode=verify` holds the built pane to it (section 9) |
 
 Unknown keys are refused by name at every level, for the same reason as in every `casesJson`: a
 key dropped in silence has made a test assert the opposite of what was asked.
@@ -340,7 +340,9 @@ What follows for the workflow, and what is NOT measured yet:
 - a callee whose library is created after the build: section 9b;
 - a callee being written while another agent's `exec_state` loads its caller: measured, section
   9e - no `staleInMemory`, no stale copy;
-- not measured: a callee in a library or class that exists during the build;
+- a callee that is a CLASS MEMBER, static or dynamic, and a loose callee with a class-object
+  terminal: measured 2026-12-08, section 9f;
+- not measured: a callee in a library that exists during the build, or in a class inside one;
 - the whole workflow in a real build - stubs, every builder and the test agent at once, the
   library after - `docs/cold-build-atm-pc-cold-2.md`: 14.6 min against 27.5 min for run 1.
 
@@ -486,3 +488,43 @@ and renames it over the target (`os.replace`, retried while another process has 
 The name of the file written is not in it: the composer's output differs in the same 64 bytes
 between two runs of the old in-place write as between the old and the new route
 (`RP Scale.vi`, 5 884 bytes). Not measured: a torn read itself - it was never caught in the act.
+
+### 9f. A class member, and a class-object terminal, as a stub (measured 2026-12-08)
+
+Until that day `lvai_generate_contract_stubs` skipped a class member ("a library or class member
+as a stub is not measured") and any VI with a `ref{UDClassInst}` terminal, so their callers waited
+in waves. Fixtures `C:\Temp\StubClass\`, `StubClassDyn\`, `StubClassMix\`: each a copy of the
+`Pump` class of `tests/LabVIEWMCP.Tests/Fixtures/add-to-class/before/` (one field, `Rate`, double,
+default 0). The stub `Pump.lvclass:Get Rate.vi` was composed as the member (`_name`
+`Pump.lvclass\3AGet Rate.vi`, `class=` the class's path on both class terminals, `Pump in` wired to
+`Pump out`, pane 4815); a loose `Use Rate.vi` called it on a class constant; then the real method
+(Unbundle `Rate`, plus 2.5) was generated over the stub at the same path.
+
+| arm | stub | real method | result |
+|---|---|---|---|
+| 1 | static (`required`/`recommended`) | static | `classMembership: listed` at the stub, `alreadyListed` at the real VI; caller `execState 1`, Rate 0 against the stub, 2.5 after - the link kept, nothing regenerated |
+| 2 | dynamic (`dynamic` on both) | dynamic | the same: listed, executable, 2.5 |
+| 3 | static | dynamic | caller executable, 2.5 - but dispatch to a CHILD through it is not measured |
+| 4 | a loose `Pump Rate Text.vi` with a `Pump` input (class by path) | its real version, calling `Get Rate.vi` | `Show Rate.vi`, generated against the stub, `Text` "2.500000" |
+
+Arm 3 works, but nothing says LabVIEW's call node then dispatches as a dynamic call would; so the
+stub takes the dispatch kind the contract writes, and the contract can say it: `connection:
+"dynamic"` is accepted since that day.
+
+Productised the same day:
+- a class member (`owner` a plain `X.lvclass`) is stubbed when its class file sits in the VI's
+  folder or up to three above it - where the composer and the listing look - and the stub is listed
+  in the class (`classMembership` in the answer; a stub whose class does not list it is `failed`).
+  The class is a file we write: create it BEFORE the stubs (`lvai_create_class`) and leave no
+  project holding it open;
+- a class-object terminal carries its owner's class on a member, otherwise the terminal's new
+  `class` key (relative to `root`); one with neither, or whose class does not exist yet, is skipped
+  with that reason;
+- the class wire runs through the stub from the first class input to the first class output of
+  the same class, as `error in` to `error out`, so a caller's object passes unchanged;
+- still skipped: a member of a class inside a library (`Lib.lvlib:X.lvclass`), and a member of a
+  library that exists during the build - neither measured.
+
+Tests: `BuildContractStubTests` (the AIXML, the refusals, the `class` key) and
+`ContractClassStubTests` (the tool on a copy of the real `Pump` class: stub written, listed in the
+`.lvclass`, LIBN naming the class).
