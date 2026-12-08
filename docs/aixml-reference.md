@@ -3874,6 +3874,91 @@ the twelve formats. (d) `Format Composed TD.vi`: the same after the Replace in t
 LabVIEW's log has no line at all for any of these loads, saves and replaces. Fixtures:
 `tests\LabVIEWMCP.Tests\Fixtures\reader\format`.
 
+### A control's palette look: `look=` (measured 2026-12-08, issue #186)
+
+A Boolean's or a ring's palette object is authored as one attribute on pylabview:
+
+```xml
+<Control _name="stop" type="bool" style="latchWhenReleased" look="Stop Button" ... />
+<Indicator _name="Lamp" type="bool" look="Round LED" ... />
+<Control _name="Speed" type="uint16" items="Off,Slow,Fast" style="Ring" look="Menu Ring" ... />
+```
+
+**The symptom.** Issue #186: an export and regeneration turned a Modern Menu Ring into a Text Ring
+and a Modern Stop Button into a plain button without "STOP" - and said nothing. The export had no
+way to say which palette object a control was.
+
+**Where it lives.** LabVIEW keeps every Boolean as ONE object class (`stdBool`) and every ring as
+one (`stdRing`); which palette object it is, is the `rsrcID` of the control record's `annex`
+part. That id is the palette object's STYLE ID - the value LabVIEW's own `New VI Object` style
+ring gives the name (read off that ring in an export of NI's `Creating New VI From Scratch.vi`).
+
+| look (case ignored, ` (modern)` may be left out) | class | style id |
+|---|---|---|
+| Push Button - the default control | stdBool | 21001 |
+| Rocker, Vert Rocker | stdBool | 21002, 21740 |
+| Round LED (modern) - the default indicator, Square LED (modern) | stdBool | 21012, 21013 |
+| Horizontal / Vertical Toggle Switch (modern) | stdBool | 21700, 21005 |
+| Slide Switch, Vertical Slide Switch (modern) | stdBool | 21011, 21741 |
+| OK Button (modern), Cancel Button (modern), Stop Button | stdBool | 21738, 21739, 21230 |
+| Text Ring (modern) - the default ring | stdRing | 21601 |
+| Menu Ring (modern) | stdRing | 21600 |
+
+`aixml2vi.CONTROL_LOOKS` is the authority; `aixml_lint.CONTROL_LOOKS` and `ControlLooks.Names`
+are held equal to it by `ControlLookTests`. Left out on purpose: Enum (21605; `type="enum"`),
+Pict Ring and Text & Pict Ring (21602, 21603: a picture per item), Radio Buttons (22001: a
+cluster).
+
+**The parts.** The composer builds a look from a part cut off a real panel object:
+`fpdco__<class>@<id>__<ctl|ind>__<type>.xml`. The Modern objects exist in no `.ctl`, and NI's
+examples hold few of them (a scan of 600 found no Stop Button), so LabVIEW drew them:
+`scripts\aixml-pylabview\make_look_donor.py` writes a helper that makes a new VI, places one
+object per style id with `New VI Object` (owner = the VI) and saves it; `harvest_parts.py --clean
+parts "<donor>.vi"` then files every object whose id is catalogued. One direction is enough: the
+composer flips a part (a Round LED CONTROL comes from the indicator part, a Stop Button INDICATOR
+from the control part, both loaded and executable).
+
+**The mechanical action stays in `style=`.** A Stop Button's part latches; with `look=` and no
+mechanical-action `style` the composer clears the action bits (Switch When Pressed, as without
+`look`), so `look` never changes behaviour in silence.
+
+**Refused** by name in the composer and in `lvai_check_aixml`: an unknown look (`lookUnknown`,
+the message lists the known ones), a Boolean look on a non-Boolean and a ring look on anything
+but `style="Ring"` with `items` (`lookWrongType`), `look=""`. On a `Constant` it is ignored
+(`lookOnConstant`, warning). NI's schema is closed: on grpc `look` is stripped with the
+front-panel state and the control named under `frontPanelStateIgnored`.
+
+**The reader** writes `look=` for every catalogued look except the class default, so a plain
+export stays clean. A Boolean or ring whose look is NOT catalogued (a System or Classic object, a
+Pict Ring, ...) gets a note in the export, `<!-- vi2aixml: look not carried: Control 'Boolean 10'
+is OK Button (system) (style id 3130), ... -->`, and the conversion's answer names it under
+`lookNotCarried` with `lookNote`: composed again it is the default Boolean or Text Ring. Such a
+panel is kept with `lvai_graft_diagram`, not regenerated.
+
+**Evidence.** (a) `Palette Looks.vi`, made by LabVIEW through the helper - the fourteen looks plus
+OK Button (system) 3130 and Menu Ring (classic) 3018: the reader writes every catalogued look,
+none on the defaults, and two notes. (b) Each of the twelve Boolean looks and the Menu Ring,
+composed alone (control, and indicator by flip), loaded executable. (c) `Looks Composed.vi`, a VI
+composed with a Menu Ring control and indicator, a Stop Button indicator and a Round LED control:
+executable, it RAN, the reader writes the looks back exactly, and a panel image (`FP.Get Image`)
+of it beside the original showed the same objects - a drop-down Menu Ring, a STOP button, a round
+LED. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\looks`.
+
+**Seen on the way, not fixed:** a ring with `items=""` composes to a BROKEN VI, with or without
+`look=` (bisected on the round trip of the issue's VI); with items it is executable.
+
+**Fixed on the way (2026-12-08):** a ring or enum could not be DRIVEN. Both signal helpers
+(`lvai_run_for_ms.xml`, `lvai_signal_running.xml`) chose the conversion by Class Name and knew
+Boolean, String, Path and Digital only, so a Ring and an Enum went to Unflatten From XML - a
+signal `"2"` or `"Fast"` answered Error 1103 on `signalsJson` and on `lvai_running_vi`'s signal
+step. Each now has a Ring and an Enum frame: the text is looked up in the control's `Strings []`,
+else read as a number. And an INPUT named by a ring item was refused before the run ("not a whole
+number"): a ring's items are not in its type, so the run route folds them in for INPUT only
+(`PanelItem.InputType`, `uint16{Off,Slow}`) where the ring's `values` are its indices - a ring with
+other values still takes its number. Measured on the demo VI `C:\temp\LookDemo\Look Demo.vi`:
+`Speed` signalled `2`, `Fast`, `Slow` and input `Fast`, `Mode` signalled `Auto` and `1`; an enum
+signalled `Fast` and `1` read 2 and 1. `RingSignalTests`.
+
 ### What the user forum saw on generated diagrams, and what answers it (2026-11-11)
 
 Measured on one probe document (`experiments\forum-2026-11-11\display-probe.xml`) generated on

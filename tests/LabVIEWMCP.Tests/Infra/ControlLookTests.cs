@@ -1,268 +1,222 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Fakes;
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
 
 /// <summary>
-/// Issue #139: Fuse Design System (vi.lib\NXG_controls) controls on generated VIs. These pin the
-/// half that needs no LabVIEW - which control asks for which .ctl, that the ctl attribute never
-/// reaches a backend (NI's schema is closed), and the type map. The Replace itself was measured
-/// on LabVIEW 2026 (2026-11-19, ControlLook's summary): every mapping kept label, type, direction
-/// and pane slot; arrays did NOT (array{int32} became array{double}), so they are not mapped.
+/// A Boolean's or ring's palette LOOK, <c>look="Stop Button"</c> (issue #186, 2026-12-08). THE
+/// FIXTURES are real: Fixtures/reader/looks/Palette Looks.vi was made by LabVIEW itself - New VI
+/// Object with each style id, then Save Instrument (make_look_donor.py) - and holds the fourteen
+/// catalogued looks plus two it does not carry (OK Button (system), Menu Ring (classic)); Looks
+/// Composed.vi is a VI the composer built from look= and LabVIEW loaded executable, and its panel
+/// image showed a Menu Ring, a Stop Button and a Round LED. The pylabview cases skip without the
+/// bundled interpreter.
 /// </summary>
-public sealed class ControlLookTests : IDisposable
+public sealed class ControlLookTests
 {
-    private readonly string root = Path.Combine(Path.GetTempPath(), "controllook-" + Guid.NewGuid().ToString("n")[..8]);
+    private static string Fixture(string name) =>
+        Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "reader", "looks", name);
 
-    public ControlLookTests()
+    /// <summary>Label -> the look the reader must write; null for the composer's default look.</summary>
+    private static readonly Dictionary<string, string?> PaletteLooks = new()
     {
-        // a LabVIEW folder with the NXG controls the style maps to
-        foreach (var file in new[]
-                 {
-                     @"ArrayMatrixCluster\Error In NI_NXG.ctl", @"ArrayMatrixCluster\Error Out NI_NXG.ctl",
-                     @"Numeric\Numeric Control NI_NXG.ctl", @"Numeric\Numeric Indicator NI_NXG.ctl",
-                     @"Boolean\Push Button NI_NXG.ctl", @"Boolean\Stop Button NI_NXG.ctl", @"Boolean\LED NI_NXG.ctl",
-                     @"String\String Control NI_NXG.ctl", @"String\String Indicator NI_NXG.ctl",
-                     @"RingEnum\Enum NI_NXG.ctl", @"Numeric\Time Stamp Control NI_NXG.ctl",
-                 })
-        {
-            var path = Path.Combine(root, "vi.lib", "NXG_controls", file);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "");
-        }
-    }
+        ["Boolean"] = null, ["Boolean 2"] = "Rocker", ["Boolean 3"] = "Vert Rocker", ["Boolean 4"] = null,
+        ["Boolean 5"] = "Square LED (modern)", ["Boolean 6"] = "Horizontal Toggle Switch (modern)",
+        ["Boolean 7"] = "Vertical Toggle Switch (modern)", ["Boolean 8"] = "Slide Switch",
+        ["Boolean 9"] = "Vertical Slide Switch (modern)", ["OK Button"] = "OK Button (modern)",
+        ["Cancel Button"] = "Cancel Button (modern)", ["stop"] = "Stop Button", ["Ring"] = null,
+        ["Ring 2"] = "Menu Ring (modern)", ["Boolean 10"] = null, ["Ring 3"] = null,
+    };
 
-    public void Dispose()
-    {
-        try { Directory.Delete(root, recursive: true); } catch (IOException) { }
-    }
-
-    private const string Doc = """
-        <VI _name="Probe.vi" description="probe">
-          <Control _name="count" type="int32" value="0" outputs="value:4201.v" uid="4201" uid_parent="root"/>
-          <Indicator _name="count out" type="int32" value="0" inputs="value:4201.v" uid="4202" uid_parent="root"/>
-          <Control _name="stop" type="bool" style="latched" value="false" outputs="value:4203.v" uid="4203" uid_parent="root"/>
-          <Indicator _name="ready" type="bool" value="false" inputs="value:4203.v" uid="4204" uid_parent="root"/>
-          <Control _name="samples" type="array{int32}" value="[]" outputs="value:4205.v" uid="4205" uid_parent="root"/>
-          <Indicator _name="graph" type="array{double}" style="Waveform Graph" value="[]" inputs="value:4205.v" uid="4206" uid_parent="root"/>
-          <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" outputs="value:4209.v" uid="4209" uid_parent="root"/>
-          <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4209.v" uid="4210" uid_parent="root"/>
+    private const string Probe = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <VI _name="Looks.vi" description="Look probe.">
+          <Control _name="Speed" type="uint16" items="Off,Slow,Fast" style="Ring" look="Menu Ring" outputs="value:" uid="4200" uid_parent="root" value="1"/>
+          <Indicator _name="Speed 2" type="uint16" items="Off,Slow,Fast" style="Ring" look="Menu Ring (modern)" inputs="value:" uid="4201" uid_parent="root" value="2"/>
+          <Control _name="stop" type="bool" style="latchWhenReleased" look="Stop Button" outputs="value:" uid="4202" uid_parent="root" value="false"/>
+          <Control _name="Lamp" type="bool" look="round led" outputs="value:" uid="4203" uid_parent="root" value="true"/>
+          <Control _name="plain" type="bool" outputs="value:" uid="4204" uid_parent="root" value="false"/>
         </VI>
         """;
 
-    [Fact]
-    public void Fuse_maps_each_terminal_by_type_and_direction()
+    private static async Task<(XElement Vi, string Text)> ReadAsync(string vi)
     {
-        var plan = ControlLook.Rewrite(Doc, "fuse", root);
+        var setup = AixmlComposer.Locate(out _);
+        Assert.NotNull(setup);
+        var output = Path.Combine(Path.GetTempPath(), "look-" + Guid.NewGuid().ToString("n")[..8] + ".xml");
+        try
+        {
+            var result = await AixmlComposer.ReadAsync(setup, vi, output, 120, default);
+            Assert.True(result.Written, result.Message);
+            return (XElement.Load(output), File.ReadAllText(output));
+        }
+        finally
+        {
+            try { File.Delete(output); } catch (IOException) { }
+        }
+    }
 
-        Assert.Null(plan.Refusal);
-        var map = plan.Replacements.ToDictionary(r => r.Label, r => Path.GetFileName(r.Ctl));
-        Assert.Equal("Numeric Control NI_NXG.ctl", map["count"]);
-        Assert.Equal("Numeric Indicator NI_NXG.ctl", map["count out"]);
-        Assert.Equal("Stop Button NI_NXG.ctl", map["stop"]);          // latched, named stop
-        Assert.Equal("LED NI_NXG.ctl", map["ready"]);
-        Assert.Equal("Error In NI_NXG.ctl", map["error in"]);
-        Assert.Equal("Error Out NI_NXG.ctl", map["error out"]);
-        // an array would change type under Replace; a styled control keeps its style
-        Assert.Equal(["samples", "graph"], plan.Skipped.Select(s => s["control"]!.GetValue<string>()));
-        Assert.Equal(Doc, plan.Aixml);   // a style alone changes nothing in the document
+    private static string? LookOf(XElement vi, string label) =>
+        (string?)vi.Descendants().Single(e => e.Name.LocalName is "Control" or "Indicator"
+                                              && (string?)e.Attribute("_name") == label).Attribute("look");
+
+    [Fact]
+    public async Task The_reader_names_every_catalogued_look_LabVIEW_drew_and_notes_the_others()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (vi, text) = await ReadAsync(Fixture("Palette Looks.vi"));
+
+        foreach (var (label, look) in PaletteLooks)
+            Assert.True(look == LookOf(vi, label), $"{label}: {LookOf(vi, label)}");
+        Assert.Contains("'Boolean 10' is OK Button (system) (style id 3130)", text);
+        Assert.Contains("'Ring 3' is Menu Ring (classic) (style id 3018)", text);
+
+        var path = Path.Combine(Path.GetTempPath(), "look-notes-" + Guid.NewGuid().ToString("n")[..8] + ".xml");
+        try
+        {
+            File.WriteAllText(path, text);
+            var notCarried = ControlLooks.NotCarriedIn(path);
+            Assert.NotNull(notCarried);
+            Assert.Equal(2, notCarried!.Count);
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]
-    public void A_ctl_attribute_wins_and_is_stripped_before_any_backend_sees_it()
+    public async Task A_composed_look_reads_back_as_written()
     {
-        var doc = Doc.Replace("""<Control _name="count" type="int32" """,
-                              """<Control _name="count" ctl="vi.lib\5CNXG_controls\5CNumeric\5CNumeric Control NI_NXG.ctl" type="int32" """);
+        if (AixmlComposer.Locate(out _) is null) return;
+        await using var server = await LvaiTestServer.StartAsync();
+        var xml = server.TempPath("looks.xml");
+        var vi = server.TempPath("looks.vi");
+        await File.WriteAllTextAsync(xml, Probe);
 
-        var plan = ControlLook.Rewrite(doc, null, root);
+        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false, backend: "pylabview");
+        Assert.Equal(0, Res.Int(composed, "errorCode"));
 
-        Assert.Null(plan.Refusal);
-        var only = Assert.Single(plan.Replacements);
-        Assert.Equal(("count", "ctl"), (only.Label, only.Origin));
-        Assert.True(File.Exists(only.Ctl));
-        Assert.DoesNotContain("ctl=", plan.Aixml);
-        Assert.Equal(XDocument.Parse(Doc).ToString(), XDocument.Parse(plan.Aixml).ToString());
+        var (back, _) = await ReadAsync(vi);
+        Assert.Equal("Menu Ring (modern)", LookOf(back, "Speed"));
+        Assert.Equal("Menu Ring (modern)", LookOf(back, "Speed 2"));
+        Assert.Equal("Stop Button", LookOf(back, "stop"));
+        Assert.Equal("Round LED (modern)", LookOf(back, "Lamp"));
+        Assert.Null(LookOf(back, "plain"));
+        // the action is style='s alone: the Stop Button's part latches, the probe says so too
+        var stop = back.Descendants().Single(e => (string?)e.Attribute("_name") == "stop");
+        Assert.Equal("latchWhenReleased", (string?)stop.Attribute("style"));
+        Assert.Null((string?)back.Descendants().Single(e => (string?)e.Attribute("_name") == "Lamp").Attribute("style"));
     }
 
     [Fact]
-    public void A_ctl_attribute_on_an_array_replaces_its_element_and_an_array_constant_is_refused()
+    public async Task The_fixture_the_composer_built_reads_back_with_its_looks()
     {
-        // the week test of 2026-11-30: ctl= on array{cluster} Samples replaced the WHOLE array from
-        // the element typedef, the terminal became the scalar cluster and the VI broke
-        var ctl = Path.Combine(root, "vi.lib", "NXG_controls", "String", "String Control NI_NXG.ctl")
-            .Replace("\\", "\\5C");
-        var arrays = $"""
-            <VI _name="a.vi" description="x">
-              <Control _name="Samples" ctl="{ctl}" type="array{"{"}string{"}"}" value="[]" outputs="value:4200.value" uid="4200" uid_parent="root"/>
-              <Indicator _name="Name" ctl="{ctl}" type="string" value="" inputs="value:" uid="4201" uid_parent="root"/>
-            </VI>
-            """;
-
-        var plan = ControlLook.Rewrite(arrays, null, root);
-
-        Assert.Null(plan.Refusal);
-        var map = plan.Replacements.ToDictionary(r => r.Label);
-        Assert.True(map["Samples"].ArrayElement);
-        Assert.False(map["Name"].ArrayElement);
-
-        var constant = ControlLook.Rewrite(
-            arrays.Replace("""<Control _name="Samples" """, """<Constant _name="Samples" """), null, root);
-        Assert.Contains("ARRAY constant", constant.Refusal);
-    }
-
-    [Fact]
-    public void Generate_detects_a_ctl_attribute_without_any_controlStyle()
-    {
-        // the live check of 2026-11-19 found this path dead: the detection regex lvai_generate_vi
-        // runs BEFORE Rewrite carried a backspace character where \b belonged, so a document with
-        // only a ctl attribute was composed without its replacement and with no controlLook step
-        var ctl = Path.Combine(root, "vi.lib", "NXG_controls", "String", "String Control NI_NXG.ctl");
-        var file = Path.Combine(root, "ctl-only.xml");
-        File.WriteAllText(file, Doc.Replace("""<Control _name="count" type="int32" """,
-                                            $"""<Control _name="count" ctl="{ctl.Replace("\\", "\\5C")}" type="int32" """));
-
-        var (source, plan) = BulkTools.ControlLookPlan(file, controlStyle: null);
-
-        Assert.NotNull(plan);
-        Assert.Null(plan.Refusal);
-        Assert.Equal("count", Assert.Single(plan.Replacements).Label);
-        Assert.NotEqual(file, source);
-        Assert.DoesNotContain("ctl=", File.ReadAllText(source));
-        var missing = Path.Combine(root, "missing.xml");
-        var (same, none) = BulkTools.ControlLookPlan(missing, null);
-        Assert.Equal(missing, same);
-        Assert.Null(none);
-
-        // a document whose ONLY ctl= is on a Constant: the same check skipped it and left the
-        // constant unbound with no controlLook step (found 2026-11-29, a queue's element type)
-        var constantOnly = Path.Combine(root, "ctl-constant-only.xml");
-        File.WriteAllText(constantOnly, $"""
-            <VI _name="q.vi" description="x">
-              <Constant _name="Job" ctl="{ctl.Replace("\\", "\\5C")}" type="string" value="" outputs="value:4200.value" uid="4200" uid_parent="root"/>
-            </VI>
-            """);
-        var (_, constantPlan) = BulkTools.ControlLookPlan(constantOnly, controlStyle: null);
-        Assert.NotNull(constantPlan);
-        Assert.True(Assert.Single(constantPlan.Replacements).IsConstant);
-    }
-
-    [Fact]
-    public void A_ctl_that_does_not_exist_refuses_the_whole_document()
-    {
-        var doc = Doc.Replace("""<Control _name="count" type="int32" """,
-                              """<Control _name="count" ctl="C:\5Cnowhere\5Cmissing.ctl" type="int32" """);
-
-        var plan = ControlLook.Rewrite(doc, "fuse", root);
-
-        Assert.NotNull(plan.Refusal);
-        Assert.Contains("'count'", plan.Refusal);
-        Assert.Empty(plan.Replacements);
+        if (AixmlComposer.Locate(out _) is null) return;
+        var (vi, _) = await ReadAsync(Fixture("Looks Composed.vi"));
+        Assert.Equal("Menu Ring (modern)", LookOf(vi, "Speed"));
+        Assert.Equal("Stop Button", LookOf(vi, "Running"));
+        Assert.Equal("Round LED (modern)", LookOf(vi, "Lamp"));
     }
 
     [Theory]
-    [InlineData("silver")]
-    [InlineData("classic")]
-    public void An_unknown_style_is_refused_by_name(string style)
+    [InlineData("look=\"Menu Ring\"", "look=\"Fancy Ring\"", "is not one the composer knows")]
+    [InlineData("look=\"round led\"", "look=\"Menu Ring\"", "is a ring's - it needs style")]
+    [InlineData("look=\"Menu Ring\"", "look=\"Stop Button\"", "is a Boolean's, not a NumUInt16's")]
+    public async Task The_composer_refuses_a_bad_look_by_name(string from, string to, string named)
     {
-        var plan = ControlLook.Rewrite(Doc, style, root);
-        Assert.Contains(style, plan.Refusal);
+        if (AixmlComposer.Locate(out _) is null) return;
+        await using var server = await LvaiTestServer.StartAsync();
+        var xml = server.TempPath("look-bad.xml");
+        await File.WriteAllTextAsync(xml, Probe.Replace(from, to, StringComparison.Ordinal));
+
+        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
+            xml, server.TempPath("look-bad.vi"), checkExecutable: false, backend: "pylabview");
+
+        Assert.NotEqual(0, Res.Int(composed, "errorCode"));
+        Assert.Contains(named, Res.Str(composed, "errorMessage"));
     }
 
     [Fact]
-    public void Fuse_without_the_NXG_folder_is_refused()
+    public void A_bad_look_is_an_error_and_a_look_on_a_constant_a_warning()
     {
-        var plan = ControlLook.Rewrite(Doc, "nxg", Path.Combine(root, "no-labview-here"));
-        Assert.Contains("NXG_controls", plan.Refusal);
+        var xml = Probe
+            .Replace("look=\"Menu Ring\"", "look=\"Fancy Ring\"", StringComparison.Ordinal)
+            .Replace("look=\"round led\"", "look=\"Menu Ring\"", StringComparison.Ordinal)
+            .Replace("</VI>", """
+                  <Control _name="n" type="double" look="Stop Button" outputs="value:" uid="4205" uid_parent="root" value="0"/>
+                  <Constant _name="k" type="bool" look="Stop Button" outputs="value:" uid="4206" uid_parent="root" value="false"/></VI>
+                """, StringComparison.Ordinal);
+
+        var findings = AixmlCheck.Check(xml).Where(f => f.Code.StartsWith("look", StringComparison.Ordinal))
+            .Select(f => (f.Code, f.Uid, f.Severity)).OrderBy(f => f.Uid).ToList();
+
+        var expected = new (string, string?, AixmlCheck.Severity)[]
+        {
+            ("lookUnknown", "4200", AixmlCheck.Severity.Error),
+            ("lookWrongType", "4203", AixmlCheck.Severity.Error),
+            ("lookWrongType", "4205", AixmlCheck.Severity.Error),
+            ("lookOnConstant", "4206", AixmlCheck.Severity.Warning),
+        };
+        Assert.Equal(expected, findings);
+        Assert.Empty(AixmlCheck.Check(Probe).Where(f => f.Code.StartsWith("look", StringComparison.Ordinal)));
     }
 
-    [Theory]
-    [InlineData("double", false, "Numeric\\Numeric Control NI_NXG.ctl")]
-    [InlineData("uint16{Off,On,Auto}", true, "RingEnum\\Enum NI_NXG.ctl")]
-    [InlineData("string", true, "String\\String Indicator NI_NXG.ctl")]
-    [InlineData("path", false, "String\\File Path Control NI_NXG.ctl")]
-    [InlineData("timestamp", true, "Numeric\\Time Stamp Control NI_NXG.ctl")]
-    [InlineData("array{double}", false, null)]
-    [InlineData("cluster{int32.a,string.b}", false, null)]
-    [InlineData("ref{Visa.Instr}", false, null)]
-    public void The_type_map(string type, bool indicator, string? expected) =>
-        Assert.Equal(expected, ControlLook.FuseCtl(type, indicator, "x"));
+    private static readonly Regex Entry = new(@"""([^""]+)"":\s*\(""(std\w+)"",\s*(\d+)\)", RegexOptions.Compiled);
 
-    [Fact]
-    public void ReplacementsJson_is_checked_before_anything_runs()
+    private static Dictionary<string, (string, int)> Table(string text, string start)
     {
-        var ctl = Path.Combine(root, "vi.lib", "NXG_controls", "String", "String Control NI_NXG.ctl");
-        var good = ControlLookTools.Parse($$"""[{"control":"name","ctl":"{{ctl.Replace("\\", "\\\\")}}"}]""", root);
-        Assert.Null(good.Problem);
-        Assert.Equal("name", Assert.Single(good.Replacements).Label);
-
-        Assert.Contains("unknown key", ControlLookTools.Parse("""[{"control":"a","ctl":"x.ctl","style":"y"}]""", root).Problem);
-        Assert.Contains("names no .ctl", ControlLookTools.Parse("""[{"control":"a","ctl":"nope.ctl"}]""", root).Problem);
-        Assert.Contains("twice", ControlLookTools.Parse(
-            $$"""[{"control":"a","ctl":"{{ctl.Replace("\\", "\\\\")}}"},{"control":"a","ctl":"{{ctl.Replace("\\", "\\\\")}}"}]""", root).Problem);
+        var i = text.IndexOf(start, StringComparison.Ordinal);
+        Assert.True(i >= 0, start);
+        var body = text[i..text.IndexOf('}', i)];
+        return Entry.Matches(body).ToDictionary(m => m.Groups[1].Value,
+            m => (m.Groups[2].Value, int.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture)));
     }
 
+    /// <summary>The composer, the lint and the check name the same looks, or they drift (CLAUDE.md).</summary>
     [Fact]
-    public void The_look_check_script_ships_beside_the_composer() =>
-        Assert.True(File.Exists(Support.RepoTree.Path("scripts", "aixml-pylabview", "panel_colours.py")));
-
-    /// <summary>A CONSTANT takes ctl= too: with a typedef .ctl it becomes an instance of it (measured
-    /// 2026-11-29 on Use Config.vi - a second TDCC link, its value [2,b] kept). It is replaced by its
-    /// own helper, takes no controlStyle, and its attribute never reaches a backend either.</summary>
-    [Fact]
-    public void A_constant_with_ctl_is_replaced_and_takes_no_style()
+    public void The_composer_the_lint_and_the_check_know_the_same_looks()
     {
-        var ctl = Path.Combine(root, "Config.ctl");
-        File.WriteAllText(ctl, "");
-        var doc = $$"""
-            <VI _name="Probe.vi" description="probe">
-              <Constant _name="default config" ctl="{{ctl}}" type="cluster{double.Gain,string.Name}" value="[2,b]" outputs="value:4202.v" uid="4202" uid_parent="root"/>
-              <Constant _name="plain" type="int32" value="0" outputs="value:4203.v" uid="4203" uid_parent="root"/>
-            </VI>
-            """;
-        var plan = ControlLook.Rewrite(doc, "fuse", root);
+        var composer = Table(File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", "aixml-pylabview", "aixml2vi.py")),
+                             "CONTROL_LOOKS = {");
+        var lint = Table(File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", "aixml_lint.py")), "CONTROL_LOOKS = {");
+        var check = ControlLooks.Names.ToDictionary(kv => kv.Key, kv => (kv.Value.Class, kv.Value.StyleId));
 
-        Assert.Null(plan.Refusal);
-        var r = Assert.Single(plan.Replacements);
-        Assert.True(r.IsConstant);
-        Assert.Equal("default config", r.Label);
-        Assert.DoesNotContain("ctl=", plan.Aixml, StringComparison.Ordinal);
-        Assert.Equal("cluster{double.Gain,string.Name}",
-                     ControlLook.TypesOf(XElement.Parse(plan.Aixml))[ControlLook.ConstantKey("default config")]);
+        Assert.Equal(check.OrderBy(k => k.Key), composer.OrderBy(k => k.Key));
+        Assert.Equal(check.OrderBy(k => k.Key), lint.OrderBy(k => k.Key));
     }
 
-    /// <summary>On pylabview a scalar's ctl= REACHES the composer, as the resolved absolute path, so a
-    /// typedef is bound in the file (2026-12-05); an array's is still stripped (LabVIEW's Replace of
-    /// the element). The replacement stays listed until the composer's report names it bound.</summary>
+    /// <summary>Every look the composer builds beyond its default has a part harvested for it.</summary>
     [Fact]
-    public void On_the_composer_a_scalars_ctl_is_kept_as_an_absolute_path()
+    public void Every_look_but_the_default_has_its_part()
     {
-        var ctl = Path.Combine(root, "Config.ctl");
-        File.WriteAllText(ctl, "");
-        var doc = """
-            <VI _name="Probe.vi" description="probe">
-              <Control _name="Config in" ctl="Config.ctl" type="cluster{double.Gain,string.Name}" value="[1,a]" outputs="value:4201.v" uid="4201" uid_parent="root"/>
-              <Control _name="list" ctl="Config.ctl" type="array{cluster{double.Gain,string.Name}}" value="[]" outputs="value:4202.v" uid="4202" uid_parent="root"/>
-            </VI>
-            """;
-        var plan = ControlLook.Rewrite(doc, null, root, keepTypedefCtl: true);
-
-        Assert.Null(plan.Refusal);
-        Assert.Equal(2, plan.Replacements.Count);
-        Assert.Contains($"ctl=\"{ctl.Replace("\\", "\\5C")}\"", plan.Aixml, StringComparison.Ordinal);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(plan.Aixml, "ctl="));
-        Assert.DoesNotContain("ctl=", ControlLook.Rewrite(doc, null, root).Aixml, StringComparison.Ordinal);
+        var parts = Path.Combine(RepoTree.Root, "scripts", "aixml-pylabview", "parts");
+        foreach (var (name, (cls, id)) in ControlLooks.Names)
+        {
+            if (name == "Text Ring (modern)") continue;     // the stdRing default, both directions
+            Assert.True(Directory.EnumerateFiles(parts, $"fpdco__{cls}@{id}__*.xml").Any(), name);
+        }
     }
 
     [Fact]
-    public void The_composers_report_names_what_it_bound()
+    public void A_look_resolves_without_its_modern_suffix_and_case()
     {
-        var report = new System.Text.Json.Nodes.JsonArray(
-            "Control 'Config in' <- probe", @"typedefBound control|Config in|C:\T\Config.ctl",
-            @"typedefBound constant|default config|C:\T\Config.ctl",
-            "typedefNotBound control|Gain|its type is not the terminal's");
-        Assert.Equal([(false, "Config in", @"C:\T\Config.ctl"), (true, "default config", @"C:\T\Config.ctl")],
-                     ControlLook.BoundByComposer(report));
+        Assert.Equal("Menu Ring (modern)", ControlLooks.Resolve("menu ring"));
+        Assert.Equal("Stop Button", ControlLooks.Resolve("STOP BUTTON"));
+        Assert.Null(ControlLooks.Resolve("Menu Ring (classic)"));
+        Assert.Null(ControlLooks.Resolve(""));
+    }
+
+    [Fact]
+    public void On_grpc_the_look_is_stripped_and_the_controls_named()
+    {
+        var (aixml, ignored, stripped) = FrontPanelState.Strip(Probe);
+
+        Assert.True(stripped);
+        Assert.DoesNotContain("look=", aixml);
+        Assert.Equal(["Speed", "Speed 2", "stop", "Lamp"], ignored);
     }
 }

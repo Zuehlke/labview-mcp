@@ -152,6 +152,7 @@ internal static class AixmlCheck
         CheckExecTrailer(xml, findings);
         CheckWindowTrailer(xml, findings);
         CheckFrontPanelState(root, findings);
+        CheckLook(root, findings);
         CheckPrimitiveForConstant(root, findings);
         CheckErrorStatusUnbundled(root, findings);
         CheckReservedRange(elements, findings);
@@ -1497,6 +1498,47 @@ internal static class AixmlCheck
         static string Squash(string s) => Regex.Replace(s.ToLowerInvariant(), "[^a-z]", "");
         static long Pixels(string v) => long.TryParse(v, System.Globalization.NumberStyles.AllowLeadingSign,
             System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : long.MaxValue;
+    }
+
+    /// <summary>
+    /// <c>look=</c> (<see cref="ControlLooks"/>, issue #186): the composer REFUSES a look it does not
+    /// know, a Boolean's look on another type and a ring's look on a control that is no ring
+    /// (<c>style="Ring"</c> with <c>items=</c>) - each an error here first. On a Constant it is
+    /// ignored: a warning. Kept equal to aixml_lint.check_look.
+    /// </summary>
+    private static void CheckLook(XElement root, List<Finding> findings)
+    {
+        foreach (var el in root.Descendants().Where(e => e.Name.LocalName is "Control" or "Indicator" or "Constant"))
+        {
+            if ((string?)el.Attribute(ControlLooks.Attribute) is not { } raw) continue;
+            var uid = (string?)el.Attribute("uid");
+            var name = UnescapeAixml((string?)el.Attribute("_name") ?? "");
+            var tag = el.Name.LocalName;
+            if (tag == "Constant")
+            {
+                findings.Add(new Finding(Severity.Warning, "lookOnConstant",
+                    $"Constant '{name}' carries look=\"{raw}\": the composer builds a look on a front-panel Control "
+                    + "or Indicator only and ignores it here. Remove it.", uid));
+                continue;
+            }
+            if (ControlLooks.Resolve(UnescapeAixml(raw)) is not { } look)
+            {
+                findings.Add(new Finding(Severity.Error, "lookUnknown",
+                    $"{tag} '{name}': look=\"{raw}\" is not a look the composer knows - it refuses the whole "
+                    + $"document. Known looks: {ControlLooks.Known}. Omit look= for the default.", uid));
+                continue;
+            }
+            var type = ((string?)el.Attribute("type") ?? "").Trim();
+            if (ControlLooks.Names[look].Class == "stdBool" && type != "bool")
+                findings.Add(new Finding(Severity.Error, "lookWrongType",
+                    $"{tag} '{name}': look=\"{look}\" is a Boolean's look, on type {type} - the composer refuses "
+                    + "the whole document.", uid));
+            else if (ControlLooks.Names[look].Class == "stdRing" && (string?)el.Attribute("style") != "Ring"
+                     && (el.Attribute("items") is null || type.Contains('{')))
+                findings.Add(new Finding(Severity.Error, "lookWrongType",
+                    $"{tag} '{name}': look=\"{look}\" is a ring's look and needs style=\"Ring\" with items= - the "
+                    + "composer refuses the whole document.", uid));
+        }
     }
 
     /// <summary>

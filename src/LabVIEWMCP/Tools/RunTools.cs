@@ -107,7 +107,7 @@ internal sealed class RunTools(LvaiConnection connection)
             [{"control":"Card Simulator","value":"true"},{"control":"User Input","value":"23456"}].
             Each is written with Value (Signaling) after runForMs, signalGapMs apart; the snapshot
             follows the last. A LATCHED boolean is PRESSED (key focus + space bar on its panel) on
-            pylabview; on grpc it is refused (Error 1193). A path takes its text. A failed signal makes
+            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring or enum an item name or its number. A failed signal makes
             `ok` false (`signals.errorCode`).
             """)]
         string? signalsJson = null,
@@ -666,10 +666,10 @@ internal sealed class RunTools(LvaiConnection connection)
                 return Json.Error("unknownControl",
                     $"'{name}' is not a control on this VI's panel, so nothing ran.",
                     new { viPath = full, controls = panel.Where(i => !i.Indicator).Select(i => i.Name) });
-            var value = ComValues.FromText(text, control.Type, out var problem);
+            var value = ComValues.FromText(text, control.SetType, out var problem);
             if (value is null)
                 return Json.Error("inputNotConvertible",
-                    $"'{name}' ({control.Type}): {problem}. Nothing ran.", new { viPath = full });
+                    $"'{name}' ({control.SetType}): {problem}. Nothing ran.", new { viPath = full });
             inputs.Add(new LabViewCom.Input(name, value, text));
         }
 
