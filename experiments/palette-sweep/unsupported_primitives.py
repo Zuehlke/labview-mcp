@@ -33,6 +33,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 COMPOSER = os.path.join(REPO, "scripts", "aixml-pylabview")
 sys.path.insert(0, COMPOSER)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "experiments", "aixml-without-grpc"))
 import aixml2vi  # noqa: E402
 import lvheap  # noqa: E402
 
@@ -98,7 +100,37 @@ def main(argv):
 
     no_part = sorted((r for r in pal if r not in parts), key=lambda r: (sorted(pal[r])[0], r))
     no_name = sorted(r for r in pal if r in parts and r not in known)
-    ok = [r for r in pal if r in parts and r in known]
+    candidates = [r for r in pal if r in parts and r in known]
+    # WIRED: a Control of its own type on every input, an Indicator on every output - composed
+    # only, no LabVIEW (learn_primitives.verify loads them too). A primitive whose terminal types
+    # the composer cannot put on a panel or a wire is no gap of the primitive but of the TYPE
+    import concurrent.futures
+    import learn_primitives as lp
+    _, terms = aixml2vi.load_names()
+    inv_known = {int(r): n for n, r in by_name.items()}
+
+    def wired(r):
+        probe, why = lp.wired_probe(r, inv_known[r], lp.part_terminals(r, terms), "w_%d.vi" % r)
+        if probe is None:
+            return r, why
+        src = os.path.join(work, "w_%d.xml" % r)
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(probe)
+        code, log = lp.compose(src, src[:-4] + ".vi")
+        return r, (log.splitlines()[-1].replace("UNSUPPORTED: ", "") if code else None)
+
+    with concurrent.futures.ThreadPoolExecutor(8) as ex:
+        probed = dict(ex.map(wired, candidates))
+    # a terminal with NO type in the part is polymorphic - typed by what is wired to it (Add,
+    # Index Array ...); a probe of the part's own types cannot test it, so it is not counted
+    # - but a terminal whose part DOES hold a type the reader cannot name (IrDA's IrdaNetConn,
+    # Bluetooth's BluetoothCon, Refnum to Path's refnum) is a type gap, not polymorphism
+    def untyped(r):
+        root = ET.parse(os.path.join(COMPOSER, "parts", "prim__%d.xml" % r)).getroot()
+        return all(t.get("Type") != "Refnum" for t in root.find("types"))
+    poly = {r for r, why in probed.items() if why and "type None not carried" in why and untyped(r)}
+    type_gap = {r: why for r, why in probed.items() if why and r not in poly}
+    ok = [r for r in candidates if r not in type_gap]
 
     # nodes NI's code uses that are no palette Function record, and the composer refuses alone
     nodes = [html.unescape(l.strip()) for l in open(os.path.join(HERE, "node-names.txt"), encoding="utf-8") if l.strip()]
@@ -127,14 +159,22 @@ def main(argv):
          "| primitives on LabVIEW's palettes | %d |" % len(pal),
          "| composable (part and name) | %d |" % len(ok),
          "| **no part** (never harvested) | %d |" % len(no_part),
-         "| **part, but the composer knows no name for it** | %d |" % len(no_name), "",
-         "\"NI examples\" is the number of NI example VIs that use the node (census.json); 0 means no",
-         "shipping example does, which is also why no part was ever harvested.", ""]
+         "| **part, but the composer knows no name for it** | %d |" % len(no_name),
+         "| **part and name, but a terminal TYPE does not compose** | %d |" % len(type_gap),
+         "| of the composable: polymorphic, typed only by wiring (not probed) | %d |" % len(poly), "",
+         "\"NI examples\" is the number of NI example VIs that use the node (census.json). Parts and",
+         "names of primitives no example uses come from LabVIEW itself (`learn_primitives.py`).", ""]
     L += ["## Part harvested, name missing - the cheapest to close", "",
           "The part is in `parts/`, but no name table maps a name to the primResID, so a `<Node _name=...>`",
           "is refused as \"not a primitive this prototype knows\". A name row (and its terminal names)",
           "would make them composable.", "", "| primResID | name | palette | NI examples |", "|---:|---|---|---:|"]
     L += ["| %d | %s | %s | %d |" % (r, names.get(r, "?"), sorted(pal[r])[0], uses(names.get(r, ""))) for r in no_name]
+    L += ["", "## Part and name, but a terminal type does not compose", "",
+          "Composed WIRED - a Control of its own type on each input, an Indicator on each output. The",
+          "primitive is not the gap: its terminal type is, on a panel or a wire.", "",
+          "| primResID | name | palette | composer |", "|---:|---|---|---|"]
+    L += ["| %d | %s | %s | %s |" % (r, names.get(r, "?"), sorted(pal[r])[0], type_gap[r].replace("|", "/"))
+          for r in sorted(type_gap)]
     L += ["", "## No part", "", "Grouped by palette; the part has to be harvested from a VI that holds the primitive.", "",
           "| palette | primitives (primResID) | NI examples |", "|---|---|---:|"]
     groups = collections.defaultdict(list)
@@ -152,8 +192,8 @@ def main(argv):
           sorted(other, key=lambda x: -uses(x[0]))]
     with open(out_md, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
-    print("palette %d, ok %d, no part %d, part without name %d, other nodes %d -> %s" % (
-        len(pal), len(ok), len(no_part), len(no_name), len(other), out_md))
+    print("palette %d, ok %d, no part %d, part without name %d, type gap %d, other nodes %d -> %s" % (
+        len(pal), len(ok), len(no_part), len(no_name), len(type_gap), len(other), out_md))
 
 
 if __name__ == "__main__":

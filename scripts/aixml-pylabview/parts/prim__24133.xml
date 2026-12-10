@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/24133" source="donor_24133.vi"><types><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="# of cache levels" /></types><heap><SL__arrayElement class="prim" uid="54">
+        <termList elements="1">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(0, 0, 14, 32)</termBounds>
+              <primIndex>554</primIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>24133</primResID>
+        <primIndex>554</primIndex>
+        </SL__arrayElement>
+      </heap></part>

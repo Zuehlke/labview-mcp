@@ -1,0 +1,16 @@
+<VI _name="HarvestedNodeTemplatesRun.vi" description="Node templates harvested from NI's examples on 2026-12-10 (harvest_templates.py --corpus), run: Build Map with two pairs read back by Look In Map, and Build Cluster Array of two elements counted by Array Size.">
+  <FreeLabel comment="Harvested node templates with known answers" uid="4200" uid_parent="root"/>
+  <Control _name="key a" type="string" value="alpha" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="value a" type="double" value="1.5" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Control _name="key b" type="string" value="beta" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Control _name="value b" type="double" value="2.5" outputs="value:4204.v" uid="4204" uid_parent="root"/>
+  <Control _name="lookup" type="string" value="beta" outputs="value:4205.v" uid="4205" uid_parent="root"/>
+  <Node _name="Build Map" inputs="key:4201.v,value:4202.v,key:4203.v,value:4204.v" outputs="map:4210.m" uid="4210" uid_parent="root"/>
+  <Node _name="Look In Map" inputs="map:4210.m,key:4205.v,default value:" outputs="value:4220.v,key not found?:4220.n" uid="4220" uid_parent="root"/>
+  <Indicator _name="found value" type="double" value="0" inputs="value:4220.v" uid="4221" uid_parent="root"/>
+  <Indicator _name="key not found?" type="bool" value="false" inputs="value:4220.n" uid="4222" uid_parent="root"/>
+
+  <Node _name="Build Cluster Array" inputs="component element:4202.v,component element:4204.v" outputs="array of clusters:4230.a" uid="4230" uid_parent="root"/>
+  <Node _name="Array Size" inputs="array:4230.a" outputs="size(s):4231.n" uid="4231" uid_parent="root"/>
+  <Indicator _name="clusters" type="int32" value="0" inputs="value:4231.n" uid="4232" uid_parent="root"/>
+</VI>

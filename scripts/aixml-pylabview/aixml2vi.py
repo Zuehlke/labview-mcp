@@ -923,6 +923,128 @@ def split_field(s):
 
 ENUM_BASE = {"uint8": "UnitUInt8", "uint16": "UnitUInt16", "uint32": "UnitUInt32"}
 
+DDO_OF_KEY.update({"FixedPoint": "stdNum", "FixedPoint.ov": "stdNum", "UnitFloat64": "stdNum", "UnitFloat32": "stdNum", "UnitInt32": "stdNum", "UnitInt16": "stdNum"})
+
+
+# a numeric WITH A PHYSICAL UNIT: the Unit- type with one PhysUnit per SI base unit (Val1 the base,
+# Val2 the exponent as a u16) - what vi2aixml.unit_text reads, written back. Bases as measured
+# there: 2 s, 3 m, 4 kg, 6 temperature (NI's export: Cdeg). double{m^-3 kg} is base 3 at -3 and
+# base 4 at 1 (NI's Map Collection example, 2026-12-10)
+UNIT_BASE = {"double": "UnitFloat64", "single": "UnitFloat32", "int32": "UnitInt32", "int16": "UnitInt16"}
+
+
+# FIXED POINT with its word lengths: fixed{+/-,16,8} (sign, word length, integer word length) and
+# fixed{+/-,16,8,ov} with the overflow status - LabVIEW's own <+/-, 16, 8> notation. NI's export
+# writes `fixed` bare, its word lengths dropped, so that spelling stays refused. In VCTP:
+# FixedPoint, DataEncoding 1 signed / 0 unsigned, Field1E the word length, Field20 the integer word
+# length, AllocOv the overflow status, and three Ranges (min, max, delta), each a mantissa times
+# 2^(Prop3 - Prop2), Prop2 the mantissa's bit length and Prop1 1 for a negative one - read off
+# LabVIEW's own <+/-, 6, 3>, <+, 10, 4> and <+/-, 32, 16> (2026-12-10). A value is the integer
+# value * 2^(WL - IWL), eight bytes two's complement, then one flag byte with the overflow status.
+FIXED_RE = re.compile(r"fixed\{\s*(\+/-|\+)\s*,\s*(\d+)\s*,\s*(-?\d+)\s*(,\s*ov\s*)?\}$")
+
+
+def fixed_params(tree):
+    return (tree.get("DataEncoding") == "1", int(tree.get("Field1E")), int(tree.get("Field20")),
+            tree.get("AllocOv") == "1")
+
+
+def fixed_literal(tree):
+    signed, wl, iwl, ov = fixed_params(tree)
+    return "fixed{%s,%d,%d%s}" % ("+/-" if signed else "+", wl, iwl, ",ov" if ov else "")
+
+
+def _fixed_range(mant, exp):
+    """One Range element: value = mant * 2^(exp - bits(mant))."""
+    neg = mant < 0
+    bits = 1 if mant in (0, -1) else abs(mant).bit_length()
+    raw = mant & 0xFFFFFFFFFFFFFFFF
+    el = ET.Element("Range", {"Prop1": "1" if neg else "0", "Prop2": str(bits), "Prop3": str(exp)})
+    el.text = "%r (0x%016X)" % (struct.unpack(">d", struct.pack(">Q", raw))[0], raw)
+    return el
+
+
+def fixed_type(text):
+    m = FIXED_RE.match(text.strip())
+    if not m:
+        return None
+    signed, wl, iwl, ov = m.group(1) == "+/-", int(m.group(2)), int(m.group(3)), bool(m.group(4))
+    if not 1 <= wl <= 64:
+        raise Unsupported("fixed point word length %d is outside 1..64" % wl)
+    el = ET.Element("TypeDesc", {"Type": "FixedPoint", "DataVersion": "1", "RangeFormat": "1",
+                                 "DataEncoding": "1" if signed else "0", "DataEndianness": "0",
+                                 "DataUnit": "3", "AllocOv": "1" if ov else "0", "LeftovFlags": "2",
+                                 "Field1E": str(wl), "Field20": str(iwl), "Format": "inline"})
+    if signed:
+        el.append(_fixed_range(-1, iwl))                               # -2^(iwl-1)
+        el.append(_fixed_range((1 << (wl - 1)) - 1, iwl - 1))
+    else:
+        el.append(_fixed_range(0, 1))
+        el.append(_fixed_range((1 << wl) - 1, iwl))
+    el.append(_fixed_range(1, iwl - wl + 1))                           # delta 2^-(wl-iwl)
+    return el
+
+
+def fixed_hex(tree, value):
+    from fractions import Fraction
+    signed, wl, iwl, ov = fixed_params(tree)
+    try:
+        q = Fraction(str(value).strip() or "0")
+    except ValueError:
+        raise _bad_literal(tree, value, "a fixed-point value is a number")
+    raw = round(q * (1 << (wl - iwl)) if wl >= iwl else q / (1 << (iwl - wl)))
+    lo, hi = (-(1 << (wl - 1)), (1 << (wl - 1)) - 1) if signed else (0, (1 << wl) - 1)
+    if not lo <= raw <= hi:
+        raise _bad_literal(tree, value, "outside the range of %s" % fixed_literal(tree))
+    return struct.pack(">Q", raw & 0xFFFFFFFFFFFFFFFF).hex().upper() + ("00" if ov else "")
+
+
+def fixed_text(tree, b, pos):
+    """(decimal text, next position) of a flattened fixed-point value."""
+    from fractions import Fraction
+    signed, wl, iwl, ov = fixed_params(tree)
+    raw = struct.unpack(">Q", b[pos:pos + 8])[0]
+    raw &= (1 << wl) - 1
+    if signed and raw >= 1 << (wl - 1):
+        raw -= 1 << wl
+    q = Fraction(raw) / (1 << (wl - iwl)) if wl >= iwl else Fraction(raw * (1 << (iwl - wl)))
+    d = q.numerator / q.denominator
+    text = repr(d) if Fraction(d) == q else str(q)
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text, pos + 8 + (1 if ov else 0)
+
+
+# the symbol a UNIT LABEL shows per base; temperature's is to be measured (NI's export spells the
+# TYPE Cdeg, which need not be a label LabVIEW accepts)
+UNIT_SYMBOL = {2: "s", 3: "m", 4: "kg", 6: os.environ.get("AIXML2VI_TEMP_UNIT", "K")}
+
+
+def unit_label_text(tree):
+    """`m^-3 kg` for a Unit type's PhysUnits, in base order, exponent 1 bare."""
+    out = []
+    for u in sorted(tree.findall("PhysUnit"), key=lambda u: int(u.get("Val1") or 0)):
+        sym = UNIT_SYMBOL.get(int(u.get("Val1") or -1))
+        if sym is None:
+            return None
+        e = int(u.get("Val2") or 1)
+        e = e - 0x10000 if e >= 0x8000 else e
+        out.append(sym if e == 1 else "%s^%d" % (sym, e))
+    return " ".join(out)
+
+
+def phys_units(text):
+    """[(base, exponent)] of `m^-3 kg`, or None when a name is no measured base."""
+    import vi2aixml
+    by_name = {v: k for k, v in vi2aixml.PHYS_UNITS.items()}
+    out = []
+    for tok in text.split():
+        mt = re.fullmatch(r"([A-Za-z]+)(?:\^(-?\d+))?", tok)
+        if not mt or mt.group(1) not in by_name:
+            return None
+        out.append((by_name[mt.group(1)], int(mt.group(2) or 1)))
+    return sorted(out) or None
+
 
 # AIXML's refnum kind -> VCTP's RefType, for the refnums that hold a data type
 REFNUM_CONTAINERS = {"Queue": "Queue", "UserEvent": "UserEvent", "Notifier": "NotifierRef",
@@ -1108,6 +1230,12 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
                 kid = type_tree(t, lab, _top=False)
             kid.set("ref.Flags", "0x%04X" % int(flag, 16))
             el.append(kid)
+    elif m and m.group(1) == "fixed" and m.group(2) is None and fixed_type(aixml_type) is not None:
+        el = fixed_type(aixml_type)
+    elif m and m.group(1) in UNIT_BASE and m.group(2) is None and phys_units(m.group(3)):
+        el = ET.Element("TypeDesc", {"Type": UNIT_BASE[m.group(1)], "Prop1": "0", "Format": "inline"})
+        for base, exp in phys_units(m.group(3)):
+            ET.SubElement(el, "PhysUnit", {"Val1": str(base), "Val2": str(exp & 0xFFFF)})
     elif m and m.group(1) in ENUM_BASE and m.group(2) is None:
         # an enum is the unit-typed integer with one EnumLabel per item (measured: UnitUInt16
         # with Off/On/Auto for uint16{Off,On,Auto})
@@ -1490,6 +1618,9 @@ WIRE_SAFE = {"Boolean", "String", "Path", "LVVariant", "Void", "NumInt8", "NumIn
              # t99, 2026-10-10: DAQmx terminal / physical channel / old DAQ channel tags and a
              # picture wired control -> indicator, no insanity, values through
              "Tag", "Picture",
+             # t260, 2026-12-10: fixed{+/-,16,8} control and constant through Add, To Fixed-Point
+             # into fixed{+,10,4}, To Double Precision Float - values exact, no insanity
+             "FixedPoint",
              # t104: Transpose 2D Array's sub-array between two Reshape Arrays, values through
              "SubArray"}
 
@@ -2542,6 +2673,12 @@ def timestamp_hex(text, tree=None):
 
 def _const_value(tree, value):
     t = tree.get("Type")
+    if t == "FixedPoint":
+        return fixed_hex(tree, value)
+    if t.startswith("Unit") and tree.find("PhysUnit") is not None:
+        # a numeric with a unit holds its value in SI BASE units, flattened as the plain number
+        # (NI's Map Collection example: 9.9999999999999995e-07 for 1 mg/L as kg m^-3)
+        t = "Num" + t[4:]
     if t in ("Cluster", "Array", "Map", "Set") or t in ENUM_BASE.values():
         return _flat(tree, value)
     if isinstance(value, list):
@@ -2650,10 +2787,19 @@ def load_names():
         seen = int(row[2]) if len(row) > 2 and row[2].isdigit() else 0
         if name not in prim_by_name or seen > prim_by_name[name][1]:
             prim_by_name[name] = (rid, seen)
+    # LabVIEW's OWN names (labview.rsc, block DNm#; learn_primitives.py), last: a name the tables
+    # above already map keeps its primResID, so only primitives nothing else named come from here
+    # - the 134 palette primitives no NI example uses, among them (2026-12-10)
+    # ONLY where a prim part exists: DNm# names every node class too (Build Array, Bundle, Property
+    # Node, Format Into File ...), and 57 such names of NI's code would have turned from the
+    # composer's own node templates into "primitives" (`nm not in self.prim_by_name` decides it)
+    for row in _tsv(os.path.join(HERE, "primitive-names-labview.tsv")):
+        if os.path.exists(os.path.join(HERE, "parts", "prim__%s.xml" % row[0])):
+            prim_by_name.setdefault(unescape(html.unescape(row[1])), (row[0], 0))
     terms = {}
     for row in _tsv(os.path.join(TABLES, "terminal-names.tsv")):
         terms[(row[0], row[2])] = unescape(html.unescape(row[3]))
-    for extra in ("terminal-names-learned.tsv", "terminal-names-extra.tsv"):
+    for extra in ("terminal-names-learned.tsv", "terminal-names-extra.tsv", "terminal-names-labview.tsv"):
         for row in _tsv(os.path.join(HERE, extra)):
             terms.setdefault((row[0], row[2]), unescape(html.unescape(row[3])))
     return {n: r for n, (r, _) in prim_by_name.items()}, terms
@@ -3464,6 +3610,11 @@ class Composer:
             key, _ = self.pick("%s/%s/" % (prefix, ddo_class), want, other, tkey)
         if key is None and is_enum(tree):
             key, _ = self.pick("%s/%s/" % (prefix, ddo_class), want, other, "UnitUInt16")
+        if key is None and tkey == "FixedPoint.ov" and prefix == "const":
+            # a CONSTANT with the overflow status takes the plain fixed-point part retyped: it
+            # loaded executable and To Double Precision Float read 1.5 (2026-12-10); controls and
+            # indicators have parts of their own - see lvheap.type_key
+            key, _ = self.pick("%s/%s/" % (prefix, ddo_class), want, other, "FixedPoint")
         if key is None:
             raise Unsupported("no %s part for %s (%s)" % (prefix, ddo_class, t))
         holder, donor_types, src = self.instantiate(key)
@@ -3509,6 +3660,8 @@ class Composer:
             # the cluster's direction
             self._direction(ddo, is_ind)
         self._set_label(ddo, name)
+        if tree.find("PhysUnit") is not None:
+            self._set_unit_label(ddo, tree)
         # the object's own type is retyped; what it holds inside (a waveform control's t0, dt and
         # Y, a timestamp's boolean part) keeps the donor's - all of them retyped, pylabview
         # could not even parse the waveform's numeric parts
@@ -7227,7 +7380,13 @@ class Composer:
 
     # ---- template nodes: heap nodes harvested with each terminal named (harvest_templates.py)
     CA_OPS = {"Add": 0, "Multiply": 0x10000, "AND": 0x20000, "OR": 0x30000, "XOR": 0x40000}
-    GROWABLE = {"Merge Errors", "Concatenate Strings", "Compound Arithmetic", "Format Into String"}
+    # Build Map, Build Cluster Array, Merge Signals: templates harvested from NI's examples on
+    # 2026-12-10. Build Map on its three-pair template with the third pair unwired loaded BROKEN,
+    # all three wired executable - the Concatenate Strings case below, so they grow and shrink too
+    GROWABLE = {"Merge Errors", "Concatenate Strings", "Compound Arithmetic", "Format Into String",
+                "Build Map", "Build Cluster Array", "Merge Signals"}
+    # inputs that grow in PAIRS (key, value, key, value): restacked one kind at a time they overlap
+    PAIRED_GROWABLE = {"Build Map"}
 
     def _templates(self, name):
         if not hasattr(self, "_tcache"):
@@ -7480,6 +7639,8 @@ class Composer:
                     dl.set("elements", str(len(dl)))
         tl.set("elements", str(len(tl)))
         for base, before in grown.items():
+            if name in self.PAIRED_GROWABLE:
+                break
             self._restack_growable(node, tl, before, [t for kk, t in by_key.items() if grow_base(kk) == base])
 
         def donor(t):
@@ -12770,6 +12931,23 @@ class Composer:
     # examples, the panel font being the diagram's (LabVIEW.ini FPFont "0" 13, Segoe UI). The donor's
     # box was kept until 2026-10-12, so `sample count` showed as `sample` and `source` as `sourc`.
     FP_LABEL_PAD = 4
+
+    @staticmethod
+    def _set_unit_label(ddo, tree):
+        """The UNIT LABEL (part 65) of a numeric with a unit: the part keeps its donor's - "ft" on
+        the parts cut from NI's Numeric with Units.vi, which showed a composed metre control in
+        feet. Written as the AIXML unit, the SI base units the value is held in."""
+        import vi2aixml
+        text = unit_label_text(tree)
+        for part in ddo.find("partsList"):
+            if part.get("class") == "label" and part.findtext("partID") == "65":
+                txt = part.find("textRec/text")
+                if txt is not None and text:
+                    txt.text = '"%s"' % text
+                    b = part.find("bounds")
+                    if b is not None:
+                        t, l, bt, _ = lvheap.parse_bounds(b.text)
+                        b.text = lvheap.fmt_bounds((t, l, bt, l + int(-(-text_width(text) // 1)) + 4))
 
     @staticmethod
     def _set_label(ddo, name):

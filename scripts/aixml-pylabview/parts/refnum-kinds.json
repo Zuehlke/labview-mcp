@@ -24,6 +24,64 @@
    "wire": "t242",
    "evidence": "New TLS Configuration -> Make TLS Configuration Immutable -> Close TLS Configuration, error code 0, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
    "type": "t243"
+  },
+  {
+   "literal": "TDMSFile",
+   "refType": "TDMSFile",
+   "lvName": "TDMSFileRefnum",
+   "wire": "t247",
+   "evidence": "TDMS In Memory Open -> TDMS Flush -> TDMS Stop Asynchronous Reads -> TDMS Advanced Synchronous Write -> TDMS Get Asynchronous Write Status -> TDMS Advanced Asynchronous Write -> TDMS Get Asynchronous Write Status (Data Ref) -> TDMS Get Asynchronous Read Status (Data Ref) -> TDMS Start Asynchronous Reads -> TDMS Get Asynchronous Read Status -> TDMS Configure Asynchronous Writes (Data Ref) -> TDMS List Contents -> TDMS Reserve File Size -> TDMS Advanced Asynchronous Read -> TDMS Configure Asynchronous Reads (Data Ref) -> TDMS In Memory Read Bytes -> TDMS Set Next Write Position -> TDMS Configure Asynchronous Reads -> TDMS Advanced Synchronous Read -> TDMS Set Next Read Position -> TDMS Set Channel Information -> TDMS Configure Asynchronous Writes -> TDMS Write -> TDMS Set Properties -> TDMS Get Properties -> TDMS Read -> TDMS Close, error code -68001, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t248"
+  },
+  {
+   "literal": "ByteStream",
+   "refType": "ByteStream",
+   "lvName": "ByteStreamRefnum",
+   "wire": "t253",
+   "evidence": "Read from Text File -> Flush File -> Get File Position -> Get File Size -> Set File Size -> Set File Position -> Write to Text File -> Close File, error code 1430, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t254"
+  },
+  {
+   "literal": "Occurrence",
+   "refType": "Occurrence",
+   "lvName": "OccurrenceRefnum",
+   "wire": "t255",
+   "evidence": "Generate Occurrence -> Set Occurrence, error code None, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t256"
+  },
+  {
+   "literal": "DataSocket",
+   "refType": "DataSocket",
+   "lvName": "DataSocketRefnum",
+   "wire": "t245",
+   "type": "t246",
+   "evidence": "DataSocket Open -> DataSocket Read -> DataSocket Close, error code 54, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)"
+  },
+  {
+   "literal": "IrdaNetConn",
+   "refType": "IrdaNetConn",
+   "lvName": "IrdaNetConnRefnum"
+  },
+  {
+   "literal": "BlueTooth",
+   "refType": "BluetoothCon",
+   "lvName": "BlueToothRefnum"
+  },
+  {
+   "literal": "PythonSession",
+   "refType": "35",
+   "lvName": "PythonSessionRefnum",
+   "wire": "t249",
+   "type": "t250",
+   "evidence": "Open Python Session -> Close Python Session, error code 1664, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)"
+  },
+  {
+   "literal": "MATLABSession",
+   "refType": "37",
+   "lvName": "MATLABSessionRefnum",
+   "wire": "t251",
+   "type": "t252",
+   "evidence": "Open MATLAB Session -> Close MATLAB Session, error code 1732, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)"
   }
  ]
 }

@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/5562" source="donor_5562.vi"><types><TypeDesc Type="Boolean" Format="inline" Label="overflow?" /><TypeDesc Type="FixedPoint" DataVersion="1" RangeFormat="1" DataEncoding="1" DataEndianness="0" DataUnit="3" AllocOv="1" LeftovFlags="2" Field1E="32" Field20="16" Format="inline" Label="FXP"><Range Prop1="1" Prop2="1" Prop3="16">nan (0xFFFFFFFFFFFFFFFF)</Range>
+        <Range Prop1="0" Prop2="31" Prop3="15">1.0609978949885705e-314 (0x000000007FFFFFFF)</Range>
+        <Range Prop1="0" Prop2="1" Prop3="-15">4.9406564584124654e-324 (0x0000000000000001)</Range>
+        </TypeDesc><TypeDesc Type="FixedPoint" DataVersion="1" RangeFormat="1" DataEncoding="1" DataEndianness="0" DataUnit="3" AllocOv="1" LeftovFlags="2" Field1E="32" Field20="16" Format="inline" Label="FXP"><Range Prop1="1" Prop2="1" Prop3="16">nan (0xFFFFFFFFFFFFFFFF)</Range>
+        <Range Prop1="0" Prop2="31" Prop3="15">1.0609978949885705e-314 (0x000000007FFFFFFF)</Range>
+        <Range Prop1="0" Prop2="1" Prop3="-15">4.9406564584124654e-324 (0x0000000000000001)</Range>
+        </TypeDesc></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>4</objFlags>
+        <termList elements="3">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(1)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(12, 16, 24, 32)</termBounds>
+              <primIndex>545</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(2)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(0, 16, 12, 32)</termBounds>
+              <primIndex>545</primIndex>
+              <parmIndex>1</parmIndex>
+              <inplace>3</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <objFlags>65540</objFlags>
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(0, 0, 12, 16)</termBounds>
+              <primIndex>545</primIndex>
+              <parmIndex>3</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>5562</primResID>
+        <primIndex>545</primIndex>
+        </SL__arrayElement>
+      </heap></part>

@@ -587,6 +587,13 @@ def type_key(tree):
         return "Array%s.%s" % (dims if dims > 1 else "", type_key(elem[0]) if elem else "?")
     if t == "Tag":
         return "Tag." + (tree.get("TagType") or "?")
+    if t == "FixedPoint" and tree.get("AllocOv") == "1":
+        # a fixed-point number WITH its overflow status is another panel object: LabVIEW's control
+        # carries part 117 (the overflow LED) where the plain one has 119, and the plain part
+        # retyped loaded as "how did we get here without a BDHeap?". Its StdNumMin/Max/Inc are an
+        # object (class 551) whose first field LabVIEW writes EMPTY - pylabview wrote it back as one
+        # byte until the stdint-empty-field patch (patches.json, 2026-12-10)
+        return "FixedPoint.ov"
     if t == "Refnum":
         # a VI Server, VISA, user-event and class refnum are different objects behind one Type:
         # the parts once filed as plain "Refnum" were four kinds under one key (2026-10-10)

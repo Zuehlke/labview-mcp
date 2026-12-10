@@ -525,6 +525,11 @@ ref{LV.VI}                                     VI refnum
 ref{UDClassInst}                               reference to a user-defined class instance
 ref{TCPNetConn} | ref{UDPNetConn}              TCP / UDP connection (pylabview; NI's spelling unmeasured)
 ref{TLSNetworkConfig}                          TLS configuration (pylabview; every bare kind: parts/refnum-kinds.json)
+ref{TDMSFile} | ref{ByteStream} | ref{Occurrence} TDMS file, file refnum, occurrence (pylabview)
+ref{DataSocket} | ref{PythonSession} | ref{MATLABSession}  (pylabview)
+fixed{+/-,16,8} | fixed{+,10,4}   FIXED POINT: sign (+/- or +), word length, integer word length - LabVIEW's <+/-, 16, 8>; value in decimal; NI's export writes `fixed` bare and drops the lengths, which no backend composes (pylabview)
+fixed{+/-,16,8,ov}   the same WITH overflow status (pylabview)
+double{m} | double{m^-3 kg} | double{Cdeg}   a number with a PHYSICAL UNIT: SI base units (s, m, kg; Cdeg = the temperature base), exponent after ^, space between; value in base units (pylabview)
 tag{14}                                        IO name control (a DAQmx physical channel)
 map{string.Name,variant.Value}                 MAP: key type, value type (pylabview only)
 set{string}                                    SET: element type (pylabview only)

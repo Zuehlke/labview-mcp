@@ -1,0 +1,11 @@
+<VI _name="T254 Byte Stream Refnum Type.vi" description="A ByteStream refnum as an indicator, a control and a constant.">
+  <Node _name="Read from Text File" uid="4210" uid_parent="root" inputs="prompt (Open existing file):6000.v,error in:,count:6001.v,file (use dialog):6002.v" outputs="error out:,cancelled:,text:,refnum out:4210.refnum out"/>
+  <Indicator _name="ByteStream out" inputs="value:4210.refnum out" type="ref{ByteStream}" uid="4220" uid_parent="root"/>
+  <Control _name="ByteStream in" outputs="value:4230.value" type="ref{ByteStream}" uid="4230" uid_parent="root"/>
+  <Node _name="Close File" uid="4240" uid_parent="root" inputs="error in:,refnum:4230.value" outputs="error out:,path:"/>
+  <Constant _name="refnum" outputs="value:4250.value" type="ref{ByteStream}" uid="4250" uid_parent="root"/>
+  <Node _name="Close File" uid="4260" uid_parent="root" inputs="error in:,refnum:4250.value" outputs="error out:,path:"/>
+  <Control _name="prompt (Open existing file) 6000" outputs="value:6000.v" type="string" uid="6000" uid_parent="root"/>
+  <Control _name="count 6001" outputs="value:6001.v" type="int32" uid="6001" uid_parent="root"/>
+  <Control _name="file (use dialog) 6002" outputs="value:6002.v" type="path" uid="6002" uid_parent="root"/>
+</VI>

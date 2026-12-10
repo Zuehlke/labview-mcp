@@ -229,7 +229,9 @@ def aixml_type(tree):
         return "string{utf8}"
     k = lvheap.type_key(tree)
     if t == "FixedPoint":
-        return "fixed"      # NI's export writes a fixed-point number bare, its word lengths dropped
+        # NI's export writes `fixed` bare, its word lengths dropped; ours keeps them
+        # (aixml2vi.fixed_literal: fixed{+/-,16,8}, 2026-12-10)
+        return aixml2vi.fixed_literal(tree)
     if k and k.startswith("Unit"):
         base = TYPE_TO_AIXML.get("Num" + k[4:])
         if base is None:
@@ -400,6 +402,8 @@ def _flat_decode(tree, b, pos):
             v, pos = _flat_decode(k, b, pos)
             parts.append(v)
         return "[%s]" % ",".join(parts), pos
+    if t == "FixedPoint":
+        return aixml2vi.fixed_text(tree, b, pos)
     if t and t.startswith("Unit"):
         t = "Num" + t[4:]
     if t == "Boolean":

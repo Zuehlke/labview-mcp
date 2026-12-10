@@ -1,0 +1,12 @@
+<VI _name="FormatIntoFileScanRun.vi" description="Format Into File writes a number into a file and Scan From File reads it back - the Format Into File template LabVIEW made fully wired (learn_templates.py), the Scan From File one harvested from NI's example (2026-12-10).">
+  <FreeLabel comment="Write a number, read it back" uid="4200" uid_parent="root"/>
+  <Control _name="file" type="path" value="C:\5Ctemp\5Caixml-no-grpc\5Cout\5Ct258_number.txt" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="number" type="double" value="2.5" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Constant _name="format string" type="string" value="%12.3f" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Node _name="Format Into File" inputs="format string:4203.v,input file:4201.v,error in:,input 1:4202.v" outputs="output file refnum:,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Constant _name="scan format" type="string" value="%f" outputs="value:4211.v" uid="4211" uid_parent="root"/>
+  <Constant _name="default value 1" type="double" value="0" outputs="value:4212.v" uid="4212" uid_parent="root"/>
+  <Node _name="Scan From File" inputs="format string:4211.v,input file:4201.v,error in:4210.e,default value 1:4212.v" outputs="output file refnum:,error out:4220.e,output 1:4220.x" uid="4220" uid_parent="root"/>
+  <Indicator _name="read back" type="double" value="0" inputs="value:4220.x" uid="4221" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4220.e" uid="4222" uid_parent="root"/>
+</VI>

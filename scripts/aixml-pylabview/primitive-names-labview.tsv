@@ -1,0 +1,890 @@
+# primResID -> name, as LabVIEW names the primitive: resource\labview.rsc, block DNm#.
+# Written by experiments/palette-sweep/learn_primitives.py tables; do not edit. Read LAST
+# by aixml2vi.load_names - a name another table maps keeps that primResID.
+primResID	name
+1044	Complex To Re/Im
+1045	Complex To Polar
+1046	Re/Im To Complex
+1047	Polar To Complex
+1048	Complex Conjugate
+1049	Sign
+1050	Add
+1051	Subtract
+1052	Multiply
+1053	Divide
+1054	Absolute Value
+1055	Round To Nearest
+1056	Quotient & Remainder
+1057	Increment
+1058	Decrement
+1059	Reciprocal
+1060	Square Root
+1061	And
+1062	Or
+1063	Exclusive Or
+1064	Not
+1069	Negate
+1070	Random Number (0-1)
+1071	Not And
+1072	Not Or
+1073	Not Exclusive Or
+1074	Scale By Power Of 2
+1075	Round Toward -Infinity
+1076	Round Toward +Infinity
+1077	Path To String
+1078	String To Path
+1079	Cast Unit Bases
+1080	Implies
+1081	Logical Shift
+1082	Rotate
+1083	First Call?
+1084	DataSocket Open
+1085	DataSocket Close
+1086	DataSocket Read
+1087	DataSocket Write
+1088	Resource Index
+1102	Equal?
+1103	Greater Or Equal?
+1104	Less Or Equal?
+1105	Not Equal?
+1108	Max & Min
+1110	Greater?
+1111	Less?
+1112	Empty String/Path?
+1113	Equal To 0?
+1114	Greater Or Equal To 0?
+1115	Less Or Equal To 0?
+1116	Not Equal To 0?
+1117	Greater Than 0?
+1118	Less Than 0?
+1119	Decimal Digit?
+1120	Sort 1D Array
+1123	Hex Digit?
+1124	Printable?
+1125	White Space?
+1126	Lexical Class
+1127	In Range and Coerce
+1128	Not A Number/Path/Refnum?
+1129	Octal Digit?
+1140	To Byte Integer
+1141	To Word Integer
+1142	To Long Integer
+1143	To Unsigned Byte Integer
+1144	To Unsigned Word Integer
+1145	To Unsigned Long Integer
+1146	To Single Precision Float
+1147	To Double Precision Float
+1149	To Extended Precision Float
+1150	Mantissa & Exponent
+1151	To Single Precision Complex
+1152	To Double Precision Complex
+1154	To Extended Precision Complex
+1155	To Quad Integer
+1156	To Unsigned Quad Integer
+1160	Flatten To String
+1161	Unflatten From String
+1162	Swap Bytes
+1163	Swap Words
+1164	Flatten To String
+1165	Unflatten From String
+1166	Type Cast
+1167	Boolean To (0,1)
+1168	Array To Cluster
+1169	Cluster To Array
+1170	Split Number
+1171	Join Numbers
+1180	Number To Decimal String
+1181	Number To Hexadecimal String
+1182	Number To Octal String
+1183	Number To Engineering String
+1184	Decimal String To Number
+1185	Hexadecimal String To Number
+1186	Octal String To Number
+1187	Fract/Exp String To Number
+1188	To Upper Case
+1189	To Lower Case
+1200	Sine
+1201	Cosine
+1202	Tangent
+1203	Secant
+1204	Cosecant
+1205	Cotangent
+1206	Inverse Sine
+1207	Inverse Cosine
+1208	Inverse Tangent
+1209	Natural Logarithm
+1210	Logarithm Base 10
+1211	Exponential
+1212	Power Of 10
+1213	Power Of X
+1214	Hyperbolic Sine
+1215	Hyperbolic Cosine
+1216	Hyperbolic Tangent
+1217	Inverse Hyperbolic Sine
+1218	Inverse Hyperbolic Cosine
+1219	Inverse Hyperbolic Tangent
+1220	Sine & Cosine
+1221	Natural Logarithm (Arg +1)
+1222	Exponential (Arg) -1
+1223	Power Of 2
+1224	Logarithm Base X
+1225	Logarithm Base 2
+1227	Sinc
+1228	Inverse Tangent (2 Input)
+1300	Tick Count (ms)
+1302	Wait (ms)
+1303	Get Date/Time In Seconds
+1308	Date/Time To Seconds
+1309	Seconds To Date/Time
+1327	Wait Until Next ms Multiple
+1328	Wait For Front Panel Activity
+1329	Generate Front Panel Activity
+1340	One Button Dialog
+1341	Two Button Dialog
+1350	Stop
+1352	Quit LabVIEW
+1353	Control Help Window
+1354	Get Help Window Status
+1355	Control Online Help
+1402	New Directory
+1403	Open File
+1404	New File
+1405	Close File
+1406	Flush File
+1407	Read File
+1408	Write File
+1409	Seek
+1410	EOF
+1411	Lock Range
+1412	Access Rights
+1413	File/Directory Info
+1414	Volume Info
+1415	Move
+1416	Copy
+1417	Delete
+1418	List Folder
+1419	Build Path
+1420	Strip Path
+1421	Path Type
+1422	Array of Strings to Path
+1423	Path to Array of Strings
+1424	Refnum to Path
+1425	VI Library
+1426	Current VI's Path
+1427	Default Directory
+1429	File Dialog
+1430	Open Device
+1431	Write Device
+1432	Read Device
+1433	Device Control/Status
+1434	Type and Creator
+1435	Temporary Directory
+1502	String Length
+1503	String Subset
+1505	Number To Exponential String
+1506	Number To Fractional String
+1510	Pick Line
+1511	Append True/False String
+1512	Format Value
+1516	Select
+1531	Index String Array
+1532	Match First String
+1533	Match True/False String
+1534	Scan Value
+1535	Match Pattern
+1536	Rotate String
+1537	Reverse String
+1538	Search/Split String
+1539	Spreadsheet String To Array
+1540	Array To Spreadsheet String
+1600	Get Date/Time String
+1603	Size Handle
+1604	Handle Peek
+1605	Handle Poke
+1606	Rotate Left With Carry
+1607	Rotate Right With Carry
+1608	String To Byte Array
+1609	Byte Array To String
+1610	Request Deallocation
+1700	Generate Occurrence
+1701	Wait on Occurrence
+1702	Set Occurrence
+1710	IP To String
+1711	String To IP
+1712	TCP Wait On Listener
+1713	TCP Close Connection
+1714	TCP Write
+1715	TCP Open Connection
+1716	TCP Read
+1717	TCP Create Listener
+1718	TCP Flattened Read
+1719	TCP Flattened Write
+1720	TCP Flex Read
+1721	TCP Flex Write
+1722	Wait For Activity
+1723	UDP Open
+1724	UDP Read
+1725	UDP Write
+1726	UDP Close
+1727	UDP Multicast Open
+1730	New TLS Configuration
+1731	Start TLS
+1732	Accept TLS
+1733	Load Private Key Into Memory
+1734	Load Certificates Into Memory
+1735	Add Private Key To TLS Configuration
+1736	Add Trusted Certificate To TLS Configuration
+1737	Make TLS Configuration Immutable
+1738	Add Entropy
+1739	Re-accept TLS
+1740	TLS Connection?
+1741	Close TLS Configuration
+1809	Array Size
+1814	Number To Boolean Array
+1815	Boolean Array To Number
+1830	String to Shared Variable
+1831	Shared Variable to String
+1900	Reverse 1D Array
+1901	Search 1D Array
+1902	Transpose 2D Array
+1903	Add Array Elements
+1904	Multiply Array Elements
+1905	Interpolate 1D Array
+1906	Rotate 1D Array
+1907	Array Max & Min
+1908	Split 1D Array
+1909	Threshold 1D Array
+1910	Or Array Elements
+1911	And Array Elements
+1912	Swap Vector Element
+1920	Property Node
+1921	Old VISA Open
+1922	VISA Close
+1923	VISA Find Resource
+1924	VISA Status Description
+1925	VISA Read
+1926	VISA Write
+1927	VISA Clear
+1928	VISA Read STB
+1929	VISA Assert Trigger
+1930	VISA In 16
+1931	VISA Out 16
+1932	VISA Map Address
+1933	VISA Unmap Address
+1934	VISA Peek 16
+1935	VISA Poke 16
+1936	VISA In 8
+1937	VISA Out 8
+1938	VISA Peek 8
+1939	VISA Poke 8
+1940	VISA Disable Event
+1941	VISA Discard Events
+1942	VISA Enable Event
+1943	VISA Wait on Event
+1944	VISA In 32
+1945	VISA Out 32
+1946	VISA Move In 8
+1947	VISA Move Out 8
+1948	VISA Move In 16
+1949	VISA Move Out 16
+1950	GPIB Write
+1951	GPIB Read
+1952	Wait for GPIB RQS
+1953	GPIB Trigger
+1954	GPIB Clear
+1955	GPIB Serial Poll
+1956	GPIB Misc
+1957	GPIB Initialization
+1958	GPIB Wait
+1959	GPIB Status
+1960	AllSpoll
+1961	DevClear
+1962	DevClearList
+1963	EnableLocal
+1964	EnableRemote
+1965	FindLstn
+1966	FindRQS
+1967	MakeAddr
+1968	PassControl
+1969	PPoll
+1970	PPollConfig
+1971	PPollUnconfig
+1972	RcvRespMsg
+1973	ReadStatus
+1974	Receive
+1975	ReceiveSetup
+1976	ResetSys
+1977	Send
+1978	SendCmds
+1979	SendDataBytes
+1980	SendIFC
+1981	SendList
+1982	SendLLO
+1983	SendSetup
+1984	SetRWLS
+1985	SetTimeOut
+1986	TestSRQ
+1987	TestSys
+1988	Trigger
+1989	TriggerList
+1990	WaitSRQ
+1991	VISA Move In 32
+1992	VISA Move Out 32
+1993	VISA Lock
+1994	VISA Unlock
+1995	VISA Peek 32
+1996	VISA Poke 32
+1997	VISA Mem Alloc
+1998	VISA Mem Free
+1999	Call Chain
+2000	Stacked Sequence
+2001	Case Structure
+2002	For Loop
+2003	While Loop
+2004	Formula Node
+2005	Numeric Constant
+2006	False Constant
+2007	String Constant
+2008	Ring Constant
+2009	Path Constant
+2010	TDMS Write
+2011	TDMS Read
+2012	TDMS Open
+2013	TDMS Close
+2014	TDMS Set Properties
+2015	TDMS Get Properties
+2016	TDMS List Contents
+2017	TDMS Flush
+2018	TDMS Write IP
+2019	TDMS Defragment
+2020	TDMS Refnum To File ID
+2021	TDMS Advanced Open
+2022	TDMS Set Channel Information
+2023	TDMS Reserve File Size
+2024	TDMS Configure Asynchronous Writes
+2025	TDMS Set Next Write Position
+2026	TDMS Advanced Synchronous Write
+2027	TDMS Configure Asynchronous Reads
+2028	TDMS Start Asynchronous Reads
+2029	TDMS Advanced Synchronous Read
+2030	TDMS Stop Asynchronous Reads
+2031	TDMS Get Asynchronous Write Status
+2032	TDMS Advanced Close
+2033	TDMS Set Next Read Position
+2034	TDMS Get Asynchronous Read Status
+2035	TDMS Advanced Asynchronous Write
+2036	TDMS Advanced Asynchronous Read
+2037	Not a Shared Variable
+2038	Listbox Symbol Ring Constant
+2039	Error Ring Constant
+2040	Concatenate Strings
+2041	Build Array
+2042	Index Array
+2044	Array Subset
+2045	Interleave 1D Arrays
+2046	Decimate 1D Array
+2047	Build Cluster Array
+2048	Unbundle
+2049	Bundle
+2050	Code Interface Node
+2051	Case
+2052	Event Structure
+2053	Initialize Array
+2054	Diagram Disable Structure
+2055	Reshape Array
+2056	Index & Bundle Cluster Array
+2057	Bundle By Name
+2058	Unbundle By Name
+2059	Convert Unit
+2060	Global Variable
+2061	Local Variable
+2062	Call Library Function Node
+2063	Tag Attribute Ring
+2064	Conditional Disable Structure
+2065	Register For Events
+2066	Build Waveform
+2067	Get Waveform Components
+2068	Time Stamp Constant
+2069	Flat Sequence
+2070	Array Constant
+2071	Cluster Constant
+2073	Create User Event
+2074	Generate User Event
+2075	Destroy User Event
+2076	Unregister For Events
+2078	Register Event Callback
+2079	Script Node
+2080	Scan From String
+2081	Format Into String
+2082	Scan From File
+2083	Format Into File
+2084	Static VI Reference
+2085	DAQ Channel Name Constant
+2086	VISA USB Control In
+2087	VISA USB Control Out
+2088	Combo Box Constant
+2089	Shared Variable Constant
+2090	Enum Constant
+2091	VI Server Reference
+2093	DAQmx Device Name Constant
+2094	Class Specifier Constant
+2095	MATLAB script node
+2096	Property Node
+2098	HiQ Script
+2099	Control & Simulation Loop
+2102	Event Data Node
+2103	Event Filter Node
+2104	Inline C Node
+2105	Flat Sequence Frame
+2116	DAQmx Scale Name Constant
+2117	DAQmx Terminal Constant
+2118	DAQmx Physical Channel Constant
+2119	DAQmx Analog Trigger Source Constant
+2120	Color Box Constant
+2121	DAQmx Switch Constant
+2123	CAN Interface Constant
+2124	CAN Channel Constant
+2130	Polymorphic VI Selector
+2131	Build Waveform
+2132	Get Waveform Components
+2133	Build Digital Data
+2134	Get Digital Data Components
+2135	Flush Event Queue
+2140	VISA In 64
+2141	VISA Out 64
+2142	VISA Peek 64
+2143	VISA Poke 64
+2144	VISA Move In 64
+2145	VISA Move Out 64
+2146	VISA Memory Allocation Ex
+2147	Merge Errors
+2150	TDMS Advanced Asynchronous Write (Data Ref)
+2151	TDMS Advanced Asynchronous Read (Data Ref)
+2152	TDMS Configure Asynchronous Writes (Data Ref)
+2153	TDMS Configure Asynchronous Reads (Data Ref)
+2154	TDMS Get Asynchronous Write Status (Data Ref)
+2155	TDMS Get Asynchronous Read Status (Data Ref)
+2156	TDMS In Memory Open
+2157	TDMS In Memory Close
+2158	TDMS In Memory Read Bytes
+2159	TDMS Delete Data
+2194	Fork
+2195	Join
+2196	Region
+2197	Junction
+2198	State
+2199	Multirate Structure
+2200	Compound Arithmetic
+2201	Expression Node
+2250	Generate User-Defined Trace Event
+2300	VISA Refnum to Session
+2301	VISA Set I/O Buffer Size
+2302	VISA Flush I/O Buffer
+2303	VISA Move
+2304	VISA GPIB Control REN
+2305	VISA VXI Cmd or Query
+2306	Refnum to Session
+2307	Session to Refnum
+2308	VISA Open
+2309	VISA Assert Interrupt Signal
+2310	VISA Assert Utility Signal
+2311	VISA Map Trigger
+2312	VISA Unmap Trigger
+2313	VISA Read To File
+2314	VISA Write From File
+2315	VISA GPIB Command
+2316	VISA GPIB Control ATN
+2317	VISA GPIB Pass Control
+2318	VISA GPIB Send IFC
+2319	Register Session
+2320	Unregister Session
+2322	FPGA Refnum to Session
+2350	Merge Signals
+2351	Split Signals
+2352	While Loop
+2353	Feedback Node
+2354	Call Parent Class Method
+2357	MathScript Node
+2358	Line of Script
+2360	In Place Element Structure
+2361	Array Index / Replace Elements
+2362	Unbundle / Bundle Elements
+2363	Variant To / From Element
+2364	In Place In / Out Element
+2365	Waveform Unbundle / Bundle Elements
+2366	Data Value Reference Read / Write Element
+2367	Array Split / Replace Subarrays
+2368	Variant Attribute Get / Replace
+2369	Map Get / Replace Value
+2370	Target Structure
+2371	Race Structure
+2372	Closure Structure
+2373	Type Specialization Structure
+2400	Always Copy
+2401	Swap Values
+2402	Coerce To Type
+2403	IsDebuggingActive
+2404	DecomposeVariant
+2405	RecomposeVariant
+2406	DecomposeLockDataValRef
+2407	RecomposeUnlockDataValRef
+2408	New Data Value Reference
+2409	Delete Data Value Reference
+2410	Leak Variant Value Reference
+2411	Unleak Variant Value Reference
+2412	ArrayMemInfo
+2413	To Probe String
+2414	Type Of
+2415	Type Error
+2416	Assert Structural Type Match
+2417	Type Must Be Array
+2418	Type Must Be Cluster
+2420	ArraysToBlocks
+2421	BlocksToArrays
+2450	Collection Size
+2451	Empty Collection?
+2452	Insert Into Set
+2453	Remove From Set
+2454	Element of Set?
+2455	Read Set Max & Min
+2456	Insert Into Map
+2457	Remove From Map
+2458	Look In Map
+2459	Read Map Max & Min Keys
+2460	Set Constant
+2461	Map Constant
+2462	Build Set
+2463	Build Map
+2464	Assert Structural Type Mismatch
+2999	Local Variable Object Reference
+3135	Bitpack to Array
+3136	Unbitpack from Array
+3420	IVI Logical Name Constant
+3421	VISA Resource Name Constant
+3430	DAQmx Channel Name Constant
+3434	DAQmx Task Name Constant
+3440	FieldPoint IO Point Constant
+3449	Motion Resource Constant
+3471	CAN Task Constant
+3472	Shared Variable
+3473	Shared Variable Constant
+3478	Variable Name Constant
+3479	Variable Name
+3492	Python Object Refnum Constant
+3900	Invoke Node
+3901	Call By Reference
+3902	Growable Node with Header
+3903	Constructor Node
+3904	Constructor Node
+3905	External Function Node
+3906	MathScript Call By Reference
+3908	Start Asynchronous Call
+3909	Wait On Asynchronous Call
+3910	Replace Array Subset
+3911	Insert Into Array
+3912	Delete From Array
+3913	Replace Substring
+3914	Search and Replace String
+3915	Add
+3916	Subtract
+3917	Multiply
+3918	Divide
+5560	To Time Stamp
+5561	To Fixed-Point
+5562	Clear Fixed-Point Overflow Status
+5563	Remove Fixed-Point Overflow Status
+5564	Include Fixed-Point Overflow Status
+5565	Fixed-Point Overflowed?
+5566	Fixed-Point to Integer Cast
+5567	Integer to Fixed-Point Cast
+5570	Timed Loop
+5572	Timed Sequence Frame
+5573	Timed Sequence
+5690	Dynamic FPGA Interface Cast
+5691	Open Dynamic Bitfile Reference
+8000	Automation Open
+8001	Automation Close
+8002	To OLE Variant
+8003	Variant To Data
+8010	Open VI Reference
+8011	Close Reference
+8012	Open Application Reference
+8013	Open VI Object Reference
+8014	New VI
+8015	New VI Object
+8016	To More Specific Class
+8017	To More Generic Class
+8018	Preserve Run-Time Class
+8050	Open/Create/Replace File
+8051	Read from Binary File
+8052	Close File
+8053	Copy
+8054	Open/Create/Replace Datalog
+8055	Create Folder
+8056	Delete
+8057	Deny Access
+8058	File Dialog
+8059	Flush File
+8061	Get Datalog Position
+8062	Get File Position
+8063	Get File Size
+8064	Get Number of Records
+8065	Get Permissions
+8066	Get Type and Creator
+8067	Get Volume Info
+8068	Move
+8069	Read Datalog
+8070	Read from Text File
+8072	Set Datalog Position
+8073	Set File Position
+8074	Set File Size
+8075	Set Number of Records
+8076	Set Permissions
+8077	Set Type and Creator
+8078	Write to Binary File
+8079	Write Datalog
+8080	Write to Text File
+8081	File Dialog
+8082	File/Directory Info
+8083	List Folder
+8100	Format Date/Time String
+8101	Scan String For Tokens
+8102	IVI New Session
+8103	IVI Delete Session
+8200	Empty Variant
+8201	To Variant
+8202	Flattened String To Variant
+8203	Variant To Flattened String
+8204	Set Variant Attribute
+8205	Get Variant Attribute
+8206	Delete Variant Attribute
+8207	Set Waveform Attribute
+8208	Get Waveform Attribute
+8209	Delete Waveform Attribute
+8400	Flatten To XML
+8401	Unflatten From XML
+8402	Flatten To XML
+8500	Build Matrix
+8501	Get Matrix Diagonal
+8502	Get Matrix Elements
+8503	Get Submatrix
+8504	Set Matrix Diagonal
+8505	Set Matrix Elements
+8506	Set Submatrix
+8507	Matrix Size
+8508	Resize Matrix
+8509	Transpose Matrix
+9000	Current VI's Menubar
+9001	Get Menu Selection
+9002	Enable Menu Tracking
+9003	Insert Menu Items
+9004	Delete Menu Items
+9005	Get Menu Item Info
+9006	Set Menu Item Info
+9007	Get Menu Short Cut Info
+9008	Select Menu Item
+9020	MATLAB script
+9021	HiQ-Script
+9101	Obtain Notifier
+9102	Release Notifier
+9103	Get Notifier Status
+9104	Send Notification
+9105	Wait on Notification
+9106	Wait on Notification from Multiple
+9107	Cancel Notification
+9108	Obtain Queue
+9109	Release Queue
+9110	Get Queue Status
+9111	Enqueue Element
+9112	Preview Queue Element
+9113	Dequeue Element
+9114	Flush Queue
+9129	Enqueue Element At Opposite End
+9130	Lossy Enqueue Element
+9131	Wait on Notification with Notifier History
+9132	Wait on Notification from Multiple with Notifier History
+9140	IrDA Create Listener
+9141	IrDA Discover
+9142	IrDA Open Connection
+9143	IrDA Wait On Listener
+9144	IrDA Close Connection
+9145	IrDA Read
+9146	IrDA Write
+9147	Bluetooth Wait On Listener
+9148	Bluetooth Close Connection
+9149	Bluetooth Read
+9150	Bluetooth Write
+9151	Bluetooth Create Listener
+9152	Bluetooth Discover
+9153	Bluetooth Open Connection
+9154	Get Drag Drop Data
+9155	Lookup Channel Probe
+11131	element
+11132	element
+11133	array
+11134	input variable
+11135	input param
+11136	cluster
+11137	array
+11138	array of clusters
+11139	string
+11140	value
+11141	input
+11142	appended array
+11143	output array
+11144	output array
+11145	subarray
+11146	default value 
+11147	input 
+11148	VISA resource name in
+11149	read attribute
+11150	time stamp
+11151	error in
+11152	output array
+11153	output array
+11154	array w/ subset deleted
+11155	default value 
+11156	input 
+11157	(col)
+11158	input signal
+11159	combined signal
+11161	error in
+11162	variable
+11163	Get Fixed-Point Components
+11165	error in
+11168	map
+11169	set
+11170	type
+11551	This Application
+11950	Register Events
+11951	Register Event Callback
+12000	LabVIEW Object
+19101	Property
+21814	Shared Variable
+23000	Unpackage Matrix
+23001	Package Matrix
+23050	Inverse Cosecant
+23051	Inverse Secant
+23052	Inverse Cotangent
+23053	Hyperbolic Cosecant
+23054	Hyperbolic Secant
+23055	Hyperbolic Cotangent
+23056	Inverse Hyperbolic Cosecant
+23057	Inverse Hyperbolic Secant
+23058	Inverse Hyperbolic Cotangent
+23059	Square
+23060	Re/Im To Polar
+23061	Polar To Re/Im
+23062	Y-th Root of X
+23063	Empty Array?
+23064	Floating Point Equal
+23065	Sort Array of String
+23066	Text to UTF-8
+23067	Text to UTF-8
+23068	Transpose 1D Array
+23069	System String to UTF-8 String
+23070	UTF-8 String to System String
+23071	Reencode String
+23500	Carriage Return Constant
+23501	Line Feed Constant
+23502	Tab Constant
+23503	Empty String Constant
+23504	Pi
+23505	Pi Multiplied By 2
+23506	Pi Divided By 2
+23507	Reciprocal Of Pi
+23508	Natural Logarithm Of Pi
+23509	Negative Infinity
+23510	Natural Logarithm Base
+23511	Reciprocal Of e
+23512	Base 10 Logarithm Of e
+23513	Natural Logarithm Of 10
+23514	Natural Logarithm Of 2
+23515	Positive Infinity
+23516	Planck's Constant (J/Hz)
+23517	Elementary Charge (C)
+23518	Speed Of Light In Vacuum (m/sec)
+23519	Gravitational Constant (N m2/kg2)
+23520	Avogadro Constant (1/mol)
+23521	Rydberg Constant (1/m)
+23522	Molar Gas Constant (J/(mol K))
+23523	Empty Path Constant
+23524	Not A Path Constant
+23525	End of Line Constant
+23526	Not a Refnum Constant
+23527	Not a Tag
+23528	Machine Epsilon
+23529	Machine Epsilon (EXT)
+23778	Shared Variable
+23779	Open Variable Connection
+23781	Read Variable
+23782	Write Variable
+23783	Close Variable Connection
+23784	Scanned Variable Read
+23785	Direct Variable Read
+23786	Read Variable with Timeout
+23787	Scanned Variable Write
+23788	Direct Variable Write
+23789	Write Variable with Timeout
+23790	Open and Verify Variable Connection
+23791	Open Variable Connection in Background
+23793	Create Network Stream Endpoint
+23794	Destroy Stream Endpoint
+23795	Create Unique Network Stream Endpoint
+23796	Create Stream
+23797	Read Single Element from Stream
+23798	Write Single Element to Stream
+23802	Search Variable Container
+23803	Read Multiple Elements from Stream
+23804	Write Multiple Elements to Stream
+23806	Create Unique Network Stream Writer Endpoint
+23807	Create Unique Network Stream Reader Endpoint
+23808	Flush Stream
+23810	Create Network Stream Writer Endpoint
+23811	Create Network Stream Reader Endpoint
+24000	RT FIFO Create
+24001	RT FIFO Read
+24002	RT FIFO Write
+24003	RT FIFO Delete
+24110	TDMS Write
+24111	TDMS Read
+24112	TDMS Open
+24113	TDMS Close
+24114	TDMS Set Properties
+24115	TDMS Get Properties
+24116	TDMS List Contents
+24117	TDMS Flush
+24118	TDMS Write IP
+24119	TDMS Defragment
+24120	TDMS Refnum To File ID
+24121	Scripting index for TDMS Advanced Open
+24122	TDMS Set Channel Information
+24123	TDMS Reserve File Size
+24124	TDMS Configure Asynchronous Writes
+24125	TDMS Set Next Write Position
+24126	TDMS Advanced Synchronous Write
+24127	TDMS Configure Asynchronous Reads
+24128	TDMS Start Asynchronous Reads
+24129	TDMS Advanced Synchronous Read
+24130	CPU Information
+24131	Current Processor ID
+24132	Data Cache Size
+24133	Number of Cache Levels
+24135	Preallocated Read from Binary File
+24136	TDMS Stop Asynchronous Reads
+24137	TDMS Get Asynchronous Write Status
+24138	TDMS Advanced Close
+24139	TDMS Set Next Read Position
+24140	TDMS Get Asynchronous Read Status
+24141	TDMS Advanced Asynchronous Write
+24142	TDMS Advanced Asynchronous Read
+24201	Flatten To JSON
+24202	Unflatten From JSON
+24203	Set Control Values by Index
+24204	Get Control Values by Index
+24205	Python Node
+24206	Open Python Session
+24207	Close Python Session
+24208	Open MATLAB Session
+24209	Close MATLAB Session
+24210	Call MATLAB Function

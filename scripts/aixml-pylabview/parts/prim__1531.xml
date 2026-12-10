@@ -1,0 +1,45 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/1531" source="donor_1531.vi"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" /><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /></TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>4</objFlags>
+        <termList elements="4">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(1)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(0, 16, 32, 32)</termBounds>
+              <primIndex>121</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(21, 0, 32, 16)</termBounds>
+              <primIndex>121</primIndex>
+              <parmIndex>1</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(11, 0, 21, 16)</termBounds>
+              <primIndex>121</primIndex>
+              <parmIndex>2</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="67">
+            <dco class="parm" uid="65">
+              <typeDesc>TypeID(4)</typeDesc>
+              <termBounds>(0, 0, 11, 16)</termBounds>
+              <primIndex>121</primIndex>
+              <parmIndex>3</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>1531</primResID>
+        <primIndex>121</primIndex>
+        </SL__arrayElement>
+      </heap></part>

@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Merge_Signals/276b014f70" source="&lt;labview&gt;\examples\Express VIs\Express VI - Statistics.vi" node="Merge Signals" ins="input signal|input signal#1|input signal#2" outs="combined signal" mode="" nodeFlags="0"><types><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /></types><heap><SL__arrayElement class="mergeSignal" uid="190">
+                <termList elements="4">
+                  <SL__arrayElement class="term" uid="198" aixml="combined signal">
+                    <objFlags>64</objFlags>
+                    <dco class="mergeSignalDCO" uid="194">
+                      <objFlags>1</objFlags>
+                      <typeDesc>TypeID(153)</typeDesc>
+                      <termBounds>(0, 16, 25, 32)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="191" aixml="input signal">
+                    <objFlags>32832</objFlags>
+                    <dco class="mergeSignalDCO" uid="193">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(154)</typeDesc>
+                      <termBounds>(0, 0, 8, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="197" aixml="input signal#1">
+                    <objFlags>32832</objFlags>
+                    <dco class="mergeSignalDCO" uid="192">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(155)</typeDesc>
+                      <termBounds>(8, 0, 16, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="185" aixml="input signal#2">
+                    <objFlags>32832</objFlags>
+                    <dco class="mergeSignalDCO" uid="184">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(156)</typeDesc>
+                      <termBounds>(16, 0, 24, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  </termList>
+                <bounds>(385, 387, 410, 419)</bounds>
+                <shortCount>8</shortCount>
+                <clumpNum>327683</clumpNum>
+                <dcoList elements="3">
+                  <SL__arrayElement uid="193" />
+                  <SL__arrayElement uid="192" />
+                  <SL__arrayElement uid="184" />
+                  </dcoList>
+                <dcoAgg uid="194" />
+                </SL__arrayElement>
+              </heap></part>

@@ -1,0 +1,8 @@
+<VI _name="T249 Python Session Refnum Kind.vi" description="A PythonSession refnum on a wire, learned by learn_refnum_kind.py: Open Python Session -> Close Python Session.">
+  <Control _name="python version 6000" outputs="value:6000.v" type="string" uid="6000" uid_parent="root"/>
+  <Control _name="python path 6001" outputs="value:6001.v" type="path" uid="6001" uid_parent="root"/>
+  <Node _name="Open Python Session" uid="4210" uid_parent="root" inputs="python version:6000.v,python path:6001.v,error in (no error):" outputs="session out:4210.session out,error out:4210.error out"/>
+  <Node _name="Close Python Session" uid="4220" uid_parent="root" inputs="session in:4210.session out,error in:4210.error out" outputs="error out:4220.error out"/>
+  <Node _name="Unbundle By Name" uid="4230" uid_parent="root" fields="code" inputs="input cluster:4220.error out" outputs="code:4230.code"/>
+  <Indicator _name="code" inputs="value:4230.code" type="int32" uid="4240" uid_parent="root" value="0"/>
+</VI>

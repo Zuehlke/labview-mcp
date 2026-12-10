@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/24132" source="donor_24132.vi"><types><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="cache level (2)" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="total cache size (in bytes)" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="cache entry size (in bytes)" /></types><heap><SL__arrayElement class="prim" uid="54">
+        <termList elements="3">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(0, 0, 8, 16)</termBounds>
+              <primIndex>553</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(0, 16, 8, 32)</termBounds>
+              <primIndex>553</primIndex>
+              <parmIndex>4</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(24, 16, 32, 32)</termBounds>
+              <primIndex>553</primIndex>
+              <parmIndex>7</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>24132</primResID>
+        <primIndex>553</primIndex>
+        </SL__arrayElement>
+      </heap></part>

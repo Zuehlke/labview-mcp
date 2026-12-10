@@ -1,0 +1,42 @@
+<VI _name="LearnedPrimitivesRun.vi" description="Primitives no NI example uses, their parts created by LabVIEW through Replace and their terminal names taken from labview.rsc (learn_primitives.py) - run with values whose answers NI documents: Secant, Octal String To Number, Rotate String, Remove From Set, Collection Size, UTF-8 conversion there and back, Number To Boolean Array.">
+  <FreeLabel comment="Learned primitives with known answers" uid="4200" uid_parent="root"/>
+  <Control _name="x" type="double" value="0" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Secant" inputs="x:4201.v" outputs="1/cos(x):4210.y" uid="4210" uid_parent="root"/>
+  <Indicator _name="sec x" type="double" value="0" inputs="value:4210.y" uid="4211" uid_parent="root"/>
+
+  <Control _name="octal" type="string" value="17" outputs="value:4220.v" uid="4220" uid_parent="root"/>
+  <Node _name="Octal String To Number" inputs="string:4220.v,offset:,default (0uL):" outputs="number:4221.n,offset past number:" uid="4221" uid_parent="root"/>
+  <Indicator _name="octal value" type="uint32" value="0" inputs="value:4221.n" uid="4222" uid_parent="root"/>
+
+  <Control _name="text" type="string" value="abc" outputs="value:4230.v" uid="4230" uid_parent="root"/>
+  <Node _name="Rotate String" inputs="string:4230.v" outputs="first char last:4231.r" uid="4231" uid_parent="root"/>
+  <Indicator _name="rotated" type="string" value="" inputs="value:4231.r" uid="4232" uid_parent="root"/>
+
+  <Control _name="words" type="array{string}" value="[a,b]" outputs="value:4240.a" uid="4240" uid_parent="root"/>
+  <Control _name="remove" type="string" value="a" outputs="value:4241.v" uid="4241" uid_parent="root"/>
+  <Constant _name="no words" type="set{string}" value="" outputs="value:4242.v" uid="4242" uid_parent="root"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" uid="4250" uid_parent="root" label="Insert each word into the set">
+    <Tunnel _id="In1" inputs="value:4240.a" mode="index" outputs="value:4251.w" uid="4251" uid_parent="4250"/>
+    <ShiftReg uid="4255" uid_parent="4250">
+      <Left inputs="value:4242.v" outputs="value:4252.s" uid="4252" uid_parent="4255"/>
+      <Right inputs="value:4256.s" outputs="value:4257.s" uid="4257" uid_parent="4255"/>
+    </ShiftReg>
+    <Node _name="Insert Into Set" inputs="set in:4252.s,element:4251.w" outputs="set out:4256.s,already included?:" uid="4256" uid_parent="4250"/>
+  </Structure>
+  <Node _name="Remove From Set" inputs="set in:4257.s,element:4241.v" outputs="set out:4260.s,not included?:4260.n" uid="4260" uid_parent="root"/>
+  <Node _name="Collection Size" inputs="collection:4260.s" outputs="size:4261.z" uid="4261" uid_parent="root"/>
+  <Indicator _name="not included?" type="bool" value="false" inputs="value:4260.n" uid="4262" uid_parent="root"/>
+  <Indicator _name="size after remove" type="int32" value="0" inputs="value:4261.z" uid="4263" uid_parent="root"/>
+
+  <Control _name="plain" type="string" value="Grad" outputs="value:4270.v" uid="4270" uid_parent="root"/>
+  <Node _name="System String to UTF-8 String" inputs="string:4270.v,error in:" outputs="UTF-8 string:4271.u,error out:4271.e" uid="4271" uid_parent="root"/>
+  <Node _name="UTF-8 String to System String" inputs="UTF-8 string:4271.u,error in:4271.e" outputs="string:4272.s,error out:4272.e" uid="4272" uid_parent="root"/>
+  <Indicator _name="round trip" type="string" value="" inputs="value:4272.s" uid="4273" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4272.e" uid="4274" uid_parent="root"/>
+
+  <Control _name="byte" type="uint8" value="5" outputs="value:4280.v" uid="4280" uid_parent="root"/>
+  <Node _name="Number To Boolean Array" inputs="number:4280.v" outputs="Boolean array:4281.b" uid="4281" uid_parent="root"/>
+  <Constant _name="bit 2" type="int32" value="2" outputs="value:4282.v" uid="4282" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4281.b,index:4282.v" outputs="element:4283.e" uid="4283" uid_parent="root"/>
+  <Indicator _name="bit 2 set?" type="bool" value="false" inputs="value:4283.e" uid="4284" uid_parent="root"/>
+</VI>

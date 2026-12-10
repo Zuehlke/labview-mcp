@@ -1,0 +1,9 @@
+<VI _name="T248 Tdms File Refnum Type.vi" description="A TDMSFile refnum as an indicator, a control and a constant.">
+  <Node _name="TDMS In Memory Open" uid="4210" uid_parent="root" inputs="error in (no error):,byte array or file path:6000.v" outputs="error out:,tdms file out:4210.tdms file out"/>
+  <Indicator _name="TDMSFile out" inputs="value:4210.tdms file out" type="ref{TDMSFile}" uid="4220" uid_parent="root"/>
+  <Control _name="TDMSFile in" outputs="value:4230.value" type="ref{TDMSFile}" uid="4230" uid_parent="root"/>
+  <Node _name="TDMS Close" uid="4240" uid_parent="root" inputs="error in (no error):,tdms file:4230.value" outputs="error out:,file path out:"/>
+  <Constant _name="tdms file" outputs="value:4250.value" type="ref{TDMSFile}" uid="4250" uid_parent="root"/>
+  <Node _name="TDMS Close" uid="4260" uid_parent="root" inputs="error in (no error):,tdms file:4250.value" outputs="error out:,file path out:"/>
+  <Control _name="byte array or file path 6000" outputs="value:6000.v" type="array{uint8}" uid="6000" uid_parent="root"/>
+</VI>

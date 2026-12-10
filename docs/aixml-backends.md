@@ -3603,6 +3603,107 @@ comment STARTING with a NUL, which the reader carries as `\00`; the composer wro
 the heap XML and pylabview refused the file as not well-formed - `escape_heap_control_chars`
 writes it as pylabview does, `&#x00;`.
 
+**Seven more kinds learned the same day** (t245-t256), each wire run as a 2026 and a 2025 file:
+`ref{DataSocket}` (DataSocket Open -> Read -> Close, error 54 for the empty URL),
+`ref{TDMSFile}` (-68001), `ref{ByteStream}` - the FILE refnum, Open/Create/Replace File ->
+Close File (1430) - `ref{Occurrence}` (no error chain: judged by load, run and log),
+`ref{PythonSession}` (RefType 35, 1664 with no Python named) and `ref{MATLABSession}` (RefType 37,
+1732). TDMSFile, ByteStream and Occurrence were wire types of `unverified_wire_type`'s list since
+t109, t147 and t226 - only their LITERAL was missing: a TDMS, file or occurrence refnum on a
+panel or as a constant was refused, so 33 TDMS functions, 13 file functions and 3 occurrence
+functions could not be wired from a control. Two learner fixes came with them: a creator that
+REQUIRES an input (DataSocket Open's URL, Open Python Session) broke the bare probe - each other
+input now gets a control of its own type when the bare probe fails; and the closer is the one
+that carries `error out` (Refnum to Path and Set Occurrence were picked and left the probe
+nothing to read). NOT learned: `IrdaNetConn` and `BluetoothCon` - they close through Close
+Connection, the primitive TCP shares (1713, its part typed TCPNetConn), which the learner does
+not find among the kind's own parts; their rows wait with no `wire`.
+
+### Physical units composed (2026-12-10)
+
+**Symptom**: `type 'double{m^-3 kg}' is not composable yet` - the reader had spelt numerics with a
+unit since 2026-10-15, the composer refused them. NI's Map Collection example holds densities in
+`kg/m^3`, and every prim part cut from a VI with units (Greater?, Subtract, Multiply, the user
+event functions, Cast Unit Bases) carried the unit into the palette sweep's wired probe.
+
+`type_tree` writes `double{...}` (and `single`, `int32`, `int16`) as the `Unit` type with one
+`PhysUnit` per base - `Val1` the base (2 s, 3 m, 4 kg, 6 temperature, as the reader reads them),
+`Val2` the exponent as a u16 - and only for bases the reader has measured; anything else stays
+refused. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
+`double{m^2}`, `double{m^-3 kg}`, `double{Cdeg}`, `double{s}`, `double{m s^-1}` through Multiply and
+Divide, executable, `area` 6 for 2 m x 3 m and `speed` 1.333 for 2 m / 1.5 s; NI's `Numeric with
+Units.vi` read and composed again loads executable.
+
+- **The value is in SI base units**, flattened as the plain number (the Map example's constant
+  `9.9999999999999995e-07` is 1 mg/L as kg m^-3) - VI Server reads it back in base units too.
+- **The unit label (part 65) is written** as the AIXML unit: the parts are cut from NI's Numeric
+  with Units.vi and carried `"ft"`, which showed a composed metre control in feet. LabVIEW
+  kept `m^2`, `m^-3 kg`, `s^-1 m` and, for temperature, `K`, `degC` and `Cdeg` alike through its
+  own save; the composer writes `K`, the base the value is held in. `Cdeg` stays only the TYPE's
+  spelling, as NI's export writes it.
+- Not measured: a unit inside an array or cluster element, and bases other than the four.
+
+### Fixed point with its word lengths (2026-12-10)
+
+**Symptom**: `type 'fixed' is not composable yet` on To Fixed-Point and the six fixed-point
+functions of the Numeric palette. NI's export writes a fixed-point number as `fixed` and drops
+its word lengths, so no composer could rebuild the type; the reader wrote the same.
+
+The literal is now LabVIEW's own notation: `fixed{+/-,16,8}` (sign, word length, integer word
+length), `fixed{+/-,16,8,ov}` with the overflow status, and the reader writes it so. `fixed_type`
+builds the VCTP entry - `DataEncoding` 1 signed, `Field1E`/`Field20` the two lengths, `AllocOv`
+the status, three `Range`s (minimum, maximum, delta), each a mantissa times
+2^(Prop3 - Prop2) with Prop2 its bit length and Prop1 set for a negative one - and it came out
+IDENTICAL to LabVIEW's own `<+/-, 6, 3>`, `<+, 10, 4>` and `<+/-, 32, 16>` (overflow status on).
+A value is written in decimal and stored as the integer value * 2^(WL - IWL) in eight bytes,
+two's complement, plus one flag byte with the overflow status; a value outside the range or not a
+multiple of the delta is rounded or refused, never wrapped.
+
+Measured in LabVIEW 2026 (suite t260): a `fixed{+/-,16,8}` control and constant through Add
+(1.5 + -3.25 = -1.75), To Fixed-Point into `fixed{+,10,4}` (2.7 -> 2.6875, 15.99 -> 15.984375,
+the delta 1/64), To Double Precision Float, Integer to Fixed-Point Cast (96 -> 0.375, -256 -> -1)
+and Fixed-Point to Integer Cast back. The wire gate admits `FixedPoint`.
+
+- **With overflow status** (`fixed{...,ov}`), suite t261: To Fixed-Point saturates 300 into
+  127.99609375 and sets the status, Fixed-Point Overflowed? reads it, Clear resets it, Remove drops
+  it, Include adds it again. The first attempt said "a constant only": a plain control part
+  retyped to `,ov` loaded as `how did we get here without a BDHeap?`, and so did pylabview's
+  UNEDITED round trip of LabVIEW's own such control (part 117, the overflow LED, where the plain
+  one has 119). A byte diff of the two FPHb blocks found it: the control's `StdNumMin`/`Max`/`Inc`
+  are an object (class 551, which pylabview names Time128) whose first field LabVIEW writes with
+  NO bytes (`04 1f`). pylabview read that as content `False`, exported `0` with `Format="hex"`
+  (which its own rebuild refuses as odd hex) and, padded, wrote it back as one byte (`24 1f 00`).
+  The `stdint-empty-field` patches (`tools/pylabview/patches/patches.json`) keep an empty integer
+  field empty; the round trip is then byte-identical and loads. The control and indicator parts
+  are harvested from a VI LabVIEW made (`FixedPoint.ov` in `lvheap.type_key`); a constant takes
+  the plain part.
+- `format=` stays refused on a fixed-point number (`formatNotNumeric`): its number label was not
+  measured.
+
+### Node templates LabVIEW wires itself (2026-12-10)
+
+`harvest_templates.py --corpus` cuts a node template only where an NI example WIRES the node: it
+names each heap terminal by the net it shares, an unwired one only by elimination. Format Into
+File's only example leaves two inputs unwired, so it never came out.
+`experiments/palette-sweep/learn_templates.py` lets LabVIEW make the wired instance: the donor Add
+is Replaced by the node (as `learn_primitives.py` does), a helper walks `Terminals[]` and calls
+Create Indicator where `{LV.Terminal}` `Is Source?` is true and Create Control elsewhere, saves,
+and the reader's export of that VI goes through `harvest_templates.py --probe`. Learned so:
+Format Into File, and a ONE-output Scan From File (the corpus' five-output template left four
+outputs unwired and loaded broken). From the corpus the same day: Build Map, Build Cluster Array,
+Merge Signals. All five load executable wired; suite t257 runs Build Map (read back by Look In
+Map) and Build Cluster Array, t258 Format Into File and Scan From File through a file.
+
+- Build Map, Build Cluster Array and Merge Signals GROW: Build Map on its three-pair template
+  with one pair unwired loaded broken, as Concatenate Strings did. Build Map's pairs alternate
+  (key, value, key ...), and restacked one kind at a time three of its terminals overlapped -
+  `Insane Build Map DCO ... {graphics} (0x80)` - so a paired node is not restacked.
+- Not learnable this way: Start/Wait On Asynchronous Call (their terminals come from a strictly
+  typed VI reference - the input's name reads `?`), Python Node, Call MATLAB Function and Register
+  Event Callback (Create Control on their unwired reference input: error 1074), Waveform
+  Unbundle / Bundle Elements and Map Get / Replace Value (members of an In Place Element
+  structure; a corpus template loaded with `Unswizzled references remain`).
+
 What is NOT generic: a kind that is not bare (a family with an Ident or a class behind it, the
 user-defined refnums) keeps its own handling; a primitive that occurs in no harvested VI has no
 part, so no learner sees it; and RUNNING a family's real use (a certificate, a server) is a test

@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Build_Cluster_Array/b3b1fc967e" source="&lt;labview&gt;\examples\Mathematics\Fitting\Parametric Curve Fit.vi" node="Build Cluster Array" ins="component element|component element#1" outs="array of clusters" mode="" nodeFlags="65536"><types><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Numeric" /></TypeDesc></TypeDesc></TypeDesc></TypeDesc><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /></TypeDesc></TypeDesc><TypeDesc Type="Array" Format="inline"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="Cluster" Format="inline"><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Numeric" /></TypeDesc></TypeDesc></types><heap><SL__arrayElement class="cABuild" uid="508">
+                        <objFlags>65536</objFlags>
+                        <termList elements="3">
+                          <SL__arrayElement class="term" uid="1703" aixml="array of clusters">
+                            <objFlags>64</objFlags>
+                            <dco class="cABuildDCO" uid="1704">
+                              <objFlags>1</objFlags>
+                              <typeDesc>TypeID(116)</typeDesc>
+                              <termBounds>(0, 16, 17, 32)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="1706" aixml="component element">
+                            <objFlags>32832</objFlags>
+                            <dco class="cABuildDCO" uid="1707">
+                              <typeDesc>TypeID(117)</typeDesc>
+                              <termBounds>(0, 0, 8, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="1709" aixml="component element#1">
+                            <objFlags>32832</objFlags>
+                            <dco class="cABuildDCO" uid="1710">
+                              <typeDesc>TypeID(118)</typeDesc>
+                              <termBounds>(8, 0, 16, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          </termList>
+                        <bounds>(106, 119, 123, 151)</bounds>
+                        <shortCount>6</shortCount>
+                        <clumpNum>1310723</clumpNum>
+                        <dcoList elements="2">
+                          <SL__arrayElement uid="1707" />
+                          <SL__arrayElement uid="1710" />
+                          </dcoList>
+                        <dcoAgg uid="1704" />
+                        </SL__arrayElement>
+                      </heap></part>

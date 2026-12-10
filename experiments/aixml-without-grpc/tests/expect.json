@@ -2753,5 +2753,203 @@
  },
  "t243_tls_network_config_refnum_type": {
   "cases": []
+ },
+ "t244_learned_primitives_run": {
+  "cases": [
+   {
+    "inputs": "x=0;octal=17;text=abc;remove=a;plain=Grad;byte=5",
+    "outputs": {
+     "sec x": "1",
+     "octal value": "15",
+     "rotated": "bca",
+     "not included?": "False",
+     "size after remove": "1",
+     "round trip": "Grad",
+     "error out": "[False,0,]",
+     "bit 2 set?": "True"
+    }
+   },
+   {
+    "inputs": "x=0;octal=777;text=xy;remove=zz;plain=abc;byte=2",
+    "outputs": {
+     "octal value": "511",
+     "rotated": "yx",
+     "not included?": "True",
+     "size after remove": "2",
+     "bit 2 set?": "False"
+    }
+   }
+  ]
+ },
+ "t245_data_socket_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "54"
+    }
+   }
+  ]
+ },
+ "t246_data_socket_refnum_type": {
+  "cases": []
+ },
+ "t247_tdms_file_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "-68001"
+    }
+   }
+  ]
+ },
+ "t248_tdms_file_refnum_type": {
+  "cases": []
+ },
+ "t249_python_session_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "1664"
+    }
+   }
+  ]
+ },
+ "t250_python_session_refnum_type": {
+  "cases": []
+ },
+ "t251_matlab_session_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "1732"
+    }
+   }
+  ]
+ },
+ "t252_matlab_session_refnum_type": {
+  "cases": []
+ },
+ "t253_byte_stream_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "1430"
+    }
+   }
+  ]
+ },
+ "t254_byte_stream_refnum_type": {
+  "cases": []
+ },
+ "t255_occurrence_refnum_kind": {
+  "cases": []
+ },
+ "t256_occurrence_refnum_type": {
+  "cases": []
+ },
+ "t257_harvested_node_templates_run": {
+  "cases": [
+   {
+    "inputs": "key a=alpha;value a=1.5;key b=beta;value b=2.5;lookup=beta",
+    "outputs": {
+     "found value": "2.5",
+     "key not found?": "False",
+     "clusters": "2"
+    }
+   },
+   {
+    "inputs": "lookup=gamma",
+    "outputs": {
+     "found value": "0",
+     "key not found?": "True"
+    }
+   }
+  ]
+ },
+ "t258_format_into_file_scan_run": {
+  "cases": [
+   {
+    "inputs": "number=2.5",
+    "outputs": {
+     "read back": "2.5",
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "number=-17.125",
+    "outputs": {
+     "read back": "-17.125"
+    }
+   }
+  ]
+ },
+ "t259_physical_units_run": {
+  "cases": [
+   {
+    "inputs": "length=2;density=1000;temp=300;time=1.5",
+    "outputs": {
+     "area": "6",
+     "density out": "1000",
+     "temp out": "300",
+     "speed": "1.3333333333333333"
+    }
+   },
+   {
+    "inputs": "length=0.5;time=0.25",
+    "outputs": {
+     "area": "1.5",
+     "speed": "2"
+    }
+   }
+  ]
+ },
+ "t260_fixed_point_run": {
+  "cases": [
+   {
+    "inputs": "x=2.7",
+    "outputs": {
+     "sum": "-1.75",
+     "b as double": "-3.25",
+     "x back": "2.6875",
+     "i as fixed": "0.375",
+     "i back": "96"
+    }
+   },
+   {
+    "inputs": "x=15.99;i=-256",
+    "outputs": {
+     "x back": "15.984375",
+     "i as fixed": "-1",
+     "i back": "-256"
+    }
+   }
+  ]
+ },
+ "t261_fixed_point_overflow_run": {
+  "cases": [
+   {
+    "inputs": "x=300",
+    "outputs": {
+     "overflowed": "True",
+     "after clear": "False",
+     "value": "127.99609375",
+     "included": "True"
+    }
+   },
+   {
+    "inputs": "x=1.5",
+    "outputs": {
+     "overflowed": "False",
+     "after clear": "False",
+     "value": "1.5",
+     "included": "True"
+    }
+   }
+  ]
  }
 }

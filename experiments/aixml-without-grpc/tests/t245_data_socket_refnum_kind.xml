@@ -1,0 +1,14 @@
+<VI _name="T245 Data Socket Refnum Kind.vi" description="A DataSocket refnum on a wire, learned by learn_refnum_kind.py: DataSocket Open -> DataSocket Read -> DataSocket Close.">
+  <Control _name="ms timeout (10000) 6000" outputs="value:6000.v" type="int32" uid="6000" uid_parent="root"/>
+  <Control _name="mode 6001" outputs="value:6001.v" type="uint16{Read,Write,ReadWrite,BufferedRead,BufferedReadWrite}" uid="6001" uid_parent="root"/>
+  <Control _name="URL 6002" outputs="value:6002.v" type="string" uid="6002" uid_parent="root"/>
+  <Node _name="DataSocket Open" uid="4210" uid_parent="root" inputs="error in (no error):,ms timeout (10000):6000.v,mode:6001.v,URL:6002.v" outputs="error out:4210.error out,connection id:4210.connection id"/>
+  <Control _name="wait for updated value (T) 6003" outputs="value:6003.v" type="bool" uid="6003" uid_parent="root"/>
+  <Control _name="ms timeout (10000) 6004" outputs="value:6004.v" type="int32" uid="6004" uid_parent="root"/>
+  <Control _name="type (Variant) 6005" outputs="value:6005.v" type="double" uid="6005" uid_parent="root"/>
+  <Node _name="DataSocket Read" uid="4220" uid_parent="root" inputs="wait for updated value (T):6003.v,error in (no error):4210.error out,ms timeout (10000):6004.v,type (Variant):6005.v,connection in:4210.connection id" outputs="error out:4220.error out,timed out:,data:,connection out:4220.connection out,timestamp:,quality:,status:"/>
+  <Control _name="ms timeout (0) 6006" outputs="value:6006.v" type="int32" uid="6006" uid_parent="root"/>
+  <Node _name="DataSocket Close" uid="4230" uid_parent="root" inputs="error in (no error):4220.error out,ms timeout (0):6006.v,connection id:4220.connection out" outputs="error out:4230.error out,timed out:"/>
+  <Node _name="Unbundle By Name" uid="4240" uid_parent="root" fields="code" inputs="input cluster:4230.error out" outputs="code:4240.code"/>
+  <Indicator _name="code" inputs="value:4240.code" type="int32" uid="4250" uid_parent="root" value="0"/>
+</VI>

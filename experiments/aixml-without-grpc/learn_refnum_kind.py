@@ -28,6 +28,7 @@ sets `wire`, `type` and `evidence` in refnum-kinds.json.
 Without it nothing in the repository changes. docs/aixml-backends.md, "Refnum kinds".
 """
 import datetime
+import html
 import glob
 import json
 import os
@@ -43,7 +44,8 @@ sys.path.insert(0, HERE)
 import selftest  # noqa: E402  (puts the composer's folder on sys.path)
 
 COMPOSER = selftest.COMPOSER
-import aixml2vi  # noqa: E402
+import aixml2vi
+import vi2aixml  # noqa: E402
 
 PARTS = os.path.join(COMPOSER, "parts")
 KINDS = os.path.join(PARTS, "refnum-kinds.json")
@@ -78,7 +80,11 @@ def prim_terminals(part_path, names, terms):
             return None
         ty = tid_type.get(dco.findtext("typeDesc"))
         rt = ty.get("RefType") if ty is not None and ty.get("Type") == "Refnum" else None
-        out.append((tname, rt, bool(int(dco.findtext("objFlags") or 0) & 1)))
+        try:
+            at = vi2aixml.aixml_type(ty) if ty is not None else None
+        except Exception:
+            at = None
+        out.append((tname, rt, bool(int(dco.findtext("objFlags") or 0) & 1), at))
     return rid, name, out
 
 
@@ -109,7 +115,7 @@ def _err_in(terms):
     return next((t[0] for t in terms if not t[2] and t[0].startswith("error in")), None)
 
 
-def wire_probe(lit, ref_type, creator, passes, closer, vi_name):
+def wire_probe(lit, ref_type, creator, passes, closer, vi_name, feed=False):
     """AIXML: creator -> pass-throughs -> closer on the kind's wire, the error chain beside it,
     the closer's error code into an indicator. Pass-throughs take nothing else: every other input
     stays unwired, so one that REQUIRES an input breaks the probe - callers pass only the ones the
@@ -118,9 +124,10 @@ def wire_probe(lit, ref_type, creator, passes, closer, vi_name):
     lines = ['<VI _name="%s" description="A %s refnum on a wire, learned by learn_refnum_kind.py: %s.">'
              % (vi_name, lit, " -> ".join([creator[1]] + [p[1] for p in passes] + [closer[1]]))]
     prev_ref = prev_err = None
+    feeds = 6000
     for node in [creator] + passes + [closer]:
         ins, outs = [], []
-        for tname, rt, is_out in node[2]:
+        for tname, rt, is_out, at in node[2]:
             if is_out:
                 if rt == ref_type or tname == "error out":
                     outs.append("%s:%d.%s" % (tname, uid, tname))
@@ -128,42 +135,66 @@ def wire_probe(lit, ref_type, creator, passes, closer, vi_name):
                     outs.append("%s:" % tname)
             else:
                 src = prev_ref if rt == ref_type else prev_err if tname == _err_in(node[2]) else None
+                if src is None and feed and at and not at.startswith("?") and rt != ref_type \
+                        and tname != _err_in(node[2]):
+                    # a primitive that REQUIRES an input (DataSocket Open's URL) is broken
+                    # unwired; a control of the terminal's own type, its default value, feeds it
+                    lines.append('  <Control _name="%s %d" outputs="value:%d.v" type="%s" uid="%d" uid_parent="root"/>'
+                                 % (html.escape(tname, quote=True), feeds, feeds, html.escape(at, quote=True), feeds))
+                    src = "%d.v" % feeds
+                    feeds += 1
                 ins.append("%s:%s" % (tname, src or ""))
         lines.append('  <Node _name="%s" uid="%d" uid_parent="root" inputs="%s" outputs="%s"/>'
                      % (node[1], uid, ",".join(ins), ",".join(outs)))
         prev_ref = next(("%d.%s" % (uid, t[0]) for t in node[2] if t[2] and t[1] == ref_type), None)
-        prev_err = "%d.error out" % uid if any(t[0] == "error out" for t in node[2]) else None
+        prev_err = "%d.error out" % uid if any(t[0] == "error out" for t in node[2]) else prev_err
         uid += 10
-    lines.append('  <Node _name="Unbundle By Name" uid="%d" uid_parent="root" fields="code" inputs="input cluster:%s" '
-                 'outputs="code:%d.code"/>' % (uid, prev_err, uid))
-    lines.append('  <Indicator _name="code" inputs="value:%d.code" type="int32" uid="%d" uid_parent="root" value="0"/>'
-                 % (uid, uid + 10))
+    if prev_err:
+        lines.append('  <Node _name="Unbundle By Name" uid="%d" uid_parent="root" fields="code" inputs="input cluster:%s" '
+                     'outputs="code:%d.code"/>' % (uid, prev_err, uid))
+        lines.append('  <Indicator _name="code" inputs="value:%d.code" type="int32" uid="%d" uid_parent="root" value="0"/>'
+                     % (uid, uid + 10))
+    # a family with no error cluster at all (Occurrence) is judged by load, run and log alone
     lines.append("</VI>")
     return "\n".join(lines) + "\n"
 
 
 def type_probe(lit, ref_type, creator, closer, vi_name):
     """AIXML: the kind as an indicator (the creator's output), a control and a constant (each into
-    a closer of its own) - the three objects whose parts the kind needs."""
+    a closer of its own) - the three objects whose parts the kind needs. Every other input that
+    is no error in gets a control of its own type, as the fed wire probe does."""
     out_t = next(t[0] for t in creator[2] if t[2] and t[1] == ref_type)
     in_t = next(t[0] for t in closer[2] if not t[2] and t[1] == ref_type)
+    extra = []
 
-    def node(uid, n, feed):
-        ins = ",".join("%s:%s" % (t[0], feed if t[1] == ref_type and not t[2] else "") for t in n[2] if not t[2])
+    def feed_of(t, uid):
+        if t[1] == ref_type or t[0] == _err_in_any(t[0]) or not t[3] or t[3].startswith("?"):
+            return ""
+        u = 6000 + len(extra)
+        extra.append('  <Control _name="%s %d" outputs="value:%d.v" type="%s" uid="%d" uid_parent="root"/>'
+                     % (html.escape(t[0], quote=True), u, u, html.escape(t[3], quote=True), u))
+        return "%d.v" % u
+
+    def node(uid, n, ref):
+        ins = ",".join("%s:%s" % (t[0], ref if t[1] == ref_type else feed_of(t, uid)) for t in n[2] if not t[2])
         outs = ",".join("%s:" % t[0] for t in n[2] if t[2])
         return '  <Node _name="%s" uid="%d" uid_parent="root" inputs="%s" outputs="%s"/>' % (n[1], uid, ins, outs)
 
-    ins = ",".join("%s:" % t[0] for t in creator[2] if not t[2])
     outs = ",".join(("%s:4210.%s" % (t[0], t[0])) if t[0] == out_t else "%s:" % t[0] for t in creator[2] if t[2])
-    return "\n".join([
-        '<VI _name="%s" description="A %s refnum as an indicator, a control and a constant.">' % (vi_name, lit),
+    ins = ",".join("%s:%s" % (t[0], feed_of(t, 4210)) for t in creator[2] if not t[2])
+    body = [
         '  <Node _name="%s" uid="4210" uid_parent="root" inputs="%s" outputs="%s"/>' % (creator[1], ins, outs),
         '  <Indicator _name="%s out" inputs="value:4210.%s" type="ref{%s}" uid="4220" uid_parent="root"/>' % (lit, out_t, lit),
         '  <Control _name="%s in" outputs="value:4230.value" type="ref{%s}" uid="4230" uid_parent="root"/>' % (lit, lit),
         node(4240, closer, "4230.value"),
         '  <Constant _name="%s" outputs="value:4250.value" type="ref{%s}" uid="4250" uid_parent="root"/>' % (in_t, lit),
-        node(4260, closer, "4250.value"),
-        "</VI>"]) + "\n"
+        node(4260, closer, "4250.value")]
+    return "\n".join(['<VI _name="%s" description="A %s refnum as an indicator, a control and a constant.">' % (vi_name, lit)]
+                     + body + extra + ["</VI>"]) + "\n"
+
+
+def _err_in_any(name):
+    return name if name.startswith("error in") else None
 
 
 def compose(src, vi, env, lv_version=None):
@@ -285,23 +316,30 @@ def main(argv):
         # TCP and UDP close with a pass-through: TCP Close Connection hands `connection ID out` on
         closers = [p for p in passes if {"Close", "Release"} & set(p[1].split())][:1] or passes[:1]
         passes = [p for p in passes if p not in closers]
+    # a closer that carries the error chain out first: Refnum to Path and Set Occurrence close a
+    # ByteStream and an Occurrence wire with no `error out`, and the probe reads the closer's code
+    closers = sorted(closers, key=lambda c: not any(t[0] == "error out" for t in c[2]))
     creator, closer = creators[0], closers[0]
 
     # 1. the wire: every pass-through that keeps the chain executable joins it, one at a time
     chain = []
     for p in passes:
         src = os.path.join(out, "wire_try_%s_%s.xml" % (re.sub(r"\W", "", p[1]), stamp))
-        open(src, "w", encoding="utf-8").write(wire_probe(lit, rt, creator, chain + [p], closer, os.path.basename(src)[:-4] + ".vi"))
+        open(src, "w", encoding="utf-8").write(wire_probe(lit, rt, creator, chain + [p], closer, os.path.basename(src)[:-4] + ".vi", True))
         r = measure(src, src[:-4] + ".vi", admit, [])
         print("  pass-through %-45s %s" % (p[1], "joins" if r["ok"] else "left out (%s)" % r["why"]))
         if r["ok"]:
             chain.append(p)
     test_name = "t%d_%s_refnum_kind" % (next_test_number(), re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", lit).lower())
     vi_name = "%s.vi" % test_name.replace("_", " ").title()
-    probe = wire_probe(lit, rt, creator, chain, closer, vi_name)
     src = os.path.join(out, "%s_%s.xml" % (test_name, stamp))
-    open(src, "w", encoding="utf-8").write(probe)
-    wire = measure(src, src[:-4] + ".vi", admit, ["code"])
+    for feed in (False, True):
+        probe = wire_probe(lit, rt, creator, chain, closer, vi_name, feed)
+        open(src, "w", encoding="utf-8").write(probe)
+        wire = measure(src, src[:-4] + ".vi", admit, ["code"] if '_name="code"' in probe else [])
+        if wire["ok"]:
+            break
+        print("WIRE 2026 %s: %s" % ("fed" if feed else "bare", wire["why"]))
     old = measure(src, src[:-4] + "_25.vi", admit, [], lv_version=25)
     print("WIRE 2026: %s  got %s" % ("ok" if wire["ok"] else "FAILED - " + wire["why"], wire.get("got")))
     print("WIRE 2025: %s" % ("ok" if old["ok"] else "FAILED - " + old["why"]))
@@ -369,7 +407,9 @@ def main(argv):
         f.write(tprobe)
     expect_path = os.path.join(TESTS, "expect.json")
     expect = json.load(open(expect_path, encoding="utf-8"))
-    expect[test_name] = {"cases": [{"inputs": "", "outputs": {"code": wire["got"].get("code", "0")}}]}
+    # a probe with no error chain (Occurrence) reads nothing: it LOADS and runs, judged by the log
+    expect[test_name] = {"cases": [{"inputs": "", "outputs": {"code": wire["got"]["code"]}}]} \
+        if "code" in wire["got"] else {"cases": []}
     # the type probe runs nothing worth reading (an unwired creator, closers fed empty refnums):
     # no case, so selftest loads it and judges ExecState and the log - LOADS
     expect[type_name] = {"cases": []}

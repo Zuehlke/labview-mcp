@@ -1,0 +1,38 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Merge_Signals/fd7252798d" source="&lt;labview&gt;\examples\Express VIs\Express VI - Relay.vi" node="Merge Signals" ins="input signal|input signal#1" outs="combined signal" mode="" nodeFlags="0"><types><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /><TypeDesc Type="MeasureData" Flavor="Dynamicdata" Format="inline" /></types><heap><SL__arrayElement class="mergeSignal" uid="120">
+                <termList elements="3">
+                  <SL__arrayElement class="term" uid="126" aixml="combined signal">
+                    <objFlags>64</objFlags>
+                    <dco class="mergeSignalDCO" uid="125">
+                      <objFlags>1</objFlags>
+                      <typeDesc>TypeID(152)</typeDesc>
+                      <termBounds>(0, 16, 17, 32)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="124" aixml="input signal">
+                    <objFlags>32832</objFlags>
+                    <dco class="mergeSignalDCO" uid="119">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(153)</typeDesc>
+                      <termBounds>(0, 0, 8, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="127" aixml="input signal#1">
+                    <objFlags>32832</objFlags>
+                    <dco class="mergeSignalDCO" uid="128">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(154)</typeDesc>
+                      <termBounds>(8, 0, 16, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  </termList>
+                <bounds>(149, 600, 166, 632)</bounds>
+                <shortCount>18</shortCount>
+                <clumpNum>655368</clumpNum>
+                <dcoList elements="2">
+                  <SL__arrayElement uid="119" />
+                  <SL__arrayElement uid="128" />
+                  </dcoList>
+                <dcoAgg uid="125" />
+                </SL__arrayElement>
+              </heap></part>

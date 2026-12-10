@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/2453" source="donor_2453.vi"><types><TypeDesc Type="Boolean" Format="inline" Label="not included?" /><TypeDesc Type="Set" Format="inline" File="donor_2453_VCTP_td0004_0004.bin" HasLabel="1" Label="set in"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /></TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="Set" Format="inline" File="donor_2453_VCTP_td0004_0004.bin" HasLabel="1" Label="set in"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /></TypeDesc></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>4</objFlags>
+        <termList elements="4">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(1)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(8, 24, 16, 32)</termBounds>
+              <primIndex>582</primIndex>
+              <parmIndex>2</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(2)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(0, 24, 8, 32)</termBounds>
+              <primIndex>582</primIndex>
+              <parmIndex>3</parmIndex>
+              <inplace>4</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(8, 0, 16, 8)</termBounds>
+              <primIndex>582</primIndex>
+              <parmIndex>10</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="67">
+            <dco class="parm" uid="65">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(4)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(0, 0, 8, 8)</termBounds>
+              <primIndex>582</primIndex>
+              <parmIndex>11</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>2453</primResID>
+        <primIndex>582</primIndex>
+        </SL__arrayElement>
+      </heap></part>

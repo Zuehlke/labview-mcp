@@ -1,0 +1,13 @@
+<VI _name="T246 Data Socket Refnum Type.vi" description="A DataSocket refnum as an indicator, a control and a constant.">
+  <Node _name="DataSocket Open" uid="4210" uid_parent="root" inputs="error in (no error):,ms timeout (10000):6000.v,mode:6001.v,URL:6002.v" outputs="error out:,connection id:4210.connection id"/>
+  <Indicator _name="DataSocket out" inputs="value:4210.connection id" type="ref{DataSocket}" uid="4220" uid_parent="root"/>
+  <Control _name="DataSocket in" outputs="value:4230.value" type="ref{DataSocket}" uid="4230" uid_parent="root"/>
+  <Node _name="DataSocket Close" uid="4240" uid_parent="root" inputs="error in (no error):,ms timeout (0):6003.v,connection id:4230.value" outputs="error out:,timed out:"/>
+  <Constant _name="connection id" outputs="value:4250.value" type="ref{DataSocket}" uid="4250" uid_parent="root"/>
+  <Node _name="DataSocket Close" uid="4260" uid_parent="root" inputs="error in (no error):,ms timeout (0):6004.v,connection id:4250.value" outputs="error out:,timed out:"/>
+  <Control _name="ms timeout (10000) 6000" outputs="value:6000.v" type="int32" uid="6000" uid_parent="root"/>
+  <Control _name="mode 6001" outputs="value:6001.v" type="uint16{Read,Write,ReadWrite,BufferedRead,BufferedReadWrite}" uid="6001" uid_parent="root"/>
+  <Control _name="URL 6002" outputs="value:6002.v" type="string" uid="6002" uid_parent="root"/>
+  <Control _name="ms timeout (0) 6003" outputs="value:6003.v" type="int32" uid="6003" uid_parent="root"/>
+  <Control _name="ms timeout (0) 6004" outputs="value:6004.v" type="int32" uid="6004" uid_parent="root"/>
+</VI>

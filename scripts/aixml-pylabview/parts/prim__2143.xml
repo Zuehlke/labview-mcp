@@ -1,0 +1,69 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/2143" source="donor_2143.vi"><types><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Refnum" RefType="VisaRef" Ident="Instr" FirstClient="0" Format="inline" Label="VISA resource name"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="value (0)" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="offset (0)" /><TypeDesc Type="Refnum" RefType="VisaRef" Ident="Instr" FirstClient="0" Format="inline" Label="VISA resource name"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>644</objFlags>
+        <termList elements="6">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(24, 24, 32, 32)</termBounds>
+              <primIndex>301</primIndex>
+              <inplace>3</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(0, 24, 8, 32)</termBounds>
+              <primIndex>301</primIndex>
+              <parmIndex>3</parmIndex>
+              <inplace>6</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(24, 0, 32, 8)</termBounds>
+              <primIndex>301</primIndex>
+              <parmIndex>8</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="67">
+            <dco class="parm" uid="65">
+              <typeDesc>TypeID(4)</typeDesc>
+              <termBounds>(16, 0, 24, 8)</termBounds>
+              <primIndex>301</primIndex>
+              <parmIndex>9</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="70">
+            <dco class="parm" uid="68">
+              <typeDesc>TypeID(5)</typeDesc>
+              <termBounds>(8, 0, 16, 8)</termBounds>
+              <primIndex>301</primIndex>
+              <parmIndex>10</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="73">
+            <dco class="parm" uid="71">
+              <typeDesc>TypeID(6)</typeDesc>
+              <termBounds>(0, 0, 8, 8)</termBounds>
+              <primIndex>301</primIndex>
+              <parmIndex>11</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>2143</primResID>
+        <primIndex>301</primIndex>
+        </SL__arrayElement>
+      </heap></part>

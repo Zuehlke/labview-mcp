@@ -145,7 +145,9 @@ def str_sections(bundle, ids):
 
 
 def part_xml(kind, key, source, el, types, extra=None, images=None, strs=None, piccs=None):
-    p = ET.Element("part", {"kind": kind, "key": key, "source": source})
+    # provenance only, through the normaliser: harvest_templates' corpus route wrote the example's
+    # absolute path into six node templates on 2026-12-10, which the shipped-parts test caught
+    p = ET.Element("part", {"kind": kind, "key": key, "source": lvheap.portable_source(source)})
     # A CLEAN part comes from a VI LabVIEW generated from AIXML: default style, no captions,
     # no default data. Parts cut from NI's examples carry the example's styling and were
     # measured breaking a VI on their own (denylist.json), so the composer prefers clean ones.

@@ -1,0 +1,138 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Scan_From_File/719ae0eedd" source="&lt;labview&gt;\examples\File IO\Text (ASCII)\Format Into File and Scan From File.vi" node="Scan From File" ins="format string|input file|error in|default value 1|default value 2|default value 3|default value 4|default value 5" outs="output file refnum|error out|output 1|output 2|output 3|output 4|output 5" mode="" nodeFlags="65536"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="Format String" /><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" Label="deleted path" /><TypeDesc Type="Refnum" RefType="ByteStream" Format="inline" /><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="Boolean" Format="inline" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" /><TypeDesc Type="MeasureData" Flavor="TimeStamp" Format="inline" Label="seconds since 1Jan1904" /></types><heap><SL__arrayElement class="scanf" uid="1639">
+                <objFlags>65536</objFlags>
+                <termList elements="15">
+                  <SL__arrayElement class="term" uid="7189" aixml="format string">
+                    <objFlags>32768</objFlags>
+                    <dco class="scanfArg" uid="7183">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(155)</typeDesc>
+                      <termBounds>(0, 10, 9, 22)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="7192" aixml="input file">
+                    <objFlags>32768</objFlags>
+                    <dco class="scanfArg" uid="7190">
+                      <objFlags>196608</objFlags>
+                      <typeDesc>TypeID(156)</typeDesc>
+                      <termBounds>(0, 0, 9, 10)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="7195" aixml="output file refnum">
+                    <objFlags>1</objFlags>
+                    <dco class="scanfArg" uid="7193">
+                      <objFlags>65537</objFlags>
+                      <typeDesc>TypeID(157)</typeDesc>
+                      <termBounds>(0, 22, 9, 32)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="7198" aixml="error in">
+                    <objFlags>32768</objFlags>
+                    <dco class="scanfArg" uid="7196">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(158)</typeDesc>
+                      <termBounds>(9, 0, 20, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="7201" aixml="error out">
+                    <dco class="scanfArg" uid="7199">
+                      <objFlags>65537</objFlags>
+                      <typeDesc>TypeID(159)</typeDesc>
+                      <termBounds>(9, 16, 20, 32)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="7204" aixml="default value 1">
+                    <objFlags>32769</objFlags>
+                    <dco class="scanfArg" uid="7202">
+                      <termList elements="2">
+                        <SL__arrayElement uid="7204" />
+                        <SL__arrayElement uid="7205" />
+                        </termList>
+                      <typeDesc>TypeID(160)</typeDesc>
+                      <termBounds>(20, 0, 28, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="7205" aixml="output 1">
+                    <objFlags>131073</objFlags>
+                    <dco uid="7202" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="619" aixml="default value 2">
+                    <objFlags>32769</objFlags>
+                    <dco class="scanfArg" uid="618">
+                      <termList elements="2">
+                        <SL__arrayElement uid="619" />
+                        <SL__arrayElement uid="620" />
+                        </termList>
+                      <typeDesc>TypeID(161)</typeDesc>
+                      <termBounds>(28, 0, 36, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="620" aixml="output 2">
+                    <objFlags>131073</objFlags>
+                    <dco uid="618" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2293" aixml="default value 3">
+                    <objFlags>32769</objFlags>
+                    <dco class="scanfArg" uid="2292">
+                      <termList elements="2">
+                        <SL__arrayElement uid="2293" />
+                        <SL__arrayElement uid="2294" />
+                        </termList>
+                      <typeDesc>TypeID(162)</typeDesc>
+                      <termBounds>(36, 0, 44, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2294" aixml="output 3">
+                    <objFlags>131073</objFlags>
+                    <dco uid="2292" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="629" aixml="default value 4">
+                    <objFlags>32769</objFlags>
+                    <dco class="scanfArg" uid="627">
+                      <termList elements="2">
+                        <SL__arrayElement uid="629" />
+                        <SL__arrayElement uid="630" />
+                        </termList>
+                      <typeDesc>TypeID(163)</typeDesc>
+                      <termBounds>(44, 0, 52, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="630" aixml="output 4">
+                    <objFlags>131073</objFlags>
+                    <dco uid="627" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2740" aixml="default value 5">
+                    <objFlags>32769</objFlags>
+                    <dco class="scanfArg" uid="2739">
+                      <termList elements="2">
+                        <SL__arrayElement uid="2740" />
+                        <SL__arrayElement uid="2741" />
+                        </termList>
+                      <typeDesc>TypeID(164)</typeDesc>
+                      <termBounds>(52, 0, 60, 16)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2741" aixml="output 5">
+                    <objFlags>131073</objFlags>
+                    <dco uid="2739" />
+                    </SL__arrayElement>
+                  </termList>
+                <bounds>(162, 330, 223, 362)</bounds>
+                <shortCount>4</shortCount>
+                <clumpNum>327683</clumpNum>
+                <dcoList elements="5">
+                  <SL__arrayElement uid="7202" />
+                  <SL__arrayElement uid="618" />
+                  <SL__arrayElement uid="2292" />
+                  <SL__arrayElement uid="627" />
+                  <SL__arrayElement uid="2739" />
+                  </dcoList>
+                <permDCOList elements="5">
+                  <SL__arrayElement uid="7183" />
+                  <SL__arrayElement uid="7190" />
+                  <SL__arrayElement uid="7193" />
+                  <SL__arrayElement uid="7196" />
+                  <SL__arrayElement uid="7199" />
+                  </permDCOList>
+                </SL__arrayElement>
+              </heap></part>
