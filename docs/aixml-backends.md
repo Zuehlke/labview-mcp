@@ -1138,7 +1138,11 @@ the 395 primitives with a part had no exact offset.
   two UDP datagrams to 127.0.0.1 fanned String To IP's `net address` out to two UDP Write, the
   router left that fan-out generic for want of the end, and its 2025 file cost 1 "can't find
   terminal for interm joint" and 2 "can't find joint for terminal hotpoint" on every load. With
-  the offset every wire of that VI is routed and it loads with none; t239 is the guard. UDP
+  the offset every wire of that VI is routed and it loads with none; t239 is the guard. IP To
+  String (1710) (7, 0), measured after the next project test sent the same address to IP To
+  String as well: the fan-out stayed generic for want of that end and cost the same three lines
+  per load; with it the VI loads with none, t240 the guard. With these two, every primitive of
+  1700-1741 in `parts/hotpoints.json` (occurrences, TCP, UDP, the IP conversions) is exact. UDP
   Close (1726) was probed with it and needs no entry: its class already put every end where
   LabVIEW's own route ends.
 - **Checked** (`eval_fanout_routes.py`, no LabVIEW): on NI's examples' 4 091 fan-outs with no

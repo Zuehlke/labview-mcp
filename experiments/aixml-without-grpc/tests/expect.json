@@ -2716,5 +2716,18 @@
     }
    }
   ]
+ },
+ "t240_ip_to_string_fanout_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "host=127.0.0.1;first message=one;second message=two 239",
+    "outputs": {
+     "resolved address": "127.0.0.1",
+     "received first": "one",
+     "received second": "two 239"
+    }
+   }
+  ]
  }
 }
