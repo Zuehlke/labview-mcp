@@ -219,3 +219,71 @@ def encode(sinks, junction_x):
     def ln(v):
         return "%02X" % v if v < 255 else "FF%04X" % v
     return "%02X0008%s%s" % (len(codes) + 2, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))
+
+
+def encode_west(sinks, junction_x):
+    """A comb that LEAVES THE SOURCE WEST (start mask 02): west to junction_x (< 0), a vertical
+    spine through every sink's row, and from the spine east or west into each sink. One sink per
+    row, none on the source's row. Arriving on a vertical, a code's reversed direction reads WEST
+    (`leaving`): going north, 06 is on + east and 07 on + west; going south, 05 is on + east and
+    07 west + on - the west arm walked first. For a terminal whose wires leave westwards (a
+    Stacked Sequence's local on the frame's right border), as LabVIEW's own saves start such trees
+    (start mask 02: 59 of 61 such fan-outs with exact ends walk onto their sinks, NI's examples
+    and a quarter of vi.lib, 2026-12-10). -> the table's hex, or None where the shape does not fit."""
+    if junction_x >= 0:
+        return None
+    rows = {}
+    for dy, dx in sinks:
+        if dy == 0 or dy in rows or dx == junction_x:
+            return None
+        rows[dy] = dx
+    up = sorted((y for y in rows if y < 0), reverse=True)
+    down = sorted(y for y in rows if y > 0)
+    if up and down:
+        trunk = 0x07
+    elif up:
+        trunk = 0x01
+    else:
+        trunk = 0x00
+    joints = [(-junction_x, trunk)]
+
+    def arm(y):
+        joints.append((abs(rows[y] - junction_x), 0x03))
+
+    def bend(y):
+        return 0x00 if rows[y] > junction_x else 0x01     # off a vertical: 00 east, 01 west
+
+    def spine(levels, direction, prev):
+        y = levels[0]
+        L = abs(y - prev)
+        if len(levels) == 1:
+            joints.append((L, bend(y)))
+            arm(y)
+            return
+        east = rows[y] > junction_x
+        if direction == N:
+            joints.append((L, 0x06 if east else 0x07))     # [N, E] / [N, W]: on first
+            spine(levels[1:], N, y)
+            arm(y)
+        elif east:
+            joints.append((L, 0x05))                       # [S, E]: on first
+            spine(levels[1:], S, y)
+            arm(y)
+        else:
+            joints.append((L, 0x07))                       # [W, S]: the arm first
+            arm(y)
+            spine(levels[1:], S, y)
+
+    if up:
+        spine(up, N, 0)
+    if down:
+        spine(down, S, 0)
+    joints[-1] = (joints[-1][0], None)
+    lens = [L for L, _ in joints]
+    codes = [c for _, c in joints[:-1]]
+    if any(v <= 0 for v in lens) or len(codes) + 2 > 0xFF:
+        return None
+
+    def ln(v):
+        return "%02X" % v if v < 255 else "FF%04X" % v
+    return "%02X0002%s%s" % (len(codes) + 2, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))

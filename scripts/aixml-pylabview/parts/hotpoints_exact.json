@@ -431,6 +431,7 @@
  "inner:lpTun",
  "inner:lpTunConditionDCO",
  "inner:rSR",
+ "inner:sLoc",
  "inner:selTun",
  "inner:seqTun",
  "interLeave/interLeaveDCO/2",

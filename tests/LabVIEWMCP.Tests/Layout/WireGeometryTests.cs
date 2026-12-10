@@ -28,6 +28,15 @@ public sealed class WireGeometryTests
         sinks = [(-10, 100), (10, 100), (0, 120)]
         assert sorted(wt.walk(wt.encode(sinks, 50))) == sorted(sinks)
 
+        # a comb that starts WEST (a Stacked Sequence's local read by nodes left of it): arms
+        # east and west of its spine, above and below - t209's two sinks, and one of each kind
+        for sinks, j in (([(-81, -978), (294, -1067)], -956),
+                         ([(-40, -30), (-80, -200), (30, -10), (60, -150)], -100)):
+            t = wt.encode_west(sinks, j)
+            assert t.startswith(("06", "07", "08", "0A")) and t[4:6] == "02", t
+            assert sorted(wt.walk(t)) == sorted(sinks), (t, wt.walk(t))
+        assert wt.encode_west([(0, -50), (20, -60)], -40) is None     # a sink on the source's row
+
         # east 20, down 10, then 07 (north + south) reached heading SOUTH: north would run back
         # up the segment, so that branch goes WEST 30; the other on south 15
         t = "05000800070314" + "0A1E0F"

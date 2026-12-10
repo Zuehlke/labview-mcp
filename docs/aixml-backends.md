@@ -1154,11 +1154,19 @@ the 395 primitives with a part had no exact offset.
   offset as the router (the first leg differs: 11 px against half the run, which LabVIEW keeps),
   and in the 2025 file each of them put back to the generic table cost 2 more repair lines. The 3 WESTWARD two-ended ones
   (a local on the frame's right border read by a node on its left) stay generic and load clean in
-  both formats - LabVIEW redraws them round the nodes (`06 02 ...`). OPEN: one local fans out
-  westwards to two sinks, and a fan-out the router cannot comb stays generic - the one wire LabVIEW
-  2025 cannot repair in t209 (3 lines). LabVIEW's own table for it is a tree that STARTS WEST,
-  `07 00 02 07 00 03 01 00 ...` (start mask 02, a branch north and south); composing such trees is
-  the next step. Found by bisection: each wire alone given LabVIEW's table, the 2025 file reloaded.
+  both formats - LabVIEW redraws them round the nodes (`06 02 ...`). One local FANS OUT westwards
+  to two sinks, and a fan-out the router could not comb stayed generic: the one wire LabVIEW 2025
+  could not repair in t209 (3 lines), found by bisection - each wire alone given LabVIEW's table,
+  the 2025 file reloaded. LabVIEW's own table for it STARTS WEST, `07 00 02 07 00 03 01 00 ...`
+  (start mask 02, a branch north and south). `wire_tree.encode_west` writes such a comb for a
+  source in `LEAVE_WEST` (the local) whose sinks all lie west of it: west to 22 px past the
+  nearest sink, a spine through the sink rows, an arm east or west into each - arriving on a
+  vertical, a code's reversed direction reads west (06/07 going north, 05/07 going south, the
+  west arm first going south). The decoder it is checked against reads LabVIEW's west-starting
+  trees right: 59 of 61 with exact ends (NI's examples, a quarter of `vi.lib`). With it and the
+  local's centre as its exact hotpoint, t209 loads with NO unrepairable line as a 2025 file and
+  the repair events of a load fell from 16 to 6; the corpora's verdicts are unchanged (no source
+  there is a local). t237 is t209 as a 2025 file, the guard.
 - **A set or map on the pane broke the PASSWORD SALT of a 2025 file** (t220: no ExecState,
   `GetVIReference` refused `Another user tampered with the VI password`, 0x59). The salt counts
   the pane's number, string and path terminals, and pylabview counted none inside a Set (0x73) or
