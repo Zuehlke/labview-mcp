@@ -3545,6 +3545,69 @@ flavors are TYPED now but stay refused on a wire until a test measures them. The
 suite passed afterwards (t133, t136 and t138, the live-event tests, failed once under the
 sweep's full CPU load and passed alone).
 
+### Refnum kinds: BARE refnums are data, and learned (2026-12-10)
+
+**Symptom**: a user reported the TLS functions unsupported, the same day TCP (#197) and UDP (#192)
+had needed their fixes. NI's own `Connect to TLS Server.vi`, read and composed again, was refused:
+`net '856.immutable TLS configuration' carries a Refnum.36, which no composed wire has carried
+yet`. The TLS primitives (1730-1741) had their parts, terminal names and exact hotpoints already;
+what was missing was the TLS CONFIGURATION refnum - RefType 36, past the end of pylabview's
+`REFNUM_TYPE` (it stops at 34, TDMSFile). The TLS CONNECTION is a TCPNetConn and was admitted.
+
+**What a refnum family needed until then**, each a special case in code: a type literal in
+`type_tree` and in the reader, a `DDO_OF_KEY` entry, an entry in `unverified_wire_type`'s list,
+and parts for control, indicator and constant harvested from some NI VI that happened to hold
+one. Now a BARE kind - a Refnum with nothing nested, no Ident, no TypeName - is one row of
+`scripts/aixml-pylabview/parts/refnum-kinds.json`: `literal` (AIXML `ref{<literal>}`),
+`refType` (pylabview's spelling, a name or the bare number), `lvName` (LabVIEW's own class,
+`TD<lvName>Imp` in `tdcore_26_3.dll` - `TLSNetworkConfigRefnum`, so `ref{TLSNetworkConfig}`),
+`wire`/`type` (the suite tests) and `evidence`. One code path reads and composes every row; a row
+without `wire` is still REFUSED on a wire - an unmeasured family ended LabVIEW without a word
+(nisysapi, t225), so measuring stays the gate. TCPNetConn and UDPNetConn moved there.
+
+**A refnum past pylabview's enum was not writable either.** pylabview keeps one it READS raw
+(`Format="bin"`: the RefType u16 and the Pascal label, nothing between - `00 24` + `TLS
+configuration` in NI's example), and from an inline TypeDesc it wrote a descriptor LabVIEW
+refused: `ConstructEltTD(): type code 108 is invalid`, the VI not loaded (no ExecState).
+`lvheap.TypeTable` writes a numbered bare refnum raw as LabVIEW does, `Bundle` reads one back
+inline (`RefType="36"`); a raw refnum with anything else in its body stays raw.
+
+**Learning a kind** - `experiments/aixml-without-grpc/learn_refnum_kind.py <literal> [--write]`,
+LabVIEW running, nothing hand-written:
+1. From the prim parts it finds the kind's CREATORS (an output of the kind and no input), its
+   PASS-THROUGHS and its CLOSERS (an input and no output; TCP and UDP close with a pass-through,
+   taken by its name). Terminal direction is the term dco's `objFlags & 1`, names from the
+   learned tables.
+2. WIRE: creator -> each pass-through that keeps the chain executable (one that requires an input
+   is left out: Add Trusted Certificate needs its certificate) -> closer, the error chain through.
+   Composed with `AIXML2VI_ADMIT_REFNUM`, loaded, run, no `Insane` line, no DWarn outside
+   `EXPECTED_DWARNS` - as a 2026 AND a 2025 file.
+3. TYPE: with no part of its own, LabVIEW CREATES the objects. The creator and the closer are
+   each composed alone, a generated VI Server helper takes `Terminals[i]` of the only node in
+   `Nodes[]` and calls `{LV.Terminal}` Create Indicator / Create Control / Create Constant, saves,
+   and `harvest_parts.py` cuts the three parts from LabVIEW's save. `Terminals[]` follows the
+   part's termList order (New TLS Configuration's output at 1). A first attempt RETYPED another
+   kind's part and let LabVIEW save it: LabVIEW kept that kind's glyph (TCP's ImageResID -7094,
+   rsrcID 3407 on a TLS control) - its own is -2109, rsrcID 3489. The type probe is then composed
+   from the harvested parts and must pass step 2's checks.
+4. `--write`: the parts into `parts/`, the wire probe and the type probe as the next two suite
+   tests, `wire`, `type` and `evidence` into the registry.
+
+**Measured for TLSNetworkConfig** (t242, t243): New TLS Configuration -> Make TLS Configuration
+Immutable -> Close TLS Configuration, error 0, executable with no unexpected DWarn as 2026 and
+2025 files; control, indicator and constant load. NI's `Connect to TLS Server.vi`, read and
+composed again: executable. `TLS Client and Server with Self-Signed Server Certificate.vi`, read
+and composed again beside the example's `.pem` files: ran a TLS handshake over localhost, `data
+received by client` `foo`, `sent data matches received data?` true. That example also has a
+comment STARTING with a NUL, which the reader carries as `\00`; the composer wrote it raw into
+the heap XML and pylabview refused the file as not well-formed - `escape_heap_control_chars`
+writes it as pylabview does, `&#x00;`.
+
+What is NOT generic: a kind that is not bare (a family with an Ident or a class behind it, the
+user-defined refnums) keeps its own handling; a primitive that occurs in no harvested VI has no
+part, so no learner sees it; and RUNNING a family's real use (a certificate, a server) is a test
+of its own - the learner judges the transport.
+
 ### What is left, after (first blocker per VI)
 
 | blocker | VIs | note |

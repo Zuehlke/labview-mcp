@@ -1,0 +1,29 @@
+{
+ "about": "BARE refnum kinds: a Refnum TypeDesc with nothing nested, no Ident and no TypeName - one AIXML literal ref{<literal>} per kind, read and composed by ONE code path (aixml2vi.type_tree, vi2aixml.aixml_type). refType is pylabview's spelling in VCTP: a REFNUM_TYPE name, or the bare number where pylabview's enum ends (it stops at 34, TDMSFile). lvName is LabVIEW's own class name (TD<lvName>Imp in tdcore_26_3.dll); the literal is lvName without 'Refnum'. wire names the test in experiments/aixml-without-grpc/tests in which a composed wire of the kind loaded executable, ran, and logged no unexpected DWarn; a kind without it is REFUSED on a wire (unverified_wire_type) - an unmeasured refnum family ended LabVIEW without a word on 2026-11-19 (nisysapi, t225). learn_refnum_kind.py measures a kind and writes wire and evidence here; docs/aixml-backends.md, 'Refnum kinds'.",
+ "kinds": [
+  {
+   "literal": "TCPNetConn",
+   "refType": "TCPNetConn",
+   "lvName": "TCPNetConnRefnum",
+   "wire": "t227",
+   "evidence": "TCP Open Connection to a closed local port -> TCP Close Connection carried the refnum and error 56 through, no insanity (2026-11-19); as a TYPE on control, indicator, constant and cluster element t241 (issue #197)",
+   "type": "t241"
+  },
+  {
+   "literal": "UDPNetConn",
+   "refType": "UDPNetConn",
+   "lvName": "UDPNetConnRefnum",
+   "wire": "t234",
+   "evidence": "two UDP Opens on local port 0, UDP Write from B to 127.0.0.1 at A's port, UDP Read on A got the datagram back, both UDP Closes ended with error 0 (2026-12-10, issue #192); as a TYPE t241 (issue #197)",
+   "type": "t241"
+  },
+  {
+   "literal": "TLSNetworkConfig",
+   "refType": "36",
+   "lvName": "TLSNetworkConfigRefnum",
+   "wire": "t242",
+   "evidence": "New TLS Configuration -> Make TLS Configuration Immutable -> Close TLS Configuration, error code 0, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t243"
+  }
+ ]
+}

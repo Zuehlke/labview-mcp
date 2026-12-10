@@ -196,10 +196,12 @@ def aixml_type(tree):
             rt = "Notifier"     # pylabview's name for it; NI writes ref{Notifier}{T} (14, 2026-11-06)
         if rt == "TDMSFile":
             return "ref{TDMSFile}"
-        if rt in ("TCPNetConn", "UDPNetConn"):
-            # a TCP or UDP connection: `?Refnum.TCPNetConn` until 2026-12-10 (TCP Listen.vi's
-            # listener and connection ID), which nothing composed again (issue #197)
-            return "ref{%s}" % rt
+        kind = aixml2vi.BARE_REFNUM_BY_REFTYPE.get(rt)
+        if kind and aixml2vi.is_bare_refnum(tree):
+            # a BARE refnum kind (parts/refnum-kinds.json: TCP and UDP connections, the TLS
+            # configuration ...): `?Refnum.TCPNetConn` until 2026-12-10 (TCP Listen.vi's listener
+            # and connection ID, issue #197), `?Refnum.36` for a TLS configuration
+            return "ref{%s}" % kind["literal"]
         if rt == "DataValueRef":
             # a DATA VALUE REFERENCE, as NI's export writes one: ref{DataValue}{T} (VI Analyzer's
             # Session Handle.ctl typedef, read `?TypeDef` in 51 VIs of the vi.lib sweep, 2026-11-08)

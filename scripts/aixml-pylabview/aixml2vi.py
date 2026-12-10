@@ -691,8 +691,6 @@ DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum"
                    # a MENU refnum in a cluster (MGI's Event Cluster) and an event registration
                    # or user event refnum on a pane: the same refnum object, retyped
                    "Refnum.Menu": "stdRefNum", "Refnum.EventReg": "stdRefNum", "Refnum.UserEvent": "stdRefNum",
-                   # TCP and UDP connection refnums (issue #197): parts harvested from NI's VIs
-                   "Refnum.TCPNetConn": "stdRefNum", "Refnum.UDPNetConn": "stdRefNum",
                    # a USER-DEFINED refnum control (XML DOM, TDM storage ...): the harvested
                    # Refnum.UsrDefined refnum object, retyped (2026-11-08)
                    "Refnum.UsrDefined": "stdRefNum",
@@ -700,6 +698,46 @@ DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum"
                    # parts cut from NI's own udClassDDO objects (the XControl sweep, 2026-10-22)
                    "Refnum.UDClassInst": "udClassDDO",
                    "Picture": "stdPict", "MeasureData.Dynamicdata": "stdMeasureData"})
+
+
+def _load_refnum_kinds():
+    """parts/refnum-kinds.json: the BARE refnum kinds (a Refnum with nothing nested, no Ident, no
+    TypeName) - TCP and UDP connections, the TLS configuration ... - each with its AIXML literal,
+    pylabview's RefType spelling and the test that measured its wire. One code path serves them
+    all; until 2026-12-10 every kind was a special case of its own in type_tree, DDO_OF_KEY, the
+    wire admission and the reader (issues #192, #197, the TLS report)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parts", "refnum-kinds.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("kinds", [])
+    except (OSError, ValueError):
+        return []
+
+
+REFNUM_KINDS = _load_refnum_kinds()
+BARE_REFNUM_BY_LITERAL = {k["literal"]: k for k in REFNUM_KINDS}
+BARE_REFNUM_BY_REFTYPE = {k["refType"]: k for k in REFNUM_KINDS}
+for _k in REFNUM_KINDS:
+    DDO_OF_KEY.setdefault("Refnum." + _k["refType"], "stdRefNum")
+
+
+def is_bare_refnum(tree):
+    """True for a Refnum of a kind parts/refnum-kinds.json lists, with nothing nested in it."""
+    return tree is not None and tree.get("Type") == "Refnum" \
+        and tree.get("RefType") in BARE_REFNUM_BY_REFTYPE and not fields(tree) \
+        and not tree.get("Ident") and not tree.get("TypeName")
+
+
+def bare_refnum_admitted(ref_type):
+    """A bare kind's WIRE is composed once a test measured it (`wire` in refnum-kinds.json).
+    AIXML2VI_ADMIT_REFNUM (comma-separated RefTypes) admits one for a measurement only -
+    learn_refnum_kind.py composes its probes with it."""
+    kind = BARE_REFNUM_BY_REFTYPE.get(ref_type)
+    if kind is None:
+        return False
+    return bool(kind.get("wire")) or ref_type in os.environ.get("AIXML2VI_ADMIT_REFNUM", "").split(",")
+
+
 # LabVIEW's type codes; a signal's lastSignalKind is 0x100 | code for a scalar - measured
 # 266 on double wires, 259 on int32, 289 on boolean in NI's own VIs.
 TYPE_CODE = {"NumInt8": 0x01, "NumInt16": 0x02, "NumInt32": 0x03, "NumInt64": 0x04,
@@ -958,13 +996,15 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         if label:
             el.set("Label", label)
         return el
-    if aixml_type in ("ref{TCPNetConn}", "ref{UDPNetConn}"):
-        # a TCP or UDP CONNECTION refnum as a control, indicator, constant or cluster element:
-        # VCTP holds a bare Refnum of that RefType with nothing nested (TCP Listen.vi, UDP Get Raw
-        # Net Object.vi). The wire composed since t227/t234; the type literal was missing, so no
-        # subVI could take or return a connection and no typedef hold one (issue #197). NI's own
-        # exporter's spelling is not measured - the reader writes this one back.
-        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": aixml_type[4:-1], "Format": "inline"})
+    mb = re.fullmatch(r"ref\{(\w+)\}", aixml_type)
+    if mb and mb.group(1) in BARE_REFNUM_BY_LITERAL:
+        # a BARE refnum kind (parts/refnum-kinds.json) as a control, indicator, constant or
+        # cluster element: VCTP holds a Refnum of that RefType with nothing nested (TCP Listen.vi,
+        # UDP Get Raw Net Object.vi, Connect to TLS Server.vi). TCP and UDP were special cases
+        # here until 2026-12-10 (issue #197); NI's own exporter's spelling is not measured - the
+        # reader writes this one back.
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": BARE_REFNUM_BY_LITERAL[mb.group(1)]["refType"],
+                                     "Format": "inline"})
         if label:
             el.set("Label", label)
         return el
@@ -1521,14 +1561,14 @@ def unverified_wire_type(tree):
             return "Refnum.%s (no element type)" % tree.get("RefType")
         # Occurrence: Generate Occurrence -> Set Occurrence -> Wait on Occurrence (100 ms) read
         # `timed out` false, no insanity (t226, 2026-11-19)
-        # TCPNetConn: TCP Open Connection to a closed local port -> TCP Close Connection carried the
-        # refnum and error 56 through, no insanity (t227, 2026-11-19)
-        # UDPNetConn: two UDP Opens on local port 0, UDP Write from B to 127.0.0.1 at A's `port`,
-        # UDP Read on A got the datagram back, both UDP Closes ended with error 0 (t234,
-        # 2026-12-10; issue #192, where the same chain also ran against two real devices)
+        # A BARE kind (TCPNetConn t227, UDPNetConn t234, ...): its measurement is DATA, in
+        # parts/refnum-kinds.json - `wire` and `evidence` (written there by learn_refnum_kind.py
+        # since 2026-12-10; TCP and UDP were entries of the list below until then)
+        if is_bare_refnum(tree):
+            return None if bare_refnum_admitted(tree.get("RefType")) else "Refnum." + tree.get("RefType")
         if tree.get("RefType") not in ("LVObjCtl", "VisaRef", "IVIRef", "UsrDefndTag", "UsrDefTagFlt", "TDMSFile", "UDClassInst",
                                        "UserEvent", "EventReg", "Menu", "Queue", "ByteStream", "NotifierRef",
-                                       "DataValueRef", "DataLog", "Occurrence", "TCPNetConn", "UDPNetConn"):
+                                       "DataValueRef", "DataLog", "Occurrence"):
             # UsrDefined is a family of unrelated classes; only NI-TClk's session reference is
             # measured - niRFSA Get Session Reference -> Build Array -> niTClk Configure For
             # Homogeneous Triggers -> niTClk Synchronize answered NI's own build's error, no
@@ -2364,6 +2404,22 @@ def mac_roman_text(s):
 
 # authored text as pylabview has to be handed it - lvheap.lv_text says why
 lv_text = lvheap.lv_text
+
+
+# not a line feed or tab (pylabview leaves those), and not a CR: written raw, the XML parser
+# turned CR LF into LF, which every composed label has relied on
+_HEAP_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def escape_heap_control_chars(root):
+    """A control character in heap TEXT (not a line break, not a tab) as pylabview spells it in
+    its heap XML - `&#x00;`, which its reader turns back into the byte (LVxml
+    unescape_cdata_control_chars). Written raw, the heap file was not well-formed XML and the
+    rebuild died: TLS Client and Server with Self-Signed Server Certificate.vi has a comment that
+    STARTS with a NUL, which the reader carries as `\\00` (2026-12-10)."""
+    for el in root.iter():
+        if el.text and _HEAP_CONTROL_CHARS.search(el.text):
+            el.text = _HEAP_CONTROL_CHARS.sub(lambda m: "&#x%02X;" % ord(m.group()), el.text)
 
 
 def fit_heap_text(root):
@@ -14410,6 +14466,8 @@ class Composer:
                                "scrollBars %(scrollBars)s" % win)
         fit_heap_text(self.fp)
         fit_heap_text(self.bd)
+        escape_heap_control_chars(self.fp)
+        escape_heap_control_chars(self.bd)
         ET.ElementTree(self.fp).write(os.path.join(out_dir, base + "_FPHb.xml"),
                                       encoding="utf-8", xml_declaration=True)
         ET.ElementTree(self.bd).write(os.path.join(out_dir, base + "_BDHb.xml"),

@@ -524,6 +524,7 @@ ref{LV.TreeControl}{array{string}}             (NI writes it for a reference mad
 ref{LV.VI}                                     VI refnum
 ref{UDClassInst}                               reference to a user-defined class instance
 ref{TCPNetConn} | ref{UDPNetConn}              TCP / UDP connection (pylabview; NI's spelling unmeasured)
+ref{TLSNetworkConfig}                          TLS configuration (pylabview; every bare kind: parts/refnum-kinds.json)
 tag{14}                                        IO name control (a DAQmx physical channel)
 map{string.Name,variant.Value}                 MAP: key type, value type (pylabview only)
 set{string}                                    SET: element type (pylabview only)

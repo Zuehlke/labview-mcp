@@ -2740,5 +2740,18 @@
     }
    }
   ]
+ },
+ "t242_tls_network_config_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "0"
+    }
+   }
+  ]
+ },
+ "t243_tls_network_config_refnum_type": {
+  "cases": []
  }
 }
