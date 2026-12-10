@@ -1,0 +1,11 @@
+<VI _name="Probe Wait on Occurrence.vi" description="Fan-outs whose one unknown end is Wait on Occurrence: a control feeding its inputs and two indicators.">
+  <Control _name="ms" outputs="value:4201.value" type="int32" uid="4201" uid_parent="root" value="0"/>
+  <Control _name="ignore" outputs="value:4202.value" type="bool" uid="4202" uid_parent="root" value="false"/>
+  <Node _name="Generate Occurrence" uid="4210" uid_parent="root" outputs="occurrence:4210.occurrence"/>
+  <Node _name="Wait on Occurrence" uid="4230" uid_parent="root" inputs="ignore previous (T):4202.value,occurrence:4210.occurrence,ms timeout (-1):4201.value" outputs="timed out:4230.timed out"/>
+  <Indicator _name="ms a" inputs="value:4201.value" type="int32" uid="4300" uid_parent="root" value="0"/>
+  <Indicator _name="ms b" inputs="value:4201.value" type="int32" uid="4301" uid_parent="root" value="0"/>
+  <Indicator _name="ignore a" inputs="value:4202.value" type="bool" uid="4302" uid_parent="root" value="false"/>
+  <Indicator _name="ignore b" inputs="value:4202.value" type="bool" uid="4303" uid_parent="root" value="false"/>
+  <Indicator _name="timed out" inputs="value:4230.timed out" type="bool" uid="4304" uid_parent="root" value="false"/>
+</VI>

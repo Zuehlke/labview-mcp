@@ -1,0 +1,5 @@
+<VI _name="Probe Set Occurrence.vi" description="A fan-out whose one unknown end is Set Occurrence, once Generate and Wait on Occurrence are known.">
+  <Node _name="Generate Occurrence" uid="4210" uid_parent="root" outputs="occurrence:4210.occurrence"/>
+  <Node _name="Set Occurrence" uid="4220" uid_parent="root" inputs="occurrence:4210.occurrence"/>
+  <Node _name="Wait on Occurrence" uid="4230" uid_parent="root" inputs="ignore previous (T):,occurrence:4210.occurrence,ms timeout (-1):" outputs="timed out:"/>
+</VI>

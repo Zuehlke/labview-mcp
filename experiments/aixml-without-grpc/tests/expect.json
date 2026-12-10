@@ -2606,5 +2606,17 @@
     }
    }
   ]
+ },
+ "t235_fanout_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "timed out": "False",
+     "code": "0"
+    }
+   }
+  ]
  }
 }

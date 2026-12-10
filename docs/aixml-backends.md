@@ -1106,6 +1106,45 @@ LabVIEW 2026: load-time repairs ("Wiring insanity found and fixed") **86 -> 33**
 changed tables. The 17 then ran with their expected values in `selftest.py`: 17 of 17 PASS.
 `WireGeometryTests`.
 
+**A fan-out left GENERIC breaks a VI composed for an OLDER LabVIEW (2026-12-10).** Symptom: t226
+(Occurrence) and t234 (UDP) composed with `--lv-version 25` loaded executable but logged
+`CheckAndRepairSignal: can't find terminal for interm joint`, `can't find joint for terminal
+hotpoint` and `Can't repair lost terminal hotpoint joint`; composed for 2026 they logged nothing
+`selftest.py` reports. The diagram heap is byte-identical in both formats. What differs is LabVIEW's
+load path: on a current-version file it repairs the generic table in silence ("Wiring insanity
+found and fixed" - which `selftest.py` files under EXPECTED_DWARNS), on an older one it cannot.
+The branch is not the cause (a constant into two indicators is clean); an end whose primitive has
+no EXACT hotpoint is, because then `route_heap` leaves the whole fan-out generic. A comb routed
+anyway with the centre rule failed just the same: the old load path forgives no pixel. 223 of
+the 395 primitives with a part had no exact offset.
+- **Span classes** (`learn_prim_span_classes.py`): the offset follows from where a primitive's
+  terminals sit in its 32 x 32 cell, the span of their termBounds in the part. Every span class
+  with at least 3 measured primitives agreeing at >= 90 % gives its offset to the primitives of
+  that class nothing measured: 32 x 32 -> (0, 0) on 86 of 86, 21 x 21 -> (6, 6) on 33 of 34,
+  and five smaller classes; 181 primitives. A primitive whose class offset routes one of
+  LabVIEW's own fan-outs wrong is vetoed (the corpora as arguments): Scale By Power Of 2 (1074)
+  and 1609, in three `vi.lib` fan-outs. Not a formula - centring predicts most classes but
+  misses 16 x 32 by 8 px and the Occurrence primitives' x by 2. A one-axis per-terminal key of the
+  two-ended learner goes with it: `1723/7` (-9, 0) put UDP Open's input 9 px above the node, and
+  (0, 0) is what LabVIEW loads without a repair.
+- **Measured where no class holds** (`measure_prim_offsets.py`, probes in
+  `probes/prim-offsets/`): a probe composed with generic tables, repaired and saved by LabVIEW,
+  each fan-out with ONE unknown end. Generate Occurrence (1700) (8, 8), Wait on Occurrence (1701)
+  (6, 6) in three fan-outs, Set Occurrence (1702) (6, 6) - centring would have said (6, 8).
+- **Checked** (`eval_fanout_routes.py`, no LabVIEW): on NI's examples' 4 091 fan-outs with no
+  constant end, routed right 3 917 -> 3 974, wrong 0 -> 0, generic 174 -> 117; on every fourth
+  VI of `vi.lib`, 12 295 fan-outs, right 11 966 -> 12 035, wrong 12 -> 12, generic 317 -> 248
+  (before the veto: 3 more wrong). In LabVIEW, the 21
+  suite tests using one of the 186 changed primitives, each composed with the old and the new
+  tables and loaded on a fresh LabVIEW: repairs on a 2026 file 70 -> 17, unrepairable lines on a
+  2025 file 36 -> 3, ExecState unchanged. All 17 and 3 left are t209's (a Stacked Sequence's
+  locals; another cause, open), and t220 composed for 2025 answers no ExecState with either.
+- **Guard**: t235 fans out through both families as a 2025 file (`lvVersion` in `expect.json`,
+  honoured by `selftest.py` unless `--lv-version` overrides it); any DWarn outside EXPECTED_DWARNS
+  fails it.
+- **Measuring needs a FRESH log**: LabVIEW writes 100 DWarn lines and then none, so a probe after
+  that reads clean. This investigation was misled once that way; restart first (`lv-restart.ps1`).
+
 **A nine-VI application built by agents, the same day** (`C:\temp\Hint_Projext`, a batch
 statistics tool: line parser, statistics, limit checks, report, event-driven GUI). Its nine AIXML
 sources composed with the tables before and after: generic wires 4 -> 0, and on a fresh LabVIEW
