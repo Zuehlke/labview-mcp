@@ -2704,5 +2704,17 @@
     }
    }
   ]
+ },
+ "t239_string_to_ip_fanout_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "first message=alpha;second message=beta 192;timeout ms=1000",
+    "outputs": {
+     "received first": "alpha",
+     "received second": "beta 192"
+    }
+   }
+  ]
  }
 }

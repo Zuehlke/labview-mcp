@@ -1134,6 +1134,13 @@ the 395 primitives with a part had no exact offset.
   `probes/prim-offsets/`): a probe composed with generic tables, repaired and saved by LabVIEW,
   each fan-out with ONE unknown end. Generate Occurrence (1700) (8, 8), Wait on Occurrence (1701)
   (6, 6) in three fan-outs, Set Occurrence (1702) (6, 6) - centring would have said (6, 8).
+  String To IP (1711) (11, 0), the same day, after a project test of the branch: a VI sending
+  two UDP datagrams to 127.0.0.1 fanned String To IP's `net address` out to two UDP Write, the
+  router left that fan-out generic for want of the end, and its 2025 file cost 1 "can't find
+  terminal for interm joint" and 2 "can't find joint for terminal hotpoint" on every load. With
+  the offset every wire of that VI is routed and it loads with none; t239 is the guard. UDP
+  Close (1726) was probed with it and needs no entry: its class already put every end where
+  LabVIEW's own route ends.
 - **Checked** (`eval_fanout_routes.py`, no LabVIEW): on NI's examples' 4 091 fan-outs with no
   constant end, routed right 3 917 -> 3 974, wrong 0 -> 0, generic 174 -> 117; on every fourth
   VI of `vi.lib`, 12 295 fan-outs, right 11 966 -> 12 037, wrong 12 -> 13, generic 317 -> 245
