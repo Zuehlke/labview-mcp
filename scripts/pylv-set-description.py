@@ -37,7 +37,14 @@ def main(argv):
     node = root.find("STRG/Section[@Index='0']/String")
     if node is None:
         node, created = ensure_strg(root), True
-    node.text = lv_text(text).replace("\r", CR_MARK)
+    # A description with line breaks comes out of the extract as <Chunk> children under
+    # EOLN="CRLF", and the rebuild reads ONLY the chunks when there is one: text set beside them
+    # was dropped and the old description went back into the file (issue #196). Drop both and
+    # write the chunk-less form with &#13;, which the rebuild reads as it stands.
+    for child in list(node):
+        node.remove(child)
+    node.attrib.pop("EOLN", None)
+    node.text =lv_text(text).replace("\r", CR_MARK)
     tree.write(main_xml, encoding="utf-8", xml_declaration=True)
     with open(main_xml, encoding="utf-8") as f:
         xml = f.read()
