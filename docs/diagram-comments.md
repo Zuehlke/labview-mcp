@@ -240,3 +240,38 @@ correctly from one it did not (in the first measurement LabVIEW's own box clippe
 caption, so its sizing is not evidence either). The practical rule: **a `WARNING` means place that
 comment or don't, but decide by looking** — an unplaced comment keeps LabVIEW's arbitrary position,
 which is wrong-but-tidy, while a warned one is right-but-crowded.
+
+## Which image shows which frame - 2026-12-10 (issue 195)
+
+`lvai_render_diagrams` answered a list of PNG paths, and its description said "the top-level
+diagram first, then one per Case frame". A user looking for one event case of a DQMH-style main VI
+(19 event cases, case structures and sequences inside) got 100 images with no captions and found
+the case by image size and trial; the case they wanted had no image at all.
+
+**What LabVIEW's Print VI To HTML writes, measured:** `<base>d.png` is the top-level diagram, and
+`<base>d<N>.png` the N-th HIDDEN frame of the whole VI - not frame N of anything. The frames are
+counted depth first over the diagram heap: each structure in its diagram's `nodeList` order, its
+frames in the HEAP's frame order (a Case structure keeps them sorted by selector value, False
+before True, whatever order they were made in), a hidden frame getting the next image and then its
+own structures, the frame shown when the VI was saved (the structure's `dIdx`) getting none - it is
+drawn inside the image of the frame or diagram around it - while its structures are still visited
+in turn. A Flat Sequence draws every frame and gets no image. In a file LabVIEW saved, a
+`nodeList` entry may be only a uid reference to its definition in the `zPlaneList`; the composer
+writes the definition into the `nodeList` itself - both read alike.
+
+Fixture (`tests/LabVIEWMCP.Tests/Fixtures/frame-images`): Case A, shown frame True, holding Case B
+in True and Case C in False. Images: d1 = A False, d2 = C False (inside A False), d3 = B False
+(inside the shown A True). Then 39 NI examples with 3 to 80 hidden frames each (DQMH Main.vi,
+Actor Core, Channel Message Handler, event loggers, disable structures): every one of 527 frame
+images was as wide as the structure the walk predicted for it and as high (or 15 px higher - the
+same for every frame of a structure), and every image count matched. Within one structure the
+frames share a size, so selectors were checked by eye: `"_Quit_", Default`, `"Flash"`,
+`"Click Me": Value Change` were what the predicted images show.
+
+**So the tool now names them**: `frames` (one per image, `shows` and `in`, e.g. `Event Structure
+[3] "Exit": Value Change` in `While Loop`) and `shownFrames` (each structure's visible frame and
+the image it is drawn in), read by `scripts/aixml-pylabview/frame_images.py` from the files in one
+call. No labels rather than wrong ones: `framesNotLabelled` says why when the image count differs
+from the file's, or when the file does not record the shown frame - OpenG's `Dictionary
+Example.vi`, a LabVIEW 9.0 file, carries `dIdx` 32, 36, 39 on structures of 2 to 15 frames, and
+no frame flag marks the shown one.
