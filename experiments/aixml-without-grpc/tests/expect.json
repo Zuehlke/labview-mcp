@@ -2729,5 +2729,16 @@
     }
    }
   ]
+ },
+ "t241_net_connection_refnum_types": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "timeout ms": "5000",
+     "code": "0"
+    }
+   }
+  ]
  }
 }
