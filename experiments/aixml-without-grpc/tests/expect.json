@@ -2975,5 +2975,18 @@
     }
    }
   ]
+ },
+ "t264_stream_variable_refnums_run": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "stream code": "-1950678941",
+     "variable code": "0",
+     "search code": "-1950678941",
+     "refnums": "[]"
+    }
+   }
+  ]
  }
 }

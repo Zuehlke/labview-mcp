@@ -7,10 +7,10 @@ and the composer's parts and name tables. Re-run it after a composer change; do 
 | | primResIDs |
 |---|---:|
 | primitives on LabVIEW's palettes | 507 |
-| composable (part and name) | 490 |
+| composable (part and name) | 496 |
 | **no part** (never harvested) | 0 |
 | **part, but the composer knows no name for it** | 0 |
-| **part and name, but a terminal TYPE does not compose** | 17 |
+| **part and name, but a terminal TYPE does not compose** | 11 |
 | of the composable: polymorphic, typed only by wiring (not probed) | 17 |
 
 "NI examples" is the number of NI example VIs that use the node (census.json). Parts and
@@ -43,12 +43,6 @@ primitive is not the gap: its terminal type is, on a panel or a wire.
 | 8018 | Preserve Run-Time Class | Programming\cluster.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
 | 8067 | Get Volume Info | Programming\_File IO\advfile.mnu | terminal None type 'uint32' not carried |
 | 8075 | Set Number of Records | Programming\_File IO\datalog.mnu | type 'ref{DataLog}' is not composable yet |
-| 23783 | Shared Variable Dynamic Close | Data Communication\sharedvariable.mnu | no part for a Variable refnum (the harvested one is nisyscfg) |
-| 23794 | Destroy Stream Endpoint | Data Communication\stream.mnu | no part for a DataExchange refnum (the harvested one is nisyscfg) |
-| 23802 | Shared Variable Dynamic Search | Data Communication\sharedvariable.mnu | no part for a Variable refnum (the harvested one is None) |
-| 23808 | Flush and Stop Stream | Data Communication\stream.mnu | no part for a DataExchange refnum (the harvested one is nisyscfg) |
-| 23810 | Create Network Stream Writer Endpoint | Data Communication\stream.mnu | no part for a DataExchange refnum (the harvested one is nisyscfg) |
-| 23811 | Create Network Stream Reader Endpoint | Data Communication\stream.mnu | no part for a DataExchange refnum (the harvested one is nisyscfg) |
 
 ## No part
 

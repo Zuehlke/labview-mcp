@@ -3577,7 +3577,13 @@ class Composer:
         if ddo_class is None:
             raise Unsupported("no data object for type %s" % t)
         key = None
-        if in_array and self.parts.get("arrelem/%s/%s" % (prefix, ddo_class)) is not None:
+        if in_array and tkey == "Refnum.UsrDefndTag" and lvheap.tag_refnum_class(tree) and \
+                self.parts.get("arrelem/%s/%s/%s" % (prefix, ddo_class, lvheap.tag_refnum_class(tree))) is not None:
+            # a tag refnum ELEMENT is class-specific like the scalar (the guard below): the generic
+            # arrelem part is a VI Server refnum - Search Variable Container's refnum array out,
+            # cut from LabVIEW's own Create Indicator (2026-12-10)
+            key = "arrelem/%s/%s/%s" % (prefix, ddo_class, lvheap.tag_refnum_class(tree))
+        if key is None and in_array and self.parts.get("arrelem/%s/%s" % (prefix, ddo_class)) is not None:
             key = "arrelem/%s/%s" % (prefix, ddo_class)
         if key is None and self._is_class_specifier(tree, prefix) and self.parts.get(self.CSC_KEY) is not None:
             key = self.CSC_KEY

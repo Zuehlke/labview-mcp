@@ -1,0 +1,19 @@
+<VI _name="StreamVariableRefnumsRun.vi" description="Network stream and shared variable refnums on the panel: a DataExchange endpoint control through Flush Stream into an indicator and Destroy Stream Endpoint, a Variable refnum into Close Variable Connection, a container into Search Variable Container with its refnum array out. The parts come from LabVIEW's own Create Control and Create Indicator on those primitives (2026-12-10); empty refnums, so each call answers an error.">
+  <FreeLabel comment="Empty refnums - each call errors" uid="4300" uid_parent="root"/>
+  <Control _name="endpoint in" type="ref{GenClassTag.NetworkStream.DataExchange}" value="" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="timeout in ms (-1)" type="int32" value="0" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="Flush Stream" inputs="endpoint in:4201.v,timeout in ms (-1):4202.v,error in (no error):,wait condition:" outputs="endpoint out:4210.r,timed out?:,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Indicator _name="endpoint out" type="ref{GenClassTag.NetworkStream.DataExchange}" value="" inputs="value:4210.r" uid="4211" uid_parent="root"/>
+  <Node _name="Destroy Stream Endpoint" inputs="endpoint in:4210.r,error in (no error):4210.e" outputs="error out:4220.e" uid="4220" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4220.e" outputs="code:4221.c" uid="4221" uid_parent="root"/>
+  <Indicator _name="stream code" type="int32" value="0" inputs="value:4221.c" uid="4222" uid_parent="root"/>
+  <Control _name="variable" type="ref{GenClassTag.Variable.Variable}" value="" outputs="value:4230.v" uid="4230" uid_parent="root"/>
+  <Node _name="Close Variable Connection" inputs="shared variable refnum in:4230.v,error in (no error):" outputs="error out:4231.e" uid="4231" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4231.e" outputs="code:4232.c" uid="4232" uid_parent="root"/>
+  <Indicator _name="variable code" type="int32" value="0" inputs="value:4232.c" uid="4233" uid_parent="root"/>
+  <Control _name="container" type="ref{GenClassTag.VariableContainer.Variable}" value="" outputs="value:4240.v" uid="4240" uid_parent="root"/>
+  <Node _name="Search Variable Container" inputs="container refnum in:4240.v,error in:,regular expression:,data type:,class:,access type:" outputs="container refnum out:,refnum array out:4241.a,error out:4241.e" uid="4241" uid_parent="root"/>
+  <Indicator _name="refnums" type="array{ref{GenClassTag.VariableObject.Variable}}" value="" inputs="value:4241.a" uid="4242" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4241.e" outputs="code:4243.c" uid="4243" uid_parent="root"/>
+  <Indicator _name="search code" type="int32" value="0" inputs="value:4243.c" uid="4244" uid_parent="root"/>
+</VI>
