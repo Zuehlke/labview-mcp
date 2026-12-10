@@ -12423,6 +12423,84 @@ class Composer:
         self.report.append("In Place element %s (%s)" % (el.get("uid"), "out" if el.get("_id") else "in"))
 
     INPLACE_DVR = "Data Value Reference Read / Write Element"
+    INPLACE_MAP = "Map Get / Replace Value"
+    # its terminals BY POSITION in each half's termList, as the reader names them (INPLACE_NAMED)
+    MAP_ROLES = (("map", "value", "key", "key not found?", "default value"),
+                 ("map", "value", "key", "key not found?", "action"))
+
+    def add_inplace_map(self, el):
+        """One half of a Map Get / Replace Value pair, as the reader writes it: the left half
+        `inputs="map:,key:,default value:" outputs="value:,key not found?:"`, the right naming it in
+        _id, `inputs="value:,action:" outputs="map:,key:,key not found?:"`. In the heap two
+        Class018D nodes joined by a Class018F poser; each half's five terms in the order of
+        MAP_ROLES, map/key/default value (left) and map/key/key not found? (right) on the
+        structure's edge, the rest inside. Part cut from NI's Map Collection - Word Counting.vi
+        (harvest_parts.py inplacepair/Class018F); its ten types follow the terms, the action an enum
+        kept as the donor's. Measured 2026-12-10 (t269)."""
+        name = self.INPLACE_MAP
+        st_el = self._by_uid.get(el.get("uid_parent"))
+        ip = next((x for x in getattr(self, "inplaces", []) if x["diag"].owner is st_el), None)
+        if ip is None:
+            raise Unsupported("Node %s: %r sits outside an In Place Element Structure" % (el.get("uid"), name))
+        node, d, parent = ip["node"], ip["diag"], ip["parent"]
+        self.inplace_map = getattr(self, "inplace_map", {})
+        boolean = type_tree("bool")
+        if not el.get("_id"):
+            src = dict(pairs(el.get("inputs"))).get("map")
+            tree = self.net_type.get(src)
+            inner = typedef_inner(tree) if tree is not None else None
+            if inner is None or inner.get("Type") != "Map":
+                raise Unsupported("Node %s: %s needs a map wired into the left half's `map`" % (el.get("uid"), name))
+            k, v = [unlabel(c) for c in inner if c.tag == "TypeDesc"][:2]
+            got = self.instantiate("inplacepair/Class018F")
+            if got is None:
+                raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
+            wrap, donor_types, srcpart = got
+            kids = list(wrap)
+            left, right, poser, outers = kids[0], kids[1], kids[2], kids[3:]
+            self._claim_into(left, el.get("uid"), poser.find("multiSegPipeFlange1Depth"))
+            action = list(donor_types)[9] if len(list(donor_types)) == 10 else None
+            if action is None:
+                raise Unsupported("Node %s: the %s part does not carry its ten terminal types" % (el.get("uid"), name))
+            want = {"map": unlabel(tree), "value": v, "key": k, "key not found?": boolean,
+                    "default value": v, "action": action}
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            roles = {}
+            for half, names in zip((left, right), self.MAP_ROLES):
+                for t, role in zip(list(half.find("termList")), names):
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(want[role])
+                    roles[(half is right, role)] = t
+            k_ = 1 + 2 * len(ip["pairs"])
+            d.nodes.insert(k_, left)
+            d.nodes.insert(k_ + 1, right)
+            node.find("termList").extend(outers)
+            node.find("multiSegPipeFlange2Size").append(poser)
+            ip["pairs"].append((left, right))
+            info = {"right": right, "poser": poser, "roles": roles, "outer": outer_by_dco,
+                    "tree": tree, "k": k, "v": v}
+            self.inplace_map[el.get("uid")] = info
+            is_right = False
+            self.report.append("In Place %s <- %s" % (name, srcpart))
+        else:
+            info = self.inplace_map.get(el.get("_id"))
+            if info is None:
+                raise Unsupported("Node %s: no left %s %s" % (el.get("uid"), name, el.get("_id")))
+            self._claim_into(info["right"], el.get("uid"), info["poser"].find("multiSegPipeFlange2Depth"))
+            is_right = True
+        roles, outer = info["roles"], info["outer"]
+        for role in self.MAP_ROLES[1 if is_right else 0]:
+            t = roles[(is_right, role)]
+            o = outer.get(t.find("dco").get("uid"))
+            self.ends[(el.get("uid"), role)] = (o.get("uid"), parent) if o is not None else (t.get("uid"), d)
+        known = set(self.MAP_ROLES[1 if is_right else 0])
+        for t, _ in pairs(el.get("inputs")) + pairs(el.get("outputs")):
+            if t not in known:
+                raise Unsupported("Node %s: %s has no terminal %r (known: %s)" % (el.get("uid"), name, t, ", ".join(sorted(known))))
+        types = {"map": info["tree"], "value": info["v"], "key": info["k"], "key not found?": boolean}
+        for t, net in pairs(el.get("outputs")):
+            if net:
+                self.net_type[net] = types[t]
+
 
     def add_inplace_dvr(self, el):
         """One half of a Data Value Reference Read / Write Element pair, as NI's export writes it
@@ -12666,7 +12744,8 @@ class Composer:
                 st = copy.deepcopy(st)
                 st.set("Type", "Array")
                 self.net_type[src] = st
-            if st is not None and typedef_inner(st).get("Type") != "Array":
+            if st is not None and typedef_inner(st).get("Type") not in ("Array", "Map", "Set"):
+                # (a map or set indexes too - one entry per iteration, 2026-12-10)
                 # (an array inside a TYPEDEF indexes like any array - All Types[] is
                 # ASC_ArrayOfUniqueIDStringParentIDStringName.ctl, lvai_class_names.xml)
                 # NI's exports mark some input tunnels `index` that a string or a scalar feeds -
@@ -12727,10 +12806,23 @@ class Composer:
                 # itself a typedef there: NI's converter's build of lvai_class_names.xml types the
                 # lpTun TypeDef{Array{TypeDef{Cluster}}} and the inner DCO TypeDef{Cluster}.
                 base = typedef_inner(tree)
-                if base.get("Type") != "Array":
+                if base.get("Type") in ("Map", "Set"):
+                    # a For Loop indexes a MAP into one cluster{key,value} per entry, labelled as
+                    # the map's fields, and a SET into its elements - NI's Map Collection - Word
+                    # Counting.vi unbundles `word,count` from it (2026-12-10)
+                    kv = [c for c in base if c.tag == "TypeDesc"]
+                    if base.get("Type") == "Set":
+                        elem = unlabel(kv[0])
+                    else:
+                        elem = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline"})
+                        for c in kv[:2]:
+                            elem.append(copy.deepcopy(c))
+                    arr, n = tree, 1
+                elif base.get("Type") != "Array":
                     raise Unsupported("Tunnel %s: an indexing input needs an array" % el.get("uid"))
-                arr, elem = tree, unlabel(elem_of(base))
-                n = len(base.findall("Dimension"))
+                else:
+                    arr, elem = tree, unlabel(elem_of(base))
+                    n = len(base.findall("Dimension"))
                 if n > 1:
                     # indexing an N-D array yields its (N-1)-D rows
                     elem = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
@@ -13117,7 +13209,7 @@ class Composer:
         # stays the source, so the contents start at the structure's left edge.
         def border_of(el):
             # an In Place Element Structure's element pairs sit on its border as tunnels do
-            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR,))
+            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR, self.INPLACE_MAP))
             if el.tag not in ("Tunnel", "Left", "Right") and not pair:
                 return None
             p = el.get("uid_parent")
@@ -14143,6 +14235,8 @@ class Composer:
                     self.add_inplace_multi(e)
                 elif e.tag == "Node" and nm == self.INPLACE_DVR:
                     self.add_inplace_dvr(e)
+                elif e.tag == "Node" and nm == self.INPLACE_MAP:
+                    self.add_inplace_map(e)
                 elif e.tag == "Node" and nm.startswith("In Place "):
                     raise Unsupported("Node %s: %r is not composable yet" % (e.get("uid"), nm))
                 elif e.tag == "Node" and nm == "Call Parent Class Method":

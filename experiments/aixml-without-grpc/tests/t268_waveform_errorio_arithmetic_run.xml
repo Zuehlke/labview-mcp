@@ -1,0 +1,20 @@
+<VI _name="WaveformErrorIOArithmeticRun.vi" description="The waveform arithmetic WITH error in and error out (primResIDs 3915-3918, named Add ... Divide with Error Terminals here: labview.rsc calls them Add ... Divide like the plain primitives). Two waveforms built from arrays, combined four ways, the Y arrays read back (2026-12-10).">
+  <FreeLabel comment="Waveform math with error in/out" uid="4300" uid_parent="root"/>
+  <Control _name="a" type="array{double}" value="[1,2,3]" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="b" type="array{double}" value="[10,20,30]" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Build Waveform" fields="Y" inputs="Y:4200.v" outputs="output waveform:4210.w" uid="4210" uid_parent="root"/>
+  <Node _name="Build Waveform" fields="Y" inputs="Y:4201.v" outputs="output waveform:4211.w" uid="4211" uid_parent="root"/>
+  <Node _name="Add with Error Terminals" inputs="x:4211.w,y:4210.w,error in (no error):" outputs="x+y:4220.w,error out:4220.e" uid="4220" uid_parent="root"/>
+  <Node _name="Subtract with Error Terminals" inputs="x:4211.w,y:4210.w,error in (no error):4220.e" outputs="x-y:4221.w,error out:4221.e" uid="4221" uid_parent="root"/>
+  <Node _name="Multiply with Error Terminals" inputs="x:4211.w,y:4210.w,error in (no error):4221.e" outputs="x*y:4222.w,error out:4222.e" uid="4222" uid_parent="root"/>
+  <Node _name="Divide with Error Terminals" inputs="x:4211.w,y:4210.w,error in (no error):4222.e" outputs="x/y:4223.w,error out:4223.e" uid="4223" uid_parent="root"/>
+  <Node _name="Get Waveform Components" fields="Y" inputs="waveform:4220.w" outputs="Y:4230.y" uid="4230" uid_parent="root"/>
+  <Node _name="Get Waveform Components" fields="Y" inputs="waveform:4221.w" outputs="Y:4231.y" uid="4231" uid_parent="root"/>
+  <Node _name="Get Waveform Components" fields="Y" inputs="waveform:4222.w" outputs="Y:4232.y" uid="4232" uid_parent="root"/>
+  <Node _name="Get Waveform Components" fields="Y" inputs="waveform:4223.w" outputs="Y:4233.y" uid="4233" uid_parent="root"/>
+  <Indicator _name="sum" type="array{double}" value="[]" inputs="value:4230.y" uid="4240" uid_parent="root"/>
+  <Indicator _name="difference" type="array{double}" value="[]" inputs="value:4231.y" uid="4241" uid_parent="root"/>
+  <Indicator _name="product" type="array{double}" value="[]" inputs="value:4232.y" uid="4242" uid_parent="root"/>
+  <Indicator _name="quotient" type="array{double}" value="[]" inputs="value:4233.y" uid="4243" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4223.e" uid="4244" uid_parent="root"/>
+</VI>

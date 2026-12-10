@@ -1,7 +1,7 @@
 ?primResID 1814
-?primResID 3916
-?primResID 3917
-?primResID 3918
+Subtract with Error Terminals
+Multiply with Error Terminals
+Divide with Error Terminals
 Absolute Value
 Accept TLS
 Add

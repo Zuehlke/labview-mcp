@@ -3688,6 +3688,44 @@ and Fixed-Point to Integer Cast back. The wire gate admits `FixedPoint`.
 - `format=` stays refused on a fixed-point number (`formatNotNumeric`): its number label was not
   measured.
 
+### Map Get / Replace Value and indexing a map (2026-12-10)
+
+**Symptom**: NI's `Map Collection - Word Counting.vi` read by the reader was refused by the
+composer as `LOST STRUCTURE (diagram node of class Class018D not read x2)`, and with that fixed
+`Unbundle By Name 489: input is Map, not a cluster`.
+
+- **The reader**: `inplace()` reads the In Place pairs of class `decomposeArraySplitNode`,
+  `decomposeVariantNode`, `Class017E` (Variant Attribute Get / Replace) and `Class018D` (Map Get /
+  Replace Value), but the diagram loop skipped only the four older classes and noted the rest
+  as `not read` as well - a note that makes the composer refuse the whole document. The two
+  lists agree now.
+- **The composer** builds the map pair (`add_inplace_map`) from a part cut from that example
+  (`harvest_parts.py` `inplacepair/Class018F`): each half's five terms by position - left `map,
+  value, key, key not found?, default value`, right `map, value, key, key not found?, action` -
+  map, key and default value (left) and map, key, key not found? (right) on the structure's edge;
+  the part's ten types follow the terms, and the `action` enum (`Modify Entry only if found, Add
+  or Modify Entry, Delete Entry`) stays the donor's.
+- **A For Loop indexes a map** into one `cluster{key,value}` per entry, labelled as the map's
+  fields, and a set into its elements. The input-tunnel check turned every indexing input that
+  is no array into a plain tunnel (right for NI's exports that mark a string `index`); maps and
+  sets are exempt now.
+
+Measured: the Word Counting example read, composed and loaded executable; suite t269 counts
+`[a,b,a,c,a]` into a map and lists it as `[a,b,c]` / `[3,1,1]` (three runs). The first run
+reported six `Insane String/Numeric Constant ... owner=Pane` lines on the empty map constant's
+element display; three later runs of the same composition had none - not explained.
+Not done: Array Split / Replace Subarrays, Waveform Unbundle / Bundle Elements and the two
+variant pairs - the reader reads them, the composer has no builder for them yet.
+
+### Waveform arithmetic with error terminals (2026-12-10)
+
+primResIDs 3915-3918 are Add ... Divide on waveforms WITH `error in (no error)` / `error out`.
+`labview.rsc` names them `Add` ... `Divide` like the plain primitives, so the reader wrote
+`?primResID 3916` and the composer knew no name. `primitive-names.tsv` already called 3915 `Add
+with Error Terminals`; `primitive-names-extra.tsv` names the other three the same way, read by
+reader and composer alike. Suite t268: two waveforms built from `[1,2,3]` and `[10,20,30]`,
+combined four ways and read back (`[11,22,33]`, `[9,18,27]`, `[10,40,90]`, `[10,10,10]`).
+
 ### Node templates LabVIEW wires itself (2026-12-10)
 
 `harvest_templates.py --corpus` cuts a node template only where an NI example WIRES the node: it

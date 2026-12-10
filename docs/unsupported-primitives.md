@@ -12,7 +12,7 @@ and the composer's parts and name tables. Re-run it after a composer change; do 
 | **part, but the composer knows no name for it** | 0 |
 | **part and name, but a terminal TYPE does not compose** | 1 |
 | of the composable: polymorphic, typed only by wiring (not probed) | 17 |
-| of the composable: the part's own types fail, proven with others in a suite test (1087 t265, 1164 t265, 2135 t266, 2408 t265, 2409 t265, 8011 t265, 8016 t265, 8018 t265, 8075 t267) | 9 |
+| of the composable: the part's own types fail, proven with others in a suite test (1087 t265, 1164 t265, 2135 t266, 2408 t265, 2409 t265, 8018 t265, 8075 t267) | 7 |
 
 "NI examples" is the number of NI example VIs that use the node (census.json). Parts and
 names of primitives no example uses come from LabVIEW itself (`learn_primitives.py`).
@@ -53,13 +53,9 @@ need a wire to be typed are left out.
 | Python Node | 24205 | 8 | Node 'Python Node' is not a primitive this prototype knows |
 | Start Asynchronous Call | 3908 | 8 | Node 'Start Asynchronous Call' is not a primitive this prototype knows |
 | Constructor Node | 3904 | 5 | Node 'Constructor Node' is not a primitive this prototype knows |
-| Subtract with ErrorIO (`?primResID 3916`) | 3916 | 4 | Node '?primResID 3916' is not a primitive this prototype knows |
 | Register Event Callback | 2078 | 3 | Node 'Register Event Callback' is not a primitive this prototype knows |
 | Wait On Asynchronous Call | 3909 | 3 | Node 'Wait On Asynchronous Call' is not a primitive this prototype knows |
-| Multiply with ErrorIO (`?primResID 3917`) | 3917 | 2 | Node '?primResID 3917' is not a primitive this prototype knows |
 | Array Split / Replace Subarrays | 2367 | 2 | Node 'Array Split / Replace Subarrays' is not a primitive this prototype knows |
 | Call MATLAB Function | 24210 | 2 | Node 'Call MATLAB Function' is not a primitive this prototype knows |
 | MATLAB script | - | 2 | Node 4200: a 'MATLAB script' needs an NSCR link (Node To Script) that pylabview cannot write yet |
 | Waveform Unbundle / Bundle Elements | 2365 | 2 | Node 'Waveform Unbundle / Bundle Elements' is not a primitive this prototype knows |
-| Divide with ErrorIO (`?primResID 3918`) | 3918 | 1 | Node '?primResID 3918' is not a primitive this prototype knows |
-| Map Get / Replace Value | - | 1 | Node 'Map Get / Replace Value' is not a primitive this prototype knows |

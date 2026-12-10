@@ -3050,5 +3050,30 @@
     }
    }
   ]
+ },
+ "t268_waveform_errorio_arithmetic_run": {
+  "cases": [
+   {
+    "inputs": "a=[1,2,3];b=[10,20,30]",
+    "outputs": {
+     "sum": "[11,22,33]",
+     "difference": "[9,18,27]",
+     "product": "[10,40,90]",
+     "quotient": "[10,10,10]",
+     "error out": "[False,0,]"
+    }
+   }
+  ]
+ },
+ "t269_map_get_replace_run": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "keys": "[a,b,c]",
+     "counts": "[3,1,1]"
+    }
+   }
+  ]
  }
 }

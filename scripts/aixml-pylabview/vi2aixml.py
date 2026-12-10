@@ -2199,8 +2199,12 @@ class Reader:
                 el = self.flatseq(node, parent_uid)
             elif cls == "decomposeRecomposeStructure":
                 el = self.inplace(node, parent_uid)
-            elif cls in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode", "decomposeDataValRefNode"):
-                continue        # read with its In Place Element Structure
+            elif cls in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode", "decomposeDataValRefNode",
+                         "decomposeArraySplitNode", "decomposeVariantNode", "Class017E", "Class018D"):
+                # read with its In Place Element Structure - the same classes inplace() reads; the
+                # last four were read there AND noted "not read" here until 2026-12-10, and the note
+                # made the composer refuse every VI with a map, variant or array-split pair
+                continue
             elif cls == "commentNode":
                 el = self.disable(node, parent_uid)
             elif cls in ("iUse", "polyIUse", "dynIUse"):
