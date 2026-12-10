@@ -7,11 +7,12 @@ and the composer's parts and name tables. Re-run it after a composer change; do 
 | | primResIDs |
 |---|---:|
 | primitives on LabVIEW's palettes | 507 |
-| composable (part and name) | 496 |
+| composable (part and name) | 506 |
 | **no part** (never harvested) | 0 |
 | **part, but the composer knows no name for it** | 0 |
-| **part and name, but a terminal TYPE does not compose** | 11 |
+| **part and name, but a terminal TYPE does not compose** | 1 |
 | of the composable: polymorphic, typed only by wiring (not probed) | 17 |
+| of the composable: the part's own types fail, proven with others in a suite test (1087 t265, 1164 t265, 2135 t266, 2408 t265, 2409 t265, 8011 t265, 8016 t265, 8018 t265, 8075 t267) | 9 |
 
 "NI examples" is the number of NI example VIs that use the node (census.json). Parts and
 names of primitives no example uses come from LabVIEW itself (`learn_primitives.py`).
@@ -32,17 +33,7 @@ primitive is not the gap: its terminal type is, on a panel or a wire.
 
 | primResID | name | palette | composer |
 |---:|---|---|---|
-| 1087 | DataSocket Write | Data Communication\plat-dsocket.mnu | unreadable type '' |
-| 1164 | Flatten To String | Programming\_Numeric\advdata.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
-| 2135 | Flush Event Queue | Programming\_Dialog & UI\events.mnu | type 'ref{EventReg}' is not composable yet |
-| 2408 | New Data Value Reference | Programming\_AppControl\memoryControl.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
-| 2409 | Delete Data Value Reference | Programming\_AppControl\memoryControl.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
 | 8000 | Automation Open | Computer\plat-ole.mnu | type 'ref{ActiveX}' is not composable yet |
-| 8011 | Close Reference | Computer\plat-dot-net.mnu | terminal 'reference' type None not carried |
-| 8017 | To More Generic Class | Computer\plat-dot-net.mnu | terminal 'reference' type None not carried |
-| 8018 | Preserve Run-Time Class | Programming\cluster.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
-| 8067 | Get Volume Info | Programming\_File IO\advfile.mnu | terminal None type 'uint32' not carried |
-| 8075 | Set Number of Records | Programming\_File IO\datalog.mnu | type 'ref{DataLog}' is not composable yet |
 
 ## No part
 

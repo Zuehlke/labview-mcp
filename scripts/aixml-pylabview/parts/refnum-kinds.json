@@ -61,17 +61,17 @@
    "literal": "IrdaNetConn",
    "refType": "IrdaNetConn",
    "lvName": "IrdaNetConnRefnum",
-   "wire": "t262_irda_refnum_kind",
+   "wire": "t262",
    "evidence": "IrDA Open Connection -> IrDA Close Connection (TCP Close Connection, 1713, under its IrDA name), error code 58 with no IrDA device, loaded executable as a 2026 file with no unexpected DWarn; indicator and control from LabVIEW's Create Indicator/Control on the primitives, constant from Create Constant on a control terminal (2026-12-10)",
-   "type": "t262_irda_refnum_kind"
+   "type": "t262"
   },
   {
    "literal": "BlueTooth",
    "refType": "BluetoothCon",
    "lvName": "BlueToothRefnum",
-   "wire": "t263_bluetooth_refnum_kind",
+   "wire": "t263",
    "evidence": "Bluetooth Open Connection -> Bluetooth Close Connection (TCP Close Connection, 1713, under its Bluetooth name), error code 54 with no Bluetooth device, loaded executable as a 2026 file with no unexpected DWarn; indicator and control from LabVIEW's Create Indicator/Control on the primitives, constant from Create Constant on a control terminal (2026-12-10)",
-   "type": "t263_bluetooth_refnum_kind"
+   "type": "t263"
   },
   {
    "literal": "PythonSession",

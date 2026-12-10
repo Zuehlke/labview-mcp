@@ -69,6 +69,14 @@ def lv_names(labview, work):
     raise SystemExit("labview.rsc: no block names the primitives (pylabview: %s)" % out[-300:])
 
 
+# primitives whose wired probe of the part's own types fails but which RAN in a suite test with the
+# types real code wires (experiments/aixml-without-grpc/tests): the part was cut with one class
+# object (Flatten To String, the DVR pair, Preserve Run-Time Class) or one reference class, or it
+# was probed with a refnum control no code holds (Flush Event Queue: the registration comes from
+# Register For Events)
+USED_IN_TESTS = {1164: "t265", 2408: "t265", 2409: "t265", 8011: "t265", 8017: "t265", 8018: "t265", 2135: "t266", 1087: "t265", 8075: "t267", 8016: "t265"}
+
+
 def compose_alone(name, work):
     """The composer's last line for a single unwired Node of this name."""
     src = os.path.join(work, "alone.xml")
@@ -129,7 +137,11 @@ def main(argv):
         root = ET.parse(os.path.join(COMPOSER, "parts", "prim__%d.xml" % r)).getroot()
         return all(t.get("Type") != "Refnum" for t in root.find("types"))
     poly = {r for r, why in probed.items() if why and "type None not carried" in why and untyped(r)}
-    type_gap = {r: why for r, why in probed.items() if why and r not in poly}
+    # a probe of the PART's own types can fail where the primitive works with the types code
+    # really wires: the part was cut with one class object or one refnum class. These ran in a
+    # suite test with other types and are counted composable, with the test named (2026-12-10)
+    in_use = {r: t for r, t in USED_IN_TESTS.items() if probed.get(r)}
+    type_gap = {r: why for r, why in probed.items() if why and r not in poly and r not in in_use}
     ok = [r for r in candidates if r not in type_gap]
 
     # nodes NI's code uses that are no palette Function record, and the composer refuses alone
@@ -161,7 +173,9 @@ def main(argv):
          "| **no part** (never harvested) | %d |" % len(no_part),
          "| **part, but the composer knows no name for it** | %d |" % len(no_name),
          "| **part and name, but a terminal TYPE does not compose** | %d |" % len(type_gap),
-         "| of the composable: polymorphic, typed only by wiring (not probed) | %d |" % len(poly), "",
+         "| of the composable: polymorphic, typed only by wiring (not probed) | %d |" % len(poly),
+         "| of the composable: the part's own types fail, proven with others in a suite test (%s) | %d |"
+         % (", ".join("%d %s" % (r, t) for r, t in sorted(in_use.items())) or "-", len(in_use)), "",
          "\"NI examples\" is the number of NI example VIs that use the node (census.json). Parts and",
          "names of primitives no example uses come from LabVIEW itself (`learn_primitives.py`).", ""]
     L += ["## Part harvested, name missing - the cheapest to close", "",

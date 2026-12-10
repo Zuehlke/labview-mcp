@@ -2988,5 +2988,67 @@
     }
    }
   ]
+ },
+ "t265_generic_primitives_run": {
+  "search": [
+   "fixtures"
+  ],
+  "cases": [
+   {
+    "inputs": "x=2.5;w=4",
+    "outputs": {
+     "x back": "2.5",
+     "flat length": "8",
+     "sector known": "True",
+     "close code": "7",
+     "generic code": "0",
+     "width": "4",
+     "connection out": "dstp://127.0.0.1/lvmcp_none"
+    }
+   },
+   {
+    "inputs": "x=-1;w=0.5",
+    "outputs": {
+     "x back": "-1",
+     "width": "0.5"
+    }
+   }
+  ]
+ },
+ "t266_flush_event_queue_run": {
+  "cases": [
+   {
+    "inputs": "n=3",
+    "outputs": {
+     "discarded": "3",
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "n=0",
+    "outputs": {
+     "discarded": "0"
+    }
+   }
+  ]
+ },
+ "t267_datalog_record_count_run": {
+  "cases": [
+   {
+    "inputs": "file=C:\\temp\\aixml-no-grpc\\out\\t267_records.dat;n=1",
+    "outputs": {
+     "written": "3",
+     "kept": "1",
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "file=C:\\temp\\aixml-no-grpc\\out\\t267_records.dat;n=2",
+    "outputs": {
+     "written": "3",
+     "kept": "2"
+    }
+   }
+  ]
  }
 }

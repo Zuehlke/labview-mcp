@@ -1,0 +1,21 @@
+<VI _name="FlushEventQueueRun.vi" description="Flush Event Queue on a registration from Register For Events: n user events fired, then flushed keeping none - the number discarded is n. Its palette part was probed with an EventReg refnum control, which has no part; in real code the refnum comes from Register For Events (2026-12-10).">
+  <FreeLabel comment="Fire n events, flush them all" uid="4300" uid_parent="root"/>
+  <Constant _name="Tick" type="int32" value="0" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Create User Event" inputs="user event datatype:4201.v,error in:" outputs="user event:4202.u,error out:4202.e" uid="4202" uid_parent="root"/>
+  <Node _name="Register For Events" inputs="event registration refnum:,error in (no error):4202.e,event source:4202.u" outputs="event registration refnum:4203.r,error out:4203.e" uid="4203" uid_parent="root"/>
+  <Control _name="n" type="int32" value="3" outputs="value:4205.v" uid="4205" uid_parent="root"/>
+  <Structure _name="For Loop" count="4210.i" maxin="4205.v" maxout="" label="Fire n events" uid="4210" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4202.u" outputs="value:4211.u" uid="4211" uid_parent="4210"/>
+    <ShiftReg uid="4215" uid_parent="4210">
+      <Left inputs="value:4203.e" outputs="value:4212.e" uid="4212" uid_parent="4215"/>
+      <Right inputs="value:4213.e" outputs="value:4214.e" uid="4214" uid_parent="4215"/>
+    </ShiftReg>
+    <Node _name="Generate User Event" inputs="user event:4211.u,event data cluster:4210.i,error in:4212.e,priority (normal):" outputs="user event out:,error out:4213.e" uid="4213" uid_parent="4210"/>
+  </Structure>
+  <Constant _name="keep most recent" type="int32" value="0" outputs="value:4220.k" uid="4220" uid_parent="root"/>
+  <Node _name="Flush Event Queue" inputs="event registration refnum:4203.r,keep most recent:4220.k,error in (no error):4214.e" outputs="event reg refnum out:4221.r,number of events discarded:4221.n,error out:4221.e" uid="4221" uid_parent="root"/>
+  <Indicator _name="discarded" type="uint32" value="0" inputs="value:4221.n" uid="4222" uid_parent="root"/>
+  <Node _name="Unregister For Events" inputs="event registration refnum:4221.r,error in:4221.e" outputs="error out:4230.e" uid="4230" uid_parent="root"/>
+  <Node _name="Destroy User Event" inputs="user event:4202.u,error in:4230.e" outputs="error out:4231.e" uid="4231" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4231.e" uid="4232" uid_parent="root"/>
+</VI>

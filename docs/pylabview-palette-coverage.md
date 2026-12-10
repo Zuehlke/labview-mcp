@@ -215,3 +215,28 @@ python topics.py out census.json topics.json
 `warm`); the sweep reads the example index. `rt.py <dir> <name>...` re-reads and composes single
 examples for a quick check of a fix; `harvest_props.py <dir> [shards] [--all]` harvests rows (or
 every part kind) from all examples into copies and `--apply` merges only the new keys.
+
+## Probe artefacts among the type gaps (2026-12-10)
+
+The palette sweep's wired probe (`unsupported_primitives.py`) gives every input a control of the
+type the PART was cut with. Ten of the last type gaps were that type, not the primitive: the part
+was cut with one class object, one reference class or one refnum no code holds, and the primitive
+runs with what real code wires. Each RAN in a suite test and is counted composable, with the test
+named (`USED_IN_TESTS`):
+
+| primitive | the part's type | run with | test |
+|---|---|---|---|
+| Flatten To String | an array of one class | a cluster | t265 |
+| New / Delete Data Value Reference | a class object | a double, round trip | t265 |
+| Preserve Run-Time Class | class objects with no class named | two `Box` objects | t265 |
+| Close Reference | `ref{LV.VI}` | a VI reference | t265 |
+| To More Generic / Specific Class | `LVClassLibrary`, `Structure` | Control -> GObject -> Control | t265 |
+| DataSocket Write | an empty cluster (`data` is polymorphic) | a double | t265 |
+| Flush Event Queue | a bare `ref{EventReg}` | a registration from Register For Events | t266 |
+| Set Number of Records | a bare `ref{DataLog}` | `ref{DataLog}{double}` | t267 |
+
+Get Volume Info had an output no table named: LabVIEW's own Create Indicator labels it
+`sector size (bytes)` (`terminal-names-learned.tsv`). To More Generic Class from a VI reference to
+`ref{LV.Generic}` loaded broken - VI has no parent below Generic; a control reference casts.
+Left: Automation Open - an ActiveX refnum names an interface of a type library, which the reader
+writes bare (`ref{ActiveX}`); composing one is ActiveX support, not a part.

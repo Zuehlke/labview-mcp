@@ -882,3 +882,4 @@ primResID	node	parmIndex	terminal
 9154	Get Drag Drop Data	6	error in (no error)
 9154	Get Drag Drop Data	8	type
 9154	Get Drag Drop Data	9	data name
+8067	Get Volume Info	4	sector size (bytes)
