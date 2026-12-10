@@ -3836,7 +3836,9 @@ class Reader:
         left = ET.SubElement(el, "Node", {"_name": name, "uid": l.get("uid"), "uid_parent": node.get("uid")})
         right = ET.Element("Node", {"_id": l.get("uid"), "_name": name, "uid": r.get("uid"),
                                     "uid_parent": node.get("uid")})
+        split = poser_class == "arraySplitPoserInterface"
         for half, owner, names, sink_outer in ((l, left, lnames, True), (r, right, rnames, False)):
+            ports = {"inputs": [], "outputs": []}
             for i, t in enumerate(half.find("termList")):
                 d = t.find("dco")
                 if d is None:
@@ -3847,12 +3849,24 @@ class Reader:
                     typ = tree.get("Type") if tree is not None else None
                     nm = ("Variant" if typ == "LVVariant" else "error out" if typ == "Cluster"
                           else "type" if o is not None else "data")
+                elif split:
+                    # every further split point is one more `split length` (edge) and subarray
+                    # (inside): read `?` until 2026-12-10
+                    nm = names[i] if i < len(names) else ("split length", "element")[i % 2]
                 else:
                     nm = names[i] if i < len(names) else "?"
                 if o is not None:
                     self.term_owner[o.get("uid")] = (owner, nm, sink_outer)
+                    ports["inputs" if sink_outer else "outputs"].append((o.get("uid"), nm))
                 else:
                     self.term_owner[t.get("uid")] = (owner, nm, not sink_outer)
+                    ports["outputs" if sink_outer else "inputs"].append((t.get("uid"), nm))
+            if split:
+                # its subarrays are all `element`: listed in HEAP order, so the composer's n-th
+                # `element` is the n-th subarray - in wire order they came out swapped in one of
+                # NI's three examples (2026-12-10)
+                for attr in ("inputs", "outputs"):
+                    self.ordered_ports.append((owner, attr, ports[attr]))
         return right
 
     def _inplace_cluster_pair(self, el, node, l, r, outer):
@@ -3885,7 +3899,10 @@ class Reader:
             # SNAPSHOT: <index> counts the fields of the type as saved (Reader.nmux)
             ct = self.tid_tree(agg_term.find("dco"), snapshot=True) if agg_term is not None else None
             ct = self._class_data_or_self(ct)
-            labels = [p for p, _ in aixml2vi.field_paths(ct)] if ct is not None else []
+            # an analog waveform names its fields t0, dt, Y, error, attributes - read `?` until
+            # 2026-12-10 (NI's Waveform - Common Mathematical Operations.vi)
+            wp = aixml2vi.waveform_paths(ct)
+            labels = [p for p, _ in (wp if wp is not None else aixml2vi.field_paths(ct))] if ct is not None else []
             for t in half.find("termList"):
                 d = t.find("dco")
                 if d is None:

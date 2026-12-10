@@ -1550,6 +1550,27 @@ def fields(tree):
     return [c for c in tree if c.tag == "TypeDesc"]
 
 
+# an ANALOG waveform's fields as Build Waveform, Get Waveform Components and the In Place pair
+# count them - t0 0, dt 1, Y 2, error 3, attributes 4 (Composer.add_waveform_node, measured); Y's
+# element by the MeasureData flavor
+WAVEFORM_Y = {"Float64Waveform": "double", "Complex128Waveform": "complexdouble",
+              "Float32Waveform": "single", "FloatExtWaveform": "extended",
+              "Int8Waveform": "int8", "Int16Waveform": "int16", "Int32Waveform": "int32", "Int64Waveform": "int64",
+              "UInt8Waveform": "uint8", "UInt16Waveform": "uint16", "UInt32Waveform": "uint32", "UInt64Waveform": "uint64"}
+
+
+def waveform_paths(tree):
+    """[(label, type)] of an analog waveform's fields in index order, or None for any other
+    MeasureData (a digital waveform, a timestamp, dynamic data)."""
+    y = WAVEFORM_Y.get(tree.get("Flavor") or "") if tree is not None and tree.get("Type") == "MeasureData" else None
+    if y is None:
+        return None
+    return [("t0", type_tree("timestamp", "t0")), ("dt", type_tree("double", "dt")),
+            ("Y", type_tree("array{%s}" % y, "Y")),
+            ("error", type_tree("cluster{bool.status,int32.code,string.source}", "error")),
+            ("attributes", type_tree("variant", "attributes"))]
+
+
 def field_paths(cluster):
     """Every element a Bundle/Unbundle By Name can select, in the order its terminals' <i>
     counts them: depth-first, a nested cluster before its own fields (Unflatten From JSON.vi,
@@ -12178,7 +12199,9 @@ class Composer:
     # the In Place pairs with NAMED terminals, each composed from its own part (harvest_parts.py
     # inplacepair/<poser class>, cut from NI's Channel Probe_Background Updater.vi)
     INPLACE_MULTI = {"Array Index / Replace Elements": "arrayPoserInterface",
-                     "Unbundle / Bundle Elements": "clusterPoserInterface"}
+                     "Unbundle / Bundle Elements": "clusterPoserInterface",
+                     # the same heap pair on an analog waveform's fields (2026-12-10)
+                     "Waveform Unbundle / Bundle Elements": "clusterPoserInterface"}
 
     def add_inplace_multi(self, el):
         """One half of an Array Index / Replace Elements or Unbundle / Bundle Elements pair, as
@@ -12223,9 +12246,20 @@ class Composer:
                 elem = unlabel(elem_of(inner))
                 fields = []
             else:
-                if inner.get("Type") != "Cluster":
-                    raise Unsupported("Node %s: %s on a %s" % (el.get("uid"), name, inner.get("Type")))
-                paths = field_paths(inner)
+                paths = waveform_paths(inner) if name.startswith("Waveform ") else None
+                if paths is None and (name.startswith("Waveform ") or inner.get("Type") != "Cluster"):
+                    raise Unsupported("Node %s: %s on a %s%s" % (el.get("uid"), name, inner.get("Type"),
+                                      " (an analog waveform only)" if name.startswith("Waveform ") else ""))
+                if paths is None:
+                    paths = field_paths(inner)
+                else:
+                    # a WAVEFORM pair is the cluster pair with node flag 0x80000 on both halves,
+                    # as Build Waveform's nMux: NI's 0xD0000 / 0xC0000 against the cluster
+                    # part's 0x50000 / 0x40000 (Waveform - Common Mathematical Operations.vi);
+                    # without it LabVIEW reads "Cluster is invalid or empty" (2026-12-10)
+                    for half in (left, right):
+                        of = half.find("objFlags")
+                        of.text = str(int(of.text or "0") | 0x80000)
                 labels = [p for p, _ in paths]
                 fields = [unescape(x) for x in split_top(el.get("fields") or "") if x]
                 for f in fields:
@@ -12353,7 +12387,8 @@ class Composer:
         else:
             keys = {("output cluster" if is_right else "input cluster"): (outer_of(roles[(is_right, "cluster")]), parent)}
             out_types = {"output cluster": info["tree"]}
-            paths = dict(field_paths(self._class_data(typedef_inner(info["tree"]))))
+            wp = waveform_paths(typedef_inner(info["tree"]))
+            paths = dict(wp if wp is not None else field_paths(self._class_data(typedef_inner(info["tree"]))))
             for f in info["fields"]:
                 keys[f] = (roles[(is_right, "field:" + f)], d)
                 out_types[f] = unlabel(paths[f])
@@ -12427,6 +12462,85 @@ class Composer:
     # its terminals BY POSITION in each half's termList, as the reader names them (INPLACE_NAMED)
     MAP_ROLES = (("map", "value", "key", "key not found?", "default value"),
                  ("map", "value", "key", "key not found?", "action"))
+
+    INPLACE_SPLIT = "Array Split / Replace Subarrays"
+    # each half's terms by position, as the reader names them: one split point
+    SPLIT_ROLES = ("array", "element", "split length", "element#1")
+
+    def add_inplace_split(self, el):
+        """One half of an Array Split / Replace Subarrays pair, as the reader writes it: the left
+        half `inputs="array:,split length:" outputs="element:,element:"`, the right naming it in
+        _id, `inputs="element:,element:" outputs="array:,split length:"` - the subarrays in heap
+        order. In the heap two decomposeArraySplitNodes joined by an arraySplitPoserInterface, four
+        terms each: the array and the split length on the structure's edge, the two subarrays
+        (SubArray of the array) inside. ONE split point; a further one is refused. Part cut from
+        NI's Buffered Stream to Tab-Delimited Text File.vi (harvest_parts.py
+        inplacepair/arraySplitPoserInterface). Measured 2026-12-10 (t271)."""
+        name = self.INPLACE_SPLIT
+        st_el = self._by_uid.get(el.get("uid_parent"))
+        ip = next((x for x in getattr(self, "inplaces", []) if x["diag"].owner is st_el), None)
+        if ip is None:
+            raise Unsupported("Node %s: %r sits outside an In Place Element Structure" % (el.get("uid"), name))
+        node, d, parent = ip["node"], ip["diag"], ip["parent"]
+        self.inplace_split = getattr(self, "inplace_split", {})
+        names = [k for k, _ in keyed(pairs(el.get("inputs")))] + [k for k, _ in keyed(pairs(el.get("outputs")))]
+        bad = [k for k in names if k not in self.SPLIT_ROLES]
+        if bad:
+            raise Unsupported("Node %s: %s splits at ONE point here - no terminal %s (has %s)"
+                              % (el.get("uid"), name, ", ".join(map(repr, bad)), ", ".join(self.SPLIT_ROLES)))
+        if not el.get("_id"):
+            src = dict(pairs(el.get("inputs"))).get("array")
+            tree = self.net_type.get(src)
+            inner = typedef_inner(tree) if tree is not None else None
+            if inner is not None and inner.get("Type") == "SubArray":
+                inner = copy.deepcopy(inner)
+                inner.set("Type", "Array")
+            if inner is None or inner.get("Type") != "Array" or len(inner.findall("Dimension")) != 1:
+                raise Unsupported("Node %s: %s needs a 1D array wired into the left half's `array`" % (el.get("uid"), name))
+            arr = unlabel(inner)
+            sub = copy.deepcopy(arr)
+            sub.set("Type", "SubArray")
+            got = self.instantiate("inplacepair/arraySplitPoserInterface")
+            if got is None:
+                raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
+            wrap, _, srcpart = got
+            kids = list(wrap)
+            left, right, poser, outers = kids[0], kids[1], kids[2], kids[3:]
+            self._claim_into(left, el.get("uid"), poser.find("multiSegPipeFlange1Depth"))
+            want = {"array": arr, "element": sub, "split length": type_tree("int32"), "element#1": sub}
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            roles = {}
+            for half in (left, right):
+                terms = list(half.find("termList"))
+                if len(terms) != len(self.SPLIT_ROLES):
+                    raise Unsupported("Node %s: the %s part has %d terms, not %d" % (el.get("uid"), name, len(terms), len(self.SPLIT_ROLES)))
+                for t, role in zip(terms, self.SPLIT_ROLES):
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(want[role])
+                    roles[(half is right, role)] = t
+            k_ = 1 + 2 * len(ip["pairs"])
+            d.nodes.insert(k_, left)
+            d.nodes.insert(k_ + 1, right)
+            node.find("termList").extend(outers)
+            node.find("multiSegPipeFlange2Size").append(poser)
+            ip["pairs"].append((left, right))
+            info = {"right": right, "poser": poser, "roles": roles, "outer": outer_by_dco, "types": want}
+            self.inplace_split[el.get("uid")] = info
+            is_right = False
+            self.report.append("In Place %s <- %s" % (name, srcpart))
+        else:
+            info = self.inplace_split.get(el.get("_id"))
+            if info is None:
+                raise Unsupported("Node %s: no left %s %s" % (el.get("uid"), name, el.get("_id")))
+            self._claim_into(info["right"], el.get("uid"), info["poser"].find("multiSegPipeFlange2Depth"))
+            is_right = True
+        roles, outer = info["roles"], info["outer"]
+        for role in self.SPLIT_ROLES:
+            t = roles[(is_right, role)]
+            o = outer.get(t.find("dco").get("uid"))
+            self.ends[(el.get("uid"), role)] = (o.get("uid"), parent) if o is not None else (t.get("uid"), d)
+        for t, net in keyed(pairs(el.get("outputs"))):
+            if net:
+                self.net_type[net] = info["types"][t]
 
     def add_inplace_map(self, el):
         """One half of a Map Get / Replace Value pair, as the reader writes it: the left half
@@ -13209,7 +13323,7 @@ class Composer:
         # stays the source, so the contents start at the structure's left edge.
         def border_of(el):
             # an In Place Element Structure's element pairs sit on its border as tunnels do
-            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR, self.INPLACE_MAP))
+            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR, self.INPLACE_MAP, self.INPLACE_SPLIT))
             if el.tag not in ("Tunnel", "Left", "Right") and not pair:
                 return None
             p = el.get("uid_parent")
@@ -14237,6 +14351,8 @@ class Composer:
                     self.add_inplace_dvr(e)
                 elif e.tag == "Node" and nm == self.INPLACE_MAP:
                     self.add_inplace_map(e)
+                elif e.tag == "Node" and nm == self.INPLACE_SPLIT:
+                    self.add_inplace_split(e)
                 elif e.tag == "Node" and nm.startswith("In Place "):
                     raise Unsupported("Node %s: %r is not composable yet" % (e.get("uid"), nm))
                 elif e.tag == "Node" and nm == "Call Parent Class Method":

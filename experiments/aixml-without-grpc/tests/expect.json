@@ -3075,5 +3075,32 @@
     }
    }
   ]
+ },
+ "t270_waveform_inplace_run": {
+  "cases": [
+   {
+    "inputs": "dt=0.25",
+    "outputs": {
+     "new dt": "0.5",
+     "new Y": "[3,6,9]"
+    }
+   }
+  ]
+ },
+ "t271_array_split_inplace_run": {
+  "cases": [
+   {
+    "inputs": "split at=2",
+    "outputs": {
+     "result": "[10,20,3,4,5,6]"
+    }
+   },
+   {
+    "inputs": "split at=4",
+    "outputs": {
+     "result": "[10,20,30,40,5,6]"
+    }
+   }
+  ]
  }
 }

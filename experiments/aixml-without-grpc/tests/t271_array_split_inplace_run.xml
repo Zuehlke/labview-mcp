@@ -1,0 +1,12 @@
+<VI _name="ArraySplitInPlaceRun.vi" description="An In Place Element Structure's Array Split / Replace Subarrays pair: the array split at one point, the first subarray multiplied by 10 in place, the second passed through. The subarrays are SubArrays of the array, named element and element in heap order. Part cut from NI's Buffered Stream to Tab-Delimited Text File.vi (2026-12-10).">
+  <FreeLabel comment="Scale the head of the array" uid="4300" uid_parent="root"/>
+  <Control _name="values" type="array{double}" value="[1,2,3,4,5,6]" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="split at" type="int32" value="2" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Structure _name="In Place Element Structure" uid="4220" uid_parent="root">
+    <Node _name="Array Split / Replace Subarrays" inputs="array:4200.v,split length:4201.v" outputs="element:4221.a,element:4221.b" uid="4221" uid_parent="4220"/>
+    <Constant _name="ten" type="double" value="10" outputs="value:4222.v" uid="4222" uid_parent="4220"/>
+    <Node _name="Multiply" inputs="x:4221.a,y:4222.v" outputs="x*y:4223.r" uid="4223" uid_parent="4220"/>
+    <Node _id="4221" _name="Array Split / Replace Subarrays" inputs="element:4223.r,element:4221.b" outputs="array:4224.v,split length:" uid="4224" uid_parent="4220"/>
+  </Structure>
+  <Indicator _name="result" type="array{double}" value="[]" inputs="value:4224.v" uid="4240" uid_parent="root"/>
+</VI>

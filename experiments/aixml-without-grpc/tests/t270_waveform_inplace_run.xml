@@ -1,0 +1,17 @@
+<VI _name="WaveformInPlaceRun.vi" description="An In Place Element Structure's Waveform Unbundle / Bundle Elements pair on an analog waveform: dt doubled and Y scaled by 3 in place, then read back with Get Waveform Components. The pair is the cluster pair's heap class on a MeasureData type; its fields t0, dt, Y, error, attributes are counted as Build Waveform counts them (2026-12-10).">
+  <FreeLabel comment="Change dt and Y in place" uid="4300" uid_parent="root"/>
+  <Control _name="Y" type="array{double}" value="[1,2,3]" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="dt" type="double" value="0.5" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Build Waveform" fields="Y,dt" inputs="Y:4200.v,dt:4201.v" outputs="output waveform:4210.w" uid="4210" uid_parent="root"/>
+  <Structure _name="In Place Element Structure" uid="4220" uid_parent="root">
+    <Node _name="Waveform Unbundle / Bundle Elements" fields="dt,Y" inputs="input cluster:4210.w" outputs="dt:4221.dt,Y:4221.Y" uid="4221" uid_parent="4220"/>
+    <Constant _name="two" type="double" value="2" outputs="value:4222.v" uid="4222" uid_parent="4220"/>
+    <Constant _name="three" type="double" value="3" outputs="value:4223.v" uid="4223" uid_parent="4220"/>
+    <Node _name="Multiply" inputs="x:4221.dt,y:4222.v" outputs="x*y:4224.r" uid="4224" uid_parent="4220"/>
+    <Node _name="Multiply" inputs="x:4221.Y,y:4223.v" outputs="x*y:4225.r" uid="4225" uid_parent="4220"/>
+    <Node _id="4221" _name="Waveform Unbundle / Bundle Elements" inputs="dt:4224.r,Y:4225.r" outputs="output cluster:4226.w" uid="4226" uid_parent="4220"/>
+  </Structure>
+  <Node _name="Get Waveform Components" fields="dt,Y" inputs="waveform:4226.w" outputs="dt:4230.dt,Y:4230.Y" uid="4230" uid_parent="root"/>
+  <Indicator _name="new dt" type="double" value="0" inputs="value:4230.dt" uid="4240" uid_parent="root"/>
+  <Indicator _name="new Y" type="array{double}" value="[]" inputs="value:4230.Y" uid="4241" uid_parent="root"/>
+</VI>

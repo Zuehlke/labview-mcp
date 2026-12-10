@@ -3714,8 +3714,28 @@ Measured: the Word Counting example read, composed and loaded executable; suite 
 `[a,b,a,c,a]` into a map and lists it as `[a,b,c]` / `[3,1,1]` (three runs). The first run
 reported six `Insane String/Numeric Constant ... owner=Pane` lines on the empty map constant's
 element display; three later runs of the same composition had none - not explained.
-Not done: Array Split / Replace Subarrays, Waveform Unbundle / Bundle Elements and the two
-variant pairs - the reader reads them, the composer has no builder for them yet.
+Not done then: Array Split / Replace Subarrays and Waveform Unbundle / Bundle Elements (both done
+the same day, next section) and the two variant pairs - the reader reads them, the composer has no
+builder for them yet.
+
+### Waveform Unbundle / Bundle Elements and Array Split / Replace Subarrays (2026-12-10)
+
+- **Waveform pair**: the reader wrote its fields as `?` (it knew only cluster fields); both sides
+  now name an ANALOG waveform's fields `t0, dt, Y, error, attributes`, indexed as Build Waveform
+  counts them (`aixml2vi.waveform_paths`, Y's element by the MeasureData flavour). In the heap it
+  is the cluster pair (`clusterPoserInterface`) with node flag `0x80000` on both halves - NI's
+  `0xD0000` / `0xC0000` against the cluster part's `0x50000` / `0x40000`, the same bit as Build
+  Waveform's nMux. Without the bit LabVIEW reads `Cluster is invalid or empty`. Suite t270:
+  dt doubled and Y tripled in place.
+- **Array Split pair**: two `decomposeArraySplitNode`s joined by an `arraySplitPoserInterface`,
+  four terms per half - array and split length on the structure's edge, the two subarrays
+  (`SubArray` of the array) inside. Both subarrays are called `element`, so the reader now
+  lists this pair's terminals in HEAP order (in wire order they came out swapped in one of NI's
+  three examples) and names a further split point `split length` / `element` instead of `?`; the
+  composer pairs `element`, `element#1` with the subarrays by position. Part cut from NI's
+  Buffered Stream to Tab-Delimited Text File.vi, which now reads, composes and loads executable;
+  suite t271 scales the head of `[1..6]` split at 2 and at 4. ONE split point only: Colored
+  Gaussian Noise Generation.vi splits at two and is refused by name (`split length#1`).
 
 ### Waveform arithmetic with error terminals (2026-12-10)
 
