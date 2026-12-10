@@ -221,31 +221,34 @@ def encode(sinks, junction_x):
     return "%02X0008%s%s" % (len(codes) + 2, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))
 
 
-def encode_west(sinks, junction_x):
-    """A comb that LEAVES THE SOURCE WEST (start mask 02): west to junction_x (< 0), a vertical
-    spine through every sink's row, and from the spine east or west into each sink. One sink per
-    row, none on the source's row. Arriving on a vertical, a code's reversed direction reads WEST
-    (`leaving`): going north, 06 is on + east and 07 on + west; going south, 05 is on + east and
-    07 west + on - the west arm walked first. For a terminal whose wires leave westwards (a
-    Stacked Sequence's local on the frame's right border), as LabVIEW's own saves start such trees
-    (start mask 02: 59 of 61 such fan-outs with exact ends walk onto their sinks, NI's examples
-    and a quarter of vi.lib, 2026-12-10). -> the table's hex, or None where the shape does not fit."""
-    if junction_x >= 0:
-        return None
+def encode_spine(sinks):
+    """A tree whose SPINE IS THE SOURCE'S OWN COLUMN: north and/or south from the source's hotpoint
+    (start mask 01 / 04, with 02 / 08 for one sink on the source's row, west / east of it), and
+    from the spine an arm east or west into each sink - one sink per row. Arriving on a vertical,
+    a code's reversed direction reads WEST (`leaving`): going north, 06 is on + east and 07 on +
+    west; going south, 05 is on + east and 07 west + on - the west arm walked first. For a
+    terminal on a frame's RIGHT border whose sinks lie west of it, or on both sides (a Stacked
+    Sequence's local). Measured 2026-12-10 on a local read by Square, Absolute Value and Negate
+    (two sinks above, one below) in a LabVIEW 2025 file: this shape loaded with no repair, where
+    the comb that STARTED WEST to a spine of its own (`encode_west` until that day) cost a
+    "can't find terminal for interm joint" and a "can't find joint for terminal hotpoint" in
+    every one of eight variants (spine 22, 32 and 72 px from the sinks, the lower sink entered
+    from the east, from above and from below, the upper pair as a tap, the branches walked south
+    first). LabVIEW's own route of a local read west and east starts the same way (`05 00 01 06 01
+    03 ...`: north, then [N, E]). NI's examples hold no fan-out that reaches a branch point heading
+    west. -> the table's hex, or None where the shape does not fit."""
     rows = {}
     for dy, dx in sinks:
-        if dy == 0 or dy in rows or dx == junction_x:
+        if dy in rows or dx == 0:
             return None
         rows[dy] = dx
     up = sorted((y for y in rows if y < 0), reverse=True)
     down = sorted(y for y in rows if y > 0)
-    if up and down:
-        trunk = 0x07
-    elif up:
-        trunk = 0x01
-    else:
-        trunk = 0x00
-    joints = [(-junction_x, trunk)]
+    level = rows.get(0)
+    mask = ((0x01 if up else 0) | (0x02 if level is not None and level < 0 else 0)
+            | (0x04 if down else 0) | (0x08 if level is not None and level > 0 else 0))
+    joints = []
+    junction_x = 0
 
     def arm(y):
         joints.append((abs(rows[y] - junction_x), 0x03))
@@ -274,10 +277,17 @@ def encode_west(sinks, junction_x):
             arm(y)
             spine(levels[1:], S, y)
 
+    # the start directions in the walk's order, rising bit order: north, west, south, east
     if up:
         spine(up, N, 0)
+    if mask & 0x02:
+        arm(0)
     if down:
         spine(down, S, 0)
+    if mask & 0x08:
+        arm(0)
+    if len(joints) < 2:
+        return None
     joints[-1] = (joints[-1][0], None)
     lens = [L for L, _ in joints]
     codes = [c for _, c in joints[:-1]]
@@ -286,4 +296,4 @@ def encode_west(sinks, junction_x):
 
     def ln(v):
         return "%02X" % v if v < 255 else "FF%04X" % v
-    return "%02X0002%s%s" % (len(codes) + 2, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))
+    return "%02X00%02X%s%s" % (len(codes) + 2, mask, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))

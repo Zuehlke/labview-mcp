@@ -2666,5 +2666,43 @@
     }
    }
   ]
+ },
+ "t238_sequence_local_spine_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "x=3;y=4;Operation=0",
+    "outputs": {
+     "result": 7,
+     "squared": 49,
+     "absolute": 7,
+     "zero check": 0,
+     "plus one": 8,
+     "minus one": 6
+    }
+   },
+   {
+    "inputs": "x=3;y=4;Operation=1",
+    "outputs": {
+     "result": -1,
+     "squared": 1,
+     "absolute": 1,
+     "zero check": 0,
+     "plus one": 0,
+     "minus one": -2
+    }
+   },
+   {
+    "inputs": "x=-2;y=5;Operation=2",
+    "outputs": {
+     "result": -10,
+     "squared": 100,
+     "absolute": 10,
+     "zero check": 0,
+     "plus one": -9,
+     "minus one": -11
+    }
+   }
+  ]
  }
 }

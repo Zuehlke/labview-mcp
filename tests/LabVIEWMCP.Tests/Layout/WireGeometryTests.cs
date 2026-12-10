@@ -28,14 +28,18 @@ public sealed class WireGeometryTests
         sinks = [(-10, 100), (10, 100), (0, 120)]
         assert sorted(wt.walk(wt.encode(sinks, 50))) == sorted(sinks)
 
-        # a comb that starts WEST (a Stacked Sequence's local read by nodes left of it): arms
-        # east and west of its spine, above and below - t209's two sinks, and one of each kind
-        for sinks, j in (([(-81, -978), (294, -1067)], -956),
-                         ([(-40, -30), (-80, -200), (30, -10), (60, -150)], -100)):
-            t = wt.encode_west(sinks, j)
-            assert t.startswith(("06", "07", "08", "0A")) and t[4:6] == "02", t
+        # a tree along the SOURCE'S OWN COLUMN (a Stacked Sequence's local read by nodes left of
+        # it): arms east and west of it, above, below and on its row - t209's two sinks, t238's
+        # three, and one of each kind
+        for sinks in ([(-81, -978), (294, -1067)], [(-111, -222), (-48, -222), (14, -222)],
+                      [(-40, -30), (-80, -200), (30, -10), (60, -150)], [(0, -50), (-20, -60), (15, 4)]):
+            t = wt.encode_spine(sinks)
             assert sorted(wt.walk(t)) == sorted(sinks), (t, wt.walk(t))
-        assert wt.encode_west([(0, -50), (20, -60)], -40) is None     # a sink on the source's row
+        # t238 frame 2: the local read by Add west of it and by a tunnel 2 px east - LabVIEW's own
+        # table of that fan-out, byte for byte
+        assert wt.encode_spine([(-98, 2), (-115, -222)]) == "0500010601036211DE02"
+        assert wt.encode_spine([(0, -5), (0, -9)]) is None             # two sinks on one row
+        assert wt.encode_spine([(10, 0), (20, -3)]) is None             # an arm of no length
 
         # east 20, down 10, then 07 (north + south) reached heading SOUTH: north would run back
         # up the segment, so that branch goes WEST 30; the other on south 15

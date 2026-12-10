@@ -52,9 +52,9 @@ def table(src, snk):
 # the sink), its initializer at the BOTTOM is entered from below ("05 08 00 00 01 0D 16 46": east,
 # down past it, east, up into it)
 EXIT_WEST = ("node:hiddenFBNode/leftFeedback",)
-# sources whose FAN-OUTS may leave westwards, as a comb that starts west (wire_tree.encode_west):
-# a Stacked Sequence's local, which the composer puts on the frame's right border, read by nodes
-# left of it (t209, 2026-12-10: LabVIEW's own table for such a fan-out starts 07 00 02)
+# sources whose FAN-OUTS may leave westwards, along a spine in the source's own column
+# (wire_tree.encode_spine): a Stacked Sequence's local, which the composer puts on the frame's
+# right border, read by nodes left of it - and by a tunnel beside it (2026-12-10)
 LEAVE_WEST = ("inner:sLoc",)
 ENTER_FROM_BELOW = ("node:hiddenFBNode/initFeedback",)
 
@@ -270,11 +270,10 @@ def route_heap(bd, hotpoints, source_first=True, absolute_owners=()):
             sy, sx = hp[0]
             sinks = [(ky - sy, kx - sx) for ky, kx in hp[1:]]
             min_dx = min(dx for _, dx in sinks)
-            max_dx = max(dx for _, dx in sinks)
             if min_dx >= 3:
                 tab = wire_tree.encode(sinks, junction_for(min_dx))
-            elif ends[0][3] in LEAVE_WEST and max_dx <= -3:
-                tab = wire_tree.encode_west(sinks, -junction_for(-max_dx))
+            elif ends[0][3] in LEAVE_WEST:
+                tab = wire_tree.encode_spine(sinks)
             else:
                 tab = None
         else:

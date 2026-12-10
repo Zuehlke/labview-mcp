@@ -1167,6 +1167,27 @@ the 395 primitives with a part had no exact offset.
   local's centre as its exact hotpoint, t209 loads with NO unrepairable line as a 2025 file and
   the repair events of a load fell from 16 to 6; the corpora's verdicts are unchanged (no source
   there is a local). t237 is t209 as a 2025 file, the guard.
+- **That comb was the wrong shape for three sinks** (the same day, a project test of the branch:
+  a local read by Square, Absolute Value and Negate, two sinks above it and one below, in a 2025
+  file). Its wire cost "can't find terminal for interm joint" and "can't find joint for terminal
+  hotpoint" on every load, and the local's second fan-out - Add west of it, a tunnel 2 px east,
+  which `encode_west` could not take and left generic - cost three more. Bisected wire by wire.
+  The hotpoints were right: LabVIEW's own repaired table ends exactly on them (it drew a tapped
+  column, starting EAST). Eight variants of the west comb all still failed: spine 22, 32 and 72 px
+  from the sinks; the lower sink entered from the east, from above, from below; the upper pair as
+  a tap; the branches walked south first. LabVIEW's column started WEST instead loaded clean, and
+  so did a tree whose SPINE IS THE LOCAL'S OWN COLUMN - north and south from the hotpoint, an arm
+  into each sink (`05 00 05 07 01 03 03 01 ...`). That shape is what LabVIEW itself writes for the
+  mixed fan-out (`05 00 01 06 01 03 ...`: north, then [N, E]), and `wire_tree.encode_spine`
+  reproduces that table byte for byte. NI's examples hold no fan-out that reaches a branch point
+  heading WEST (corpus of 2026-12-10: with exact ends, branch points reached heading east, north
+  and south only, every one walked right) - the
+  `leaving()` rule for it was never measured, which is where the comb went wrong. So
+  `encode_west` is gone (this list said until then that it writes such fan-outs): a source in
+  `LEAVE_WEST` gets `encode_spine` for any sink layout, one sink per row, a sink on its own row
+  as a start arm west or east. t209, t237 and the new t238 (five sinks, branches reached heading
+  north and south, and the mixed fan-out) load with no unexpected DWarn and run right as 2025
+  files.
 - **A set or map on the pane broke the PASSWORD SALT of a 2025 file** (t220: no ExecState,
   `GetVIReference` refused `Another user tampered with the VI password`, 0x59). The salt counts
   the pane's number, string and path terminals, and pylabview counted none inside a Set (0x73) or
