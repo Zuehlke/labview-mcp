@@ -7,10 +7,10 @@ and the composer's parts and name tables. Re-run it after a composer change; do 
 | | primResIDs |
 |---|---:|
 | primitives on LabVIEW's palettes | 507 |
-| composable (part and name) | 485 |
+| composable (part and name) | 490 |
 | **no part** (never harvested) | 0 |
 | **part, but the composer knows no name for it** | 0 |
-| **part and name, but a terminal TYPE does not compose** | 22 |
+| **part and name, but a terminal TYPE does not compose** | 17 |
 | of the composable: polymorphic, typed only by wiring (not probed) | 17 |
 
 "NI examples" is the number of NI example VIs that use the node (census.json). Parts and
@@ -33,21 +33,16 @@ primitive is not the gap: its terminal type is, on a panel or a wire.
 | primResID | name | palette | composer |
 |---:|---|---|---|
 | 1087 | DataSocket Write | Data Communication\plat-dsocket.mnu | unreadable type '' |
-| 1151 | To Single Precision Complex | Programming\_Numeric\convert.mnu | no fpdco part for stdNum (NumComplexExt) |
-| 1154 | To Extended Precision Complex | Programming\_Numeric\convert.mnu | no fpdco part for stdNum (NumComplexExt) |
 | 1164 | Flatten To String | Programming\_Numeric\advdata.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
 | 2135 | Flush Event Queue | Programming\_Dialog & UI\events.mnu | type 'ref{EventReg}' is not composable yet |
 | 2408 | New Data Value Reference | Programming\_AppControl\memoryControl.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
 | 2409 | Delete Data Value Reference | Programming\_AppControl\memoryControl.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
 | 8000 | Automation Open | Computer\plat-ole.mnu | type 'ref{ActiveX}' is not composable yet |
 | 8011 | Close Reference | Computer\plat-dot-net.mnu | terminal 'reference' type None not carried |
+| 8017 | To More Generic Class | Computer\plat-dot-net.mnu | terminal 'reference' type None not carried |
 | 8018 | Preserve Run-Time Class | Programming\cluster.mnu | type 'ref{UDClassInst}': a class object needs its class named - class="X.lvclass" (or the .lvclass path) on a Control, Indicator or Constant of that type, or after </VI> <?lvmcp classes uid="<uid>" names="X.lvclass"?> with one name per ref{UDClassInst} in the type, in order (a class inside a cluster needs the trailer) |
 | 8067 | Get Volume Info | Programming\_File IO\advfile.mnu | terminal None type 'uint32' not carried |
 | 8075 | Set Number of Records | Programming\_File IO\datalog.mnu | type 'ref{DataLog}' is not composable yet |
-| 9140 | IrDA Create Listener | Data Communication\_protocols\irda.mnu | no fpdco part for stdRefNum (Refnum) |
-| 9142 | IrDA Open Connection | Data Communication\_protocols\irda.mnu | no fpdco part for stdRefNum (Refnum) |
-| 9151 | Bluetooth Create Listener | Data Communication\_protocols\bt.mnu | no fpdco part for stdRefNum (Refnum) |
-| 9153 | Bluetooth Open Connection | Data Communication\_protocols\bt.mnu | no fpdco part for stdRefNum (Refnum) |
 | 23783 | Shared Variable Dynamic Close | Data Communication\sharedvariable.mnu | no part for a Variable refnum (the harvested one is nisyscfg) |
 | 23794 | Destroy Stream Endpoint | Data Communication\stream.mnu | no part for a DataExchange refnum (the harvested one is nisyscfg) |
 | 23802 | Shared Variable Dynamic Search | Data Communication\sharedvariable.mnu | no part for a Variable refnum (the harvested one is None) |

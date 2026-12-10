@@ -1,0 +1,56 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="fpdco" key="fpdco/stdRefNum/ctl/Refnum.IrdaNetConn" source="donor_9144.vi"><types><TypeDesc Type="Refnum" RefType="IrdaNetConn" Format="inline" Label="connection ID" /><TypeDesc Type="Refnum" RefType="IrdaNetConn" Format="inline" Label="connection ID" /></types><heap><SL__arrayElement class="fPDCO" uid="216">
+          <typeDesc>TypeID(1)</typeDesc>
+          <ddo class="stdRefNum" uid="210">
+            <objFlags>8192</objFlags>
+            <bounds>(42, 155, 84, 231)</bounds>
+            <partsList elements="4">
+              <SL__arrayElement class="label" uid="212">
+                <objFlags>1507650</objFlags>
+                <partID>16</partID>
+                <masterPart>9</masterPart>
+                <howGrow>4096</howGrow>
+                <bounds>(0, 1, 15, 76)</bounds>
+                <image class="Image">
+                  <ImageResID>-9</ImageResID>
+                  </image>
+                <fgColor>01000000</fgColor>
+                <bgColor>01000000</bgColor>
+                <textRec class="textHair">
+                  <mode>1028</mode>
+                  <text>"connection ID"</text>
+                  <bgColor>01000000</bgColor>
+                  </textRec>
+                </SL__arrayElement>
+              <SL__arrayElement class="cosm" uid="213">
+                <objFlags>2097</objFlags>
+                <partID>1</partID>
+                <masterPart>9</masterPart>
+                <bounds>(13, -5, 45, 27)</bounds>
+                <image class="Image">
+                  <ImageResID>-7105</ImageResID>
+                  </image>
+                <bgColor>00B3B3B3</bgColor>
+                </SL__arrayElement>
+              <SL__arrayElement class="cosm" uid="214">
+                <objFlags>2355</objFlags>
+                <partID>9</partID>
+                <bounds>(15, 0, 42, 21)</bounds>
+                <image class="Image">
+                  <ImageResID>-276</ImageResID>
+                  </image>
+                <fgColor>00B3B3B3</fgColor>
+                <bgColor>00B3B3B3</bgColor>
+                </SL__arrayElement>
+              <SL__arrayElement class="annex" uid="215">
+                <partID>66</partID>
+                <rsrcID>3450</rsrcID>
+                </SL__arrayElement>
+              </partsList>
+            <typeDesc>TypeID(2)</typeDesc>
+            <MouseWheelSupport>0</MouseWheelSupport>
+            </ddo>
+          <conNum>-1</conNum>
+          <termListLength>1</termListLength>
+          </SL__arrayElement>
+        </heap></part>

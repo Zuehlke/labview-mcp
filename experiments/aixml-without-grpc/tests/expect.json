@@ -2951,5 +2951,29 @@
     }
    }
   ]
+ },
+ "t262_irda_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "58",
+     "code from control": "1",
+     "code from constant": "1"
+    }
+   }
+  ]
+ },
+ "t263_bluetooth_refnum_kind": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "code": "54",
+     "code from control": "1",
+     "code from constant": "1"
+    }
+   }
+  ]
  }
 }

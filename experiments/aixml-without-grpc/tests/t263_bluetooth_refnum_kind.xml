@@ -1,0 +1,20 @@
+<VI _name="BluetoothRefnum.vi" description="ref{BlueTooth}, wire and type: Bluetooth Open Connection (all inputs wired - an unwired service name or address broke the VI) -> indicator -> Bluetooth Close Connection, the TCP primitive 1713 under its Bluetooth name; a control and a constant of the kind into Close as well. Parts from LabVIEW's own Create Control, Create Indicator and Create Constant (2026-12-10).">
+  <FreeLabel comment="Open, close; control and constant close" uid="4300" uid_parent="root"/>
+  <Constant _name="address" type="string" value="00:00:00:00:00:00" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="uuid" type="string" value="" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Constant _name="channel (0)" type="uint16" value="1" outputs="value:4204.v" uid="4204" uid_parent="root"/>
+  <Constant _name="timeout ms (60000)" type="int32" value="1" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Node _name="Bluetooth Open Connection" inputs="address:4201.v,uuid:4202.v,channel (0):4204.v,timeout ms (60000):4203.v,error in (no error):" outputs="connection ID:4210.c,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Indicator _name="connection" type="ref{BlueTooth}" value="" inputs="value:4210.c" uid="4211" uid_parent="root"/>
+  <Node _name="Bluetooth Close Connection" inputs="connection ID:4210.c,error in (no error):4210.e,abort (F):" outputs="connection ID out:,error out:4220.e" uid="4220" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4220.e" outputs="code:4221.c" uid="4221" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="0" inputs="value:4221.c" uid="4222" uid_parent="root"/>
+  <Control _name="connection in" type="ref{BlueTooth}" value="" outputs="value:4230.c" uid="4230" uid_parent="root"/>
+  <Node _name="Bluetooth Close Connection" inputs="connection ID:4230.c,error in (no error):,abort (F):" outputs="connection ID out:,error out:4231.e" uid="4231" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4231.e" outputs="code:4232.c" uid="4232" uid_parent="root"/>
+  <Indicator _name="code from control" type="int32" value="0" inputs="value:4232.c" uid="4233" uid_parent="root"/>
+  <Constant _name="connection constant" type="ref{BlueTooth}" value="" outputs="value:4240.c" uid="4240" uid_parent="root"/>
+  <Node _name="Bluetooth Close Connection" inputs="connection ID:4240.c,error in (no error):,abort (F):" outputs="connection ID out:,error out:4241.e" uid="4241" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4241.e" outputs="code:4242.c" uid="4242" uid_parent="root"/>
+  <Indicator _name="code from constant" type="int32" value="0" inputs="value:4242.c" uid="4243" uid_parent="root"/>
+</VI>

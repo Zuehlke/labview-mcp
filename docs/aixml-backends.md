@@ -3615,9 +3615,17 @@ functions could not be wired from a control. Two learner fixes came with them: a
 REQUIRES an input (DataSocket Open's URL, Open Python Session) broke the bare probe - each other
 input now gets a control of its own type when the bare probe fails; and the closer is the one
 that carries `error out` (Refnum to Path and Set Occurrence were picked and left the probe
-nothing to read). NOT learned: `IrdaNetConn` and `BluetoothCon` - they close through Close
-Connection, the primitive TCP shares (1713, its part typed TCPNetConn), which the learner does
-not find among the kind's own parts; their rows wait with no `wire`.
+nothing to read). `IrdaNetConn` and `BluetoothCon` were NOT learned by the script: they close through Close
+Connection, the primitive TCP shares (1713, its part typed TCPNetConn), which the learner does not
+find among the kind's own parts. They were measured by hand the same day (t262, t263): Open
+Connection with EVERY input wired (an unwired `service name`/`remote device id`, or `address`,
+loaded broken; the parts do not mark them required) -> indicator -> Close Connection, and a control
+and a constant into Close - error 58 / 54 with no device, 1 for the empty refnum. The indicator and
+control parts came from `learn_templates.py --panel` (LabVIEW's Create Indicator/Control on Open and
+Close Connection), the constants from `{LV.ControlTerminal}` Create Constant on a composed control.
+The same `--panel` route, and `{LV.Control}` `Indicator` = false on a composed indicator, gave the
+extended-precision complex control and indicator: To Single and To Extended Precision Complex
+verify wired.
 
 ### Physical units composed (2026-12-10)
 
