@@ -106,6 +106,10 @@ class Geometry:
         # a loop's `i` and stop terminals are DCOs under tags of their own
         self.tunnel = {d.get("uid"): d for d in bd.iter() if d.tag in ("dco", "loopIndexDCO", "loopTestDCO")
                        and d.get("class") and d.find("termBounds") is not None}
+        # a Stacked Sequence's LOCAL is an element of the sequence's own list, and each frame's
+        # terminal on it names it as a tunnel's inner terminal names its tunnel
+        self.tunnel.update((d.get("uid"), d) for d in bd.iter("SL__arrayElement")
+                           if d.get("class") == "sLoc" and d.find("termBounds") is not None)
 
     def owner(self, t):
         x = self.parent.get(t)

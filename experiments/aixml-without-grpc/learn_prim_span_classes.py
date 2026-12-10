@@ -23,8 +23,9 @@ key of its own gets the class's offset and is EXACT (a one-axis per-terminal key
 two-ended learner it had goes); a primitive in no such class (Generate
 Occurrence, 16 x 16) stays where it was. Nothing measured is overwritten. Given LabVIEW's own
 fan-outs (wire_corpus.py --fanout over the examples and vi.lib), a primitive whose class offset
-routes one of them WRONG is left out: on 2026-12-10 Scale By Power Of 2 (1074) and 1609 in three
-vi.lib fan-outs, against 71 routed right.
+routes more of them wrong than right is left out (a single wrong one does not: Scale By Power Of
+2, 1074, is right in 2 and wrong in 1, and LabVIEW's own save of t209 measures it at the class's
+(6, 6), 2026-12-10).
 
 Why it matters: the router routes a FAN-OUT only where every end is exact (wire_route.route_heap);
 otherwise the wire keeps the generic table, which LabVIEW 2026 repairs in silence on a current-
@@ -88,9 +89,11 @@ def learn(parts=PARTS):
 
 
 def veto(add, corpora, parts=PARTS):
-    """The primitives of `add` whose class offset routes one of LabVIEW's own fan-outs (corpora:
-    wire_corpus.py --fanout) WRONG - LabVIEW's table outvotes the class. Repeated until no fan-out
-    through an added primitive is routed wrong."""
+    """The primitives of `add` whose class offset routes MORE of LabVIEW's own fan-outs (corpora:
+    wire_corpus.py --fanout) wrong than right - LabVIEW's tables outvote the class. A single wrong
+    fan-out does not: its other ends may be the ones off. Repeated until none is outvoted.
+    -> {primResID: (right, wrong, a VI routed wrong)}"""
+    import collections
     import eval_fanout_routes as ev
     import wire_route
     wires = ev.load(corpora)
@@ -103,15 +106,19 @@ def veto(add, corpora, parts=PARTS):
                 hp.exact_keys.add(rid)
                 for k in [k for k in hp.corr if k.startswith(rid + "/")]:
                     del hp.corr[k]
-        new = 0
+        votes, where = collections.defaultdict(collections.Counter), {}
         for vi, s, sinks, got in wires:
             mine = {str(ev.args(e)[1]) for e in [s] + sinks} & (set(add) - set(vetoed))
-            if mine and ev.verdict(hp, s, sinks, got) == "wrong":
+            if mine:
+                v = ev.verdict(hp, s, sinks, got)
                 for rid in mine:
-                    vetoed[rid] = os.path.basename(vi)
-                    new += 1
-        if not new:
+                    votes[rid][v] += 1
+                    if v == "wrong":
+                        where[rid] = os.path.basename(vi)
+        out = {rid: (c["right"], c["wrong"], where[rid]) for rid, c in votes.items() if c["wrong"] > c["right"]}
+        if not out:
             return vetoed
+        vetoed.update(out)
 
 
 def main(argv):
@@ -120,8 +127,8 @@ def main(argv):
         print("span %s: %d of %d measured at %s" % (s, n, m, off))
     corpora = [a for a in argv if not a.startswith("--")]
     if corpora:
-        for rid, vi in sorted(veto(add, corpora).items()):
-            print("vetoed %s: its class offset routes a fan-out in %s wrong" % (rid, vi))
+        for rid, (right, wrong, vi) in sorted(veto(add, corpora).items()):
+            print("vetoed %s: its class offset routes %d fan-outs right, %d wrong (%s)" % (rid, right, wrong, vi))
             del add[rid]
     print("primitives given their class's offset: %d" % len(add))
     if "--write" in argv:

@@ -1121,9 +1121,12 @@ the 395 primitives with a part had no exact offset.
   terminals sit in its 32 x 32 cell, the span of their termBounds in the part. Every span class
   with at least 3 measured primitives agreeing at >= 90 % gives its offset to the primitives of
   that class nothing measured: 32 x 32 -> (0, 0) on 86 of 86, 21 x 21 -> (6, 6) on 33 of 34,
-  and five smaller classes; 181 primitives. A primitive whose class offset routes one of
-  LabVIEW's own fan-outs wrong is vetoed (the corpora as arguments): Scale By Power Of 2 (1074)
-  and 1609, in three `vi.lib` fan-outs. Not a formula - centring predicts most classes but
+  and five smaller classes; 182 primitives. A primitive whose class offset routes MORE of
+  LabVIEW's own fan-outs wrong than right is vetoed (the corpora as arguments): 1609, 0 right and
+  2 wrong in `vi.lib`. A single wrong one is no veto: the first rule vetoed on one and took Scale
+  By Power Of 2 (1074) out with it - right in 2 fan-outs, wrong in 1, and LabVIEW's own save of
+  t209 measures it at the class's (6, 6); t209's 2025 file went from 3 unrepairable lines to 6
+  until the rule was changed. Not a formula - centring predicts most classes but
   misses 16 x 32 by 8 px and the Occurrence primitives' x by 2. A one-axis per-terminal key of the
   two-ended learner goes with it: `1723/7` (-9, 0) put UDP Open's input 9 px above the node, and
   (0, 0) is what LabVIEW loads without a repair.
@@ -1133,17 +1136,40 @@ the 395 primitives with a part had no exact offset.
   (6, 6) in three fan-outs, Set Occurrence (1702) (6, 6) - centring would have said (6, 8).
 - **Checked** (`eval_fanout_routes.py`, no LabVIEW): on NI's examples' 4 091 fan-outs with no
   constant end, routed right 3 917 -> 3 974, wrong 0 -> 0, generic 174 -> 117; on every fourth
-  VI of `vi.lib`, 12 295 fan-outs, right 11 966 -> 12 035, wrong 12 -> 12, generic 317 -> 248
-  (before the veto: 3 more wrong). In LabVIEW, the 21
+  VI of `vi.lib`, 12 295 fan-outs, right 11 966 -> 12 037, wrong 12 -> 13, generic 317 -> 245
+  (with no veto: 3 more wrong). In LabVIEW, the 21
   suite tests using one of the 186 changed primitives, each composed with the old and the new
   tables and loaded on a fresh LabVIEW: repairs on a 2026 file 70 -> 17, unrepairable lines on a
-  2025 file 36 -> 3, ExecState unchanged. All 17 and 3 left are t209's (a Stacked Sequence's
-  locals; another cause, open), and t220 composed for 2025 answers no ExecState with either.
+  2025 file 36 -> 3, ExecState unchanged. All 17 and 3 left are t209's, and t220 composed for
+  2025 answered no ExecState with either - both had other causes, below.
 - **Guard**: t235 fans out through both families as a 2025 file (`lvVersion` in `expect.json`,
   honoured by `selftest.py` unless `--lv-version` overrides it); any DWarn outside EXPECTED_DWARNS
   fails it.
 - **Measuring needs a FRESH log**: LabVIEW writes 100 DWarn lines and then none, so a probe after
   that reads clean. This investigation was misled once that way; restart first (`lv-restart.ps1`).
+- **A Stacked Sequence's LOCAL had no geometry** (t209, the same day): each frame's terminal on it
+  names the sequence's `sLoc` element as an inner tunnel terminal names its tunnel, and the router
+  knew only tunnels, so all 8 of t209's local wires stayed generic. `Geometry` takes the `sLoc`'s
+  termBounds now: LabVIEW's own save of t209 routes the 4 eastward ones with the same vertical
+  offset as the router (the first leg differs: 11 px against half the run, which LabVIEW keeps),
+  and in the 2025 file each of them put back to the generic table cost 2 more repair lines. The 3 WESTWARD two-ended ones
+  (a local on the frame's right border read by a node on its left) stay generic and load clean in
+  both formats - LabVIEW redraws them round the nodes (`06 02 ...`). OPEN: one local fans out
+  westwards to two sinks, and a fan-out the router cannot comb stays generic - the one wire LabVIEW
+  2025 cannot repair in t209 (3 lines). LabVIEW's own table for it is a tree that STARTS WEST,
+  `07 00 02 07 00 03 01 00 ...` (start mask 02, a branch north and south); composing such trees is
+  the next step. Found by bisection: each wire alone given LabVIEW's table, the 2025 file reloaded.
+- **A set or map on the pane broke the PASSWORD SALT of a 2025 file** (t220: no ExecState,
+  `GetVIReference` refused `Another user tampered with the VI password`, 0x59). The salt counts
+  the pane's number, string and path terminals, and pylabview counted none inside a Set (0x73) or
+  Map (0x74), whose element types it keeps raw. LabVIEW counts them, as it counts a cluster's:
+  brute-forcing the salt of LabVIEW's own Save for Previous 25.0 gave t220 2/5/0 against
+  pylabview's 2/4/0 (the set's string), t215 `map{string,int32}` 5/5/0 against 4/4/0, t216 3/9/0
+  against 2/4/0 (five map keys, two inside clusters, and a uint64 value; a variant counts as
+  nothing). LabVIEW 2026 does not check the salt of its own version's files, so only the older
+  stamp showed it. Fixed in the bundle (`salt-counts-collections` in
+  `tools/pylabview/patches/patches.json`): a set names one flat VCTP index, a map a count and the
+  indices. t220, t215, t216 and t217 pass as 2025 files; t236 is t220 as a 2025 file, the guard.
 
 **A nine-VI application built by agents, the same day** (`C:\temp\Hint_Projext`, a batch
 statistics tool: line parser, statistics, limit checks, report, event-driven GUI). Its nine AIXML

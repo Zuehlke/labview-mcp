@@ -2618,5 +2618,24 @@
     }
    }
   ]
+ },
+ "t236_set_pane_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "word=a",
+    "outputs": {
+     "found?": "True",
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "word=zz",
+    "outputs": {
+     "found?": "False",
+     "error out": "[False,0,]"
+    }
+   }
+  ]
  }
 }
