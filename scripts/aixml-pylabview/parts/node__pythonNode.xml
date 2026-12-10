@@ -1,0 +1,142 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="node" key="node/pythonNode" source="&lt;labview&gt;\examples/Connectivity/Python/PythonNode_AddTwoIntegers.vi"><types><TypeDesc Type="Refnum" RefType="35" Format="inline" Label="session out" /><TypeDesc Type="Refnum" RefType="35" Format="inline" Label="session out" /><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" Label="module path" /><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="function name" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="a" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="a" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="b" /></types><heap><SL__arrayElement class="Class0183" uid="246">
+        <objFlags>262144</objFlags>
+        <termList elements="14">
+          <SL__arrayElement class="term" uid="264">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="262">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(25)</typeDesc>
+              <termBounds>(0, 0, 8, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="267">
+            <dco class="hGrowCItem" uid="265">
+              <objFlags>262145</objFlags>
+              <typeDesc>TypeID(26)</typeDesc>
+              <termBounds>(0, 27, 8, 40)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="271">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="269">
+              <typeDesc>TypeID(27)</typeDesc>
+              <termBounds>(8, 0, 16, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="274">
+            <objFlags>8388608</objFlags>
+            <dco class="hGrowCItem" uid="272">
+              <objFlags>9</objFlags>
+              <typeDesc>TypeID(28)</typeDesc>
+              <termBounds>(8, 27, 16, 40)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="277">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="275">
+              <typeDesc>TypeID(29)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(16, 0, 24, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="280">
+            <objFlags>8388608</objFlags>
+            <dco class="hGrowCItem" uid="278">
+              <objFlags>9</objFlags>
+              <typeDesc>TypeID(30)</typeDesc>
+              <termBounds>(16, 27, 24, 40)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="283">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="281">
+              <objFlags>131072</objFlags>
+              <typeDesc>TypeID(31)</typeDesc>
+              <termBounds>(24, 0, 32, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="286">
+            <dco class="hGrowCItem" uid="284">
+              <objFlags>524289</objFlags>
+              <typeDesc>TypeID(32)</typeDesc>
+              <termBounds>(24, 27, 32, 40)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="290">
+            <objFlags>32768</objFlags>
+            <dco class="Class0184" uid="288">
+              <objFlags>196608</objFlags>
+              <termList elements="2">
+                <SL__arrayElement uid="290" />
+                <SL__arrayElement uid="291" />
+                </termList>
+              <typeDesc>TypeID(33)</typeDesc>
+              <termBounds>(32, 0, 40, 20)</termBounds>
+              <Tag027A />
+              <Tag027B />
+              <Tag027C />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="291">
+            <objFlags>131072</objFlags>
+            <dco uid="288" />
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="359">
+            <objFlags>32768</objFlags>
+            <dco class="Class0184" uid="355">
+              <termList elements="2">
+                <SL__arrayElement uid="359" />
+                <SL__arrayElement uid="364" />
+                </termList>
+              <typeDesc>TypeID(34)</typeDesc>
+              <termBounds>(40, 0, 48, 20)</termBounds>
+              <Tag027A />
+              <Tag027B />
+              <Tag027C />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="364">
+            <objFlags>131072</objFlags>
+            <dco uid="355" />
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="370">
+            <objFlags>32768</objFlags>
+            <dco class="Class0184" uid="369">
+              <termList elements="2">
+                <SL__arrayElement uid="370" />
+                <SL__arrayElement uid="371" />
+                </termList>
+              <typeDesc>TypeID(35)</typeDesc>
+              <termBounds>(48, 0, 56, 20)</termBounds>
+              <Tag027A />
+              <Tag027B />
+              <Tag027C />
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="371">
+            <objFlags>131072</objFlags>
+            <dco uid="369" />
+            </SL__arrayElement>
+          </termList>
+        <bounds>(228, 323, 285, 363)</bounds>
+        <shortCount>8</shortCount>
+        <clumpNum>196611</clumpNum>
+        <dcoList elements="3">
+          <SL__arrayElement uid="288" />
+          <SL__arrayElement uid="355" />
+          <SL__arrayElement uid="369" />
+          </dcoList>
+        <permDCOList elements="8">
+          <SL__arrayElement uid="262" />
+          <SL__arrayElement uid="265" />
+          <SL__arrayElement uid="269" />
+          <SL__arrayElement uid="272" />
+          <SL__arrayElement uid="275" />
+          <SL__arrayElement uid="278" />
+          <SL__arrayElement uid="281" />
+          <SL__arrayElement uid="284" />
+          </permDCOList>
+        <nodeName>[NULL]</nodeName>
+        </SL__arrayElement>
+      </heap></part>

@@ -160,7 +160,7 @@ def main(argv):
             continue
         msg = compose_alone(n, work)
         if "not a primitive this prototype knows" in msg or "has no harvested part" in msg or "CRASH" in msg \
-                or "stored raw" in msg or "cannot write yet" in msg:
+                or "stored raw" in msg or "cannot write yet" in msg or "loads FATALLY insane" in msg:
             other.append((n, rids, msg.replace("UNSUPPORTED: ", "")))
 
     L = ["# Primitives the pylabview composer cannot build yet", "",

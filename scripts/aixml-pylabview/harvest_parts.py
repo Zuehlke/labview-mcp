@@ -584,7 +584,32 @@ class Harvester:
                 continue
             if cls == "callByRefNode" and not self.only_props:
                 # Call By Reference: four own terminals (hGrowCItem) and one iUseDCO per pane slot
-                self.save("node", "node/callByRefNode", source, e, resolve_types(b, e))
+                # Start / Wait On Asynchronous Call are the same class, told apart by CBRSaveStyle
+                # 01 / 02, each kept as its own part (2026-12-10)
+                style = (e.findtext("CBRSaveStyle") or "").strip()
+                key = {"01": "node/callByRefNode/start", "02": "node/callByRefNode/wait"}.get(style, "node/callByRefNode")
+                self.save("node", key, source, e, resolve_types(b, e))
+                continue
+            if cls == "Class0193" and not self.only_props:
+                # a Call MATLAB Function node: the Python Node's layout with the source file path
+                # as its one named input; kept only with an argument besides the return value
+                args = [t for t in e.find("termList") if t.find("dco") is not None
+                        and t.find("dco").get("class") not in (None, "hGrowCItem")]
+                if len(args) >= 2:
+                    self.save("node", "node/matlabNode", source, e, resolve_types(b, e))
+                continue
+            if cls == "Class0183" and not self.only_props:
+                # a Python Node: session, error, module path and function name (hGrowCItems), then
+                # the return type and one argument per parameter, each a Class0184 term followed by
+                # its dco-less output term (2026-12-10)
+                self.save("node", "node/pythonNode", source, e, resolve_types(b, e))
+                continue
+            if cls == "constructorNode" and not self.only_props:
+                # a .NET Constructor Node: four own terminals, then the constructor's item pair
+                # and one item pair per parameter, each item naming its .NET type in a
+                # dnetItemInfo - kept only with a parameter, the composer's template (2026-12-10)
+                if len(e.find("termList")) > 6:
+                    self.save("node", "node/constructorNode", source, e, resolve_types(b, e))
                 continue
             if cls == "scriptNode" and not self.only_props:
                 # a script node (MATLAB script): a Formula Node's shape plus an error in and out
@@ -692,7 +717,7 @@ class Harvester:
                 for poser in (e.find("multiSegPipeFlange2Size") if e.find("multiSegPipeFlange2Size") is not None else []):
                     if poser.get("class") not in ("arrayPoserInterface", "clusterPoserInterface", "dataValRefPoserInterface",
                                                    "Class018F",     # Map Get / Replace Value, 2026-12-10
-                                                   "arraySplitPoserInterface"):
+                                                   "arraySplitPoserInterface", "Class0180", "variantPoserInterface"):
                         continue
                     halves = [nodes.get(poser.find(t).get("uid")) for t in
                               ("multiSegPipeFlange1Depth", "multiSegPipeFlange2Depth") if poser.find(t) is not None]

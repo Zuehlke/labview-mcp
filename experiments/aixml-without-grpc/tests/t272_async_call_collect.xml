@@ -1,0 +1,14 @@
+<VI _name="AsyncCallCollectRun.vi" description="Start Asynchronous Call and Wait On Asynchronous Call (Call By Reference with CBRSaveStyle 01 / 02): a strictly typed reference to the composed callee, opened with option 0x100 (call and collect) by its VI Name, started with a and b, and the sum collected by Wait On Asynchronous Call. Parts cut from NI's Asynchronous Call and Collect.vi (2026-12-10).">
+  <FreeLabel comment="Start the call, then collect it" uid="4300" uid_parent="root"/>
+  <Control _name="a" type="double" value="1.5" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="b" type="double" value="2" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Static VI Reference" strict="true" target="Callee Add {stamp}.vi" outputs="value:4210.value" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+VI Name" type="{LV.VI}" inputs="reference:4210.value,error in (no error):" outputs="reference out:,error out:4211.e,VI Name:4211.n" uid="4211" uid_parent="root"/>
+  <Constant _name="call and collect" type="int32" value="256" outputs="value:4212.v" uid="4212" uid_parent="root"/>
+  <Node _name="Open VI Reference" inputs="type specifier VI Refnum (for type only):4210.value,error in (no error):4211.e,options:4212.v,vi path:4211.n" outputs="error out:4213.e,vi reference:4213.r" uid="4213" uid_parent="root"/>
+  <Node _name="Start Asynchronous Call" inputs="reference:4213.r,error in (no error):4213.e,a:4200.v,b:4201.v" outputs="reference out:,error out:4214.e" uid="4214" uid_parent="root"/>
+  <Node _name="Wait On Asynchronous Call" inputs="reference:4213.r,error in (no error):4214.e" outputs="reference out:4215.r,error out:4215.e,sum:4215.s" uid="4215" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4215.r,error in (no error):4215.e" outputs="error out:4216.e" uid="4216" uid_parent="root"/>
+  <Indicator _name="sum" type="double" value="0" inputs="value:4215.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4216.e" uid="4241" uid_parent="root"/>
+</VI>

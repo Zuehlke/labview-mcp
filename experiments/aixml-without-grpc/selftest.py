@@ -233,9 +233,12 @@ def run_test(name, expect, out_dir, stamp):
         if ccode != 0:
             results.append((name, "CALLEE FAILED", clog.splitlines()[-1] if clog else ""))
     text = open(src, encoding="utf-8").read()
-    if "{stamp}" in text:
+    if "{stamp}" in text or "{fixtures}" in text:
+        # {fixtures}: tests/fixtures as an absolute path in AIXML's spelling (a backslash \5C) -
+        # a Python Node's module lives there (t274)
+        fx = os.path.join(HERE, "tests", "fixtures").replace("\\", "\\5C")
         src = os.path.join(out_dir, "%s_%s.xml" % (name, stamp))
-        open(src, "w", encoding="utf-8").write(text.replace("{stamp}", stamp))
+        open(src, "w", encoding="utf-8").write(text.replace("{stamp}", stamp).replace("{fixtures}", fx))
     vi = os.path.join(out_dir, "%s_%s.vi" % (name, stamp))
     xc = expect[name].get("xcontrol")
     if xc:

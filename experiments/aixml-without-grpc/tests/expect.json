@@ -3102,5 +3102,96 @@
     }
    }
   ]
+ },
+ "t272_async_call_collect": {
+  "callees": {
+   "Callee Add {stamp}.vi": "t01_add"
+  },
+  "cases": [
+   {
+    "inputs": "a=1.5;b=2",
+    "outputs": {
+     "sum": 3.5,
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "a=-4;b=10",
+    "outputs": {
+     "sum": 6
+    }
+   }
+  ]
+ },
+ "t274_python_node": {
+  "cases": [
+   {
+    "inputs": "a=41;b=1;name=widget",
+    "outputs": {
+     "sum": 42,
+     "text": "widget x41",
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "a=-5;b=7;name=gear",
+    "outputs": {
+     "sum": 2,
+     "text": "gear x-5"
+    }
+   }
+  ]
+ },
+ "t275_matlab_function": {
+  "cases": [
+   {
+    "inputs": "a=1.5;b=2",
+    "outputs": {
+     "code": 1732
+    }
+   }
+  ]
+ },
+ "t276_matlab_script": {
+  "cases": [
+   {
+    "inputs": "x=3",
+    "outputs": {
+     "failed": "True"
+    }
+   }
+  ]
+ },
+ "t277_variant_inplace_run": {
+  "cases": [
+   {
+    "inputs": "start=5",
+    "outputs": {
+     "count": 6
+    }
+   },
+   {
+    "inputs": "start=-1",
+    "outputs": {
+     "count": 0
+    }
+   }
+  ]
+ },
+ "t278_array_split_two_points": {
+  "cases": [
+   {
+    "inputs": "first=2;second=2",
+    "outputs": {
+     "result": "[10,20,3,4,500,600]"
+    }
+   },
+   {
+    "inputs": "first=1;second=4",
+    "outputs": {
+     "result": "[10,2,3,4,5,600]"
+    }
+   }
+  ]
  }
 }

@@ -1,0 +1,13 @@
+<VI _name="MatlabFunctionRun.vi" description="Call MATLAB Function (Class0193, Class0194 arguments - the Python Node's layout): a session opened, lvmcp_matlab_add(a, b) called from tests\5Cfixtures, the session closed. MATLAB is not installed on the suite's station, so Open MATLAB Session answers 1732 and the call passes it on - the run proves the node loads executable and carries the error chain, not the call itself. Part cut from NI's MATLAB - Cell Phone Towers.vi (2026-12-10).">
+  <FreeLabel comment="Call a MATLAB function" uid="4300" uid_parent="root"/>
+  <Control _name="a" type="double" value="1.5" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="b" type="double" value="2" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="source" type="path" value="{fixtures}\5Clvmcp_matlab_add.m" outputs="value:4204.v" uid="4204" uid_parent="root"/>
+  <Constant _name="double return" type="double" value="0" outputs="value:4207.v" uid="4207" uid_parent="root"/>
+  <Node _name="Open MATLAB Session" inputs="release name:,error in (no error):" outputs="session out:4210.s,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Call MATLAB Function" inputs="session in:4210.s,source file path:4204.v,error in (no error):4210.e,return type:4207.v,input parameter:4200.v,input parameter:4201.v" outputs="session out:4211.s,error out:4211.e,return value:4211.r" uid="4211" uid_parent="root"/>
+  <Node _name="Close MATLAB Session" inputs="session in:4211.s,error in:4211.e" outputs="error out:4213.e" uid="4213" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4213.e" outputs="code:4214.c" uid="4214" uid_parent="root"/>
+  <Indicator _name="sum" type="double" value="0" inputs="value:4211.r" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="0" inputs="value:4214.c" uid="4241" uid_parent="root"/>
+</VI>

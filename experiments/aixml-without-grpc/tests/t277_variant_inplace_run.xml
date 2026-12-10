@@ -1,0 +1,20 @@
+<VI _name="VariantInPlaceRun.vi" description="The two variant In Place pairs, nested as NI's Lookup Or Add Variant Attribute.vi nests them: Variant Attribute Get / Replace fetches the attribute `count` (a variant), Variant To / From Element turns it into an int32 by its type constant, Increment, and both write it back in place; Get Variant Attribute reads the new value. Parts cut from that VI (2026-12-10).">
+  <FreeLabel comment="Increment an attribute in place" uid="4300" uid_parent="root"/>
+  <Control _name="start" type="int32" value="5" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Constant _name="empty" type="variant" value="" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="count name" type="string" value="count" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Constant _name="int type" type="int32" value="0" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Node _name="Set Variant Attribute" inputs="Variant:4201.v,name:4202.v,value:4200.v,error in:" outputs="Variant out:4210.v,replaced:,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Structure _name="In Place Element Structure" uid="4220" uid_parent="root">
+    <Node _name="Variant Attribute Get / Replace" inputs="variant:4210.v,attribute name:4202.v" outputs="attribute:4221.a,found?:" uid="4221" uid_parent="4220"/>
+    <Constant _name="element type" type="int32" value="0" outputs="value:4225.v" uid="4225" uid_parent="4220"/>
+    <Structure _name="In Place Element Structure" uid="4230" uid_parent="4220">
+      <Node _name="Variant To / From Element" inputs="Variant:4221.a,type:4225.v" outputs="data:4231.d,error out:" uid="4231" uid_parent="4230"/>
+      <Node _name="Increment" inputs="x:4231.d" outputs="x+1:4232.d" uid="4232" uid_parent="4230"/>
+      <Node _id="4231" _name="Variant To / From Element" inputs="data:4232.d" outputs="Variant:4233.a,error out:" uid="4233" uid_parent="4230"/>
+    </Structure>
+    <Node _id="4221" _name="Variant Attribute Get / Replace" inputs="attribute:4233.a" outputs="variant:4224.v,attribute name:,found?:" uid="4224" uid_parent="4220"/>
+  </Structure>
+  <Node _name="Get Variant Attribute" inputs="Variant:4224.v,name:4202.v,default value (empty Variant):4203.v,error in:4210.e" outputs="values:4240.v,error out:" uid="4240" uid_parent="root"/>
+  <Indicator _name="count" type="int32" value="0" inputs="value:4240.v" uid="4250" uid_parent="root"/>
+</VI>

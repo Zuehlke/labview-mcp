@@ -3718,6 +3718,51 @@ Not done then: Array Split / Replace Subarrays and Waveform Unbundle / Bundle El
 the same day, next section) and the two variant pairs - the reader reads them, the composer has no
 builder for them yet.
 
+### Async calls, Python Node, MATLAB nodes, variant pairs, a .NET constructor (2026-12-10)
+
+- **Start / Wait On Asynchronous Call** are Call By Reference nodes with `CBRSaveStyle` 01 / 02 and
+  `JoinCBRTimeout`; parts cut from NI's Asynchronous Call and Collect.vi. Unlike a plain Call By
+  Reference, EVERY slot of the callee's pane has a term (an unused one DCO objFlags `0x40`), and
+  only Start marks its inputs connectable (term objFlags `0x8000`). Suite t272: a strict
+  reference opened with option 0x100, Start with a and b, Wait collects the sum. NI's example
+  round-trips and computes `X + Y = 3`.
+- **Python Node** (`Class0183`): eight fixed rows (session, module path, function name, error),
+  then one `Class0184` argument per 8-px row, each DCO with TWO terms (input 0x8000, output
+  0x20000 pointing back to the DCO); the first is the return value, typed by `return type`.
+  t274 calls `add` and `describe` from `tests\fixtures\lvmcp_py_node.py` on a 32-bit Python
+  3.11 (`42`, `widget x41`); NI's PythonNode_AddTwoIntegers.vi round-trips and answers 42. The
+  suite has a `{fixtures}` placeholder for such paths since this day.
+- **Call MATLAB Function** (`Class0193` / `Class0194`) is the Python Node's layout with the source
+  file path as its one named row; one builder serves both (`SESSION_CALL_NODES`). **MATLAB
+  script** needed its `NSCR` link (Node To Script, matscript.dll) in LIbd: pylabview raised
+  NotImplementedError on it, so LIbd stayed raw on read and no composed script node carried it -
+  the reason it was refused ("Script support DLL not found"). The `nscr-link` patch
+  (tools/pylabview/patches) reads and writes it: BasicLinkSaveInfo, SEVEN bytes `00 00 82 00 00
+  00 00` kept as read (after the empty path, the flag ends at byte 50 - neither 12 nor 11 bytes
+  fitted), then the offset list; NI's example rebuilds byte-identical there. MATLAB is not
+  installed here, so t275 and t276 prove load, run and the error path (1732 from Open MATLAB
+  Session passed through; the script node's error out set), NOT a MATLAB call.
+- **Variant Attribute Get / Replace** (`Class0180`) and **Variant To / From Element**
+  (`variantPoserInterface`) go by position (`INPLACE_POSITIONAL`); the attribute comes out as a
+  variant, the element in the type of the `type` wire. t277 nests them as NI's Lookup Or Add
+  Variant Attribute.vi does and increments an attribute in place (5 -> 6); both of NI's subVIs
+  compose and load executable.
+- **Array Split** with SEVERAL split points: each one more `split length` term on the edge (with
+  its outer term, both naming one DCO) and one more subarray inside, 8 px a row, the half 8 px
+  taller (NI's Colored Gaussian Noise Generation.vi, which now composes and loads). t278: three
+  subarrays, head x10 and tail x100.
+- **.NET Constructor Node - NOT composable.** The type is spelled `ref{DotNet}{<assembly-
+  qualified name>}` (VCTP keeps the Version zeroed), the overload is `methCode`, the index in
+  .NET's `Type.GetConstructors()` (2 for PerformanceCounter(string, string, string), checked
+  against .NET's own order), and the VI needs a `DNVA` link per assembly in LIvi (none for
+  mscorlib). Composed byte for byte as NI's node - DNVA and low `dnetItemInfo` uids included - it
+  still loads with its invokeItems `{size}` insane, a FATAL DAbort, as soon as a wire touches
+  the node; nine unwired copies loaded clean, and the set of insane items changed between two
+  loads of one file. Item width and the wire's end point were ruled out (all widths 60-120 px
+  loaded clean unwired; moving the end point made it worse). Refused (`AIXML2VI_PROBE_DOTNET=1`
+  composes it for the measurement; `tests/probe_dotnet_constructor.xml`). Register Event Callback
+  and Automation Open stay open with it: their sources are .NET and ActiveX objects.
+
 ### Waveform Unbundle / Bundle Elements and Array Split / Replace Subarrays (2026-12-10)
 
 - **Waveform pair**: the reader wrote its fields as `?` (it knew only cluster fields); both sides

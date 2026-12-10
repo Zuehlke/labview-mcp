@@ -1,0 +1,9 @@
+<VI _name="DotNetConstructorRun.vi" description="A .NET Constructor Node: System.Text.StringBuilder(Int32 capacity), overload 1 of Type.GetConstructors(), its new reference closed again. A negative capacity is .NET's ArgumentOutOfRangeException, LabVIEW's error 1172 - the proof the parameter reached the constructor. Part cut from NI's Task Monitor Using .NET Objects.vi (2026-12-10).">
+  <FreeLabel comment="Construct a StringBuilder, close it" uid="4300" uid_parent="root"/>
+  <Control _name="capacity" type="int32" value="16" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Node _name="Constructor Node" target="StringBuilder" type="{DotNet}{System.Text.StringBuilder, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089}" overload="1" signature="System.Int32" inputs="error in (no error):,capacity:4200.v" outputs="new reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4210.r,error in (no error):4210.e" outputs="error out:4211.e" uid="4211" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4211.e" outputs="status:4212.s,code:4212.c" uid="4212" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="false" inputs="value:4212.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="0" inputs="value:4212.c" uid="4241" uid_parent="root"/>
+</VI>

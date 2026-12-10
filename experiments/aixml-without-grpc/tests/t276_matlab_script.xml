@@ -1,0 +1,9 @@
+<VI _name="MatlabScriptRun.vi" description="A MATLAB script node (scriptNode) with its NSCR link (Node To Script, matscript.dll) in LIbd, which pylabview reads and writes since the nscr-link patch: y = x * 2. MATLAB is not installed on the suite's station - the run proves the node loads executable and answers through its error out, not the script.">
+  <FreeLabel comment="Double x in MATLAB" uid="4300" uid_parent="root"/>
+  <Control _name="x" type="double" value="3" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Node _name="MATLAB script" text="y = x * 2;" inputs="error in:,x:4200.v" outputs="error out:4210.e,y:4210.y" uid="4210" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status" inputs="input cluster:4210.e" outputs="status:4211.s" uid="4211" uid_parent="root"/>
+  <Indicator _name="y" type="double" value="0" inputs="value:4210.y" uid="4240" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="false" inputs="value:4211.s" uid="4241" uid_parent="root"/>
+</VI>
+<?lvmcp scripttypes uid="4210" types="y:double"?>
