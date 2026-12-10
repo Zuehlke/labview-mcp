@@ -350,7 +350,7 @@ jobs:
       - name: Assert the AIXML composer and its parts are staged
         shell: pwsh
         run: |
-          foreach ($name in @('aixml2vi.py', 'vi2aixml.py', 'lvheap.py', 'parts/skeleton/skeleton.xml')) {
+          foreach ($name in @('aixml2vi.py', 'vi2aixml.py', 'lvheap.py', 'frame_images.py', 'parts/skeleton/skeleton.xml')) {
             $path = "staging/bin/scripts/aixml-pylabview/$name"
             if (-not (Test-Path $path)) {
               throw "$path is missing - backend=pylabview could not be located on a plugin install"

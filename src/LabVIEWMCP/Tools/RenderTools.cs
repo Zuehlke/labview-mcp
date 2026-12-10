@@ -27,8 +27,8 @@ namespace LabVIEWMcp.Tools;
 /// the call, never from <c>errorCode</c>.
 ///
 /// The image FILE NAMES come from the HTML file's base name, not the VI's: LabVIEW writes
-/// <c>&lt;base&gt;d.png</c> for the top-level diagram and <c>&lt;base&gt;d1..dN.png</c> one per Case
-/// frame. That is why each VI gets its own HTML base here - a shared one would have the VIs
+/// <c>&lt;base&gt;d.png</c> for the top-level diagram and <c>&lt;base&gt;d1..dN.png</c> one per HIDDEN
+/// frame of the whole VI (docs/diagram-comments.md, "Which image shows which frame"). That is why each VI gets its own HTML base here - a shared one would have the VIs
 /// overwrite each other's pictures.
 /// </summary>
 [McpServerToolType]
@@ -44,7 +44,10 @@ internal sealed class RenderTools(LvaiConnection connection)
         and list the image files per VI - then READ them. Several VIs in ONE call. The only check
         that sees a clipped comment, a comment on the wrong node, or a dynamic event wire not drawn.
         The verdict is `rendered` per VI (from the PNGs that appeared), NOT errorCode - a good render
-        can report 91. `diagrams`: the top-level diagram first, then one per Case frame.
+        can report 91. `diagrams`: the top-level diagram first, then one image per HIDDEN frame of
+        any structure, numbered depth first over the whole VI. `frames` says which frame each image
+        shows (`shows`, `in`), and `shownFrames` where each structure's visible frame is drawn - it
+        has no image of its own, it is inside the image around it.
         It LOADS each VI into LabVIEW: do any pylabview edit (pylv_apply) BEFORE rendering, never
         after, or LabVIEW keeps serving the copy it loaded.
         """)]
@@ -130,6 +133,7 @@ internal sealed class RenderTools(LvaiConnection connection)
         var results = new JsonArray();
         var renderedCount = 0;
         var basesUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var toLabel = new List<(JsonObject Entry, string ViPath, List<string> Diagrams)>();
 
         foreach (var target in targets)
         {
@@ -167,6 +171,7 @@ internal sealed class RenderTools(LvaiConnection connection)
                 ["diagramCount"] = diagrams.Count,
                 ["helperErrorCode"] = response.ErrorCode,
             };
+            if (rendered) toLabel.Add((entry, viPath, diagrams));
 
             if (!rendered)
                 entry["hint"] =
@@ -177,6 +182,7 @@ internal sealed class RenderTools(LvaiConnection connection)
 
             results.Add(entry);
         }
+        await LabelFramesAsync(toLabel, timeoutSeconds, ct);
 
         return Json.Document(new JsonObject
         {
@@ -191,16 +197,15 @@ internal sealed class RenderTools(LvaiConnection connection)
             ["helperGenerated"] = helperGenerated,
             ["results"] = results,
             ["note"] =
-                "The top-level diagram is the FIRST entry of each `diagrams` list; the rest are " +
-                "Case frames. Read them - `rendered: true` says a picture exists, never that the " +
-                "diagram looks right, and looking is the only check that sees a clipped or " +
-                "obscured comment. errorCode 91 from the helper is the known RunVIAsTopLevel " +
-                "read-back artefact and does NOT mean the render failed.",
+                FramesNote + " Looking is the only check that sees a clipped or obscured comment. " +
+                "errorCode 91 from the helper is the known RunVIAsTopLevel read-back artefact and " +
+                "does NOT mean the render failed.",
         });
     }
 
     /// <summary>
-    /// The diagram PNGs LabVIEW wrote for one HTML base, top-level first then one per Case frame.
+    /// The diagram PNGs LabVIEW wrote for one HTML base, top-level first then one per HIDDEN frame,
+    /// in LabVIEW's numbering (<see cref="AttachFrames"/> says which frame each one shows).
     ///
     /// MATCHED BY NAME AND BY WRITE TIME, both deliberately. By name because the same directory
     /// holds every VI's pictures plus a control glyph per data type (cdbl.png, i1dbool.png and so
@@ -217,7 +222,8 @@ internal sealed class RenderTools(LvaiConnection connection)
         {
             if (File.GetLastWriteTimeUtc(file) < cutoff) continue;
 
-            // "<base>d.png" is the top level; "<base>d<N>.png" is Case frame N.
+            // "<base>d.png" is the top level; "<base>d<N>.png" the N-th hidden frame of the VI,
+            // counted depth first over every structure - NOT frame N of a Case structure (issue 195).
             var tail = Path.GetFileNameWithoutExtension(file)[(htmlBase.Length + 1)..];
             if (tail.Length == 0) found.Add((0, file));
             else if (int.TryParse(tail, out var frame)) found.Add((frame + 1, file));
@@ -225,6 +231,114 @@ internal sealed class RenderTools(LvaiConnection connection)
 
         return [.. found.OrderBy(f => f.Frame).Select(f => f.Path)];
     }
+
+    internal const string FramesNote =
+        "The top-level diagram is the FIRST entry of each `diagrams` list; each later one shows a " +
+        "HIDDEN frame of a structure, and `frames` names it (`shows`, `in`). A structure's VISIBLE " +
+        "frame has no image of its own: `shownFrames` names the image it is drawn in. Read them - " +
+        "`rendered: true` says a picture exists, never that the diagram looks right.";
+
+    internal const string FrameScript = "frame_images.py";
+
+    /// <summary>
+    /// Which frame each image shows, read from the VI files by scripts\aixml-pylabview\frame_images.py
+    /// in ONE call for every rendered VI and written into each entry by <see cref="AttachFrames"/>.
+    /// A failure here costs the labels, never the render: the entry then says why it has none
+    /// (`framesNotLabelled`).
+    /// </summary>
+    private static async Task LabelFramesAsync(
+        List<(JsonObject Entry, string ViPath, List<string> Diagrams)> rendered, int timeoutSeconds,
+        CancellationToken ct)
+    {
+        if (rendered.Count == 0) return;
+        JsonObject? maps = null;
+        string? why = null;
+        if (PyLabview.Locate() is not { } bundle) why = "the pylabview bundle is not installed";
+        else if (StatusTools.ScriptsDirectory() is not { } scripts) why = "no scripts folder beside the exe";
+        else
+        {
+            var run = await BulkTools.RunScriptAsync(bundle, scripts, Path.Combine("aixml-pylabview", FrameScript),
+                [.. rendered.Select(r => r.ViPath)], "frameImages", timeoutSeconds, ct);
+            try
+            {
+                maps = run["exitCode"]?.GetValue<int>() == 0
+                    ? JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "") as JsonObject : null;
+            }
+            catch (System.Text.Json.JsonException) { maps = null; }
+            if (maps is null) why = "reading the files failed: " + (run["stderr"]?.GetValue<string>() ?? "no answer");
+        }
+        foreach (var (entry, viPath, diagrams) in rendered)
+            AttachFrames(entry, diagrams, maps?[viPath], why);
+    }
+
+    /// <summary>
+    /// Puts `frames` (one per image, in `diagrams` order) and `shownFrames` into one VI's entry, from
+    /// <paramref name="prediction"/> - frame_images.py's answer for that VI. MEASURED 2026-12-10 on 39
+    /// NI examples, 527 frame images, each as wide and as high as the structure it was predicted for:
+    /// LabVIEW writes one image per hidden frame, depth first over the heap. Labels are left out,
+    /// with the reason, when the file cannot say (an old file that records no shown frame) or when
+    /// the count differs from what LabVIEW wrote - no labels rather than wrong ones.
+    /// </summary>
+    internal static void AttachFrames(JsonObject entry, IReadOnlyList<string> diagrams, JsonNode? prediction,
+                                      string? failure = null)
+    {
+        string why;
+        if (prediction is not JsonObject p)
+            why = failure ?? "the file was not read";
+        else if (p["shownFrameUnknown"]?.GetValue<string>() is { } unknown)
+            why = "the file does not record which frame of a structure is shown (" + unknown +
+                  "), so the images cannot be told apart";
+        else if (p["error"]?.GetValue<string>() is { } error)
+            why = "the file could not be read: " + error;
+        else if (p["images"] is not JsonArray images)
+            why = "the file was not read";
+        else if (images.Count != diagrams.Count)
+            why = $"LabVIEW wrote {diagrams.Count} diagram images and the file accounts for {images.Count}";
+        else
+        {
+            entry["frames"] = new JsonArray([.. images.Select((img, i) => (JsonNode)Frame(img!, diagrams[i], i))]);
+            if (p["shown"] is JsonArray shown && shown.Count > 0)
+                entry["shownFrames"] = new JsonArray([.. shown.Select(x => (JsonNode)Shown(x!, diagrams))]);
+            return;
+        }
+        entry["framesNotLabelled"] = why;
+    }
+
+    private static JsonObject Frame(JsonNode img, string file, int image)
+    {
+        var o = new JsonObject { ["image"] = image, ["file"] = file };
+        if (image == 0) { o["shows"] = "the top-level diagram"; return o; }
+        o["shows"] = Shows(img);
+        if (In(img) is { } within) o["in"] = within;
+        return o;
+    }
+
+    private static JsonObject Shown(JsonNode s, IReadOnlyList<string> diagrams)
+    {
+        var o = new JsonObject { ["shows"] = Shows(s) };
+        if (In(s) is { } within) o["in"] = within;
+        var k = s["drawnInImage"]?.GetValue<int>() ?? 0;
+        o["drawnInImage"] = k;
+        o["drawnInFile"] = k < diagrams.Count ? diagrams[k] : null;
+        return o;
+    }
+
+    /// <summary>`Case Structure "Flash"`, `Event Structure [3] "Exit": Value Change`, `Stacked Sequence Structure frame 2`.</summary>
+    private static string Shows(JsonNode f)
+    {
+        var kind = f["structure"]?.GetValue<string>() ?? "structure";
+        if (f["structureLabel"]?.GetValue<string>() is { Length: > 0 } label) kind += $" ({label})";
+        var index = f["frameIndex"]?.GetValue<int>() ?? 0;
+        var selector = f["selector"]?.GetValue<string>();
+        if (kind.StartsWith("Event", StringComparison.Ordinal)) return $"{kind} [{index}] {selector}".TrimEnd();
+        return selector is { Length: > 0 } ? $"{kind} {selector}" : $"{kind} frame {index}";
+    }
+
+    /// <summary>The structures around a frame, outermost first, or null at the top level.</summary>
+    private static string? In(JsonNode f) =>
+        f["path"] is JsonArray path && path.Count > 0
+            ? string.Join(" > ", path.Select(x => x!.GetValue<string>()))
+            : null;
 
     /// <summary>
     /// A base name LabVIEW will not alter, so the PNG names are predictable. Anything outside
@@ -338,6 +452,7 @@ internal sealed class RenderTools(LvaiConnection connection)
         var results = new JsonArray();
         var renderedCount = 0;
         var basesUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var toLabel = new List<(JsonObject Entry, string ViPath, List<string> Diagrams)>();
         foreach (var target in targets)
         {
             var viPath = Path.GetFullPath(target);
@@ -360,6 +475,7 @@ internal sealed class RenderTools(LvaiConnection connection)
                 ["diagrams"] = new JsonArray([.. diagrams.Select(d => JsonValue.Create(d))]),
                 ["diagramCount"] = diagrams.Count,
             };
+            if (rendered) toLabel.Add((entry, viPath, diagrams));
             if (failure is not null)
             {
                 entry["errorKind"] = failure.Kind;
@@ -380,6 +496,7 @@ internal sealed class RenderTools(LvaiConnection connection)
                     : "No diagram PNG appeared, and LabVIEW raised no error. Check the VI opens.";
             results.Add(entry);
         }
+        await LabelFramesAsync(toLabel, timeoutSeconds, ct);
 
         return Json.Document(new JsonObject
         {
@@ -392,9 +509,7 @@ internal sealed class RenderTools(LvaiConnection connection)
                              "VI and no NI service",
             ["results"] = results,
             ["note"] =
-                "The top-level diagram is the FIRST entry of each `diagrams` list; the rest are " +
-                "Case frames. Read them - `rendered: true` says a picture exists, never that the " +
-                "diagram looks right. The helper arguments are not used on this backend.",
+                FramesNote + " The helper arguments are not used on this backend.",
         });
     }
 
