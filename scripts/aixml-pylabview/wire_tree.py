@@ -219,3 +219,81 @@ def encode(sinks, junction_x):
     def ln(v):
         return "%02X" % v if v < 255 else "FF%04X" % v
     return "%02X0008%s%s" % (len(codes) + 2, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))
+
+
+def encode_spine(sinks):
+    """A tree whose SPINE IS THE SOURCE'S OWN COLUMN: north and/or south from the source's hotpoint
+    (start mask 01 / 04, with 02 / 08 for one sink on the source's row, west / east of it), and
+    from the spine an arm east or west into each sink - one sink per row. Arriving on a vertical,
+    a code's reversed direction reads WEST (`leaving`): going north, 06 is on + east and 07 on +
+    west; going south, 05 is on + east and 07 west + on - the west arm walked first. For a
+    terminal on a frame's RIGHT border whose sinks lie west of it, or on both sides (a Stacked
+    Sequence's local). Measured 2026-12-10 on a local read by Square, Absolute Value and Negate
+    (two sinks above, one below) in a LabVIEW 2025 file: this shape loaded with no repair, where
+    the comb that STARTED WEST to a spine of its own (`encode_west` until that day) cost a
+    "can't find terminal for interm joint" and a "can't find joint for terminal hotpoint" in
+    every one of eight variants (spine 22, 32 and 72 px from the sinks, the lower sink entered
+    from the east, from above and from below, the upper pair as a tap, the branches walked south
+    first). LabVIEW's own route of a local read west and east starts the same way (`05 00 01 06 01
+    03 ...`: north, then [N, E]). NI's examples hold no fan-out that reaches a branch point heading
+    west. -> the table's hex, or None where the shape does not fit."""
+    rows = {}
+    for dy, dx in sinks:
+        if dy in rows or dx == 0:
+            return None
+        rows[dy] = dx
+    up = sorted((y for y in rows if y < 0), reverse=True)
+    down = sorted(y for y in rows if y > 0)
+    level = rows.get(0)
+    mask = ((0x01 if up else 0) | (0x02 if level is not None and level < 0 else 0)
+            | (0x04 if down else 0) | (0x08 if level is not None and level > 0 else 0))
+    joints = []
+    junction_x = 0
+
+    def arm(y):
+        joints.append((abs(rows[y] - junction_x), 0x03))
+
+    def bend(y):
+        return 0x00 if rows[y] > junction_x else 0x01     # off a vertical: 00 east, 01 west
+
+    def spine(levels, direction, prev):
+        y = levels[0]
+        L = abs(y - prev)
+        if len(levels) == 1:
+            joints.append((L, bend(y)))
+            arm(y)
+            return
+        east = rows[y] > junction_x
+        if direction == N:
+            joints.append((L, 0x06 if east else 0x07))     # [N, E] / [N, W]: on first
+            spine(levels[1:], N, y)
+            arm(y)
+        elif east:
+            joints.append((L, 0x05))                       # [S, E]: on first
+            spine(levels[1:], S, y)
+            arm(y)
+        else:
+            joints.append((L, 0x07))                       # [W, S]: the arm first
+            arm(y)
+            spine(levels[1:], S, y)
+
+    # the start directions in the walk's order, rising bit order: north, west, south, east
+    if up:
+        spine(up, N, 0)
+    if mask & 0x02:
+        arm(0)
+    if down:
+        spine(down, S, 0)
+    if mask & 0x08:
+        arm(0)
+    if len(joints) < 2:
+        return None
+    joints[-1] = (joints[-1][0], None)
+    lens = [L for L, _ in joints]
+    codes = [c for _, c in joints[:-1]]
+    if any(v <= 0 for v in lens) or len(codes) + 2 > 0xFF:
+        return None
+
+    def ln(v):
+        return "%02X" % v if v < 255 else "FF%04X" % v
+    return "%02X00%02X%s%s" % (len(codes) + 2, mask, "".join("%02X" % c for c in codes), "".join(ln(v) for v in lens))

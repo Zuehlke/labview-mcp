@@ -11,8 +11,9 @@
 # cast to [string]: one that came out of a pipeline is a PSObject, which reaches COM as an
 # invalid VARIANT. Both mistakes get the same answer from LabVIEW, "Value does not fall within
 # the expected range", for a control that exists.
-# Start LabVIEW with lv-keeper.ps1 first: a LabVIEW that COM started tries to QUIT when its last
-# client disconnects, and every later Run then hangs behind an "Abort Running VIs" dialog.
+# A LabVIEW that COM started tries to QUIT when its last client disconnects, and every later Run
+# then hangs behind an "Abort Running VIs" dialog: lv-ensure.ps1 (dot-sourced below) starts
+# LabVIEW through lv-restart.ps1 when none runs, and a keeper when none holds it.
 param(
     [Parameter(Mandatory=$true)][string[]]$ViPath,
     [string]$Inputs = '',
@@ -123,6 +124,7 @@ function Format-V($v) {
     return [string]$v
 }
 $ViPath = @($ViPath | ForEach-Object { $_.Split('|') } | Where-Object { $_ })
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lv-ensure.ps1')
 $lv = [Activator]::CreateInstance([Type]::GetTypeFromProgID('LabVIEW.Application'))
 Write-Output ('LabVIEW ' + (Get-P $lv 'Version'))
 # A log check is only as good as the log: LabVIEW stops writing it at 100 DWarn events (each

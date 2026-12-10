@@ -1,0 +1,15 @@
+<VI _name="T235 Fanout Older Version.vi" description="Fan-outs through primitives whose hotpoints were not measured until 2026-12-10, composed as a LabVIEW 2025 file: an occurrence into Set and Wait on Occurrence, and one port constant into two UDP Opens.">
+  <Constant _name="ignore previous" outputs="value:4201.value" type="bool" uid="4201" uid_parent="root" value="false"/>
+  <Constant _name="ms timeout" outputs="value:4202.value" type="int32" uid="4202" uid_parent="root" value="100"/>
+  <Constant _name="local port" outputs="value:4203.value" type="uint16" uid="4203" uid_parent="root" value="0"/>
+  <Node _name="Generate Occurrence" uid="4210" uid_parent="root" outputs="occurrence:4210.occurrence"/>
+  <Node _name="Set Occurrence" uid="4220" uid_parent="root" inputs="occurrence:4210.occurrence"/>
+  <Node _name="Wait on Occurrence" uid="4230" uid_parent="root" inputs="ignore previous (T):4201.value,occurrence:4210.occurrence,ms timeout (-1):4202.value" outputs="timed out:4230.timed out"/>
+  <Node _name="UDP Open" uid="4240" uid_parent="root" inputs="port:4203.value,net address:,timeout ms (25000):,service name:,error in (no error):" outputs="connection ID:4240.connection ID,port:,error out:4240.error out"/>
+  <Node _name="UDP Open" uid="4250" uid_parent="root" inputs="port:4203.value,net address:,timeout ms (25000):,service name:,error in (no error):4240.error out" outputs="connection ID:4250.connection ID,port:,error out:4250.error out"/>
+  <Node _name="UDP Close" uid="4260" uid_parent="root" inputs="connection ID:4240.connection ID,error in (no error):4250.error out" outputs="connection ID out:,error out:4260.error out"/>
+  <Node _name="UDP Close" uid="4270" uid_parent="root" inputs="connection ID:4250.connection ID,error in (no error):4260.error out" outputs="connection ID out:,error out:4270.error out"/>
+  <Node _name="Unbundle By Name" uid="4280" uid_parent="root" fields="code" inputs="input cluster:4270.error out" outputs="code:4280.code"/>
+  <Indicator _name="timed out" inputs="value:4230.timed out" type="bool" uid="4300" uid_parent="root" value="false"/>
+  <Indicator _name="code" inputs="value:4280.code" type="int32" uid="4310" uid_parent="root" value="0"/>
+</VI>

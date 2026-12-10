@@ -1,0 +1,7 @@
+<VI _name="Probe UDP Close.vi" description="Fan-outs whose one unknown end is UDP Close: UDP Open's connection and error into UDP Close and a UDP Write, and UDP Close's outputs into two UDP Write each.">
+  <Node _name="UDP Open" uid="4210" uid_parent="root" inputs="port:,error in (no error):" outputs="connection ID:4210.connection ID,port:,error out:4210.error out"/>
+  <Node _name="UDP Close" uid="4220" uid_parent="root" inputs="connection ID:4210.connection ID,error in (no error):4210.error out" outputs="connection ID out:4220.connection ID out,error out:4220.error out"/>
+  <Node _name="UDP Write" uid="4230" uid_parent="root" inputs="connection ID:4210.connection ID,data in:,timeout ms (25000):,error in (no error):4210.error out,address:,port or service name:" outputs="connection ID out:,error out:"/>
+  <Node _name="UDP Write" uid="4231" uid_parent="root" inputs="connection ID:4220.connection ID out,data in:,timeout ms (25000):,error in (no error):4220.error out,address:,port or service name:" outputs="connection ID out:,error out:"/>
+  <Node _name="UDP Write" uid="4232" uid_parent="root" inputs="connection ID:4220.connection ID out,data in:,timeout ms (25000):,error in (no error):4220.error out,address:,port or service name:" outputs="connection ID out:,error out:"/>
+</VI>

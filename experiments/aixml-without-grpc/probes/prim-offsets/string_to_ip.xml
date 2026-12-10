@@ -1,0 +1,5 @@
+<VI _name="Probe String To IP.vi" description="A fan-out whose one unknown end is String To IP: its net address into two UDP Write.">
+  <Node _name="String To IP" uid="4210" uid_parent="root" inputs="name:" outputs="net address:4210.net address"/>
+  <Node _name="UDP Write" uid="4230" uid_parent="root" inputs="connection ID:,data in:,timeout ms (25000):,error in (no error):,address:4210.net address,port or service name:" outputs="connection ID out:,error out:"/>
+  <Node _name="UDP Write" uid="4231" uid_parent="root" inputs="connection ID:,data in:,timeout ms (25000):,error in (no error):,address:4210.net address,port or service name:" outputs="connection ID out:,error out:"/>
+</VI>

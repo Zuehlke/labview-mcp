@@ -73,6 +73,23 @@ so they cannot be sorted by it and land in `other`; the answer lists the readabl
 for that reason. NI's own packed-library lines answer 1035 too and do not count against
 `onlyServiceAndHelpers`; everything else unreadable does.
 
+**Corrected 2026-12-10 (issue 194): the 1035 never came from `Open VI Reference`.** In a project
+with one typedef `Mode.ctl` used by one VI, the helper answered `Mode.ctl` as unreadable with 1035,
+as the issue reported for a DQMH project (73 typedef lines, `onlyServiceAndHelpers` false for
+ever, `modified` blind to them). Each step on its own error chain showed the open by NAME and by
+PATH both answer 0, and so do `Front Panel Mods Bitset`, `VI Path` and `Control VI Type`; only
+`Block Diagram Mods Bitset` answers 1035 ("Operation is invalid for this type of VI") - a control
+VI has no diagram. The helpers read all three properties in ONE node, so that one error cost the
+line its panel bits and its path. Both helpers now read the diagram bits in a node of their own
+whose error is dropped (bd is 0 for a `.ctl`, a polymorphic VI likewise), and the line's code is
+the open's and the panel read's: `Mode.ctl` came back `0 0 0 <path>`. The text above said the
+lines failed to OPEN by name; that was wrong.
+
+What was NOT shown: that a typedef's `Front Panel Mods Bitset` turns nonzero on an unsaved edit.
+Edits made through VI Server - a control's Position and Description, the VI Description, Make
+Current Values Default - left the bits at 0 on the typedef AND on an ordinary VI, so a scripted
+edit is no test of them; an edit by hand in the IDE is.
+
 ## 3. A defect the port found in its own helper: the close race
 
 The first project-instance run answered `1025` for EVERY VI. The helper closed the project's

@@ -198,18 +198,18 @@ primResID	node	parmIndex	terminal
 1717	TCP Create Listener	9	timeout ms (25000)
 1723	UDP Open	10	service name
 1723	UDP Open	11	port
-1723	UDP Open	2	connection ID
-1723	UDP Open	3	port
+1723	UDP Open	2	port
+1723	UDP Open	3	connection ID
 1723	UDP Open	7	net address
 1723	UDP Open	8	error in (no error)
 1723	UDP Open	9	timeout ms (25000)
 1723	UDP Open	out	error out
 1724	UDP Read	10	max size (548)
 1724	UDP Read	11	connection ID
-1724	UDP Read	2	address
-1724	UDP Read	3	port
-1724	UDP Read	4	connection ID out
-1724	UDP Read	6	data out
+1724	UDP Read	2	data out
+1724	UDP Read	3	connection ID out
+1724	UDP Read	4	port
+1724	UDP Read	6	address
 1724	UDP Read	8	error in (no error)
 1724	UDP Read	9	timeout ms (25000)
 1724	UDP Read	out	error out

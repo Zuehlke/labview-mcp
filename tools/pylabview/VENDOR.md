@@ -30,7 +30,12 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-32 entries; the paragraphs below group them by the defect each fixes.
+33 entries; the paragraphs below group them by the defect each fixes.
+
+`salt-counts-collections` (`LVdatatype.py`, 2026-12-10): the password salt counts the pane's
+number, string and path terminals, and upstream does not descend into a Set or Map, whose element
+types it keeps raw. LabVIEW does; a 2025 file with a set on its pane was then refused as tampered
+with (`docs/aixml-backends.md`, the 2025 load path).
 
 `probe-table-guard`: `LVblock.py` calls `getNumRepeats()` on the probe table
 without checking it is a `RepeatedBlock`, and a VI whose probe table resolves to a `Cluster`,

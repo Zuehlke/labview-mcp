@@ -3,6 +3,7 @@
 // service, LabVIEW, helper, installation and other VIs, and which carry unsaved changes.
 // =============================================================================
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
@@ -147,5 +148,47 @@ public class VisInMemoryTests
         Assert.True(Helpers("lvai_exec_state.vi"));
         Assert.False(Helpers("Lib.lvlib:lvai_exec_state.vi"));
         Assert.False(Helpers("README.vi"));
+    }
+
+    /// <summary>
+    /// Issue 194, measured 2026-12-10: a typedef .ctl opens by name and by path in the project's
+    /// instance and its panel bits and path read fine; only `Block Diagram Mods Bitset` answers
+    /// 1035 (a control VI has no diagram). Read together, that one error cost the whole line. Each
+    /// helper now reads the diagram bits on their own error chain, so the line's code is the
+    /// open's and the panel read's.
+    /// </summary>
+    [Theory]
+    [InlineData("lvai_vis_modified.xml")]
+    [InlineData("lvai_vis_modified_project.xml")]
+    public void HelperReadsDiagramBitsOnTheirOwnErrorChain(string helper)
+    {
+        var doc = System.Xml.Linq.XDocument.Load(RepoTree.Path("scripts", helper));
+        var reads = doc.Descendants("Node")
+            .Where(n => (string?)n.Attribute("_name") == "Property Node" &&
+                        ((string?)n.Attribute("fields") ?? "").Contains("Mods Bitset"))
+            .ToList();
+        Assert.Equal(2, reads.Count);
+        var bd = Assert.Single(reads, n => ((string)n.Attribute("fields")!).Contains("Block Diagram"));
+        Assert.Equal(@"read+Modifications\3ABlock Diagram Mods Bitset", (string)bd.Attribute("fields")!);
+        Assert.Contains("error in (no error):,", (string)bd.Attribute("inputs")! + ",");
+        var fp = reads.Single(n => n != bd);
+        Assert.DoesNotContain("Block Diagram", (string)fp.Attribute("fields")!);
+        Assert.Contains("VI Path", (string)fp.Attribute("fields")!);
+        // The line's error code is the Close's, chained from the panel read, not from the diagram read.
+        var close = doc.Descendants("Node").Single(n => (string?)n.Attribute("_name") == "Close Reference" &&
+                                                         ((string?)n.Parent?.Attribute("_name")) == "For Loop");
+        Assert.Contains($"error in (no error):{(string)fp.Attribute("uid")!}.err", (string)close.Attribute("inputs")!);
+    }
+
+    /// <summary>A typedef line read since issue 194: readable, with its path, sorted by it.</summary>
+    [Fact]
+    public void ReadableTypedefLineIsOtherAndNotUnreadable()
+    {
+        var reading = VisInMemory.Parse([@"0	0	0	C:\p\Mode.ctl	Mode.ctl"], Helpers);
+        var e = Assert.Single(reading.Entries);
+        Assert.Equal(@"C:\p\Mode.ctl", e.Path);
+        Assert.Equal(VisInMemory.OriginOther, e.Origin);
+        Assert.Empty(reading.Unreadable);
+        Assert.Empty(reading.Modified);
     }
 }

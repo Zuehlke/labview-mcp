@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="UDP Address Echo.vi"
+    description="Resolves host to a net address with String To IP, opens a UDP connection on a free port, sends first message and then second message to that address and port with two UDP Write, reads both datagrams back with two UDP Read and closes the connection. UDP Close runs also after an error, and every error ends in error out. Returns the address in dot notation and the local port.">
+  <Control _name="host" conIdx="0" connection="recommended" description="Host name or dotted IP address the messages are sent to. Default 127.0.0.1." outputs="value:4200.value" type="string" uid="4200" uid_parent="root" value="127.0.0.1"/>
+  <Control _name="first message" conIdx="5" connection="recommended" description="Text of the first datagram." outputs="value:4201.value" type="string" uid="4201" uid_parent="root" value=""/>
+  <Control _name="second message" conIdx="7" connection="recommended" description="Text of the second datagram, sent after the first." outputs="value:4202.value" type="string" uid="4202" uid_parent="root" value=""/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code. With an error nothing is sent, and it is passed to error out." outputs="value:4203.value" type="cluster{bool.status,int32.code,string.source}" uid="4203" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="One address feeds both writes and the text" uid="4290" uid_parent="root"/>
+
+  <Node _name="String To IP" inputs="name:4200.value" outputs="net address:4210.net address" uid="4210" uid_parent="root"/>
+  <Node _name="IP To String" inputs="net address:4210.net address,dot notation? (F):4211.value" outputs="name:4212.name" uid="4212" uid_parent="root"/>
+  <Constant _name="dot notation?" outputs="value:4211.value" type="bool" uid="4211" uid_parent="root" value="true"/>
+
+  <Constant _name="port" outputs="value:4220.value" type="uint16" uid="4220" uid_parent="root" value="0"/>
+  <Node _name="UDP Open" inputs="port:4220.value,service name:,timeout ms (25000):,error in (no error):4203.value,net address:"
+        outputs="connection ID:4221.connection ID,port:4221.port,error out:4221.error out" uid="4221" uid_parent="root"/>
+  <Node _name="UDP Write" inputs="connection ID:4221.connection ID,data in:4201.value,timeout ms (25000):,error in (no error):4221.error out,address:4210.net address,port or service name:4221.port"
+        outputs="connection ID out:4222.connection ID out,error out:4222.error out" uid="4222" uid_parent="root"/>
+  <Node _name="UDP Write" inputs="connection ID:4222.connection ID out,data in:4202.value,timeout ms (25000):,error in (no error):4222.error out,address:4210.net address,port or service name:4221.port"
+        outputs="connection ID out:4223.connection ID out,error out:4223.error out" uid="4223" uid_parent="root"/>
+  <Constant _name="timeout ms" outputs="value:4224.value" type="int32" uid="4224" uid_parent="root" value="2000"/>
+  <Node _name="UDP Read" inputs="connection ID:4223.connection ID out,max size (548):,timeout ms (25000):4224.value,error in (no error):4223.error out"
+        outputs="address:,port:,connection ID out:4225.connection ID out,data out:4225.data out,error out:4225.error out" uid="4225" uid_parent="root"/>
+  <Node _name="UDP Read" inputs="connection ID:4225.connection ID out,max size (548):,timeout ms (25000):4224.value,error in (no error):4225.error out"
+        outputs="address:,port:,connection ID out:4226.connection ID out,data out:4226.data out,error out:4226.error out" uid="4226" uid_parent="root"/>
+  <Node _name="UDP Close" inputs="connection ID:4226.connection ID out,error in (no error):4226.error out"
+        outputs="connection ID out:,error out:4227.error out" uid="4227" uid_parent="root"/>
+
+  <Indicator _name="resolved address" conIdx="4" connection="recommended" description="The net address of host in dot notation." inputs="value:4212.name" type="string" uid="4250" uid_parent="root" value=""/>
+  <Indicator _name="received first" conIdx="6" connection="recommended" description="Data of the first datagram read back." inputs="value:4225.data out" type="string" uid="4251" uid_parent="root" value=""/>
+  <Indicator _name="received second" conIdx="8" connection="recommended" description="Data of the second datagram read back." inputs="value:4226.data out" type="string" uid="4252" uid_parent="root" value=""/>
+  <Indicator _name="local port" conIdx="10" connection="recommended" description="The UDP port the operating system chose for the connection." inputs="value:4221.port" type="uint16" uid="4253" uid_parent="root" value="0"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the first error of this VI. UDP Close has run in either case." inputs="value:4227.error out" type="cluster{bool.status,int32.code,string.source}" uid="4299" uid_parent="root" value="[false,0,]"/>
+</VI>

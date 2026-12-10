@@ -47,6 +47,29 @@ public sealed class CacheStampTests : IDisposable
         Assert.NotEqual(before, Stamp("abc"));
     }
 
+    /// <summary>The stamp covered no name table: issue #192 corrected six UDP terminal names in
+    /// terminal-names-learned.tsv, and a cached export of NI's UDP examples kept the wrong ones.
+    /// A table the reader does not read changes nothing.</summary>
+    [Fact]
+    public void The_reader_stamp_follows_the_name_tables()
+    {
+        var (composer, bundle) = Reader();
+        string Stamp() => AixmlExportStore.StampOf(AixmlExportStore.ReaderFiles(composer, bundle), "abc");
+        File.WriteAllText(Path.Combine(composer, "terminal-names-learned.tsv"), "1723\tUDP Open\t2\tconnection ID\n");
+        File.WriteAllText(Path.Combine(bundle, "app", "terminal-names.tsv"), "1050\tAdd\t1\tx\n");
+
+        var before = Stamp();
+        File.WriteAllText(Path.Combine(composer, "unrelated.tsv"), "nothing the reader reads");
+        Assert.Equal(before, Stamp());
+
+        File.WriteAllText(Path.Combine(composer, "terminal-names-learned.tsv"), "1723\tUDP Open\t2\tport\n");
+        var learned = Stamp();
+        Assert.NotEqual(before, learned);
+
+        File.WriteAllText(Path.Combine(bundle, "app", "terminal-names.tsv"), "1050\tAdd\t1\ty\n");
+        Assert.NotEqual(learned, Stamp());
+    }
+
     [Fact]
     public void The_reader_files_name_every_pylabview_module()
     {

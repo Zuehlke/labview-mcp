@@ -909,6 +909,38 @@ class TDObjectContainer(TDObject):
                 sub_lists = td_obj.getClientTypeDescsByType()
                 for k in out_lists:
                     out_lists[k].extend(sub_lists[k])
+            elif td_obj.otype in (0x73, 0x74) and td_obj.raw_data:
+                # A Set (0x73) or Map (0x74) names its element types by FLAT VCTP index - a set
+                # one index, a map a count and then the indices - and LabVIEW counts their
+                # terminals into the password salt as it does a cluster's
+                VCTP = self.vi.get_or_raise('VCTP')
+                def collect(td):
+                    body = td.raw_data[4:]
+                    if td.otype == 0x73:
+                        idxs = [int.from_bytes(body[0:2], byteorder='big')]
+                    else:
+                        n = int.from_bytes(body[0:2], byteorder='big')
+                        idxs = [int.from_bytes(body[2+2*i:4+2*i], byteorder='big') for i in range(n)]
+                    for idx in idxs:
+                        el = VCTP.getFlatType(idx)
+                        el.parseData()
+                        if el.isNumber():
+                            out_lists['number'].append(el)
+                        elif el.isPath():
+                            out_lists['path'].append(el)
+                        elif el.isString():
+                            out_lists['string'].append(el)
+                        elif el.hasClients():
+                            out_lists['compound'].append(el)
+                        else:
+                            out_lists['other'].append(el)
+                        if el.hasClients():
+                            sub = el.getClientTypeDescsByType()
+                            for k in out_lists:
+                                out_lists[k].extend(sub[k])
+                        elif el.otype in (0x73, 0x74) and el.raw_data:
+                            collect(el)
+                collect(td_obj)
         return out_lists
 
     def parseRSRCNestedTD(self, bldata, tm_flags=0):

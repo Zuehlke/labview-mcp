@@ -2595,5 +2595,139 @@
     }
    }
   ]
+ },
+ "t234_udp_connection_refnum": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "data": "hello udp",
+     "code": "0"
+    }
+   }
+  ]
+ },
+ "t235_fanout_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "timed out": "False",
+     "code": "0"
+    }
+   }
+  ]
+ },
+ "t236_set_pane_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "word=a",
+    "outputs": {
+     "found?": "True",
+     "error out": "[False,0,]"
+    }
+   },
+   {
+    "inputs": "word=zz",
+    "outputs": {
+     "found?": "False",
+     "error out": "[False,0,]"
+    }
+   }
+  ]
+ },
+ "t237_sequence_local_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "ordered x array=[0,1,2.5,4,7,11];starting index=0;x value=5.2",
+    "outputs": {
+     "fractional index": 3.4
+    }
+   },
+   {
+    "inputs": "ordered x array=[0,1,2.5,4,7,11];starting index=0;x value=-1",
+    "outputs": {
+     "fractional index": 0
+    }
+   },
+   {
+    "inputs": "ordered x array=[0,1,2.5,4,7,11];starting index=0;x value=11",
+    "outputs": {
+     "fractional index": 5
+    }
+   },
+   {
+    "inputs": "ordered x array=[0,1,2.5,4,7,11];starting index=0;x value=0.5",
+    "outputs": {
+     "fractional index": 0.5
+    }
+   }
+  ]
+ },
+ "t238_sequence_local_spine_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "x=3;y=4;Operation=0",
+    "outputs": {
+     "result": 7,
+     "squared": 49,
+     "absolute": 7,
+     "zero check": 0,
+     "plus one": 8,
+     "minus one": 6
+    }
+   },
+   {
+    "inputs": "x=3;y=4;Operation=1",
+    "outputs": {
+     "result": -1,
+     "squared": 1,
+     "absolute": 1,
+     "zero check": 0,
+     "plus one": 0,
+     "minus one": -2
+    }
+   },
+   {
+    "inputs": "x=-2;y=5;Operation=2",
+    "outputs": {
+     "result": -10,
+     "squared": 100,
+     "absolute": 10,
+     "zero check": 0,
+     "plus one": -9,
+     "minus one": -11
+    }
+   }
+  ]
+ },
+ "t239_string_to_ip_fanout_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "first message=alpha;second message=beta 192;timeout ms=1000",
+    "outputs": {
+     "received first": "alpha",
+     "received second": "beta 192"
+    }
+   }
+  ]
+ },
+ "t240_ip_to_string_fanout_older_version": {
+  "lvVersion": "25",
+  "cases": [
+   {
+    "inputs": "host=127.0.0.1;first message=one;second message=two 239",
+    "outputs": {
+     "resolved address": "127.0.0.1",
+     "received first": "one",
+     "received second": "two 239"
+    }
+   }
+  ]
  }
 }

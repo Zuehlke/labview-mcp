@@ -73,7 +73,8 @@ internal sealed record VisInMemoryReading(IReadOnlyList<VisInMemoryEntry> Entrie
         // `other` is the user's code: what is NOT NI's service, a helper or under the LabVIEW
         // installation. With a project open that is a handful among hundreds (876 measured on
         // 2026-10-17, nearly all Caraya, OpenG and vi.lib), which is why the path is read.
-        // READABLE FIRST: an unreadable line (1035 - a .ctl or a polymorphic VI opened by name)
+        // READABLE FIRST: an unreadable line (1035 until 2026-12-10 - a .ctl or a polymorphic VI, whose
+        // diagram-bits read failed and took the whole line with it; issue 194)
         // carries no path and is listed under `unreadable` anyway; 122 of them hid the user's
         // seven VIs past the cut in the first project measurement.
         ["other"] = new JsonArray([.. Other.OrderBy(e => e.ErrorCode != 0).Take(50).Select(e => (JsonNode)(e.Path is { Length: > 0 }

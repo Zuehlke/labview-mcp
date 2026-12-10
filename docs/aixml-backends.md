@@ -1106,6 +1106,111 @@ LabVIEW 2026: load-time repairs ("Wiring insanity found and fixed") **86 -> 33**
 changed tables. The 17 then ran with their expected values in `selftest.py`: 17 of 17 PASS.
 `WireGeometryTests`.
 
+**A fan-out left GENERIC breaks a VI composed for an OLDER LabVIEW (2026-12-10).** Symptom: t226
+(Occurrence) and t234 (UDP) composed with `--lv-version 25` loaded executable but logged
+`CheckAndRepairSignal: can't find terminal for interm joint`, `can't find joint for terminal
+hotpoint` and `Can't repair lost terminal hotpoint joint`; composed for 2026 they logged nothing
+`selftest.py` reports. The diagram heap is byte-identical in both formats. What differs is LabVIEW's
+load path: on a current-version file it repairs the generic table in silence ("Wiring insanity
+found and fixed" - which `selftest.py` files under EXPECTED_DWARNS), on an older one it cannot.
+The branch is not the cause (a constant into two indicators is clean); an end whose primitive has
+no EXACT hotpoint is, because then `route_heap` leaves the whole fan-out generic. A comb routed
+anyway with the centre rule failed just the same: the old load path forgives no pixel. 223 of
+the 395 primitives with a part had no exact offset.
+- **Span classes** (`learn_prim_span_classes.py`): the offset follows from where a primitive's
+  terminals sit in its 32 x 32 cell, the span of their termBounds in the part. Every span class
+  with at least 3 measured primitives agreeing at >= 90 % gives its offset to the primitives of
+  that class nothing measured: 32 x 32 -> (0, 0) on 86 of 86, 21 x 21 -> (6, 6) on 33 of 34,
+  and five smaller classes; 182 primitives. A primitive whose class offset routes MORE of
+  LabVIEW's own fan-outs wrong than right is vetoed (the corpora as arguments): 1609, 0 right and
+  2 wrong in `vi.lib`. A single wrong one is no veto: the first rule vetoed on one and took Scale
+  By Power Of 2 (1074) out with it - right in 2 fan-outs, wrong in 1, and LabVIEW's own save of
+  t209 measures it at the class's (6, 6); t209's 2025 file went from 3 unrepairable lines to 6
+  until the rule was changed. Not a formula - centring predicts most classes but
+  misses 16 x 32 by 8 px and the Occurrence primitives' x by 2. A one-axis per-terminal key of the
+  two-ended learner goes with it: `1723/7` (-9, 0) put UDP Open's input 9 px above the node, and
+  (0, 0) is what LabVIEW loads without a repair.
+- **Measured where no class holds** (`measure_prim_offsets.py`, probes in
+  `probes/prim-offsets/`): a probe composed with generic tables, repaired and saved by LabVIEW,
+  each fan-out with ONE unknown end. Generate Occurrence (1700) (8, 8), Wait on Occurrence (1701)
+  (6, 6) in three fan-outs, Set Occurrence (1702) (6, 6) - centring would have said (6, 8).
+  String To IP (1711) (11, 0), the same day, after a project test of the branch: a VI sending
+  two UDP datagrams to 127.0.0.1 fanned String To IP's `net address` out to two UDP Write, the
+  router left that fan-out generic for want of the end, and its 2025 file cost 1 "can't find
+  terminal for interm joint" and 2 "can't find joint for terminal hotpoint" on every load. With
+  the offset every wire of that VI is routed and it loads with none; t239 is the guard. IP To
+  String (1710) (7, 0), measured after the next project test sent the same address to IP To
+  String as well: the fan-out stayed generic for want of that end and cost the same three lines
+  per load; with it the VI loads with none, t240 the guard. With these two, every primitive of
+  1700-1741 in `parts/hotpoints.json` (occurrences, TCP, UDP, the IP conversions) is exact. UDP
+  Close (1726) was probed with it and needs no entry: its class already put every end where
+  LabVIEW's own route ends.
+- **Checked** (`eval_fanout_routes.py`, no LabVIEW): on NI's examples' 4 091 fan-outs with no
+  constant end, routed right 3 917 -> 3 974, wrong 0 -> 0, generic 174 -> 117; on every fourth
+  VI of `vi.lib`, 12 295 fan-outs, right 11 966 -> 12 037, wrong 12 -> 13, generic 317 -> 245
+  (with no veto: 3 more wrong). In LabVIEW, the 21
+  suite tests using one of the 186 changed primitives, each composed with the old and the new
+  tables and loaded on a fresh LabVIEW: repairs on a 2026 file 70 -> 17, unrepairable lines on a
+  2025 file 36 -> 3, ExecState unchanged. All 17 and 3 left are t209's, and t220 composed for
+  2025 answered no ExecState with either - both had other causes, below.
+- **Guard**: t235 fans out through both families as a 2025 file (`lvVersion` in `expect.json`,
+  honoured by `selftest.py` unless `--lv-version` overrides it); any DWarn outside EXPECTED_DWARNS
+  fails it.
+- **Measuring needs a FRESH log**: LabVIEW writes 100 DWarn lines and then none, so a probe after
+  that reads clean. This investigation was misled once that way; restart first (`lv-restart.ps1`).
+- **A Stacked Sequence's LOCAL had no geometry** (t209, the same day): each frame's terminal on it
+  names the sequence's `sLoc` element as an inner tunnel terminal names its tunnel, and the router
+  knew only tunnels, so all 8 of t209's local wires stayed generic. `Geometry` takes the `sLoc`'s
+  termBounds now: LabVIEW's own save of t209 routes the 4 eastward ones with the same vertical
+  offset as the router (the first leg differs: 11 px against half the run, which LabVIEW keeps),
+  and in the 2025 file each of them put back to the generic table cost 2 more repair lines. The 3 WESTWARD two-ended ones
+  (a local on the frame's right border read by a node on its left) stay generic and load clean in
+  both formats - LabVIEW redraws them round the nodes (`06 02 ...`). One local FANS OUT westwards
+  to two sinks, and a fan-out the router could not comb stayed generic: the one wire LabVIEW 2025
+  could not repair in t209 (3 lines), found by bisection - each wire alone given LabVIEW's table,
+  the 2025 file reloaded. LabVIEW's own table for it STARTS WEST, `07 00 02 07 00 03 01 00 ...`
+  (start mask 02, a branch north and south). `wire_tree.encode_west` writes such a comb for a
+  source in `LEAVE_WEST` (the local) whose sinks all lie west of it: west to 22 px past the
+  nearest sink, a spine through the sink rows, an arm east or west into each - arriving on a
+  vertical, a code's reversed direction reads west (06/07 going north, 05/07 going south, the
+  west arm first going south). The decoder it is checked against reads LabVIEW's west-starting
+  trees right: 59 of 61 with exact ends (NI's examples, a quarter of `vi.lib`). With it and the
+  local's centre as its exact hotpoint, t209 loads with NO unrepairable line as a 2025 file and
+  the repair events of a load fell from 16 to 6; the corpora's verdicts are unchanged (no source
+  there is a local). t237 is t209 as a 2025 file, the guard.
+- **That comb was the wrong shape for three sinks** (the same day, a project test of the branch:
+  a local read by Square, Absolute Value and Negate, two sinks above it and one below, in a 2025
+  file). Its wire cost "can't find terminal for interm joint" and "can't find joint for terminal
+  hotpoint" on every load, and the local's second fan-out - Add west of it, a tunnel 2 px east,
+  which `encode_west` could not take and left generic - cost three more. Bisected wire by wire.
+  The hotpoints were right: LabVIEW's own repaired table ends exactly on them (it drew a tapped
+  column, starting EAST). Eight variants of the west comb all still failed: spine 22, 32 and 72 px
+  from the sinks; the lower sink entered from the east, from above, from below; the upper pair as
+  a tap; the branches walked south first. LabVIEW's column started WEST instead loaded clean, and
+  so did a tree whose SPINE IS THE LOCAL'S OWN COLUMN - north and south from the hotpoint, an arm
+  into each sink (`05 00 05 07 01 03 03 01 ...`). That shape is what LabVIEW itself writes for the
+  mixed fan-out (`05 00 01 06 01 03 ...`: north, then [N, E]), and `wire_tree.encode_spine`
+  reproduces that table byte for byte. NI's examples hold no fan-out that reaches a branch point
+  heading WEST (corpus of 2026-12-10: with exact ends, branch points reached heading east, north
+  and south only, every one walked right) - the
+  `leaving()` rule for it was never measured, which is where the comb went wrong. So
+  `encode_west` is gone (this list said until then that it writes such fan-outs): a source in
+  `LEAVE_WEST` gets `encode_spine` for any sink layout, one sink per row, a sink on its own row
+  as a start arm west or east. t209, t237 and the new t238 (five sinks, branches reached heading
+  north and south, and the mixed fan-out) load with no unexpected DWarn and run right as 2025
+  files.
+- **A set or map on the pane broke the PASSWORD SALT of a 2025 file** (t220: no ExecState,
+  `GetVIReference` refused `Another user tampered with the VI password`, 0x59). The salt counts
+  the pane's number, string and path terminals, and pylabview counted none inside a Set (0x73) or
+  Map (0x74), whose element types it keeps raw. LabVIEW counts them, as it counts a cluster's:
+  brute-forcing the salt of LabVIEW's own Save for Previous 25.0 gave t220 2/5/0 against
+  pylabview's 2/4/0 (the set's string), t215 `map{string,int32}` 5/5/0 against 4/4/0, t216 3/9/0
+  against 2/4/0 (five map keys, two inside clusters, and a uint64 value; a variant counts as
+  nothing). LabVIEW 2026 does not check the salt of its own version's files, so only the older
+  stamp showed it. Fixed in the bundle (`salt-counts-collections` in
+  `tools/pylabview/patches/patches.json`): a set names one flat VCTP index, a map a count and the
+  indices. t220, t215, t216 and t217 pass as 2025 files; t236 is t220 as a 2025 file, the guard.
+
 **A nine-VI application built by agents, the same day** (`C:\temp\Hint_Projext`, a batch
 statistics tool: line parser, statistics, limit checks, report, event-driven GUI). Its nine AIXML
 sources composed with the tables before and after: generic wires 4 -> 0, and on a fresh LabVIEW
@@ -3086,6 +3191,15 @@ What changed, each family measured on that corpus:
   and by ORDER - NI lists inputs in descending and outputs in ascending slot order on most nodes
   (`check_term_order.py`: 314 and 86 of the fully named ones, not all) - trusted only on a node whose
   every known name sits where that order puts it. Learned only when every observation agrees.
+  That order was WRONG for UDP Open (1723) and UDP Read (1724), whose outputs NI does not list in
+  slot order: the table named UDP Open's slots 2/3 `connection ID`/`port` and UDP Read's 2/3/4/6
+  `address`/`port`/`connection ID out`/`data out`, so a composed UDP chain loaded broken and the
+  reader exported NI's own examples with the same swap (issue #192). The donor's TYPES settle it -
+  UDP Open 2 `port` (U16), 3 `connection ID` (UDPNetConn); UDP Read 2 `data out` (string),
+  3 `connection ID out`, 4 `port` (U16), 6 `address` (U32) - corrected 2026-12-10 and run over
+  loopback (t234). A learned name a composed VI breaks on is checked first against the part's type
+  labels (`harvest_parts.py` keeps them in `<types>`). The reader's cache stamp covers the name
+  tables since the same day (`AixmlExportStore.ReaderFiles`); a table fix alone kept stale exports.
 - **Control and indicator descriptions**, read off the ddo's `description` (a typedef'd control:
   off its inner part), trailing blanks and line breaks dropped as NI drops them: 1 994 that were
   never written.

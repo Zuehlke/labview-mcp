@@ -29,14 +29,17 @@ sys.path.insert(1, COMPOSER)
 PY = sys.executable
 
 
-def compose(src, vi, search=()):
+def compose(src, vi, search=(), lv_version=None):
     """`search`: folders under tests/ a test's Call targets live in (expect.json `search`) - a
-    class fixture, which the composer cannot build itself and so is committed."""
+    class fixture, which the composer cannot build itself and so is committed. `lv_version`: the
+    test's own `lvVersion` - it is ABOUT a file for an older LabVIEW (t235)."""
     extra = [a for d in search for a in ("--search", os.path.join(HERE, "tests", d))]
     # --lv-version N: compose every test as a LabVIEW N file (25 for 2025), as the server does
     # for an older LabVIEW - LabVIEW 2026 still loads one, which checks the older format's records
     if "--lv-version" in sys.argv:
         extra += ["--lv-version", sys.argv[sys.argv.index("--lv-version") + 1]]
+    elif lv_version:
+        extra += ["--lv-version", str(lv_version)]
     r = subprocess.run([PY, os.path.join(COMPOSER, "aixml2vi.py"), src, vi, "--keep", vi[:-3] + ".bundle"] + extra,
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.returncode, (r.stdout + r.stderr).strip()
@@ -257,7 +260,7 @@ def run_test(name, expect, out_dir, stamp):
                 results.append((name, "MEMBER FAILED", "%s: %s" % (m, mlog.strip().splitlines()[-1] if mlog.strip() else "")))
                 return results
     log_before = len(dwarn_lines())
-    code, log = compose(src, vi, expect[name].get("search", ()))
+    code, log = compose(src, vi, expect[name].get("search", ()), expect[name].get("lvVersion"))
     if code != 0:
         results.append((name, "COMPOSE FAILED", log.splitlines()[-1] if log else ""))
         return results

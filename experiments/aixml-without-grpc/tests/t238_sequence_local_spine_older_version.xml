@@ -1,0 +1,101 @@
+<VI _name="t238.vi" description="A Stacked Sequence local fanned out to nodes west of it on a VI composed for LabVIEW 2025: in frame 1 to Square, Absolute Value, Negate and Increment and Decrement (sinks above and below the local), in frame 2 to Add west of it and a tunnel beside it. Guards the spine route of encode_spine.">
+  <Control _name="x" type="double" description="First operand." uid="4200" uid_parent="root" value="0" conIdx="0" connection="recommended" outputs="value:4200.value" />
+  <Control _name="y" type="double" description="Second operand." uid="4201" uid_parent="root" value="0" conIdx="5" connection="recommended" outputs="value:4201.value" />
+  <Control _name="Operation" type="uint16{Add,Subtract,Multiply}" description="Which operation frame 0 applies to x and y." uid="4202" uid_parent="root" value="0" conIdx="7" connection="recommended" outputs="value:4202.value" />
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" description="Error from a previous node; passed through to error out." uid="4203" uid_parent="root" value="[false,0,]" conIdx="11" connection="required" outputs="value:4203.value" />
+  <Indicator _name="result" type="double" description="x + y, x - y or x * y, as Operation selects." uid="4210" uid_parent="root" value="0" conIdx="4" connection="recommended" inputs="value:4301.value" />
+  <Indicator _name="squared" type="double" description="The result squared." uid="4211" uid_parent="root" value="0" conIdx="6" connection="recommended" inputs="value:4302.value" />
+  <Indicator _name="absolute" type="double" description="The absolute value of the result." uid="4212" uid_parent="root" value="0" conIdx="8" connection="recommended" inputs="value:4303.value" />
+  <Indicator _name="zero check" type="double" description="The result plus its negation; always 0." uid="4213" uid_parent="root" value="0" conIdx="10" connection="recommended" inputs="value:4304.value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" description="error in, passed through the last frame." uid="4214" uid_parent="root" value="[false,0,]" conIdx="15" connection="recommended" inputs="value:4305.value" />
+  <Indicator _name="plus one" type="double" description="The result plus one." uid="4215" uid_parent="root" value="0" inputs="value:4306.value" />
+  <Indicator _name="minus one" type="double" description="The result minus one." uid="4216" uid_parent="root" value="0" inputs="value:4307.value" />
+  <Structure _name="Stacked Sequence Structure" uid="4300" uid_parent="root">
+    <Diagram uid="4400" uid_parent="4300" label="Compute the selected operation">
+      <Tunnel _id="In1" uid="4401" uid_parent="4400" outputs="value:4401.value" />
+      <Tunnel _id="In2" uid="4402" uid_parent="4400" outputs="value:4402.value" />
+      <Tunnel _id="In3" uid="4403" uid_parent="4400" outputs="value:4403.value" />
+      <Tunnel _id="In4" uid="4404" uid_parent="4400" outputs="value:" />
+      <Tunnel _id="Out1" uid="4405" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Out2" uid="4406" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Out3" uid="4407" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Out4" uid="4408" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Out5" uid="4409" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Out6" uid="4412" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Out7" uid="4413" uid_parent="4400" inputs="value:" />
+      <Tunnel _id="Local1" uid="4410" uid_parent="4400" inputs="value:4520.value" />
+      <Tunnel _id="Local2" uid="4411" uid_parent="4400" outputs="value:" />
+      <Structure _name="Case Structure" uid="4500" uid_parent="4400" selectin="4403.value">
+        <Tunnel _id="In1" uid="4501" uid_parent="4500" inputs="value:4401.value" />
+        <Tunnel _id="In2" uid="4502" uid_parent="4500" inputs="value:4402.value" />
+        <CaseFrame selector="&quot;Add&quot;" uid="4510" uid_parent="4500" selectout="">
+          <Tunnel _id="In1" uid="4511" uid_parent="4510" outputs="value:4511.value" />
+          <Tunnel _id="In2" uid="4512" uid_parent="4510" outputs="value:4512.value" />
+          <Node _name="Add" uid="4513" uid_parent="4510" inputs="x:4511.value,y:4512.value" outputs="x+y:4513.x+y" />
+          <Tunnel _id="Out1" uid="4514" uid_parent="4510" inputs="value:4513.x+y" />
+        </CaseFrame>
+        <CaseFrame selector="&quot;Subtract&quot;" uid="4530" uid_parent="4500" selectout="">
+          <Tunnel _id="In1" uid="4531" uid_parent="4530" outputs="value:4531.value" />
+          <Tunnel _id="In2" uid="4532" uid_parent="4530" outputs="value:4532.value" />
+          <Node _name="Subtract" uid="4533" uid_parent="4530" inputs="x:4531.value,y:4532.value" outputs="x-y:4533.x-y" />
+          <Tunnel _id="Out1" uid="4534" uid_parent="4530" inputs="value:4533.x-y" />
+        </CaseFrame>
+        <CaseFrame selector="&quot;Multiply&quot;" uid="4540" uid_parent="4500" selectout="">
+          <Tunnel _id="In1" uid="4541" uid_parent="4540" outputs="value:4541.value" />
+          <Tunnel _id="In2" uid="4542" uid_parent="4540" outputs="value:4542.value" />
+          <Node _name="Multiply" uid="4543" uid_parent="4540" inputs="x:4541.value,y:4542.value" outputs="x*y:4543.x*y" />
+          <Tunnel _id="Out1" uid="4544" uid_parent="4540" inputs="value:4543.x*y" />
+        </CaseFrame>
+        <Tunnel _id="Out1" uid="4520" uid_parent="4500" outputs="value:4520.value" />
+      </Structure>
+    </Diagram>
+    <Diagram uid="4600" uid_parent="4300" label="Square, absolute and negate the result">
+      <Tunnel _id="In1" uid="4601" uid_parent="4600" outputs="value:" />
+      <Tunnel _id="In2" uid="4602" uid_parent="4600" outputs="value:" />
+      <Tunnel _id="In3" uid="4603" uid_parent="4600" outputs="value:" />
+      <Tunnel _id="In4" uid="4604" uid_parent="4600" outputs="value:" />
+      <Tunnel _id="Out1" uid="4605" uid_parent="4600" inputs="value:" />
+      <Tunnel _id="Out2" uid="4606" uid_parent="4600" inputs="value:4620.x^2" />
+      <Tunnel _id="Out3" uid="4607" uid_parent="4600" inputs="value:4621.abs(x)" />
+      <Tunnel _id="Out4" uid="4608" uid_parent="4600" inputs="value:" />
+      <Tunnel _id="Out5" uid="4609" uid_parent="4600" inputs="value:" />
+      <Tunnel _id="Out6" uid="4612" uid_parent="4600" inputs="value:4623.x+1" />
+      <Tunnel _id="Out7" uid="4613" uid_parent="4600" inputs="value:4624.x-1" />
+      <Tunnel _id="Local1" uid="4610" uid_parent="4600" outputs="value:4610.value" />
+      <Tunnel _id="Local2" uid="4611" uid_parent="4600" inputs="value:4622.-x" />
+      <Node _name="Square" uid="4620" uid_parent="4600" inputs="x:4610.value" outputs="x^2:4620.x^2" />
+      <Node _name="Absolute Value" uid="4621" uid_parent="4600" inputs="x:4610.value" outputs="abs(x):4621.abs(x)" />
+      <Node _name="Negate" uid="4622" uid_parent="4600" inputs="x:4610.value" outputs="-x:4622.-x" />
+      <Node _name="Increment" uid="4623" uid_parent="4600" inputs="x:4610.value" outputs="x+1:4623.x+1" />
+      <Node _name="Decrement" uid="4624" uid_parent="4600" inputs="x:4610.value" outputs="x-1:4624.x-1" />
+    </Diagram>
+    <Diagram uid="4700" uid_parent="4300" label="Result plus its negation">
+      <Tunnel _id="In1" uid="4701" uid_parent="4700" outputs="value:" />
+      <Tunnel _id="In2" uid="4702" uid_parent="4700" outputs="value:" />
+      <Tunnel _id="In3" uid="4703" uid_parent="4700" outputs="value:" />
+      <Tunnel _id="In4" uid="4704" uid_parent="4700" outputs="value:4704.value" />
+      <Tunnel _id="Out1" uid="4705" uid_parent="4700" inputs="value:4710.value" />
+      <Tunnel _id="Out2" uid="4706" uid_parent="4700" inputs="value:" />
+      <Tunnel _id="Out3" uid="4707" uid_parent="4700" inputs="value:" />
+      <Tunnel _id="Out4" uid="4708" uid_parent="4700" inputs="value:4720.x+y" />
+      <Tunnel _id="Out5" uid="4709" uid_parent="4700" inputs="value:4704.value" />
+      <Tunnel _id="Out6" uid="4712" uid_parent="4700" inputs="value:" />
+      <Tunnel _id="Out7" uid="4713" uid_parent="4700" inputs="value:" />
+      <Tunnel _id="Local1" uid="4710" uid_parent="4700" outputs="value:4710.value" />
+      <Tunnel _id="Local2" uid="4711" uid_parent="4700" outputs="value:4711.value" />
+      <Node _name="Add" uid="4720" uid_parent="4700" inputs="x:4710.value,y:4711.value" outputs="x+y:4720.x+y" />
+    </Diagram>
+    <Tunnel _id="In1" uid="4310" uid_parent="4300" inputs="value:4200.value" />
+    <Tunnel _id="In2" uid="4311" uid_parent="4300" inputs="value:4201.value" />
+    <Tunnel _id="In3" uid="4312" uid_parent="4300" inputs="value:4202.value" />
+    <Tunnel _id="In4" uid="4313" uid_parent="4300" inputs="value:4203.value" />
+    <Tunnel _id="Out1" uid="4301" uid_parent="4300" outputs="value:4301.value" />
+    <Tunnel _id="Out2" uid="4302" uid_parent="4300" outputs="value:4302.value" />
+    <Tunnel _id="Out3" uid="4303" uid_parent="4300" outputs="value:4303.value" />
+    <Tunnel _id="Out4" uid="4304" uid_parent="4300" outputs="value:4304.value" />
+    <Tunnel _id="Out5" uid="4305" uid_parent="4300" outputs="value:4305.value" />
+    <Tunnel _id="Out6" uid="4306" uid_parent="4300" outputs="value:4306.value" />
+    <Tunnel _id="Out7" uid="4307" uid_parent="4300" outputs="value:4307.value" />
+  </Structure>
+  <FreeLabel comment="Locals carry the result between frames" uid="4800" uid_parent="root" />
+</VI>

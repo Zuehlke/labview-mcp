@@ -121,8 +121,8 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
         Each instance answers under `instances` with `onlyServiceAndHelpers`; top-level `modified`
         joins them, tagged by context. A probe run while a project is open may be adopted into it on
         its next save. On grpc the first call generates a helper, leaving an `LVMCP Validate` VI in
-        memory - call it early in a session. NI packed-library .ctl lines answer 1035 and do not
-        count. docs/labview-state.md.
+        memory - call it early in a session. A typedef .ctl or polymorphic VI has no diagram: its
+        line reads diagram bits 0, its panel bits and path as any VI's. docs/labview-state.md.
         """)]
     public async Task<string> VisInMemoryAsync(
         [Description("main, project, addon or all (default all). See the description.")] string? context = null,

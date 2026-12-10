@@ -1511,9 +1511,12 @@ def unverified_wire_type(tree):
         # `timed out` false, no insanity (t226, 2026-11-19)
         # TCPNetConn: TCP Open Connection to a closed local port -> TCP Close Connection carried the
         # refnum and error 56 through, no insanity (t227, 2026-11-19)
+        # UDPNetConn: two UDP Opens on local port 0, UDP Write from B to 127.0.0.1 at A's `port`,
+        # UDP Read on A got the datagram back, both UDP Closes ended with error 0 (t234,
+        # 2026-12-10; issue #192, where the same chain also ran against two real devices)
         if tree.get("RefType") not in ("LVObjCtl", "VisaRef", "IVIRef", "UsrDefndTag", "UsrDefTagFlt", "TDMSFile", "UDClassInst",
                                        "UserEvent", "EventReg", "Menu", "Queue", "ByteStream", "NotifierRef",
-                                       "DataValueRef", "DataLog", "Occurrence", "TCPNetConn"):
+                                       "DataValueRef", "DataLog", "Occurrence", "TCPNetConn", "UDPNetConn"):
             # UsrDefined is a family of unrelated classes; only NI-TClk's session reference is
             # measured - niRFSA Get Session Reference -> Build Array -> niTClk Configure For
             # Homogeneous Triggers -> niTClk Synchronize answered NI's own build's error, no
