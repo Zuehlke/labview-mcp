@@ -36,7 +36,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         Layout: rearranges a VI's whole block diagram and SAVES IT IN PLACE - our replacement for
         LabVIEW's Clean Up Diagram, for an existing VI as much as a generated one; a backup is kept
         under `backupPath`. Columns follow data flow, the error chain is one straight rail along the
-        bottom, parallel structures stack, controls go left and indicators right, comments move with
+        bottom, parallel structures stack, controls go left and indicators right (in a diagram with
+        a structure or wide code, by their node where that crosses fewer wires), comments move with
         their anchor, loops and Case/Event structures are sized to their contents. Structure kinds
         not yet handled (sequences, timed loops, in-place, disable) move whole and are named in the
         answer. A DQMH Main.vi IS laid out when named here (only the automatic post-generation

@@ -1,0 +1,19 @@
+<VI _name="T241 Net Connection Refnum Types.vi" description="TCP and UDP connection refnums as controls, indicators, constants and cluster elements: a session cluster passes through, a UDP connection opened on a free port goes into it and is closed from it, and both null constants reach indicators.">
+  <FreeLabel comment="Connection refnums as data" uid="4200" uid_parent="root"/>
+  <Control _name="session in" type="cluster{uint16{Ethernet,USB}.connection,ref{TCPNetConn}.TCP connection,ref{UDPNetConn}.UDP connection,int32.timeout ms}" value="[0,,,5000]" conIdx="1" connection="recommended" outputs="value:4201.value" uid="4201" uid_parent="root"/>
+  <Control _name="TCP connection in" type="ref{TCPNetConn}" value="" conIdx="2" connection="recommended" outputs="value:4202.value" uid="4202" uid_parent="root"/>
+  <Constant _name="local port" type="uint16" value="0" outputs="value:4203.value" uid="4203" uid_parent="root"/>
+  <Constant _name="no TCP connection" type="ref{TCPNetConn}" value="" outputs="value:4204.value" uid="4204" uid_parent="root"/>
+  <Constant _name="no UDP connection" type="ref{UDPNetConn}" value="" outputs="value:4205.value" uid="4205" uid_parent="root"/>
+  <Node _name="UDP Open" uid="4210" uid_parent="root" inputs="port:4203.value,net address:,timeout ms (25000):,service name:,error in (no error):" outputs="connection ID:4210.connection ID,port:,error out:4210.error out"/>
+  <Node _name="Bundle By Name" fields="UDP connection" inputs="input cluster:4201.value,UDP connection:4210.connection ID" outputs="output cluster:4220.output cluster" uid="4220" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="UDP connection,timeout ms" inputs="input cluster:4220.output cluster" outputs="UDP connection:4230.UDP connection,timeout ms:4230.timeout ms" uid="4230" uid_parent="root"/>
+  <Node _name="UDP Close" uid="4240" uid_parent="root" inputs="connection ID:4230.UDP connection,error in (no error):4210.error out" outputs="connection ID out:,error out:4240.error out"/>
+  <Node _name="Unbundle By Name" uid="4250" uid_parent="root" fields="code" inputs="input cluster:4240.error out" outputs="code:4250.code"/>
+  <Indicator _name="session out" type="cluster{uint16{Ethernet,USB}.connection,ref{TCPNetConn}.TCP connection,ref{UDPNetConn}.UDP connection,int32.timeout ms}" value="[0,,,0]" conIdx="3" connection="recommended" inputs="value:4220.output cluster" uid="4301" uid_parent="root"/>
+  <Indicator _name="TCP connection out" type="ref{TCPNetConn}" value="" conIdx="4" connection="recommended" inputs="value:4202.value" uid="4302" uid_parent="root"/>
+  <Indicator _name="TCP constant out" type="ref{TCPNetConn}" value="" inputs="value:4204.value" uid="4303" uid_parent="root"/>
+  <Indicator _name="UDP constant out" type="ref{UDPNetConn}" value="" inputs="value:4205.value" uid="4304" uid_parent="root"/>
+  <Indicator _name="timeout ms" type="int32" value="0" inputs="value:4230.timeout ms" uid="4305" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="0" inputs="value:4250.code" uid="4350" uid_parent="root"/>
+</VI>

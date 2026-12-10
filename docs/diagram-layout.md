@@ -2630,7 +2630,8 @@ Invoke Node of a chain 4000 px long, sent their wires across the whole chain (13
 reference: 1, each control under its Invoke Node). `CheckButtonEvent.vi`: six indicators at the
 right edge, their wires across two large structures; the reference puts each beside its writer.
 
-**Change, terminals.** `TerminalsNearTheirNodes`, after the column swaps: a control stands just
+**Change, terminals** (since 2026-12-10 only in a COMPLEX diagram - a structure, or code 1000 px
+wide; a simple one keeps controls left and indicators right, 7an). `TerminalsNearTheirNodes`, after the column swaps: a control stands just
 before its first reader, an indicator just after its writer, when it stood more than
 `ControlReach` (64 px) away. Tried in this order: level with the terminal it is wired to
 (`ColumnGap` off, ±32 px), then under, then over the node with its edge `2 x StackGap` past the
@@ -2872,6 +2873,41 @@ constant; its arms cross the error wire. Executable, and a second run of the rou
 Not done: the same rule for TWO-ended wires (`detours` in `lvbd_fan_route.py` has only the rule for
 a frame's bottom border, 7u), and room made by the LAYOUT - the plan puts a structure's feeding
 node so close that a spine has 60 px to choose from.
+
+### 7an. Terminals by their node only in a complex diagram, 2026-12-10
+
+**Symptom.** `UDP Session Loopback.vi` (generated for issue #197: one error chain of nine nodes,
+no structure, code 880 px wide) came out with `message` top-middle, `session out` and `received`
+in the middle of the diagram, their wires over the UDP Open nodes. The user: "Controls are
+typically left and indicators typically right. When the diagram gets complex and a control or
+indicator is used only locally by a few nodes, a place by them can make sense and reduce the VI's
+complexity - not black and white." 7af moved a terminal whenever its data wires crossed NO MORE
+than before, so in a simple chain every terminal more than `ControlReach` away walked to its node.
+
+**Change.** `TerminalsNearTheirNodes` decides once per diagram whether it is COMPLEX: it holds a
+structure, or its code is at least `TerminalLongReach` (1000 px) wide. There 7af stays as it was.
+In a simple diagram a terminal leaves its edge only when the move saves at least
+`TerminalSimpleGain` (2) crossings. First tried, and dropped:
+- a move only for FEWER crossings everywhere: the UDP VI still moved two terminals (each saved one);
+- complexity per terminal (a structure or 600 px between its edge and its node): ATM Update Panel
+  went from 21 to 40 crossings, and the DQMH request VIs (Deposit, Withdraw, Verify Account, Get
+  Balance, 2 000 px wide) moved half a group of terminals and crossed 2 wires where 7af crossed 0.
+
+**Measured** offline, the engine's sources linked into a scratch console (no server, no LabVIEW),
+both rules over the same raw dumps:
+
+| | crossings 7af -> 7an | terminals inside the code's x-range |
+|---|---|---|
+| the 60 layout fixtures of the tests | 656 -> 658 | 56 -> 44 |
+| the 82 VIs of `C:\Temp\ATM_DQMH_Cold_10` | 104 -> 103 | 60 -> 46 |
+
+Every complex diagram is unchanged (LayoutCheck Main, ATM Deposit to File, the DQMH VIs, MP3
+Synthesize). The UDP VI keeps every terminal at an edge and crosses 3 wires instead of 1 - the
+price of the user's rule, taken on purpose. Tests:
+`LayoutTerminalPlacementTests.A_simple_diagram_keeps_controls_left_and_indicators_right` (fixture
+`udp-session-loopback-raw.txt`, the composer's output before any layout; fails under 7af) and
+`LayoutTerminalGainMeasureTests` (fewer terminals inside, crossings up at most 1 %;
+`LABVIEWMCP_LAYOUT_MEASURE` points it at another folder of `lvbd_file_dump.py` dumps).
 
 ## 8. The layout through the file, 2026-12-04
 

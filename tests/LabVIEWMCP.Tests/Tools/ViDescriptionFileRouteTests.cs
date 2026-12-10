@@ -85,6 +85,31 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         Assert.Equal(version, SaveVersions.Of(vi));
     }
 
+    /// <summary>
+    /// Issue #196: a description WITH a line break is extracted as &lt;Chunk&gt; children, which the
+    /// rebuild reads in place of the element's text. The second write set the text beside the old
+    /// chunks, and the file kept the two old lines (`verified: false`). Two writes into one file.
+    /// </summary>
+    [Fact]
+    public async Task A_description_with_a_line_break_can_be_replaced()
+    {
+        if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null) return;
+        var vi = Copy("Get Cost.vi");
+        var tools = new ViDescriptionTools(null!);
+
+        var first = JsonNode.Parse(await tools.SetViDescriptionsAsync(Entries(vi, "First line.\nSecond line.")))!;
+        Assert.True(first["ok"]!.GetValue<bool>(), first.ToJsonString());
+        Assert.Equal("First line.\r\nSecond line.", ViFile.Description(vi));
+
+        var second = JsonNode.Parse(await tools.SetViDescriptionsAsync(Entries(vi, "Replaced text.")))!;
+        Assert.True(second["ok"]!.GetValue<bool>(), second.ToJsonString());
+        Assert.Equal("Replaced text.", ViFile.Description(vi));
+
+        var third = JsonNode.Parse(await tools.SetViDescriptionsAsync(Entries(vi, "Again\ntwo lines.")))!;
+        Assert.True(third["ok"]!.GetValue<bool>(), third.ToJsonString());
+        Assert.Equal("Again\r\ntwo lines.", ViFile.Description(vi));
+    }
+
     [Fact]
     public async Task A_VI_LabVIEW_holds_in_memory_is_not_written()
     {

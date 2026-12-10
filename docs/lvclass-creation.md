@@ -1991,6 +1991,17 @@ re-extracted `STRG` still held the text - LabVIEW read the created block. Test:
 `ViDescriptionFileRouteTests.A_VI_without_a_description_block_gets_one` (`Lever\Pry.vi`, a
 fixture with no `STRG`).
 
+**An OLD description with a line break could not be replaced** (issue #196, 2026-12-10). pylabview
+extracts such a description as `<Chunk>` children of the `String` element under `EOLN="CRLF"`,
+and its rebuild reads ONLY the chunks when there is one. The script set the element's text beside
+them, so the rebuild wrote the old lines back: `"First line.\nSecond line."` then `"Replaced
+text."` on one copy of `Get Cost.vi` answered `ok: false`, `verified: false`, "The written file
+does not carry the text asked for", and the file kept the two lines. The verification caught it;
+the route had no way to write. The script now removes the chunks and `EOLN` before it sets the
+text, which leaves the chunk-less form with `&#13;` the first write already used. Test:
+`ViDescriptionFileRouteTests.A_description_with_a_line_break_can_be_replaced` (two-line, one-line,
+two-line on one file).
+
 The LabVIEW route (the only one until 2026-12-05):
 
 A description edit used to be a full regeneration, which costs `Error 1357`, the whole swap cycle

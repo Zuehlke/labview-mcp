@@ -691,6 +691,8 @@ DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum"
                    # a MENU refnum in a cluster (MGI's Event Cluster) and an event registration
                    # or user event refnum on a pane: the same refnum object, retyped
                    "Refnum.Menu": "stdRefNum", "Refnum.EventReg": "stdRefNum", "Refnum.UserEvent": "stdRefNum",
+                   # TCP and UDP connection refnums (issue #197): parts harvested from NI's VIs
+                   "Refnum.TCPNetConn": "stdRefNum", "Refnum.UDPNetConn": "stdRefNum",
                    # a USER-DEFINED refnum control (XML DOM, TDM storage ...): the harvested
                    # Refnum.UsrDefined refnum object, retyped (2026-11-08)
                    "Refnum.UsrDefined": "stdRefNum",
@@ -953,6 +955,16 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         # a MENU refnum, as NI writes one (ref{Menu}) and VCTP holds it: a bare Refnum Menu -
         # inside MGI's Event Cluster typedef (Path Selector XControl, 2026-10-22)
         el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "Menu", "Format": "inline"})
+        if label:
+            el.set("Label", label)
+        return el
+    if aixml_type in ("ref{TCPNetConn}", "ref{UDPNetConn}"):
+        # a TCP or UDP CONNECTION refnum as a control, indicator, constant or cluster element:
+        # VCTP holds a bare Refnum of that RefType with nothing nested (TCP Listen.vi, UDP Get Raw
+        # Net Object.vi). The wire composed since t227/t234; the type literal was missing, so no
+        # subVI could take or return a connection and no typedef hold one (issue #197). NI's own
+        # exporter's spelling is not measured - the reader writes this one back.
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": aixml_type[4:-1], "Format": "inline"})
         if label:
             el.set("Label", label)
         return el

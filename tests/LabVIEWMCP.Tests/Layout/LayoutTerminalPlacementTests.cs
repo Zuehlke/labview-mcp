@@ -50,4 +50,31 @@ public sealed class LayoutTerminalPlacementTests(ITestOutputHelper output)
         // error out stays where the rail ends
         Assert.True(errorOut.L > P(14).R, "error out left the end of the rail");
     }
+
+    /// <summary>
+    /// A SIMPLE diagram keeps its controls left and its indicators right (the user's review of
+    /// 2026-12-10: "typically left and right; by its node only where that makes the VI simpler, not
+    /// black and white"). UDP Session Loopback.vi, generated for issue #197: one error chain of six
+    /// nodes. Until then a terminal moved whenever the crossings did not RISE, and `message`,
+    /// `session out` and `received` stood in the middle of a diagram 880 px wide, their wires
+    /// over the UDP Open nodes. Fixture: the composer's output before any layout.
+    /// </summary>
+    [Fact]
+    public void A_simple_diagram_keeps_controls_left_and_indicators_right()
+    {
+        var model = Load("udp-session-loopback-raw.txt");
+        var plan = DiagramLayout.Plan(model);
+        var terminals = model.Top.Objects.Where(o => o.Class == "ControlTerminal" && plan.Predicted.ContainsKey(o.Key))
+            .ToDictionary(o => o.OwnName, o => plan.Predicted[o.Key]);
+        var code = model.Top.Objects.Where(o => o.Class != "ControlTerminal" && !o.IsText && plan.Predicted.ContainsKey(o.Key))
+            .Select(o => plan.Predicted[o.Key]).ToList();
+        var (left, right) = (code.Min(b => b.L), code.Max(b => b.R));
+        foreach (var (name, box) in terminals)
+            output.WriteLine($"{name}: {box}");
+        output.WriteLine($"code {left}..{right}, {DiagramLayout.DataCrossings(model, plan)} crossings");
+        foreach (var name in new[] { "session in", "TCP connection in", "message", "error in" })
+            Assert.True(terminals[name].R <= left, $"control '{name}' stands inside the code: {terminals[name]}, code from {left}");
+        foreach (var name in new[] { "session out", "received", "TCP connection out", "error out" })
+            Assert.True(terminals[name].L >= right, $"indicator '{name}' stands inside the code: {terminals[name]}, code to {right}");
+    }
 }
