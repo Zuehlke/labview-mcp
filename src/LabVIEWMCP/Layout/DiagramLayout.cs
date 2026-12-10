@@ -1442,6 +1442,24 @@ internal static class DiagramLayout
     public static int FoldGap = 30;
     public static int TopSources = 1;
     public static int TopLoose = 1;
+    /// <summary>The 7af rule of 2026-12-03 back, for measuring: a terminal moves to its node when the
+    /// data wires cross NO MORE than before. Per thread, so a measuring test leaves the others alone.</summary>
+    [ThreadStatic] public static bool TerminalMovesWithoutGain;
+
+    /// <summary>Code at least this wide makes a diagram COMPLEX, where terminals stand by their
+    /// nodes (7af); narrower code with no structure keeps them at the edges (7an).</summary>
+    public static int TerminalLongReach = 1000;
+
+    /// <summary>Whether a terminal's move towards its node pays: controls are typically left and
+    /// indicators right. Where its wire from the edge would cross the code - a structure, a long
+    /// stretch - the move is taken when no more data wires cross (7af); in a simple diagram only
+    /// when at least TerminalSimpleGain fewer cross (the user's review of 2026-12-10,
+    /// docs/diagram-layout.md 7an).</summary>
+    private static bool Gained(int after, int before, bool complex) =>
+        complex || TerminalMovesWithoutGain ? after <= before : after <= before - TerminalSimpleGain;
+
+    /// <summary>The crossings a terminal's move must save in a simple diagram (7an).</summary>
+    public static int TerminalSimpleGain = 2;
 
     /// <summary>
     /// A control terminal stands just before the node that reads it, an indicator just after the
@@ -1472,6 +1490,16 @@ internal static class DiagramLayout
             var s = ys.OrderBy(y => y).ToList();
             return s.Zip(s.Skip(1)).Any(p => p.Second - p.First < h + TerminalGap);
         }
+
+        // a COMPLEX diagram - one holding a structure, or code wider than TerminalLongReach - is where
+        // a terminal by its node is the simpler drawing (7af); in a simple one, a short chain of
+        // nodes, controls stay left and indicators right unless a move saves crossings (UDP Session
+        // Loopback.vi, the user's review of 2026-12-10, 7an). Decided once for the whole diagram: per
+        // terminal, the DQMH request VIs moved half their group and crossed 2 wires where 7af crossed 0
+        var code = a.Pos.Where(kv => !kv.Key.IsControlTerminal && !kv.Key.IsText)
+            .Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
+        var complex = code.Any(b => b.W > 0) && (a.Pos.Keys.Any(o => o.IsStructure)
+                                                 || code.Max(b => b.R) - code.Min(b => b.L) >= TerminalLongReach);
 
         foreach (var source in new[] { true, false })
         {
@@ -1516,7 +1544,7 @@ internal static class DiagramLayout
                     var boxes = along.Select(m => Extent(ctx, m, old[m].X + step, old[m].Y)).ToList();
                     if (boxes.Any(b => others.Any(o => o.B.Overlaps(b, StackGap)) || runs.Any(r => r.Overlaps(b, Corridor)))) continue;
                     foreach (var m in along) a.Pos[m] = (old[m].X + step, old[m].Y);
-                    if (OrthogonalCrossings(wires()) <= before) break;
+                    if (Gained(OrthogonalCrossings(wires()), before, complex)) break;
                     foreach (var m in along) a.Pos[m] = old[m];
                 }
             }
@@ -1574,7 +1602,7 @@ internal static class DiagramLayout
                     a.Pos[k] = (sx, sy);
                     var after = OrthogonalCrossings(wires());
                     a.Pos[k] = old;
-                    if (after <= before) { found = (sx, sy); break; }
+                    if (Gained(after, before, complex)) { found = (sx, sy); break; }
                 }
                 if (found is not { } at) continue;
                 var (dxn, dyn) = (at.X - old.X, at.Y - old.Y);
