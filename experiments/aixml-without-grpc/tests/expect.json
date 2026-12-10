@@ -2595,5 +2595,16 @@
     }
    }
   ]
+ },
+ "t234_udp_connection_refnum": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "data": "hello udp",
+     "code": "0"
+    }
+   }
+  ]
  }
 }

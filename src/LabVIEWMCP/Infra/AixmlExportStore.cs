@@ -153,12 +153,21 @@ internal static class AixmlExportStore
         catch { return null; }
     }
 
-    /// <summary>The files a read depends on: our four scripts, then every module of the bundled
-    /// pylabview package, in a fixed order.</summary>
+    /// <summary>The files a read depends on: our four scripts, the name tables the reader names
+    /// primitives and their terminals by, then every module of the bundled pylabview package, in
+    /// a fixed order. The tables were left out until 2026-12-10: issue #192 corrected UDP Open's
+    /// and UDP Read's terminal names in <c>terminal-names-learned.tsv</c>, and a cached export of
+    /// NI's UDP examples would have kept the wrong names.</summary>
     internal static IEnumerable<string> ReaderFiles(string composerDirectory, string bundleDirectory)
     {
         foreach (var file in new[] { "vi2aixml.py", "aixml2vi.py", "lvheap.py", "resolve.py" })
             yield return Path.Combine(composerDirectory, file);
+        // aixml2vi.load_names: our supplements beside the scripts, NI's two base tables in the
+        // bundle's app folder (a checkout reads byte-identical copies in experiments\pylabview)
+        foreach (var file in new[] { "primitive-names-extra.tsv", "terminal-names-learned.tsv", "terminal-names-extra.tsv" })
+            yield return Path.Combine(composerDirectory, file);
+        foreach (var file in new[] { "primitive-names.tsv", "terminal-names.tsv" })
+            yield return Path.Combine(bundleDirectory, "app", file);
         var package = Path.Combine(bundleDirectory, "app", "pylabview");
         if (System.IO.Directory.Exists(package))
             foreach (var module in System.IO.Directory.GetFiles(package, "*.py").OrderBy(p => p, StringComparer.Ordinal))

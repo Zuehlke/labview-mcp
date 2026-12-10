@@ -1,0 +1,15 @@
+<VI _name="T234 UDP Connection Refnum.vi" description="A UDP connection refnum on a wire, over loopback: A opens on a free local port, B writes one datagram to 127.0.0.1 at that port, A reads it back, and both are closed.">
+  <Constant _name="local port" outputs="value:4201.value" type="uint16" uid="4201" uid_parent="root" value="0"/>
+  <Constant _name="address" outputs="value:4202.value" type="uint32" uid="4202" uid_parent="root" value="2130706433"/>
+  <Constant _name="data in" outputs="value:4203.value" type="string" uid="4203" uid_parent="root" value="hello udp"/>
+  <Constant _name="timeout ms" outputs="value:4204.value" type="int32" uid="4204" uid_parent="root" value="2000"/>
+  <Node _name="UDP Open" uid="4210" uid_parent="root" inputs="port:4201.value,net address:,timeout ms (25000):,service name:,error in (no error):" outputs="connection ID:4210.connection ID,port:4210.port,error out:4210.error out"/>
+  <Node _name="UDP Open" uid="4220" uid_parent="root" inputs="port:4201.value,net address:,timeout ms (25000):,service name:,error in (no error):4210.error out" outputs="connection ID:4220.connection ID,port:,error out:4220.error out"/>
+  <Node _name="UDP Write" uid="4230" uid_parent="root" inputs="connection ID:4220.connection ID,port or service name:4210.port,address:4202.value,data in:4203.value,timeout ms (25000):,error in (no error):4220.error out" outputs="connection ID out:4230.connection ID out,error out:4230.error out"/>
+  <Node _name="UDP Read" uid="4240" uid_parent="root" inputs="connection ID:4210.connection ID,max size (548):,timeout ms (25000):4204.value,error in (no error):4230.error out" outputs="connection ID out:4240.connection ID out,data out:4240.data out,port:,address:,error out:4240.error out"/>
+  <Node _name="UDP Close" uid="4250" uid_parent="root" inputs="connection ID:4240.connection ID out,error in (no error):4240.error out" outputs="connection ID out:,error out:4250.error out"/>
+  <Node _name="UDP Close" uid="4260" uid_parent="root" inputs="connection ID:4230.connection ID out,error in (no error):4250.error out" outputs="connection ID out:,error out:4260.error out"/>
+  <Node _name="Unbundle By Name" uid="4270" uid_parent="root" fields="code" inputs="input cluster:4260.error out" outputs="code:4270.code"/>
+  <Indicator _name="data" inputs="value:4240.data out" type="string" uid="4300" uid_parent="root" value=""/>
+  <Indicator _name="code" inputs="value:4270.code" type="int32" uid="4350" uid_parent="root" value="0"/>
+</VI>

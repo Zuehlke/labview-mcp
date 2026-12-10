@@ -3086,6 +3086,15 @@ What changed, each family measured on that corpus:
   and by ORDER - NI lists inputs in descending and outputs in ascending slot order on most nodes
   (`check_term_order.py`: 314 and 86 of the fully named ones, not all) - trusted only on a node whose
   every known name sits where that order puts it. Learned only when every observation agrees.
+  That order was WRONG for UDP Open (1723) and UDP Read (1724), whose outputs NI does not list in
+  slot order: the table named UDP Open's slots 2/3 `connection ID`/`port` and UDP Read's 2/3/4/6
+  `address`/`port`/`connection ID out`/`data out`, so a composed UDP chain loaded broken and the
+  reader exported NI's own examples with the same swap (issue #192). The donor's TYPES settle it -
+  UDP Open 2 `port` (U16), 3 `connection ID` (UDPNetConn); UDP Read 2 `data out` (string),
+  3 `connection ID out`, 4 `port` (U16), 6 `address` (U32) - corrected 2026-12-10 and run over
+  loopback (t234). A learned name a composed VI breaks on is checked first against the part's type
+  labels (`harvest_parts.py` keeps them in `<types>`). The reader's cache stamp covers the name
+  tables since the same day (`AixmlExportStore.ReaderFiles`); a table fix alone kept stale exports.
 - **Control and indicator descriptions**, read off the ddo's `description` (a typedef'd control:
   off its inner part), trailing blanks and line breaks dropped as NI drops them: 1 994 that were
   never written.
