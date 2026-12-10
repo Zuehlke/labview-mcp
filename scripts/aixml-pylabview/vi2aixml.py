@@ -167,7 +167,12 @@ def aixml_type(tree):
     if t == "Refnum":
         rt = tree.get("RefType")
         if rt == "AutoRef":
-            return "ref{ActiveX}"       # an ActiveX refnum, whatever its interface (Excel._Application)
+            # an ActiveX refnum with its interface: type library, coclass, interface and Field24
+            # as the composer writes them back (aixml2vi type_tree, 2026-12-10)
+            items = ["%02X=%s" % (int(i.get("UID"), 16), i.get("ClassID")) for i in tree.findall("Item")]
+            if not items:
+                return "ref{ActiveX}"
+            return "ref{ActiveX}{%s;kind=%s}" % (";".join(items), tree.get("Field24") or "2")
         if rt == "LVObjCtl":
             cls = ref_class_name(tree.get("CtlFlags")) or \
                 Reader.learned_classes().get("classes", {}).get((tree.get("CtlFlags") or "").upper())

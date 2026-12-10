@@ -74,7 +74,7 @@ def lv_names(labview, work):
 # object (Flatten To String, the DVR pair, Preserve Run-Time Class) or one reference class, or it
 # was probed with a refnum control no code holds (Flush Event Queue: the registration comes from
 # Register For Events)
-USED_IN_TESTS = {1164: "t265", 2408: "t265", 2409: "t265", 8011: "t265", 8017: "t265", 8018: "t265", 2135: "t266", 1087: "t265", 8075: "t267", 8016: "t265"}
+USED_IN_TESTS = {1164: "t265", 2408: "t265", 2409: "t265", 8011: "t265", 8017: "t265", 8018: "t265", 2135: "t266", 1087: "t265", 8075: "t267", 8016: "t265", 8000: "t279"}
 
 
 def compose_alone(name, work):

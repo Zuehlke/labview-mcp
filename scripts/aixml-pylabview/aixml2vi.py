@@ -687,6 +687,8 @@ DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum"
                    # NI Vision's IMAQ Image (a tag FLATTEN refnum): the same refnum object (2026-11-13)
                    "Refnum.UsrDefTagFlt": "stdRefNum",
                    "Refnum.IVIRef": "stdRefNum",
+                   # an ACTIVEX refnum with its interface (NI's Excel - Write Table.vi, 2026-12-10)
+                   "Refnum.AutoRef": "stdRefNum",
                    "Refnum.Queue": "stdRefNum",
                    # a MENU refnum in a cluster (MGI's Event Cluster) and an event registration
                    # or user event refnum on a pane: the same refnum object, retyped
@@ -1130,6 +1132,20 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "Menu", "Format": "inline"})
         if label:
             el.set("Label", label)
+        return el
+    ma = re.fullmatch(r"ref\{ActiveX\}\{([^{}]+)\}", aixml_type)
+    if ma:
+        # an ACTIVEX refnum of one interface: ref{ActiveX}{01=<type library>;02=<coclass>;
+        # 04=<interface>;kind=<Field24>}, the GUIDs as pylabview spells VCTP's AutoRef items
+        # (NI's Excel - Write Table.vi: Excel._Application has 01, 02 and 04, Field24 2; a
+        # Workbook from Add only 01 and 04, Field24 5) - measured 2026-12-10
+        kv = dict(x.split("=", 1) for x in ma.group(1).split(";") if "=" in x)
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "AutoRef", "RefFlags": "0x01",
+                                     "Field20": "1", "Field24": kv.pop("kind", "2"), "Format": "inline"})
+        if label:
+            el.set("Label", label)
+        for uid in sorted(kv, key=lambda k: int(k, 16)):
+            ET.SubElement(el, "Item", {"UID": "0x%02X" % int(uid, 16), "ClassID": kv[uid].strip("{}")})
         return el
     md = re.fullmatch(r"ref\{DotNet\}\{(.+)\}", aixml_type, re.S)
     if md:
@@ -1743,6 +1759,9 @@ def unverified_wire_type(tree):
             return None if bare_refnum_admitted(tree.get("RefType")) else "Refnum." + tree.get("RefType")
         # DotNet: NOT measured - a composed Constructor Node loads with its items `{size}` insane
         # (add_constructor); admitted only for the probe
+        if tree.get("RefType") == "AutoRef":
+            # ActiveX: Automation Open -> Close Reference on the Scripting Runtime ran (t279)
+            return None if tree.find("Item") is not None else "Refnum.ActiveX"
         if tree.get("RefType") == "DotNet":
             return None if tree.get("dNetTypeName") and os.environ.get("AIXML2VI_PROBE_DOTNET") \
                 else "Refnum.DotNet"
@@ -4078,8 +4097,8 @@ class Composer:
         """DNVA ("VI To Assembly Object Ref") in LIvi, one per .NET assembly a Constructor Node
         names: the qualified name is the assembly's name, version 0.0.0.0, culture and public key
         token, the path empty for an assembly from the GAC, and a VILSPathRef of thirteen empty
-        strings - as NI's Task Monitor Using .NET Objects.vi holds System. Without it LabVIEW
-        called every item of the node `{size}` insane, a FATAL DAbort (2026-12-10)."""
+        strings - as NI's Task Monitor Using .NET Objects.vi holds System. Whether LabVIEW needs
+        it is not measured: the node's `{size}` insanity came with and without it (2026-12-10)."""
         for aqn in sorted(getattr(self, "dotnet_assemblies", ())):
             parts = [x.strip() for x in aqn.split(",")]
             name = parts[0]
@@ -9074,12 +9093,19 @@ class Composer:
             t.find("dco/privDataList/SL__arrayElement/DotNetItemType").text = hexname(dotnet)
         diag = self.diag_of(el)
         uid = el.get("uid")
-        # the own terminals: reference and new reference typed with the class
-        for t in own:
-            f = int(t.findtext("dco/objFlags") or 0)
-            if f in (65544, 262145):
-                t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(ref)
+        # the own terminals typed as NI's node types them: reference and new reference with the
+        # class, the error pair with the error cluster - each LABELLED with its terminal's name
         names = {65544: "reference", 262145: "new reference", 131072: "error in (no error)", 524289: "error out"}
+        for t in own:
+            nm = names.get(int(t.findtext("dco/objFlags") or 0))
+            if nm in ("reference", "new reference"):
+                lt = copy.deepcopy(ref)
+            elif nm:
+                lt = type_tree(self.ERROR_CLUSTER_TYPE)
+            else:
+                continue
+            lt.set("Label", nm)
+            t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(lt)
         for t in own:
             nm = names.get(int(t.findtext("dco/objFlags") or 0))
             if nm:
@@ -9107,21 +9133,19 @@ class Composer:
             self.ends[(uid, pname)] = (a.get("uid"), diag)
         tl.set("elements", str(len(tl)))
         dl.set("elements", str(len(dl)))
-        # each dnetItemInfo takes a LOW uid, as NI's (4 ... 12 in Task Monitor, 83 and 120 in
-        # Calling a Private .NET Assembly.vi); renumbered into the composer's range with the rest,
-        # LabVIEW called the items `{size}` insane and the load was a FATAL DAbort (2026-12-10)
-        self._dnet_uid = getattr(self, "_dnet_uid", 3)
-        for info in node.iter("SL__arrayElement"):
-            if info.get("class") == "dnetItemInfo":
-                self._dnet_uid += 1
-                while self._dnet_uid in self.used_uids:
-                    self._dnet_uid += 1
-                self.used_uids.add(self._dnet_uid)
-                info.set("uid", str(self._dnet_uid))
+        # the dnetItemInfo uids stay in the composer's range: NI's Task Monitor with its two
+        # Constructor Nodes renumbered that way (items, terms and dnetItemInfo high, term before
+        # DCO as composed) loads sane and executable - "a LOW uid, as NI's" was written here as
+        # the cure for the `{size}` insanity until 2026-12-10 and cured nothing
         bb = lvheap.parse_bounds(node.find("bounds").text)
         half = int(os.environ.get("AIXML2VI_PROBE_CTOR_W") and el.get("_probew") or 0)
         if half:
             # PROBE ONLY: a row half `half` px wide, to find the width LabVIEW accepts
+            for t in list(tl)[:4]:
+                tb = t.find("dco/termBounds")
+                b_ = lvheap.parse_bounds(tb.text)
+                if b_[1] > 0:
+                    tb.text = lvheap.fmt_bounds((b_[0], 2 * half - 13, b_[2], 2 * half))
             for t in list(tl)[4:]:
                 tb = t.find("dco/termBounds")
                 b_ = lvheap.parse_bounds(tb.text)

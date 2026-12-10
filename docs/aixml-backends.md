@@ -3751,17 +3751,36 @@ builder for them yet.
   its outer term, both naming one DCO) and one more subarray inside, 8 px a row, the half 8 px
   taller (NI's Colored Gaussian Noise Generation.vi, which now composes and loads). t278: three
   subarrays, head x10 and tail x100.
+- **Automation Open** with an ActiveX refnum OF ONE INTERFACE: `ref{ActiveX}{01=<type library>;
+  02=<coclass>;04=<interface>;kind=<Field24>}`, the GUIDs as pylabview spells VCTP's `AutoRef`
+  items (NI's Excel - Write Table.vi: Excel._Application has 01, 02 and 04, Field24 2; a
+  Workbook from Add only 01 and 04, Field24 5); the reader writes it back, a bare `ref{ActiveX}`
+  stays refused. Constants and Automation Open need no link: t279 opens the Scripting Runtime's
+  FileSystemObject and closes it with no error, and the same file with one digit of the coclass
+  changed answers -2147221164 (class not registered) - so the object is really created. NI
+  lists the type library in `AXVT` (LIvi) and `AXDT` (LIbd, offsets of the ActiveX Property
+  and Invoke Nodes only); ActiveX Property and Invoke Nodes are not composable yet.
 - **.NET Constructor Node - NOT composable.** The type is spelled `ref{DotNet}{<assembly-
   qualified name>}` (VCTP keeps the Version zeroed), the overload is `methCode`, the index in
   .NET's `Type.GetConstructors()` (2 for PerformanceCounter(string, string, string), checked
-  against .NET's own order), and the VI needs a `DNVA` link per assembly in LIvi (none for
-  mscorlib). Composed byte for byte as NI's node - DNVA and low `dnetItemInfo` uids included - it
-  still loads with its invokeItems `{size}` insane, a FATAL DAbort, as soon as a wire touches
-  the node; nine unwired copies loaded clean, and the set of insane items changed between two
-  loads of one file. Item width and the wire's end point were ruled out (all widths 60-120 px
-  loaded clean unwired; moving the end point made it worse). Refused (`AIXML2VI_PROBE_DOTNET=1`
-  composes it for the measurement; `tests/probe_dotnet_constructor.xml`). Register Event Callback
-  and Automation Open stay open with it: their sources are .NET and ActiveX objects.
+  against .NET's own order), and NI holds a `DNVA` link per assembly in LIvi (none for
+  mscorlib). Composed, every invokeItem loads `{size}` insane, a FATAL DAbort - also a
+  composition of NI's own PerformanceCounter node whose heap XML, normalised for uids, type
+  numbers and position, is IDENTICAL to NI's. Measured on 2026-12-10, correcting what this
+  paragraph said earlier the same day:
+  - LabVIEW checks the node only when an OUTPUT is wired (new reference or error out); with
+    only an input wired, or nothing, it loads clean. So "nine unwired copies loaded clean" and
+    the item-width scan proved nothing - they were never checked.
+  - NI's Task Monitor renumbered as the composer numbers (term before DCO, dnetItemInfo high)
+    loads sane and executable: the uids are not the cause, and the "low dnetItemInfo uid" the
+    composer gave the items was no cure (removed).
+  - Not the font table either (the composed file with NI's 15 px Segoe UI instead of 13 px
+    stayed insane), not compiled code (NI's example is source-only too), not labels on the
+    node's own terminals (now written as NI's), and NI has no .NET link in LIbd.
+  So the difference sits outside the node, somewhere in the rest of the composed VI; the next
+  step is a bisection from NI's file down. Refused (`AIXML2VI_PROBE_DOTNET=1` composes it;
+  `tests/probe_dotnet_constructor.xml`). Register Event Callback stays open too: the reader does
+  not yet carry WHICH event a node registers, and the callback VI needs the event's data type.
 
 ### Waveform Unbundle / Bundle Elements and Array Split / Replace Subarrays (2026-12-10)
 

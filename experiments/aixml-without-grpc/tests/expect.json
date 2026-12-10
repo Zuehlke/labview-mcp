@@ -3193,5 +3193,16 @@
     }
    }
   ]
+ },
+ "t279_automation_open": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "failed": "False",
+     "code": 0
+    }
+   }
+  ]
  }
 }

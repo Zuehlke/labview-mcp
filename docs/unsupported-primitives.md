@@ -7,12 +7,12 @@ and the composer's parts and name tables. Re-run it after a composer change; do 
 | | primResIDs |
 |---|---:|
 | primitives on LabVIEW's palettes | 507 |
-| composable (part and name) | 506 |
+| composable (part and name) | 507 |
 | **no part** (never harvested) | 0 |
 | **part, but the composer knows no name for it** | 0 |
-| **part and name, but a terminal TYPE does not compose** | 1 |
+| **part and name, but a terminal TYPE does not compose** | 0 |
 | of the composable: polymorphic, typed only by wiring (not probed) | 17 |
-| of the composable: the part's own types fail, proven with others in a suite test (1087 t265, 1164 t265, 2135 t266, 2408 t265, 2409 t265, 8017 t265, 8018 t265, 8075 t267) | 8 |
+| of the composable: the part's own types fail, proven with others in a suite test (1087 t265, 1164 t265, 2135 t266, 2408 t265, 2409 t265, 8011 t265, 8016 t265, 8018 t265, 8075 t267) | 9 |
 
 "NI examples" is the number of NI example VIs that use the node (census.json). Parts and
 names of primitives no example uses come from LabVIEW itself (`learn_primitives.py`).
@@ -33,7 +33,6 @@ primitive is not the gap: its terminal type is, on a panel or a wire.
 
 | primResID | name | palette | composer |
 |---:|---|---|---|
-| 8000 | Automation Open | Computer\plat-ole.mnu | type 'ref{ActiveX}' is not composable yet |
 
 ## No part
 
