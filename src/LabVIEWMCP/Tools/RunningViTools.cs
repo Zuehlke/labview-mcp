@@ -56,7 +56,7 @@ internal sealed class RunningViTools
         brings it to the front; a button that is disabled does not react, as for a person. Only
         a TOP-LEVEL latched boolean: one inside a cluster is driven by signalling the whole cluster.
         signal - signalsJson, a JSON array of {"control":..,"value":..} in order, each written with
-        Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring or enum an item name or its number, a string its text, a cluster or
+        Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring or enum an item name or its number, a tab control a page label, a string its text, a cluster or
         array WHOLE as a bracket literal [false,true,false] or LabVIEW XML), signalGapMs between.
         stop - press `stopControl` if given, wait up to waitMs for the VI to end, then ABORT it if
         it still runs (abort: false to leave it) - Abort runs no cleanup - and close its panel.

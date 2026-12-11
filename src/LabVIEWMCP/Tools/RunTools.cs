@@ -107,7 +107,7 @@ internal sealed class RunTools(LvaiConnection connection)
             [{"control":"Card Simulator","value":"true"},{"control":"User Input","value":"23456"}].
             Each is written with Value (Signaling) after runForMs, signalGapMs apart; the snapshot
             follows the last. A LATCHED boolean is PRESSED (key focus + space bar on its panel) on
-            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring or enum an item name or its number. A failed signal makes
+            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring or enum an item name or its number, a tab control a page label or its number. A failed signal makes
             `ok` false (`signals.errorCode`).
             """)]
         string? signalsJson = null,

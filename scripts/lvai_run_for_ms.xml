@@ -234,6 +234,27 @@
         <Tunnel _id="Out1" inputs="value:6542.v" uid="6543" uid_parent="6530"/>
         <Tunnel _id="Out2" inputs="value:6536.err" uid="6544" uid_parent="6530"/>
       </CaseFrame>
+      <CaseFrame selector="&quot;TabControl&quot;" selectout="" uid="8400" uid_parent="6120" label="A page label or a number">
+        <Tunnel _id="In1" outputs="value:8401.value" uid="8401" uid_parent="8400"/>
+        <Tunnel _id="In2" outputs="value:8402.err" uid="8402" uid_parent="8400"/>
+        <Tunnel _id="In3" outputs="value:8403.ctl" uid="8403" uid_parent="8400"/>
+        <Constant _name="tab control class" outputs="value:8404.value" type="ref{LV.TabControl}" uid="8404" uid_parent="8400" value=""/>
+        <Node _name="To More Specific Class" inputs="reference:8403.ctl,error in:8402.err,target class:8404.value" outputs="specific class reference:8405.ref,error out:8405.err" uid="8405" uid_parent="8400"/>
+        <Node _name="Property Node" fields="read+Pages" type="{LV.TabControl}" inputs="reference:8405.ref,error in (no error):8405.err" outputs="Pages:8406.pages,reference out:,error out:8406.err" uid="8406" uid_parent="8400"/>
+        <Structure _name="For Loop" count="" maxin="" maxout="" label="One label per page" uid="8410" uid_parent="8400">
+          <Tunnel _id="In1" inputs="value:8406.pages" mode="index" outputs="value:8411.page" uid="8411" uid_parent="8410"/>
+          <Node _name="Property Node" fields="read+Page Label" type="{LV.Page}" inputs="reference:8411.page,error in (no error):" outputs="Page Label:8412.label,reference out:,error out:" uid="8412" uid_parent="8410"/>
+          <Tunnel _id="Out1" inputs="value:8412.label" mode="index" outputs="value:8413.labels" uid="8413" uid_parent="8410"/>
+        </Structure>
+        <Node _name="Search 1D Array" inputs="1D array:8413.labels,element:8401.value,start index (0):" outputs="index of element:8420.idx" uid="8420" uid_parent="8400"/>
+        <Node _name="Greater Or Equal To 0?" inputs="x:8420.idx" outputs="x &gt;= 0?:8421.found" uid="8421" uid_parent="8400"/>
+        <Node _name="To Double Precision Float" inputs="number:8420.idx" outputs="double precision float:8422.d" uid="8422" uid_parent="8400"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:8401.value" outputs="number:8423.number" uid="8423" uid_parent="8400"/>
+        <Node _name="Select" inputs="t:8422.d,s:8421.found,f:8423.number" outputs="s? t\3Af:8424.n" uid="8424" uid_parent="8400"/>
+        <Node _name="To Variant" inputs="anything:8424.n" outputs="Variant:8425.v" uid="8425" uid_parent="8400"/>
+        <Tunnel _id="Out1" inputs="value:8425.v" uid="8426" uid_parent="8400"/>
+        <Tunnel _id="Out2" inputs="value:8406.err" uid="8427" uid_parent="8400"/>
+      </CaseFrame>
       <CaseFrame selector="Default" selectout="" uid="6170" uid_parent="6120">
         <Tunnel _id="In1" outputs="value:6171.value" uid="6171" uid_parent="6170"/>
         <Tunnel _id="In2" outputs="value:6172.err" uid="6172" uid_parent="6170"/>

@@ -73,4 +73,27 @@ public sealed class TabPageControlsTests
             Assert.Contains($"\"{cls}\"", selector);
         Assert.Contains(frame.Descendants("Node"), n => (string?)n.Attribute("_name") == "Fract/Exp String To Number");
     }
+
+    /// <summary>
+    /// A TAB CONTROL's value is its page: `Inner Tab` = "Page 2" answered Error 1103 (Unflatten From
+    /// XML), because Class Name `TabControl` had no frame. It is looked up among the pages' labels,
+    /// else read as a number, as a ring or enum is. Measured: "Page 2" and "Second Page" switched
+    /// the page, "1" too.
+    /// </summary>
+    [Theory]
+    [InlineData(RunTools.TimedHelperAixmlFileName)]
+    [InlineData(RunningViTools.SignalHelperFileName)]
+    public void Both_signal_helpers_convert_a_tab_control_by_page_label_or_number(string helper)
+    {
+        var root = XElement.Load(Path.Combine(RepoTree.Root, "scripts", helper));
+        var frame = root.Descendants("CaseFrame").Single(f => (string?)f.Attribute("selector") == "\"TabControl\""
+                                                            && f.Parent!.Parent!.Name.LocalName == "Structure"
+                                                            && (string?)f.Parent.Parent.Attribute("_name") == "For Loop"
+                                                            && f.Descendants("Node").Any(n => (string?)n.Attribute("fields") == "read+Page Label"));
+        var nodes = frame.Descendants("Node").Select(n => (string?)n.Attribute("_name")).ToList();
+        Assert.Contains("Search 1D Array", nodes);
+        Assert.Contains("Fract/Exp String To Number", nodes);
+        Assert.Contains("To Variant", nodes);
+        Assert.DoesNotContain("Unflatten From XML", nodes);
+    }
 }
