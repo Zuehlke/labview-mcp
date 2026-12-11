@@ -518,7 +518,8 @@ internal static class LabViewCom
             timeoutSeconds, ct);
 
     /// <summary>
-    /// Every top-level control's Disabled, Blinking, Visible and Key Focus, by label, read by the
+    /// Every panel control's - top-level or on a tab control's page - Disabled, Blinking, Visible
+    /// and Key Focus, by label, read by the
     /// composed `lvai_control_props` helper while the target is HELD (its Open VI Reference then
     /// reaches the running VI in memory). ActiveX reads a control's VALUE only; CLD benchmark builds
     /// could not verify enabled/disabled buttons or a blinking LED without this (2026-11-17).

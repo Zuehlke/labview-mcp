@@ -610,7 +610,9 @@ internal sealed class RunTools(LvaiConnection connection)
                         "through the handler's own unit test.",
                 1073 => "Error 1073: a property LabVIEW does not write while the VI runs. The " +
                         "signals from there on were NOT sent; the snapshot was still taken.",
-                1055 or 1026 => $"Error {signalCode}: a signal names no control on the target's panel. " +
+                1055 or 1026 => $"Error {signalCode}: a signal names no control on the target's panel " +
+                                "(top-level or on a tab control's page; a cluster's element is signalled " +
+                                "through its whole cluster). " +
                                 "The signals from there on were NOT sent; the snapshot was still taken.",
                 _ => $"Error {signalCode} stopped the signals at that point; the snapshot was " +
                      "still taken. errorXml names the source.",

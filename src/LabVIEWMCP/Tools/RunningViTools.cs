@@ -68,8 +68,8 @@ internal sealed class RunningViTools
         A failing step ends the run; a later stop step still runs when the VI is running.
         A read/expect name - and a steps `set` name - may be `Cluster.Element` (a field of a
         cluster; a set reads the cluster and writes it whole), or
-        `Control@Disabled` / `@Blinking` / `@Visible` / `@Key Focus` (a top-level control's or a
-        `Cluster.Element`'s state: Disabled reads Enabled, Disabled or Disabled and Grayed Out; the
+        `Control@Disabled` / `@Blinking` / `@Visible` / `@Key Focus` (a panel control's - on a tab
+        page too - or a `Cluster.Element`'s state: Disabled reads Enabled, Disabled or Disabled and Grayed Out; the
         others TRUE/FALSE).
         `expectations` counts passed/failed; ok is false on any failure. A long scenario answers
         stillRunning: call again with the SAME arguments to collect it.
@@ -155,7 +155,8 @@ internal sealed class RunningViTools
     private static async Task<string> ReadAsync(string vi, string? controls, int timeoutSeconds, CancellationToken ct)
     {
         var all = Lines(controls).ToList();
-        // `Control@Property`: a state property of a top-level control, read by a composed helper
+        // `Control@Property`: a state property of a panel control (top-level or on a tab page),
+        // read by a composed helper
         var props = all.Where(n => n.IndexOf('@') is > 0 and var at && at < n.Length - 1).ToList();
         var names = all.Except(props).ToList();
         if (props.Count > 0 && names.Count == 0)
@@ -216,7 +217,8 @@ internal sealed class RunningViTools
     internal const string PropsHelperFileName = "lvai_control_props.xml";
 
     /// <summary>
-    /// The `Control@Property` reads (Disabled, Blinking, Visible, Key Focus of a top-level control),
+    /// The `Control@Property` reads (Disabled, Blinking, Visible, Key Focus of a panel control,
+    /// top-level or on a tab control's page at any depth since 2026-12-11, issue #208),
     /// added to the values already read. One helper run lists every control's four properties.
     /// </summary>
     private static async Task<string> ReadPropertiesAsync(string vi, List<string> props, int timeoutSeconds,
@@ -238,7 +240,8 @@ internal sealed class RunningViTools
             else if (!table.TryGetValue(control, out var row))
                 problems[name] = table.Count == 0
                     ? "the helper listed no control (error: " + (ErrorCode(errorXml)?.ToString() ?? "none") + ")"
-                    : $"no control labelled '{control}' - a top-level control, or Cluster.Element one level down";
+                    : $"no control labelled '{control}' - a control on the panel or on a tab control's page, " +
+                      "or Cluster.Element one level down";
             else read[name] = row[property];
         }
         state ??= (await LabViewCom.ReadRunningAsync(vi, [], timeoutSeconds, ct)).State;
@@ -247,7 +250,8 @@ internal sealed class RunningViTools
             ["values"] = read,
             ["problems"] = problems.Count == 0 ? null : problems,
             ["note"] = "Control@Property reads Disabled (Enabled, Disabled, Disabled and Grayed Out), Blinking, " +
-                       "Visible or Key Focus (TRUE/FALSE) of a top-level control or a Cluster.Element, as the VI is now.",
+                       "Visible or Key Focus (TRUE/FALSE) of a panel control (on a tab page too) or a Cluster.Element, " +
+                       "as the VI is now.",
         });
     }
 
@@ -362,8 +366,9 @@ internal sealed class RunningViTools
                             : "It was to be pressed by key, and that did not work: " + keyProblem + ".") +
                         " `signalled` took; `notSent` was not written.",
                 null => "The helper's error could not be read; see its answer. `signalled` took.",
-                _ => $"The helper answered error {code} on `failed`: a name that is not a control on the panel, or " +
-                     "a value that does not convert to its type. `signalled` took; `notSent` was not written." +
+                _ => $"The helper answered error {code} on `failed`: a name that is not a control on the panel " +
+                     "(top-level or on a tab control's page; a cluster's element is signalled through its whole " +
+                     "cluster), or a value that does not convert to its type. `signalled` took; `notSent` was not written." +
                      (code == 1103
                          ? " A CLUSTER or ARRAY is written WHOLE - a bracket literal ([false,true,false]) or LabVIEW's " +
                            "XML; one button of a cluster is pressed by signalling the whole cluster."

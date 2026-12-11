@@ -408,6 +408,7 @@ class	kind	name	files
 {LV.Numeric}	property	Terminal	1
 {LV.OuterTerminal}	property	Connected Wire	1
 {LV.Page}	property	Colors:FG Color	1
+{LV.Page}	property	Controls on Page[]	4
 {LV.Page}	property	Page Enabled State	1
 {LV.Page}	property	Page Visible	1
 {LV.Page}	property	Tab Caption	1
