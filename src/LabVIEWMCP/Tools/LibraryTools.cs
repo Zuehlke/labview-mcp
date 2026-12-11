@@ -370,9 +370,12 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 });
 
                 if (BackendRoute.RunRefusal(answer) is { } refusal)
+                {
+                    var stopped = new JsonObject { ["itemsAdded"] = added.DeepClone(), ["steps"] = steps };
+                    await SaveCallersAfterStopAsync(stopped);
                     return Json.Error(refusal, $"The helper did not run for '{item.Name}' - `steps` " +
-                        "holds the refusal. Items before it are in the library and saved.",
-                        new JsonObject { ["itemsAdded"] = added.DeepClone(), ["steps"] = steps });
+                        "holds the refusal. Items before it are in the library and saved.", stopped);
+                }
 
                 // TWO ERRORS SINCE 2026-11-03 (session-7 report M3). The library file is saved on
                 // its own first, so when Save All then stops at a MEMBER - one still broken at that
@@ -397,7 +400,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                         // library of the same name (OpenProjects); name what is open beside it.
                         var others = code == 56003 && projectPath is { Length: > 0 }
                             ? OpenProjects.OthersNow(projectPath) : [];
-                        return Json.Document(new JsonObject
+                        var stopped = new JsonObject
                         {
                             ["ok"] = false,
                             ["failedAtItem"] = item.Name,
@@ -416,7 +419,9 @@ internal sealed class LibraryTools(LvaiConnection connection)
                                       "library of the same name (otherOpenProjects): close it in LabVIEW or restart " +
                                       "LabVIEW - it is not the active project, so lvai_close_active_project does not reach it."
                                     : ""),
-                        });
+                        };
+                        await SaveCallersAfterStopAsync(stopped);
+                        return Json.Document(stopped);
                     }
                 }
 
@@ -426,11 +431,13 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 });
             }
 
+            var callersNotSaved = await SaveCallersAsync();
+
             // SAVE THE RELINKED CALLERS. A relink sets no Mods bit, so the helper saves every listed
             // path whether or not LabVIEW calls it modified.
-            var callersNotSaved = new List<string>();
-            if (callers.Count > 0 && saveHelperVi is not null)
+            async Task<List<string>> SaveCallersAsync()
             {
+                if (callers.Count == 0 || saveHelperVi is null) return [];
                 CallProgress.Item("save relinked callers", 0, callers.Count);
                 var (saved, saveError) = await helpers.RunAsync(saveHelperVi, new()
                 {
@@ -441,10 +448,29 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     : ClassMembershipTools.ParseLines(HousekeepingHelpers.Strings(saved, "lines"));
                 var savedPaths = lines.Where(l => l.Saved && l.Code == 0).Select(l => l.Path)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                callersNotSaved = callers.Where(c => !savedPaths.Contains(c)).ToList();
+                var notSaved = callers.Where(c => !savedPaths.Contains(c)).ToList();
                 callerReport["saved"] = new JsonArray([.. callers.Where(savedPaths.Contains).Select(c => (JsonNode)c)]);
-                callerReport["notSaved"] = new JsonArray([.. callersNotSaved.Select(c => (JsonNode)c)]);
+                callerReport["notSaved"] = new JsonArray([.. notSaved.Select(c => (JsonNode)c)]);
                 if (saveError is not null) callerReport["saveError"] = saveError;
+                return notSaved;
+            }
+
+            // A STOP INSIDE THE LOOP STILL SAVES THE CALLERS. Measured 2026-12-11 (ATM run 4,
+            // docs/cold-build-atm-pc-oo-4.md §3.1): lvai_create_library added the two classes, then
+            // AddItem answered 56003 on the fifth item and the call returned - the 12 test VIs it had
+            // opened were never saved, and the 7 that call class methods kept the unqualified name
+            // and read eBad, with nothing in the answer to say so. Now the callers are saved for the
+            // items that did go in, and any caller of an ADDED item that stays unsaved is named at
+            // the top (`callersLeftUnrelinked`).
+            async Task SaveCallersAfterStopAsync(JsonObject stopped)
+            {
+                if (added.Count > 0)
+                {
+                    var notSaved = await SaveCallersAsync();
+                    AddCallersLeftUnrelinked(stopped, notSaved);
+                }
+                AddCallersLeftBroken(stopped, leftBroken);
+                stopped["callers"] = callerReport.DeepClone();
             }
 
             // ASK THE FILE. Every run reporting 0 is also what an AddItem that reached a different
@@ -588,6 +614,21 @@ internal sealed class LibraryTools(LvaiConnection connection)
             "working in the project BEFORE adding a class to a library (lvai_add_vis_to_project). " +
             "Now: regenerate them with the library-qualified name (Lib.lvlib:Class.lvclass:Method.vi), " +
             "or delete them if they were scratch files.";
+    }
+
+    /// <summary>
+    /// Puts `callersLeftUnrelinked` at the top of an answer that STOPPED inside the add loop
+    /// when callers it had opened could not be saved: they keep the old link on disk. Report-only.
+    /// </summary>
+    internal static void AddCallersLeftUnrelinked(JsonObject answer, IReadOnlyCollection<string> notSaved)
+    {
+        if (notSaved.Count == 0) return;
+        answer["callersLeftUnrelinked"] = new JsonArray([.. notSaved.Select(p => (JsonNode)p)]);
+        answer["callersLeftUnrelinkedNote"] =
+            "The add stopped part-way, and these VIs, opened to be relinked, could not be saved: those " +
+            "that call an item already added keep its OLD name on disk and read eBad (a class member: " +
+            "\"Missing subVI X.lvclass:M.vi\"). Check them with lvai_exec_state; regenerate a broken one " +
+            "with the library-qualified name, or open it through the project and save it.";
     }
 
     internal const string AddRouteDescription = """

@@ -207,6 +207,11 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             LibraryTools.AddCallersLeftBroken(answer,
                 (filled?["callersLeftBroken"] as JsonArray)?.Select(n => n?.GetValue<string>())
                     .OfType<string>().ToList() ?? []);
+            // Likewise a members step that STOPPED part-way (ATM run 4, 2026-12-11: 56003 after four
+            // items, seven test VIs left unrelinked and nothing at this level said so).
+            LibraryTools.AddCallersLeftUnrelinked(answer,
+                (filled?["callersLeftUnrelinked"] as JsonArray)?.Select(n => n?.GetValue<string>())
+                    .OfType<string>().ToList() ?? []);
             foreach (var (key, value) in new JsonObject
             {
                 ["projectPath"] = project,

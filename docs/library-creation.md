@@ -160,6 +160,17 @@ report-only: `ok` stays the add's own answer. The cure is the order: list every 
 working, tests included, BEFORE the add. Until 2026-12-11 the answer carried only
 `notInProjectNote` inside `callers`, and the orchestrator read the top level.
 
+**A stop part-way still saves the callers** (since 2026-12-11, ATM run 4,
+`docs/cold-build-atm-pc-oo-4.md` §3.1). `lvai_create_library` with nine items added the two classes
+and two VIs, then AddItem answered 56003 on the fifth, and the call returned before its caller
+save: the 12 test VIs it had opened were never saved, and the 7 that call class methods read eBad,
+with nothing in the answer to say so. Now a stop inside the add loop (a library error or a helper
+refusal) saves the opened callers when at least one item went in, carries `callers` and
+`callersLeftBroken` as a finished add does, and names any caller it could not save at the TOP as
+`callersLeftUnrelinked` (`lvai_create_library` lifts it out of its `addMembers` step). NOT measured
+against a live 56003: that the save after a stop relinks the callers of the items already added
+rests on the per-item `Save All This Library` relinking loaded callers, as on the normal path.
+
 A caller that does not open stops the call before anything is added (`callerOpenFailed`); one that
 is not saved makes `ok` false. `listCallersOnly: true` (with `projectPath`) answers the three lists
 from the files and stops: nothing added, LabVIEW not touched.

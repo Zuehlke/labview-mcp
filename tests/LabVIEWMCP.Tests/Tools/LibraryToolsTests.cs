@@ -364,6 +364,24 @@ public class LibraryToolsTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    /// <summary>
+    /// ATM run 4, 2026-12-11: the add stopped with 56003 after the classes and the opened callers were
+    /// never saved. A stop now names the callers it could not save at the top of the answer.
+    /// </summary>
+    [Fact]
+    public void CallersAStoppedAddCouldNotSaveAreNamedAtTheTop()
+    {
+        var answer = new System.Text.Json.Nodes.JsonObject { ["ok"] = false };
+        LibraryTools.AddCallersLeftUnrelinked(answer, [@"C:\p\Tests\Test Deposit.vi"]);
+        Assert.Equal(@"C:\p\Tests\Test Deposit.vi", answer["callersLeftUnrelinked"]![0]!.GetValue<string>());
+        Assert.Contains("stopped part-way", answer["callersLeftUnrelinkedNote"]!.GetValue<string>());
+        Assert.False(answer["ok"]!.GetValue<bool>());
+
+        var clean = new System.Text.Json.Nodes.JsonObject();
+        LibraryTools.AddCallersLeftUnrelinked(clean, []);
+        Assert.Null(clean["callersLeftUnrelinked"]);
+    }
+
     [Fact]
     public void AVIItemFindsItsCallerOnly()
     {

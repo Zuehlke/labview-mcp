@@ -119,6 +119,31 @@ public sealed class ProjectRewriteTests : IDisposable
         Assert.Contains("re-sorted", report["note"]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// THE REAL PAIR of 2026-12-11 (ATM run 4, docs/cold-build-atm-pc-oo-4.md §3.2): the project
+    /// before lvai_add_vis_to_project's close, and the file that close's save wrote - 718 -> 736
+    /// bytes, the main VI's URL re-pointed at a same-named drive copy. It was answered
+    /// "reorderedOnly: true" until then.
+    /// </summary>
+    [Fact]
+    public void A_save_that_re_pointed_an_entry_at_another_file_is_no_reorder()
+    {
+        var (before, _) = Saved("url-repointed.before.lvproj", "url-repointed.after.lvproj");
+
+        var report = ProjectRewrite.Report(before, _tree.PathOf("backups"));
+
+        Assert.Equal(718, report["bytes"]!["before"]!.GetValue<int>());
+        Assert.Equal(736, report["bytes"]!["after"]!.GetValue<int>());
+        Assert.Null(report["reorderedOnly"]);
+        Assert.Equal(0, report["items"]!["removedCount"]!.GetValue<int>());
+        Assert.Equal(1, report["items"]!["urlChangedCount"]!.GetValue<int>());
+        var change = report["items"]!["urlChanged"]!.AsArray().Single()!;
+        Assert.Equal("My Computer/Automatic Teller Machine (ATM).vi", change["item"]!.GetValue<string>());
+        Assert.Equal("../Automatic Teller Machine (ATM).vi", change["before"]!.GetValue<string>());
+        Assert.Equal("../Scratch/main/Hier/Automatic Teller Machine (ATM).vi", change["after"]!.GetValue<string>());
+        Assert.Contains("ANOTHER FILE", report["warning"]!.GetValue<string>());
+    }
+
     /// <summary>An entry of the project's own tree going missing is named by its tree path.</summary>
     [Fact]
     public void A_lost_project_entry_is_named_by_its_tree_path()
