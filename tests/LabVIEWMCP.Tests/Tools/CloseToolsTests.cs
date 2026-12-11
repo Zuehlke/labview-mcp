@@ -171,6 +171,97 @@ public class CloseToolsProjectTests
     [Fact]
     public void The_answer_carries_no_viPath_because_there_is_no_VI() =>
         Assert.Null(Describe(Runner("0"))["viPath"]);
+
+    private const string Repro = @"C:\scratch\Repro\Repro.lvproj";
+    private const string Other = @"C:\scratch\Other\Other.lvproj";
+
+    private static string RunnerWithPath(string status, string code, string source, string path) =>
+        new JsonObject
+        {
+            ["values"] = new JsonObject
+            {
+                ["status"] = new JsonObject { ["value"] = status },
+                ["code"] = new JsonObject { ["value"] = code },
+                ["source"] = new JsonObject { ["value"] = source },
+                ["project path"] = new JsonObject { ["value"] = path },
+            },
+        }.ToJsonString();
+
+    /// <summary>
+    /// Issue #198, case A, as measured 2026-12-11: Other active, Repro named - the helper answered
+    /// 5198 with Other's path and neither file changed. The answer must say so, name both, and
+    /// sweep nothing (until that day it reported Repro saved and swept it while LabVIEW held it).
+    /// </summary>
+    [Fact]
+    public void Another_active_project_is_refused_naming_both()
+    {
+        var runner = RunnerWithPath("1", CloseTools.MismatchCode, "mismatch", Other);
+        var result = (JsonObject)JsonNode.Parse(CloseTools.DescribeProjectClose(
+            runner, Helper, Aixml, false, projectPath: Repro, activePath: CloseTools.ActivePathOf(runner)))!;
+
+        Assert.False(result["closed"]!.GetValue<bool>());
+        Assert.False(result["nothingToClose"]!.GetValue<bool>());
+        Assert.Equal("activeProjectMismatch", result["refused"]!.GetValue<string>());
+        Assert.Equal(Other, result["activeProjectPath"]!.GetValue<string>());
+        Assert.Contains(Repro, result["note"]!.GetValue<string>());
+        Assert.Equal("closeRefused", result["projectSweep"]!["reason"]!.GetValue<string>());
+        Assert.Null(result["projectRewrite"]);
+    }
+
+    /// <summary>Case B: a library window in front - Active Project's path is Not A Path.</summary>
+    [Fact]
+    public void A_library_window_in_front_is_named()
+    {
+        var runner = RunnerWithPath("1", CloseTools.MismatchCode, "mismatch", "<Not A Path>");
+        var result = (JsonObject)JsonNode.Parse(CloseTools.DescribeProjectClose(
+            runner, Helper, Aixml, false, projectPath: Repro, activePath: CloseTools.ActivePathOf(runner)))!;
+
+        Assert.Equal("activeWindowNotAProject", result["refused"]!.GetValue<string>());
+        Assert.Contains("LIBRARY or CLASS window", result["note"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Without_a_path_a_library_window_is_refused_before_anything_runs()
+    {
+        var result = (JsonObject)JsonNode.Parse(CloseTools.NotAProjectRefusal(Helper, Aixml, false, 3))!;
+
+        Assert.False(result["closed"]!.GetValue<bool>());
+        Assert.Equal("activeWindowNotAProject", result["refused"]!.GetValue<string>());
+        Assert.False(result["projectSweep"]!["swept"]!.GetValue<bool>());
+    }
+
+    /// <summary>Way 3 as the fallback: Repro loaded but not active, closed by its path (measured 2026-12-11).</summary>
+    [Fact]
+    public void A_close_by_path_is_reported_as_a_close_naming_the_route()
+    {
+        var byPath = new JsonObject { ["ran"] = true, ["errorCode"] = 0 };
+        var result = (JsonObject)JsonNode.Parse(CloseTools.DescribeProjectClose(
+            CloseTools.SucceededRunner, Helper, Aixml, false, projectPath: Repro,
+            activePath: Other, byPath: byPath))!;
+
+        Assert.True(result["closed"]!.GetValue<bool>());
+        Assert.Equal("path", result["closedBy"]!.GetValue<string>());
+        Assert.Equal(Other, result["activeProjectPath"]!.GetValue<string>());
+        Assert.Contains("by its path", result["note"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("5198", true)]
+    [InlineData("1055", true)]
+    [InlineData("1", false)]
+    [InlineData("0", false)]
+    public void Only_a_mismatch_or_no_active_project_falls_back_to_the_path(string code, bool expected) =>
+        Assert.Equal(expected, CloseTools.NeedsPathFallback(
+            RunnerWithPath(code == "0" ? "0" : "1", code, "", Other)));
+
+    [Theory]
+    [InlineData("Repro.lvproj - Project Explorer", true)]
+    [InlineData("repro.LVPROJ - Project Explorer", true)]
+    [InlineData("Other.lvproj - Project Explorer", false)]
+    [InlineData("R.lvlib on Repro.lvproj/My Computer", false)]
+    [InlineData("Repro.lvproj", false)]
+    public void A_project_window_is_recognised_by_its_file_name(string title, bool expected) =>
+        Assert.Equal(expected, CloseTools.ProjectWindowOpen([title], Repro));
 }
 
 /// <summary>
