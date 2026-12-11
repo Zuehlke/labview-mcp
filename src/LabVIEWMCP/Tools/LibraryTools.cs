@@ -66,7 +66,8 @@ internal sealed class LibraryTools(LvaiConnection connection)
         eBad with all file checks green.
         `folder` adds into a virtual folder; a folder not in the library is REFUSED (NI would
         silently fall back to the root); `verify.placedIn` says where each item landed.
-        `verify.items` is re-read from the saved .lvlib.
+        `verify.items` is re-read from the saved .lvlib; `verify.lostItems` names items it had
+        before the call and lost to LabVIEW's save (ok false: add them again).
         `scope` "private" makes the items library-private (only the library's own VIs may call
         them) through NI's {LV.Library} Set Source Scope; `verify.scopeWrong` names any whose saved
         NI.LibItem.Scope disagrees. One scope per call - add the API and the internals in two.
@@ -450,8 +451,16 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     .Where(i => (ReadItemScope(library, i.Name) ?? 1) != scopeCode).Select(i => i.Name).ToArray();
                 verify["scopeWrong"] = new JsonArray([.. scopeWrong.Select(n => (JsonNode)n)]);
 
+                // WHAT LabVIEW'S SAVE TOOK AWAY: it writes ITS copy of the library, so an item the
+                // file had and LabVIEW's copy lacked is gone (issue #199, 2026-12-11: B.vi, added on
+                // the file route while the project held the library through an auto-populating
+                // folder, vanished with the next add on this route and its VI went broken).
+                var lost = existing.Names
+                    .Where(n => !after.Names.Contains(n, StringComparer.OrdinalIgnoreCase)).ToArray();
+                verify["lostItems"] = new JsonArray([.. lost.Select(n => (JsonNode)n)]);
+
                 verified = missing.Length == 0 && elsewhere.Length == 0 && scopeWrong.Length == 0
-                           && callersNotSaved.Count == 0;
+                           && callersNotSaved.Count == 0 && lost.Length == 0;
                 verify["items"] = new JsonArray([.. after.Names.Select(n => (JsonNode)n)]);
                 verify["missing"] = new JsonArray([.. missing.Select(n => (JsonNode)n)]);
                 verify["placedIn"] = new JsonObject([.. items.Select(i =>
@@ -507,6 +516,11 @@ internal sealed class LibraryTools(LvaiConnection connection)
                       "with the project CLOSED, or LabVIEW's own save undoes the edit. Check the " +
                       "members with lvai_exec_state afterwards: library membership changes an " +
                       "item's qualified name, and that is exactly what a bad route breaks."
+                    : verify["lostItems"] is JsonArray { Count: > 0 }
+                        ? "LabVIEW saved its own copy of the library, and verify.lostItems were in the " +
+                          ".lvlib before this call and are not any more - an earlier change LabVIEW had " +
+                          "not loaded. Each such VI still claims the library and is broken; add it again " +
+                          "with this tool, then check the members with lvai_exec_state."
                     : callersNotSaved.Count > 0
                         ? "The items were added, but callers.notSaved names VIs outside them that were " +
                           "relinked in memory and not saved - they keep the old link on disk. Save them, " +

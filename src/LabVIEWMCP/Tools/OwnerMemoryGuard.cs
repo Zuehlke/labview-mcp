@@ -1,4 +1,3 @@
-using System.Xml.Linq;
 using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 
@@ -46,22 +45,14 @@ internal sealed class OwnerMemoryGuard(LvaiConnection connection)
         return new Verdict(false, null, reading.Read ? "read" : "notRead");
     }
 
-    /// <summary>Whether the .lvproj names <paramref name="ownerPath"/> among its items.</summary>
-    internal static bool Lists(string projectPath, string ownerPath)
-    {
-        try
-        {
-            // a URL is relative to the .lvproj ITSELF treated as a directory (../X.lvlib is a sibling)
-            var directory = Path.GetFullPath(projectPath);
-            foreach (var item in XDocument.Load(projectPath).Descendants("Item"))
-                if ((string?)item.Attribute("URL") is { Length: > 0 } url && !url.Contains('<'))
-                {
-                    var full = Path.GetFullPath(Path.Combine(directory, url.Replace('/', '\\')));
-                    if (string.Equals(full, Path.GetFullPath(ownerPath), StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-        }
-        catch (Exception e) when (e is IOException or System.Xml.XmlException or ArgumentException) { }
-        return false;
-    }
+    /// <summary>
+    /// Whether the .lvproj holds <paramref name="ownerPath"/>: an item naming it, or an
+    /// AUTO-POPULATING folder (a <c>Folder</c> with a <c>URL</c>, <c>NI.DISK</c> true) at or above
+    /// it - such a folder is one <c>Item</c> with no children in the file, and LabVIEW loads every
+    /// library under it, subfolders included. Until 2026-12-11 only a named item counted: with
+    /// the library in such a folder the file route was taken and LabVIEW's next save of the
+    /// library wrote the old member list back (issue #199).
+    /// </summary>
+    internal static bool Lists(string projectPath, string ownerPath) =>
+        ProjectMembership.Lists(projectPath, ownerPath);
 }

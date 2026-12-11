@@ -124,6 +124,56 @@ public sealed class OwnerXmlEditTests : IDisposable
     }
 
     [Fact]
+    public async Task A_forced_file_route_refuses_an_owner_below_an_auto_populating_folder()
+    {
+        // issue #199: the project holds the library through ONE folder item with a URL and no
+        // children; the library sits two folder levels below it
+        var libDir = Path.Combine(_dir, "Lib", "Sub", "Deeper");
+        Directory.CreateDirectory(libDir);
+        var lib = Path.Combine(libDir, "Dosing Line.lvlib");
+        File.Copy(Fixture(@"owner-edit\Dosing Line.lvlib"), lib);
+        var project = Path.Combine(_dir, "P.lvproj");
+        File.WriteAllText(project, """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="20008000">
+            	<Item Name="My Computer" Type="My Computer">
+            		<Item Name="Lib" Type="Folder" URL="../Lib">
+            			<Property Name="NI.DISK" Type="Bool">true</Property>
+            		</Item>
+            	</Item>
+            </Project>
+            """);
+        OwnerMemoryGuard.ActiveProjectOverride = () => Task.FromResult<string?>(project);
+        var before = File.ReadAllBytes(lib);
+
+        var answer = JsonNode.Parse(await new OwnerDescriptionTools(null!).SetClassDescriptionAsync(
+            lib, "x", route: "file"))!;
+
+        Assert.Equal("ownerInMemory", answer["errorKind"]!.GetValue<string>());
+        Assert.Equal(before, File.ReadAllBytes(lib));
+    }
+
+    [Fact]
+    public void A_virtual_folder_or_a_sibling_folder_does_not_hold_the_owner()
+    {
+        var lib = Path.Combine(_dir, "Lib", "R.lvlib");
+        var project = Path.Combine(_dir, "P.lvproj");
+        File.WriteAllText(project, """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="20008000">
+            	<Item Name="My Computer" Type="My Computer">
+            		<Item Name="Lib" Type="Folder"/>
+            		<Item Name="Libs" Type="Folder" URL="../Libs">
+            			<Property Name="NI.DISK" Type="Bool">true</Property>
+            		</Item>
+            	</Item>
+            </Project>
+            """);
+
+        Assert.False(OwnerMemoryGuard.Lists(project, lib));
+    }
+
+    [Fact]
     public async Task A_member_VI_in_memory_holds_the_owner()
     {
         var lib = Path.Combine(_dir, "Dosing Line.lvlib");
