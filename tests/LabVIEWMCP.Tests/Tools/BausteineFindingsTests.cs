@@ -186,6 +186,33 @@ public sealed class BausteineFindingsTests
         }
     }
 
+    /// <summary>ATM P/C OO run 2 (2026-12-11): the API and the private subVIs of one folder go into
+    /// the library in TWO calls, with no save between them; together they empty the folder.</summary>
+    [Fact]
+    public void AFolderTwoLibraryCallsEmptyTogetherIsRemoved()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "LabVIEWMCP-tests", "ledger-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        var project = Path.Combine(dir, "P.lvproj");
+        try
+        {
+            ProjectFolderLedger.Reset();
+            File.WriteAllText(project, Crlf(Before));
+            Assert.Empty(ProjectFolderLedger.Record(project, [Path.Combine(dir, "SubVIs", "Read Inventory.vi")]));
+            Assert.Equal(["My Computer/SubVIs"],
+                         ProjectFolderLedger.Record(project, [Path.Combine(dir, "SubVIs", "Log Event.vi")]));
+
+            File.WriteAllText(project, Crlf(AfterSave));
+            Assert.Equal(["My Computer/SubVIs"], ProjectFolderLedger.RemoveEmptyRecorded(project));
+            Assert.DoesNotContain("\"SubVIs\"", File.ReadAllText(project));
+        }
+        finally
+        {
+            ProjectFolderLedger.Reset();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void AFolderThatKeepsOtherEntriesIsNotRecorded()
     {

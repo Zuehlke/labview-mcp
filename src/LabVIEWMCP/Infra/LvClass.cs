@@ -1397,8 +1397,11 @@ internal static class LvClass
                 try
                 {
                     if (ResolveUrl(projectPath, url!) is not { } owner || !File.Exists(owner)) continue;
+                    // A CLASS inside a library is a member too: measured 2026-12-11, two classes
+                    // added to ATM.lvlib were reported as "went missing" by the close, because
+                    // only Type="VI" was read here (docs/cold-build-atm-pc-oo-2.md §3.2).
                     foreach (var member in XDocument.Load(owner).Descendants("Item")
-                                 .Where(i => (string?)i.Attribute("Type") == "VI")
+                                 .Where(i => (string?)i.Attribute("Type") is "VI" or "LVClass")
                                  .Select(i => (string?)i.Attribute("URL"))
                                  .Where(u => u is { Length: > 0 }))
                         if (ResolveUrl(owner, member!) is { } path) owned.Add(path);

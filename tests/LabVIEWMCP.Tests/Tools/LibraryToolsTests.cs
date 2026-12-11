@@ -331,6 +331,57 @@ public class LibraryToolsTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    /// <summary>
+    /// The ATM build of 2026-12-11: a class's caller the project did NOT list (a Caraya test VI)
+    /// was left broken by LabVIEW's route, and `ok: true` hid it. The plain VI's unlisted caller
+    /// is not named: LabVIEW relinked such callers on load in the same build.
+    /// </summary>
+    [Fact]
+    public void AnUnlistedCallerOfAClassItemIsNamedAsLeftBroken()
+    {
+        var root = CopyRelinkFixture();
+        try
+        {
+            var project = WriteProject(root, ["A.vi", "Cls\\Cls.lvclass"]);
+            var items = new[] { Path.Combine(root, "Cls", "Cls.lvclass"), Path.Combine(root, "A.vi") };
+            Assert.Equal([Path.Combine(root, "C.vi")], LibraryTools.ClassCallersLeftBroken(project, items));
+
+            var answer = new System.Text.Json.Nodes.JsonObject { ["ok"] = true };
+            LibraryTools.AddCallersLeftBroken(answer, LibraryTools.ClassCallersLeftBroken(project, items));
+            Assert.Equal(Path.Combine(root, "C.vi"), answer["callersLeftBroken"]![0]!.GetValue<string>());
+            Assert.True(answer["ok"]!.GetValue<bool>());
+            Assert.Contains("BEFORE", answer["callersLeftBrokenNote"]!.GetValue<string>());
+
+            // Listed, it is relinked by the route, and nothing is left broken.
+            var listed = WriteProject(root, ["A.vi", "C.vi", "Cls\\Cls.lvclass"]);
+            Assert.Empty(LibraryTools.ClassCallersLeftBroken(listed, items));
+            // No class item: nothing to name, whatever the project lists.
+            Assert.Empty(LibraryTools.ClassCallersLeftBroken(project, [Path.Combine(root, "A.vi")]));
+            var clean = new System.Text.Json.Nodes.JsonObject();
+            LibraryTools.AddCallersLeftBroken(clean, []);
+            Assert.Null(clean["callersLeftBroken"]);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    /// <summary>
+    /// ATM run 4, 2026-12-11: the add stopped with 56003 after the classes and the opened callers were
+    /// never saved. A stop now names the callers it could not save at the top of the answer.
+    /// </summary>
+    [Fact]
+    public void CallersAStoppedAddCouldNotSaveAreNamedAtTheTop()
+    {
+        var answer = new System.Text.Json.Nodes.JsonObject { ["ok"] = false };
+        LibraryTools.AddCallersLeftUnrelinked(answer, [@"C:\p\Tests\Test Deposit.vi"]);
+        Assert.Equal(@"C:\p\Tests\Test Deposit.vi", answer["callersLeftUnrelinked"]![0]!.GetValue<string>());
+        Assert.Contains("stopped part-way", answer["callersLeftUnrelinkedNote"]!.GetValue<string>());
+        Assert.False(answer["ok"]!.GetValue<bool>());
+
+        var clean = new System.Text.Json.Nodes.JsonObject();
+        LibraryTools.AddCallersLeftUnrelinked(clean, []);
+        Assert.Null(clean["callersLeftUnrelinked"]);
+    }
+
     [Fact]
     public void AVIItemFindsItsCallerOnly()
     {

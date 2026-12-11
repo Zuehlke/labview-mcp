@@ -119,6 +119,31 @@ public sealed class ProjectRewriteTests : IDisposable
         Assert.Contains("re-sorted", report["note"]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// THE REAL PAIR of 2026-12-11 (ATM run 4, docs/cold-build-atm-pc-oo-4.md §3.2): the project
+    /// before lvai_add_vis_to_project's close, and the file that close's save wrote - 718 -> 736
+    /// bytes, the main VI's URL re-pointed at a same-named drive copy. It was answered
+    /// "reorderedOnly: true" until then.
+    /// </summary>
+    [Fact]
+    public void A_save_that_re_pointed_an_entry_at_another_file_is_no_reorder()
+    {
+        var (before, _) = Saved("url-repointed.before.lvproj", "url-repointed.after.lvproj");
+
+        var report = ProjectRewrite.Report(before, _tree.PathOf("backups"));
+
+        Assert.Equal(718, report["bytes"]!["before"]!.GetValue<int>());
+        Assert.Equal(736, report["bytes"]!["after"]!.GetValue<int>());
+        Assert.Null(report["reorderedOnly"]);
+        Assert.Equal(0, report["items"]!["removedCount"]!.GetValue<int>());
+        Assert.Equal(1, report["items"]!["urlChangedCount"]!.GetValue<int>());
+        var change = report["items"]!["urlChanged"]!.AsArray().Single()!;
+        Assert.Equal("My Computer/Automatic Teller Machine (ATM).vi", change["item"]!.GetValue<string>());
+        Assert.Equal("../Automatic Teller Machine (ATM).vi", change["before"]!.GetValue<string>());
+        Assert.Equal("../Scratch/main/Hier/Automatic Teller Machine (ATM).vi", change["after"]!.GetValue<string>());
+        Assert.Contains("ANOTHER FILE", report["warning"]!.GetValue<string>());
+    }
+
     /// <summary>An entry of the project's own tree going missing is named by its tree path.</summary>
     [Fact]
     public void A_lost_project_entry_is_named_by_its_tree_path()
@@ -225,5 +250,38 @@ public sealed class ProjectRewriteTests : IDisposable
         Assert.Equal(["My Computer/SubVIs/Find Account.vi", "My Computer/Get Message.vi"],
                      ProjectRewrite.MovedIntoOwner(removed, owned));
         Assert.Empty(ProjectRewrite.MovedIntoOwner(removed, []));
+    }
+
+    /// <summary>The ATM P/C OO run 2 close (2026-12-11): two classes added to a library were
+    /// reported missing, because a library's LVClass items were not read as members.</summary>
+    [Fact]
+    public void A_class_that_joined_a_library_is_moved_not_missing()
+    {
+        var root = _tree.PathOf("app");
+        Directory.CreateDirectory(Path.Combine(root, "Classes", "Store"));
+        var project = Path.Combine(root, "App.lvproj");
+        File.WriteAllText(project, """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="26008000">
+            	<Item Name="My Computer" Type="My Computer">
+            		<Item Name="App.lvlib" Type="Library" URL="../App.lvlib"/>
+            	</Item>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(root, "App.lvlib"), """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Library LVVersion="26008000">
+            	<Item Name="Classes" Type="Folder">
+            		<Item Name="Store.lvclass" Type="LVClass" URL="../Classes/Store/Store.lvclass"/>
+            	</Item>
+            	<Item Name="Helper.vi" Type="VI" URL="../Helper.vi"/>
+            </Library>
+            """);
+
+        var owned = LvClass.OwnedMemberPaths(project);
+
+        Assert.Contains(Path.Combine(root, "Classes", "Store", "Store.lvclass"), owned);
+        Assert.Equal(["My Computer/Store.lvclass", "My Computer/Helper.vi"],
+                     ProjectRewrite.MovedIntoOwner(["My Computer/Store.lvclass", "My Computer/Helper.vi"], owned));
     }
 }

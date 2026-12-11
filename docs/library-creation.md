@@ -146,6 +146,31 @@ treated as a directory, so the fixture's `B.vi` links `['', 'A.vi']` and `C.vi`
 | `notInProject` | calls an item, the project does not list it | reported, never opened or saved - it keeps the old link |
 | `protected` | calls an item and lies in `vi.lib`, `instr.lib`, `user.lib` or `LVAddons` | reported, never opened or saved |
 
+**A `notInProject` caller of a CLASS item is BROKEN after the add, and is named at the TOP of the
+answer** as `callersLeftBroken` (since 2026-12-11; `lvai_create_library` lifts it out of its
+`addMembers` step). Measured in the ATM build of that day (`docs/cold-build-atm-pc-oo-1.md`):
+`lvai_create_library` put two classes and nine plain VIs into `ATM.lvlib` on LabVIEW's route, the
+Caraya test VIs were not listed yet, and the answer was `ok: true` with them only under
+`callers.notInProject`. Afterwards 8 test VIs calling class members read eBad ("Missing subVI
+Account Store.lvclass:Initialize.vi", "Refers to a missing LabVIEW class"), while the 2 calling
+only the plain VIs (`Build ATM Message.vi`, `Get Menu.vi`) loaded executable - LabVIEW finds a plain
+VI by its path and relinks it on load, a class member it does not. They were repaired by
+regenerating them with `ATM.lvlib:Account Store.lvclass:<M>.vi` (4.8 min). The field is
+report-only: `ok` stays the add's own answer. The cure is the order: list every VI that must keep
+working, tests included, BEFORE the add. Until 2026-12-11 the answer carried only
+`notInProjectNote` inside `callers`, and the orchestrator read the top level.
+
+**A stop part-way still saves the callers** (since 2026-12-11, ATM run 4,
+`docs/cold-build-atm-pc-oo-4.md` §3.1). `lvai_create_library` with nine items added the two classes
+and two VIs, then AddItem answered 56003 on the fifth, and the call returned before its caller
+save: the 12 test VIs it had opened were never saved, and the 7 that call class methods read eBad,
+with nothing in the answer to say so. Now a stop inside the add loop (a library error or a helper
+refusal) saves the opened callers when at least one item went in, carries `callers` and
+`callersLeftBroken` as a finished add does, and names any caller it could not save at the TOP as
+`callersLeftUnrelinked` (`lvai_create_library` lifts it out of its `addMembers` step). NOT measured
+against a live 56003: that the save after a stop relinks the callers of the items already added
+rests on the per-item `Save All This Library` relinking loaded callers, as on the normal path.
+
 A caller that does not open stops the call before anything is added (`callerOpenFailed`); one that
 is not saved makes `ok` false. `listCallersOnly: true` (with `projectPath`) answers the three lists
 from the files and stops: nothing added, LabVIEW not touched.
@@ -263,7 +288,8 @@ LabVIEW's route, and the project was closed. `Inner.vi` and `Use.vi` both call `
 - The callers are the scan of §6, `found` and `notInProject` alike. In the files both can be
   rewritten, where LabVIEW's route relinks only what the project loads. A `protected` caller is
   never written, and `relinkCallers: false` rewrites no caller.
-- The answer has `callersRewritten`, `membersRelabelled` and `projectEntriesDropped`.
+- The answer has `callersRewritten`, `membersRelabelled`, `projectEntriesDropped` and
+  `projectFoldersRemoved` (a project folder the drop emptied, §10).
   `projectEntriesToRemove` names any item the project still lists on its own (one in a project
   folder, for example).
 
@@ -391,3 +417,42 @@ The project listing is the same `lvai_add_vis_to_project` call on both routes. I
 `Inner.vi` after the other entries, and LabVIEW's next close sorts it into name order
 (`projectRewrite.changed` true, nothing else changed).
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/remove-from-library/`.
+
+## 10. Three findings of the ATM P/C OO run 2 (2026-12-11, `docs/cold-build-atm-pc-oo-2.md` §3)
+
+**A same-named library in ANOTHER open project: 56003, now refused before anything.** The second
+build of an application ran in a LabVIEW that still had the first build's project open, unsaved and
+not active. It held its own `ATM.lvlib`. `lvai_create_library` created the new, empty `ATM.lvlib`
+and listed it; then AddItem of the first CLASS answered `Error 56003` with no cause, and the empty
+library stayed behind. With that project closed by hand, the same call went through unchanged.
+Neither `lvai_vis_in_memory` (`noActiveProject`) nor `lvai_close_active_project` (1055) reaches a
+project that is not active.
+- Since then `lvai_create_library` and LabVIEW's route of `lvai_add_to_library` read the open
+  projects from OUTSIDE (`OpenProjects`): Project Explorer window titles, resolved to paths through
+  `RecentFiles.projectPathList` in LabVIEW's INI (read only).
+- Another open project listing a library of the same FILE NAME at another path is refused as
+  `sameNamedLibraryOpen`, naming it, before LabVIEW is touched.
+- An open project the recent list does not resolve is not refused; a 56003 answer still lists it
+  under `otherOpenProjects` with the cause in its note.
+- VI Server has no list of open projects (the catalogue has none), hence the window titles.
+
+**A folder two library calls empty TOGETHER is removed by the close sweep.** The house rule adds
+a library's API and its private subVIs in two calls. A `SubVIs` folder holding both was emptied
+only by the pair, and `ProjectFolderLedger` recorded a folder only when ONE call took all its
+entries - so the sweep left it. The ledger now counts every item the library calls of this server
+took over in the project, until the next close sweep.
+
+**...and the FILE route removes a folder it empties itself** (run 3, 2026-12-11). The ledger above
+covers LabVIEW's route only: it records at the call and removes at the close sweep, and only
+LabVIEW's self-closing `<Item ... Type="Folder"/>` form. In run 3 `lvai_create_library` took 7 of a
+`SubVIs` folder's 9 VIs on LabVIEW's route, then `lvai_add_to_library scope=private` took the last 2
+on the file route. `DropProjectEntries` removed their lines and left the folder as an empty
+open/close pair. No close followed, so nothing swept it; the orchestrator removed it by hand.
+Since then the file route removes a folder that is empty only BECAUSE of its own drop (and a parent
+emptied with it), and names it under `projectFoldersRemoved`. A folder that was empty before the
+call is a user's and stays. Run 2's report called the empty folder "fixed the same day"; that fix
+was LabVIEW's route only.
+
+**A class that joined a library is "moved", not "missing".** The close's `projectRewrite` read only
+`Type="VI"` members of the project's libraries (`LvClass.OwnedMemberPaths`), so two classes added
+to `ATM.lvlib` were reported as "went missing". `LVClass` items count now.

@@ -21,11 +21,16 @@ internal sealed record MachineWindow(long Handle, int ProcessId, string ClassNam
 internal sealed record MachineChild(string ClassName, string Text, long Handle = 0);
 
 /// <summary>
-/// Everything lvai_labview_state needs from Windows, and nothing else - READ-ONLY by construction.
-/// Ported from a colleague's fork (2026-10-17) with the restart's half left out: the fork's
-/// interface also closes a process and posts keys and clicks (lvai_restart_labview,
-/// lvai_answer_dialog), which are not ported, so nothing behind this interface can change a
-/// running LabVIEW.
+/// Everything lvai_labview_state needs from Windows. Ported from a colleague's fork (2026-10-17)
+/// with the restart's half left out: the fork's interface also closes a process and posts keys
+/// and clicks (lvai_restart_labview, lvai_answer_dialog), which are not ported.
+///
+/// ONE WRITING CALL SINCE 2026-12-11, <see cref="RequestClose"/>: the user asked for a restart
+/// between two builds (docs/cold-build-atm-pc-oo-2.md §3.1). It posts WM_CLOSE to LabVIEW's frame
+/// - the same as a person closing LabVIEW's window - and nothing more: no process is killed, no
+/// key or click is posted, so a dialog LabVIEW raises stays for a person to answer. Measured that
+/// day: Application.Quit over ActiveX was IGNORED twice (once clean), WM_CLOSE to `LVFrame` ended
+/// a clean LabVIEW 2026 in 8.2 s with no crash dump and LVAutoSave empty.
 ///
 /// WHY AN INTERFACE. Whether a window is a dialog or somebody's unsaved VI is a decision worth
 /// testing on the window list, the process list, the CPU clock and the auto-save folder it would
@@ -58,6 +63,12 @@ internal interface ILabViewMachine
     /// brought to the front. Null when the window is gone or cannot be captured.
     /// </summary>
     WindowImage? Capture(long handle);
+
+    /// <summary>
+    /// Posts WM_CLOSE to one window - for LabVIEW's frame, what closing its window does. False when
+    /// the window is gone or the post failed. Never kills anything.
+    /// </summary>
+    bool RequestClose(long handle);
 }
 
 /// <summary>The real machine: Win32 window enumeration and System.Diagnostics.Process.</summary>
@@ -152,6 +163,17 @@ internal sealed class Win32LabViewMachine : ILabViewMachine
     }
 
     public Task Delay(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, ct);
+
+    public bool RequestClose(long handle)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        var window = new IntPtr(handle);
+        return IsWindow(window) && PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private const uint WmClose = 0x0010;
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     public WindowImage? Capture(long handle)
     {

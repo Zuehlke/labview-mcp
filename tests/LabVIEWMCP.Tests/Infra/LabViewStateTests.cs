@@ -27,6 +27,7 @@ public class LabViewWindowClassifierTests
     [InlineData("Save Changes", true, WindowKinds.PossibleDialog)]
     [InlineData("Receiver", true, WindowKinds.PossibleDialog)]
     [InlineData("Context Help", false, WindowKinds.HiddenSystem)]
+    [InlineData("Context Help", true, WindowKinds.ToolWindow)]
     [InlineData("RunService.vi", false, WindowKinds.HiddenSystem)]
     [InlineData("_Loading", true, WindowKinds.Loading)]   // the start-up splash, measured 2026-10-14
     public void The_kit_samples_keep_their_kind(string title, bool visible, string expected) =>

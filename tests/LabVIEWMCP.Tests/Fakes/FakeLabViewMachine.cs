@@ -10,7 +10,8 @@ namespace LabVIEWMcp.Tests.Fakes;
 /// Everything <see cref="ILabViewMachine"/> answers, held in lists a test fills. Time only moves
 /// when the code under test waits, so a "15 s CPU sample" costs nothing. CPU time is a rate per
 /// process: CPU seconds used per wall-clock second. Nothing here can kill a process - the interface
-/// has no such call, which is the point.
+/// has no such call, which is the point. <see cref="RequestClose"/> records the window and, when the
+/// test says so, ends its process after <see cref="SecondsToExit"/> of fake time.
 /// </summary>
 internal sealed class FakeLabViewMachine : ILabViewMachine
 {
@@ -63,6 +64,34 @@ internal sealed class FakeLabViewMachine : ILabViewMachine
     public Task Delay(TimeSpan delay, CancellationToken ct)
     {
         Now += delay;
+        if (_exitAt is { } at && Now >= at)
+        {
+            ProcessList.RemoveAll(p => p.Id == _exiting);
+            WindowList.RemoveAll(w => w.ProcessId == _exiting);
+            _exitAt = null;
+        }
         return Task.CompletedTask;
+    }
+
+    /// <summary>Windows a close was requested for, in order.</summary>
+    public List<long> CloseRequests { get; } = [];
+
+    /// <summary>Fake seconds after a close request until the window's process ends; null: it never does.</summary>
+    public double? SecondsToExit { get; set; }
+
+    private DateTime? _exitAt;
+    private int _exiting;
+
+    public bool RequestClose(long handle)
+    {
+        var window = WindowList.FirstOrDefault(w => w.Handle == handle);
+        if (window is null) return false;
+        CloseRequests.Add(handle);
+        if (SecondsToExit is { } seconds)
+        {
+            _exiting = window.ProcessId;
+            _exitAt = Now.AddSeconds(seconds);
+        }
+        return true;
     }
 }

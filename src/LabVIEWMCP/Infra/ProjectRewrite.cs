@@ -123,6 +123,20 @@ internal static class ProjectRewrite
             ["added"] = Names(added),
         };
 
+        // AN ENTRY THAT KEPT ITS NAME AND CHANGED ITS FILE. Measured 2026-12-11 (ATM run 4,
+        // docs/cold-build-atm-pc-oo-4.md §3.2): a drive of a same-named COPY of the main VI with the
+        // project active, and the next close saved the item as
+        // URL="../Scratch/main/Hier/Automatic Teller Machine (ATM).vi". Items are compared by tree
+        // path, so this read "reorderedOnly" while the project had lost its main VI.
+        var urlChanges = UrlChanges(old, now);
+        result["items"]!["urlChangedCount"] = urlChanges.Count;
+        result["items"]!["urlChanged"] = new JsonArray([.. urlChanges.Take(MaxListed).Select(c => (JsonNode)new JsonObject
+        {
+            ["item"] = c.Item,
+            ["before"] = c.Before,
+            ["after"] = c.After,
+        })]);
+
         var (specsRemoved, specsAdded, specChanges) = BuildSpecChanges(old, now);
         result["buildSpecifications"] = new JsonObject
         {
@@ -146,7 +160,8 @@ internal static class ProjectRewrite
         // specifications in another order, the same byte count. That was reported as "REWROTE the
         // .lvproj ... copy it back" (integration test of 2026-11-30, F8) - an alarm with nothing
         // behind it, and restoring the copy would only undo the sort.
-        if (removed.Count == 0 && added.Count == 0 && specChanges.Count == 0 && specsRemoved.Count == 0
+        if (removed.Count == 0 && added.Count == 0 && urlChanges.Count == 0 && specChanges.Count == 0
+            && specsRemoved.Count == 0
             && specsAdded.Count == 0 && otherChanges.Count == 0 && depsBefore == depsAfter
             && stampBefore == stampAfter && Pin(old) == Pin(now))
         {
@@ -158,8 +173,33 @@ internal static class ProjectRewrite
 
         result["warning"] = Warning((string?)result["backupPath"], removed.Count - moved.Count, moved.Count,
                                     specChanges.Count + specsRemoved.Count, depsBefore, depsAfter,
-                                    stampBefore, stampAfter);
+                                    stampBefore, stampAfter, urlChanges.Count);
         return result;
+    }
+
+    private sealed record UrlChange(string Item, string Before, string After);
+
+    /// <summary>
+    /// The project's own entries present on both sides whose URL differs - the same file reached by
+    /// another relative path compares equal, so only a different FILE counts.
+    /// </summary>
+    private static List<UrlChange> UrlChanges(XDocument old, XDocument now)
+    {
+        static Dictionary<string, string> Urls(XDocument doc) =>
+            doc.Descendants("Item")
+                .Where(i => i.Attribute("URL") is not null && !IsItem(i, "Dependencies") && !IsItem(i, "Build")
+                            && !i.Ancestors().Any(a => IsItem(a, "Dependencies") || IsItem(a, "Build")))
+                .GroupBy(PathOf, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (string)g.First().Attribute("URL")!, StringComparer.Ordinal);
+
+        static string Normal(string url) => url.Replace('\\', '/').TrimEnd('/');
+
+        var before = Urls(old);
+        var after = Urls(now);
+        return [.. before.Where(b => after.TryGetValue(b.Key, out var a)
+                                     && !string.Equals(Normal(b.Value), Normal(a), StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(b => b.Key, StringComparer.Ordinal)
+                    .Select(b => new UrlChange(b.Key, b.Value, after[b.Key]))];
     }
 
     /// <summary>One sentence per kind of change, then where the copy is and when to use it.</summary>
@@ -176,9 +216,14 @@ internal static class ProjectRewrite
     }
 
     private static string Warning(string? backupPath, int itemsRemoved, int itemsMoved, int specChanges, int depsBefore,
-                                  int depsAfter, string? stampBefore, string? stampAfter)
+                                  int depsAfter, string? stampBefore, string? stampAfter, int urlsChanged = 0)
     {
         var parts = new List<string> { "LabVIEW's save REWROTE the .lvproj." };
+        if (urlsChanged > 0)
+            parts.Add($"{Count(urlsChanged, "project entry now points", "project entries now point")} at " +
+                      "ANOTHER FILE of the same name (see items.urlChanged) - the measured cause is a " +
+                      "same-named copy loaded while the project was active, such as a drive of a hierarchy " +
+                      "copy. Put the URL back with the project closed, or restore the copy below.");
         if (stampBefore is not null && stampAfter is not null && stampBefore != stampAfter)
             parts.Add($"It was written by LabVIEW {stampBefore} and is now stamped {stampAfter}.");
         if (specChanges > 0)

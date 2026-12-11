@@ -115,7 +115,18 @@ before, after), `otherPropertiesChanged`, `backupPath` and a `warning` that the 
 the restart's side-effect line repeat. The copy lives under the cache root
 (`project-backups\<name>.<time>.lvproj`, newest 50 kept), never beside the project. Putting it back
 is the caller's decision, with the project closed: a save that carries this session's own project
-edits must stay. Closing WITHOUT saving was not attempted - it needs a probe of what `Close` does on
+edits must stay.
+
+**An entry that kept its name and changed its FILE is a rewrite too** (`items.urlChanged`, since
+2026-12-11). Measured in ATM run 4 (`docs/cold-build-atm-pc-oo-4.md` §3.2): the graft reopened the
+project, a same-named copy of the main VI was driven from `Scratch\main\Hier` with the project
+active, and the next close saved the item as `URL="../Scratch/main/Hier/Automatic Teller Machine
+(ATM).vi"` (718 -> 736 bytes). Items were compared by tree path only, so this answered
+`reorderedOnly: true`. Now the URLs of entries on both sides are compared too (a separator or case
+difference is no change), and a change raises the `warning`. Regression test: the real pair,
+`ProjectRewriteTests.A_save_that_re_pointed_an_entry_at_another_file_is_no_reorder`.
+
+Closing WITHOUT saving was not attempted - it needs a probe of what `Close` does on
 an unsaved project (a modal prompt stops every call).
 
 ## 3b. Putting the project file back: `restoreProjectFile` (2026-11-14)

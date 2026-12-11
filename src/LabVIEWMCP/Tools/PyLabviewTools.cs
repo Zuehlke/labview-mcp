@@ -39,7 +39,8 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
         default (`aixmlBackend`), `scriptsDirectory` (absolute path of the shipped helper scripts),
         `serverVersion`, the running LabVIEWs and whether ActiveX may attach (`labview`),
         `labviewHealth` (DWarn events in NI's crash log of the LabVIEW ActiveX reaches - read it
-        AFTER a failure, never as a gate). NI's gRPC service is NOT asked (`grpcService.probed`
+        AFTER a failure, never as a gate; `lastCrash`: the newest Windows crash dump of LabVIEW,
+        exception, faulting module and a known signature - NI's log holds no such crash). NI's gRPC service is NOT asked (`grpcService.probed`
         false): finding it scans LabVIEW's TCP listeners, which on pylabview is never done.
         `readerPrewarm`: the background read of the examples into the export cache;
         `exportCache`: how many of those examples the cache covers NOW (`state` warm, partial, cold,
