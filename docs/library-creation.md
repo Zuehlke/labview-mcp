@@ -218,6 +218,26 @@ route of §6 instead, answering `route: "labview"` and `fileRouteSkipped`:
 - there is no `projectPath` (`noProjectPath`): the callers are found under the project's folder;
 - LabVIEW holds the library or any file the add changes (`ownerInMemory`, `viInMemory`).
 
+**A library under an AUTO-POPULATING folder of the active project is held** (issue #199,
+2026-12-11). Such a folder is one `<Item Type="Folder" URL="…">` with `NI.DISK` true and no
+children in the file, and LabVIEW loads every library below it, subfolders included, without
+loading its VIs. The guard compared only named items' URLs, so it took the file route; LabVIEW's
+next save of the library - the next add on LabVIEW's route - wrote its own copy back and the
+file-route member was gone, its VI broken ("claims to be part of a library, but that library does
+not claim to own this VI"). Reported on LabVIEW 2025 Q3 with `Repro.lvproj` (folder) against
+`Listed.lvproj` (the library named): only the second answered `ownerInMemory`. The guard
+(`OwnerMemoryGuard.Lists`, shared by every owner file route) now counts such a folder. And
+LabVIEW's route answers `verify.lostItems`: items the `.lvlib` had before the call and lacks after
+it, with `ok: false` - the reading that would have named the loss.
+Measured the same day on LabVIEW 2026 (`C:\Temp\LVMCP_Issue199_20261211`, `RESULTS.md`): with the
+library directly in the folder and two levels below it, the default route went to LabVIEW and
+kept every member through the close; `route: "file"` of set_class_description, move_to_folder,
+set_owner_icon and remove_from_library refused it. The file route's output copied under a library
+LabVIEW had loaded, then an add on LabVIEW's route, lost the item again - and answered
+`lostItems: ["B.vi"]`, `ok: false`; adding it again repaired it. A CLASS in such a folder was never
+affected: LabVIEW loads its private data control with the project, and the guard's first check
+(the paths LabVIEW holds) names it.
+
 `route: "file"` refuses those cases (`fileRouteRefused`); `route: "labview"` is the old route. Until
 that day §6 was the only route: it needed the project active, opened every caller, saved in the
 running version, and left the items' own `.lvproj` entries for the caller to remove.
