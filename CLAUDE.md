@@ -113,7 +113,10 @@ exec_state, coercion_dots, describe_*) does not arm the window (both since 2026-
 The ORCHESTRATOR's own calls count too: its Caraya run beside a builder's graft got the graft
 refused three times (2026-12-11) - run a suite before a graft phase or after it.
 Restart LabVIEW between two builds of the same application: a same-named VI of the earlier build,
-still in memory, captures a bare-name `Call` in silence.
+still in memory, captures a bare-name `Call` in silence, and the earlier build's project left open
+in the IDE - not active, so `lvai_vis_in_memory` and `lvai_close_active_project` do not see it,
+only `lvai_labview_state` - made the class add of the new same-named library answer 56003
+(2026-12-11, `docs/cold-build-atm-pc-oo-2.md`). A clean `lvai_vis_in_memory` is no reason to skip it.
 
 ## Generating LabVIEW code
 
