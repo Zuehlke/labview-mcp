@@ -70,6 +70,15 @@ internal static class ComValues
 
         if (Integers.TryGetValue(type, out var range)) return Integer(text, type, range, out problem);
 
+        // A numeric WITH A PHYSICAL UNIT - `double{m}`, `double{kg m^-3}` as the reader writes it:
+        // its value crosses COM as the plain number, in the unit the control shows. It was refused
+        // until 2026-12-10 ("cannot be set over COM"), found by the branch acceptance project's
+        // physical-units VI (t259).
+        // Floating point only: an integer head with braces is an ENUM, `uint16{Only}` included.
+        if (Braces(type) is { } unit && Floats.Contains(unit.Head)
+            && !unit.Body.Contains(',') && !unit.Body.Contains('{'))
+            return FromText(text, unit.Head, out problem);
+
         // A TIMESTAMP crosses COM as a DATE, which LabVIEW reads as LOCAL time: written as ISO
         // 8601 or LabVIEW seconds since 1904 (the composer's literal), set as a local DateTime.
         // Refused until 2026-11-29 (request of 2026-11-28, point 7).

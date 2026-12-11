@@ -583,6 +583,16 @@ after the snapshot and on its OWN error chain, so a failed read leaves `disabled
 costs the values or the abort. The VI reference is carried through that loop on a shift register,
 which is what orders `Close Reference` after it even when the panel has no controls.
 
+### An input with a physical unit (2026-12-10)
+
+`lvai_run_vi_and_read_values` on the ActiveX route refused a numeric control with a unit -
+`double{m}`, `double{kg m^-3}` as the reader writes it - with `inputNotConvertible` ("cannot be
+set over COM by this server") before anything ran. Found by the branch acceptance project's
+physical-units VI (t259). Such a control takes its plain number over COM, in the unit it shows:
+`ComValues.FromText` now converts a floating-point type with a unit as its base type, and the
+VI ran with the suite's expectations (area 6, speed 1.333...). Only floating point: an integer
+type with braces is an enum, `uint16{Only}` with one item included (`ComValuesTests`).
+
 ## Reading where a VI's terminals actually sit: `Connector Pane:Reference`
 
 The third capability with no RPC behind it, and the one that catches a whole class of silent defect:

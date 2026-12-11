@@ -1,10 +1,10 @@
 <VI _name="T250 Python Session Refnum Type.vi" description="A PythonSession refnum as an indicator, a control and a constant.">
   <Node _name="Open Python Session" uid="4210" uid_parent="root" inputs="python version:6000.v,python path:6001.v,error in (no error):" outputs="session out:4210.session out,error out:"/>
-  <Indicator _name="PythonSession out" inputs="value:4210.session out" type="ref{PythonSession}" uid="4220" uid_parent="root"/>
-  <Control _name="PythonSession in" outputs="value:4230.value" type="ref{PythonSession}" uid="4230" uid_parent="root"/>
+  <Indicator _name="PythonSession out" inputs="value:4210.session out" type="ref{PythonSession}" uid="4220" uid_parent="root" value=""/>
+  <Control _name="PythonSession in" outputs="value:4230.value" type="ref{PythonSession}" uid="4230" uid_parent="root" value=""/>
   <Node _name="Close Python Session" uid="4240" uid_parent="root" inputs="session in:4230.value,error in:" outputs="error out:"/>
-  <Constant _name="session in" outputs="value:4250.value" type="ref{PythonSession}" uid="4250" uid_parent="root"/>
+  <Constant _name="session in" outputs="value:4250.value" type="ref{PythonSession}" uid="4250" uid_parent="root" value=""/>
   <Node _name="Close Python Session" uid="4260" uid_parent="root" inputs="session in:4250.value,error in:" outputs="error out:"/>
-  <Control _name="python version 6000" outputs="value:6000.v" type="string" uid="6000" uid_parent="root"/>
-  <Control _name="python path 6001" outputs="value:6001.v" type="path" uid="6001" uid_parent="root"/>
+  <Control _name="python version 6000" outputs="value:6000.v" type="string" uid="6000" uid_parent="root" value=""/>
+  <Control _name="python path 6001" outputs="value:6001.v" type="path" uid="6001" uid_parent="root" value=""/>
 </VI>

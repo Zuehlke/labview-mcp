@@ -27,6 +27,27 @@ public sealed class ComValuesTests
     }
 
     /// <summary>
+    /// A numeric with a physical unit crosses as its number - refused until 2026-12-10, found by
+    /// the branch acceptance project's t259 (`double{m}`, `double{kg m^-3}`, `double{K}`). An
+    /// integer with braces stays an ENUM, even with one item.
+    /// </summary>
+    [Theory]
+    [InlineData("2", "double{m}", 2.0)]
+    [InlineData("1000", "double{kg m^-3}", 1000.0)]
+    [InlineData("-1.5", "single{s}", -1.5)]
+    public void A_numeric_with_a_unit_takes_its_number(string text, string type, object expected)
+    {
+        Assert.Equal(expected, Convert(text, type));
+    }
+
+    [Fact]
+    public void A_one_item_enum_is_not_read_as_a_unit()
+    {
+        Assert.Equal(0, Convert("Only", "uint16{Only}"));
+        Assert.Contains("neither an item", Refusal("2", "uint16{Only}"));
+    }
+
+    /// <summary>
     /// A cluster input as LabVIEW XML holding ESC - raw, or as `&amp;#x1B;`, the way the run tool's
     /// own `xml` output writes it - was refused "not well-formed XML" until 2026-11-30, so a value
     /// read back could not be sent in again (integration test, F2).

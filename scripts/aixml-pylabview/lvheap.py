@@ -262,7 +262,11 @@ def rebuild(main_xml, vi_path, timeout=120):
 
 
 class Bundle:
-    """Read-only view of an extracted bundle: main tree, both heaps, the type chain."""
+    """Read-only view of an extracted bundle: main tree, both heaps, the type chain. NEVER save
+    `main` back: its types are rewritten for reading (numbered refnums and sets/maps inline,
+    labels decoded), which pylabview cannot write - a file route that saved it produced VIs
+    LabVIEW refused to load (2026-12-10). Edit a fresh ET.parse of the main XML instead, or
+    write the type table anew through TypeTable.vctp_section as pylv-set-representation does."""
 
     def __init__(self, main_xml, collections=True):
         self.main_xml = main_xml

@@ -3777,6 +3777,10 @@ builder for them yet.
   - Not the font table either (the composed file with NI's 15 px Segoe UI instead of 13 px
     stayed insane), not compiled code (NI's example is source-only too), not labels on the
     node's own terminals (now written as NI's), and NI has no .NET link in LIbd.
+  - Swapped one at a time into the composed file, still insane: NI's whole font table (order
+    included), `InlinableDiagram` 0 for 1, `PrefExecSyst` 0 for -1, `InStBit4`. Still
+    different and not tried: the wires' `lastSignalKind` and `state` (NI 368 / -15824 / -31920
+    and state 33 on its constructor's wires, the composer 304 / 266 and state 1).
   So the difference sits outside the node, somewhere in the rest of the composed VI; the next
   step is a bisection from NI's file down. Refused (`AIXML2VI_PROBE_DOTNET=1` composes it;
   `tests/probe_dotnet_constructor.xml`). Register Event Callback stays open too: the reader does

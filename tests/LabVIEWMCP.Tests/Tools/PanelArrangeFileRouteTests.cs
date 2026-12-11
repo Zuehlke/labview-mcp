@@ -90,6 +90,39 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
     /// (18, 0, 139, 155) for both. Until that day the composer built it field by field and sized the
     /// pane around the fields as LabVIEW does on load - (19, 4, 144, 104) for error in, after a
     /// 194 px control earlier still.</summary>
+    /// <summary>
+    /// The type table survives the arrangement. lvheap.Bundle rewrites raw types for READING - a
+    /// TLS configuration refnum (RefType 36, which pylabview keeps raw) inline - and the script
+    /// saved that view back: pylabview lost the refnum's bytes and LabVIEW refused the VI with
+    /// load error 1 (t243 of the branch acceptance project, 2026-12-10). The fixture is that VI as
+    /// the composer wrote it.
+    /// </summary>
+    [Fact]
+    public async Task Arranging_keeps_a_raw_refnum_type_as_pylabview_wrote_it()
+    {
+        if (!Ready()) return;
+        var vi = Path.Combine(_dir, "tls.vi");
+        File.Copy(Fixture("Composed TLS Refnum.vi"), vi);
+        var before = await TypeTable(vi);
+        var step = await new DiagramCleanup(null!).RunPanelAsync(vi, AixmlBackend.PyLabview, 120, default);
+        Assert.True(step["ok"]!.GetValue<bool>(), step.ToJsonString());
+        Assert.Equal("file", step["route"]!.GetValue<string>());
+        var after = await TypeTable(vi);
+        Assert.Contains(before, l => l.Contains("Type=\"Refnum\" Format=\"bin\""));
+        Assert.Equal(before, after);
+    }
+
+    /// <summary>The VCTP section's TypeDesc lines as pylabview extracts them (file names dropped).</summary>
+    private async Task<List<string>> TypeTable(string vi)
+    {
+        var dir = Path.Combine(_dir, "t-" + Guid.NewGuid().ToString("n")[..6]);
+        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var text = File.ReadAllText(answer["mainXml"]!.GetValue<string>());
+        var vctp = text[text.IndexOf("<VCTP>", StringComparison.Ordinal)..text.IndexOf("</VCTP>", StringComparison.Ordinal)];
+        return [.. vctp.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), "File=\"[^\"]*\"", ""))
+                       .Where(l => l.StartsWith("<TypeDesc"))];
+    }
+
     [Fact]
     public async Task A_composed_error_cluster_has_the_palette_controls_size()
     {
