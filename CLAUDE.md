@@ -56,7 +56,10 @@ orchestrator does it after the last wave (a contract `owner` naming that library
 builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`; refused a stub until
 2026-12-07): `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope=private` for subVIs only the library calls, `lvai_move_to_folder` per
-function folder (never flat), then `lvai_exec_state` over the members and `lvai_bind_pane_typedef`
+function folder (never flat), then `lvai_exec_state` over the members. EVERY VI that must keep
+working - tests included - is listed in the project BEFORE the library: LabVIEW's route (any class
+item) relinks only listed callers, and an unlisted caller of a class member stays broken
+(`callersLeftBroken`, measured 2026-12-11: 8 Caraya test VIs, `docs/cold-build-atm-pc-oo-1.md`) and `lvai_bind_pane_typedef`
 only for a typedef pane a builder reported unbound. A builder binds its own VI's pane in the file,
 with no project, since 2026-12-06; until then this rule said "a builder cannot: it needs the
 project", and the orchestrator bound every such pane. One whose bind answered `route: "labview"`
@@ -107,6 +110,8 @@ four other agents raised a modal dialog that stalled them all on 2026-11-18. A t
 open through `projectPath` (the housekeeping tools, `lvai_set_representation`) obeys it unless
 that project is ACTIVE already; an overlap made only of READ calls (`ParallelCalls.ReadOnly`:
 exec_state, coercion_dots, describe_*) does not arm the window (both since 2026-11-27).
+The ORCHESTRATOR's own calls count too: its Caraya run beside a builder's graft got the graft
+refused three times (2026-12-11) - run a suite before a graft phase or after it.
 Restart LabVIEW between two builds of the same application: a same-named VI of the earlier build,
 still in memory, captures a bare-name `Call` in silence.
 
@@ -705,8 +710,12 @@ anyone looking again. When a description explains a mechanism, check the mechani
 
 - Starting LabVIEW through our tools empties `LVAutoSave` first, because a recovery dialog would
   stop the service (`keepAutoSave` opts out).
-- Read NI's own log, `%TEMP%\LabVIEW_32_<ver>_interactive_<user>_cur.txt`, and copy it before
-  restarting; Windows' event log never sees LabVIEW's crashes.
+- Read `labviewHealth.lastCrash` (`pylv_status`) FIRST: the newest Windows crash dump,
+  `%LOCALAPPDATA%\CrashDumps\LabVIEW.exe.<pid>.dmp`, with exception, faulting module and a known
+  signature. NI's log holds no crash in Windows code, and its last DWarn then passes for the cause
+  (2026-12-11: a harmless "Wiring insanity" four minutes before a shell fail-fast).
+- Then NI's own log, `%TEMP%\LabVIEW_32_<ver>_interactive_<user>_cur.txt` - copy it before
+  restarting. Windows' Application log records such a crash only as module and offset.
 - The gRPC service logs separately, under `%ProgramData%\National Instruments\AIAssistants\Logs`
   (newest file).
 - `dwarnCount` counts events. The `[Executing: …]` tag names where a warning was emitted, not what

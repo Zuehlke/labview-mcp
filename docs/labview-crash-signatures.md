@@ -1564,7 +1564,8 @@ about the event itself. What the log *did* carry was its last entry, 40 s earlie
 own `ConvertAIXMLToVI`: **14 events** of
 
 ```
-source\diagramoutalgHelpers.cpp(267) : DWarnInternal 0x0BF7958D:
+source\diagram
+outalgHelpers.cpp(267) : DWarnInternal 0x0BF7958D:
     we should have intersected an obstacle!
 ```
 
@@ -1822,6 +1823,30 @@ attributed to the same mechanism by signature only, not by stack.
   parallel-agents rule is corrected there.
 - Recovery: `lvai_ensure_labview` and repeat the step. Nothing on disk was damaged; the batch's
   files were all written before the open.
+
+### Recurrence: two more on 2026-12-11, and `lastCrash` reads the dump since then
+
+Two LabVIEW 26.3.3f3 crashes on 2026-12-11 had the same signature. Both dumps are still on disk,
+so the attribution is by stack this time, not only by the module.
+
+- **14:13:45, pid 150356** - ATM cold build (`docs/cold-build-atm-pc-oo-1.md`).
+  - `0xC0000409`, `__fastfail(7)`, E_HANDLE.
+  - `Windows.FileExplorer.Common.dll+0x12B45`, the same offset as 2026-12-07.
+  - The dump holds `UI During Binding` and `mxsjar.ini`.
+  - `lvai_graft_diagram`'s fourth try opened the project and came back `0x800706BE`. The first
+    three had been refused (`projectChangeWhileParallel`) while the orchestrator ran a Caraya
+    suite.
+  - **Misread at first, by the agent and the orchestrator alike.** NI's log ended at 14:10:10 in a
+    "Wiring insanity ... UID:758" DWarn, with a native stack and "No VI call stack" - LabVIEW's
+    usual DWarn record. LabVIEW then served a whole Caraya run until 14:12:07, so that DWarn was
+    not the crash.
+- **13:41:34, pid 48428** - before that build, in another session.
+  - `Windows.FileExplorer.Common.dll+0x3B80A`, same exception and parameters.
+
+**Productised the same day.** `labviewHealth.lastCrash` (`pylv_status`, `lvai_status`) reads the
+newest `LabVIEW.exe.*.dmp` (`WerCrashDumps`): exception code, faulting module and offset,
+parameters, and `knownSignature: shellFailFastOnProjectOpen` for this one. The test fixture is the
+14:13:45 dump unwrapped to its exception, misc and module streams.
 
 ## `DAbort 0x1A7102DF: Fatal insanities(0x00000020)` loading an NI DAQmx example subVI (2026-11-19)
 

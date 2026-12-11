@@ -33,6 +33,7 @@ Parallel agents share ONE LabVIEW, and a project close SAVES LabVIEW's copy over
 Agents generate files; you alone open and close projects, swap subVIs (`lvai_swap_subvis`) and
 list VIs in a project (`lvai_add_vis_to_project`). The server refuses a project change while
 calls overlap (`projectChangeWhileParallel`); no wave needs one. Close with `projectPath`.
+While an agent grafts, make no LabVIEW call of your own: run a suite before or after.
 Restart LabVIEW between two builds of one application.
 
 ## A multi-VI application starts with a build contract
@@ -53,7 +54,8 @@ Restart LabVIEW between two builds of one application.
 ## Related new VIs go into one library
 
 Two or more related new VIs end up in ONE new `.lvlib`; a single VI stays loose and existing
-code stays as it is. After the last wave: `lvai_create_library` with the API VIs,
+code stays as it is. After the last wave, with EVERY VI (tests too) listed in the project
+first - an unlisted caller of a class stays broken (`callersLeftBroken`): `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope: "private"` for the rest, `lvai_move_to_folder` per function folder,
 `lvai_exec_state` over the members, `lvai_bind_pane_typedef` for panes reported unbound.
 

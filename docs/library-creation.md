@@ -146,6 +146,20 @@ treated as a directory, so the fixture's `B.vi` links `['', 'A.vi']` and `C.vi`
 | `notInProject` | calls an item, the project does not list it | reported, never opened or saved - it keeps the old link |
 | `protected` | calls an item and lies in `vi.lib`, `instr.lib`, `user.lib` or `LVAddons` | reported, never opened or saved |
 
+**A `notInProject` caller of a CLASS item is BROKEN after the add, and is named at the TOP of the
+answer** as `callersLeftBroken` (since 2026-12-11; `lvai_create_library` lifts it out of its
+`addMembers` step). Measured in the ATM build of that day (`docs/cold-build-atm-pc-oo-1.md`):
+`lvai_create_library` put two classes and nine plain VIs into `ATM.lvlib` on LabVIEW's route, the
+Caraya test VIs were not listed yet, and the answer was `ok: true` with them only under
+`callers.notInProject`. Afterwards 8 test VIs calling class members read eBad ("Missing subVI
+Account Store.lvclass:Initialize.vi", "Refers to a missing LabVIEW class"), while the 2 calling
+only the plain VIs (`Build ATM Message.vi`, `Get Menu.vi`) loaded executable - LabVIEW finds a plain
+VI by its path and relinks it on load, a class member it does not. They were repaired by
+regenerating them with `ATM.lvlib:Account Store.lvclass:<M>.vi` (4.8 min). The field is
+report-only: `ok` stays the add's own answer. The cure is the order: list every VI that must keep
+working, tests included, BEFORE the add. Until 2026-12-11 the answer carried only
+`notInProjectNote` inside `callers`, and the orchestrator read the top level.
+
 A caller that does not open stops the call before anything is added (`callerOpenFailed`); one that
 is not saved makes `ok` false. `listCallersOnly: true` (with `projectPath`) answers the three lists
 from the files and stops: nothing added, LabVIEW not touched.

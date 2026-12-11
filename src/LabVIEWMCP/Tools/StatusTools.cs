@@ -27,7 +27,8 @@ internal sealed class StatusTools(LvaiConnection connection)
         the reflected service list. With the service down that answers `ok: false` and STILL
         carries the fields that need no service: `scriptsDirectory`, `serverVersion`,
         `labviewHealth`. `labviewHealth` counts DWarn EVENTS in NI's crash log for this LabVIEW
-        (`dwarnCountedBy` names the rule) - read it AFTER a failure, never as a gate. An
+        (`dwarnCountedBy` names the rule) - read it AFTER a failure, never as a gate - and
+        `lastCrash`, the newest Windows crash dump of LabVIEW (exception, faulting module). An
         `Unavailable` status is explained in the Nigel service log under
         %ProgramData%\National Instruments\AIAssistants\Logs.
         """)]
@@ -195,6 +196,15 @@ internal sealed class StatusTools(LvaiConnection connection)
     /// file. Count the `#Date:` headers instead. An agent drew exactly that wrong conclusion here.
     /// </summary>
     internal static JsonObject Health(int? connectedPort = null, (int Pid, int Release)? target = null)
+    {
+        var health = HealthFromLog(connectedPort, target);
+        // WHAT WINDOWS RECORDED, beside what NI's log says: a crash in Windows code never reaches
+        // NI's log, and its last DWarn then passes for the crash (WerCrashDumps, 2026-12-11).
+        health["lastCrash"] = WerCrashDumps.LastCrash();
+        return health;
+    }
+
+    private static JsonObject HealthFromLog(int? connectedPort, (int Pid, int Release)? target)
     {
         var temp = Path.GetTempPath();
         // THE LabVIEW BEING TALKED TO, not the newest log. Measured 2026-10-14 with LabVIEW 2020 and

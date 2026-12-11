@@ -109,7 +109,9 @@ internal sealed class LibraryTools(LvaiConnection connection)
             save them after it, so they relink (`callers.found`). A caller the project does not list
             (`callers.notInProject`) or one in vi.lib, instr.lib, user.lib or LVAddons
             (`callers.protected`) is reported and never opened or saved. The file route REWRITES
-            found and notInProject callers in place (protected ones never). Default true; false
+            found and notInProject callers in place (protected ones never). On LabVIEW's route a
+            notInProject caller of a CLASS item stays BROKEN and is named at the top under
+            `callersLeftBroken`: list such VIs (tests) in the project first. Default true; false
             leaves a caller on the old link.
             """)]
         bool relinkCallers = true,
@@ -304,6 +306,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             // that link to an item by path (CallerScan; issue #163).
             var callerReport = new JsonObject();
             List<string> callers = [];
+            List<string> leftBroken = [];
             string? saveHelperVi = null;
             var helpers = new HousekeepingHelpers(connection);
             if (relinkCallers && ledgerProject is { Length: > 0 } && File.Exists(ledgerProject))
@@ -312,6 +315,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 var scan = OutsideCallers(Path.GetFullPath(ledgerProject), items.Select(i => i.Path));
                 callers = scan.InProject;
                 callerReport = CallerReport(scan);
+                leftBroken = ClassCallersLeftBroken(Path.GetFullPath(ledgerProject), items.Select(i => i.Path));
                 if (callers.Count > 0)
                 {
                     var (saveVi, _, saveFailure) = await helpers.EnsureAsync(
@@ -496,10 +500,14 @@ internal sealed class LibraryTools(LvaiConnection connection)
                         "save it through the project, and check the callers with lvai_exec_state.",
                 });
 
-            return Json.Document(new JsonObject
+            var routedAnswer = new JsonObject
             {
                 ["ok"] = verified,
                 ["libraryPath"] = library,
+            };
+            AddCallersLeftBroken(routedAnswer, leftBroken);
+            foreach (var (key, value) in new JsonObject
+            {
                 ["itemsAdded"] = added,
                 ["helperViPath"] = helperVi,
                 ["helperAixmlPath"] = Path.GetFullPath(aixml),
@@ -528,9 +536,43 @@ internal sealed class LibraryTools(LvaiConnection connection)
                         : "Every run reported 0, but the .lvlib does not list every item asked for, or " +
                           "an item did not land in the folder that was asked for. Treat this as a " +
                           "failure and read verify.missing and verify.notInRequestedFolder.",
-            });
+            })
+                routedAnswer[key] = value?.DeepClone();
+            return Json.Document(routedAnswer);
             }
         }));
+
+    /// <summary>
+    /// The VIs that call a member of a CLASS item, or carry its class constant, and that the
+    /// project does not list: LabVIEW's route relinks only what it loads, so these keep the class's
+    /// OLD qualified name on disk and read eBad from then on ("Missing subVI X.lvclass:M.vi",
+    /// "Refers to a missing LabVIEW class"). Measured 2026-12-11 in the ATM build
+    /// (docs/cold-build-atm-pc-oo-1.md): eight Caraya test VIs, generated before the project
+    /// listed them, broke this way while two that call plain VIs of the same add loaded fine -
+    /// LabVIEW finds a plain VI by its path and relinks it on load, a class member it does not.
+    /// </summary>
+    internal static List<string> ClassCallersLeftBroken(string projectPath, IEnumerable<string> itemPaths)
+    {
+        var classes = itemPaths.Where(p => p.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)).ToList();
+        return classes.Count == 0 ? [] : OutsideCallers(projectPath, classes).NotInProject;
+    }
+
+    /// <summary>
+    /// Puts `callersLeftBroken` at the top of an answer when the add left such callers
+    /// (<see cref="ClassCallersLeftBroken"/>). Report-only: `ok` stays what the add itself answered.
+    /// </summary>
+    internal static void AddCallersLeftBroken(JsonObject answer, IReadOnlyCollection<string> leftBroken)
+    {
+        if (leftBroken.Count == 0) return;
+        answer["callersLeftBroken"] = new JsonArray([.. leftBroken.Select(p => (JsonNode)p)]);
+        answer["callersLeftBrokenNote"] =
+            "These VIs call a member of a class this call put into the library (or hold its class " +
+            "constant), and the project does not list them, so they were not relinked: they keep the " +
+            "class's old qualified name and are BROKEN from now on. List every VI that should keep " +
+            "working in the project BEFORE adding a class to a library (lvai_add_vis_to_project). " +
+            "Now: regenerate them with the library-qualified name (Lib.lvlib:Class.lvclass:Method.vi), " +
+            "or delete them if they were scratch files.";
+    }
 
     internal const string AddRouteDescription = """
         Omit it: the FILE route where every item is a .vi or .ctl - the library, the added files and

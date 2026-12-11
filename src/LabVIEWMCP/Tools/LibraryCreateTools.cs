@@ -193,10 +193,18 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             var ok = verify["libraryOnDisk"]!.GetValue<bool>() && verify["listedInProject"]!.GetValue<bool>()
                      && verify["descriptionMatches"]?.GetValue<bool>() is not false
                      && (filled is null || filled["ok"]?.GetValue<bool>() is true);
-            return new JsonObject
+            var answer = new JsonObject
             {
                 ["ok"] = ok,
                 ["libraryPath"] = library,
+            };
+            // The ATM build of 2026-12-11 read only this top level: the inner step named the eight
+            // test VIs it left broken, and `ok: true` hid them (LibraryTools.ClassCallersLeftBroken).
+            LibraryTools.AddCallersLeftBroken(answer,
+                (filled?["callersLeftBroken"] as JsonArray)?.Select(n => n?.GetValue<string>())
+                    .OfType<string>().ToList() ?? []);
+            foreach (var (key, value) in new JsonObject
+            {
                 ["projectPath"] = project,
                 ["projectEntryAdded"] = entryAdded,
                 // removed by this call; already gone because LabVIEW's save swapped it for the
@@ -211,7 +219,9 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
                     ? "Created by LabVIEW, listed in the project, read back from the files. The project is " +
                       "closed. Give it an icon with lvai_set_owner_icon (project closed)."
                     : "Something did not read back - `verify` names it, `steps` has every sub-answer.",
-            }.ToJsonString(Indented);
+            })
+                answer[key] = value?.DeepClone();
+            return answer.ToJsonString(Indented);
         }));
 
     /// <summary>The names of <paramref name="names"/> listed DIRECTLY under My Computer, any item kind.</summary>
