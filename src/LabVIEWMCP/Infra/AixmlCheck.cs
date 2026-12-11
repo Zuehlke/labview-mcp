@@ -149,6 +149,7 @@ internal static class AixmlCheck
         CheckStopModuleNotLast(root, findings);
         CheckWebBrowserReference(root, findings);
         CheckXNodeWrittenAsNode(root, findings);
+        CheckNewViObjectStyleOrPath(root, findings);
         CheckExecTrailer(xml, findings);
         CheckWindowTrailer(xml, findings);
         CheckFrontPanelState(root, findings);
@@ -166,6 +167,7 @@ internal static class AixmlCheck
     }
 
     internal const string ClassOutputNotDynamic = "classOutputNotDynamic";
+    internal const string NewViObjectWithoutStyleOrPath = "newViObjectWithoutStyleOrPath";
 
     /// <summary>
     /// A class OUTPUT on the pane of a dynamic-dispatch method that is not <c>connection="dynamic"</c>
@@ -1291,6 +1293,31 @@ internal static class AixmlCheck
                 + "`whole match`, `after match`, `offset past match`, `error out`; lvai_generate_vi places "
                 + "the real XNode (no capture groups) - or, for the capture groups, call the VI that does "
                 + $"its work: `<Call target=\"{route.Target}\" .../>` - {route.Terminals}.",
+                (string?)node.Attribute("uid")));
+        }
+    }
+
+    /// <summary>
+    /// A <c>New VI Object</c> with neither <c>style</c> nor <c>path</c> wired (issue #203). LabVIEW
+    /// needs one of them - <c>style</c> names the object to create, <c>path</c> a subVI to drop -
+    /// and breaks the VI otherwise: "New VI Object: Contains unwired or bad terminal". Measured
+    /// 2026-12-11 on LabVIEW 2026: the issue's probe broken; the same with a U32 <c>style</c>
+    /// constant, or with an empty path on <c>path</c>, executable. Each of the 19 New VI Object
+    /// calls in <c>examples\Application Control\VI Scripting</c> wires exactly one of the two.
+    /// </summary>
+    private static void CheckNewViObjectStyleOrPath(XElement root, List<Finding> findings)
+    {
+        foreach (var node in root.Descendants("Node")
+                     .Where(n => (string?)n.Attribute("_name") == "New VI Object"))
+        {
+            var ins = Terminals(node, "inputs");
+            if (ins.GetValueOrDefault("style") is { Length: > 0 } || ins.GetValueOrDefault("path") is { Length: > 0 })
+                continue;
+            findings.Add(new Finding(Severity.Error, NewViObjectWithoutStyleOrPath,
+                "`New VI Object` has neither `style` nor `path` wired, and LabVIEW needs one of them: it breaks " +
+                "the VI with \"New VI Object: Contains unwired or bad terminal\". Wire `style` (a uint32 style id: " +
+                "the object to create, as NI's VI Scripting examples do) or `path` (a subVI file to drop). " +
+                "`path` alone is NOT required - it is the missing `style` that breaks the node.",
                 (string?)node.Attribute("uid")));
         }
     }
