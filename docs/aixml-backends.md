@@ -3759,7 +3759,9 @@ builder for them yet.
   FileSystemObject and closes it with no error, and the same file with one digit of the coclass
   changed answers -2147221164 (class not registered) - so the object is really created. NI
   lists the type library in `AXVT` (LIvi) and `AXDT` (LIbd, offsets of the ActiveX Property
-  and Invoke Nodes only); ActiveX Property and Invoke Nodes are not composable yet.
+  and Invoke Nodes only). ActiveX Property and Invoke Nodes compose since 2026-12-11 ("not
+  composable yet" until then; section below): LabVIEW's resave of a composed Dictionary VI
+  writes neither AXVT nor AXDT, and the composer writes none.
 - **.NET Constructor Node** - the type is spelled `ref{DotNet}{<assembly-qualified name>}`
   (VCTP keeps the Version zeroed), the overload is `methCode`, the index in .NET's
   `Type.GetConstructors()` (2 for PerformanceCounter(string, string, string), checked against
@@ -3799,15 +3801,65 @@ builder for them yet.
   `VI Ref`, anything into the user parameter (labelled with its terminal name). `oMId` names the
   source's class. Suite t282 composes it INTO a copy of NI's `Dot NET` example folder (selftest
   `inFolder`), registers EventHappened with NI's callback VI and the Meter knob's reference,
-  unregisters and closes: no error. NOT measured: that the event reaches the callback (firing it
-  needs a .NET Property Node, not composable yet), an ActiveX event source (admitted, untested),
-  and a node without a user parameter (refused). A .NET refnum composes on a WIRE only: as a
+  unregisters and closes: no error. Since the .NET Property Node (next section) t282 also WRITES
+  DoubleValue between register and unregister, and the Meter knob reads the written value - the
+  event reached NI's callback (this said "NOT measured: that the event reaches the callback" until
+  then). Not measured: an ActiveX event source (admitted, untested), and a node without a user
+  parameter (refused). A .NET refnum composes on a WIRE only: as a
   panel control or a constant it is still refused ("no data object for type Refnum").
 - t282 logs one DWarn on load, "Could not find space in ReferenceList". It is the KNOB, not the
   node: a composed knob (stdKnob, meter look) with a control reference logs it alone, the knob
   without a reference and a plain numeric with one do not, and NI's example loads clean. The
   knob part differs from NI's in image resource ids and part flags; not resolved. t282 names the
   DWarn in expect.json `knownDwarns`.
+
+### .NET and ActiveX Property and Invoke Nodes composable (2026-12-11)
+
+- **.NET** (`type="{DotNet}"`, parts from NI's Passing Data to a .NET Event Callback.vi and
+  Calling a Private .NET Assembly.vi): the class is the wire's into `reference`, `oMId` names it
+  as on the Constructor Node. A property row is a propItem with a dnetItemInfo (the field's .NET
+  type, ObjMgrFlags 01 written, 02 read) and a propItemInfo (`omidTypeDesc` a VoidBlock around the
+  bare class refnum, the data type, the name; .NET has no PropItemCode). AIXML names each field's
+  type: `fields="write+Interval" dotnet="System.Double"` (`;` between fields). An invoke node is a
+  method row (a Void item labelled with the method, its dnetItemInfo the return type) beside the
+  return item, then an input / Void pair per parameter, 16 px apart: `target="Next" overload="1"
+  signature="System.Int32;System.Int32" returns="System.Int32"`. `overload` is the method's
+  `methCode`, its index in .NET's `GetMethods()` WITHOUT property accessors and events
+  (IsSpecialName); `System.Void` for no return. A class type is its assembly-qualified name.
+  Measured: System.Random(42).Next(0, 100) answers .NET's 66 (t283); a System.Timers.Timer's
+  Interval written, Start(), Interval and Enabled read, Stop() (t284); the event of t282. Static
+  members (no reference wired) are refused.
+- **ActiveX** (`type="{ActiveX}"`, parts from NI's Excel - Write Table.vi): AIXML names the
+  member only. Its DISPID (`methCode`, `PropItemCode`), kind and types come from the interface's
+  registered TYPE LIBRARY - the refnum's items 01 and 04 - read by `ax-typelib.ps1` (ITypeLib
+  over COM, the highest registered version, the dual interface's vtable half walked through its
+  bases for lcid, retval and the parameter count). VARTYPE -> LabVIEW: BSTR string, VARIANT_BOOL
+  boolean, VARIANT variant, an enum int32, a pointer to an interface an ActiveX refnum of it, a
+  coclass its DEFAULT interface (Workbooks.Open's Workbook* is `_Workbook`, items 01/04 only, as
+  NI's file holds it), a pointer to a scalar (VARIANT* Key) by reference as that scalar.
+- The flags, from NI's three ActiveX examples and LabVIEW's resaves of composed VIs:
+  `invokeFlags` = 8 | INVOKEKIND << 16 | 0x100000 on a dual interface | 0x200 with an lcid
+  parameter (Range on a Worksheet 140008, Workbooks.Add 110208, Run 110008, a non-dual
+  CWPlots3D.Item 010008). An axItemInfo's ObjMgrFlags: low byte 01 parameter, 02 return, 10
+  property, 11 a property that can be written (a READ row of CompareMode is 11 too); 0x2000
+  VARIANT, 0x4000 IDispatch, 0x800 enum, 0x8000 by reference (a VARIANT* parameter, a return
+  through retval); on a property 0x40000 / 0x20000 for the get / put the interface has,
+  0x108000 on a dual interface (Range's Value2, not dual, lacks it) and 0x200 for lcid. Written
+  as the fewest big-endian bytes keeping the top bit clear (`2001`, `008002`, `168811`). The
+  method row's `ActiveXItemOrigIndex` is the VTABLE's parameter count, lcid and retval included
+  (Open 15 parameters -> 0x11); a void method has none. A VARIANT by value is coerced in (term
+  294912, dsw 2048), by reference wired as is (32768); an optional parameter left unwired
+  carries no term flag.
+- Measured: FileSystemObject's GetExtensionName and FileExists (t285); a Dictionary's
+  CompareMode written, Add(Key, Item) and Exists(Key) with VARIANT* keys, Count and CompareMode
+  read - "ALPHA" found only in text mode, so the write reached the object (t286). LabVIEW's
+  resave of both changes no ActiveX field. NI's Excel - Macro.vi read and composed back has
+  every ActiveX row identical to NI's and is executable (Excel - Write Table.vi stops at an
+  `Insert Into Array` with a disabled index, not at ActiveX). The reader writes the AIXML the
+  composer takes, the .NET types included.
+- Not measured: an ActiveX property with parameters (an Invoke Node calls it; a Property Node
+  refuses), a by-reference OUTPUT, a non-dual interface's member composed (its flags are from
+  NI's file only), ActiveX controls on the panel (CW graphs), and a .NET static member.
 
 ### Waveform Unbundle / Bundle Elements and Array Split / Replace Subarrays (2026-12-10)
 

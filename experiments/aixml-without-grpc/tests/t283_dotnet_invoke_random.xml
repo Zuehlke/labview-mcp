@@ -1,0 +1,13 @@
+<VI _name="DotNetInvokeRandom.vi" description="A .NET Invoke Node with parameters and a return value: System.Random(seed) constructed, Next(minValue, maxValue) - overload 1 of its methods without property accessors - called and its Int32 returned. The seed makes the value .NET's own: 66 for seed 42 in 0..100.">
+  <FreeLabel comment="Seeded random number from .NET" uid="4300" uid_parent="root"/>
+  <Control _name="seed" type="int32" value="42" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="minValue" type="int32" value="0" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="maxValue" type="int32" value="100" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="Constructor Node" target="Random" type="{DotNet}{System.Random, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089}" overload="1" signature="System.Int32" inputs="error in (no error):,Seed:4200.v" outputs="new reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{DotNet}" target="Next" overload="1" signature="System.Int32;System.Int32" returns="System.Int32" inputs="reference:4210.r,error in (no error):4210.e,minValue:4201.v,maxValue:4202.v" outputs="reference out:4211.r,error out:4211.e,Next:4211.n" uid="4211" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4211.r,error in (no error):4211.e" outputs="error out:4212.e" uid="4212" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4212.e" outputs="status:4213.s,code:4213.c" uid="4213" uid_parent="root"/>
+  <Indicator _name="value" type="int32" value="-1" inputs="value:4211.n" uid="4239" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="true" inputs="value:4213.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="-1" inputs="value:4213.c" uid="4241" uid_parent="root"/>
+</VI>

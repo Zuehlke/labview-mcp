@@ -2530,6 +2530,20 @@ class Reader:
                     el.set("event", tree.get("Label"))
         return el
 
+    @staticmethod
+    def dotnet_name(t):
+        """An item's .NET type as AIXML spells it (aixml2vi.dotnet_type): a mscorlib primitive or
+        System.Void by its short name, anything else by its assembly-qualified name."""
+        hx = t.findtext("dco/privDataList/SL__arrayElement/DotNetItemType") or ""
+        try:
+            aqn = bytes.fromhex(hx).decode("latin-1").rstrip("\0").strip()
+        except ValueError:
+            return ""
+        short = aqn.split(",")[0].strip()
+        if short in aixml2vi.DOTNET_PARAM_TYPES or short == "System.Void":
+            return short
+        return aqn
+
     def constructornode(self, node, parent_uid):
         """A .NET CONSTRUCTOR NODE, as NI's export writes it: target the constructed type
         (methName), type {DotNet} - {DotNetCore} for a .NET Core refnum, which pylabview keeps raw -
@@ -2588,7 +2602,7 @@ class Reader:
                 if f == 196617:
                     aqn = dnet_name(t)
                 elif f not in (196616,) and not self._is_out(t):
-                    sig.append(dnet_name(t).split(",")[0].strip())
+                    sig.append(self.dotnet_name(t))
             if aqn:
                 el.set("type", "{DotNet}{%s}" % aqn)
                 if (node.findtext("methCode") or "0").strip() not in ("", "0"):
@@ -4605,7 +4619,7 @@ class Reader:
     def propnode(self, node, parent_uid):
         cls = self._vi_server_class(node) or "?"
         el = self._node_el(node, parent_uid, "Property Node")
-        fields = []
+        fields, dnet = [], []
         for t in node.find("termList"):
             d = t.find("dco")
             if d is None:
@@ -4637,7 +4651,12 @@ class Reader:
                 out = bool(int(d.findtext("objFlags") or 0) & 1)
                 fields.append(("read+" if out else "write+") + escape(name))
                 self.term_owner[t.get("uid")] = (el, name, not out)
+                if cls == "DotNet":
+                    dnet.append(self.dotnet_name(t))
         el.set("fields", ",".join(fields))
+        if cls == "DotNet" and dnet:
+            # each field's .NET type, as aixml2vi.add_dotnet_node takes it back (2026-12-11)
+            el.set("dotnet", ";".join(dnet))
         link = self._implicit_link(node.find("ddo"))
         if link is not None:
             el.set("link", link)
@@ -4697,6 +4716,25 @@ class Reader:
                 # a typedef'd parameter is labelled on the type it wraps (Rotate's Axis on a
                 # SceneObject, the 3D Picture Control's VIs - the XControl sweep, 2026-10-22)
                 self.term_owner[t.get("uid")] = (el, self._field_name(tree) or "?", not out)
+        if cls == "DotNet":
+            # the overload, its parameters' and its return's .NET types, as aixml2vi.
+            # add_dotnet_node takes them back (2026-12-11): the return off the method's own row
+            sig, ret = [], None
+            for t in node.find("termList"):
+                d = t.find("dco")
+                if d is None or d.get("class") != "invokeItem":
+                    continue
+                f = int(d.findtext("objFlags") or 0)
+                if f == 196608:
+                    ret = self.dotnet_name(t)
+                elif not self._is_out(t) and f not in (65537,):
+                    sig.append(self.dotnet_name(t))
+            mc = (node.findtext("methCode") or "0").strip()
+            if mc not in ("", "0"):
+                el.set("overload", mc)
+            if sig:
+                el.set("signature", ";".join(sig))
+            el.set("returns", ret or "System.Void")
         return el
 
     @staticmethod

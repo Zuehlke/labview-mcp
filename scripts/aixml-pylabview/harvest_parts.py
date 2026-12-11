@@ -456,6 +456,18 @@ class Harvester:
         if ref is None:
             return
         rt = resolve_types(b, ref)
+        kind = {"DotNet": "dotnet", "AutoRef": "ax"}.get(rt[0].get("RefType") if rt else None)
+        if kind and node.find("ddo") is None:
+            # a .NET or ActiveX node: its rows are the CLASS's members, typed from the .NET type
+            # or the type library, not from a VI Server table - one template part per kind and
+            # node class, kept with a parameter row (an invoke node) or one property row
+            # (2026-12-11)
+            rows = [t for t in terms if t.find("dco") is not None and t.find("dco").get("class") in ("propItem", "invokeItem")]
+            if node.get("class") == "propNode" and len(rows) == 1:
+                self.save("node", "node/%sPropNode" % kind, source, node, resolve_types(b, node))
+            elif node.get("class") == "invokeNode" and len(rows) >= 4:
+                self.save("node", "node/%sInvokeNode" % kind, source, node, resolve_types(b, node))
+            return
         cname = ref_class(rt[0] if rt else None)
         if cname is None and rt and node.get("class") == "propNode":
             cname = aixml2vi.tag_class(rt[0], node.findtext("nodeName")) or aixml2vi.session_class(rt[0])

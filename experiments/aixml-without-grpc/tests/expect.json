@@ -3255,6 +3255,94 @@
    {
     "inputs": "",
     "outputs": {
+     "Meter": 7.5,
+     "failed": "False",
+     "code": 0
+    }
+   },
+   {
+    "inputs": "value=3",
+    "outputs": {
+     "Meter": 3,
+     "failed": "False",
+     "code": 0
+    }
+   }
+  ]
+ },
+ "t283_dotnet_invoke_random": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "value": 66,
+     "failed": "False",
+     "code": 0
+    }
+   },
+   {
+    "inputs": "seed=7;minValue=10;maxValue=20",
+    "outputs": {
+     "value": 13,
+     "failed": "False",
+     "code": 0
+    }
+   }
+  ]
+ },
+ "t284_dotnet_property_timer": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "read interval": 250,
+     "enabled": "True",
+     "failed": "False",
+     "code": 0
+    }
+   }
+  ]
+ },
+ "t285_activex_invoke_fso": {
+  "cases": [
+   {
+    "inputs": "path=C:\\Windows\\notepad.exe",
+    "outputs": {
+     "extension": "exe",
+     "exists": "True",
+     "failed": "False",
+     "code": 0
+    }
+   },
+   {
+    "inputs": "",
+    "outputs": {
+     "extension": "csv",
+     "exists": "False",
+     "failed": "False",
+     "code": 0
+    }
+   }
+  ]
+ },
+ "t286_activex_property_dictionary": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "exists": "True",
+     "count": 1,
+     "read mode": 1,
+     "failed": "False",
+     "code": 0
+    }
+   },
+   {
+    "inputs": "compare mode=0",
+    "outputs": {
+     "exists": "False",
+     "count": 1,
+     "read mode": 0,
      "failed": "False",
      "code": 0
     }

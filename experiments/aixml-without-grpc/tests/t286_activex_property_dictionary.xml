@@ -1,0 +1,22 @@
+<VI _name="ActiveXPropertyDictionary.vi" description="ActiveX Property Nodes written and read, and Invoke Nodes with VARIANT parameters, on the Microsoft Scripting Runtime's Dictionary: CompareMode written (an enum, 1 = text compare), Add(Key, Item), then Exists(probe) - true for a probe differing only in case when the compare mode reached the object - and Count and CompareMode read.">
+  <FreeLabel comment="Case-insensitive COM dictionary" uid="4300" uid_parent="root"/>
+  <Control _name="compare mode" type="int32" value="1" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="key" type="string" value="Alpha" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="probe" type="string" value="ALPHA" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Constant _name="Scripting.Dictionary" type="ref{ActiveX}{01=420B2830-E718-11CF-893D00A0C9054228;02=EE09B103-97E0-11CF-978F00A02463E06F;04=42C642C1-97E1-11CF-978F00A02463E06F;kind=2}" value="" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Node _name="Automation Open" inputs="error in (no error):,open new instance:,machine name:,Automation Refnum:4203.v" outputs="error out:4210.e,Automation Refnum:4210.r" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" type="{ActiveX}" fields="write+CompareMode" inputs="reference:4210.r,error in (no error):4210.e,CompareMode:4200.v" outputs="reference out:4211.r,error out:4211.e" uid="4211" uid_parent="root"/>
+  <Node _name="To Variant" inputs="anything:4201.v" outputs="variant:4220.k" uid="4220" uid_parent="root"/>
+  <Node _name="To Variant" inputs="anything:4201.v" outputs="variant:4221.i" uid="4221" uid_parent="root"/>
+  <Node _name="To Variant" inputs="anything:4202.v" outputs="variant:4222.p" uid="4222" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{ActiveX}" target="Add" inputs="reference:4211.r,error in (no error):4211.e,Key:4220.k,Item:4221.i" outputs="reference out:4212.r,error out:4212.e" uid="4212" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{ActiveX}" target="Exists" inputs="reference:4212.r,error in (no error):4212.e,Key:4222.p" outputs="reference out:4213.r,error out:4213.e,Exists:4213.x" uid="4213" uid_parent="root"/>
+  <Node _name="Property Node" type="{ActiveX}" fields="read+Count,read+CompareMode" inputs="reference:4213.r,error in (no error):4213.e" outputs="reference out:4214.r,error out:4214.e,Count:4214.c,CompareMode:4214.m" uid="4214" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4214.r,error in (no error):4214.e" outputs="error out:4215.e" uid="4215" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4215.e" outputs="status:4216.s,code:4216.c" uid="4216" uid_parent="root"/>
+  <Indicator _name="exists" type="bool" value="false" inputs="value:4213.x" uid="4237" uid_parent="root"/>
+  <Indicator _name="count" type="int32" value="-1" inputs="value:4214.c" uid="4238" uid_parent="root"/>
+  <Indicator _name="read mode" type="int32" value="-1" inputs="value:4214.m" uid="4239" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="true" inputs="value:4216.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="-1" inputs="value:4216.c" uid="4241" uid_parent="root"/>
+</VI>

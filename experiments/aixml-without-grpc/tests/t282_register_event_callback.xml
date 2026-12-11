@@ -1,11 +1,13 @@
-<VI _name="RegisterEventCallbackRun.vi" description="Register Event Callback on a .NET event, as NI's Passing Data to a .NET Event Callback.vi does: the DataWatcher of NI's EventExample.DLL constructed, its EventHappened event registered with NI's callback VI and a reference to the Meter knob as the user parameter, unregistered and closed again. No error means LabVIEW found the event and accepted the callback VI.">
+<VI _name="RegisterEventCallbackRun.vi" description="Register Event Callback on a .NET event, as NI's Passing Data to a .NET Event Callback.vi does: the DataWatcher of NI's EventExample.DLL constructed, its EventHappened event registered with NI's callback VI and a reference to the Meter knob as the user parameter, then DoubleValue written - which raises EventHappened, and the callback writes the value into Meter - unregistered and closed again. Meter reading the written value proves the event reached the callback.">
   <FreeLabel comment="Register a .NET event callback" uid="4300" uid_parent="root"/>
   <Indicator _name="Meter" type="double" value="0" inputs="value:" uid="4201" uid_parent="root"/>
   <Node _name="VI Server Reference" element="Meter" outputs="Meter:4202.m" uid="4202" uid_parent="root"/>
   <Node _name="Static VI Reference" target="Callback - EventHappened.vi" strict="true" outputs="value:4203.v" uid="4203" uid_parent="root"/>
   <Node _name="Constructor Node" target="DataWatcher" type="{DotNet}{EventExample.DataWatcher, EventExample, Version=1.0.1983.26250, Culture=neutral, PublicKeyToken=null}" inputs="error in (no error):" outputs="new reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
   <Node _name="Register Event Callback" event="EventHappened" inputs="event callback refnum:,error in (no error):4210.e,event source:4210.r,VI Ref:4203.v,Meter:4202.m" outputs="event callback refnum:4211.cb,error out:4211.e" uid="4211" uid_parent="root"/>
-  <Node _name="Unregister For Events" inputs="event registration refnum:4211.cb,error in:4211.e" outputs="error out:4212.e" uid="4212" uid_parent="root"/>
+  <Control _name="value" type="double" value="7.5" outputs="value:4205.v" uid="4205" uid_parent="root"/>
+  <Node _name="Property Node" type="{DotNet}" fields="write+DoubleValue" dotnet="System.Double" inputs="reference:4210.r,error in (no error):4211.e,DoubleValue:4205.v" outputs="reference out:,error out:4215.e" uid="4215" uid_parent="root"/>
+  <Node _name="Unregister For Events" inputs="event registration refnum:4211.cb,error in:4215.e" outputs="error out:4212.e" uid="4212" uid_parent="root"/>
   <Node _name="Close Reference" inputs="reference:4210.r,error in (no error):4212.e" outputs="error out:4213.e" uid="4213" uid_parent="root"/>
   <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4213.e" outputs="status:4214.s,code:4214.c" uid="4214" uid_parent="root"/>
   <Indicator _name="failed" type="bool" value="true" inputs="value:4214.s" uid="4240" uid_parent="root"/>
