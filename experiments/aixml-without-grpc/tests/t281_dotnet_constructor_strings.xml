@@ -1,0 +1,11 @@
+<VI _name="DotNetConstructorStrings.vi" description="A .NET Constructor Node with three String parameters, as in NI's Task Monitor Using .NET Objects.vi: System.Diagnostics.PerformanceCounter(categoryName, counterName, instanceName), overload 2 of Type.GetConstructors(). An unknown category is .NET's InvalidOperationException, LabVIEW's error 1172.">
+  <FreeLabel comment="Open a performance counter, close it" uid="4300" uid_parent="root"/>
+  <Control _name="categoryName" type="string" value="Processor" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="counterName" type="string" value="% Processor Time" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="instanceName" type="string" value="_Total" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="Constructor Node" target="PerformanceCounter" type="{DotNet}{System.Diagnostics.PerformanceCounter, System, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089}" overload="2" signature="System.String;System.String;System.String" inputs="error in (no error):,categoryName:4200.v,counterName:4201.v,instanceName:4202.v" outputs="new reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4210.r,error in (no error):4210.e" outputs="error out:4211.e" uid="4211" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4211.e" outputs="status:4212.s,code:4212.c" uid="4212" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="true" inputs="value:4212.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="-1" inputs="value:4212.c" uid="4241" uid_parent="root"/>
+</VI>

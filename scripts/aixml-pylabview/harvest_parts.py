@@ -611,6 +611,14 @@ class Harvester:
                 if len(e.find("termList")) > 6:
                     self.save("node", "node/constructorNode", source, e, resolve_types(b, e))
                 continue
+            if cls == "eventRegCallback" and not self.only_props:
+                # Register Event Callback: the callback refnum pair and the error pair
+                # (hGrowCItems), then one eventRegCBItem row each for the event source (labelled
+                # with the EVENT's name), the callback VI's strict reference and the user
+                # parameter - kept only with all three rows, the composer's template (2026-12-11)
+                if len(e.find("termList")) >= 7:
+                    self.save("node", "node/eventRegCallback", source, e, resolve_types(b, e))
+                continue
             if cls == "scriptNode" and not self.only_props:
                 # a script node (MATLAB script): a Formula Node's shape plus an error in and out
                 self.save("node", "node/scriptNode", source, e, resolve_types(b, e))

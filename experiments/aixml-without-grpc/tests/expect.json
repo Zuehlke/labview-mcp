@@ -3204,5 +3204,61 @@
     }
    }
   ]
+ },
+ "t280_dotnet_constructor": {
+  "cases": [
+   {
+    "inputs": "capacity=16",
+    "outputs": {
+     "failed": "False",
+     "code": 0
+    }
+   },
+   {
+    "inputs": "capacity=-1",
+    "outputs": {
+     "failed": "True",
+     "code": 1172
+    }
+   }
+  ]
+ },
+ "t281_dotnet_constructor_strings": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "failed": "False",
+     "code": 0
+    }
+   },
+   {
+    "inputs": "categoryName=No Such Category",
+    "outputs": {
+     "failed": "True",
+     "code": 1172
+    }
+   }
+  ]
+ },
+ "t282_register_event_callback": {
+  "knownDwarns": [
+   "Could not find space in ReferenceList"
+  ],
+  "inFolder": {
+   "from": "examples\\Connectivity\\Dot NET",
+   "search": [
+    "support"
+   ]
+  },
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "failed": "False",
+     "code": 0
+    }
+   }
+  ]
  }
 }

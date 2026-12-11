@@ -1,0 +1,14 @@
+<VI _name="RegisterEventCallbackRun.vi" description="Register Event Callback on a .NET event, as NI's Passing Data to a .NET Event Callback.vi does: the DataWatcher of NI's EventExample.DLL constructed, its EventHappened event registered with NI's callback VI and a reference to the Meter knob as the user parameter, unregistered and closed again. No error means LabVIEW found the event and accepted the callback VI.">
+  <FreeLabel comment="Register a .NET event callback" uid="4300" uid_parent="root"/>
+  <Indicator _name="Meter" type="double" value="0" inputs="value:" uid="4201" uid_parent="root"/>
+  <Node _name="VI Server Reference" element="Meter" outputs="Meter:4202.m" uid="4202" uid_parent="root"/>
+  <Node _name="Static VI Reference" target="Callback - EventHappened.vi" strict="true" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Node _name="Constructor Node" target="DataWatcher" type="{DotNet}{EventExample.DataWatcher, EventExample, Version=1.0.1983.26250, Culture=neutral, PublicKeyToken=null}" inputs="error in (no error):" outputs="new reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Register Event Callback" event="EventHappened" inputs="event callback refnum:,error in (no error):4210.e,event source:4210.r,VI Ref:4203.v,Meter:4202.m" outputs="event callback refnum:4211.cb,error out:4211.e" uid="4211" uid_parent="root"/>
+  <Node _name="Unregister For Events" inputs="event registration refnum:4211.cb,error in:4211.e" outputs="error out:4212.e" uid="4212" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4210.r,error in (no error):4212.e" outputs="error out:4213.e" uid="4213" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4213.e" outputs="status:4214.s,code:4214.c" uid="4214" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="true" inputs="value:4214.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="-1" inputs="value:4214.c" uid="4241" uid_parent="root"/>
+</VI>
+<?lvmcp fpclass uid="4201" class="stdKnob" rsrc="21008"?>

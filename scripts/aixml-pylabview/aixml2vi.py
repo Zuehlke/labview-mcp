@@ -1757,16 +1757,15 @@ def unverified_wire_type(tree):
         # since 2026-12-10; TCP and UDP were entries of the list below until then)
         if is_bare_refnum(tree):
             return None if bare_refnum_admitted(tree.get("RefType")) else "Refnum." + tree.get("RefType")
-        # DotNet: NOT measured - a composed Constructor Node loads with its items `{size}` insane
-        # (add_constructor); admitted only for the probe
+        # DotNet: Constructor Node (StringBuilder(Int32)) -> Close Reference ran, .NET's own error
+        # 1172 for a negative capacity, no insanity, once oMId named the class (t280, 2026-12-11)
         if tree.get("RefType") == "AutoRef":
             # ActiveX: Automation Open -> Close Reference on the Scripting Runtime ran (t279)
             return None if tree.find("Item") is not None else "Refnum.ActiveX"
         if tree.get("RefType") == "DotNet":
-            return None if tree.get("dNetTypeName") and os.environ.get("AIXML2VI_PROBE_DOTNET") \
-                else "Refnum.DotNet"
+            return None if tree.get("dNetTypeName") else "Refnum.DotNet"
         if tree.get("RefType") not in ("LVObjCtl", "VisaRef", "IVIRef", "UsrDefndTag", "UsrDefTagFlt", "TDMSFile", "UDClassInst",
-                                       "UserEvent", "EventReg", "Menu", "Queue", "ByteStream", "NotifierRef",
+                                       "UserEvent", "EventReg", "Callback", "Menu", "Queue", "ByteStream", "NotifierRef",
                                        "DataValueRef", "DataLog", "Occurrence"):
             # UsrDefined is a family of unrelated classes; only NI-TClk's session reference is
             # measured - niRFSA Get Session Reference -> Build Array -> niTClk Configure For
@@ -2356,7 +2355,8 @@ def out_key(el, tname):
     if el.tag == "Call" or (el.tag == "Node" and (el.get("_name") in ("Invoke Node", "Register For Events", "Property Node",
                                                                   "Call Parent Class Method", "Formula Node", "MATLAB script",
                                                                   "Call By Reference", "Call Library Function Node",
-                                                                  "Start Asynchronous Call", "Wait On Asynchronous Call")
+                                                                  "Start Asynchronous Call", "Wait On Asynchronous Call",
+                                                                  "Register Event Callback")
                                                   or unescape(el.get("_name") or "") in _prim_names())):
         # ...and a PRIMITIVE: Rotate Right With Carry's input and output are both `value`, and
         # keyed by name alone the wire in and the wire out met on one terminal - LabVIEW died
@@ -4097,20 +4097,72 @@ class Composer:
         """DNVA ("VI To Assembly Object Ref") in LIvi, one per .NET assembly a Constructor Node
         names: the qualified name is the assembly's name, version 0.0.0.0, culture and public key
         token, the path empty for an assembly from the GAC, and a VILSPathRef of thirteen empty
-        strings - as NI's Task Monitor Using .NET Objects.vi holds System. Whether LabVIEW needs
-        it is not measured: the node's `{size}` insanity came with and without it (2026-12-10)."""
+        strings - as NI's Task Monitor Using .NET Objects.vi holds System."""
         for aqn in sorted(getattr(self, "dotnet_assemblies", ())):
             parts = [x.strip() for x in aqn.split(",")]
             name = parts[0]
             kv = dict(x.split("=", 1) for x in parts[1:] if "=" in x)
+            token = kv.get("PublicKeyToken", "null")
+            dll = None
+            if token.lower() == "null":
+                # a PRIVATE assembly (no strong name, not in the GAC) is found by its FILE: NI's
+                # Passing Data to a .NET Event Callback.vi names EventExample.DLL with its real
+                # version, the absolute path and the path relative to the VI - looked for here
+                # beside the VI and in the search folders (2026-12-11)
+                dll = self.find_assembly(name)
+                if dll is None:
+                    raise Unsupported(".NET assembly %s: a private assembly (PublicKeyToken=null) is found by "
+                                      "its file - %s.dll beside the VI or in a search folder" % (name, name))
             rec = ET.SubElement(lvin, "DNVA", {"LinkSaveFlag": "0"})
             q = ET.SubElement(rec, "LinkSaveQualName")
-            for x in (name, "0.0.0.0", kv.get("Culture", "neutral"), kv.get("PublicKeyToken", "null")):
+            for x in (name, kv.get("Version", "0.0.0.0") if dll else "0.0.0.0", kv.get("Culture", "neutral"), token):
                 ET.SubElement(q, "String").text = x
-            ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": "0"})
-            vp = ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "1"})
-            for _ in range(13):
-                ET.SubElement(vp, "String")
+            if dll is None:
+                ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": "0"})
+                vp = ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "1"})
+                for _ in range(13):
+                    ET.SubElement(vp, "String")
+                continue
+            drive, rest = os.path.splitdrive(os.path.abspath(dll))
+            absolute = [drive.rstrip(":")] + [c for c in rest.split(os.sep) if c]
+            rel = resolve.link_ref(getattr(self, "caller_file", None) or dll, dll)
+
+            def path_ref(holder, tag, tp, comps):
+                pr = ET.SubElement(holder, tag, {"Ident": "PTH0", "TpVal": tp})
+                for c in comps:
+                    ET.SubElement(pr, "String").text = c or None
+            path_ref(rec, "LinkSavePathRef", "0", absolute)
+            path_ref(rec, "VILSPathRef", *rel)
+            # DNDA in the diagram's links, the objects that USE the private assembly - NI's
+            # example lists its Constructor Node and the event source row of its Register Event
+            # Callback; NI's Task Monitor, whose assembly is System's from the GAC, has none
+            users = sorted(set(getattr(self, "dotnet_users", {}).get(", ".join(parts[1:]), ())))
+            bdhp = self.main.find("LIbd/Section/BDHP")
+            if users and bdhp is not None:
+                d = ET.SubElement(bdhp, "DNDA", {"LinkSaveFlag": "0", "VILinkLibVersion": "1", "VILinkFieldA": "0",
+                                                  "VILinkField4": "2", "VILinkFieldB": "", "VILinkFieldC": "",
+                                                  "VILinkFieldD": "0", "TypedLinkFlags": "0"})
+                q2 = ET.SubElement(d, "LinkSaveQualName")
+                for x in (name, kv.get("Version", "0.0.0.0"), kv.get("Culture", "neutral"), token):
+                    ET.SubElement(q2, "String").text = x
+                path_ref(d, "LinkSavePathRef", "0", absolute)
+                ET.SubElement(d, "TypeDesc", {"TypeID": "0"})
+                ol = ET.SubElement(d, "LinkOffsetList")
+                for u in users:
+                    ET.SubElement(ol, "Offset").text = "0x%04X" % u
+                path_ref(d, "VILSPathRef", *rel)
+
+    def find_assembly(self, name):
+        """The file of a private .NET assembly `name`: <name>.dll beside the VI being written, or
+        in a search folder, the file name compared without case (NI ships EventExample.DLL)."""
+        dirs = [os.path.dirname(self.caller_file)] if getattr(self, "caller_file", None) else []
+        dirs += list(self.search_dirs or ())
+        for d in dirs:
+            if os.path.isdir(d):
+                for f in os.listdir(d):
+                    if f.lower() == name.lower() + ".dll":
+                        return os.path.join(d, f)
+        return None
 
     def write_typedef_links(self, lvin, path_ref, attrs):
         """VICC in LIvi per bound .ctl, TDCC in LIfp and LIbd naming its holders."""
@@ -9044,14 +9096,6 @@ class Composer:
         qualified name>}", overload= the index, signature= the parameters' .NET types separated by
         `;` (System.String ...: DOTNET_PARAM_TYPES), their names on the inputs in order. 2026-12-10."""
         self.check_attrs(el, ("target", "type", "overload", "signature", "_probew"))
-        if not os.environ.get("AIXML2VI_PROBE_DOTNET"):
-            # 2026-12-10: the node composed byte for byte as NI's (Task Monitor Using .NET
-            # Objects.vi), DNVA link and low dnetItemInfo uids included, still loads with its
-            # invokeItems `{size}` insane - a FATAL DAbort - once a wire touches the node, and the
-            # set of insane items changed between two loads of one file. Refused until that is
-            # understood; AIXML2VI_PROBE_DOTNET=1 composes it for the measurement
-            raise Unsupported("Constructor Node %s: a composed .NET Constructor Node loads FATALLY insane "
-                              "(InvokeItem {size}) - not composable yet (docs/aixml-backends.md)" % el.get("uid"))
         m = re.fullmatch(r"\{DotNet\}\{(.+)\}", el.get("type") or "", re.S)
         if m is None:
             raise Unsupported("Constructor Node %s: type=\"{DotNet}{<assembly-qualified name>}\" is needed "
@@ -9073,9 +9117,15 @@ class Composer:
         if got is None:
             raise Unsupported("no constructorNode part harvested")
         node, donor_types, src = got
-        for e, tree in zip(lvheap.typeid_elements(node), donor_types):
-            e.text = "TypeID(%d)" % self.heap_tid(lvheap.strip_label(tree))
+        # every terminal is typed below; the donor's own types (PerformanceCounter) are not
+        # registered, or they stay in the VI's type list unused
         ref = type_tree("ref{DotNet}{%s}" % aqn)
+        # oMId: the CONSOLIDATED index of the class's bare refnum type, as on a property or invoke
+        # node (_om_id). The part carried NI's 0006 - in NI's Task Monitor the bare
+        # PerformanceCounter refnum - and in a composed VI index 6 was any other type: every item
+        # then loaded FATALLY insane `InvokeItem {size}` once an output was wired, and unwired
+        # LabVIEW listed "Constructor Node: Invalid constructor" (2026-12-11; refused until then)
+        node.find("oMId").text = self._om_id_of(ref)
         tl, dl = node.find("termList"), node.find("dcoList")
         terms = list(tl)
         own, items = terms[:4], terms[4:]
@@ -9174,7 +9224,97 @@ class Composer:
         # the assemblies the node names, for write_dotnet_links: the class's and its parameters'
         self.dotnet_assemblies = getattr(self, "dotnet_assemblies", set())
         self.dotnet_assemblies.add(", ".join(x.strip() for x in aqn.split(",")[1:]))
+        self.dotnet_users = getattr(self, "dotnet_users", {})
+        self.dotnet_users.setdefault(", ".join(x.strip() for x in aqn.split(",")[1:]), []).append(int(node.get("uid")))
         self.report.append("Constructor Node %s (%d parameter(s), overload %d) <- %s" % (short, len(sig), ov, src))
+
+    def add_event_callback(self, el):
+        """REGISTER EVENT CALLBACK (eventRegCallback), cut from NI's Passing Data to a .NET Event
+        Callback.vi: the callback refnum pair and the error pair, then one eventRegCBItem row each
+        for the event source, the callback VI's reference and the user parameter. WHICH event is
+        registered is the source row's LABEL - the event's name on a copy of the source's refnum
+        type (`EventHappened` on the DataWatcher refnum) - written by event=; the rows' other types
+        are the wires': a strictly typed VI refnum (Static VI Reference strict="true") into VI Ref,
+        anything into the user parameter, labelled with its terminal's name. oMId names the
+        source's class as on a Constructor Node. The callback refnum is a Callback refnum `Event
+        Callback`, labelled on the input as NI's node has it. Composed and checked loading and
+        registering on NI's DataWatcher (t282, 2026-12-11)."""
+        self.check_attrs(el, ("event",))
+        event = unescape(el.get("event") or "")
+        if not event:
+            raise Unsupported("Register Event Callback %s: event= names the event to register" % el.get("uid"))
+        ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
+        fixed = ("event callback refnum", "error in (no error)", "event source", "VI Ref")
+        insd = dict(ins)
+        src = self.net_type.get(insd.get("event source") or "")
+        src = typedef_inner(src) if src is not None else None
+        if src is None or src.get("RefType") not in ("DotNet", "AutoRef"):
+            raise Unsupported("Register Event Callback %s: event source must be wired from a .NET or "
+                              "ActiveX refnum" % el.get("uid"))
+        vref = self.net_type.get(insd.get("VI Ref") or "")
+        if vref is None or not [f for f in fields(typedef_inner(vref)) if f.get("Type") == "Function"]:
+            raise Unsupported("Register Event Callback %s: VI Ref must be wired from a strictly typed VI "
+                              "reference (Static VI Reference strict=\"true\")" % el.get("uid"))
+        users = [(t, n) for t, n in ins if t not in fixed]
+        if len(users) != 1 or not users[0][1]:
+            raise Unsupported("Register Event Callback %s: exactly one wired user parameter is composable "
+                              "(the part's three rows)" % el.get("uid"))
+        uname, unet = users[0]
+        utype = self.net_type.get(unet)
+        if utype is None:
+            raise Unsupported("Register Event Callback %s: the user parameter's wire has no type" % el.get("uid"))
+        got = self.instantiate("node/eventRegCallback", own_uid=el.get("uid"))
+        if got is None:
+            raise Unsupported("no eventRegCallback part harvested")
+        node, _, src_ = got
+        diag = self.diag_of(el)
+        uid = el.get("uid")
+        cb = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "Callback", "Ident": "Event Callback",
+                                     "FirstClient": "0", "Format": "inline"})
+
+        def labelled(tree, label):
+            t = copy.deepcopy(lvheap.strip_label(tree))
+            if label:
+                t.set("Label", label)
+            return t
+        own = {65536: ("event callback refnum", labelled(cb, "event callback refnum"), False),
+               262145: ("event callback refnum", cb, True),
+               131072: ("error in (no error)", labelled(type_tree(self.ERROR_CLUSTER_TYPE), "error in (no error)"), False),
+               524289: ("error out", labelled(type_tree(self.ERROR_CLUSTER_TYPE), "error out"), True)}
+        rows = {131072: ("event source", labelled(src, event)),
+                524288: ("VI Ref", labelled(typedef_inner(vref), "VI Ref")),
+                1048576: (uname, labelled(utype, uname))}
+        for t in node.find("termList"):
+            d = t.find("dco")
+            f = int(d.findtext("objFlags") or 0)
+            if d.get("class") == "hGrowCItem" and f in own:
+                name, tree, out = own[f]
+                d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+                self.ends[(uid, out_key(el, name) if out else name)] = (t.get("uid"), diag)
+                if out:
+                    net = dict(outs).get(name)
+                    if net:
+                        self.net_type[net] = cb if name != "error out" else type_tree(self.ERROR_CLUSTER_TYPE)
+            elif d.get("class") == "eventRegCBItem" and f in rows:
+                name, tree = rows[f]
+                d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+                self.ends[(uid, name)] = (t.get("uid"), diag)
+                if f == 131072 and src.get("RefType") == "DotNet":
+                    # the source row USES the class's assembly: DNDA names it (write_dotnet_links)
+                    asm = ", ".join(x.strip() for x in (src.get("dNetTypeName") or "").split(",")[1:])
+                    self.dotnet_users = getattr(self, "dotnet_users", {})
+                    self.dotnet_users.setdefault(asm, []).append(int(d.get("uid")))
+            else:
+                raise Unsupported("Register Event Callback %s: an unknown row in the part" % uid)
+        for e in node.iter("typeDesc"):
+            e.attrib.pop("_t", None)
+        node.find("oMId").text = self._om_id_of(src)
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((0, 0, b[2] - b[0], b[3] - b[1]))
+        diag.nodes.append(node)
+        diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
+        diag.placed.append((node, el))
+        self.report.append("Register Event Callback %s <- %s" % (event, src_))
 
     # a Python Node's fixed terminals in its part's order (NI's PythonNode_AddTwoIntegers.vi)
     PYTHON_FIXED = ("session in", "session out", "module path", None, "function name", None,
@@ -14818,6 +14958,8 @@ class Composer:
                     self.add_python_node(e)
                 elif e.tag == "Node" and nm == "Constructor Node":
                     self.add_constructor(e)
+                elif e.tag == "Node" and nm == "Register Event Callback":
+                    self.add_event_callback(e)
                 elif e.tag == "Node" and nm == "Decimate 1D Array":
                     self.add_decimate(e)
                 elif e.tag == "Node" and nm in ("Call By Reference", "Start Asynchronous Call", "Wait On Asynchronous Call"):

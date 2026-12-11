@@ -262,8 +262,18 @@ def run_test(name, expect, out_dir, stamp):
             if mcode != 0:
                 results.append((name, "MEMBER FAILED", "%s: %s" % (m, mlog.strip().splitlines()[-1] if mlog.strip() else "")))
                 return results
+    search = list(expect[name].get("search", ()))
+    fol = expect[name].get("inFolder")
+    if fol:
+        # composed INTO a copy of an installation folder: NI's .NET event example with its
+        # private assembly (EventExample.DLL) and its callback VI (t282) - `search` there are
+        # subfolders of the copy
+        dst = os.path.join(out_dir, "%s_%s" % (name, stamp))
+        shutil.copytree(os.path.join(os.path.dirname(lv_exe()), fol["from"]), dst)
+        vi = os.path.join(dst, "%s.vi" % name)
+        search += [os.path.join(dst, d) for d in fol.get("search", ())]
     log_before = len(dwarn_lines())
-    code, log = compose(src, vi, expect[name].get("search", ()), expect[name].get("lvVersion"))
+    code, log = compose(src, vi, search, expect[name].get("lvVersion"))
     if code != 0:
         results.append((name, "COMPOSE FAILED", log.splitlines()[-1] if log else ""))
         return results
@@ -322,8 +332,13 @@ def run_test(name, expect, out_dir, stamp):
     bad = insanities(vi)
     steps = {p.split(":")[0] for c in cases for p in (c.get("post") or "").split(";") if p}
     posted = tuple(x for k in steps for x in POSTED_DWARNS.get(k, ()))
+    # a test's own known DWarn, named in expect.json `knownDwarns` with the finding it stands for:
+    # t282 needs NI's Meter KNOB (its callback VI takes a knob reference), and a composed knob
+    # with a control reference logs "Could not find space in ReferenceList" on load - the knob
+    # part's, not the node under test (2026-12-11, docs/aixml-backends.md)
+    known = tuple(expect[name].get("knownDwarns", ()))
     extra = [re.sub(r"0x[0-9A-F]{8}", "", l) for l in dwarn_lines()[log_before:]
-             if not any(x in l for x in EXPECTED_DWARNS + posted)]
+             if not any(x in l for x in EXPECTED_DWARNS + posted + known)]
     if extra:
         status += " dwarn:%d" % len(extra)
         verdicts.append("first unexpected DWarn: %s" % extra[0][:120])

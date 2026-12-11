@@ -2524,6 +2524,10 @@ class Reader:
                 tree = self.tid_tree(t)
                 nm = item_roles.get(f) or (tree.get("Label") if tree is not None else None) or "User Parameter"
                 self.term_owner[t.get("uid")] = (el, nm, True)
+                if f == 131072 and tree is not None and tree.get("Label"):
+                    # WHICH event: the source row's label (`EventHappened`), as the composer
+                    # takes it back (2026-12-11)
+                    el.set("event", tree.get("Label"))
         return el
 
     def constructornode(self, node, parent_uid):
@@ -2565,6 +2569,32 @@ class Reader:
             last = name
             self.term_owner[t.get("uid")] = (el, name, not out)
         el.set("type", "{%s}" % (dotnet or "DotNet"))
+        # the class and the overload, as the composer takes them back (aixml2vi.add_constructor,
+        # 2026-12-11): the assembly-qualified name off the constructor's own item, the overload's
+        # index (methCode, absent for 0) and the parameters' .NET types off their input items
+        def dnet_name(t):
+            hx = t.findtext("dco/privDataList/SL__arrayElement/DotNetItemType") or ""
+            try:
+                return bytes.fromhex(hx).decode("latin-1").rstrip("\0")
+            except ValueError:
+                return ""
+        if (dotnet or "DotNet") == "DotNet":
+            sig, aqn = [], ""
+            for t in node.find("termList"):
+                d = t.find("dco")
+                if d is None or d.get("class") != "invokeItem":
+                    continue
+                f = int(d.findtext("objFlags") or 0)
+                if f == 196617:
+                    aqn = dnet_name(t)
+                elif f not in (196616,) and not self._is_out(t):
+                    sig.append(dnet_name(t).split(",")[0].strip())
+            if aqn:
+                el.set("type", "{DotNet}{%s}" % aqn)
+                if (node.findtext("methCode") or "0").strip() not in ("", "0"):
+                    el.set("overload", node.findtext("methCode").strip())
+                if sig:
+                    el.set("signature", ";".join(sig))
         return el
 
     def sharedvariable(self, node, parent_uid):

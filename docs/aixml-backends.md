@@ -3760,31 +3760,54 @@ builder for them yet.
   changed answers -2147221164 (class not registered) - so the object is really created. NI
   lists the type library in `AXVT` (LIvi) and `AXDT` (LIbd, offsets of the ActiveX Property
   and Invoke Nodes only); ActiveX Property and Invoke Nodes are not composable yet.
-- **.NET Constructor Node - NOT composable.** The type is spelled `ref{DotNet}{<assembly-
-  qualified name>}` (VCTP keeps the Version zeroed), the overload is `methCode`, the index in
-  .NET's `Type.GetConstructors()` (2 for PerformanceCounter(string, string, string), checked
-  against .NET's own order), and NI holds a `DNVA` link per assembly in LIvi (none for
-  mscorlib). Composed, every invokeItem loads `{size}` insane, a FATAL DAbort - also a
-  composition of NI's own PerformanceCounter node whose heap XML, normalised for uids, type
-  numbers and position, is IDENTICAL to NI's. Measured on 2026-12-10, correcting what this
-  paragraph said earlier the same day:
-  - LabVIEW checks the node only when an OUTPUT is wired (new reference or error out); with
-    only an input wired, or nothing, it loads clean. So "nine unwired copies loaded clean" and
-    the item-width scan proved nothing - they were never checked.
-  - NI's Task Monitor renumbered as the composer numbers (term before DCO, dnetItemInfo high)
-    loads sane and executable: the uids are not the cause, and the "low dnetItemInfo uid" the
-    composer gave the items was no cure (removed).
-  - Not the font table either (the composed file with NI's 15 px Segoe UI instead of 13 px
-    stayed insane), not compiled code (NI's example is source-only too), not labels on the
-    node's own terminals (now written as NI's), and NI has no .NET link in LIbd.
-  - Swapped one at a time into the composed file, still insane: NI's whole font table (order
-    included), `InlinableDiagram` 0 for 1, `PrefExecSyst` 0 for -1, `InStBit4`. Still
-    different and not tried: the wires' `lastSignalKind` and `state` (NI 368 / -15824 / -31920
-    and state 33 on its constructor's wires, the composer 304 / 266 and state 1).
-  So the difference sits outside the node, somewhere in the rest of the composed VI; the next
-  step is a bisection from NI's file down. Refused (`AIXML2VI_PROBE_DOTNET=1` composes it;
-  `tests/probe_dotnet_constructor.xml`). Register Event Callback stays open too: the reader does
-  not yet carry WHICH event a node registers, and the callback VI needs the event's data type.
+- **.NET Constructor Node** - the type is spelled `ref{DotNet}{<assembly-qualified name>}`
+  (VCTP keeps the Version zeroed), the overload is `methCode`, the index in .NET's
+  `Type.GetConstructors()` (2 for PerformanceCounter(string, string, string), checked against
+  .NET's own order), and NI holds a `DNVA` link per assembly in LIvi (none for mscorlib). This
+  paragraph said "NOT composable" until 2026-12-11: composed, every invokeItem loaded `{size}`
+  insane, a FATAL DAbort, once an output was wired. Composable since; see the section below.
+
+### .NET Constructor Node and Register Event Callback composable (2026-12-11)
+
+- **The constructor's insanity was `oMId`.** The node's `oMId` is the CONSOLIDATED index of the
+  class's bare refnum type in the VI's VCTP, as on a property or invoke node (`_om_id`). The part
+  carried NI's `0006` - in NI's Task Monitor the bare PerformanceCounter refnum - and in every
+  composed VI index 6 was some other type. LabVIEW's own save of a composed, unwired constructor
+  showed it: `oMId` rewritten to the class's index, and its Error List read "Constructor Node:
+  Invalid constructor" (the unwired node had looked clean because LabVIEW checks it only with an
+  output wired). With `oMId` computed, StringBuilder(Int32) runs and a negative capacity
+  answers .NET's error 1172 (t280); PerformanceCounter(String, String, String) likewise, an
+  unknown category 1172 (t281).
+- What the bisection of 2026-12-10 had excluded stays excluded: font table, LVSR flags, uids,
+  compiled code, terminal labels. A detour: a BDEx block whose count did not match the LIbd
+  records made the insanity vanish - because LabVIEW then does not load the diagram at all
+  ("error of type 200" in exec state, see `typedef-constants.md` section 3c). A sane-looking
+  probe must be checked with `lvai_exec_state` before its sanity counts.
+- The donor's own types are no longer registered (they stayed in the VI's type list unused),
+  and the reader writes the class, `overload` and `signature` back (round trip of t281 composed).
+- **A private assembly** (PublicKeyToken=null) is linked by its FILE, as NI's Passing Data to a
+  .NET Event Callback.vi holds EventExample.DLL: DNVA in LIvi with the real version, the absolute
+  path and the path relative to the VI, and DNDA in LIbd listing the objects that use it (the
+  Constructor Node and the event source row of Register Event Callback). The composer looks for
+  `<name>.dll` beside the VI and in the search folders and refuses without it. A GAC assembly
+  keeps the old DNVA (path empty) and no DNDA, as NI's Task Monitor holds System.
+- **Register Event Callback** (eventRegCallback, part from NI's Passing Data to a .NET Event
+  Callback.vi): the callback refnum pair, the error pair, then one row each for the event source,
+  the callback VI's reference and the user parameter. WHICH event is the source row's LABEL - the
+  event's name on a copy of the source's refnum type - spelled `event="EventHappened"` in AIXML
+  (the reader writes it). The other rows take the wires' types: a strictly typed VI refnum into
+  `VI Ref`, anything into the user parameter (labelled with its terminal name). `oMId` names the
+  source's class. Suite t282 composes it INTO a copy of NI's `Dot NET` example folder (selftest
+  `inFolder`), registers EventHappened with NI's callback VI and the Meter knob's reference,
+  unregisters and closes: no error. NOT measured: that the event reaches the callback (firing it
+  needs a .NET Property Node, not composable yet), an ActiveX event source (admitted, untested),
+  and a node without a user parameter (refused). A .NET refnum composes on a WIRE only: as a
+  panel control or a constant it is still refused ("no data object for type Refnum").
+- t282 logs one DWarn on load, "Could not find space in ReferenceList". It is the KNOB, not the
+  node: a composed knob (stdKnob, meter look) with a control reference logs it alone, the knob
+  without a reference and a plain numeric with one do not, and NI's example loads clean. The
+  knob part differs from NI's in image resource ids and part flags; not resolved. t282 names the
+  DWarn in expect.json `knownDwarns`.
 
 ### Waveform Unbundle / Bundle Elements and Array Split / Replace Subarrays (2026-12-10)
 

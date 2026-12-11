@@ -1,0 +1,78 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="node" key="node/eventRegCallback" source="&lt;labview&gt;\examples/Connectivity/Dot NET/Passing Data to a .NET Event Callback.vi"><types><TypeDesc Type="Refnum" RefType="Callback" Ident="Event Callback" FirstClient="0" Format="inline" Label="event callback refnum" /><TypeDesc Type="Refnum" RefType="Callback" Ident="Event Callback" FirstClient="0" Format="inline" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Refnum" RefType="DotNet" dNetFlags="0x00" dNetTypeName="EventExample.DataWatcher, EventExample, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null" Format="inline" Label="EventHappened" /><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0002" HasItem="0" Format="inline" Label="VI Ref"><TypeDesc Type="Function" FuncFlags="0x0" Pattern="0x60" HasThrall="0" Format="inline"><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0020" HasItem="0" Format="inline" Label="Meter" ref.Flags="0x0000"><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="Event Data" ref.Flags="0x0000"><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="dValue" /></TypeDesc><TypeDesc Type="Refnum" RefType="DotNet" dNetFlags="0x00" dNetTypeName="EventExample.DataWatcher, EventExample, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null" Format="inline" Label="Control Ref" ref.Flags="0x0000" /><TypeDesc Type="Cluster" Format="inline" Label="Event Common Data" ref.Flags="0x0000"><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="Event Source" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Event Type" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Time Stamp" /></TypeDesc></TypeDesc></TypeDesc><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0020" HasItem="0" Format="inline" Label="Meter"><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" /></TypeDesc></types><heap><SL__arrayElement class="eventRegCallback" uid="91">
+        <termList elements="7">
+          <SL__arrayElement class="term" uid="97">
+            <objFlags>1</objFlags>
+            <dco class="hGrowCItem" uid="98">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(55)</typeDesc>
+              <termBounds>(0, 0, 9, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="100">
+            <dco class="hGrowCItem" uid="101">
+              <objFlags>262145</objFlags>
+              <typeDesc>TypeID(56)</typeDesc>
+              <termBounds>(0, 131, 9, 144)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="103">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="104">
+              <objFlags>131072</objFlags>
+              <typeDesc>TypeID(57)</typeDesc>
+              <termBounds>(9, 0, 18, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="106">
+            <dco class="hGrowCItem" uid="107">
+              <objFlags>524289</objFlags>
+              <typeDesc>TypeID(58)</typeDesc>
+              <termBounds>(9, 131, 18, 144)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="109">
+            <objFlags>32768</objFlags>
+            <dco class="eventRegCBItem" uid="110">
+              <objFlags>131072</objFlags>
+              <typeDesc>TypeID(59)</typeDesc>
+              <termBounds>(18, 0, 34, 144)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="112">
+            <objFlags>32768</objFlags>
+            <dco class="eventRegCBItem" uid="113">
+              <objFlags>524288</objFlags>
+              <typeDesc>TypeID(60)</typeDesc>
+              <termBounds>(34, 0, 50, 144)</termBounds>
+              <code>FF</code>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="115">
+            <objFlags>32768</objFlags>
+            <dco class="eventRegCBItem" uid="116">
+              <objFlags>1048576</objFlags>
+              <typeDesc>TypeID(61)</typeDesc>
+              <termBounds>(50, 0, 66, 144)</termBounds>
+              <code>FF</code>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(296, 178, 363, 322)</bounds>
+        <shortCount>8</shortCount>
+        <clumpNum>131075</clumpNum>
+        <dcoList elements="3">
+          <SL__arrayElement uid="110" />
+          <SL__arrayElement uid="113" />
+          <SL__arrayElement uid="116" />
+          </dcoList>
+        <permDCOList elements="4">
+          <SL__arrayElement uid="98" />
+          <SL__arrayElement uid="101" />
+          <SL__arrayElement uid="104" />
+          <SL__arrayElement uid="107" />
+          </permDCOList>
+        <nodeName>"Reg Event Callback"</nodeName>
+        <oMId>0007</oMId>
+        </SL__arrayElement>
+      </heap></part>
