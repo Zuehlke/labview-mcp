@@ -230,4 +230,49 @@ public sealed class AddToClassFileRouteTests : IDisposable
         Assert.Equal([a], OwnerMembershipFileRoute.DropProjectEntries(project, Path.Combine(root, "C", "C.lvclass"), [a]));
         Assert.DoesNotContain("A.vi", File.ReadAllText(project));
     }
+
+    /// <summary>
+    /// The real `.lvproj` of the ATM P/C OO run 3 (2026-12-11) as it was before
+    /// `lvai_add_to_library scope=private` took its last two SubVIs on this route: LabVIEW's route
+    /// had taken the other 7. The drop left `SubVIs` as an empty open/close pair. A folder that
+    /// was empty before (`Keep`, added here) is the user's and must stay.
+    /// </summary>
+    [Fact]
+    public void A_project_folder_this_drop_empties_goes_with_its_entries()
+    {
+        var root = Path.Combine(_dir, "atm3");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "ATM.lvlib"), "<?xml version='1.0'?><Library LVVersion=\"26008000\"/>");
+        var project = Path.Combine(root, "ATM PC OO 3.lvproj");
+        const string tests = "\t\t<Item Name=\"Tests\" Type=\"Folder\">\r\n" +
+                             "\t\t\t<Item Name=\"Run ATM Tests.vi\" Type=\"VI\" URL=\"../Tests/Run ATM Tests.vi\"/>\r\n" +
+                             "\t\t\t<Item Name=\"Write Accounts Fixture.vi\" Type=\"VI\" URL=\"../Tests/Write Accounts Fixture.vi\"/>\r\n" +
+                             "\t\t</Item>\r\n";
+        const string keep = "\t\t<Item Name=\"Keep\" Type=\"Folder\">\r\n\t\t</Item>\r\n";
+        File.WriteAllText(project, "﻿<?xml version='1.0' encoding='UTF-8'?>\r\n<Project Type=\"Project\" LVVersion=\"26008000\">\r\n" +
+                                   "\t<Item Name=\"My Computer\" Type=\"My Computer\">\r\n" +
+                                   "\t\t<Property Name=\"specify.custom.address\" Type=\"Bool\">false</Property>\r\n" +
+                                   "\t\t<Item Name=\"SubVIs\" Type=\"Folder\">\r\n" +
+                                   "\t\t\t<Item Name=\"Pressed Button Index.vi\" Type=\"VI\" URL=\"../SubVIs/Main/Pressed Button Index.vi\"/>\r\n" +
+                                   "\t\t\t<Item Name=\"Set Controls Disabled.vi\" Type=\"VI\" URL=\"../SubVIs/UI/Set Controls Disabled.vi\"/>\r\n" +
+                                   "\t\t</Item>\r\n" + tests + keep +
+                                   "\t\t<Item Name=\"Accounts.txt\" Type=\"Document\" URL=\"../Accounts.txt\"/>\r\n" +
+                                   "\t\t<Item Name=\"ATM.lvlib\" Type=\"Library\" URL=\"../ATM.lvlib\"/>\r\n" +
+                                   "\t\t<Item Name=\"Automatic Teller Machine (ATM).vi\" Type=\"VI\" URL=\"../Automatic Teller Machine (ATM).vi\"/>\r\n" +
+                                   "\t\t<Item Name=\"Dependencies\" Type=\"Dependencies\"/>\r\n" +
+                                   "\t\t<Item Name=\"Build Specifications\" Type=\"Build\"/>\r\n" +
+                                   "\t</Item>\r\n</Project>\r\n");
+        string[] items = [Path.Combine(root, "SubVIs", "Main", "Pressed Button Index.vi"),
+                          Path.Combine(root, "SubVIs", "UI", "Set Controls Disabled.vi")];
+
+        var folders = new List<string>();
+        Assert.Equal(items, OwnerMembershipFileRoute.DropProjectEntries(project, Path.Combine(root, "ATM.lvlib"), items, folders));
+
+        Assert.Equal(["SubVIs"], folders);
+        var after = File.ReadAllText(project);
+        Assert.DoesNotContain("SubVIs", after);
+        Assert.Contains("<Property Name=\"specify.custom.address\" Type=\"Bool\">false</Property>\r\n" + tests + keep, after);
+        Assert.StartsWith("﻿<?xml", after);
+        Assert.NotNull(XDocument.Parse(after.TrimStart('﻿')).Root);
+    }
 }

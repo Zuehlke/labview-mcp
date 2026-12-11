@@ -277,7 +277,8 @@ LabVIEW's route, and the project was closed. `Inner.vi` and `Use.vi` both call `
 - The callers are the scan of §6, `found` and `notInProject` alike. In the files both can be
   rewritten, where LabVIEW's route relinks only what the project loads. A `protected` caller is
   never written, and `relinkCallers: false` rewrites no caller.
-- The answer has `callersRewritten`, `membersRelabelled` and `projectEntriesDropped`.
+- The answer has `callersRewritten`, `membersRelabelled`, `projectEntriesDropped` and
+  `projectFoldersRemoved` (a project folder the drop emptied, §10).
   `projectEntriesToRemove` names any item the project still lists on its own (one in a project
   folder, for example).
 
@@ -429,6 +430,17 @@ a library's API and its private subVIs in two calls. A `SubVIs` folder holding b
 only by the pair, and `ProjectFolderLedger` recorded a folder only when ONE call took all its
 entries - so the sweep left it. The ledger now counts every item the library calls of this server
 took over in the project, until the next close sweep.
+
+**...and the FILE route removes a folder it empties itself** (run 3, 2026-12-11). The ledger above
+covers LabVIEW's route only: it records at the call and removes at the close sweep, and only
+LabVIEW's self-closing `<Item ... Type="Folder"/>` form. In run 3 `lvai_create_library` took 7 of a
+`SubVIs` folder's 9 VIs on LabVIEW's route, then `lvai_add_to_library scope=private` took the last 2
+on the file route. `DropProjectEntries` removed their lines and left the folder as an empty
+open/close pair. No close followed, so nothing swept it; the orchestrator removed it by hand.
+Since then the file route removes a folder that is empty only BECAUSE of its own drop (and a parent
+emptied with it), and names it under `projectFoldersRemoved`. A folder that was empty before the
+call is a user's and stays. Run 2's report called the empty folder "fixed the same day"; that fix
+was LabVIEW's route only.
 
 **A class that joined a library is "moved", not "missing".** The close's `projectRewrite` read only
 `Type="VI"` members of the project's libraries (`LvClass.OwnedMemberPaths`), so two classes added

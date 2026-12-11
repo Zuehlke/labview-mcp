@@ -125,8 +125,9 @@ internal static class OwnerMembershipFileRoute
             // OwnerXmlEdit.Bytes keeps the BOM and line endings it read
             File.WriteAllBytes(owner.Path, OwnerXmlEdit.Bytes(loaded with { Content = ownerText }));
             foreach (var (edit, rebuilt, _) in composed) File.Copy(rebuilt, edit.Path, overwrite: true);
+            var foldersEmptied = new List<string>();
             var dropped = request.ProjectPath is { } p2 && File.Exists(p2)
-                ? DropProjectEntries(p2, ownerPath, request.Items) : [];
+                ? DropProjectEntries(p2, ownerPath, request.Items, foldersEmptied) : [];
 
             var saved = OwnerFile.Read(ownerPath);
             var placed = new JsonObject();
@@ -163,6 +164,7 @@ internal static class OwnerMembershipFileRoute
                 ["membersRelabelled"] = Of("member"),
                 ["siblingLinks"] = composed.Sum(c => c.Answer?["siblingLinks"]?.GetValue<int>() ?? 0),
                 ["projectEntriesDropped"] = Names(verified ? dropped : []),
+                ["projectFoldersRemoved"] = Names(verified ? foldersEmptied : []),
                 ["problems"] = Names(problems),
                 ["filesChanged"] = Names(verified
                     ? originals.Select(o => o.Path).Where(p => p != request.ProjectPath || dropped.Count > 0)
@@ -219,16 +221,24 @@ internal static class OwnerMembershipFileRoute
     /// save of the project does (`movedIntoLibraryOrClass`, measured 2026-12-06 for a class and a
     /// library). Only a flat, self-closing VI line whose URL resolves to an item goes; anything
     /// else stays. Text level, every other byte kept. Answers the paths whose entries were dropped.
+    /// A FOLDER THIS DROP EMPTIED goes too, and its name is added to <paramref name="foldersRemoved"/>:
+    /// measured 2026-12-11 (ATM P/C OO run 3), LabVIEW's route of lvai_create_library had taken 7 of
+    /// a `SubVIs` folder's 9 VIs, this route dropped the last 2 and left the folder as an empty
+    /// open/close pair - the close sweep's ledger never saw it (no close followed, and it removes
+    /// only LabVIEW's self-closing form). A folder that was empty BEFORE is a user's and stays.
     /// </summary>
-    internal static List<string> DropProjectEntries(string projectPath, string ownerPath, IReadOnlyList<string> items)
+    internal static List<string> DropProjectEntries(string projectPath, string ownerPath, IReadOnlyList<string> items,
+        List<string>? foldersRemoved = null)
     {
         var dropped = new List<string>();
         if (!OwnerChainPaths(ownerPath).Any(o => OwnerMemoryGuard.Lists(projectPath, o))) return dropped;
         var (text, style) = LvTextFile.Read(projectPath);
         var directory = Path.GetFullPath(projectPath);
-        var kept = new List<string>();
-        foreach (var line in text.Split('\n'))
+        var lines = text.Split('\n');
+        var kept = new List<(string Line, int Index)>();
+        for (var index = 0; index < lines.Length; index++)
         {
+            var line = lines[index];
             var m = System.Text.RegularExpressions.Regex.Match(line,
                 "^\\s*<Item Name=\"[^\"]*\" Type=\"VI\" URL=\"([^\"<]+)\"/>\\s*$");
             if (m.Success)
@@ -241,9 +251,28 @@ internal static class OwnerMembershipFileRoute
                     continue;
                 }
             }
-            kept.Add(line);
+            kept.Add((line, index));
         }
-        if (dropped.Count > 0) LvTextFile.Write(projectPath, string.Join('\n', kept), style);
+        if (dropped.Count == 0) return dropped;
+
+        // An open folder line now directly followed by its close line, where the two were NOT
+        // adjacent before, was emptied by this drop; repeated, so a parent emptied with it goes too.
+        var folderOpen = new System.Text.RegularExpressions.Regex("^\\s*<Item Name=\"([^\"]*)\" Type=\"Folder\">\\s*$");
+        var close = new System.Text.RegularExpressions.Regex("^\\s*</Item>\\s*$");
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            for (var k = 0; k + 1 < kept.Count; k++)
+            {
+                var open = folderOpen.Match(kept[k].Line);
+                if (!open.Success || !close.IsMatch(kept[k + 1].Line) || kept[k + 1].Index == kept[k].Index + 1) continue;
+                foldersRemoved?.Add(System.Net.WebUtility.HtmlDecode(open.Groups[1].Value));
+                kept.RemoveRange(k, 2);
+                changed = true;
+                break;
+            }
+        }
+        LvTextFile.Write(projectPath, string.Join('\n', kept.Select(k => k.Line)), style);
         return dropped;
     }
 
