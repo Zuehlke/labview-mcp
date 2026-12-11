@@ -142,3 +142,9 @@ primResID	name	seen	primIndex
 1215	Hyperbolic Cosine	1	
 23779	Open Variable Connection	2	
 23782	Write Variable	1	
+# the waveform arithmetic WITH error in/out (3916-3918): labview.rsc calls them Subtract ... Divide like the
+# plain primitives; named after their sibling 3915, which primitive-names.tsv calls Add with Error Terminals
+# - reader and composer read this table alike (2026-12-10)
+3916	Subtract with Error Terminals	4	
+3917	Multiply with Error Terminals	2	
+3918	Divide with Error Terminals	1	

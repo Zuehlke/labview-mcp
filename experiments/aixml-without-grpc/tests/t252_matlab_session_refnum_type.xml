@@ -1,0 +1,9 @@
+<VI _name="T252 Matlab Session Refnum Type.vi" description="A MATLABSession refnum as an indicator, a control and a constant.">
+  <Node _name="Open MATLAB Session" uid="4210" uid_parent="root" inputs="release name:6000.v,error in (no error):" outputs="session out:4210.session out,error out:"/>
+  <Indicator _name="MATLABSession out" inputs="value:4210.session out" type="ref{MATLABSession}" uid="4220" uid_parent="root" value=""/>
+  <Control _name="MATLABSession in" outputs="value:4230.value" type="ref{MATLABSession}" uid="4230" uid_parent="root" value=""/>
+  <Node _name="Close MATLAB Session" uid="4240" uid_parent="root" inputs="session in:4230.value,error in:" outputs="error out:"/>
+  <Constant _name="session in" outputs="value:4250.value" type="ref{MATLABSession}" uid="4250" uid_parent="root" value=""/>
+  <Node _name="Close MATLAB Session" uid="4260" uid_parent="root" inputs="session in:4250.value,error in:" outputs="error out:"/>
+  <Control _name="release name 6000" outputs="value:6000.v" type="string" uid="6000" uid_parent="root" value=""/>
+</VI>

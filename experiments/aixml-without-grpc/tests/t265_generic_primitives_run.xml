@@ -1,0 +1,41 @@
+<VI _name="GenericPrimitivesRun.vi" description="Primitives whose palette parts were cut with one particular type, used with others: New and Delete Data Value Reference on a double, Flatten To String on a cluster, Get Volume Info (its uint32 output is sector size (bytes), named by LabVIEW's own Create Indicator), Close Reference on a VI reference, To More Generic Class from a control to GObject and To More Specific Class back to Control, Preserve Run-Time Class on two Box objects, DataSocket Write of a double to a URL nobody serves (2026-12-10).">
+  <FreeLabel comment="Polymorphic primitives, real types" uid="4300" uid_parent="root"/>
+  <Control _name="x" type="double" value="2.5" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="New Data Value Reference" inputs="data value:4201.v,error in:" outputs="data value reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Delete Data Value Reference" inputs="data value reference:4210.r,error in:4210.e" outputs="data value:4220.v,error out:4220.e" uid="4220" uid_parent="root"/>
+  <Indicator _name="x back" type="double" value="0" inputs="value:4220.v" uid="4221" uid_parent="root"/>
+  <Constant _name="c" type="cluster{int16.a,string.b}" value="[3,hi]" outputs="value:4230.v" uid="4230" uid_parent="root"/>
+  <Node _name="Flatten To String" inputs="anything:4230.v,error in (no error):4220.e" outputs="data string:4231.s,type string:,error out:4231.e" uid="4231" uid_parent="root"/>
+  <Node _name="String Length" inputs="string:4231.s" outputs="length:4233.l" uid="4233" uid_parent="root"/>
+  <Indicator _name="flat length" type="int32" value="0" inputs="value:4233.l" uid="4234" uid_parent="root"/>
+  <Constant _name="p" type="path" value="C:\5C" outputs="value:4240.v" uid="4240" uid_parent="root"/>
+  <Node _name="Get Volume Info" inputs="path:4240.v,error in:4231.e" outputs="volume path:,size (bytes):,free (bytes):,path out:,sector size (bytes):4241.b,error out:4241.e" uid="4241" uid_parent="root"/>
+  <Node _name="Greater Than 0?" inputs="x:4241.b" outputs="x &gt; 0?:4243.g" uid="4243" uid_parent="root"/>
+  <Indicator _name="sector known" type="bool" value="false" inputs="value:4243.g" uid="4244" uid_parent="root"/>
+  <Constant _name="vi path" type="path" value="C:\5Cnope.vi" outputs="value:4250.v" uid="4250" uid_parent="root"/>
+  <Node _name="Open VI Reference" inputs="vi path:4250.v,error in (no error):" outputs="vi reference:4251.r,error out:4251.e" uid="4251" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4251.r,error in (no error):4251.e" outputs="error out:4252.e" uid="4252" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4252.e" outputs="code:4253.c" uid="4253" uid_parent="root"/>
+  <Indicator _name="close code" type="int32" value="0" inputs="value:4253.c" uid="4254" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Front Panel" type="{LV.VI}" inputs="reference:,error in (no error):4241.e" outputs="Front Panel:4260.p,reference out:,error out:4260.e" uid="4260" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Controls[]" type="{LV.Panel}" inputs="reference:4260.p,error in (no error):4260.e" outputs="Controls[]:4261.c,reference out:,error out:4261.e" uid="4261" uid_parent="root"/>
+  <Constant _name="first" type="int32" value="0" outputs="value:4262.v" uid="4262" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4261.c,index:4262.v" outputs="element:4263.c" uid="4263" uid_parent="root"/>
+  <Constant _name="target class" type="ref{LV.GObject}" value="" outputs="value:4264.t" uid="4264" uid_parent="root"/>
+  <Node _name="To More Generic Class" inputs="reference:4263.c,target class:4264.t" outputs="generic class reference:4265.g" uid="4265" uid_parent="root"/>
+  <Constant _name="specific class" type="ref{LV.Control}" value="" outputs="value:4290.t" uid="4290" uid_parent="root"/>
+  <Node _name="To More Specific Class" inputs="reference:4265.g,target class:4290.t,error in:4261.e" outputs="specific class reference:4291.s,error out:4291.e" uid="4291" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4291.s,error in (no error):4291.e" outputs="error out:4266.e" uid="4266" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="code" inputs="input cluster:4266.e" outputs="code:4267.c" uid="4267" uid_parent="root"/>
+  <Indicator _name="generic code" type="int32" value="0" inputs="value:4267.c" uid="4268" uid_parent="root"/>
+  <Constant _name="box" type="ref{UDClassInst}" value="" outputs="value:4270.b" uid="4270" uid_parent="root"/>
+  <Control _name="w" type="double" value="4" outputs="value:4271.v" uid="4271" uid_parent="root"/>
+  <Call target="Box.lvclass:Write Width.vi" inputs="Box in:4270.b,Width:4271.v" outputs="Box out:4272.b" uid="4272" uid_parent="root"/>
+  <Node _name="Preserve Run-Time Class" inputs="object in:4272.b,target object:4270.b,error in:" outputs="object out:4273.b,error out:4273.e" uid="4273" uid_parent="root"/>
+  <Call target="Box.lvclass:Read Width.vi" inputs="Box in:4273.b" outputs="Width:4274.w" uid="4274" uid_parent="root"/>
+  <Indicator _name="width" type="double" value="0" inputs="value:4274.w" uid="4275" uid_parent="root"/>
+  <Constant _name="connection in" type="string" value="dstp://127.0.0.1/lvmcp_none" outputs="value:4280.v" uid="4280" uid_parent="root"/>
+  <Constant _name="ms timeout (0)" type="int32" value="100" outputs="value:4281.v" uid="4281" uid_parent="root"/>
+  <Node _name="DataSocket Write" inputs="connection in:4280.v,data:4201.v,ms timeout (0):4281.v,error in (no error):" outputs="connection out:4282.c,timed out:,error out:" uid="4282" uid_parent="root"/>
+  <Indicator _name="connection out" type="string" value="" inputs="value:4282.c" uid="4283" uid_parent="root"/>
+</VI>

@@ -1,0 +1,131 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="inplacepair" key="inplacepair/arraySplitPoserInterface" source="&lt;labview&gt;\examples/File IO/Spreadsheet/Tab-Delimited Data/Buffered Stream to Tab-Delimited Text File.vi"><types><TypeDesc Type="Array" Format="inline" Label="unsigned byte array"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="SubArray" Format="inline" Label="unsigned byte array"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="NumInt32" Prop1="0" Format="inline" /><TypeDesc Type="SubArray" Format="inline" Label="unsigned byte array"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="Array" Format="inline" Label="unsigned byte array"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="SubArray" Format="inline" Label="unsigned byte array"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /></TypeDesc><TypeDesc Type="NumInt32" Prop1="0" Format="inline" /><TypeDesc Type="SubArray" Format="inline" Label="unsigned byte array"><Dimension Flags="0x00FF" FixedSize="0xFFFFFF" />
+        <TypeDesc Type="NumUInt8" Prop1="0" Format="inline" /></TypeDesc></types><heap><pair><SL__arrayElement class="decomposeArraySplitNode" uid="540">
+                                            <objFlags>65536</objFlags>
+                                            <termList elements="4">
+                                              <SL__arrayElement class="term" uid="549">
+                                                <objFlags>64</objFlags>
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="547">
+                                                  <objFlags>8388608</objFlags>
+                                                  <termList elements="2">
+                                                    <SL__arrayElement uid="549" />
+                                                    <SL__arrayElement uid="2823" />
+                                                    </termList>
+                                                  <typeDesc>TypeID(172)</typeDesc>
+                                                  <termBounds>(0, 0, 18, 16)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              <SL__arrayElement class="term" uid="2649">
+                                                <objFlags>64</objFlags>
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2449">
+                                                  <objFlags>262145</objFlags>
+                                                  <typeDesc>TypeID(173)</typeDesc>
+                                                  <termBounds>(18, 16, 26, 32)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              <SL__arrayElement class="term" uid="2799">
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2795">
+                                                  <objFlags>8388608</objFlags>
+                                                  <termList elements="2">
+                                                    <SL__arrayElement uid="2799" />
+                                                    <SL__arrayElement uid="2825" />
+                                                    </termList>
+                                                  <typeDesc>TypeID(174)</typeDesc>
+                                                  <termBounds>(18, 0, 26, 16)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              <SL__arrayElement class="term" uid="2804">
+                                                <objFlags>64</objFlags>
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2802">
+                                                  <objFlags>262145</objFlags>
+                                                  <typeDesc>TypeID(175)</typeDesc>
+                                                  <termBounds>(26, 16, 34, 32)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              </termList>
+                                            <bounds>(15, 0, 50, 32)</bounds>
+                                            <shortCount>2</shortCount>
+                                            <dcoList elements="3">
+                                              <SL__arrayElement uid="2449" />
+                                              <SL__arrayElement uid="2795" />
+                                              <SL__arrayElement uid="2802" />
+                                              </dcoList>
+                                            <poser uid="471" />
+                                            <multiSegPipeWidth uid="547" />
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="decomposeArraySplitNode" uid="2805">
+                                            <termList elements="4">
+                                              <SL__arrayElement class="term" uid="2810">
+                                                <objFlags>64</objFlags>
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2808">
+                                                  <objFlags>8388609</objFlags>
+                                                  <termList elements="2">
+                                                    <SL__arrayElement uid="2810" />
+                                                    <SL__arrayElement uid="2826" />
+                                                    </termList>
+                                                  <typeDesc>TypeID(176)</typeDesc>
+                                                  <termBounds>(0, 16, 18, 32)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              <SL__arrayElement class="term" uid="2813">
+                                                <objFlags>32832</objFlags>
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2811">
+                                                  <objFlags>262144</objFlags>
+                                                  <typeDesc>TypeID(177)</typeDesc>
+                                                  <termBounds>(18, 0, 26, 16)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              <SL__arrayElement class="term" uid="2816">
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2814">
+                                                  <objFlags>8388609</objFlags>
+                                                  <termList elements="2">
+                                                    <SL__arrayElement uid="2816" />
+                                                    <SL__arrayElement uid="2827" />
+                                                    </termList>
+                                                  <typeDesc>TypeID(178)</typeDesc>
+                                                  <termBounds>(18, 16, 26, 32)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              <SL__arrayElement class="term" uid="2819">
+                                                <objFlags>32832</objFlags>
+                                                <dco class="decomposeArraySPlitNodeDCO" uid="2817">
+                                                  <objFlags>262144</objFlags>
+                                                  <typeDesc>TypeID(179)</typeDesc>
+                                                  <termBounds>(26, 0, 34, 16)</termBounds>
+                                                  </dco>
+                                                </SL__arrayElement>
+                                              </termList>
+                                            <bounds>(15, 140, 50, 172)</bounds>
+                                            <shortCount>4</shortCount>
+                                            <dcoList elements="3">
+                                              <SL__arrayElement uid="2811" />
+                                              <SL__arrayElement uid="2814" />
+                                              <SL__arrayElement uid="2817" />
+                                              </dcoList>
+                                            <poser uid="471" />
+                                            <multiSegPipeWidth uid="2808" />
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="arraySplitPoserInterface" uid="471">
+                                        <multiSegPipeFlange1Depth uid="540" />
+                                        <multiSegPipeFlange2Depth uid="2805" />
+                                        </SL__arrayElement>
+                                      <SL__arrayElement class="term" uid="2823">
+                                        <objFlags>32768</objFlags>
+                                        <dco uid="547" />
+                                        </SL__arrayElement>
+                                      <SL__arrayElement class="term" uid="2825">
+                                        <objFlags>32768</objFlags>
+                                        <dco uid="2795" />
+                                        </SL__arrayElement>
+                                      <SL__arrayElement class="term" uid="2826">
+                                        <dco uid="2808" />
+                                        </SL__arrayElement>
+                                      <SL__arrayElement class="term" uid="2827">
+                                        <dco uid="2814" />
+                                        </SL__arrayElement>
+                                      </pair></heap></part>

@@ -164,8 +164,11 @@ internal static class AixmlExportStore
             yield return Path.Combine(composerDirectory, file);
         // aixml2vi.load_names: our supplements beside the scripts, NI's two base tables in the
         // bundle's app folder (a checkout reads byte-identical copies in experiments\pylabview)
-        foreach (var file in new[] { "primitive-names-extra.tsv", "terminal-names-learned.tsv", "terminal-names-extra.tsv" })
+        foreach (var file in new[] { "primitive-names-extra.tsv", "terminal-names-learned.tsv", "terminal-names-extra.tsv",
+                                  "primitive-names-labview.tsv", "terminal-names-labview.tsv" })
             yield return Path.Combine(composerDirectory, file);
+        // the bare refnum kinds: a kind added there turns a reader's `?Refnum.<x>` into ref{<x>}
+        yield return Path.Combine(composerDirectory, "parts", "refnum-kinds.json");
         foreach (var file in new[] { "primitive-names.tsv", "terminal-names.tsv" })
             yield return Path.Combine(bundleDirectory, "app", file);
         var package = Path.Combine(bundleDirectory, "app", "pylabview");

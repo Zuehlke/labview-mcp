@@ -1711,6 +1711,12 @@ class HeapNodeStdInt(HeapNode):
         self.value = 0
 
     def parseRSRCContent(self):
+        if self.content is False and self.btlen < 0:
+            # an EMPTY field (sizeSpec 0) is a zero LabVIEW writes with no bytes at all, and it
+            # must stay empty: written back as one 00 byte it broke the load of the range fields
+            # of a fixed-point control with overflow status (LabVIEWMCP, 2026-12-10)
+            self.value = 0
+            return
         if not isinstance(self.content, (bytes, bytearray,)):
             raise AttributeError("Tag '{}' of Class '{}' has no byte-like content"\
               .format(self.tagEn.name, parentTopClassEn(self.parent).name))
@@ -1722,6 +1728,8 @@ class HeapNodeStdInt(HeapNode):
         self.value = int.from_bytes(bldata.read(btlen), byteorder='big', signed=self.signed)
 
     def updateContent(self):
+        if self.content is False and self.btlen < 0 and self.value == 0:
+            return  # an empty field stays empty (stdint-empty-field)
         if self.btlen < 0:
             btlen = 1
             for cklen in range(7,0,-1):
@@ -1733,9 +1741,15 @@ class HeapNodeStdInt(HeapNode):
         self.content = int(self.value).to_bytes(btlen, byteorder='big', signed=self.signed)
 
     def prepareContentXML(self, fname_base):
+        if self.content is False and self.btlen < 0:
+            return ""
         return "{:d}".format(self.value)
 
     def initContentWithXML(self, tagText):
+        if tagText == "" and self.btlen < 0:
+            self.value = 0
+            self.content = False
+            return
         tagParse = re.match("^([0-9A-Fx-]+)$", tagText)
         if tagParse is None:
             raise AttributeError("Tag '{}' of Class '{}' has content with bad Integer value"\

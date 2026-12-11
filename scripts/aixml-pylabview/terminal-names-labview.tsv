@@ -1,0 +1,3302 @@
+# (primResID, parmIndex) -> terminal name from labview.rsc, block DNm#: entry 0 is the
+# output without a parmIndex ('out'), entry k parmIndex k. 1 507 of 1 531 agreed with the
+# names learned from NI's exports (2026-12-10). Written by learn_primitives.py; read LAST.
+primResID	node	parmIndex	terminal
+1044	Complex To Re/Im	out	x + iy
+1044	Complex To Re/Im	1	x
+1044	Complex To Re/Im	2	y
+1045	Complex To Polar	out	r * e^(i*theta)
+1045	Complex To Polar	1	r
+1045	Complex To Polar	2	theta
+1046	Re/Im To Complex	out	x + iy
+1046	Re/Im To Complex	1	y
+1046	Re/Im To Complex	2	x
+1047	Polar To Complex	out	r * e^(i*theta)
+1047	Polar To Complex	1	theta
+1047	Polar To Complex	2	r
+1048	Complex Conjugate	out	x - iy
+1048	Complex Conjugate	1	x + iy
+1049	Sign	out	-1, 0, 1
+1049	Sign	1	number
+1050	Add	out	x+y
+1050	Add	1	y
+1050	Add	2	x
+1050	Add	3	error out
+1050	Add	4	error in (no error)
+1050	Add	5	empty 1
+1050	Add	6	empty 2
+1051	Subtract	out	x-y
+1051	Subtract	1	y
+1051	Subtract	2	x
+1052	Multiply	out	x*y
+1052	Multiply	1	y
+1052	Multiply	2	x
+1053	Divide	out	x/y
+1053	Divide	1	y
+1053	Divide	2	x
+1054	Absolute Value	out	abs(x)
+1054	Absolute Value	1	x
+1055	Round To Nearest	out	nearest integer value
+1055	Round To Nearest	1	number
+1056	Quotient & Remainder	out	floor(x/y)
+1056	Quotient & Remainder	1	x-y*floor(x/y)
+1056	Quotient & Remainder	2	y
+1056	Quotient & Remainder	3	x
+1057	Increment	out	x+1
+1057	Increment	1	x
+1058	Decrement	out	x-1
+1058	Decrement	1	x
+1059	Reciprocal	out	1/x
+1059	Reciprocal	1	x
+1060	Square Root	out	sqrt(x)
+1060	Square Root	1	x
+1061	And	out	x .and. y?
+1061	And	1	y
+1061	And	2	x
+1062	Or	out	x .or. y?
+1062	Or	1	y
+1062	Or	2	x
+1063	Exclusive Or	out	x .xor. y?
+1063	Exclusive Or	1	y
+1063	Exclusive Or	2	x
+1064	Not	out	.not. x?
+1064	Not	1	x
+1069	Negate	out	-x
+1069	Negate	1	x
+1070	Random Number (0-1)	out	number: 0 to 1
+1071	Not And	out	.not. (x .and. y)?
+1071	Not And	1	y
+1071	Not And	2	x
+1072	Not Or	out	.not. (x .or. y)?
+1072	Not Or	1	y
+1072	Not Or	2	x
+1073	Not Exclusive Or	out	.not. (x .xor. y)?
+1073	Not Exclusive Or	1	y
+1073	Not Exclusive Or	2	x
+1074	Scale By Power Of 2	out	x*2^n
+1074	Scale By Power Of 2	1	x
+1074	Scale By Power Of 2	2	n
+1075	Round Toward -Infinity	out	floor(x): largest int <= x
+1075	Round Toward -Infinity	1	x
+1076	Round Toward +Infinity	out	ceil(x): smallest int >= x
+1076	Round Toward +Infinity	1	x
+1077	Path To String	out	string
+1077	Path To String	1	path
+1078	String To Path	out	path
+1078	String To Path	1	string
+1079	Cast Unit Bases	out	x
+1079	Cast Unit Bases	1	unit (none)
+1079	Cast Unit Bases	2	x
+1080	Implies	out	x .implies. y?
+1080	Implies	1	y
+1080	Implies	2	x
+1081	Logical Shift	out	x << y
+1081	Logical Shift	1	x
+1081	Logical Shift	2	y
+1082	Rotate	out	x rotated left by y
+1082	Rotate	1	x
+1082	Rotate	2	y
+1083	First Call?	out	First Call?: T/F
+1084	DataSocket Open	out	error out
+1084	DataSocket Open	3	connection id
+1084	DataSocket Open	8	error in (no error)
+1084	DataSocket Open	9	ms timeout (10000)
+1084	DataSocket Open	10	mode
+1084	DataSocket Open	11	URL
+1085	DataSocket Close	out	error out
+1085	DataSocket Close	1	timed out
+1085	DataSocket Close	8	error in (no error)
+1085	DataSocket Close	9	ms timeout (0)
+1085	DataSocket Close	11	connection id
+1086	DataSocket Read	out	error out
+1086	DataSocket Read	1	timed out
+1086	DataSocket Read	2	data
+1086	DataSocket Read	3	connection out
+1086	DataSocket Read	4	timestamp
+1086	DataSocket Read	5	quality
+1086	DataSocket Read	6	wait for updated value (T)
+1086	DataSocket Read	7	status
+1086	DataSocket Read	8	error in (no error)
+1086	DataSocket Read	9	ms timeout (10000)
+1086	DataSocket Read	10	type (Variant)
+1086	DataSocket Read	11	connection in
+1087	DataSocket Write	out	error out
+1087	DataSocket Write	1	timed out
+1087	DataSocket Write	3	connection out
+1087	DataSocket Write	6	attributes
+1087	DataSocket Write	8	error in (no error)
+1087	DataSocket Write	9	ms timeout (0)
+1087	DataSocket Write	10	data
+1087	DataSocket Write	11	connection in
+1088	Resource Index	out	Index
+1088	Resource Index	1	Resource
+1102	Equal?	out	x = y?
+1102	Equal?	1	y
+1102	Equal?	2	x
+1103	Greater Or Equal?	out	x >= y?
+1103	Greater Or Equal?	1	y
+1103	Greater Or Equal?	2	x
+1104	Less Or Equal?	out	x <= y?
+1104	Less Or Equal?	1	y
+1104	Less Or Equal?	2	x
+1105	Not Equal?	out	x != y?
+1105	Not Equal?	1	y
+1105	Not Equal?	2	x
+1108	Max & Min	out	min(x,y)
+1108	Max & Min	1	max(x,y)
+1108	Max & Min	2	y
+1108	Max & Min	3	x
+1110	Greater?	out	x > y?
+1110	Greater?	1	y
+1110	Greater?	2	x
+1111	Less?	out	x < y?
+1111	Less?	1	y
+1111	Less?	2	x
+1112	Empty String/Path?	out	empty?
+1112	Empty String/Path?	1	string/path
+1113	Equal To 0?	out	x = 0?
+1113	Equal To 0?	1	x
+1114	Greater Or Equal To 0?	out	x >= 0?
+1114	Greater Or Equal To 0?	1	x
+1115	Less Or Equal To 0?	out	x <= 0?
+1115	Less Or Equal To 0?	1	x
+1116	Not Equal To 0?	out	x != 0?
+1116	Not Equal To 0?	1	x
+1117	Greater Than 0?	out	x > 0?
+1117	Greater Than 0?	1	x
+1118	Less Than 0?	out	x < 0?
+1118	Less Than 0?	1	x
+1119	Decimal Digit?	out	digit?
+1119	Decimal Digit?	1	char
+1120	Sort 1D Array	out	sorted array
+1120	Sort 1D Array	1	array
+1123	Hex Digit?	out	hex?
+1123	Hex Digit?	1	char
+1124	Printable?	out	printable ASCII?
+1124	Printable?	1	char
+1125	White Space?	out	space, h/v tab, cr, lf, ff?
+1125	White Space?	1	char
+1126	Lexical Class	out	class number
+1126	Lexical Class	1	char
+1127	In Range and Coerce	out	In Range?
+1127	In Range and Coerce	1	coerced(x)
+1127	In Range and Coerce	2	lower limit
+1127	In Range and Coerce	3	x
+1127	In Range and Coerce	4	upper limit
+1128	Not A Number/Path/Refnum?	out	NaN/Path/Refnum?
+1128	Not A Number/Path/Refnum?	1	number/path/refnum
+1129	Octal Digit?	out	octal?
+1129	Octal Digit?	1	char
+1140	To Byte Integer	out	8bit integer
+1140	To Byte Integer	1	number
+1141	To Word Integer	out	16bit integer
+1141	To Word Integer	1	number
+1142	To Long Integer	out	32bit integer
+1142	To Long Integer	1	number
+1143	To Unsigned Byte Integer	out	unsigned 8bit integer
+1143	To Unsigned Byte Integer	1	number
+1144	To Unsigned Word Integer	out	unsigned 16bit integer
+1144	To Unsigned Word Integer	1	number
+1145	To Unsigned Long Integer	out	unsigned 32bit integer
+1145	To Unsigned Long Integer	1	number
+1146	To Single Precision Float	out	single precision float
+1146	To Single Precision Float	1	number
+1147	To Double Precision Float	out	double precision float
+1147	To Double Precision Float	1	number
+1149	To Extended Precision Float	out	extended precision float
+1149	To Extended Precision Float	1	number
+1150	Mantissa & Exponent	out	number
+1150	Mantissa & Exponent	1	mantissa
+1150	Mantissa & Exponent	2	exponent
+1151	To Single Precision Complex	out	single precision complex
+1151	To Single Precision Complex	1	number
+1152	To Double Precision Complex	out	double precision complex
+1152	To Double Precision Complex	1	number
+1154	To Extended Precision Complex	out	extended precision complex
+1154	To Extended Precision Complex	1	number
+1155	To Quad Integer	out	64bit integer
+1155	To Quad Integer	1	number
+1156	To Unsigned Quad Integer	out	unsigned 64bit integer
+1156	To Unsigned Quad Integer	1	number
+1160	Flatten To String	out	anything
+1160	Flatten To String	1	type string
+1160	Flatten To String	2	data string
+1161	Unflatten From String	out	value
+1161	Unflatten From String	1	err
+1161	Unflatten From String	2	type
+1161	Unflatten From String	3	binary string
+1162	Swap Bytes	out	byte swapped
+1162	Swap Bytes	1	anything
+1163	Swap Words	out	word swapped
+1163	Swap Words	1	anything
+1164	Flatten To String	out	error out
+1164	Flatten To String	2	type string
+1164	Flatten To String	3	data string
+1164	Flatten To String	8	error in (no error)
+1164	Flatten To String	9	byte order (0:big-endian, network order)
+1164	Flatten To String	10	prepend array or string size? (T)
+1164	Flatten To String	11	anything
+1165	Unflatten From String	out	error out
+1165	Unflatten From String	2	value
+1165	Unflatten From String	3	rest of the binary string
+1165	Unflatten From String	7	type
+1165	Unflatten From String	8	error in (no error)
+1165	Unflatten From String	9	byte order (0:big-endian, network order)
+1165	Unflatten From String	10	data includes array or string size? (T)
+1165	Unflatten From String	11	binary string
+1166	Type Cast	out	x
+1166	Type Cast	1	type
+1166	Type Cast	2	*(type *) &x
+1167	Boolean To (0,1)	out	0, 1
+1167	Boolean To (0,1)	1	Boolean
+1168	Array To Cluster	out	cluster
+1168	Array To Cluster	1	array
+1169	Cluster To Array	out	array
+1169	Cluster To Array	1	cluster
+1170	Split Number	out	x
+1170	Split Number	1	hi(x)
+1170	Split Number	2	lo(x)
+1171	Join Numbers	out	(hi.lo)
+1171	Join Numbers	1	lo
+1171	Join Numbers	2	hi
+1180	Number To Decimal String	out	decimal integer string
+1180	Number To Decimal String	1	width (-)
+1180	Number To Decimal String	2	number
+1181	Number To Hexadecimal String	out	hex integer string
+1181	Number To Hexadecimal String	1	width (-)
+1181	Number To Hexadecimal String	2	number
+1182	Number To Octal String	out	octal integer string
+1182	Number To Octal String	1	width (-)
+1182	Number To Octal String	2	number
+1183	Number To Engineering String	out	Engineering string
+1183	Number To Engineering String	1	use system decimal point (T)
+1183	Number To Engineering String	2	precision (6)
+1183	Number To Engineering String	3	width (-)
+1183	Number To Engineering String	4	number
+1184	Decimal String To Number	out	number
+1184	Decimal String To Number	1	offset past number
+1184	Decimal String To Number	2	default (0L)
+1184	Decimal String To Number	3	offset
+1184	Decimal String To Number	4	string
+1185	Hexadecimal String To Number	out	number
+1185	Hexadecimal String To Number	1	offset past number
+1185	Hexadecimal String To Number	2	default (0uL)
+1185	Hexadecimal String To Number	3	offset
+1185	Hexadecimal String To Number	4	string
+1186	Octal String To Number	out	number
+1186	Octal String To Number	1	offset past number
+1186	Octal String To Number	2	default (0uL)
+1186	Octal String To Number	3	offset
+1186	Octal String To Number	4	string
+1187	Fract/Exp String To Number	out	number
+1187	Fract/Exp String To Number	1	offset past number
+1187	Fract/Exp String To Number	2	use system decimal point (T)
+1187	Fract/Exp String To Number	3	default (0 dbl)
+1187	Fract/Exp String To Number	4	offset
+1187	Fract/Exp String To Number	5	string
+1188	To Upper Case	out	all upper case string
+1188	To Upper Case	1	string
+1189	To Lower Case	out	all lower case string
+1189	To Lower Case	1	string
+1200	Sine	out	sin(x)
+1200	Sine	1	x
+1201	Cosine	out	cos(x)
+1201	Cosine	1	x
+1202	Tangent	out	tan(x)
+1202	Tangent	1	x
+1203	Secant	out	1/cos(x)
+1203	Secant	1	x
+1204	Cosecant	out	1/sin(x)
+1204	Cosecant	1	x
+1205	Cotangent	out	1/tan(x)
+1205	Cotangent	1	x
+1206	Inverse Sine	out	arcsin(x)
+1206	Inverse Sine	1	x
+1207	Inverse Cosine	out	arccos(x)
+1207	Inverse Cosine	1	x
+1208	Inverse Tangent	out	arctan(x)
+1208	Inverse Tangent	1	x
+1209	Natural Logarithm	out	ln(x)
+1209	Natural Logarithm	1	x
+1210	Logarithm Base 10	out	log(x)
+1210	Logarithm Base 10	1	x
+1211	Exponential	out	exp(x)
+1211	Exponential	1	x
+1212	Power Of 10	out	10^x
+1212	Power Of 10	1	x
+1213	Power Of X	out	x^y
+1213	Power Of X	1	x
+1213	Power Of X	2	y
+1214	Hyperbolic Sine	out	sinh(x)
+1214	Hyperbolic Sine	1	x
+1215	Hyperbolic Cosine	out	cosh(x)
+1215	Hyperbolic Cosine	1	x
+1216	Hyperbolic Tangent	out	tanh(x)
+1216	Hyperbolic Tangent	1	x
+1217	Inverse Hyperbolic Sine	out	argsinh(x)
+1217	Inverse Hyperbolic Sine	1	x
+1218	Inverse Hyperbolic Cosine	out	argcosh(x)
+1218	Inverse Hyperbolic Cosine	1	x
+1219	Inverse Hyperbolic Tangent	out	argtanh(x)
+1219	Inverse Hyperbolic Tangent	1	x
+1220	Sine & Cosine	out	x
+1220	Sine & Cosine	1	sin(x)
+1220	Sine & Cosine	2	cos(x)
+1221	Natural Logarithm (Arg +1)	out	ln(x+1)
+1221	Natural Logarithm (Arg +1)	1	x
+1222	Exponential (Arg) -1	out	exp(x) -1
+1222	Exponential (Arg) -1	1	x
+1223	Power Of 2	out	2^x
+1223	Power Of 2	1	x
+1224	Logarithm Base X	out	logx(y)
+1224	Logarithm Base X	1	x
+1224	Logarithm Base X	2	y
+1225	Logarithm Base 2	out	log2(x)
+1225	Logarithm Base 2	1	x
+1227	Sinc	out	sin(x)/x
+1227	Sinc	1	x
+1228	Inverse Tangent (2 Input)	out	atan2(y,x)
+1228	Inverse Tangent (2 Input)	1	x
+1228	Inverse Tangent (2 Input)	2	y
+1300	Tick Count (ms)	out	millisecond timer value
+1302	Wait (ms)	out	millisecond timer value
+1302	Wait (ms)	1	milliseconds to wait
+1303	Get Date/Time In Seconds	out	seconds since 1Jan1904
+1308	Date/Time To Seconds	out	time stamp
+1308	Date/Time To Seconds	1	is UTC (F)
+1308	Date/Time To Seconds	2	date time rec
+1309	Seconds To Date/Time	out	date time rec
+1309	Seconds To Date/Time	1	to UTC (F)
+1309	Seconds To Date/Time	2	time stamp (now)
+1327	Wait Until Next ms Multiple	out	millisecond timer value
+1327	Wait Until Next ms Multiple	1	millisecond multiple
+1328	Wait For Front Panel Activity	out	millisecond timer value
+1328	Wait For Front Panel Activity	1	timeout ms (-1 never timeout)
+1328	Wait For Front Panel Activity	2	front panel (this VI's panel)
+1328	Wait For Front Panel Activity	3	do not wait! (False)
+1329	Generate Front Panel Activity	out	front panel (this VI's panel)
+1340	One Button Dialog	out	true
+1340	One Button Dialog	1	button name ("OK")
+1340	One Button Dialog	2	message
+1341	Two Button Dialog	out	T button?
+1341	Two Button Dialog	1	F button name ("Cancel")
+1341	Two Button Dialog	2	T button name ("OK")
+1341	Two Button Dialog	3	message
+1350	Stop	out	stop? (T)
+1352	Quit LabVIEW	out	quit? (T)
+1353	Control Help Window	out	Top Left Corner
+1353	Control Help Window	1	Show
+1354	Get Help Window Status	out	Top Left Corner
+1354	Get Help Window Status	1	Show
+1355	Control Online Help	out	error out
+1355	Control Online Help	1	error in (no error)
+1355	Control Online Help	2	Path to the help file
+1355	Control Online Help	3	String to search for
+1355	Control Online Help	4	Operation
+1402	New Directory	out	error out
+1402	New Directory	1	dup directory path
+1402	New Directory	2	error in
+1402	New Directory	3	permissions
+1402	New Directory	4	group
+1402	New Directory	5	directory path
+1403	Open File	out	file path
+1403	Open File	1	open mode (0)
+1403	Open File	2	deny mode (2)
+1403	Open File	3	error in
+1403	Open File	4	datalog type
+1403	Open File	5	refnum
+1403	Open File	6	error out
+1404	New File	out	error out
+1404	New File	3	refnum
+1404	New File	4	datalog type
+1404	New File	5	overwrite (F)
+1404	New File	6	permissions
+1404	New File	7	error in
+1404	New File	8	deny mode (2)
+1404	New File	9	group
+1404	New File	10	file path
+1405	Close File	out	error out
+1405	Close File	1	path
+1405	Close File	2	error in
+1405	Close File	3	refnum
+1406	Flush File	out	error out
+1406	Flush File	1	dup refnum
+1406	Flush File	2	error in
+1406	Flush File	3	refnum
+1407	Read File	out	error out
+1407	Read File	1	offset
+1407	Read File	2	data
+1407	Read File	3	dup refnum
+1407	Read File	4	byte stream type
+1407	Read File	5	convert eol (F)
+1407	Read File	6	count
+1407	Read File	7	line mode (F)
+1407	Read File	8	error in
+1407	Read File	9	pos offset (0)
+1407	Read File	10	pos mode (0:2)
+1407	Read File	11	refnum
+1408	Write File	out	error out
+1408	Write File	1	offset
+1408	Write File	3	dup refnum
+1408	Write File	4	convert eol (F)
+1408	Write File	5	data
+1408	Write File	6	header (F)
+1408	Write File	7	error in
+1408	Write File	8	pos offset (0)
+1408	Write File	9	pos mode (0:2)
+1408	Write File	10	refnum
+1409	Seek	out	error out
+1409	Seek	1	offset
+1409	Seek	2	dup refnum
+1409	Seek	3	error in
+1409	Seek	4	pos offset (0)
+1409	Seek	5	pos mode (0:2)
+1409	Seek	6	refnum
+1410	EOF	out	error out
+1410	EOF	1	offset
+1410	EOF	2	dup refnum
+1410	EOF	3	error in
+1410	EOF	4	pos offset (0)
+1410	EOF	5	pos mode (0:1)
+1410	EOF	6	refnum
+1411	Lock Range	out	error out
+1411	Lock Range	1	dup refnum
+1411	Lock Range	2	count
+1411	Lock Range	3	set lock (F)
+1411	Lock Range	4	error in
+1411	Lock Range	5	pos offset (0)
+1411	Lock Range	6	pos mode (0:2)
+1411	Lock Range	7	refnum
+1412	Access Rights	out	error out
+1412	Access Rights	1	permissions
+1412	Access Rights	2	group
+1412	Access Rights	3	owner
+1412	Access Rights	4	dup path
+1412	Access Rights	5	path
+1412	Access Rights	6	error in
+1412	Access Rights	7	new permissions
+1412	Access Rights	8	new group
+1412	Access Rights	9	new owner
+1413	File/Directory Info	out	error out
+1413	File/Directory Info	1	last mod
+1413	File/Directory Info	2	size
+1413	File/Directory Info	3	dup path
+1413	File/Directory Info	4	directory
+1413	File/Directory Info	5	error in
+1413	File/Directory Info	6	path
+1414	Volume Info	out	error out
+1414	Volume Info	1	free
+1414	Volume Info	2	used
+1414	Volume Info	3	size
+1414	Volume Info	4	volume path
+1414	Volume Info	5	error in
+1414	Volume Info	6	path
+1415	Move	out	error out
+1415	Move	1	new path
+1415	Move	2	error in
+1415	Move	3	target path
+1415	Move	4	source path
+1416	Copy	out	error out
+1416	Copy	1	new path
+1416	Copy	2	error in
+1416	Copy	3	target path
+1416	Copy	4	source path
+1417	Delete	out	error out
+1417	Delete	1	dup path
+1417	Delete	2	error in
+1417	Delete	3	path
+1418	List Folder	out	error out
+1418	List Folder	1	folder names
+1418	List Folder	2	file names
+1418	List Folder	3	dup folder path
+1418	List Folder	4	error in
+1418	List Folder	5	datalog type
+1418	List Folder	6	pattern
+1418	List Folder	7	folder path
+1419	Build Path	out	appended path
+1419	Build Path	1	name or relative path
+1419	Build Path	2	base path
+1420	Strip Path	out	path
+1420	Strip Path	1	stripped path
+1420	Strip Path	2	name
+1421	Path Type	out	type
+1421	Path Type	1	path
+1422	Array of Strings to Path	out	array of strings
+1422	Array of Strings to Path	1	relative
+1422	Array of Strings to Path	2	path
+1423	Path to Array of Strings	out	path
+1423	Path to Array of Strings	1	relative
+1423	Path to Array of Strings	2	array of strings
+1424	Refnum to Path	out	path
+1424	Refnum to Path	1	refnum
+1425	VI Library	out	path
+1426	Current VI's Path	out	path
+1427	Default Directory	out	path
+1429	File Dialog	out	cancelled
+1429	File Dialog	1	exists
+1429	File Dialog	2	path
+1429	File Dialog	4	pattern label
+1429	File Dialog	6	datalog type
+1429	File Dialog	7	prompt
+1429	File Dialog	8	pattern
+1429	File Dialog	9	name
+1429	File Dialog	10	select mode
+1429	File Dialog	11	start path
+1430	Open Device	out	err
+1430	Open Device	1	device refnum
+1430	Open Device	2	unit(0)
+1430	Open Device	3	device name
+1431	Write Device	out	new offset
+1431	Write Device	2	count
+1431	Write Device	3	err
+1431	Write Device	4	spc reset (F)
+1431	Write Device	5	misc (-)
+1431	Write Device	6	async (T)
+1431	Write Device	7	pos offset (-)
+1431	Write Device	8	pos mode (-)
+1431	Write Device	9	string
+1431	Write Device	10	device refnum
+1432	Read Device	out	new offset
+1432	Read Device	2	string
+1432	Read Device	3	err
+1432	Read Device	4	spc reset (F)
+1432	Read Device	5	misc (-)
+1432	Read Device	6	async (T)
+1432	Read Device	7	pos offset (-)
+1432	Read Device	8	pos mode (-)
+1432	Read Device	9	count
+1432	Read Device	10	device refnum
+1433	Device Control/Status	out	new param
+1433	Device Control/Status	3	err
+1433	Device Control/Status	4	spc reset (F)
+1433	Device Control/Status	5	async (T)
+1433	Device Control/Status	6	param (-)
+1433	Device Control/Status	7	code (-)
+1433	Device Control/Status	8	ctrl/stat (T:ctrl)
+1433	Device Control/Status	9	device refnum
+1434	Type and Creator	out	error out
+1434	Type and Creator	1	creator
+1434	Type and Creator	2	type
+1434	Type and Creator	3	dup path
+1434	Type and Creator	4	error in
+1434	Type and Creator	5	new creator
+1434	Type and Creator	6	new type
+1434	Type and Creator	7	path
+1435	Temporary Directory	out	path
+1502	String Length	out	length
+1502	String Length	1	string
+1503	String Subset	out	substring
+1503	String Subset	1	length (rest)
+1503	String Subset	2	offset (0)
+1503	String Subset	3	string
+1505	Number To Exponential String	out	E-format string
+1505	Number To Exponential String	1	use system decimal point (T)
+1505	Number To Exponential String	2	precision (6)
+1505	Number To Exponential String	3	width (-)
+1505	Number To Exponential String	4	number
+1506	Number To Fractional String	out	F-format string
+1506	Number To Fractional String	1	use system decimal point (T)
+1506	Number To Fractional String	2	precision (6)
+1506	Number To Fractional String	3	width (-)
+1506	Number To Fractional String	4	number
+1510	Pick Line	out	output string
+1510	Pick Line	1	line index
+1510	Pick Line	2	multi-line string
+1510	Pick Line	3	string ("")
+1511	Append True/False String	out	output string
+1511	Append True/False String	1	selector
+1511	Append True/False String	2	false string
+1511	Append True/False String	3	true string
+1511	Append True/False String	4	string ("")
+1512	Format Value	out	output string
+1512	Format Value	1	value (0)
+1512	Format Value	2	format string
+1512	Format Value	3	string ("")
+1516	Select	out	s? t:f
+1516	Select	1	f
+1516	Select	2	s
+1516	Select	3	t
+1531	Index String Array	out	output string
+1531	Index String Array	1	index
+1531	Index String Array	2	string array
+1531	Index String Array	3	string ("")
+1532	Match First String	out	index
+1532	Match First String	1	output string
+1532	Match First String	2	string array
+1532	Match First String	3	string
+1533	Match True/False String	out	selection
+1533	Match True/False String	1	output string
+1533	Match True/False String	2	false string
+1533	Match True/False String	3	true string
+1533	Match True/False String	4	string
+1534	Scan Value	out	value
+1534	Scan Value	1	output string
+1534	Scan Value	2	default (0 dbl)
+1534	Scan Value	3	format string
+1534	Scan Value	4	string
+1535	Match Pattern	out	string
+1535	Match Pattern	1	regular expression
+1535	Match Pattern	2	offset (0)
+1535	Match Pattern	3	before substring
+1535	Match Pattern	4	match substring
+1535	Match Pattern	5	after substring
+1535	Match Pattern	6	offset past match
+1536	Rotate String	out	first char last
+1536	Rotate String	1	string
+1537	Reverse String	out	reversed
+1537	Reverse String	1	string
+1538	Search/Split String	out	offset of match
+1538	Search/Split String	1	match + rest of string
+1538	Search/Split String	2	substring before match
+1538	Search/Split String	3	offset (0)
+1538	Search/Split String	4	search string/char (-)
+1538	Search/Split String	5	string
+1539	Spreadsheet String To Array	out	array
+1539	Spreadsheet String To Array	1	delimiter (Tab)
+1539	Spreadsheet String To Array	2	array type (2D Dbl)
+1539	Spreadsheet String To Array	3	spreadsheet string
+1539	Spreadsheet String To Array	4	format string
+1540	Array To Spreadsheet String	out	spreadsheet string
+1540	Array To Spreadsheet String	1	delimiter (Tab)
+1540	Array To Spreadsheet String	2	array
+1540	Array To Spreadsheet String	3	format string
+1600	Get Date/Time String	out	time string
+1600	Get Date/Time String	1	date string
+1600	Get Date/Time String	2	want seconds? (F)
+1600	Get Date/Time String	3	seconds (now)
+1600	Get Date/Time String	4	date format (0)
+1603	Size Handle	out	handle
+1603	Size Handle	1	error
+1603	Size Handle	2	handle (-)
+1603	Size Handle	3	size
+1604	Handle Peek	out	value
+1604	Handle Peek	1	error
+1604	Handle Peek	2	num type (long)
+1604	Handle Peek	3	offset
+1604	Handle Peek	4	handle
+1605	Handle Poke	out	old value
+1605	Handle Poke	1	handle
+1605	Handle Poke	2	error
+1605	Handle Poke	3	new value
+1605	Handle Poke	4	offset
+1605	Handle Poke	5	handle
+1606	Rotate Left With Carry	out	value
+1606	Rotate Left With Carry	1	msb carry out
+1606	Rotate Left With Carry	2	value
+1606	Rotate Left With Carry	3	carry
+1607	Rotate Right With Carry	out	value
+1607	Rotate Right With Carry	1	lsb carry out
+1607	Rotate Right With Carry	2	value
+1607	Rotate Right With Carry	3	carry
+1608	String To Byte Array	out	unsigned byte array
+1608	String To Byte Array	1	string
+1609	Byte Array To String	out	string
+1609	Byte Array To String	1	unsigned byte array
+1610	Request Deallocation	out	flag
+1700	Generate Occurrence	out	occurrence
+1701	Wait on Occurrence	out	timed out
+1701	Wait on Occurrence	1	ignore previous (T)
+1701	Wait on Occurrence	2	occurrence
+1701	Wait on Occurrence	3	ms timeout (-1)
+1702	Set Occurrence	out	occurrence
+1710	IP To String	out	name
+1710	IP To String	1	dot notation? (F)
+1710	IP To String	2	net address
+1711	String To IP	out	net address
+1711	String To IP	1	name
+1712	TCP Wait On Listener	out	error out
+1712	TCP Wait On Listener	1	remote port
+1712	TCP Wait On Listener	2	remote address
+1712	TCP Wait On Listener	3	listener ID out
+1712	TCP Wait On Listener	4	connection ID
+1712	TCP Wait On Listener	8	error in (no error)
+1712	TCP Wait On Listener	9	timeout ms (wait forever: -1)
+1712	TCP Wait On Listener	10	resolve remote address (T)
+1712	TCP Wait On Listener	11	listener ID in
+1712	TCP Wait On Listener	12	IrDA Wait On Listener
+1712	TCP Wait On Listener	13	remote device ID
+1712	TCP Wait On Listener	14	remote LSAP-SEL
+1712	TCP Wait On Listener	15	Bluetooth Wait On Listener
+1712	TCP Wait On Listener	16	remote channel
+1713	TCP Close Connection	out	error out
+1713	TCP Close Connection	3	connection ID out
+1713	TCP Close Connection	8	error in (no error)
+1713	TCP Close Connection	10	abort (F)
+1713	TCP Close Connection	11	connection ID
+1713	TCP Close Connection	12	IrDA Close Connection
+1713	TCP Close Connection	15	Bluetooth Close Connection
+1714	TCP Write	out	error out
+1714	TCP Write	2	bytes written
+1714	TCP Write	3	connection ID out
+1714	TCP Write	8	error in (no error)
+1714	TCP Write	9	timeout ms (25000)
+1714	TCP Write	10	data in
+1714	TCP Write	11	connection ID
+1714	TCP Write	12	IrDA Write
+1714	TCP Write	15	Bluetooth Write
+1715	TCP Open Connection	out	error out
+1715	TCP Open Connection	3	connection ID
+1715	TCP Open Connection	6	local port
+1715	TCP Open Connection	8	error in (no error)
+1715	TCP Open Connection	9	timeout ms (60000)
+1715	TCP Open Connection	10	remote port or service name
+1715	TCP Open Connection	11	address
+1716	TCP Read	out	error out
+1716	TCP Read	2	data out
+1716	TCP Read	3	connection ID out
+1716	TCP Read	7	mode (standard)
+1716	TCP Read	8	error in (no error)
+1716	TCP Read	9	timeout ms (25000)
+1716	TCP Read	10	bytes to read
+1716	TCP Read	11	connection ID
+1716	TCP Read	12	IrDA Read
+1716	TCP Read	15	Bluetooth Read
+1717	TCP Create Listener	out	error out
+1717	TCP Create Listener	2	port
+1717	TCP Create Listener	3	listener ID
+1717	TCP Create Listener	7	net address
+1717	TCP Create Listener	8	error in (no error)
+1717	TCP Create Listener	9	timeout ms (25000)
+1717	TCP Create Listener	10	port
+1717	TCP Create Listener	11	service name
+1718	TCP Flattened Read	out	error out
+1718	TCP Flattened Read	2	data out
+1718	TCP Flattened Read	3	connection ID out
+1718	TCP Flattened Read	6	type
+1718	TCP Flattened Read	8	error in (no error)
+1718	TCP Flattened Read	9	timeout ms (25000)
+1718	TCP Flattened Read	11	connection ID
+1719	TCP Flattened Write	out	error out
+1719	TCP Flattened Write	3	connection ID out
+1719	TCP Flattened Write	8	error in (no error)
+1719	TCP Flattened Write	9	timeout ms (25000)
+1719	TCP Flattened Write	10	data in
+1719	TCP Flattened Write	11	connection ID
+1720	TCP Flex Read	out	error out
+1720	TCP Flex Read	1	coerced?
+1720	TCP Flex Read	2	data out
+1720	TCP Flex Read	3	connection ID out
+1720	TCP Flex Read	6	type
+1720	TCP Flex Read	8	error in (no error)
+1720	TCP Flex Read	9	timeout ms (25000)
+1720	TCP Flex Read	11	connection ID
+1721	TCP Flex Write	out	error out
+1721	TCP Flex Write	3	connection ID out
+1721	TCP Flex Write	8	error in (no error)
+1721	TCP Flex Write	9	timeout ms (25000)
+1721	TCP Flex Write	10	data in
+1721	TCP Flex Write	11	connection ID
+1722	Wait For Activity	out	error out
+1722	Wait For Activity	2	connection IDs active
+1722	Wait For Activity	3	listener IDs active
+1722	Wait For Activity	8	error in (no error)
+1722	Wait For Activity	9	timeout
+1722	Wait For Activity	10	connection IDs
+1722	Wait For Activity	11	listener IDs
+1723	UDP Open	out	error out
+1723	UDP Open	2	port
+1723	UDP Open	3	connection ID
+1723	UDP Open	7	net address
+1723	UDP Open	8	error in (no error)
+1723	UDP Open	9	timeout ms (25000)
+1723	UDP Open	10	service name
+1723	UDP Open	11	port
+1724	UDP Read	out	error out
+1724	UDP Read	2	data out
+1724	UDP Read	3	connection ID out
+1724	UDP Read	4	port
+1724	UDP Read	6	address
+1724	UDP Read	8	error in (no error)
+1724	UDP Read	9	timeout ms (25000)
+1724	UDP Read	10	max size (548)
+1724	UDP Read	11	connection ID
+1725	UDP Write	out	error out
+1725	UDP Write	3	connection ID out
+1725	UDP Write	5	port or service name
+1725	UDP Write	7	address
+1725	UDP Write	8	error in (no error)
+1725	UDP Write	9	timeout ms (25000)
+1725	UDP Write	10	data in
+1725	UDP Write	11	connection ID
+1726	UDP Close	out	error out
+1726	UDP Close	3	connection ID out
+1726	UDP Close	8	error in (no error)
+1726	UDP Close	11	connection ID
+1727	UDP Multicast Open	out	error out
+1727	UDP Multicast Open	2	port
+1727	UDP Multicast Open	3	connection ID
+1727	UDP Multicast Open	7	net address
+1727	UDP Multicast Open	8	error in (no error)
+1727	UDP Multicast Open	9	time-to-live
+1727	UDP Multicast Open	10	multicast addr
+1727	UDP Multicast Open	11	port
+1730	New TLS Configuration	out	error out
+1730	New TLS Configuration	3	TLS configuration out
+1730	New TLS Configuration	8	error in (no error)
+1730	New TLS Configuration	10	load OS trusted CAs?
+1731	Start TLS	out	error out
+1731	Start TLS	2	server certificate chain
+1731	Start TLS	3	TLS connection
+1731	Start TLS	6	server certificate validation
+1731	Start TLS	7	timeout ms
+1731	Start TLS	8	error in (no error)
+1731	Start TLS	9	server hostname
+1731	Start TLS	10	immutable TLS configuration
+1731	Start TLS	11	TCP connection
+1732	Accept TLS	out	error out
+1732	Accept TLS	2	client certificate chain
+1732	Accept TLS	3	TLS connection
+1732	Accept TLS	7	timeout ms (300000)
+1732	Accept TLS	8	error in (no error)
+1732	Accept TLS	10	immutable TLS configuration
+1732	Accept TLS	11	TCP connection
+1733	Load Private Key Into Memory	out	error out
+1733	Load Private Key Into Memory	3	private key
+1733	Load Private Key Into Memory	8	error in (no error)
+1733	Load Private Key Into Memory	9	password
+1733	Load Private Key Into Memory	10	format
+1733	Load Private Key Into Memory	11	path to private key
+1734	Load Certificates Into Memory	out	error out
+1734	Load Certificates Into Memory	3	certificates
+1734	Load Certificates Into Memory	8	error in (no error)
+1734	Load Certificates Into Memory	10	format
+1734	Load Certificates Into Memory	11	path to certificates
+1735	Add Private Key To TLS Configuration	out	error out
+1735	Add Private Key To TLS Configuration	3	TLS configuration out
+1735	Add Private Key To TLS Configuration	8	error in (no error)
+1735	Add Private Key To TLS Configuration	9	certificate chain
+1735	Add Private Key To TLS Configuration	10	private key
+1735	Add Private Key To TLS Configuration	11	TLS configuration
+1736	Add Trusted Certificate To TLS Configuration	out	error out
+1736	Add Trusted Certificate To TLS Configuration	3	TLS configuration out
+1736	Add Trusted Certificate To TLS Configuration	8	error in (no error)
+1736	Add Trusted Certificate To TLS Configuration	10	certificate
+1736	Add Trusted Certificate To TLS Configuration	11	TLS configuration
+1737	Make TLS Configuration Immutable	out	error out
+1737	Make TLS Configuration Immutable	3	immutable TLS configuration
+1737	Make TLS Configuration Immutable	8	error in (no error)
+1737	Make TLS Configuration Immutable	11	TLS configuration
+1738	Add Entropy	out	error out
+1738	Add Entropy	8	error in (no error)
+1738	Add Entropy	11	entropy
+1739	Re-accept TLS	out	error out
+1739	Re-accept TLS	2	client certificate chain
+1739	Re-accept TLS	3	TLS connection out
+1739	Re-accept TLS	7	timeout ms
+1739	Re-accept TLS	8	error in
+1739	Re-accept TLS	10	CA certificates
+1739	Re-accept TLS	11	TLS connection
+1740	TLS Connection?	out	TLS?
+1740	TLS Connection?	1	TCP connection
+1741	Close TLS Configuration	out	error out
+1741	Close TLS Configuration	8	error in (no error)
+1741	Close TLS Configuration	11	TLS configuration
+1809	Array Size	out	size(s)
+1809	Array Size	1	array
+1814	Number To Boolean Array	out	Boolean array
+1814	Number To Boolean Array	1	number
+1815	Boolean Array To Number	out	number
+1815	Boolean Array To Number	1	Boolean array
+1830	String to Shared Variable	out	string
+1830	String to Shared Variable	1	valid Shared Variable?
+1830	String to Shared Variable	2	Shared Variable
+1831	Shared Variable to String	out	string
+1831	Shared Variable to String	1	Shared Variable
+1900	Reverse 1D Array	out	reversed array
+1900	Reverse 1D Array	1	array
+1901	Search 1D Array	out	index of element
+1901	Search 1D Array	1	start index (0)
+1901	Search 1D Array	2	element
+1901	Search 1D Array	3	1D array
+1902	Transpose 2D Array	out	transposed array
+1902	Transpose 2D Array	1	2D array
+1903	Add Array Elements	out	sum
+1903	Add Array Elements	1	numeric array
+1904	Multiply Array Elements	out	product
+1904	Multiply Array Elements	1	numeric array
+1905	Interpolate 1D Array	out	y value
+1905	Interpolate 1D Array	1	fractional index or x
+1905	Interpolate 1D Array	2	array of numbers or points
+1906	Rotate 1D Array	out	array (last n elements first)
+1906	Rotate 1D Array	1	array
+1906	Rotate 1D Array	2	n
+1907	Array Max & Min	out	array
+1907	Array Max & Min	1	max value
+1907	Array Max & Min	2	max index (indices)
+1907	Array Max & Min	3	min value
+1907	Array Max & Min	4	min index (indices)
+1908	Split 1D Array	out	second subarray
+1908	Split 1D Array	1	first subarray
+1908	Split 1D Array	2	index
+1908	Split 1D Array	3	array
+1909	Threshold 1D Array	out	fractional index or x
+1909	Threshold 1D Array	1	start index (0)
+1909	Threshold 1D Array	2	threshold y
+1909	Threshold 1D Array	3	array of numbers or points
+1910	Or Array Elements	out	logical OR
+1910	Or Array Elements	1	Boolean array
+1911	And Array Elements	out	logical AND
+1911	And Array Elements	1	Boolean array
+1912	Swap Vector Element	out	swapped element value
+1912	Swap Vector Element	1	returned index
+1912	Swap Vector Element	2	changed vector
+1912	Swap Vector Element	3	element value
+1912	Swap Vector Element	4	index
+1912	Swap Vector Element	5	vector
+1920	Property Node	out	reference
+1920	Property Node	1	reference out
+1920	Property Node	2	error in (no error)
+1920	Property Node	3	error out
+1921	Old VISA Open	out	error out
+1921	Old VISA Open	3	VISA resource name
+1921	Old VISA Open	7	timeout (0)
+1921	Old VISA Open	8	error in (no error)
+1921	Old VISA Open	9	access mode
+1921	Old VISA Open	10	resource name ("")
+1921	Old VISA Open	11	VISA resource name (for class)
+1922	VISA Close	out	error out
+1922	VISA Close	8	error in (no error)
+1922	VISA Close	11	VISA resource name
+1923	VISA Find Resource	out	error out
+1923	VISA Find Resource	2	return count
+1923	VISA Find Resource	3	find list
+1923	VISA Find Resource	8	error in (no error)
+1923	VISA Find Resource	10	search mode (0)
+1923	VISA Find Resource	11	expression ("")
+1924	VISA Status Description	out	error out
+1924	VISA Status Description	2	status description
+1924	VISA Status Description	3	VISA resource name out
+1924	VISA Status Description	8	error in (no error)
+1924	VISA Status Description	11	VISA resource name
+1925	VISA Read	out	error out
+1925	VISA Read	1	return count
+1925	VISA Read	2	read buffer
+1925	VISA Read	3	VISA resource name out
+1925	VISA Read	8	error in (no error)
+1925	VISA Read	10	byte count
+1925	VISA Read	11	VISA resource name
+1926	VISA Write	out	error out
+1926	VISA Write	2	return count
+1926	VISA Write	3	VISA resource name out
+1926	VISA Write	8	error in (no error)
+1926	VISA Write	10	write buffer
+1926	VISA Write	11	VISA resource name
+1927	VISA Clear	out	error out
+1927	VISA Clear	3	VISA resource name out
+1927	VISA Clear	8	error in (no error)
+1927	VISA Clear	11	VISA resource name
+1928	VISA Read STB	out	error out
+1928	VISA Read STB	2	status byte
+1928	VISA Read STB	3	VISA resource name out
+1928	VISA Read STB	8	error in (no error)
+1928	VISA Read STB	11	VISA resource name
+1929	VISA Assert Trigger	out	error out
+1929	VISA Assert Trigger	3	VISA resource name out
+1929	VISA Assert Trigger	8	error in (no error)
+1929	VISA Assert Trigger	10	protocol (default:  0)
+1929	VISA Assert Trigger	11	VISA resource name
+1930	VISA In 16	out	error out
+1930	VISA In 16	2	value
+1930	VISA In 16	3	VISA resource name out
+1930	VISA In 16	7	address space (A16:  1)
+1930	VISA In 16	8	error in (no error)
+1930	VISA In 16	10	offset (0)
+1930	VISA In 16	11	VISA resource name
+1931	VISA Out 16	out	error out
+1931	VISA Out 16	3	VISA resource name out
+1931	VISA Out 16	7	address space (A16:  1)
+1931	VISA Out 16	8	error in (no error)
+1931	VISA Out 16	9	value (0)
+1931	VISA Out 16	10	offset (0)
+1931	VISA Out 16	11	VISA resource name
+1932	VISA Map Address	out	error out
+1932	VISA Map Address	3	VISA resource name out
+1932	VISA Map Address	6	access (False)
+1932	VISA Map Address	7	address space (A16:  1)
+1932	VISA Map Address	8	error in (no error)
+1932	VISA Map Address	9	map size (0)
+1932	VISA Map Address	10	map base (0)
+1932	VISA Map Address	11	VISA resource name
+1933	VISA Unmap Address	out	error out
+1933	VISA Unmap Address	3	VISA resource name out
+1933	VISA Unmap Address	8	error in (no error)
+1933	VISA Unmap Address	11	VISA resource name
+1934	VISA Peek 16	out	error out
+1934	VISA Peek 16	2	value
+1934	VISA Peek 16	3	VISA resource name out
+1934	VISA Peek 16	8	error in (no error)
+1934	VISA Peek 16	10	offset (0)
+1934	VISA Peek 16	11	VISA resource name
+1935	VISA Poke 16	out	error out
+1935	VISA Poke 16	3	VISA resource name out
+1935	VISA Poke 16	8	error in (no error)
+1935	VISA Poke 16	9	value (0)
+1935	VISA Poke 16	10	offset (0)
+1935	VISA Poke 16	11	VISA resource name
+1936	VISA In 8	out	error out
+1936	VISA In 8	2	value
+1936	VISA In 8	3	VISA resource name out
+1936	VISA In 8	7	address space (A16:  1)
+1936	VISA In 8	8	error in (no error)
+1936	VISA In 8	10	offset (0)
+1936	VISA In 8	11	VISA resource name
+1937	VISA Out 8	out	error out
+1937	VISA Out 8	3	VISA resource name out
+1937	VISA Out 8	7	address space (A16:  1)
+1937	VISA Out 8	8	error in (no error)
+1937	VISA Out 8	9	value (0)
+1937	VISA Out 8	10	offset (0)
+1937	VISA Out 8	11	VISA resource name
+1938	VISA Peek 8	out	error out
+1938	VISA Peek 8	2	value
+1938	VISA Peek 8	3	VISA resource name out
+1938	VISA Peek 8	8	error in (no error)
+1938	VISA Peek 8	10	offset (0)
+1938	VISA Peek 8	11	VISA resource name
+1939	VISA Poke 8	out	error out
+1939	VISA Poke 8	3	VISA resource name out
+1939	VISA Poke 8	8	error in (no error)
+1939	VISA Poke 8	9	value (0)
+1939	VISA Poke 8	10	offset (0)
+1939	VISA Poke 8	11	VISA resource name
+1940	VISA Disable Event	out	error out
+1940	VISA Disable Event	3	VISA resource name out
+1940	VISA Disable Event	8	error in (no error)
+1940	VISA Disable Event	9	mechanism (1:  VI_QUEUE)
+1940	VISA Disable Event	10	event type (all enabled)
+1940	VISA Disable Event	11	VISA resource name
+1941	VISA Discard Events	out	error out
+1941	VISA Discard Events	3	VISA resource name out
+1941	VISA Discard Events	8	error in (no error)
+1941	VISA Discard Events	9	mechanism  (1:  VI_QUEUE)
+1941	VISA Discard Events	10	event type (all enabled)
+1941	VISA Discard Events	11	VISA resource name
+1942	VISA Enable Event	out	error out
+1942	VISA Enable Event	3	VISA resource name out
+1942	VISA Enable Event	8	error in (no error)
+1942	VISA Enable Event	9	mechanism (1:  VI_QUEUE)
+1942	VISA Enable Event	10	event type
+1942	VISA Enable Event	11	VISA resource name
+1943	VISA Wait on Event	out	error out
+1943	VISA Wait on Event	1	event  resource name
+1943	VISA Wait on Event	2	event type
+1943	VISA Wait on Event	3	VISA resource name out
+1943	VISA Wait on Event	7	timeout (0)
+1943	VISA Wait on Event	8	error in (no error)
+1943	VISA Wait on Event	9	event  resource name (for class)
+1943	VISA Wait on Event	10	event type (all enabled)
+1943	VISA Wait on Event	11	VISA resource name
+1944	VISA In 32	out	error out
+1944	VISA In 32	2	value
+1944	VISA In 32	3	VISA resource name out
+1944	VISA In 32	7	address space (A16:  1)
+1944	VISA In 32	8	error in (no error)
+1944	VISA In 32	10	offset (0)
+1944	VISA In 32	11	VISA resource name
+1945	VISA Out 32	out	error out
+1945	VISA Out 32	3	VISA resource name out
+1945	VISA Out 32	7	address space (A16:  1)
+1945	VISA Out 32	8	error in (no error)
+1945	VISA Out 32	9	value (0)
+1945	VISA Out 32	10	offset (0)
+1945	VISA Out 32	11	VISA resource name
+1946	VISA Move In 8	out	error out
+1946	VISA Move In 8	2	data
+1946	VISA Move In 8	3	VISA resource name out
+1946	VISA Move In 8	7	address space (A16:  1)
+1946	VISA Move In 8	8	error in (no error)
+1946	VISA Move In 8	9	count
+1946	VISA Move In 8	10	offset (0)
+1946	VISA Move In 8	11	VISA resource name
+1947	VISA Move Out 8	out	error out
+1947	VISA Move Out 8	3	VISA resource name out
+1947	VISA Move Out 8	7	address space (A16:  1)
+1947	VISA Move Out 8	8	error in (no error)
+1947	VISA Move Out 8	9	data
+1947	VISA Move Out 8	10	offset (0)
+1947	VISA Move Out 8	11	VISA resource name
+1948	VISA Move In 16	out	error out
+1948	VISA Move In 16	2	data
+1948	VISA Move In 16	3	VISA resource name out
+1948	VISA Move In 16	7	address space (A16:  1)
+1948	VISA Move In 16	8	error in (no error)
+1948	VISA Move In 16	9	count
+1948	VISA Move In 16	10	offset (0)
+1948	VISA Move In 16	11	VISA resource name
+1949	VISA Move Out 16	out	error out
+1949	VISA Move Out 16	3	VISA resource name out
+1949	VISA Move Out 16	7	address space (A16:  1)
+1949	VISA Move Out 16	8	error in (no error)
+1949	VISA Move Out 16	9	data
+1949	VISA Move Out 16	10	offset (0)
+1949	VISA Move Out 16	11	VISA resource name
+1950	GPIB Write	out	address string
+1950	GPIB Write	1	data
+1950	GPIB Write	2	mode (0)
+1950	GPIB Write	3	error in
+1950	GPIB Write	4	timeout ms (488.2 global)
+1950	GPIB Write	5	status
+1950	GPIB Write	6	error out
+1951	GPIB Read	out	address string
+1951	GPIB Read	1	byte count
+1951	GPIB Read	2	mode (0)
+1951	GPIB Read	3	error in
+1951	GPIB Read	4	timeout ms (488.2 global)
+1951	GPIB Read	5	data
+1951	GPIB Read	6	status
+1951	GPIB Read	7	error out
+1952	Wait for GPIB RQS	out	error out
+1952	Wait for GPIB RQS	1	poll response byte
+1952	Wait for GPIB RQS	2	error in
+1952	Wait for GPIB RQS	3	timeout ms (488.2 global)
+1952	Wait for GPIB RQS	4	address string
+1953	GPIB Trigger	out	error out
+1953	GPIB Trigger	1	status
+1953	GPIB Trigger	2	error in
+1953	GPIB Trigger	3	address string
+1954	GPIB Clear	out	error out
+1954	GPIB Clear	1	status
+1954	GPIB Clear	2	error in
+1954	GPIB Clear	3	address string
+1955	GPIB Serial Poll	out	address string
+1955	GPIB Serial Poll	1	error in
+1955	GPIB Serial Poll	2	serial poll byte
+1955	GPIB Serial Poll	3	status
+1955	GPIB Serial Poll	4	error out
+1956	GPIB Misc	out	command string
+1956	GPIB Misc	1	error in
+1956	GPIB Misc	2	output string
+1956	GPIB Misc	3	status
+1956	GPIB Misc	4	error out
+1957	GPIB Initialization	out	error out
+1957	GPIB Initialization	1	require re-addressing (T)
+1957	GPIB Initialization	2	disallow DMA (F)
+1957	GPIB Initialization	3	assert REN with IFC (T)
+1957	GPIB Initialization	4	error in
+1957	GPIB Initialization	5	IST bit sense (T)
+1957	GPIB Initialization	6	address string
+1957	GPIB Initialization	7	system controller (T)
+1958	GPIB Wait	out	error out
+1958	GPIB Wait	1	status
+1958	GPIB Wait	2	timeout ms (488.2 global)
+1958	GPIB Wait	3	error in
+1958	GPIB Wait	4	wait state vector
+1958	GPIB Wait	5	address string
+1959	GPIB Status	out	address string
+1959	GPIB Status	1	error in
+1959	GPIB Status	2	status
+1959	GPIB Status	3	GPIB error
+1959	GPIB Status	4	byte count
+1959	GPIB Status	5	error out
+1960	AllSpoll	out	bus
+1960	AllSpoll	1	address list
+1960	AllSpoll	2	error in
+1960	AllSpoll	3	serial poll byte list
+1960	AllSpoll	4	status
+1960	AllSpoll	5	byte count
+1960	AllSpoll	6	error out
+1961	DevClear	out	error out
+1961	DevClear	1	status
+1961	DevClear	2	error in
+1961	DevClear	3	address
+1961	DevClear	4	bus
+1962	DevClearList	out	error out
+1962	DevClearList	1	status
+1962	DevClearList	2	error in
+1962	DevClearList	3	address list
+1962	DevClearList	4	bus
+1963	EnableLocal	out	error out
+1963	EnableLocal	1	status
+1963	EnableLocal	2	error in
+1963	EnableLocal	3	address list
+1963	EnableLocal	4	bus
+1964	EnableRemote	out	error out
+1964	EnableRemote	1	status
+1964	EnableRemote	2	error in
+1964	EnableRemote	3	address list
+1964	EnableRemote	4	bus
+1965	FindLstn	out	error out
+1965	FindLstn	1	number of listeners
+1965	FindLstn	2	status
+1965	FindLstn	3	listener address list
+1965	FindLstn	4	error in
+1965	FindLstn	5	limit
+1965	FindLstn	6	address list
+1965	FindLstn	7	bus
+1966	FindRQS	out	bus
+1966	FindRQS	1	address list
+1966	FindRQS	2	error in
+1966	FindRQS	3	requester status byte
+1966	FindRQS	4	status
+1966	FindRQS	5	requester index
+1966	FindRQS	6	error out
+1967	MakeAddr	out	error out
+1967	MakeAddr	1	packed address
+1967	MakeAddr	2	error in
+1967	MakeAddr	3	secondary address
+1967	MakeAddr	4	primary address
+1968	PassControl	out	error out
+1968	PassControl	1	status
+1968	PassControl	2	error in
+1968	PassControl	3	address
+1968	PassControl	4	bus
+1969	PPoll	out	bus
+1969	PPoll	1	error in
+1969	PPoll	2	parallel poll byte
+1969	PPoll	3	status
+1969	PPoll	4	error out
+1970	PPollConfig	out	error out
+1970	PPollConfig	1	status
+1970	PPollConfig	2	error in
+1970	PPollConfig	4	sense
+1970	PPollConfig	5	dataline
+1970	PPollConfig	6	address
+1970	PPollConfig	7	bus
+1971	PPollUnconfig	out	error out
+1971	PPollUnconfig	1	status
+1971	PPollUnconfig	2	error in
+1971	PPollUnconfig	3	address list
+1971	PPollUnconfig	4	bus
+1972	RcvRespMsg	out	error out
+1972	RcvRespMsg	1	byte count
+1972	RcvRespMsg	2	status
+1972	RcvRespMsg	3	data string
+1972	RcvRespMsg	4	error in
+1972	RcvRespMsg	5	count
+1972	RcvRespMsg	6	mode
+1972	RcvRespMsg	7	bus
+1973	ReadStatus	out	error out
+1973	ReadStatus	1	status
+1973	ReadStatus	2	serial poll response
+1973	ReadStatus	3	error in
+1973	ReadStatus	4	address
+1973	ReadStatus	5	bus
+1974	Receive	out	error out
+1974	Receive	1	byte count
+1974	Receive	2	status
+1974	Receive	3	data string
+1974	Receive	4	error in
+1974	Receive	6	count
+1974	Receive	7	mode
+1974	Receive	8	address
+1974	Receive	9	bus
+1975	ReceiveSetup	out	error out
+1975	ReceiveSetup	1	status
+1975	ReceiveSetup	2	error in
+1975	ReceiveSetup	3	address
+1975	ReceiveSetup	4	bus
+1976	ResetSys	out	error out
+1976	ResetSys	1	status
+1976	ResetSys	2	error in
+1976	ResetSys	3	address list
+1976	ResetSys	4	bus
+1977	Send	out	bus
+1977	Send	2	address
+1977	Send	3	mode
+1977	Send	4	error in
+1977	Send	5	data string
+1977	Send	6	status
+1977	Send	7	byte count
+1977	Send	8	error out
+1978	SendCmds	out	error out
+1978	SendCmds	1	byte count
+1978	SendCmds	2	status
+1978	SendCmds	3	error in
+1978	SendCmds	4	command string
+1978	SendCmds	5	bus
+1979	SendDataBytes	out	error out
+1979	SendDataBytes	1	byte count
+1979	SendDataBytes	2	status
+1979	SendDataBytes	3	error in
+1979	SendDataBytes	4	data string
+1979	SendDataBytes	5	mode
+1979	SendDataBytes	6	bus
+1980	SendIFC	out	error out
+1980	SendIFC	1	status
+1980	SendIFC	2	error in
+1980	SendIFC	3	bus
+1981	SendList	out	bus
+1981	SendList	2	address list
+1981	SendList	3	mode
+1981	SendList	4	error in
+1981	SendList	5	data string
+1981	SendList	6	status
+1981	SendList	7	byte count
+1981	SendList	8	error out
+1982	SendLLO	out	error out
+1982	SendLLO	1	status
+1982	SendLLO	2	error in
+1982	SendLLO	3	bus
+1983	SendSetup	out	error out
+1983	SendSetup	1	status
+1983	SendSetup	2	error in
+1983	SendSetup	3	address list
+1983	SendSetup	4	bus
+1984	SetRWLS	out	error out
+1984	SetRWLS	1	status
+1984	SetRWLS	2	error in
+1984	SetRWLS	3	address list
+1984	SetRWLS	4	bus
+1985	SetTimeOut	out	previous timeout
+1985	SetTimeOut	1	new timeout (10000)
+1986	TestSRQ	out	bus
+1986	TestSRQ	1	error in
+1986	TestSRQ	2	SRQ
+1986	TestSRQ	3	status
+1986	TestSRQ	4	error out
+1987	TestSys	out	bus
+1987	TestSys	1	address list
+1987	TestSys	2	error in
+1987	TestSys	3	result list
+1987	TestSys	4	status
+1987	TestSys	5	failed devices
+1987	TestSys	6	error out
+1988	Trigger	out	error out
+1988	Trigger	1	status
+1988	Trigger	2	error in
+1988	Trigger	3	address
+1988	Trigger	4	bus
+1989	TriggerList	out	error out
+1989	TriggerList	1	status
+1989	TriggerList	2	error in
+1989	TriggerList	3	address list
+1989	TriggerList	4	bus
+1990	WaitSRQ	out	bus
+1990	WaitSRQ	1	error in
+1990	WaitSRQ	2	SRQ
+1990	WaitSRQ	3	status
+1990	WaitSRQ	4	error out
+1991	VISA Move In 32	out	error out
+1991	VISA Move In 32	2	data
+1991	VISA Move In 32	3	VISA resource name out
+1991	VISA Move In 32	7	address space (A16:  1)
+1991	VISA Move In 32	8	error in (no error)
+1991	VISA Move In 32	9	count
+1991	VISA Move In 32	10	offset (0)
+1991	VISA Move In 32	11	VISA resource name
+1992	VISA Move Out 32	out	error out
+1992	VISA Move Out 32	3	VISA resource name out
+1992	VISA Move Out 32	7	address space (A16:  1)
+1992	VISA Move Out 32	8	error in (no error)
+1992	VISA Move Out 32	9	data
+1992	VISA Move Out 32	10	offset (0)
+1992	VISA Move Out 32	11	VISA resource name
+1993	VISA Lock	out	error out
+1993	VISA Lock	2	access key
+1993	VISA Lock	3	VISA resource name out
+1993	VISA Lock	7	lock type (exclusive:  1)
+1993	VISA Lock	8	error in (no error)
+1993	VISA Lock	9	requested key
+1993	VISA Lock	10	timeout (0)
+1993	VISA Lock	11	VISA resource name
+1994	VISA Unlock	out	error out
+1994	VISA Unlock	3	VISA resource name out
+1994	VISA Unlock	8	error in (no error)
+1994	VISA Unlock	11	VISA resource name
+1995	VISA Peek 32	out	error out
+1995	VISA Peek 32	2	value
+1995	VISA Peek 32	3	VISA resource name out
+1995	VISA Peek 32	8	error in (no error)
+1995	VISA Peek 32	10	offset (0)
+1995	VISA Peek 32	11	VISA resource name
+1996	VISA Poke 32	out	error out
+1996	VISA Poke 32	3	VISA resource name out
+1996	VISA Poke 32	8	error in (no error)
+1996	VISA Poke 32	9	value (0)
+1996	VISA Poke 32	10	offset (0)
+1996	VISA Poke 32	11	VISA resource name
+1997	VISA Mem Alloc	out	error out
+1997	VISA Mem Alloc	2	offset
+1997	VISA Mem Alloc	3	VISA resource name out
+1997	VISA Mem Alloc	8	error in (no error)
+1997	VISA Mem Alloc	10	size
+1997	VISA Mem Alloc	11	VISA resource name
+1998	VISA Mem Free	out	error out
+1998	VISA Mem Free	3	VISA resource name out
+1998	VISA Mem Free	8	error in (no error)
+1998	VISA Mem Free	10	offset
+1998	VISA Mem Free	11	VISA resource name
+1999	Call Chain	out	call chain
+2010	TDMS Write	out	tdms file
+2010	TDMS Write	1	data layout (0:decimated)
+2010	TDMS Write	4	tdms file out
+2010	TDMS Write	5	group name in (Untitled)
+2010	TDMS Write	6	group name out
+2010	TDMS Write	7	channel name(s) in (Untitled)
+2010	TDMS Write	8	channel name(s) out
+2010	TDMS Write	9	data
+2010	TDMS Write	11	error in (no error)
+2010	TDMS Write	15	error out
+2011	TDMS Read	out	tdms file
+2011	TDMS Read	1	offset (0)
+2011	TDMS Read	2	count (-1: all)
+2011	TDMS Read	4	tdms file out
+2011	TDMS Read	5	group name in
+2011	TDMS Read	6	group name out
+2011	TDMS Read	7	channel name(s) in
+2011	TDMS Read	8	channel name(s) out
+2011	TDMS Read	10	data
+2011	TDMS Read	11	error in (no error)
+2011	TDMS Read	12	data type
+2011	TDMS Read	13	return channels in file order? (F)
+2011	TDMS Read	14	end of file?
+2011	TDMS Read	15	error out
+2012	TDMS Open	out	error out
+2012	TDMS Open	3	tdms file out
+2012	TDMS Open	5	create index file? (T)
+2012	TDMS Open	6	disable buffering (T)
+2012	TDMS Open	7	file format version (2.0)
+2012	TDMS Open	8	error in (no error)
+2012	TDMS Open	9	byte order (2:little-endian)
+2012	TDMS Open	10	operation (0:open)
+2012	TDMS Open	11	file path
+2013	TDMS Close	out	error out
+2013	TDMS Close	3	file path out
+2013	TDMS Close	8	error in (no error)
+2013	TDMS Close	11	tdms file
+2014	TDMS Set Properties	out	error out
+2014	TDMS Set Properties	1	channel name out
+2014	TDMS Set Properties	2	group name out
+2014	TDMS Set Properties	3	tdms file out
+2014	TDMS Set Properties	5	property values
+2014	TDMS Set Properties	7	property names
+2014	TDMS Set Properties	8	error in (no error)
+2014	TDMS Set Properties	9	channel name
+2014	TDMS Set Properties	10	group name
+2014	TDMS Set Properties	11	tdms file
+2015	TDMS Get Properties	out	error out
+2015	TDMS Get Properties	1	channel name out
+2015	TDMS Get Properties	2	group name out
+2015	TDMS Get Properties	3	tdms file out
+2015	TDMS Get Properties	4	property values
+2015	TDMS Get Properties	5	data type
+2015	TDMS Get Properties	6	property names
+2015	TDMS Get Properties	7	property name
+2015	TDMS Get Properties	8	error in (no error)
+2015	TDMS Get Properties	9	channel name
+2015	TDMS Get Properties	10	group name
+2015	TDMS Get Properties	11	tdms file
+2015	TDMS Get Properties	12	found
+2015	TDMS Get Properties	13	property value
+2016	TDMS List Contents	out	error out
+2016	TDMS List Contents	1	group/channel names
+2016	TDMS List Contents	2	group names
+2016	TDMS List Contents	3	tdms file out
+2016	TDMS List Contents	4	error in (no error)
+2016	TDMS List Contents	6	group name
+2016	TDMS List Contents	7	tdms file
+2016	TDMS List Contents	8	group name out
+2016	TDMS List Contents	9	channel names
+2017	TDMS Flush	out	error out
+2017	TDMS Flush	3	tdms file out
+2017	TDMS Flush	4	error in (no error)
+2017	TDMS Flush	7	tdms file
+2018	TDMS Write IP	out	tdms file
+2018	TDMS Write IP	4	tdms file out
+2018	TDMS Write IP	5	group name in
+2018	TDMS Write IP	6	group name out
+2018	TDMS Write IP	7	channel names in
+2018	TDMS Write IP	8	channel names out
+2018	TDMS Write IP	9	data
+2018	TDMS Write IP	10	data out
+2018	TDMS Write IP	11	error in (no error)
+2018	TDMS Write IP	15	error out
+2019	TDMS Defragment	out	error out
+2019	TDMS Defragment	4	error in (no error)
+2019	TDMS Defragment	7	file path
+2020	TDMS Refnum To File ID	out	error out
+2020	TDMS Refnum To File ID	2	object id
+2020	TDMS Refnum To File ID	3	tdms file id
+2020	TDMS Refnum To File ID	4	error in (no error)
+2020	TDMS Refnum To File ID	5	channel name
+2020	TDMS Refnum To File ID	6	group name
+2020	TDMS Refnum To File ID	7	tdms file
+2021	TDMS Advanced Open	out	error out
+2021	TDMS Advanced Open	2	sector size
+2021	TDMS Advanced Open	3	tdms file out
+2021	TDMS Advanced Open	4	enable asynchronous? (T)
+2021	TDMS Advanced Open	6	disable buffering? (T)
+2021	TDMS Advanced Open	8	error in (no error)
+2021	TDMS Advanced Open	10	operation (0:open)
+2021	TDMS Advanced Open	11	file path
+2022	TDMS Set Channel Information	out	error out
+2022	TDMS Set Channel Information	3	tdms file out
+2022	TDMS Set Channel Information	4	samples per channel
+2022	TDMS Set Channel Information	6	data type
+2022	TDMS Set Channel Information	7	data layout (0:non-interleaved)
+2022	TDMS Set Channel Information	8	error in (no error)
+2022	TDMS Set Channel Information	9	channel name(s)
+2022	TDMS Set Channel Information	10	group name (Untitled)
+2022	TDMS Set Channel Information	11	tdms file
+2023	TDMS Reserve File Size	out	error out
+2023	TDMS Reserve File Size	3	tdms file out
+2023	TDMS Reserve File Size	6	data type
+2023	TDMS Reserve File Size	7	append? (T)
+2023	TDMS Reserve File Size	8	error in (no error)
+2023	TDMS Reserve File Size	10	reserve size
+2023	TDMS Reserve File Size	11	tdms file
+2024	TDMS Configure Asynchronous Writes	out	error out
+2024	TDMS Configure Asynchronous Writes	3	tdms file out
+2024	TDMS Configure Asynchronous Writes	4	timeout (5 s)
+2024	TDMS Configure Asynchronous Writes	5	max write size
+2024	TDMS Configure Asynchronous Writes	6	data type
+2024	TDMS Configure Asynchronous Writes	7	pre-allocate? (F)
+2024	TDMS Configure Asynchronous Writes	8	error in (no error)
+2024	TDMS Configure Asynchronous Writes	10	max asynchronous writes (4)
+2024	TDMS Configure Asynchronous Writes	11	tdms file
+2025	TDMS Set Next Write Position	out	error out
+2025	TDMS Set Next Write Position	3	tdms file out
+2025	TDMS Set Next Write Position	5	channel name in
+2025	TDMS Set Next Write Position	7	group name in
+2025	TDMS Set Next Write Position	8	error in (no error)
+2025	TDMS Set Next Write Position	9	from (0:start)
+2025	TDMS Set Next Write Position	10	offset (0)
+2025	TDMS Set Next Write Position	11	tdms file
+2026	TDMS Advanced Synchronous Write	out	error out
+2026	TDMS Advanced Synchronous Write	3	tdms file out
+2026	TDMS Advanced Synchronous Write	8	error in (no error)
+2026	TDMS Advanced Synchronous Write	10	data
+2026	TDMS Advanced Synchronous Write	11	tdms file
+2027	TDMS Configure Asynchronous Reads	out	error out
+2027	TDMS Configure Asynchronous Reads	3	tdms file out
+2027	TDMS Configure Asynchronous Reads	4	timeout (5 s)
+2027	TDMS Configure Asynchronous Reads	6	data type
+2027	TDMS Configure Asynchronous Reads	8	error in (no error)
+2027	TDMS Configure Asynchronous Reads	9	buffer size
+2027	TDMS Configure Asynchronous Reads	10	number of buffers (4)
+2027	TDMS Configure Asynchronous Reads	11	tdms file
+2028	TDMS Start Asynchronous Reads	out	error out
+2028	TDMS Start Asynchronous Reads	3	tdms file out
+2028	TDMS Start Asynchronous Reads	6	data type
+2028	TDMS Start Asynchronous Reads	8	error in (no error)
+2028	TDMS Start Asynchronous Reads	10	total count (-1)
+2028	TDMS Start Asynchronous Reads	11	tdms file
+2029	TDMS Advanced Synchronous Read	out	error out
+2029	TDMS Advanced Synchronous Read	2	data
+2029	TDMS Advanced Synchronous Read	3	tdms file out
+2029	TDMS Advanced Synchronous Read	4	read process finished?
+2029	TDMS Advanced Synchronous Read	6	data type
+2029	TDMS Advanced Synchronous Read	7	count (-1)
+2029	TDMS Advanced Synchronous Read	8	error in (no error)
+2029	TDMS Advanced Synchronous Read	11	tdms file
+2030	TDMS Stop Asynchronous Reads	out	error out
+2030	TDMS Stop Asynchronous Reads	3	tdms file out
+2030	TDMS Stop Asynchronous Reads	8	error in (no error)
+2030	TDMS Stop Asynchronous Reads	11	tdms file
+2031	TDMS Get Asynchronous Write Status	out	error out
+2031	TDMS Get Asynchronous Write Status	2	number of pending writes
+2031	TDMS Get Asynchronous Write Status	3	tdms file out
+2031	TDMS Get Asynchronous Write Status	8	error in (no error)
+2031	TDMS Get Asynchronous Write Status	11	tdms file
+2032	TDMS Advanced Close	out	error out
+2032	TDMS Advanced Close	3	file path out
+2032	TDMS Advanced Close	6	timeout (10 s)
+2032	TDMS Advanced Close	8	error in (no error)
+2032	TDMS Advanced Close	10	truncate file? (F)
+2032	TDMS Advanced Close	11	tdms file
+2033	TDMS Set Next Read Position	out	error out
+2033	TDMS Set Next Read Position	3	tdms file out
+2033	TDMS Set Next Read Position	5	channel name in
+2033	TDMS Set Next Read Position	7	group name in
+2033	TDMS Set Next Read Position	8	error in (no error)
+2033	TDMS Set Next Read Position	9	from (0: start)
+2033	TDMS Set Next Read Position	10	offset (0)
+2033	TDMS Set Next Read Position	11	tdms file
+2034	TDMS Get Asynchronous Read Status	out	error out
+2034	TDMS Get Asynchronous Read Status	1	all buffers full?
+2034	TDMS Get Asynchronous Read Status	2	number of buffers available
+2034	TDMS Get Asynchronous Read Status	3	tdms file out
+2034	TDMS Get Asynchronous Read Status	8	error in (no error)
+2034	TDMS Get Asynchronous Read Status	11	tdms file
+2035	TDMS Advanced Asynchronous Write	out	error out
+2035	TDMS Advanced Asynchronous Write	3	tdms file out
+2035	TDMS Advanced Asynchronous Write	8	error in (no error)
+2035	TDMS Advanced Asynchronous Write	10	data
+2035	TDMS Advanced Asynchronous Write	11	tdms file
+2036	TDMS Advanced Asynchronous Read	out	error out
+2036	TDMS Advanced Asynchronous Read	2	data
+2036	TDMS Advanced Asynchronous Read	3	tdms file out
+2036	TDMS Advanced Asynchronous Read	4	read process finished?
+2036	TDMS Advanced Asynchronous Read	6	data type
+2036	TDMS Advanced Asynchronous Read	8	error in (no error)
+2036	TDMS Advanced Asynchronous Read	11	tdms file
+2059	Convert Unit	out	x
+2059	Convert Unit	1	y
+2065	Register For Events	out	event registraiton refnum
+2065	Register For Events	1	event reg. refnum out
+2065	Register For Events	2	error in (no error)
+2065	Register For Events	3	error out
+2073	Create User Event	out	user event datatype
+2073	Create User Event	3	error in
+2073	Create User Event	8	user event
+2073	Create User Event	11	error out
+2073	Create User Event	12	My User Event
+2074	Generate User Event	out	user event
+2074	Generate User Event	1	event data cluster
+2074	Generate User Event	3	error in
+2074	Generate User Event	4	priority (normal)
+2074	Generate User Event	8	user event out
+2074	Generate User Event	11	error out
+2075	Destroy User Event	out	user event
+2075	Destroy User Event	3	error in
+2075	Destroy User Event	7	error out
+2076	Unregister For Events	out	event registration refnum
+2076	Unregister For Events	3	error in
+2076	Unregister For Events	7	error out
+2084	Static VI Reference	out	vi reference
+2086	VISA USB Control In	out	VISA resource name
+2086	VISA USB Control In	1	value (0)
+2086	VISA USB Control In	2	index (0)
+2086	VISA USB Control In	4	VISA resource name out
+2086	VISA USB Control In	5	request type
+2086	VISA USB Control In	6	read buffer
+2086	VISA USB Control In	7	request
+2086	VISA USB Control In	9	length (0)
+2086	VISA USB Control In	11	error in (no error)
+2086	VISA USB Control In	15	error out
+2087	VISA USB Control Out	out	VISA resource name
+2087	VISA USB Control Out	1	value (0)
+2087	VISA USB Control Out	2	index (0)
+2087	VISA USB Control Out	4	VISA resource name out
+2087	VISA USB Control Out	5	request type
+2087	VISA USB Control Out	7	request
+2087	VISA USB Control Out	9	length (0)
+2087	VISA USB Control Out	11	error in (no error)
+2087	VISA USB Control Out	15	error out
+2091	VI Server Reference	out	reference
+2135	Flush Event Queue	out	event registration refnum
+2135	Flush Event Queue	1	include static events? (T)
+2135	Flush Event Queue	2	event type or object
+2135	Flush Event Queue	3	error in (no error)
+2135	Flush Event Queue	4	oldest event time
+2135	Flush Event Queue	5	keep most recent
+2135	Flush Event Queue	8	event reg refnum out
+2135	Flush Event Queue	9	number of events discarded
+2135	Flush Event Queue	11	error out
+2140	VISA In 64	out	error out
+2140	VISA In 64	2	value
+2140	VISA In 64	3	VISA resource name out
+2140	VISA In 64	7	address space (A16:  1)
+2140	VISA In 64	8	error in (no error)
+2140	VISA In 64	10	offset (0)
+2140	VISA In 64	11	VISA resource name
+2141	VISA Out 64	out	error out
+2141	VISA Out 64	3	VISA resource name out
+2141	VISA Out 64	7	address space (A16:  1)
+2141	VISA Out 64	8	error in (no error)
+2141	VISA Out 64	9	value (0)
+2141	VISA Out 64	10	offset (0)
+2141	VISA Out 64	11	VISA resource name
+2142	VISA Peek 64	out	error out
+2142	VISA Peek 64	2	value
+2142	VISA Peek 64	3	VISA resource name out
+2142	VISA Peek 64	8	error in (no error)
+2142	VISA Peek 64	10	offset (0)
+2142	VISA Peek 64	11	VISA resource name
+2143	VISA Poke 64	out	error out
+2143	VISA Poke 64	3	VISA resource name out
+2143	VISA Poke 64	8	error in (no error)
+2143	VISA Poke 64	9	value (0)
+2143	VISA Poke 64	10	offset (0)
+2143	VISA Poke 64	11	VISA resource name
+2144	VISA Move In 64	out	error out
+2144	VISA Move In 64	2	data
+2144	VISA Move In 64	3	VISA resource name out
+2144	VISA Move In 64	7	address space (A16:  1)
+2144	VISA Move In 64	8	error in (no error)
+2144	VISA Move In 64	9	count
+2144	VISA Move In 64	10	offset (0)
+2144	VISA Move In 64	11	VISA resource name
+2145	VISA Move Out 64	out	error out
+2145	VISA Move Out 64	3	VISA resource name out
+2145	VISA Move Out 64	7	address space (A16:  1)
+2145	VISA Move Out 64	8	error in (no error)
+2145	VISA Move Out 64	9	data
+2145	VISA Move Out 64	10	offset (0)
+2145	VISA Move Out 64	11	VISA resource name
+2146	VISA Memory Allocation Ex	out	error out
+2146	VISA Memory Allocation Ex	2	offset
+2146	VISA Memory Allocation Ex	3	VISA resource name out
+2146	VISA Memory Allocation Ex	8	error in (no error)
+2146	VISA Memory Allocation Ex	10	size
+2146	VISA Memory Allocation Ex	11	VISA resource name
+2150	TDMS Advanced Asynchronous Write (Data Ref)	out	error out
+2150	TDMS Advanced Asynchronous Write (Data Ref)	3	tdms file out
+2150	TDMS Advanced Asynchronous Write (Data Ref)	6	auto delete reference? (T)
+2150	TDMS Advanced Asynchronous Write (Data Ref)	8	error in (no error)
+2150	TDMS Advanced Asynchronous Write (Data Ref)	10	data reference
+2150	TDMS Advanced Asynchronous Write (Data Ref)	11	tdms file
+2151	TDMS Advanced Asynchronous Read (Data Ref)	out	error out
+2151	TDMS Advanced Asynchronous Read (Data Ref)	3	tdms file out
+2151	TDMS Advanced Asynchronous Read (Data Ref)	4	read process finished?
+2151	TDMS Advanced Asynchronous Read (Data Ref)	6	auto delete reference? (T)
+2151	TDMS Advanced Asynchronous Read (Data Ref)	8	error in (no error)
+2151	TDMS Advanced Asynchronous Read (Data Ref)	10	data reference
+2151	TDMS Advanced Asynchronous Read (Data Ref)	11	tdms file
+2152	TDMS Configure Asynchronous Writes (Data Ref)	out	error out
+2152	TDMS Configure Asynchronous Writes (Data Ref)	3	tdms file out
+2152	TDMS Configure Asynchronous Writes (Data Ref)	6	timeout (5 s)
+2152	TDMS Configure Asynchronous Writes (Data Ref)	8	error in (no error)
+2152	TDMS Configure Asynchronous Writes (Data Ref)	10	max asynchronous writes (4)
+2152	TDMS Configure Asynchronous Writes (Data Ref)	11	tdms file
+2153	TDMS Configure Asynchronous Reads (Data Ref)	out	error out
+2153	TDMS Configure Asynchronous Reads (Data Ref)	3	tdms file out
+2153	TDMS Configure Asynchronous Reads (Data Ref)	6	timeout (5 s)
+2153	TDMS Configure Asynchronous Reads (Data Ref)	8	error in (no error)
+2153	TDMS Configure Asynchronous Reads (Data Ref)	9	total size (in bytes) (-1)
+2153	TDMS Configure Asynchronous Reads (Data Ref)	10	max asynchronous reads (4)
+2153	TDMS Configure Asynchronous Reads (Data Ref)	11	tdms file
+2154	TDMS Get Asynchronous Write Status (Data Ref)	out	error out
+2154	TDMS Get Asynchronous Write Status (Data Ref)	2	number of pending writes
+2154	TDMS Get Asynchronous Write Status (Data Ref)	3	tdms file out
+2154	TDMS Get Asynchronous Write Status (Data Ref)	8	error in (no error)
+2154	TDMS Get Asynchronous Write Status (Data Ref)	11	tdms file
+2155	TDMS Get Asynchronous Read Status (Data Ref)	out	error out
+2155	TDMS Get Asynchronous Read Status (Data Ref)	2	number of pending reads
+2155	TDMS Get Asynchronous Read Status (Data Ref)	3	tdms file out
+2155	TDMS Get Asynchronous Read Status (Data Ref)	8	error in (no error)
+2155	TDMS Get Asynchronous Read Status (Data Ref)	11	tdms file
+2156	TDMS In Memory Open	out	error out
+2156	TDMS In Memory Open	3	tdms file out
+2156	TDMS In Memory Open	8	error in (no error)
+2156	TDMS In Memory Open	11	byte array or file path
+2157	TDMS In Memory Close	out	error out
+2157	TDMS In Memory Close	5	overwrite (F)
+2157	TDMS In Memory Close	7	file path
+2157	TDMS In Memory Close	8	error in (no error)
+2157	TDMS In Memory Close	11	tdms file
+2158	TDMS In Memory Read Bytes	out	error out
+2158	TDMS In Memory Read Bytes	2	data
+2158	TDMS In Memory Read Bytes	3	tdms file out
+2158	TDMS In Memory Read Bytes	5	byte count (-1: all)
+2158	TDMS In Memory Read Bytes	7	offset (0)
+2158	TDMS In Memory Read Bytes	8	error in (no error)
+2158	TDMS In Memory Read Bytes	11	tdms file
+2159	TDMS Delete Data	out	error out
+2159	TDMS Delete Data	3	file path out
+2159	TDMS Delete Data	5	count (-1: all)
+2159	TDMS Delete Data	6	keep empty group/channel? (T)
+2159	TDMS Delete Data	7	from (0: start)
+2159	TDMS Delete Data	8	error in (no error)
+2159	TDMS Delete Data	9	channel name(s) in
+2159	TDMS Delete Data	10	group name in
+2159	TDMS Delete Data	11	file path
+2201	Expression Node	out	input
+2201	Expression Node	1	output
+2250	Generate User-Defined Trace Event	1	trace integer
+2250	Generate User-Defined Trace Event	2	trace string
+2300	VISA Refnum to Session	out	session
+2300	VISA Refnum to Session	1	Visa Refnum
+2301	VISA Set I/O Buffer Size	out	error out
+2301	VISA Set I/O Buffer Size	3	VISA resource name out
+2301	VISA Set I/O Buffer Size	8	error in (no error)
+2301	VISA Set I/O Buffer Size	9	size (4096)
+2301	VISA Set I/O Buffer Size	10	mask (16)
+2301	VISA Set I/O Buffer Size	11	VISA resource name
+2302	VISA Flush I/O Buffer	out	error out
+2302	VISA Flush I/O Buffer	3	VISA resource name out
+2302	VISA Flush I/O Buffer	8	error in (no error)
+2302	VISA Flush I/O Buffer	10	mask (16)
+2302	VISA Flush I/O Buffer	11	VISA resource name
+2303	VISA Move	out	VISA resource name
+2303	VISA Move	1	source space (A16:  1)
+2303	VISA Move	2	source width (8)
+2303	VISA Move	4	VISA resource name out
+2303	VISA Move	5	source offset (0)
+2303	VISA Move	7	length
+2303	VISA Move	9	dest offset (0)
+2303	VISA Move	11	error in (no error)
+2303	VISA Move	12	dest space (A16:  1)
+2303	VISA Move	13	dest width (same as source)
+2303	VISA Move	15	error out
+2304	VISA GPIB Control REN	out	error out
+2304	VISA GPIB Control REN	3	VISA resource name out
+2304	VISA GPIB Control REN	8	error in (no error)
+2304	VISA GPIB Control REN	10	mode
+2304	VISA GPIB Control REN	11	VISA resource name
+2305	VISA VXI Cmd or Query	out	error out
+2305	VISA VXI Cmd or Query	2	response
+2305	VISA VXI Cmd or Query	3	VISA resource name out
+2305	VISA VXI Cmd or Query	8	error in (no error)
+2305	VISA VXI Cmd or Query	9	command
+2305	VISA VXI Cmd or Query	10	mode (x200: 16-bit cmd)
+2305	VISA VXI Cmd or Query	11	VISA resource name
+2306	Refnum to Session	out	error out
+2306	Refnum to Session	3	Session
+2306	Refnum to Session	4	error in(no error)
+2306	Refnum to Session	7	Refnum
+2307	Session to Refnum	out	error out
+2307	Session to Refnum	3	Refnum
+2307	Session to Refnum	4	error in(no error)
+2307	Session to Refnum	6	Session
+2307	Session to Refnum	7	Class Type
+2308	VISA Open	out	error out
+2308	VISA Open	3	VISA resource name
+2308	VISA Open	7	timeout (0)
+2308	VISA Open	8	error in (no error)
+2308	VISA Open	9	access mode
+2308	VISA Open	10	duplicate session (F)
+2308	VISA Open	11	VISA resource name
+2309	VISA Assert Interrupt Signal	out	error out
+2309	VISA Assert Interrupt Signal	3	VISA resource name out
+2309	VISA Assert Interrupt Signal	8	error in (no error)
+2309	VISA Assert Interrupt Signal	9	status ID
+2309	VISA Assert Interrupt Signal	10	mode
+2309	VISA Assert Interrupt Signal	11	VISA resource name
+2310	VISA Assert Utility Signal	out	error out
+2310	VISA Assert Utility Signal	3	VISA resource name out
+2310	VISA Assert Utility Signal	8	error in (no error)
+2310	VISA Assert Utility Signal	10	bus signal
+2310	VISA Assert Utility Signal	11	VISA resource name
+2311	VISA Map Trigger	out	error out
+2311	VISA Map Trigger	3	VISA resource name out
+2311	VISA Map Trigger	7	mode
+2311	VISA Map Trigger	8	error in (no error)
+2311	VISA Map Trigger	9	trigger destination
+2311	VISA Map Trigger	10	trigger source
+2311	VISA Map Trigger	11	VISA resource name
+2312	VISA Unmap Trigger	out	error out
+2312	VISA Unmap Trigger	3	VISA resource name out
+2312	VISA Unmap Trigger	8	error in (no error)
+2312	VISA Unmap Trigger	9	trigger destination (all)
+2312	VISA Unmap Trigger	10	trigger source
+2312	VISA Unmap Trigger	11	VISA resource name
+2313	VISA Read To File	out	error out
+2313	VISA Read To File	2	return count
+2313	VISA Read To File	3	VISA resource name out
+2313	VISA Read To File	8	error in (no error)
+2313	VISA Read To File	9	byte count
+2313	VISA Read To File	10	filename
+2313	VISA Read To File	11	VISA resource name
+2314	VISA Write From File	out	error out
+2314	VISA Write From File	2	return count
+2314	VISA Write From File	3	VISA resource name out
+2314	VISA Write From File	8	error in (no error)
+2314	VISA Write From File	9	count (entire file)
+2314	VISA Write From File	10	filename
+2314	VISA Write From File	11	VISA resource name
+2315	VISA GPIB Command	out	error out
+2315	VISA GPIB Command	2	return count
+2315	VISA GPIB Command	3	VISA resource name out
+2315	VISA GPIB Command	8	error in (no error)
+2315	VISA GPIB Command	10	command
+2315	VISA GPIB Command	11	VISA resource name
+2316	VISA GPIB Control ATN	out	error out
+2316	VISA GPIB Control ATN	3	VISA resource name out
+2316	VISA GPIB Control ATN	8	error in (no error)
+2316	VISA GPIB Control ATN	10	mode
+2316	VISA GPIB Control ATN	11	VISA resource name
+2317	VISA GPIB Pass Control	out	error out
+2317	VISA GPIB Pass Control	3	VISA resource name out
+2317	VISA GPIB Pass Control	8	error in (no error)
+2317	VISA GPIB Pass Control	9	secondary address (none)
+2317	VISA GPIB Pass Control	10	primary address
+2317	VISA GPIB Pass Control	11	VISA resource name
+2318	VISA GPIB Send IFC	out	error out
+2318	VISA GPIB Send IFC	3	VISA resource name out
+2318	VISA GPIB Send IFC	8	error in (no error)
+2318	VISA GPIB Send IFC	11	VISA resource name
+2319	Register Session	out	error out
+2319	Register Session	3	duplicate refnum
+2319	Register Session	7	cleanup mode (default to class = 0)
+2319	Register Session	8	error in (no error)
+2319	Register Session	9	session
+2319	Register Session	10	resource name
+2319	Register Session	11	refnum
+2320	Unregister Session	out	error out
+2320	Unregister Session	8	error in (no error)
+2320	Unregister Session	11	refnum
+2322	FPGA Refnum to Session	out	error out
+2322	FPGA Refnum to Session	3	Session
+2322	FPGA Refnum to Session	4	error in(no error)
+2322	FPGA Refnum to Session	7	Refnum
+2350	Merge Signals	out	input signal 1
+2350	Merge Signals	1	input signal 2
+2350	Merge Signals	2	input signal 3
+2350	Merge Signals	3	combined signal
+2351	Split Signals	out	combined signal
+2351	Split Signals	1	output signal 1
+2351	Split Signals	2	output signal 2
+2351	Split Signals	3	output signal 3
+2353	Feedback Node	out	Previous Value
+2353	Feedback Node	1	New Value
+2368	Variant Attribute Get / Replace	out	variant
+2368	Variant Attribute Get / Replace	1	attribute name
+2368	Variant Attribute Get / Replace	2	attribute
+2368	Variant Attribute Get / Replace	3	found?
+2369	Map Get / Replace Value	out	map
+2369	Map Get / Replace Value	1	key
+2369	Map Get / Replace Value	2	value
+2369	Map Get / Replace Value	3	default value
+2369	Map Get / Replace Value	4	key not found?
+2369	Map Get / Replace Value	5	action
+2400	Always Copy	out	Output
+2400	Always Copy	1	Input
+2401	Swap Values	1	 y'
+2401	Swap Values	3	 x'  
+2401	Swap Values	12	y
+2401	Swap Values	13	?(T)
+2401	Swap Values	14	x
+2402	Coerce To Type	out	x
+2402	Coerce To Type	1	type
+2402	Coerce To Type	2	coerced x
+2403	IsDebuggingActive	out	debugging?
+2404	DecomposeVariant	out	variant out
+2404	DecomposeVariant	4	valid?
+2404	DecomposeVariant	5	variant in
+2404	DecomposeVariant	9	type
+2404	DecomposeVariant	10	value
+2404	DecomposeVariant	15	private
+2405	RecomposeVariant	out	valid?
+2405	RecomposeVariant	4	variant in
+2405	RecomposeVariant	6	variant out
+2405	RecomposeVariant	9	value
+2405	RecomposeVariant	11	private
+2405	RecomposeVariant	15	 
+2406	DecomposeLockDataValRef	out	ref 0
+2406	DecomposeLockDataValRef	1	ref 0 out
+2406	DecomposeLockDataValRef	2	ref 1 out
+2406	DecomposeLockDataValRef	3	ref 2 out
+2406	DecomposeLockDataValRef	4	value 0 out
+2406	DecomposeLockDataValRef	5	ref1
+2406	DecomposeLockDataValRef	6	value 1
+2406	DecomposeLockDataValRef	7	ref 2
+2406	DecomposeLockDataValRef	8	value 2
+2406	DecomposeLockDataValRef	9	ref 3
+2406	DecomposeLockDataValRef	10	value 3
+2406	DecomposeLockDataValRef	11	ref 4
+2406	DecomposeLockDataValRef	12	ref 3 out
+2406	DecomposeLockDataValRef	13	ref 4 out
+2406	DecomposeLockDataValRef	14	private
+2406	DecomposeLockDataValRef	15	value 4 out
+2407	RecomposeUnlockDataValRef	out	value 0
+2407	RecomposeUnlockDataValRef	1	ref 0
+2407	RecomposeUnlockDataValRef	2	ref 1
+2407	RecomposeUnlockDataValRef	3	ref 2
+2407	RecomposeUnlockDataValRef	4	ref 0 out
+2407	RecomposeUnlockDataValRef	5	value 1
+2407	RecomposeUnlockDataValRef	6	ref 1 out
+2407	RecomposeUnlockDataValRef	7	value 2
+2407	RecomposeUnlockDataValRef	8	ref 3 out
+2407	RecomposeUnlockDataValRef	9	value 3
+2407	RecomposeUnlockDataValRef	10	ref 3 out
+2407	RecomposeUnlockDataValRef	11	value 4
+2407	RecomposeUnlockDataValRef	12	ref 3
+2407	RecomposeUnlockDataValRef	13	ref 4
+2407	RecomposeUnlockDataValRef	14	private
+2407	RecomposeUnlockDataValRef	15	ref 4 out
+2408	New Data Value Reference	out	error out
+2408	New Data Value Reference	3	data value reference
+2408	New Data Value Reference	4	error in
+2408	New Data Value Reference	7	data value
+2409	Delete Data Value Reference	out	error out
+2409	Delete Data Value Reference	3	data value
+2409	Delete Data Value Reference	4	error in
+2409	Delete Data Value Reference	7	data value reference
+2410	Leak Variant Value Reference	out	error out
+2410	Leak Variant Value Reference	1	variant value ref out
+2410	Leak Variant Value Reference	2	error in
+2410	Leak Variant Value Reference	3	variant value ref in
+2411	Unleak Variant Value Reference	out	error out
+2411	Unleak Variant Value Reference	1	variant value reference out
+2411	Unleak Variant Value Reference	2	error in
+2411	Unleak Variant Value Reference	3	variant value reference in
+2412	ArrayMemInfo	out	mem info out
+2412	ArrayMemInfo	1	array out
+2412	ArrayMemInfo	3	array in
+2413	To Probe String	out	error out
+2413	To Probe String	3	probe string
+2413	To Probe String	4	error in
+2413	To Probe String	6	maximum string length
+2413	To Probe String	7	data value
+2414	Type Of	out	type
+2414	Type Of	1	any
+2415	Type Error	out	bool const
+2416	Assert Structural Type Match	out	reference
+2416	Assert Structural Type Match	1	anything
+2417	Type Must Be Array	out	any
+2418	Type Must Be Cluster	out	any
+2420	ArraysToBlocks	out	Array0 in
+2420	ArraysToBlocks	1	BlockArray in
+2420	ArraysToBlocks	2	Index
+2420	ArraysToBlocks	3	BlockArray out
+2420	ArraysToBlocks	4	Block0 out
+2420	ArraysToBlocks	5	Array1 in
+2420	ArraysToBlocks	6	Block1 out
+2420	ArraysToBlocks	7	Array2 in
+2420	ArraysToBlocks	8	Block2 out
+2420	ArraysToBlocks	9	Array3 in
+2420	ArraysToBlocks	10	Block3 out
+2420	ArraysToBlocks	11	Array4 in
+2420	ArraysToBlocks	12	Array5 in
+2420	ArraysToBlocks	13	BlockSize
+2420	ArraysToBlocks	14	Block5 out
+2420	ArraysToBlocks	15	Block4 out
+2421	BlocksToArrays	out	Block0 in
+2421	BlocksToArrays	1	BlockArray in
+2421	BlocksToArrays	2	Index
+2421	BlocksToArrays	3	BlockArray out
+2421	BlocksToArrays	4	Array0 out
+2421	BlocksToArrays	5	Block1 in
+2421	BlocksToArrays	6	Array1 out
+2421	BlocksToArrays	7	Block2 in
+2421	BlocksToArrays	8	Array2 out
+2421	BlocksToArrays	9	Block3 in
+2421	BlocksToArrays	10	Array3 out
+2421	BlocksToArrays	11	Block4 in
+2421	BlocksToArrays	12	Block5 in
+2421	BlocksToArrays	13	BlockSize
+2421	BlocksToArrays	14	Array5 out
+2421	BlocksToArrays	15	Array4 out
+2450	Collection Size	out	size
+2450	Collection Size	1	collection
+2451	Empty Collection?	out	empty?
+2451	Empty Collection?	1	collection
+2452	Insert Into Set	2	already included?
+2452	Insert Into Set	3	set out
+2452	Insert Into Set	4	 
+2452	Insert Into Set	5	 
+2452	Insert Into Set	6	 
+2452	Insert Into Set	7	 
+2452	Insert Into Set	8	 
+2452	Insert Into Set	9	 
+2452	Insert Into Set	10	element
+2452	Insert Into Set	11	set in
+2453	Remove From Set	2	not included?
+2453	Remove From Set	3	set out
+2453	Remove From Set	10	element
+2453	Remove From Set	11	set in
+2454	Element of Set?	3	found?
+2454	Element of Set?	10	element
+2454	Element of Set?	11	set
+2455	Read Set Max & Min	1	minimum
+2455	Read Set Max & Min	3	maximum
+2455	Read Set Max & Min	11	set
+2456	Insert Into Map	1	value unchanged?
+2456	Insert Into Map	2	key already included?
+2456	Insert Into Map	3	map out
+2456	Insert Into Map	9	value
+2456	Insert Into Map	10	key
+2456	Insert Into Map	11	map in
+2457	Remove From Map	1	value
+2457	Remove From Map	2	key not found?
+2457	Remove From Map	3	map out
+2457	Remove From Map	10	key
+2457	Remove From Map	11	map in
+2458	Look In Map	1	value
+2458	Look In Map	2	key not found?
+2458	Look In Map	9	default value
+2458	Look In Map	10	key
+2458	Look In Map	11	map
+2459	Read Map Max & Min Keys	1	minimum
+2459	Read Map Max & Min Keys	3	maximum
+2459	Read Map Max & Min Keys	11	map
+2462	Build Set	out	set
+2462	Build Set	1	element
+2462	Build Set	2	element
+2462	Build Set	3	element
+2463	Build Map	out	map
+2463	Build Map	1	key
+2463	Build Map	2	value
+2463	Build Map	3	key
+2463	Build Map	4	value
+2463	Build Map	5	key
+2463	Build Map	6	value
+2464	Assert Structural Type Mismatch	out	type
+2464	Assert Structural Type Mismatch	1	mismatch
+2464	Assert Structural Type Mismatch	2	mismatch
+2464	Assert Structural Type Mismatch	3	mismatch
+3135	Bitpack to Array	out	bparray
+3135	Bitpack to Array	1	data
+3136	Unbitpack from Array	out	data
+3136	Unbitpack from Array	1	type
+3136	Unbitpack from Array	2	bparray
+3900	Invoke Node	out	reference
+3900	Invoke Node	1	reference out
+3900	Invoke Node	2	error in (no error)
+3900	Invoke Node	3	error out
+3901	Call By Reference	out	reference
+3901	Call By Reference	1	reference out
+3901	Call By Reference	2	error in (no error)
+3901	Call By Reference	3	error out
+3902	Growable Node with Header	out	reference
+3902	Growable Node with Header	1	reference out
+3902	Growable Node with Header	2	error in (no error)
+3902	Growable Node with Header	3	error out
+3903	Constructor Node	out	reference
+3903	Constructor Node	1	new reference
+3903	Constructor Node	2	error in (no error)
+3903	Constructor Node	3	error out
+3904	Constructor Node	out	reference
+3904	Constructor Node	1	new reference
+3904	Constructor Node	2	error in (no error)
+3904	Constructor Node	3	error out
+3904	Constructor Node	4	remote address
+3904	Constructor Node	5	disabled
+3905	External Function Node	out	path in
+3905	External Function Node	1	path out
+3905	External Function Node	2	error in (no error)
+3905	External Function Node	3	error out
+3906	MathScript Call By Reference	out	reference
+3906	MathScript Call By Reference	1	reference out
+3906	MathScript Call By Reference	2	error in (no error)
+3906	MathScript Call By Reference	3	error out
+3908	Start Asynchronous Call	out	reference
+3908	Start Asynchronous Call	1	reference out
+3908	Start Asynchronous Call	2	error in (no error)
+3908	Start Asynchronous Call	3	error out
+3909	Wait On Asynchronous Call	out	reference
+3909	Wait On Asynchronous Call	1	reference out
+3909	Wait On Asynchronous Call	2	error in (no error)
+3909	Wait On Asynchronous Call	3	error out
+3913	Replace Substring	out	replaced substring
+3913	Replace Substring	1	result string
+3913	Replace Substring	2	length
+3913	Replace Substring	3	offset
+3913	Replace Substring	4	substring
+3913	Replace Substring	5	string
+3914	Search and Replace String	out	input string
+3914	Search and Replace String	1	replace all?
+3914	Search and Replace String	2	case sensitive?
+3914	Search and Replace String	3	multiline?
+3914	Search and Replace String	4	result string
+3914	Search and Replace String	5	search string
+3914	Search and Replace String	7	replace string
+3914	Search and Replace String	8	number of replacements
+3914	Search and Replace String	9	offset
+3914	Search and Replace String	10	offset past replacement
+3914	Search and Replace String	11	error in
+3914	Search and Replace String	15	error out
+3915	Add	out	x+y
+3915	Add	1	y
+3915	Add	2	x
+3915	Add	3	error out
+3915	Add	4	error in (no error)
+3916	Subtract	out	x-y
+3916	Subtract	1	y
+3916	Subtract	2	x
+3916	Subtract	3	error out
+3916	Subtract	4	error in (no error)
+3917	Multiply	out	x*y
+3917	Multiply	1	y
+3917	Multiply	2	x
+3917	Multiply	3	error out
+3917	Multiply	4	error in (no error)
+3918	Divide	out	x/y
+3918	Divide	1	y
+3918	Divide	2	x
+3918	Divide	3	error out
+3918	Divide	4	error in (no error)
+5560	To Time Stamp	out	Time Stamp
+5560	To Time Stamp	1	number
+5561	To Fixed-Point	out	number
+5561	To Fixed-Point	1	fixed-point type
+5561	To Fixed-Point	2	fixed-point
+5562	Clear Fixed-Point Overflow Status	out	overflow?
+5562	Clear Fixed-Point Overflow Status	1	FXP with overflow cleared
+5562	Clear Fixed-Point Overflow Status	3	FXP
+5563	Remove Fixed-Point Overflow Status	out	overflow?
+5563	Remove Fixed-Point Overflow Status	1	FXP with overflow removed
+5563	Remove Fixed-Point Overflow Status	3	FXP
+5564	Include Fixed-Point Overflow Status	1	FXP with overflow included
+5564	Include Fixed-Point Overflow Status	2	overflow
+5564	Include Fixed-Point Overflow Status	3	FXP
+5565	Fixed-Point Overflowed?	out	overflow?
+5565	Fixed-Point Overflowed?	1	FXP
+5566	Fixed-Point to Integer Cast	out	integer
+5566	Fixed-Point to Integer Cast	1	fixed-point
+5567	Integer to Fixed-Point Cast	out	integer
+5567	Integer to Fixed-Point Cast	1	fixed-point type
+5567	Integer to Fixed-Point Cast	3	fixed-point
+5690	Dynamic FPGA Interface Cast	out	Type
+5690	Dynamic FPGA Interface Cast	1	Session In
+5690	Dynamic FPGA Interface Cast	2	Session Out
+5691	Open Dynamic Bitfile Reference	out	Device address
+5691	Open Dynamic Bitfile Reference	1	Bitfile path
+5691	Open Dynamic Bitfile Reference	2	Run When Loaded
+5691	Open Dynamic Bitfile Reference	3	Error In
+5691	Open Dynamic Bitfile Reference	4	Type
+5691	Open Dynamic Bitfile Reference	5	Refnum
+5691	Open Dynamic Bitfile Reference	8	Error Out
+8000	Automation Open	out	error out
+8000	Automation Open	3	Automation Refnum
+8000	Automation Open	8	error in (no error)
+8000	Automation Open	9	open new instance
+8000	Automation Open	10	machine name
+8000	Automation Open	11	Automation Refnum
+8001	Automation Close	out	error out
+8001	Automation Close	3	error in(no error)
+8001	Automation Close	5	Automation Refnum
+8002	To OLE Variant	out	error in
+8002	To OLE Variant	1	error out
+8002	To OLE Variant	2	x
+8002	To OLE Variant	3	vt VARTYPE
+8002	To OLE Variant	4	OLE Variant
+8003	Variant To Data	out	error in
+8003	Variant To Data	3	error out
+8003	Variant To Data	8	Variant
+8003	Variant To Data	9	type
+8003	Variant To Data	11	data
+8010	Open VI Reference	out	error out
+8010	Open VI Reference	3	vi reference
+8010	Open VI Reference	6	password ("")
+8010	Open VI Reference	7	type specifier VI Refnum (for type only)
+8010	Open VI Reference	8	error in (no error)
+8010	Open VI Reference	9	options
+8010	Open VI Reference	10	vi path
+8010	Open VI Reference	11	application reference (local)
+8011	Close Reference	out	error out
+8011	Close Reference	8	error in (no error)
+8011	Close Reference	11	reference
+8012	Open Application Reference	out	error out
+8012	Open Application Reference	3	application reference
+8012	Open Application Reference	8	error in (no error)
+8012	Open Application Reference	9	timeout ms
+8012	Open Application Reference	10	port number or service name (3363)
+8012	Open Application Reference	11	machine name ("":  open local reference)
+8013	Open VI Object Reference	out	error out
+8013	Open VI Object Reference	1	not connected
+8013	Open VI Object Reference	2	not connected
+8013	Open VI Object Reference	3	object refnum
+8013	Open VI Object Reference	4	not connected
+8013	Open VI Object Reference	5	not connected
+8013	Open VI Object Reference	6	not connected
+8013	Open VI Object Reference	7	vi object class
+8013	Open VI Object Reference	8	error in (no error)
+8013	Open VI Object Reference	9	not connected
+8013	Open VI Object Reference	10	name/order
+8013	Open VI Object Reference	11	owner refnum
+8014	New VI	out	error out
+8014	New VI	1	not connected
+8014	New VI	2	not connected
+8014	New VI	3	vi refnum
+8014	New VI	4	not connected
+8014	New VI	5	type specifier VI Refnum (for type only)
+8014	New VI	6	password
+8014	New VI	7	not connected
+8014	New VI	8	error in (no error)
+8014	New VI	9	vi type (standard vi)
+8014	New VI	10	template
+8014	New VI	11	application refnum
+8015	New VI Object	out	error out
+8015	New VI Object	1	not connected
+8015	New VI Object	2	not connected
+8015	New VI Object	3	object refnum
+8015	New VI Object	4	bounds
+8015	New VI Object	5	auto wire? (F)
+8015	New VI Object	6	path
+8015	New VI Object	7	vi object class
+8015	New VI Object	8	error in (no error)
+8015	New VI Object	9	position/next to
+8015	New VI Object	10	style
+8015	New VI Object	11	owner refnum
+8016	To More Specific Class	out	specific class reference
+8016	To More Specific Class	1	error out
+8016	To More Specific Class	2	target class
+8016	To More Specific Class	3	reference
+8016	To More Specific Class	4	error in
+8016	To More Specific Class	5	not connected
+8017	To More Generic Class	out	reference
+8017	To More Generic Class	1	target class
+8017	To More Generic Class	2	generic class reference
+8018	Preserve Run-Time Class	out	object out
+8018	Preserve Run-Time Class	1	error out
+8018	Preserve Run-Time Class	2	target object
+8018	Preserve Run-Time Class	3	object in
+8018	Preserve Run-Time Class	4	error in
+8050	Open/Create/Replace File	out	error out
+8050	Open/Create/Replace File	1	cancelled
+8050	Open/Create/Replace File	3	refnum out
+8050	Open/Create/Replace File	6	disable buffering (F)
+8050	Open/Create/Replace File	7	prompt
+8050	Open/Create/Replace File	8	error in
+8050	Open/Create/Replace File	9	access (0:read/write)
+8050	Open/Create/Replace File	10	operation (0:open)
+8050	Open/Create/Replace File	11	file path (use dialog)
+8051	Read from Binary File	out	error out
+8051	Read from Binary File	1	cancelled
+8051	Read from Binary File	2	data
+8051	Read from Binary File	3	refnum out
+8051	Read from Binary File	5	data type
+8051	Read from Binary File	7	prompt (Open existing file)
+8051	Read from Binary File	8	error in
+8051	Read from Binary File	9	byte order (0:big-endian, network order)
+8051	Read from Binary File	10	count
+8051	Read from Binary File	11	file (use dialog)
+8052	Close File	out	error out
+8052	Close File	3	path
+8052	Close File	4	error in
+8052	Close File	7	refnum
+8053	Copy	out	error out
+8053	Copy	1	cancelled
+8053	Copy	3	new path
+8053	Copy	7	prompt (Choose or enter target path for copy)
+8053	Copy	8	error in
+8053	Copy	9	overwrite (F)
+8053	Copy	10	target path (use dialog)
+8053	Copy	11	source path
+8054	Open/Create/Replace Datalog	out	error out
+8054	Open/Create/Replace Datalog	1	cancelled
+8054	Open/Create/Replace Datalog	3	refnum out
+8054	Open/Create/Replace Datalog	5	record type
+8054	Open/Create/Replace Datalog	7	prompt
+8054	Open/Create/Replace Datalog	8	error in
+8054	Open/Create/Replace Datalog	9	access (0:read/write)
+8054	Open/Create/Replace Datalog	10	operation (0:open)
+8054	Open/Create/Replace Datalog	11	datalog path (use dialog)
+8055	Create Folder	out	error out
+8055	Create Folder	1	cancelled
+8055	Create Folder	3	created path
+8055	Create Folder	7	prompt (Create Folder)
+8055	Create Folder	8	error in
+8055	Create Folder	11	path (use dialog)
+8056	Delete	out	error out
+8056	Delete	1	cancelled
+8056	Delete	3	deleted path
+8056	Delete	7	prompt (Delete)
+8056	Delete	8	error in
+8056	Delete	9	confirm (F)
+8056	Delete	10	entire hierarchy (F)
+8056	Delete	11	path (use dialog)
+8057	Deny Access	out	error out
+8057	Deny Access	3	refnum out
+8057	Deny Access	4	error in
+8057	Deny Access	6	deny mode (0:deny read/write)
+8057	Deny Access	7	refnum
+8058	File Dialog	out	error out
+8058	File Dialog	1	cancelled
+8058	File Dialog	2	exists
+8058	File Dialog	3	selected path
+8058	File Dialog	4	pattern label
+8058	File Dialog	5	button label
+8058	File Dialog	6	pattern (all files)
+8058	File Dialog	7	prompt
+8058	File Dialog	8	error in
+8058	File Dialog	9	default name
+8058	File Dialog	11	start path
+8059	Flush File	out	error out
+8059	Flush File	3	refnum out
+8059	Flush File	4	error in
+8059	Flush File	7	refnum
+8061	Get Datalog Position	out	error out
+8061	Get Datalog Position	2	offset (in records)
+8061	Get Datalog Position	3	refnum out
+8061	Get Datalog Position	4	error in
+8061	Get Datalog Position	7	refnum
+8062	Get File Position	out	error out
+8062	Get File Position	2	offset (in bytes)
+8062	Get File Position	3	refnum out
+8062	Get File Position	4	error in
+8062	Get File Position	7	refnum
+8063	Get File Size	out	error out
+8063	Get File Size	2	size (in bytes)
+8063	Get File Size	3	refnum out
+8063	Get File Size	4	error in
+8063	Get File Size	7	file
+8064	Get Number of Records	out	error out
+8064	Get Number of Records	2	# of records
+8064	Get Number of Records	3	refnum out
+8064	Get Number of Records	4	error in
+8064	Get Number of Records	7	refnum
+8065	Get Permissions	out	error out
+8065	Get Permissions	1	group
+8065	Get Permissions	2	owner
+8065	Get Permissions	3	path out
+8065	Get Permissions	5	permissions
+8065	Get Permissions	8	error in
+8065	Get Permissions	11	path
+8066	Get Type and Creator	out	error out
+8066	Get Type and Creator	1	creator
+8066	Get Type and Creator	2	type
+8066	Get Type and Creator	3	path out
+8066	Get Type and Creator	4	error in
+8066	Get Type and Creator	7	path
+8067	Get Volume Info	out	error out
+8067	Get Volume Info	1	free (bytes)
+8067	Get Volume Info	2	size (bytes)
+8067	Get Volume Info	3	path out
+8067	Get Volume Info	5	volume path
+8067	Get Volume Info	8	error in
+8067	Get Volume Info	11	path
+8068	Move	out	error out
+8068	Move	1	cancelled
+8068	Move	3	new path
+8068	Move	7	prompt (Choose or enter target path for move)
+8068	Move	8	error in
+8068	Move	9	overwrite (F)
+8068	Move	10	target path (use dialog)
+8068	Move	11	source path
+8069	Read Datalog	out	error out
+8069	Read Datalog	2	record(s)
+8069	Read Datalog	3	refnum out
+8069	Read Datalog	4	error in
+8069	Read Datalog	6	count (1)
+8069	Read Datalog	7	refnum
+8070	Read from Text File	out	error out
+8070	Read from Text File	1	cancelled
+8070	Read from Text File	2	text
+8070	Read from Text File	3	refnum out
+8070	Read from Text File	5	lines
+8070	Read from Text File	7	prompt (Open existing file)
+8070	Read from Text File	8	error in
+8070	Read from Text File	9	readlines? (F)
+8070	Read from Text File	10	count
+8070	Read from Text File	11	file (use dialog)
+8072	Set Datalog Position	out	error out
+8072	Set Datalog Position	3	refnum out
+8072	Set Datalog Position	4	error in
+8072	Set Datalog Position	5	from (0:start)
+8072	Set Datalog Position	6	offset (in records) (0)
+8072	Set Datalog Position	7	refnum
+8073	Set File Position	out	error out
+8073	Set File Position	3	refnum out
+8073	Set File Position	4	error in
+8073	Set File Position	5	from (0:start)
+8073	Set File Position	6	offset (in bytes) (0)
+8073	Set File Position	7	refnum
+8074	Set File Size	out	error out
+8074	Set File Size	3	refnum out
+8074	Set File Size	4	error in
+8074	Set File Size	6	size (in bytes)
+8074	Set File Size	7	file
+8075	Set Number of Records	out	error out
+8075	Set Number of Records	3	refnum out
+8075	Set Number of Records	4	error in
+8075	Set Number of Records	6	# of records
+8075	Set Number of Records	7	refnum
+8076	Set Permissions	out	error out
+8076	Set Permissions	3	path out
+8076	Set Permissions	7	permissions
+8076	Set Permissions	8	error in
+8076	Set Permissions	9	new group
+8076	Set Permissions	10	new owner
+8076	Set Permissions	11	path
+8077	Set Type and Creator	out	error out
+8077	Set Type and Creator	3	path out
+8077	Set Type and Creator	4	error in
+8077	Set Type and Creator	5	creator (no change)
+8077	Set Type and Creator	6	type (no change)
+8077	Set Type and Creator	7	path
+8078	Write to Binary File	out	error out
+8078	Write to Binary File	1	cancelled
+8078	Write to Binary File	3	refnum out
+8078	Write to Binary File	5	prepend array or string size? (T)
+8078	Write to Binary File	7	prompt (Choose or enter file path)
+8078	Write to Binary File	8	error in
+8078	Write to Binary File	9	byte order (0:big-endian, network order)
+8078	Write to Binary File	10	data
+8078	Write to Binary File	11	file (use dialog)
+8079	Write Datalog	out	error out
+8079	Write Datalog	3	refnum out
+8079	Write Datalog	4	error in
+8079	Write Datalog	6	record(s)
+8079	Write Datalog	7	refnum
+8080	Write to Text File	out	error out
+8080	Write to Text File	1	cancelled
+8080	Write to Text File	3	refnum out
+8080	Write to Text File	7	prompt (Choose or enter file path)
+8080	Write to Text File	8	error in
+8080	Write to Text File	10	text
+8080	Write to Text File	11	file (use dialog)
+8081	File Dialog	out	cancelled
+8081	File Dialog	1	exists
+8081	File Dialog	2	path
+8081	File Dialog	4	pattern label
+8081	File Dialog	5	button label
+8081	File Dialog	6	datalog type
+8081	File Dialog	7	prompt
+8081	File Dialog	8	pattern
+8081	File Dialog	9	default name
+8081	File Dialog	10	select mode (2)
+8081	File Dialog	11	start path
+8082	File/Directory Info	out	error out
+8082	File/Directory Info	1	last mod
+8082	File/Directory Info	2	size
+8082	File/Directory Info	3	path out
+8082	File/Directory Info	4	resolved path
+8082	File/Directory Info	5	directory
+8082	File/Directory Info	6	shortcut
+8082	File/Directory Info	8	error in
+8082	File/Directory Info	11	path
+8083	List Folder	out	error out
+8083	List Folder	1	folder names
+8083	List Folder	2	filenames
+8083	List Folder	3	path out
+8083	List Folder	5	datalog type
+8083	List Folder	6	pattern
+8083	List Folder	8	error in
+8083	List Folder	11	path
+8100	Format Date/Time String	out	date/time string
+8100	Format Date/Time String	1	UTC format
+8100	Format Date/Time String	2	seconds (now)
+8100	Format Date/Time String	3	time format string (%c)
+8101	Scan String For Tokens	out	token index
+8101	Scan String For Tokens	1	token string
+8101	Scan String For Tokens	2	offset past token
+8101	Scan String For Tokens	3	string out
+8101	Scan String For Tokens	4	use cached delim/oper data? (F)
+8101	Scan String For Tokens	5	allow empty tokens? (F)
+8101	Scan String For Tokens	6	delimiters (\5Cs,\5Ct,\5Cr,\5Cn)
+8101	Scan String For Tokens	7	operators (none)
+8101	Scan String For Tokens	8	offset
+8101	Scan String For Tokens	9	input string
+8102	IVI New Session	3	IVI session
+8102	IVI New Session	9	IVI session handle
+8102	IVI New Session	10	resource name ("")
+8102	IVI New Session	11	IVI session (for class)
+8103	IVI Delete Session	11	IVI session
+8201	To Variant	out	Variant
+8201	To Variant	1	anything
+8202	Flattened String To Variant	out	error out
+8202	Flattened String To Variant	3	Variant
+8202	Flattened String To Variant	4	error in
+8202	Flattened String To Variant	6	data string
+8202	Flattened String To Variant	7	type string
+8203	Variant To Flattened String	out	Variant
+8203	Variant To Flattened String	1	type string
+8203	Variant To Flattened String	2	data string
+8204	Set Variant Attribute	out	error out
+8204	Set Variant Attribute	2	replaced
+8204	Set Variant Attribute	3	Variant out
+8204	Set Variant Attribute	4	error in
+8204	Set Variant Attribute	5	value
+8204	Set Variant Attribute	6	name
+8204	Set Variant Attribute	7	Variant
+8205	Get Variant Attribute	out	error out
+8205	Get Variant Attribute	1	value
+8205	Get Variant Attribute	2	found
+8205	Get Variant Attribute	3	duplicate Variant
+8205	Get Variant Attribute	4	error in
+8205	Get Variant Attribute	5	default value (empty Variant)
+8205	Get Variant Attribute	6	name
+8205	Get Variant Attribute	7	Variant
+8205	Get Variant Attribute	8	values
+8205	Get Variant Attribute	9	names
+8206	Delete Variant Attribute	out	error out
+8206	Delete Variant Attribute	2	found
+8206	Delete Variant Attribute	3	Variant out
+8206	Delete Variant Attribute	4	error in
+8206	Delete Variant Attribute	6	name (all attributes)
+8206	Delete Variant Attribute	7	Variant
+8207	Set Waveform Attribute	out	error out
+8207	Set Waveform Attribute	2	replaced
+8207	Set Waveform Attribute	3	waveform out
+8207	Set Waveform Attribute	4	error in
+8207	Set Waveform Attribute	5	value
+8207	Set Waveform Attribute	6	name
+8207	Set Waveform Attribute	7	waveform
+8208	Get Waveform Attribute	out	error out
+8208	Get Waveform Attribute	1	value
+8208	Get Waveform Attribute	2	not found
+8208	Get Waveform Attribute	3	duplicate waveform
+8208	Get Waveform Attribute	4	error in
+8208	Get Waveform Attribute	5	default value (empty Variant)
+8208	Get Waveform Attribute	6	name
+8208	Get Waveform Attribute	7	waveform
+8208	Get Waveform Attribute	8	values
+8208	Get Waveform Attribute	9	names
+8209	Delete Waveform Attribute	out	error out
+8209	Delete Waveform Attribute	2	no found
+8209	Delete Waveform Attribute	3	waveform out
+8209	Delete Waveform Attribute	4	error in
+8209	Delete Waveform Attribute	6	name (all attributes)
+8209	Delete Waveform Attribute	7	waveform
+8400	Flatten To XML	2	xml string
+8400	Flatten To XML	6	anything
+8401	Unflatten From XML	out	error out
+8401	Unflatten From XML	1	value
+8401	Unflatten From XML	4	error in (no error)
+8401	Unflatten From XML	5	type
+8401	Unflatten From XML	6	xml string
+8402	Flatten To XML	2	xml string
+8402	Flatten To XML	6	anything
+8507	Matrix Size	out	number of rows
+8507	Matrix Size	1	number of columns
+8507	Matrix Size	2	matrix
+8508	Resize Matrix	out	resized matrix
+8508	Resize Matrix	1	number of columns
+8508	Resize Matrix	2	number of rows
+8508	Resize Matrix	4	matrix
+8509	Transpose Matrix	out	transposed matrix
+8509	Transpose Matrix	1	matrix
+9000	Current VI's Menubar	out	menu reference
+9001	Get Menu Selection	out	menu reference
+9001	Get Menu Selection	1	ms timeout (200)
+9001	Get Menu Selection	2	block menu (F)
+9001	Get Menu Selection	3	error in (no error)
+9001	Get Menu Selection	4	timed out
+9001	Get Menu Selection	5	menu reference out
+9001	Get Menu Selection	6	item tag
+9001	Get Menu Selection	7	item path
+9001	Get Menu Selection	8	error out
+9002	Enable Menu Tracking	out	error out
+9002	Enable Menu Tracking	1	menu reference out
+9002	Enable Menu Tracking	2	error in (no error)
+9002	Enable Menu Tracking	3	enable (T)
+9002	Enable Menu Tracking	4	menu reference
+9003	Insert Menu Items	out	error out
+9003	Insert Menu Items	1	item tags out
+9003	Insert Menu Items	2	not connected
+9003	Insert Menu Items	3	menu reference out
+9003	Insert Menu Items	4	after item
+9003	Insert Menu Items	5	menu tag
+9003	Insert Menu Items	6	error in (no error)
+9003	Insert Menu Items	7	item tags
+9003	Insert Menu Items	8	item names
+9003	Insert Menu Items	9	menu reference
+9004	Delete Menu Items	out	error out
+9004	Delete Menu Items	1	not connected
+9004	Delete Menu Items	2	not connected
+9004	Delete Menu Items	3	menu reference out
+9004	Delete Menu Items	4	not connected
+9004	Delete Menu Items	5	not connected
+9004	Delete Menu Items	6	error in (no error)
+9004	Delete Menu Items	7	items
+9004	Delete Menu Items	8	menu tag
+9004	Delete Menu Items	9	menu reference
+9005	Get Menu Item Info	out	error out
+9005	Get Menu Item Info	1	enabled
+9005	Get Menu Item Info	2	item name
+9005	Get Menu Item Info	3	menu reference out
+9005	Get Menu Item Info	4	checked
+9005	Get Menu Item Info	5	submenu tags
+9005	Get Menu Item Info	6	short cut
+9005	Get Menu Item Info	7	item tag
+9005	Get Menu Item Info	8	error in (no error)
+9005	Get Menu Item Info	9	not connected
+9005	Get Menu Item Info	10	not connected
+9005	Get Menu Item Info	11	menu reference
+9006	Set Menu Item Info	out	error out
+9006	Set Menu Item Info	1	not connected
+9006	Set Menu Item Info	2	not connected
+9006	Set Menu Item Info	3	menu reference out
+9006	Set Menu Item Info	4	short cut
+9006	Set Menu Item Info	5	not connected
+9006	Set Menu Item Info	6	checked
+9006	Set Menu Item Info	7	item tag
+9006	Set Menu Item Info	8	error in (no error)
+9006	Set Menu Item Info	9	enabled
+9006	Set Menu Item Info	10	item name
+9006	Set Menu Item Info	11	menu reference
+9007	Get Menu Short Cut Info	out	error out
+9007	Get Menu Short Cut Info	1	item path
+9007	Get Menu Short Cut Info	2	item tag
+9007	Get Menu Short Cut Info	3	menu reference out
+9007	Get Menu Short Cut Info	4	not connected
+9007	Get Menu Short Cut Info	5	not connected
+9007	Get Menu Short Cut Info	6	error in (no error)
+9007	Get Menu Short Cut Info	7	not connected
+9007	Get Menu Short Cut Info	8	short cut
+9007	Get Menu Short Cut Info	9	menu reference
+9008	Select Menu Item	out	error out
+9008	Select Menu Item	1	not connected
+9008	Select Menu Item	2	not connected
+9008	Select Menu Item	3	menu reference out
+9008	Select Menu Item	4	not connected
+9008	Select Menu Item	5	not connected
+9008	Select Menu Item	6	error in (no error)
+9008	Select Menu Item	7	not connected
+9008	Select Menu Item	8	item tag
+9008	Select Menu Item	9	menu reference
+9020	MATLAB script	out	matscript.dll
+9021	HiQ-Script	out	hiqscript.dll
+9101	Obtain Notifier	out	name (unnamed)
+9101	Obtain Notifier	1	notification data type
+9101	Obtain Notifier	2	create if not found? (T)
+9101	Obtain Notifier	3	error in (no error)
+9101	Obtain Notifier	8	notifier out
+9101	Obtain Notifier	10	created new?
+9101	Obtain Notifier	11	error out
+9102	Release Notifier	out	notifier
+9102	Release Notifier	2	force destroy? (F)
+9102	Release Notifier	3	error in (no error)
+9102	Release Notifier	8	notifier name
+9102	Release Notifier	9	last notification
+9102	Release Notifier	11	error out
+9103	Get Notifier Status	out	notifier
+9103	Get Notifier Status	3	error in (no error)
+9103	Get Notifier Status	6	notifier name
+9103	Get Notifier Status	8	notifier out
+9103	Get Notifier Status	9	current notification
+9103	Get Notifier Status	10	# waiting
+9103	Get Notifier Status	11	error out
+9104	Send Notification	out	notifier
+9104	Send Notification	1	notification
+9104	Send Notification	3	error in (no error)
+9104	Send Notification	8	notifier out
+9104	Send Notification	11	error out
+9105	Wait on Notification	out	notifier
+9105	Wait on Notification	1	ignore previous (F)
+9105	Wait on Notification	2	timeout in ms (-1)
+9105	Wait on Notification	3	error in (no error)
+9105	Wait on Notification	8	notifier out
+9105	Wait on Notification	9	notification
+9105	Wait on Notification	10	timed out?
+9105	Wait on Notification	11	error out
+9106	Wait on Notification from Multiple	out	notifiers
+9106	Wait on Notification from Multiple	1	ignore previous (F)
+9106	Wait on Notification from Multiple	2	timeout in ms (-1)
+9106	Wait on Notification from Multiple	3	error in (no error)
+9106	Wait on Notification from Multiple	8	notifier out
+9106	Wait on Notification from Multiple	9	notifiers out
+9106	Wait on Notification from Multiple	10	timed out?
+9106	Wait on Notification from Multiple	11	error out
+9107	Cancel Notification	out	notifier
+9107	Cancel Notification	3	error in (no error)
+9107	Cancel Notification	8	notifier out
+9107	Cancel Notification	9	canceled notifcation
+9107	Cancel Notification	11	error out
+9108	Obtain Queue	out	name (unnamed)
+9108	Obtain Queue	1	element data type
+9108	Obtain Queue	2	create if not found? (T)
+9108	Obtain Queue	3	error in (no error)
+9108	Obtain Queue	4	max queue size (-1, unlimited)
+9108	Obtain Queue	8	queue out
+9108	Obtain Queue	10	created new?
+9108	Obtain Queue	11	error out
+9109	Release Queue	out	queue
+9109	Release Queue	2	force destroy? (F)
+9109	Release Queue	3	error in (no error)
+9109	Release Queue	8	queue name
+9109	Release Queue	9	remaining elements
+9109	Release Queue	11	error out
+9110	Get Queue Status	out	queue
+9110	Get Queue Status	1	return elements? (F)
+9110	Get Queue Status	3	error in (no error)
+9110	Get Queue Status	4	max queue size
+9110	Get Queue Status	5	elements
+9110	Get Queue Status	6	queue name
+9110	Get Queue Status	7	# elements in queue
+9110	Get Queue Status	8	queue out
+9110	Get Queue Status	9	# pending remove
+9110	Get Queue Status	10	# pending insert
+9110	Get Queue Status	11	error out
+9111	Enqueue Element	out	queue
+9111	Enqueue Element	1	element
+9111	Enqueue Element	2	timeout in ms (-1)
+9111	Enqueue Element	3	error in (no error)
+9111	Enqueue Element	8	queue out
+9111	Enqueue Element	10	timed out?
+9111	Enqueue Element	11	error out
+9112	Preview Queue Element	out	queue
+9112	Preview Queue Element	2	timeout in ms (-1)
+9112	Preview Queue Element	3	error in (no error)
+9112	Preview Queue Element	8	queue out
+9112	Preview Queue Element	9	element
+9112	Preview Queue Element	10	timed out?
+9112	Preview Queue Element	11	error out
+9113	Dequeue Element	out	queue
+9113	Dequeue Element	2	timeout in ms (-1)
+9113	Dequeue Element	3	error in (no error)
+9113	Dequeue Element	8	queue out
+9113	Dequeue Element	9	element
+9113	Dequeue Element	10	timed out?
+9113	Dequeue Element	11	error out
+9114	Flush Queue	out	queue
+9114	Flush Queue	3	error in (no error)
+9114	Flush Queue	8	queue out
+9114	Flush Queue	9	remaining elements
+9114	Flush Queue	11	error out
+9129	Enqueue Element At Opposite End	out	queue
+9129	Enqueue Element At Opposite End	1	element
+9129	Enqueue Element At Opposite End	2	timeout in ms (-1)
+9129	Enqueue Element At Opposite End	3	error in (no error)
+9129	Enqueue Element At Opposite End	8	queue out
+9129	Enqueue Element At Opposite End	10	timed out?
+9129	Enqueue Element At Opposite End	11	error out
+9130	Lossy Enqueue Element	out	queue
+9130	Lossy Enqueue Element	1	element
+9130	Lossy Enqueue Element	3	error in (no error)
+9130	Lossy Enqueue Element	8	queue out
+9130	Lossy Enqueue Element	9	overflow element
+9130	Lossy Enqueue Element	10	overflow?
+9130	Lossy Enqueue Element	11	error out
+9131	Wait on Notification with Notifier History	out	notifier
+9131	Wait on Notification with Notifier History	1	ignore previous (F)
+9131	Wait on Notification with Notifier History	2	timeout in ms (-1)
+9131	Wait on Notification with Notifier History	3	error in (no error)
+9131	Wait on Notification with Notifier History	8	notifier out
+9131	Wait on Notification with Notifier History	9	notification
+9131	Wait on Notification with Notifier History	10	timed out?
+9131	Wait on Notification with Notifier History	11	error out
+9132	Wait on Notification from Multiple with Notifier History	out	notifiers
+9132	Wait on Notification from Multiple with Notifier History	1	ignore previous (F)
+9132	Wait on Notification from Multiple with Notifier History	2	timeout in ms (-1)
+9132	Wait on Notification from Multiple with Notifier History	3	error in (no error)
+9132	Wait on Notification from Multiple with Notifier History	8	notifier out
+9132	Wait on Notification from Multiple with Notifier History	9	notifiers out
+9132	Wait on Notification from Multiple with Notifier History	10	timed out?
+9132	Wait on Notification from Multiple with Notifier History	11	error out
+9140	IrDA Create Listener	out	error out
+9140	IrDA Create Listener	3	listener ID
+9140	IrDA Create Listener	8	error in (no error)
+9140	IrDA Create Listener	10	service name
+9141	IrDA Discover	out	error out
+9141	IrDA Discover	2	device list
+9141	IrDA Discover	3	number of devices
+9141	IrDA Discover	8	error in (no error)
+9142	IrDA Open Connection	out	error out
+9142	IrDA Open Connection	3	connection ID
+9142	IrDA Open Connection	8	error in (no error)
+9142	IrDA Open Connection	9	timeout ms (60000)
+9142	IrDA Open Connection	10	remote device id
+9142	IrDA Open Connection	11	service name
+9151	Bluetooth Create Listener	out	error out
+9151	Bluetooth Create Listener	2	channel
+9151	Bluetooth Create Listener	3	listener ID
+9151	Bluetooth Create Listener	6	service description
+9151	Bluetooth Create Listener	7	address
+9151	Bluetooth Create Listener	8	error in (no error)
+9151	Bluetooth Create Listener	10	uuid
+9152	Bluetooth Discover	out	error out
+9152	Bluetooth Discover	2	device list
+9152	Bluetooth Discover	3	number of devices
+9152	Bluetooth Discover	8	error in (no error)
+9152	Bluetooth Discover	10	time limit ms (10000)
+9153	Bluetooth Open Connection	out	error out
+9153	Bluetooth Open Connection	3	connection ID
+9153	Bluetooth Open Connection	6	uuid
+9153	Bluetooth Open Connection	8	error in (no error)
+9153	Bluetooth Open Connection	9	timeout ms (60000)
+9153	Bluetooth Open Connection	10	channel (0)
+9153	Bluetooth Open Connection	11	address
+9154	Get Drag Drop Data	out	error out
+9154	Get Drag Drop Data	1	not connected
+9154	Get Drag Drop Data	2	not connected
+9154	Get Drag Drop Data	3	data
+9154	Get Drag Drop Data	4	not connected
+9154	Get Drag Drop Data	5	not connected
+9154	Get Drag Drop Data	6	error in (no error)
+9154	Get Drag Drop Data	7	not connected
+9154	Get Drag Drop Data	8	type
+9154	Get Drag Drop Data	9	data name
+9155	Lookup Channel Probe	out	refnum to monitor
+9155	Lookup Channel Probe	1	probe type specifier
+9155	Lookup Channel Probe	2	force create?
+9155	Lookup Channel Probe	9	probe VI refnum
+9155	Lookup Channel Probe	10	type mismatched?
+11131	element	out	input cluster
+11131	element	1	output cluster
+11131	element	2	waveform component
+11131	element	3	waveform
+11131	element	4	output waveform
+11132	element	out	cluster
+11132	element	1	output cluster
+11133	array	out	interleaved array
+11134	input variable	out	output variable
+11135	input param	out	output param
+11136	cluster	out	element
+11137	array	out	decimated array
+11138	array of clusters	out	component element
+11138	array of clusters	1	component array
+11139	string	out	concatenated string
+11140	value	out	result
+11141	input	out	output
+11142	appended array	out	array
+11142	appended array	1	element
+11142	appended array	2	array/element
+11143	output array	out	element
+11143	output array	1	array
+11143	output array	2	index
+11144	output array	out	element
+11144	output array	1	array
+11144	output array	2	disabled index
+11144	output array	3	dimension size
+11144	output array	4	index
+11144	output array	5	subarray
+11144	output array	6	element
+11144	output array	7	initialized array
+11144	output array	8	diagonal
+11144	output array	9	output matrix
+11144	output array	10	matrix
+11144	output array	11	split length
+11145	subarray	out	array
+11145	subarray	1	length
+11145	subarray	2	index
+11145	subarray	3	matrix
+11145	subarray	4	submatrix
+11145	subarray	5	row 1
+11145	subarray	6	row N
+11145	subarray	7	column 1
+11145	subarray	8	column N
+11146	default value 	out	output 
+11146	default value 	1	format string
+11146	default value 	2	input string
+11146	default value 	3	remaining string
+11146	default value 	4	initial scan location
+11146	default value 	5	offset past scan
+11146	default value 	6	error in
+11146	default value 	7	error out
+11147	input 	out	output 
+11147	input 	1	format string
+11147	input 	2	initial string
+11147	input 	3	resulting string
+11147	input 	4	error in
+11147	input 	5	error out
+11148	VISA resource name in	out	VISA resource name out
+11148	VISA resource name in	1	error in
+11148	VISA resource name in	2	error out
+11149	read attribute	out	write attribute
+11150	time stamp	out	record #
+11150	time stamp	1	front panel data
+11150	time stamp	2	invalid record #
+11151	error in	out	error out
+11152	output array	out	new element/subarray
+11152	output array	1	array
+11152	output array	2	index
+11152	output array	3	disabled index
+11152	output array	4	output matrix
+11152	output array	5	new diagonal/fill element
+11152	output array	6	new element/submatrix
+11152	output array	7	new submatrix/fill element
+11152	output array	8	matrix
+11152	output array	9	row 1
+11152	output array	10	row N
+11152	output array	11	column 1
+11152	output array	12	column N
+11153	output array	out	new element/subarray
+11153	output array	1	array
+11153	output array	2	index
+11153	output array	3	disabled index
+11154	array w/ subset deleted	out	deleted portion
+11154	array w/ subset deleted	1	array
+11154	array w/ subset deleted	2	index
+11154	array w/ subset deleted	3	length
+11154	array w/ subset deleted	4	disabled index
+11154	array w/ subset deleted	5	output element
+11155	default value 	out	output 
+11155	default value 	1	format string
+11155	default value 	2	input file
+11155	default value 	3	output file refnum
+11155	default value 	4	error in
+11155	default value 	5	error out
+11156	input 	out	output 
+11156	input 	1	format string
+11156	input 	2	input file
+11156	input 	3	output file refnum
+11156	input 	4	error in
+11156	input 	5	error out
+11157	(col)	out	(row)
+11157	(col)	1	(page)
+11157	(col)	2	(vol)
+11157	(col)	3	(dim %d)
+11158	input signal	out	combined signal
+11159	combined signal	out	output signal
+11161	error in	out	error out
+11162	variable	out	error in (no error)
+11162	variable	1	error out
+11162	variable	2	timestamp
+11162	variable	3	refnum in
+11162	variable	4	refnum out
+11162	variable	5	data type
+11162	variable	6	ms timeout (0)
+11162	variable	7	timed out?
+11165	error in	out	error out
+11168	map	out	key
+11168	map	1	value
+11168	map	2	input
+11169	set	out	element
+11170	type	out	mismatch
+11551	This Application	out	This VI
+11551	This Application	1	Ctrl Reference
+11551	This Application	2	Variable Engine Reference
+11950	Register Events	out	event registration refnum
+11950	Register Events	1	event registration refnum
+11950	Register Events	2	error in (no error)
+11950	Register Events	3	error out
+11951	Register Event Callback	out	event callback refnum
+11951	Register Event Callback	1	event callback refnum
+11951	Register Event Callback	2	error in (no error)
+11951	Register Event Callback	3	error out
+12000	LabVIEW Object	out	LabVIEW Object
+19101	Property	out	Method
+19101	Property	1	Parameter
+19101	Property	2	Event
+19101	Property	3	event source
+19101	Property	4	No Properties
+19101	Property	5	No Methods
+19101	Property	6	No Events
+23000	Unpackage Matrix	out	matrix
+23000	Unpackage Matrix	1	matrix
+23000	Unpackage Matrix	2	array
+23001	Package Matrix	out	matrix
+23001	Package Matrix	1	array
+23001	Package Matrix	2	matrix
+23050	Inverse Cosecant	out	arccsc(x)
+23050	Inverse Cosecant	1	x
+23051	Inverse Secant	out	arcsec(x)
+23051	Inverse Secant	1	x
+23052	Inverse Cotangent	out	arccot(x)
+23052	Inverse Cotangent	1	x
+23053	Hyperbolic Cosecant	out	csch(x)
+23053	Hyperbolic Cosecant	1	x
+23054	Hyperbolic Secant	out	sech(x)
+23054	Hyperbolic Secant	1	x
+23055	Hyperbolic Cotangent	out	coth(x)
+23055	Hyperbolic Cotangent	1	x
+23056	Inverse Hyperbolic Cosecant	out	arccsch(x)
+23056	Inverse Hyperbolic Cosecant	1	x
+23057	Inverse Hyperbolic Secant	out	arcsech(x)
+23057	Inverse Hyperbolic Secant	1	x
+23058	Inverse Hyperbolic Cotangent	out	arccoth(x)
+23058	Inverse Hyperbolic Cotangent	1	x
+23059	Square	out	x^2
+23059	Square	1	x
+23060	Re/Im To Polar	out	theta
+23060	Re/Im To Polar	1	r
+23060	Re/Im To Polar	2	y
+23060	Re/Im To Polar	3	x
+23061	Polar To Re/Im	out	y
+23061	Polar To Re/Im	1	x
+23061	Polar To Re/Im	2	theta
+23061	Polar To Re/Im	3	r
+23062	Y-th Root of X	out	y-th root(x)
+23062	Y-th Root of X	1	x
+23062	Y-th Root of X	2	y
+23063	Empty Array?	out	empty?
+23063	Empty Array?	1	array
+23064	Floating Point Equal	out	x ~ y?
+23064	Floating Point Equal	1	y
+23064	Floating Point Equal	2	tolerance
+23064	Floating Point Equal	3	x
+23065	Sort Array of String	out	sorted array
+23065	Sort Array of String	1	array
+23066	Text to UTF-8	out	error out
+23066	Text to UTF-8	3	utf-8 text
+23066	Text to UTF-8	8	error in
+23066	Text to UTF-8	10	encoding
+23066	Text to UTF-8	11	text
+23067	Text to UTF-8	out	error out
+23067	Text to UTF-8	3	text
+23067	Text to UTF-8	8	error in
+23067	Text to UTF-8	10	encoding
+23067	Text to UTF-8	11	utf-8 text
+23068	Transpose 1D Array	out	transposed array
+23068	Transpose 1D Array	1	1D array
+23069	System String to UTF-8 String	out	UTF-8 string
+23069	System String to UTF-8 String	1	error out
+23069	System String to UTF-8 String	3	string
+23069	System String to UTF-8 String	4	error in
+23070	UTF-8 String to System String	out	string
+23070	UTF-8 String to System String	1	error out
+23070	UTF-8 String to System String	3	UTF-8 string
+23070	UTF-8 String to System String	4	error in
+23071	Reencode String	1	error in
+23071	Reencode String	2	error out
+23071	Reencode String	3	string in
+23071	Reencode String	4	input encoding (UTF-8)
+23071	Reencode String	5	output encoding (UTF-8)
+23071	Reencode String	6	string out
+23523	Empty Path Constant	out	path
+23526	Not a Refnum Constant	out	refnum
+23526	Not a Refnum Constant	1	type
+23527	Not a Tag	out	tag
+23527	Not a Tag	1	type
+23527	Not a Tag	2	Returns a tag whose value is not-a-tag.  You can use this tag as an output from structures and subVIs when an error occurs.  The value is equivalent to an empty string.
+23779	Open Variable Connection	out	shared variable refnum in
+23779	Open Variable Connection	1	shared variable refnum out
+23779	Open Variable Connection	2	error in (no error)
+23779	Open Variable Connection	3	error out
+23779	Open Variable Connection	4	data type
+23779	Open Variable Connection	5	access
+23779	Open Variable Connection	6	timeout ms
+23779	Open Variable Connection	7	buffer size in elements
+23781	Read Variable	out	timeout ms
+23781	Read Variable	1	timeout ms (-1)
+23781	Read Variable	2	timed out?
+23781	Read Variable	3	data out
+23781	Read Variable	4	timestamp
+23781	Read Variable	5	# elements (-1)
+23782	Write Variable	out	data in
+23783	Close Variable Connection	out	error out
+23783	Close Variable Connection	8	error in (no error)
+23783	Close Variable Connection	11	shared variable refnum in
+23793	Create Network Stream Endpoint	out	error out
+23793	Create Network Stream Endpoint	3	endpoint
+23793	Create Network Stream Endpoint	5	timeout in ms (-1)
+23793	Create Network Stream Endpoint	6	element allocation mode
+23793	Create Network Stream Endpoint	7	buffer sizes
+23793	Create Network Stream Endpoint	8	error in (no error)
+23793	Create Network Stream Endpoint	9	data type
+23793	Create Network Stream Endpoint	10	remote endpoint url
+23793	Create Network Stream Endpoint	11	endpoint name
+23794	Destroy Stream Endpoint	out	error out
+23794	Destroy Stream Endpoint	8	error in (no error)
+23794	Destroy Stream Endpoint	11	endpoint in
+23795	Create Unique Network Stream Endpoint	out	error out
+23795	Create Unique Network Stream Endpoint	3	endpoint
+23795	Create Unique Network Stream Endpoint	4	max connections (-1)
+23795	Create Unique Network Stream Endpoint	5	timeout in ms (-1)
+23795	Create Unique Network Stream Endpoint	6	element allocation mode
+23795	Create Unique Network Stream Endpoint	7	buffer sizes
+23795	Create Unique Network Stream Endpoint	8	error in (no error)
+23795	Create Unique Network Stream Endpoint	9	data type
+23795	Create Unique Network Stream Endpoint	11	base endpoint name
+23796	Create Stream	out	endpoint in
+23796	Create Stream	1	endpoint out
+23796	Create Stream	2	error in (no error)
+23796	Create Stream	3	error out
+23796	Create Stream	4	data type
+23796	Create Stream	5	access
+23796	Create Stream	6	timeout ms
+23796	Create Stream	7	buffer size
+23802	Search Variable Container	out	error out
+23802	Search Variable Container	2	refnum array out
+23802	Search Variable Container	3	container refnum out
+23802	Search Variable Container	6	access type
+23802	Search Variable Container	7	class
+23802	Search Variable Container	8	error in
+23802	Search Variable Container	9	data type
+23802	Search Variable Container	10	regular expression
+23802	Search Variable Container	11	container refnum in
+23806	Create Unique Network Stream Writer Endpoint	out	error out
+23806	Create Unique Network Stream Writer Endpoint	3	writer endpoint
+23806	Create Unique Network Stream Writer Endpoint	4	max connections (-1)
+23806	Create Unique Network Stream Writer Endpoint	5	timeout in ms (-1)
+23806	Create Unique Network Stream Writer Endpoint	6	element allocation mode
+23806	Create Unique Network Stream Writer Endpoint	7	writer buffer size
+23806	Create Unique Network Stream Writer Endpoint	8	error in (no error)
+23806	Create Unique Network Stream Writer Endpoint	9	data type
+23806	Create Unique Network Stream Writer Endpoint	11	base writer name
+23807	Create Unique Network Stream Reader Endpoint	out	error out
+23807	Create Unique Network Stream Reader Endpoint	3	reader endpoint
+23807	Create Unique Network Stream Reader Endpoint	4	max connections (-1)
+23807	Create Unique Network Stream Reader Endpoint	5	timeout in ms (-1)
+23807	Create Unique Network Stream Reader Endpoint	6	element allocation mode
+23807	Create Unique Network Stream Reader Endpoint	7	reader buffer size
+23807	Create Unique Network Stream Reader Endpoint	8	error in (no error)
+23807	Create Unique Network Stream Reader Endpoint	9	data type
+23807	Create Unique Network Stream Reader Endpoint	11	base reader name
+23808	Flush Stream	out	error out
+23808	Flush Stream	1	timed out?
+23808	Flush Stream	3	endpoint out
+23808	Flush Stream	8	error in (no error)
+23808	Flush Stream	9	timeout in ms (-1)
+23808	Flush Stream	10	wait condition
+23808	Flush Stream	11	endpoint in
+23810	Create Network Stream Writer Endpoint	out	error out
+23810	Create Network Stream Writer Endpoint	3	writer endpoint
+23810	Create Network Stream Writer Endpoint	5	timeout in ms (-1)
+23810	Create Network Stream Writer Endpoint	6	element allocation mode
+23810	Create Network Stream Writer Endpoint	7	writer buffer size
+23810	Create Network Stream Writer Endpoint	8	error in (no error)
+23810	Create Network Stream Writer Endpoint	9	data type
+23810	Create Network Stream Writer Endpoint	10	reader url
+23810	Create Network Stream Writer Endpoint	11	writer name
+23811	Create Network Stream Reader Endpoint	out	error out
+23811	Create Network Stream Reader Endpoint	3	reader endpoint
+23811	Create Network Stream Reader Endpoint	5	timeout in ms (-1)
+23811	Create Network Stream Reader Endpoint	6	element allocation mode
+23811	Create Network Stream Reader Endpoint	7	reader buffer size
+23811	Create Network Stream Reader Endpoint	8	error in (no error)
+23811	Create Network Stream Reader Endpoint	9	data type
+23811	Create Network Stream Reader Endpoint	10	writer url
+23811	Create Network Stream Reader Endpoint	11	reader name
+24000	RT FIFO Create	out	name (unnamed)
+24000	RT FIFO Create	1	type
+24000	RT FIFO Create	2	create if not found? (T)
+24000	RT FIFO Create	3	error in (no error)
+24000	RT FIFO Create	4	size (10)
+24000	RT FIFO Create	5	datapoints in waveform (1)
+24000	RT FIFO Create	6	elements in array (1)
+24000	RT FIFO Create	7	r/w modes (polling,polling)
+24000	RT FIFO Create	8	rt fifo
+24000	RT FIFO Create	10	created new?
+24000	RT FIFO Create	11	error out
+24001	RT FIFO Read	out	rt fifo
+24001	RT FIFO Read	1	element
+24001	RT FIFO Read	2	timeout in ms (0)
+24001	RT FIFO Read	3	error in (no error)
+24001	RT FIFO Read	7	# elements
+24001	RT FIFO Read	8	rt fifo out
+24001	RT FIFO Read	9	element out
+24001	RT FIFO Read	10	empty?
+24001	RT FIFO Read	11	error out
+24002	RT FIFO Write	out	rt fifo
+24002	RT FIFO Write	1	element
+24002	RT FIFO Write	2	timeout in ms (0)
+24002	RT FIFO Write	3	error in (no error)
+24002	RT FIFO Write	5	overwrite on timeout (T)
+24002	RT FIFO Write	7	# elements
+24002	RT FIFO Write	8	rt fifo out
+24002	RT FIFO Write	10	timed out?
+24002	RT FIFO Write	11	error out
+24003	RT FIFO Delete	out	rt fifo
+24003	RT FIFO Delete	2	force destroy? (F)
+24003	RT FIFO Delete	3	error in (no error)
+24003	RT FIFO Delete	11	error out
+24130	CPU Information	4	# of logical processors
+24130	CPU Information	5	# of packages
+24130	CPU Information	6	# of cores per package
+24130	CPU Information	7	# of logical processors per core
+24131	Current Processor ID	out	current processor ID
+24132	Data Cache Size	out	cache level (2)
+24132	Data Cache Size	4	total cache size (in bytes)
+24132	Data Cache Size	7	cache entry size (in bytes)
+24133	Number of Cache Levels	out	# of cache levels
+24135	Preallocated Read from Binary File	out	error out
+24135	Preallocated Read from Binary File	1	num elements read
+24135	Preallocated Read from Binary File	2	data out
+24135	Preallocated Read from Binary File	3	refnum out
+24135	Preallocated Read from Binary File	4	error in
+24135	Preallocated Read from Binary File	5	byte order (0:big-endian, network order)
+24135	Preallocated Read from Binary File	6	data in
+24135	Preallocated Read from Binary File	7	refnum in
+24201	Flatten To JSON	out	anything
+24201	Flatten To JSON	3	error in (no error)
+24201	Flatten To JSON	6	enable LabVIEW extensions? (T)
+24201	Flatten To JSON	8	JSON string
+24201	Flatten To JSON	11	error out
+24202	Unflatten From JSON	out	JSON string
+24202	Unflatten From JSON	1	type and defaults
+24202	Unflatten From JSON	3	error in (no error)
+24202	Unflatten From JSON	4	path
+24202	Unflatten From JSON	5	default null elements? (F)
+24202	Unflatten From JSON	6	enable LabVIEW extensions? (T)
+24202	Unflatten From JSON	7	strict validation? (F)
+24202	Unflatten From JSON	8	value
+24202	Unflatten From JSON	11	error out
+24203	Set Control Values by Index	out	VI Refnum
+24203	Set Control Values by Index	1	control indexes
+24203	Set Control Values by Index	2	data values
+24203	Set Control Values by Index	3	error in (no error)
+24203	Set Control Values by Index	11	error out
+24204	Get Control Values by Index	out	VI Refnum
+24204	Get Control Values by Index	1	control indexes
+24204	Get Control Values by Index	3	error in (no error)
+24204	Get Control Values by Index	10	data values
+24204	Get Control Values by Index	11	error out
+24205	Python Node	out	session in
+24205	Python Node	1	session out
+24205	Python Node	2	module path
+24205	Python Node	3	function name
+24205	Python Node	4	error in (no error)
+24205	Python Node	5	error out
+24205	Python Node	6	return type
+24205	Python Node	7	return value
+24205	Python Node	8	input parameter
+24205	Python Node	9	input parameter
+24206	Open Python Session	out	python version
+24206	Open Python Session	1	python path
+24206	Open Python Session	3	error in (no error)
+24206	Open Python Session	8	session out
+24206	Open Python Session	11	error out
+24207	Close Python Session	out	session in
+24207	Close Python Session	3	error in
+24207	Close Python Session	11	error out
+24208	Open MATLAB Session	out	release name
+24208	Open MATLAB Session	3	error in (no error)
+24208	Open MATLAB Session	8	session out
+24208	Open MATLAB Session	11	error out
+24209	Close MATLAB Session	out	session in
+24209	Close MATLAB Session	3	error in
+24209	Close MATLAB Session	11	error out
+24210	Call MATLAB Function	out	session in
+24210	Call MATLAB Function	1	session out
+24210	Call MATLAB Function	2	source file path
+24210	Call MATLAB Function	3	error in (no error)
+24210	Call MATLAB Function	4	error out
+24210	Call MATLAB Function	5	return type
+24210	Call MATLAB Function	6	return value
+24210	Call MATLAB Function	7	input parameter
+24210	Call MATLAB Function	8	input parameter

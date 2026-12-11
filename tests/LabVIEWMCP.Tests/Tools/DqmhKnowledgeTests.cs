@@ -105,6 +105,11 @@ public class DqmhKnowledgeTests
         // AB_Is_Not_EOL_Device.vi - "end of life" device - named as the PROVENANCE of one
         // harvested invoke part and its property row, since the parts ship (2026-10-12). It is
         // NI's file name, so it cannot be renamed. Narrow on purpose: these two files only.
+        // LabVIEW's own terminal names `convert eol (F)` of Read File and Write File, copied from
+        // resource\labview.rsc (block DNm#) by learn_primitives.py on 2026-12-10 - the name the
+        // composer must write, so it cannot be renamed. Narrow on purpose: this file and token only.
+        ("terminal-names-labview.tsv", "eol"),
+
         ("invoke__LV_TargetItem__Get Tag.xml", "eol"),
         ("vi-server-props.json", "eol"),
 

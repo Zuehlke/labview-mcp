@@ -1,0 +1,117 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="inplacepair" key="inplacepair/variantPoserInterface" source="&lt;labview&gt;\examples/Performance/Variant Attribute Lookup Table/Lookup Or Add Variant Attribute.vi"><types><TypeDesc Type="LVVariant" Format="inline" /><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="NumUInt32" Nested="True" Prop1="0" Format="inline" Label="Increment" /><Label Text="Lookup Table Data.ctl" />
+        </TypeDesc><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="NumUInt32" Nested="True" Prop1="0" Format="inline" Label="Increment" /><Label Text="Lookup Table Data.ctl" />
+        </TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="TypeDef" Flag1="0x0" Format="inline"><TypeDesc Type="NumUInt32" Nested="True" Prop1="0" Format="inline" Label="Increment" /><Label Text="Lookup Table Data.ctl" />
+        </TypeDesc><TypeDesc Type="LVVariant" Format="inline" /><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc></types><heap><pair><SL__arrayElement class="decomposeVariantNode" uid="536">
+                                        <objFlags>65536</objFlags>
+                                        <termList elements="4">
+                                          <SL__arrayElement class="term" uid="540">
+                                            <objFlags>64</objFlags>
+                                            <dco class="decomposeDCO" uid="538">
+                                              <objFlags>8388608</objFlags>
+                                              <termList elements="2">
+                                                <SL__arrayElement uid="540" />
+                                                <SL__arrayElement uid="564" />
+                                                </termList>
+                                              <typeDesc>TypeID(54)</typeDesc>
+                                              <termBounds>(7, 0, 17, 8)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="term" uid="543">
+                                            <objFlags>64</objFlags>
+                                            <dco class="decomposeDCO" uid="541">
+                                              <objFlags>8388608</objFlags>
+                                              <termList elements="2">
+                                                <SL__arrayElement uid="543" />
+                                                <SL__arrayElement uid="566" />
+                                                </termList>
+                                              <typeDesc>TypeID(55)</typeDesc>
+                                              <termBounds>(21, 0, 31, 8)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="term" uid="546">
+                                            <objFlags>64</objFlags>
+                                            <dco class="decomposeDCO" uid="544">
+                                              <objFlags>1</objFlags>
+                                              <typeDesc>TypeID(56)</typeDesc>
+                                              <termBounds>(7, 24, 17, 32)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="term" uid="549">
+                                            <objFlags>64</objFlags>
+                                            <dco class="decomposeDCO" uid="547">
+                                              <objFlags>1</objFlags>
+                                              <typeDesc>TypeID(57)</typeDesc>
+                                              <termBounds>(21, 24, 31, 32)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          </termList>
+                                        <bounds>(52, 0, 84, 32)</bounds>
+                                        <shortCount>2</shortCount>
+                                        <clumpNum>458755</clumpNum>
+                                        <poser uid="531" />
+                                        <staticState uid="538" />
+                                        <funcName uid="544" />
+                                        <mFilePath uid="541" />
+                                        <errOut uid="547" />
+                                        </SL__arrayElement>
+                                      <SL__arrayElement class="decomposeVariantNode" uid="550">
+                                        <termList elements="3">
+                                          <SL__arrayElement class="term" uid="554">
+                                            <objFlags>32832</objFlags>
+                                            <dco class="decomposeDCO" uid="552">
+                                              <typeDesc>TypeID(58)</typeDesc>
+                                              <termBounds>(7, 0, 17, 8)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="term" uid="557">
+                                            <objFlags>64</objFlags>
+                                            <dco class="decomposeDCO" uid="555">
+                                              <objFlags>8388609</objFlags>
+                                              <termList elements="2">
+                                                <SL__arrayElement uid="557" />
+                                                <SL__arrayElement uid="567" />
+                                                </termList>
+                                              <typeDesc>TypeID(59)</typeDesc>
+                                              <termBounds>(7, 24, 17, 32)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          <SL__arrayElement class="term" uid="560">
+                                            <objFlags>64</objFlags>
+                                            <dco class="decomposeDCO" uid="558">
+                                              <objFlags>8388609</objFlags>
+                                              <termList elements="2">
+                                                <SL__arrayElement uid="560" />
+                                                <SL__arrayElement uid="568" />
+                                                </termList>
+                                              <typeDesc>TypeID(60)</typeDesc>
+                                              <termBounds>(21, 24, 31, 32)</termBounds>
+                                              </dco>
+                                            </SL__arrayElement>
+                                          </termList>
+                                        <bounds>(52, 189, 84, 221)</bounds>
+                                        <shortCount>4</shortCount>
+                                        <poser uid="531" />
+                                        <staticState uid="555" />
+                                        <funcName uid="552" />
+                                        <errOut uid="558" />
+                                        </SL__arrayElement>
+                                      <SL__arrayElement class="variantPoserInterface" uid="531">
+                                    <multiSegPipeFlange1Depth uid="536" />
+                                    <multiSegPipeFlange2Depth uid="550" />
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="564">
+                                    <objFlags>32768</objFlags>
+                                    <dco uid="538" />
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="566">
+                                    <objFlags>32768</objFlags>
+                                    <dco uid="541" />
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="567">
+                                    <dco uid="555" />
+                                    </SL__arrayElement>
+                                  <SL__arrayElement class="term" uid="568">
+                                    <dco uid="558" />
+                                    </SL__arrayElement>
+                                  </pair></heap></part>

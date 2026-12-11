@@ -167,7 +167,12 @@ def aixml_type(tree):
     if t == "Refnum":
         rt = tree.get("RefType")
         if rt == "AutoRef":
-            return "ref{ActiveX}"       # an ActiveX refnum, whatever its interface (Excel._Application)
+            # an ActiveX refnum with its interface: type library, coclass, interface and Field24
+            # as the composer writes them back (aixml2vi type_tree, 2026-12-10)
+            items = ["%02X=%s" % (int(i.get("UID"), 16), i.get("ClassID")) for i in tree.findall("Item")]
+            if not items:
+                return "ref{ActiveX}"
+            return "ref{ActiveX}{%s;kind=%s}" % (";".join(items), tree.get("Field24") or "2")
         if rt == "LVObjCtl":
             cls = ref_class_name(tree.get("CtlFlags")) or \
                 Reader.learned_classes().get("classes", {}).get((tree.get("CtlFlags") or "").upper())
@@ -196,10 +201,12 @@ def aixml_type(tree):
             rt = "Notifier"     # pylabview's name for it; NI writes ref{Notifier}{T} (14, 2026-11-06)
         if rt == "TDMSFile":
             return "ref{TDMSFile}"
-        if rt in ("TCPNetConn", "UDPNetConn"):
-            # a TCP or UDP connection: `?Refnum.TCPNetConn` until 2026-12-10 (TCP Listen.vi's
-            # listener and connection ID), which nothing composed again (issue #197)
-            return "ref{%s}" % rt
+        kind = aixml2vi.BARE_REFNUM_BY_REFTYPE.get(rt)
+        if kind and aixml2vi.is_bare_refnum(tree):
+            # a BARE refnum kind (parts/refnum-kinds.json: TCP and UDP connections, the TLS
+            # configuration ...): `?Refnum.TCPNetConn` until 2026-12-10 (TCP Listen.vi's listener
+            # and connection ID, issue #197), `?Refnum.36` for a TLS configuration
+            return "ref{%s}" % kind["literal"]
         if rt == "DataValueRef":
             # a DATA VALUE REFERENCE, as NI's export writes one: ref{DataValue}{T} (VI Analyzer's
             # Session Handle.ctl typedef, read `?TypeDef` in 51 VIs of the vi.lib sweep, 2026-11-08)
@@ -227,7 +234,9 @@ def aixml_type(tree):
         return "string{utf8}"
     k = lvheap.type_key(tree)
     if t == "FixedPoint":
-        return "fixed"      # NI's export writes a fixed-point number bare, its word lengths dropped
+        # NI's export writes `fixed` bare, its word lengths dropped; ours keeps them
+        # (aixml2vi.fixed_literal: fixed{+/-,16,8}, 2026-12-10)
+        return aixml2vi.fixed_literal(tree)
     if k and k.startswith("Unit"):
         base = TYPE_TO_AIXML.get("Num" + k[4:])
         if base is None:
@@ -398,6 +407,8 @@ def _flat_decode(tree, b, pos):
             v, pos = _flat_decode(k, b, pos)
             parts.append(v)
         return "[%s]" % ",".join(parts), pos
+    if t == "FixedPoint":
+        return aixml2vi.fixed_text(tree, b, pos)
     if t and t.startswith("Unit"):
         t = "Num" + t[4:]
     if t == "Boolean":
@@ -2193,8 +2204,12 @@ class Reader:
                 el = self.flatseq(node, parent_uid)
             elif cls == "decomposeRecomposeStructure":
                 el = self.inplace(node, parent_uid)
-            elif cls in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode", "decomposeDataValRefNode"):
-                continue        # read with its In Place Element Structure
+            elif cls in ("decomposeMatchNode", "decomposeArrayNode", "decomposeClusterNode", "decomposeDataValRefNode",
+                         "decomposeArraySplitNode", "decomposeVariantNode", "Class017E", "Class018D"):
+                # read with its In Place Element Structure - the same classes inplace() reads; the
+                # last four were read there AND noted "not read" here until 2026-12-10, and the note
+                # made the composer refuse every VI with a map, variant or array-split pair
+                continue
             elif cls == "commentNode":
                 el = self.disable(node, parent_uid)
             elif cls in ("iUse", "polyIUse", "dynIUse"):
@@ -2509,7 +2524,25 @@ class Reader:
                 tree = self.tid_tree(t)
                 nm = item_roles.get(f) or (tree.get("Label") if tree is not None else None) or "User Parameter"
                 self.term_owner[t.get("uid")] = (el, nm, True)
+                if f == 131072 and tree is not None and tree.get("Label"):
+                    # WHICH event: the source row's label (`EventHappened`), as the composer
+                    # takes it back (2026-12-11)
+                    el.set("event", tree.get("Label"))
         return el
+
+    @staticmethod
+    def dotnet_name(t):
+        """An item's .NET type as AIXML spells it (aixml2vi.dotnet_type): a mscorlib primitive or
+        System.Void by its short name, anything else by its assembly-qualified name."""
+        hx = t.findtext("dco/privDataList/SL__arrayElement/DotNetItemType") or ""
+        try:
+            aqn = bytes.fromhex(hx).decode("latin-1").rstrip("\0").strip()
+        except ValueError:
+            return ""
+        short = aqn.split(",")[0].strip()
+        if short in aixml2vi.DOTNET_PARAM_TYPES or short == "System.Void":
+            return short
+        return aqn
 
     def constructornode(self, node, parent_uid):
         """A .NET CONSTRUCTOR NODE, as NI's export writes it: target the constructed type
@@ -2550,6 +2583,32 @@ class Reader:
             last = name
             self.term_owner[t.get("uid")] = (el, name, not out)
         el.set("type", "{%s}" % (dotnet or "DotNet"))
+        # the class and the overload, as the composer takes them back (aixml2vi.add_constructor,
+        # 2026-12-11): the assembly-qualified name off the constructor's own item, the overload's
+        # index (methCode, absent for 0) and the parameters' .NET types off their input items
+        def dnet_name(t):
+            hx = t.findtext("dco/privDataList/SL__arrayElement/DotNetItemType") or ""
+            try:
+                return bytes.fromhex(hx).decode("latin-1").rstrip("\0")
+            except ValueError:
+                return ""
+        if (dotnet or "DotNet") == "DotNet":
+            sig, aqn = [], ""
+            for t in node.find("termList"):
+                d = t.find("dco")
+                if d is None or d.get("class") != "invokeItem":
+                    continue
+                f = int(d.findtext("objFlags") or 0)
+                if f == 196617:
+                    aqn = dnet_name(t)
+                elif f not in (196616,) and not self._is_out(t):
+                    sig.append(self.dotnet_name(t))
+            if aqn:
+                el.set("type", "{DotNet}{%s}" % aqn)
+                if (node.findtext("methCode") or "0").strip() not in ("", "0"):
+                    el.set("overload", node.findtext("methCode").strip())
+                if sig:
+                    el.set("signature", ";".join(sig))
         return el
 
     def sharedvariable(self, node, parent_uid):
@@ -3826,7 +3885,9 @@ class Reader:
         left = ET.SubElement(el, "Node", {"_name": name, "uid": l.get("uid"), "uid_parent": node.get("uid")})
         right = ET.Element("Node", {"_id": l.get("uid"), "_name": name, "uid": r.get("uid"),
                                     "uid_parent": node.get("uid")})
+        split = poser_class == "arraySplitPoserInterface"
         for half, owner, names, sink_outer in ((l, left, lnames, True), (r, right, rnames, False)):
+            ports = {"inputs": [], "outputs": []}
             for i, t in enumerate(half.find("termList")):
                 d = t.find("dco")
                 if d is None:
@@ -3837,12 +3898,24 @@ class Reader:
                     typ = tree.get("Type") if tree is not None else None
                     nm = ("Variant" if typ == "LVVariant" else "error out" if typ == "Cluster"
                           else "type" if o is not None else "data")
+                elif split:
+                    # every further split point is one more `split length` (edge) and subarray
+                    # (inside): read `?` until 2026-12-10
+                    nm = names[i] if i < len(names) else ("split length", "element")[i % 2]
                 else:
                     nm = names[i] if i < len(names) else "?"
                 if o is not None:
                     self.term_owner[o.get("uid")] = (owner, nm, sink_outer)
+                    ports["inputs" if sink_outer else "outputs"].append((o.get("uid"), nm))
                 else:
                     self.term_owner[t.get("uid")] = (owner, nm, not sink_outer)
+                    ports["outputs" if sink_outer else "inputs"].append((t.get("uid"), nm))
+            if split:
+                # its subarrays are all `element`: listed in HEAP order, so the composer's n-th
+                # `element` is the n-th subarray - in wire order they came out swapped in one of
+                # NI's three examples (2026-12-10)
+                for attr in ("inputs", "outputs"):
+                    self.ordered_ports.append((owner, attr, ports[attr]))
         return right
 
     def _inplace_cluster_pair(self, el, node, l, r, outer):
@@ -3875,7 +3948,10 @@ class Reader:
             # SNAPSHOT: <index> counts the fields of the type as saved (Reader.nmux)
             ct = self.tid_tree(agg_term.find("dco"), snapshot=True) if agg_term is not None else None
             ct = self._class_data_or_self(ct)
-            labels = [p for p, _ in aixml2vi.field_paths(ct)] if ct is not None else []
+            # an analog waveform names its fields t0, dt, Y, error, attributes - read `?` until
+            # 2026-12-10 (NI's Waveform - Common Mathematical Operations.vi)
+            wp = aixml2vi.waveform_paths(ct)
+            labels = [p for p, _ in (wp if wp is not None else aixml2vi.field_paths(ct))] if ct is not None else []
             for t in half.find("termList"):
                 d = t.find("dco")
                 if d is None:
@@ -4543,7 +4619,7 @@ class Reader:
     def propnode(self, node, parent_uid):
         cls = self._vi_server_class(node) or "?"
         el = self._node_el(node, parent_uid, "Property Node")
-        fields = []
+        fields, dnet = [], []
         for t in node.find("termList"):
             d = t.find("dco")
             if d is None:
@@ -4575,7 +4651,12 @@ class Reader:
                 out = bool(int(d.findtext("objFlags") or 0) & 1)
                 fields.append(("read+" if out else "write+") + escape(name))
                 self.term_owner[t.get("uid")] = (el, name, not out)
+                if cls == "DotNet":
+                    dnet.append(self.dotnet_name(t))
         el.set("fields", ",".join(fields))
+        if cls == "DotNet" and dnet:
+            # each field's .NET type, as aixml2vi.add_dotnet_node takes it back (2026-12-11)
+            el.set("dotnet", ";".join(dnet))
         link = self._implicit_link(node.find("ddo"))
         if link is not None:
             el.set("link", link)
@@ -4635,6 +4716,25 @@ class Reader:
                 # a typedef'd parameter is labelled on the type it wraps (Rotate's Axis on a
                 # SceneObject, the 3D Picture Control's VIs - the XControl sweep, 2026-10-22)
                 self.term_owner[t.get("uid")] = (el, self._field_name(tree) or "?", not out)
+        if cls == "DotNet":
+            # the overload, its parameters' and its return's .NET types, as aixml2vi.
+            # add_dotnet_node takes them back (2026-12-11): the return off the method's own row
+            sig, ret = [], None
+            for t in node.find("termList"):
+                d = t.find("dco")
+                if d is None or d.get("class") != "invokeItem":
+                    continue
+                f = int(d.findtext("objFlags") or 0)
+                if f == 196608:
+                    ret = self.dotnet_name(t)
+                elif not self._is_out(t) and f not in (65537,):
+                    sig.append(self.dotnet_name(t))
+            mc = (node.findtext("methCode") or "0").strip()
+            if mc not in ("", "0"):
+                el.set("overload", mc)
+            if sig:
+                el.set("signature", ";".join(sig))
+            el.set("returns", ret or "System.Void")
         return el
 
     @staticmethod

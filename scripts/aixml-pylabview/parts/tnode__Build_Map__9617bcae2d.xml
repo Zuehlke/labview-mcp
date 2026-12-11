@@ -1,0 +1,104 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Build_Map/9617bcae2d" source="&lt;labview&gt;\examples\Collections\Map Collection - Comparing Test Results.vi" node="Build Map" ins="key|value|key#1|value#1|key#2|value#2" outs="map" mode="comment=1" nodeFlags="0"><types><TypeDesc Type="Map" Format="inline" File="Map Collection - Comparing Test Results_VCTP_td0021_0021.bin" HasLabel="1" Label="map"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
+        <PhysUnit Val1="4" Val2="1" />
+        </TypeDesc></TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
+        <PhysUnit Val1="4" Val2="1" />
+        </TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
+        <PhysUnit Val1="4" Val2="1" />
+        </TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="name" /><TypeDesc Type="UnitFloat64" Prop1="0" Format="inline" Label="amount"><PhysUnit Val1="3" Val2="65533" />
+        <PhysUnit Val1="4" Val2="1" />
+        </TypeDesc></types><heap><SL__arrayElement class="Class018B" uid="190">
+        <termList elements="7">
+          <SL__arrayElement class="term" uid="251" aixml="map">
+            <objFlags>64</objFlags>
+            <dco class="Class018C" uid="252">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(41)</typeDesc>
+              <dsw>4096</dsw>
+              <termBounds>(0, 16, 49, 32)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="258" aixml="key">
+            <objFlags>32832</objFlags>
+            <dco class="Class018C" uid="262">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(42)</typeDesc>
+              <termBounds>(0, 0, 8, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="272" aixml="value">
+            <objFlags>32832</objFlags>
+            <dco class="Class018C" uid="278">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(43)</typeDesc>
+              <termBounds>(8, 0, 16, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="407" aixml="key#1">
+            <objFlags>32832</objFlags>
+            <dco class="Class018C" uid="406">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(44)</typeDesc>
+              <termBounds>(16, 0, 24, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="424" aixml="value#1">
+            <objFlags>32832</objFlags>
+            <dco class="Class018C" uid="418">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(45)</typeDesc>
+              <termBounds>(24, 0, 32, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="482" aixml="key#2">
+            <objFlags>32832</objFlags>
+            <dco class="Class018C" uid="481">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(46)</typeDesc>
+              <termBounds>(32, 0, 40, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="487" aixml="value#2">
+            <objFlags>32832</objFlags>
+            <dco class="Class018C" uid="486">
+              <objFlags>128</objFlags>
+              <typeDesc>TypeID(47)</typeDesc>
+              <termBounds>(40, 0, 48, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <label class="label" uid="2298">
+          <objFlags>1507650</objFlags>
+          <partID>16</partID>
+          <howGrow>4096</howGrow>
+          <bounds>(-17, 0, 0, 57)</bounds>
+          <image class="Image">
+            <ImageResID>-619</ImageResID>
+            </image>
+          <fgColor>01000000</fgColor>
+          <bgColor>01000000</bgColor>
+          <textRec class="textHair">
+            <mode>82948</mode>
+            <text>"Build Map"</text>
+            <bgColor>01000000</bgColor>
+            <fr elements="1">
+              <SL__arrayElement class="fontRun">
+                <fontid>1</fontid>
+                </SL__arrayElement>
+              </fr>
+            </textRec>
+          </label>
+        <bounds>(235, 851, 284, 883)</bounds>
+        <shortCount>10</shortCount>
+        <clumpNum>262147</clumpNum>
+        <dcoList elements="6">
+          <SL__arrayElement uid="262" />
+          <SL__arrayElement uid="278" />
+          <SL__arrayElement uid="406" />
+          <SL__arrayElement uid="418" />
+          <SL__arrayElement uid="481" />
+          <SL__arrayElement uid="486" />
+          </dcoList>
+        <dcoAgg uid="252" />
+        </SL__arrayElement>
+      </heap></part>

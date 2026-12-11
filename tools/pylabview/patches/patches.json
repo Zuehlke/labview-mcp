@@ -1,280 +1,312 @@
 {
-  "$comment": [
-    "Patches applied to the vendored pylabview WHEN THE BUNDLE IS ASSEMBLED, never to vendor/ itself.",
-    "That keeps VENDOR.md's 'local changes: none' true of the vendored tree, so an upstream fix can",
-    "still be taken by copying the package over it. provision.ps1 applies these; a Find string that",
-    "does not occur EXACTLY ONCE is a hard error, because the failure mode to avoid is a patch that",
-    "silently stops matching after an upstream change and leaves the bug back in.",
-    "ANCHOR A FIND SO THAT THE UPSTREAM FIX BREAKS IT. A Find matching a line upstream's own fix",
-    "leaves untouched will keep applying after that fix lands, stacking a redundant change and",
-    "raising no error - which is the exact drift these entries claim to prevent. Span the lines the",
-    "fix would sit BETWEEN instead.",
-    "Each entry: File relative to app/, Find and Replace as exact strings, Why, and Upstream."
-  ],
-  "patches": [
-    {
-      "id": "probe-table-guard",
-      "file": "pylabview/LVblock.py",
-      "find": "            tdProbeTable = self.getTopType(probeTable_typeId, section_num=section_num)\r\n        # Comment ProbeTable\r\n",
-      "replace": "            tdProbeTable = self.getTopType(probeTable_typeId, section_num=section_num)\r\n        if tdProbeTable is not None and tdProbeTable.fullType() != TD_FULL_TYPE.RepeatedBlock:\r\n            if (self.po.verbose > 1):\r\n                eprint(\"{:s}: Warning: ProbeTable TD has unexpected type {:s}, treating as not found\"\r\n                       .format(self.vi.src_fname, tdProbeTable.fullType().name))\r\n            tdProbeTable = None\r\n        # Comment ProbeTable\r\n",
-      "why": "getNumRepeats() is called on the probe table without checking that it IS a RepeatedBlock. Only TDObjectRepeatedBlock defines that method, so a VI whose probe table resolves to a Cluster, Number or NumberPtr dies with AttributeError and extracts NOTHING - readRSRC exits 1 with zero files, not a partial bundle. The crash is in cosmetic code (setPurposeText and setDataFillComments only add XML comments), so no content was ever beyond reach. Measured on a production codebase: 32 of 900 VIs, all with this one cause - 28 Cluster, 3 NumberPtr, 1 Number - all of them DQMH module VIs. AN EARLIER VERSION OF THIS NOTE ADDED 'which is why NI's own example corpus never hit it'. That is false, and it mattered, because it made the bug sound like it needed a customer's code to see. It does not: the DQMH examples SHIPPED WITH LABVIEW reproduce it on a stock install - measured 2026-08-25 by swapping this file for the vendored original, on examples/Delacor/Delacor QMH/DQMH Fundamentals - Thermal Chamber/Libraries/Device Under Test_Cloneable_DQMH/Addressed to This Module.vi: upstream exits 1 with 0 files and an AttributeError, patched exits 0 with 19 files. Swept whole: 108 of the 240 VIs under vi.lib/Delacor and examples/Delacor are affected - 45%, against 3.6% in the production codebase - and they show FOUR wrong types, not three: 101 Cluster, 5 Ptr, 1 Boolean, 1 AlignedBlock. Ptr, Boolean and AlignedBlock are types no probe table could legitimately be, which is the strongest evidence yet that probeTable_typeId simply lands on an arbitrary entry. The earlier census never walked the add-on example trees. THE FORM BELOW IS THE MAINTAINER'S OWN, taken verbatim from his reply on issue #40 (2026-08-25): normalise tdProbeTable to None where it is resolved, and warn at verbose > 1 naming the file and the unexpected type. It is behaviourally identical to the guard-at-use form it replaces - tdProbeTable has no other consumer in commentSpecialTypes - but the warning is not cosmetic: he reads three different wrong types as evidence that the probeTable_typeId computation or the DSINIT entry positions are wrong for some versions, not that probe tables legitimately vary. Under that reading a silent guard hides a real bug, while -vv prints the evidence needed to chase it. TD_FULL_TYPE is imported function-locally at LVblock.py:5841 and eprint at module level, so the snippet compiles where it sits.",
-      "upstream": "reported as mefistotelis/pylabview#40; the maintainer approved this form but said he is not willing to spend time on it, so it may sit unmerged. Remove this entry once it lands upstream - the Find spans the two lines his fix inserts between, so provision will fail loudly rather than stack a second guard."
-    },
-    {
-      "id": "class-link-tail-helpers",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "    def clearUDClassHeapAPISaveInfo(self):\r\n",
-      "replace": "    def clearUDClassAPILinkTail(self):\r\n        self.apiLinkAncestors = []\r\n        self.apiLinkTailByte = 0\r\n        self.apiLinkHierarchy = []\r\n\r\n    def readUDClassAPILinkTailCount(self, bldata, what):\r\n        count = int.from_bytes(bldata.read(4), byteorder='big', signed=False)\r\n        if count > self.po.typedesc_list_limit:\r\n            raise RuntimeError(\"{:s} {} UDClassAPILinkCache {} count {} exceeds limit\"\\\r\n              .format(type(self).__name__, self.ident, what, count))\r\n        return count\r\n\r\n    def parseUDClassAPILinkTail(self, bldata):\r\n        \"\"\" What LabVIEW 2016 and later write after the content LStr, packed with no alignment:\r\n        the class's ancestors, nearest first (qualified name, path, one byte - 1 in every\r\n        sample), one byte LabVIEW leaves uninitialised in heap records, and from LabVIEW 2020\r\n        a list of classes, each with its parents - filled by a type cast's TCPI, empty in\r\n        every other record seen.\r\n        \"\"\"\r\n        ver = self.vi.getFileVersion()\r\n        for i in range(self.readUDClassAPILinkTailCount(bldata, \"Ancestors\")):\r\n            qualName = readQualifiedName(bldata, self.po)\r\n            pathRef = self.parsePathRef(bldata)\r\n            flag = int.from_bytes(bldata.read(1), byteorder='big', signed=False)\r\n            self.apiLinkAncestors.append((qualName, pathRef, flag,))\r\n        self.apiLinkTailByte = int.from_bytes(bldata.read(1), byteorder='big', signed=False)\r\n        if isGreaterOrEqVersion(ver, 20):\r\n            for i in range(self.readUDClassAPILinkTailCount(bldata, \"Hierarchy\")):\r\n                qualName = readQualifiedName(bldata, self.po)\r\n                pathRef = self.parsePathRef(bldata)\r\n                parents = []\r\n                for j in range(self.readUDClassAPILinkTailCount(bldata, \"Parents\")):\r\n                    parentName = readQualifiedName(bldata, self.po)\r\n                    parents.append((parentName, self.parsePathRef(bldata),))\r\n                self.apiLinkHierarchy.append((qualName, pathRef, parents,))\r\n\r\n    def prepareUDClassAPILinkTail(self):\r\n        ver = self.vi.getFileVersion()\r\n        data_buf = b''\r\n        data_buf += len(self.apiLinkAncestors).to_bytes(4, byteorder='big', signed=False)\r\n        for qualName, pathRef, flag in self.apiLinkAncestors:\r\n            data_buf += prepareQualifiedName(qualName, self.po)\r\n            data_buf += pathRef.prepareRSRCData()\r\n            data_buf += int(flag).to_bytes(1, byteorder='big', signed=False)\r\n        data_buf += int(self.apiLinkTailByte).to_bytes(1, byteorder='big', signed=False)\r\n        if isGreaterOrEqVersion(ver, 20):\r\n            data_buf += len(self.apiLinkHierarchy).to_bytes(4, byteorder='big', signed=False)\r\n            for qualName, pathRef, parents in self.apiLinkHierarchy:\r\n                data_buf += prepareQualifiedName(qualName, self.po)\r\n                data_buf += pathRef.prepareRSRCData()\r\n                data_buf += len(parents).to_bytes(4, byteorder='big', signed=False)\r\n                for parentName, parentRef in parents:\r\n                    data_buf += prepareQualifiedName(parentName, self.po)\r\n                    data_buf += parentRef.prepareRSRCData()\r\n        return data_buf\r\n\r\n    def initWithXMLUDClassAPILinkTailEntry(self, entry_elem):\r\n        qualName = []\r\n        pathRef = None\r\n        for subelem in entry_elem:\r\n            if (subelem.tag == \"QualifiedName\"):\r\n                self.initWithXMLQualifiedName(qualName, subelem)\r\n            elif (subelem.tag == \"PathRef\"):\r\n                pathRef = self.initWithXMLPathRef(subelem)\r\n        if pathRef is None:\r\n            raise AttributeError(\"{} {} has no PathRef\".format(self.ident, entry_elem.tag))\r\n        return qualName, pathRef\r\n\r\n    def initWithXMLUDClassAPILinkTail(self, lnkobj_elem):\r\n        tailByte = lnkobj_elem.get(\"APILinkTailByte\")\r\n        if tailByte is not None:\r\n            self.apiLinkTailByte = int(tailByte, 0)\r\n        legacy = lnkobj_elem.get(\"APILinkExtra\")\r\n        if legacy is not None and tailByte is None:\r\n            # the eight bytes an earlier patch kept verbatim: no ancestor, the byte, no hierarchy\r\n            raw = bytes.fromhex(legacy) + bytes(9)\r\n            if any(raw[0:4]) or any(raw[5:9]):\r\n                raise AttributeError(\"{} APILinkExtra {} names entries; extract the VI again\".format(self.ident, legacy))\r\n            self.apiLinkTailByte = raw[4]\r\n        for subelem in lnkobj_elem:\r\n            if (subelem.tag == \"APILinkAncestors\"):\r\n                for entry in subelem:\r\n                    qualName, pathRef = self.initWithXMLUDClassAPILinkTailEntry(entry)\r\n                    self.apiLinkAncestors.append((qualName, pathRef, int(entry.get(\"Flag\", \"1\"), 0),))\r\n            elif (subelem.tag == \"APILinkHierarchy\"):\r\n                for entry in subelem:\r\n                    qualName, pathRef = self.initWithXMLUDClassAPILinkTailEntry(entry)\r\n                    parents = [self.initWithXMLUDClassAPILinkTailEntry(p) for p in entry if p.tag == \"Parent\"]\r\n                    self.apiLinkHierarchy.append((qualName, pathRef, parents,))\r\n\r\n    def exportXMLUDClassAPILinkTailEntry(self, parent_elem, tag, qualName, pathRef, fname_base):\r\n        entry = ET.SubElement(parent_elem, tag)\r\n        subelem = ET.SubElement(entry, \"QualifiedName\")\r\n        self.exportXMLQualifiedName(qualName, subelem)\r\n        subelem = ET.SubElement(entry, \"PathRef\")\r\n        pathRef.exportXML(subelem, fname_base)\r\n        return entry\r\n\r\n    def exportXMLUDClassAPILinkTail(self, lnkobj_elem, fname_base):\r\n        ver = self.vi.getFileVersion()\r\n        if not isGreaterOrEqVersion(ver, 16):\r\n            return\r\n        lnkobj_elem.set(\"APILinkTailByte\", \"{:d}\".format(self.apiLinkTailByte))\r\n        if len(self.apiLinkAncestors) > 0:\r\n            subelem = ET.SubElement(lnkobj_elem, \"APILinkAncestors\")\r\n            for qualName, pathRef, flag in self.apiLinkAncestors:\r\n                entry = self.exportXMLUDClassAPILinkTailEntry(subelem, \"Ancestor\", qualName, pathRef, fname_base)\r\n                entry.set(\"Flag\", \"{:d}\".format(flag))\r\n        if len(self.apiLinkHierarchy) > 0:\r\n            subelem = ET.SubElement(lnkobj_elem, \"APILinkHierarchy\")\r\n            for qualName, pathRef, parents in self.apiLinkHierarchy:\r\n                entry = self.exportXMLUDClassAPILinkTailEntry(subelem, \"Class\", qualName, pathRef, fname_base)\r\n                for parentName, parentRef in parents:\r\n                    self.exportXMLUDClassAPILinkTailEntry(entry, \"Parent\", parentName, parentRef, fname_base)\r\n\r\n    def clearUDClassHeapAPISaveInfo(self):\r\n",
-      "why": "Reader, writer and XML form of what LabVIEW writes after a class link record's API link cache content (UDClassAPILinkCache): u32 N, N x (qualified name, path ref, u8) - the class's ancestors, nearest first; a u8; and from file version 20 u32 M, M x (qualified name, path ref, u32 K, K x (qualified name, path ref)) - a class with its parents, filled only by a type cast's TCPI (Panel.lvlib: Reference Position <- Window Position, Ref Display <- Reference Position). Nothing in it is aligned, an empty PTH0 still carries its tp and count as LVPath0 already reads it, and a VIPI is followed by nothing, so the next nextLinkInfo can sit at an odd offset. Decoded 2026-10-12 over the class link records of NI's examples on this station (509 VIs with a class link, raw sections pylabview had left as binary): 1249 records of file versions 17, 20 and 26 walk exactly onto the next record's nextLinkInfo with this layout, VIPI, TCPI, FPPI, DDPI, DyOM, VRPI and PNOM alike; only the 37 records of three LabVIEW 8.2 files do not, and upstream reads none of those either. Patched, 497 of those 509 VIs (all but the twelve 8.2 ones) extract with no LI block left binary and rebuild with every LI section byte-identical; before, 140 LIvi and 138 LIbd blocks stayed binary. THE PREVIOUS ENTRIES (class-link-cache-extra-*) READ A FIXED 8 BYTES AND PADDED TO EVEN: N, the byte and three of M's four bytes, the fourth supplied by the padding - right only while N and M are 0 and the content length is even, which held for every VI built here and failed on 140 LIvi and 138 LIbd blocks of NI's own examples ('List of LinkObjects incorrectly ended with 1 after VIPI' wherever a class has a parent - every Actor Framework actor). The u8 is 0 in a VIPI and a TCPI's 0 or 1, and in heap records takes ASCII-looking values (ff, 20, 61, 6e, 74, 75) and changed on every LabVIEW 2026 Save for Previous of one VI, so it is kept verbatim (APILinkTailByte), not interpreted. APILinkExtra from an older extract is still read when its entries are empty.",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-clear",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "        self.apiLinkCallParentNodes = 0\r\n        self.apiLinkContent = b''\r\n",
-      "replace": "        self.apiLinkCallParentNodes = 0\r\n        self.apiLinkContent = b''\r\n        self.clearUDClassAPILinkTail()\r\n",
-      "why": "Clears the decoded tail with the rest of the cache, so a record built from XML or cleared for reuse never serialises a previous record's ancestors (part of class-link-tail-helpers).",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-parse",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "        self.apiLinkContent = readLStr(bldata, 1, self.po)\r\n        self.appendPrintMapEntry(bldata.tell(), 4+len(self.apiLinkContent), 1, \"UDClassAPILinkCache.Content\")\r\n",
-      "replace": "        self.apiLinkContent = readLStr(bldata, 1, self.po)\r\n        self.appendPrintMapEntry(bldata.tell(), 4+len(self.apiLinkContent), 1, \"UDClassAPILinkCache.Content\")\r\n        if isGreaterOrEqVersion(ver, 16):\r\n            start_pos = bldata.tell()\r\n            self.parseUDClassAPILinkTail(bldata)\r\n            self.appendPrintMapEntry(bldata.tell(), bldata.tell()-start_pos, 1, \"UDClassAPILinkCache.Tail\")\r\n",
-      "why": "Reads the tail (class-link-tail-helpers) from file version 16. Upstream reads straight on into the offset list or the next record, so a DyOM answers 'Offset List length 16711680 exceeds limit', a VIPI 'List of LinkObjects incorrectly ended with ...', and the WHOLE block falls back to raw binary. BOTH BOUNDS ARE BRACKETED by composing one class caller (t128) under each version stamp and loading it in LabVIEW 2026, each arm with and without the part in question: 15 loads only WITHOUT the tail and 16 only WITH it; 19 loads only without M and 20 only with it (14 fails either way, for some other reason). NI's examples agree - 11 version-13 VIs carry no tail, 141 version-17 records carry N and the byte and no M. LabVIEW 2026's Save for Previous goes back to 2025 only, so it could not settle either bound. 8.2 files fail before this point, as upstream.",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-prepare",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "        data_buf += prepareLStr(self.apiLinkContent, 1, self.po)\r\n        return data_buf\r\n",
-      "replace": "        data_buf += prepareLStr(self.apiLinkContent, 1, self.po)\r\n        if isGreaterOrEqVersion(ver, 16):\r\n            data_buf += self.prepareUDClassAPILinkTail()\r\n        return data_buf\r\n",
-      "why": "Writes the tail back when a VI is rebuilt, with no padding after it - LabVIEW writes none. Verified by extract and rebuild of the same examples (every LI section of 497 VIs byte-identical), and the composer's class callers t115, t128, t157 and t162 come out byte-identical to what the previous entries wrote, at version stamps 20, 25 and 26, apart from the per-build BDPW, LVSR and RTSG (class-link-tail-helpers).",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-xml-in",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "        self.apiLinkCallParentNodes = int(lnkobj_elem.get(\"APILinkCallParentNodes\"), 0)\r\n",
-      "replace": "        self.apiLinkCallParentNodes = int(lnkobj_elem.get(\"APILinkCallParentNodes\"), 0)\r\n        self.initWithXMLUDClassAPILinkTail(lnkobj_elem)\r\n",
-      "why": "Reads APILinkTailByte, APILinkAncestors and APILinkHierarchy from the XML, so the tail survives an extract/edit/rebuild round trip and the composer can WRITE class link records (VIPI, DyOM, FPPI, DDPI) as XML, which is how it calls a class directly (docs/aixml-backends.md).",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-xml-out",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "        lnkobj_elem.set(\"APILinkCallParentNodes\", \"{:d}\".format(self.apiLinkCallParentNodes))\r\n",
-      "replace": "        lnkobj_elem.set(\"APILinkCallParentNodes\", \"{:d}\".format(self.apiLinkCallParentNodes))\r\n        self.exportXMLUDClassAPILinkTail(lnkobj_elem, fname_base)\r\n",
-      "why": "Exports the tail: APILinkTailByte from version 16, plus APILinkAncestors (Ancestor Flag=...) and APILinkHierarchy (Class with Parent children) when not empty, each entry a QualifiedName and a PathRef in pylabview's usual form.",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-xml-heap-tags",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",):\r\n                pass # These tags are parsed elswhere\r\n            elif (subelem.tag == \"APILinkCacheList\"):\r\n",
-      "replace": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",\"APILinkAncestors\",\"APILinkHierarchy\",):\r\n                pass # These tags are parsed elswhere\r\n            elif (subelem.tag == \"APILinkCacheList\"):\r\n",
-      "why": "Lets a heap class link record (FPPI, DDPI, VRPI, DyOM, TCPI, ...) carry APILinkAncestors and APILinkHierarchy in XML: initWithXMLUDClassHeapAPISaveInfo refuses any child it does not list, so without this a VI whose class has a parent extracts and then fails to rebuild ('contains unexpected tag APILinkAncestors').",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tail-xml-vi-tags",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",):\r\n                pass # These tags are parsed elswhere\r\n            else:\r\n                raise AttributeError(\"UDClassVIAPISaveInfo contains unexpected tag '{}'\".format(subelem.tag))\r\n",
-      "replace": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",\"APILinkAncestors\",\"APILinkHierarchy\",):\r\n                pass # These tags are parsed elswhere\r\n            else:\r\n                raise AttributeError(\"UDClassVIAPISaveInfo contains unexpected tag '{}'\".format(subelem.tag))\r\n",
-      "why": "The same for a VIPI or RVPI record (initWithXMLUDClassVIAPISaveInfo): measured as 164 of 509 class-linked NI examples failing to rebuild before it.",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tcpi-class",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "class LinkObjVIToUDClassAPILink(LinkObjBase):\r\n",
-      "replace": "class LinkObjHeapTypeCastToUDClassAPILink(LinkObjBase):\r\n    \"\"\" HeapTypeCast To UDClassAPI Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n\r\n        start_pos = bldata.tell()\r\n        self.parseUDClassHeapAPISaveInfo(bldata)\r\n        self.appendPrintMapEntry(bldata.tell(), bldata.tell()-start_pos, 1, \\\r\n          \"{}.UDClassHeapAPISaveInfo\".format(type(self).__name__))\r\n        pass\r\n\r\n    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):\r\n        data_buf = b''\r\n        data_buf += self.ident[:4]\r\n        data_buf += self.prepareUDClassHeapAPISaveInfo(start_offs+len(data_buf))\r\n        return data_buf\r\n\r\n    def initWithXML(self, lnkobj_elem):\r\n        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)\r\n        self.initWithXMLUDClassHeapAPISaveInfo(lnkobj_elem)\r\n\r\n    def exportXML(self, lnkobj_elem, fname_base):\r\n        self.exportXMLUDClassHeapAPISaveInfo(lnkobj_elem, fname_base)\r\n\r\n\r\nclass LinkObjVIToUDClassAPILink(LinkObjBase):\r\n",
-      "why": "The TCPI record, which upstream does not know: LIbd's link from a type cast on the diagram (To More Specific Class and its kin) to a class - LabVIEW.exe names it HeapTypeCastToUDClassAPILinkRef beside the HeapObj-, DDO- and DynInfo- links pylabview has. Its layout is the HeapObj one: basic link save info, the API link cache with its tail, then the offset list. Without it every block holding one answers 'contains path data of unrecognized class' or 'unrecognized class b\\'TCPI\\'' and stays binary - 138 LIbd blocks of NI's examples, Actor Framework launchers and LUnit and LMock tests among them.",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "class-link-tcpi-ctor",
-      "file": "pylabview/LVlinkinfo.py",
-      "find": "    elif ident in (b'VRPI',):\r\n        ctor = LinkObjHeapObjToUDClassAPILink\r\n",
-      "replace": "    elif ident in (b'VRPI',):\r\n        ctor = LinkObjHeapObjToUDClassAPILink\r\n    elif ident in (b'TCPI',):\r\n        ctor = LinkObjHeapTypeCastToUDClassAPILink\r\n",
-      "why": "Maps the TCPI ident to its class (class-link-tcpi-class). Without it newLinkObject has no constructor for TCPI and the LIbd block holding one stays binary - 138 blocks of NI's class-linked examples before this entry, none after.",
-      "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
-    },
-    {
-      "id": "typedef-datafill-error-name",
-      "file": "pylabview/LVdatafill.py",
-      "find": "                sub_df = newDataFillObjectWithTD(self.vi, self.blockref, -1, self.tm_flags, sub_td, self.po)\r\n                self.value.append(sub_df)\r\n                sub_df.initWithRSRC(bldata)\r\n            except Exception as e:\r\n                raise RuntimeError(\"Data type {}: {}\".format(enumOrIntToName(client.nested.fullType()), str(e)))\r\n",
-      "replace": "                sub_df = newDataFillObjectWithTD(self.vi, self.blockref, -1, self.tm_flags, sub_td, self.po)\r\n                self.value.append(sub_df)\r\n                sub_df.initWithRSRC(bldata)\r\n            except Exception as e:\r\n                raise RuntimeError(\"Data type {}: {}\".format(enumOrIntToName(sub_td.fullType()), str(e)))\r\n",
-      "why": "DataFillTypeDef.initWithRSRCParse names an undefined `client` in its error handler, so ANY failure while reading a typedef's default data surfaces as `NameError: name 'client' is not defined` and the real exception is lost. The sibling class a few hundred lines up writes sub_td.fullType(), which is what is meant. Found through issue #96 (2026-10-21), where it hid the variant-consolidation fault below for a whole diagnosis: the user's report and the first run on NI's Simple Network Streams example both showed only the NameError and a later TypeError on TDObjectTag.ident. The Find spans the -1/tm_flags call above the handler because the corrected line alone already occurs in the sibling class, which provision.ps1 then reads as 'already present' and skips - measured on the first provisioning of this entry.",
-      "upstream": "not reported yet - a one-word fix, report together with the variant-consolidation entries."
-    },
-    {
-      "id": "variant-consolidation-inherit",
-      "file": "pylabview/LVdatafill.py",
-      "find": "class DataFillLVVariant(DataFill):\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n        self.useConsolidatedTypes = True\r\n",
-      "replace": "class DataFillLVVariant(DataFill):\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n        # A variant nested in the fill of a variant whose types are NOT consolidated stores its own\r\n        # types too (varcount + TDs). LVVariant raises this counter while it reads such a fill.\r\n        self.useConsolidatedTypes = (getattr(self.vi, 'nonConsolidatedVariantDepth', 0) == 0)\r\n",
-      "why": "ROOT CAUSE of issue #96 (Network Stream endpoints). A variant that is part of a TYPE DESCRIPTOR - the LVVariant inside a TDObjectTag - stores its types inline (varcount + TDs) instead of as VCTP indices, and pylabview reads it so. But a variant in the DEFAULT DATA of such a variant was always created with useConsolidatedTypes=True, so it read a varcount as a VCTP index, found no type there, and raised `LVVariant has no linked TD but is supposed to have DataFill` - upstream's own comment at that spot reads 'the lack of use of ConsolidatedTD should be propagated'. A Network Stream endpoint refnum is exactly that shape: its tag's NI_VAR_DATATYPE attribute holds the stream's data type with a default value, and a cluster element of type Variant (NI's own Simple Network Streams example streams cluster{string Message, variant Message Data}) puts a nested variant in it. The TDObjectTag then aborted before reading its ident, and checkSanity died on len(None). Measured 2026-10-21 on that example (LabVIEW 2026): unpatched readRSRC exits 1 with 0 files for Host and Target; patched it extracts 39 and 34 files, rebuilds, and the rebuilt VIs re-extract to byte-identical XML in every file. Paired with variant-consolidation-rsrc and -xml, which raise the counter.",
-      "upstream": "not reported yet - fixes upstream's own TODO in LVclasses.LVVariant.parseRSRCVariant. Remove the three variant-consolidation entries together."
-    },
-    {
-      "id": "variant-consolidation-rsrc",
-      "file": "pylabview/LVclasses.py",
-      "find": "            df = LVdatafill.newDataFillObjectWithTD(self.vi, self.blockref,\r\n                                                    -1, 0, td, self.po, expectContentKind=self.expectContentKind)\r\n            self.datafill.append(df)\r\n            df.initWithRSRC(bldata)\r\n",
-      "replace": "            depth = getattr(self.vi, 'nonConsolidatedVariantDepth', 0)\r\n            if not usesConsolidatedTD:\r\n                self.vi.nonConsolidatedVariantDepth = depth + 1\r\n            try:\r\n                df = LVdatafill.newDataFillObjectWithTD(self.vi, self.blockref,\r\n                                                        -1, 0, td, self.po, expectContentKind=self.expectContentKind)\r\n                self.datafill.append(df)\r\n                df.initWithRSRC(bldata)\r\n            finally:\r\n                self.vi.nonConsolidatedVariantDepth = depth\r\n",
-      "why": "Read half of variant-consolidation-inherit: while a variant whose types are inline (not consolidated) reads its default data, every DataFillLVVariant created underneath - at any depth of cluster or array - inherits useConsolidatedTypes=False. A counter on the VI rather than a parameter, because the nested fills are built through newDataFillObjectWithTD several classes away, none of which takes a flag.",
-      "upstream": "see variant-consolidation-inherit."
-    },
-    {
-      "id": "variant-consolidation-xml",
-      "file": "pylabview/LVclasses.py",
-      "find": "            elif (subelem.tag == \"DataFill\"):\r\n                for df_elem in subelem:\r\n                    df = LVdatafill.newDataFillObjectWithTag(self.vi, self.blockref, df_elem.tag, self.po)\r\n                    self.datafill.append(df)\r\n                    df.expectContentKind = self.expectContentKind\r\n                    df.initWithXML(df_elem)\r\n",
-      "replace": "            elif (subelem.tag == \"DataFill\"):\r\n                depth = getattr(self.vi, 'nonConsolidatedVariantDepth', 0)\r\n                if not self.useConsolidatedTypes:\r\n                    self.vi.nonConsolidatedVariantDepth = depth + 1\r\n                try:\r\n                    for df_elem in subelem:\r\n                        df = LVdatafill.newDataFillObjectWithTag(self.vi, self.blockref, df_elem.tag, self.po)\r\n                        self.datafill.append(df)\r\n                        df.expectContentKind = self.expectContentKind\r\n                        df.initWithXML(df_elem)\r\n                finally:\r\n                    self.vi.nonConsolidatedVariantDepth = depth\r\n",
-      "why": "XML half of variant-consolidation-inherit, so a REBUILD writes the nested variant back in the inline form it was read in. Without it the extract succeeds and the rebuild writes a VCTP index where LabVIEW expects a type list. Measured as the round trip in variant-consolidation-inherit: rebuilt Host and Target re-extract identically.",
-      "upstream": "see variant-consolidation-inherit."
-    },
-    {
-      "id": "ref-unknown-content-as-bin",
-      "file": "pylabview/LVdatatype.py",
-      "find": "    def exportXML(self, conn_elem, fname_base):\r\n        self.parseData()\r\n\r\n        conn_elem.set(\"RefType\", stringFromValEnumOrInt(REFNUM_TYPE, self.reftype))\r\n",
-      "replace": "    def exportXML(self, conn_elem, fname_base):\r\n        self.parseData()\r\n        if self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None:\r\n            return TDObject.exportXML(self, conn_elem, fname_base)\r\n\r\n        conn_elem.set(\"RefType\", stringFromValEnumOrInt(REFNUM_TYPE, self.reftype))\r\n",
-      "why": "A Ref-family type descriptor (main type 7) whose content pylabview does not model was exported INLINE with nothing but its RefType, and the rest of its bytes dropped - although newTDObjectRef's own docstring says such a refnum 'will be stored as BIN file'. Two shapes hit it: full types 0x73 and 0x74 (the Collections' Set/Map types, which are NOT refnums - their first word, a sub-type count, was read as a RefType: 2 = ByteStream for a Map, whose key/value TD indices were then lost, 1 = DataLog for 0x73, which rebuilt as 10 480 bytes of zeros), and a Refnum (0x70) whose RefType upstream has no class for (0x27, the .NET Core object refnum, whose assembly-qualified class name was dropped). LabVIEW then refused the rebuilt VI ('Memory is full', error 2) or broke its owning class. Measured 2026-11-06 over a copy of every example of LabVIEW 2026 (1 941 VI/VIM/CTL files) round-tripped in place: 11 files lost bytes in VCTP this way, and with the class members they block they were 36 of the 42 VIs the round trip broke (LMock, LUnit, Collections, Registration Map, SFTP, .NET Core). With the fix such a TD is written as Format=bin, which TDObjectRef.initWithXML already reads back through TDObject.initWithXML.",
-      "upstream": "not reported yet; TDObjectRef.exportXML ignores newTDObjectRef's 'stored as BIN file' contract."
-    },
-    {
-      "id": "lvsr-keep-bytes-beyond-version",
-      "file": "pylabview/LVblock.py",
-      "find": "            section.field8C = int(data.field8C)\r\n        # Any data added in future versions\r\n        section.field90 = bldata.read()\r\n",
-      "replace": "            section.field8C = int(data.field8C)\r\n        # Any data added in future versions\r\n        section.field90 = b''\r\n        section.field90 = bytes(data)[self.expectedRSRCSize(section_num):dataLen] + bldata.read()\r\n",
-      "why": "readinto() fills the WHOLE LVSRData struct (144 bytes) whatever the file's version, but the fields past the version's own size are only kept from version 15 on, and field90 - 'any data added in future versions' - is read from what is left AFTER the struct. So a file whose version says 14.x while its LVSR is already 144 bytes long lost its last 7 bytes on a round trip (inline padding and field8C, 00 00 00 FF FF FF FF on the one file measured). Measured 2026-11-06 on Wovalab's Asciidoc 'Basic Example.vi' among every example of LabVIEW 2026: LVSR 144 -> 137 bytes, and LabVIEW refused the rebuilt VI with 'Another user tampered with the VI password' (error 0x59) - the password check covers LVSR. With the fix the bytes beyond the version's expected size, read by readinto(), are kept in field90 and written back.",
-      "upstream": "not reported yet; LVSR.parseRSRCSectionData drops struct bytes beyond the version's size."
-    },
-    {
-      "id": "ref-unknown-content-as-bin-write",
-      "file": "pylabview/LVdatatype.py",
-      "find": "    def prepareRSRCData(self, avoid_recompute=False):\r\n        data_buf = b''\r\n        data_buf += int(self.reftype).to_bytes(2, byteorder='big', signed=False)\r\n        if self.ref_obj is not None:\r\n            data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n",
-      "replace": "    def updateData(self, avoid_recompute=False):\r\n        if (self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None) and self.raw_data:\r\n            return\r\n        super().updateData(avoid_recompute=avoid_recompute)\r\n\r\n    def prepareRSRCData(self, avoid_recompute=False):\r\n        if self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None:\r\n            return TDObject.prepareRSRCData(self, avoid_recompute=avoid_recompute)\r\n        data_buf = b''\r\n        data_buf += int(self.reftype).to_bytes(2, byteorder='big', signed=False)\r\n        if self.ref_obj is not None:\r\n            data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n",
-      "why": "WRITE half of ref-unknown-content-as-bin. A TD read back from Format=bin holds its raw bytes, but TDObjectRef.prepareRSRCData rebuilt it from the parsed fields - the RefType alone - when the VI was written, so the export fix alone changed the XML and still wrote the truncated TD (measured: the sweep after the export fix showed the same 11 VCTP differences). For the same two shapes - not a Refnum (0x70), or a RefType with no class - it now returns TDObject.prepareRSRCData, the raw content without header and label. AND such a TD's raw bytes are now kept as they are when the VI is written (updateData returns early): rebuilding them from content plus label re-ran the label heuristic, which found a false label INSIDE a .NET Core class name (a character whose code equals the bytes left) and padded it wrong - measured on Calling a .NET Core Assembly.vi, the 'reference' refnum's TD 108 -> 109 bytes.",
-      "upstream": "see ref-unknown-content-as-bin."
-    },
-    {
-      "id": "ref-family-non-refnum-raw",
-      "file": "pylabview/LVdatatype.py",
-      "find": "            TD_MAIN_TYPE.Ref: TDObjectRef,\r\n            TD_MAIN_TYPE.NumberPointer: TDObject,\r\n",
-      "replace": "            TD_MAIN_TYPE.Ref: TDObjectRef if obj_type == TD_FULL_TYPE.Refnum else TDObject,\r\n            TD_MAIN_TYPE.NumberPointer: TDObject,\r\n",
-      "why": "The type factory gave EVERY full type of main type 7 a TDObjectRef, though only 0x70 is a Refnum. 0x73 and 0x74 (the Collections' types) were then parsed as refnums, their first word taken for a RefType - for 0x73 a DataLog, whose parser read on into the label, so the label was not found and the rebuilt TD had none (measured on Set Collection - Word Counting.vi after ref-unknown-content-as-bin: 'symmetric difference' gone, 28 -> 8 bytes). They are now plain TDObjects, which keep their content raw and find the label as for any other unmodelled type. 0x70 keeps TDObjectRef.",
-      "upstream": "not reported yet; newTDObject maps the whole main type 7 to TDObjectRef."
-    },
-    {
-      "id": "file-version-from-vers-when-lvsr-raw",
-      "file": "pylabview/LVrsrcontainer.py",
-      "find": "        vers = self.get_one_of('LVSR', 'vers') # TODO add LVIN when its supported\r\n        if vers is not None:\r\n            ver = vers.getVersion()\r\n        else:\r\n",
-      "replace": "        vers = self.get_one_of('LVSR', 'vers') # TODO add LVIN when its supported\r\n        if vers is not None:\r\n            ver = vers.getVersion()\r\n            if (not isinstance(ver, dict) or ver.get('major', 0) == 0) and self.get_one_of('vers') is not None:\r\n                ver = self.get_one_of('vers').getVersion()\r\n        else:\r\n",
-      "why": "getFileVersion() asks LVSR first and nothing else when LVSR exists. An LVSR pylabview cannot parse is kept raw, its version then reads as 0.0, and every version-dependent writer takes the oldest branch - BDPW.hasHash2() among them, so the rebuilt password block lost hash_2 (48 -> 32 bytes). Measured 2026-11-06 on JKI VI Tester's ExampleTestSuite (setUp.vi, tearDown.vi, New.vi: LabVIEW 8.2 files whose LVSR switches to raw) among every example of LabVIEW 2026. When LVSR yields no major version, the 'vers' block - which says 8.2 there - answers instead.",
-      "upstream": "not reported yet; getFileVersion has no fallback when LVSR is unparsed."
-    },
-    {
-      "id": "datatype-import-os",
-      "file": "pylabview/LVdatatype.py",
-      "find": "import enum\r\nimport struct\r\n",
-      "replace": "import enum\r\nimport os\r\nimport struct\r\n",
-      "why": "TDObject.exportXML writes an unmodelled type descriptor as a .bin file and names it with os.path.basename, but LVdatatype.py never imports os - upstream never reached that branch, because every type it met was modelled or exported inline. ref-family-non-refnum-raw and ref-unknown-content-as-bin send real TDs there, and without this the whole VCTP block hit 'name 'os' is not defined' and fell back to raw: the round trip stayed exact, but the reader saw no types at all for such a VI. Found through pylv_extract on Map Collection - Word Counting.vi, 2026-11-06.",
-      "upstream": "not reported yet; LVdatatype.py uses os without importing it."
-    },
-    {
-      "id": "empty-string-list",
-      "file": "pylabview/LVheap.py",
-      "find": "        tagParse = re.match(r\"^[(]([0-9A-Fx]+)[)](\\\".*\\\")$\", tagText, re.MULTILINE|re.DOTALL)\r\n        if tagParse is not None:\r\n            count = int(tagParse.group(1), 0)\r\n        if count is None:\r\n            raise AttributeError(\"Tag '{}' of Class '{}' has content with no string list length\"\\\r\n",
-      "replace": "        tagParse = re.match(r\"^[(]([0-9A-Fx]+)[)](\\\".*\\\")?$\", tagText, re.MULTILINE|re.DOTALL)\r\n        if tagParse is not None:\r\n            count = int(tagParse.group(1), 0)\r\n        if count is None:\r\n            raise AttributeError(\"Tag '{}' of Class '{}' has content with no string list length\"\\\r\n",
-      "why": "HeapNodeStringList.prepareContentXML writes an EMPTY list as `(0)` - no quoted string after the count - and initContentWithXML then refuses exactly that text ('has content with no string list length'), because its first pattern demands at least one quoted string. So pylabview cannot read back its own export of a text ring with no items, and a VI holding one fails every extract/rebuild round trip. The second pattern already matches `(0)` with zero groups and updateContent writes empty content for it. Measured 2026-11-08 in a reader+composer sweep of vi.lib: Test Fuzzy Control.vi (fuzzy logic.llb), whose `error ring` has items filled at run time by a Property Node; patched, it rebuilds.",
-      "upstream": "not reported yet; the reader of a string list does not accept the writer's own empty form."
-    },
-    {
-      "id": "usrdeftagflt-type-name",
-      "file": "pylabview/LVdatatyperef.py",
-      "find": "class RefnumUsrDefTagFlt(RefnumBase_RCIOOMId):\r\n    \"\"\" User Defined Tag Flatten Refnum Connector\r\n",
-      "replace": "class RefnumUsrDefTagFlt(RefnumUsrDefined):\r\n    \"\"\" User Defined Tag Flatten Refnum Connector\r\n",
-      "why": "A User Defined Tag Flatten refnum (RefType 29) carries the same OMId layout as a User Defined Tag refnum (21): ident string, firstclient, client index, and then a SECOND padded string, the type name. Upstream derives it from RefnumBase_RCIOOMId and stops after the client index, so the type name is read as the start of the LVVariant that follows ('TypeDesc -1 type 0x70 RefType 29 data size 60, expected 34'), the enclosing typedef fails its sanity check, and the next numeric TD is left with prop1 None - readRSRC then dies with \"unsupported operand type(s) for &: 'NoneType' and 'int'\" and extracts NOTHING. The IMAQ Image refnum of NI Vision is this type: bytes 09 'IMAQImage' 00 | 0001 | 000c | 09 'IMAQImage' 00, then the variant 2300 8000 ... exactly as a UsrDefndTag 'IMAQdx' session refnum carries it. Measured 2026-11-13 on the NI-IMAQdx examples of LabVIEW 2026: 4 of 5 sampled VIs failed with this cause; patched, Acquire Every Image.vi extracts with no TypeDesc warning. Deriving from RefnumUsrDefined also gives the XML a TypeName attribute and reads it back, so the round trip carries it.",
-      "upstream": "not reported yet. Remove this entry once upstream reads the type name - the Find spans the class line his fix would change, so provision fails loudly rather than stacking."
-    },
-    {
-      "id": "tag-empty-ident",
-      "file": "pylabview/LVdatatype.py",
-      "find": "                    identStr = subelem.text\r\n                    if identStr is not None:\r\n                        self.ident = identStr.encode(self.vi.textEncoding)\r\n",
-      "replace": "                    identStr = subelem.text\r\n                    self.ident = (identStr or \"\").encode(self.vi.textEncoding)\r\n",
-      "why": "A Tag type descriptor whose Ident is the EMPTY string is exported as <Ident /> - ElementTree reads its text as None - and read back with ident None, so the rebuild dies in prepareRSRCData: `strlen = len(self.ident)` -> \"object of type 'NoneType' has no len()\". NI Vision's IMAQ Image refnum carries exactly such a tag (its User Defined Tag Flatten refnum names it as its client). It only became reachable with usrdeftagflt-type-name: before that, no VI holding an IMAQ Image extracted at all. Measured 2026-11-13 on Acquire Single Image (Snap).vi of the NI-IMAQdx examples: extract, rebuild failed with that error; patched, the rebuild goes through.",
-      "upstream": "not reported yet. Remove this entry once upstream maps an empty <Ident /> to b'' - the Find spans the two lines such a fix rewrites."
-    },
-    {
-      "id": "td-size-4byte-main",
-      "file": "pylabview/LVdatatype.py",
-      "find": "        data_buf += self.prepareRSRCDataFinish()\r\n\r\n        data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)\r\n",
-      "replace": "        data_buf += self.prepareRSRCDataFinish()\r\n\r\n        data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
-      "why": "A type descriptor whose whole length passes 0x7FFF is written by LabVIEW with the 4-byte form of its size field (top bit set, as readVariableSizeFieldU2p2 reads it), and upstream writes it in 2 bytes whatever the size - the high bit then reads as the 4-byte flag and every later type descriptor of VCTP is lost (\"TypeDesc 31 type 0x00 data size 0\"). NI TestStand's 'TestStand API Numeric Constants' enum (1291 labels, 39 kB) is such a type: a pure extract + rebuild of a VI holding it, nothing edited, failed to load in LabVIEW 2026 with load error code 1 (Get Engine Reference.vi of a customer project, 2026-12-03, lvai_layout_diagram's fit-view rebuild). Measured on LabVIEW's own save: a main-list descriptor's 4-byte value is the whole length (2 more than the 2-byte one), a NESTED one's 4 more (`80 00 9A 17` where upstream wrote `9A 13`); with both entries the rebuilt VCTP is byte-identical to LabVIEW's and the VI loads.",
-      "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
-    },
-    {
-      "id": "td-size-4byte-bin",
-      "file": "pylabview/LVdatatype.py",
-      "find": "                data_buf = bin_fh.read()\r\n            data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)\r\n",
-      "replace": "                data_buf = bin_fh.read()\r\n            data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
-      "why": "The same 4-byte size field for a type descriptor read back from a Format=\"bin\" file (td-size-4byte-main).",
-      "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
-    },
-    {
-      "id": "td-size-4byte-nested",
-      "file": "pylabview/LVdatatype.py",
-      "find": "            norm_obj_len = len(data_buf) + 4\r\n        data_head = int(norm_obj_len).to_bytes(2, byteorder='big', signed=False)\r\n",
-      "replace": "            norm_obj_len = len(data_buf) + 4\r\n        data_head = (int(norm_obj_len).to_bytes(2, byteorder='big', signed=False) if norm_obj_len <= 0x7FFF else int((norm_obj_len + (4 if isGreaterOrEqVersion(ver, 8,0,0,1) else 2)) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
-      "why": "The nested form of td-size-4byte-main: LabVIEW's 4-byte value of a nested type descriptor is 4 more than the 2-byte one would be (measured, file version 25; the pre-8.0 branch takes the main-list rule, unmeasured).",
-      "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
-    },
-    {
-      "id": "xml-fast-path-regexes",
-      "file": "pylabview/LVxml.py",
-      "find": "def escape_cdata_custom_chars(text, ccList):\r\n",
-      "replace": "import re as _re\r\n_CONTROL_CHARS = _re.compile(\"[\\x00-\\x1f]\")\r\n_CONTROL_NOT_WS = _re.compile(\"[\\x00-\\x08\\x0b-\\x1f]\")\r\n\r\ndef escape_cdata_custom_chars(text, ccList):\r\n",
-      "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
-      "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
-    },
-    {
-      "id": "xml-fast-path-escape",
-      "file": "pylabview/LVxml.py",
-      "find": "def escape_cdata_control_chars(text):\r\n    \"\"\" escape control characters\r\n    \"\"\"\r\n",
-      "replace": "def escape_cdata_control_chars(text):\r\n    \"\"\" escape control characters\r\n    \"\"\"\r\n    if isinstance(text, str) and _CONTROL_CHARS.search(text) is None:\r\n        return text\r\n",
-      "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
-      "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
-    },
-    {
-      "id": "xml-fast-path-unescape",
-      "file": "pylabview/LVxml.py",
-      "find": "def unescape_cdata_control_chars(text):\r\n    \"\"\" un-escape control characters\r\n    \"\"\"\r\n",
-      "replace": "def unescape_cdata_control_chars(text):\r\n    \"\"\" un-escape control characters\r\n    \"\"\"\r\n    if isinstance(text, str) and \"&#x\" not in text:\r\n        return text\r\n",
-      "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
-      "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
-    },
-    {
-      "id": "xml-fast-path-cdata-test",
-      "file": "pylabview/LVxml.py",
-      "find": "        if any(chr(c) in text for c in [c for c in range(0,32) if c not in (ord(\"\\n\"), ord(\"\\t\"),)]):\r\n",
-      "replace": "        if _CONTROL_NOT_WS.search(text) is not None:\r\n",
-      "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
-      "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
-    },
-    {
-      "id": "xml-fast-path-attrib-test",
-      "file": "pylabview/LVxml.py",
-      "find": "        if any(chr(c) in text for c in [c for c in range(0,32)]):\r\n",
-      "replace": "        if _CONTROL_CHARS.search(text) is not None:\r\n",
-      "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
-      "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
-    },
-    {
-      "id": "salt-counts-collections",
-      "file": "pylabview/LVdatatype.py",
-      "find": "            # Add sub-TD terminals within this TD\r\n            if td_obj.hasClients():\r\n                sub_lists = td_obj.getClientTypeDescsByType()\r\n                for k in out_lists:\r\n                    out_lists[k].extend(sub_lists[k])\r\n        return out_lists\r\n",
-      "replace": "            # Add sub-TD terminals within this TD\r\n            if td_obj.hasClients():\r\n                sub_lists = td_obj.getClientTypeDescsByType()\r\n                for k in out_lists:\r\n                    out_lists[k].extend(sub_lists[k])\r\n            elif td_obj.otype in (0x73, 0x74) and td_obj.raw_data:\r\n                # A Set (0x73) or Map (0x74) names its element types by FLAT VCTP index - a set\r\n                # one index, a map a count and then the indices - and LabVIEW counts their\r\n                # terminals into the password salt as it does a cluster's\r\n                VCTP = self.vi.get_or_raise('VCTP')\r\n                def collect(td):\r\n                    body = td.raw_data[4:]\r\n                    if td.otype == 0x73:\r\n                        idxs = [int.from_bytes(body[0:2], byteorder='big')]\r\n                    else:\r\n                        n = int.from_bytes(body[0:2], byteorder='big')\r\n                        idxs = [int.from_bytes(body[2+2*i:4+2*i], byteorder='big') for i in range(n)]\r\n                    for idx in idxs:\r\n                        el = VCTP.getFlatType(idx)\r\n                        el.parseData()\r\n                        if el.isNumber():\r\n                            out_lists['number'].append(el)\r\n                        elif el.isPath():\r\n                            out_lists['path'].append(el)\r\n                        elif el.isString():\r\n                            out_lists['string'].append(el)\r\n                        elif el.hasClients():\r\n                            out_lists['compound'].append(el)\r\n                        else:\r\n                            out_lists['other'].append(el)\r\n                        if el.hasClients():\r\n                            sub = el.getClientTypeDescsByType()\r\n                            for k in out_lists:\r\n                                out_lists[k].extend(sub[k])\r\n                        elif el.otype in (0x73, 0x74) and el.raw_data:\r\n                            collect(el)\r\n                collect(td_obj)\r\n        return out_lists\r\n",
-      "why": "The password hash (BDPW) is salted with the number, string and path terminal counts of the VI's interface, and getClientTypeDescsByType descends into clusters and arrays but not into a Set (0x73) or Map (0x74): their element types are unmodelled raw content, flat VCTP indices. LabVIEW counts them. A VI with a set or map on its pane rebuilt by pylabview then carried a salt LabVIEW does not compute; LabVIEW 2026 loads such a file in its own version, but saved as 25.0 it refused it, 'Another user tampered with the VI password' (0x59) - t220 (set{string} on the pane) answered no ExecState. Measured 2026-12-10 by brute-forcing the salt of LabVIEW's own Save for Previous 25.0: t220 2/5/0 against pylabview's 2/4/0 (the set's string), t215 map{string,int32} 5/5/0 against 4/4/0, t216 3/9/0 against 2/4/0 (five map keys, two inside clusters, and a uint64 value; a variant value counts as nothing). Set: one big-endian u16 index; map: a u16 count, then the indices (t216's map{string,uint64}: 0002 0010 0011).",
-      "upstream": "not reported yet."
-    }
-  ]
+ "$comment": [
+  "Patches applied to the vendored pylabview WHEN THE BUNDLE IS ASSEMBLED, never to vendor/ itself.",
+  "That keeps VENDOR.md's 'local changes: none' true of the vendored tree, so an upstream fix can",
+  "still be taken by copying the package over it. provision.ps1 applies these; a Find string that",
+  "does not occur EXACTLY ONCE is a hard error, because the failure mode to avoid is a patch that",
+  "silently stops matching after an upstream change and leaves the bug back in.",
+  "ANCHOR A FIND SO THAT THE UPSTREAM FIX BREAKS IT. A Find matching a line upstream's own fix",
+  "leaves untouched will keep applying after that fix lands, stacking a redundant change and",
+  "raising no error - which is the exact drift these entries claim to prevent. Span the lines the",
+  "fix would sit BETWEEN instead.",
+  "Each entry: File relative to app/, Find and Replace as exact strings, Why, and Upstream."
+ ],
+ "patches": [
+  {
+   "id": "probe-table-guard",
+   "file": "pylabview/LVblock.py",
+   "find": "            tdProbeTable = self.getTopType(probeTable_typeId, section_num=section_num)\r\n        # Comment ProbeTable\r\n",
+   "replace": "            tdProbeTable = self.getTopType(probeTable_typeId, section_num=section_num)\r\n        if tdProbeTable is not None and tdProbeTable.fullType() != TD_FULL_TYPE.RepeatedBlock:\r\n            if (self.po.verbose > 1):\r\n                eprint(\"{:s}: Warning: ProbeTable TD has unexpected type {:s}, treating as not found\"\r\n                       .format(self.vi.src_fname, tdProbeTable.fullType().name))\r\n            tdProbeTable = None\r\n        # Comment ProbeTable\r\n",
+   "why": "getNumRepeats() is called on the probe table without checking that it IS a RepeatedBlock. Only TDObjectRepeatedBlock defines that method, so a VI whose probe table resolves to a Cluster, Number or NumberPtr dies with AttributeError and extracts NOTHING - readRSRC exits 1 with zero files, not a partial bundle. The crash is in cosmetic code (setPurposeText and setDataFillComments only add XML comments), so no content was ever beyond reach. Measured on a production codebase: 32 of 900 VIs, all with this one cause - 28 Cluster, 3 NumberPtr, 1 Number - all of them DQMH module VIs. AN EARLIER VERSION OF THIS NOTE ADDED 'which is why NI's own example corpus never hit it'. That is false, and it mattered, because it made the bug sound like it needed a customer's code to see. It does not: the DQMH examples SHIPPED WITH LABVIEW reproduce it on a stock install - measured 2026-08-25 by swapping this file for the vendored original, on examples/Delacor/Delacor QMH/DQMH Fundamentals - Thermal Chamber/Libraries/Device Under Test_Cloneable_DQMH/Addressed to This Module.vi: upstream exits 1 with 0 files and an AttributeError, patched exits 0 with 19 files. Swept whole: 108 of the 240 VIs under vi.lib/Delacor and examples/Delacor are affected - 45%, against 3.6% in the production codebase - and they show FOUR wrong types, not three: 101 Cluster, 5 Ptr, 1 Boolean, 1 AlignedBlock. Ptr, Boolean and AlignedBlock are types no probe table could legitimately be, which is the strongest evidence yet that probeTable_typeId simply lands on an arbitrary entry. The earlier census never walked the add-on example trees. THE FORM BELOW IS THE MAINTAINER'S OWN, taken verbatim from his reply on issue #40 (2026-08-25): normalise tdProbeTable to None where it is resolved, and warn at verbose > 1 naming the file and the unexpected type. It is behaviourally identical to the guard-at-use form it replaces - tdProbeTable has no other consumer in commentSpecialTypes - but the warning is not cosmetic: he reads three different wrong types as evidence that the probeTable_typeId computation or the DSINIT entry positions are wrong for some versions, not that probe tables legitimately vary. Under that reading a silent guard hides a real bug, while -vv prints the evidence needed to chase it. TD_FULL_TYPE is imported function-locally at LVblock.py:5841 and eprint at module level, so the snippet compiles where it sits.",
+   "upstream": "reported as mefistotelis/pylabview#40; the maintainer approved this form but said he is not willing to spend time on it, so it may sit unmerged. Remove this entry once it lands upstream - the Find spans the two lines his fix inserts between, so provision will fail loudly rather than stack a second guard."
+  },
+  {
+   "id": "class-link-tail-helpers",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "    def clearUDClassHeapAPISaveInfo(self):\r\n",
+   "replace": "    def clearUDClassAPILinkTail(self):\r\n        self.apiLinkAncestors = []\r\n        self.apiLinkTailByte = 0\r\n        self.apiLinkHierarchy = []\r\n\r\n    def readUDClassAPILinkTailCount(self, bldata, what):\r\n        count = int.from_bytes(bldata.read(4), byteorder='big', signed=False)\r\n        if count > self.po.typedesc_list_limit:\r\n            raise RuntimeError(\"{:s} {} UDClassAPILinkCache {} count {} exceeds limit\"\\\r\n              .format(type(self).__name__, self.ident, what, count))\r\n        return count\r\n\r\n    def parseUDClassAPILinkTail(self, bldata):\r\n        \"\"\" What LabVIEW 2016 and later write after the content LStr, packed with no alignment:\r\n        the class's ancestors, nearest first (qualified name, path, one byte - 1 in every\r\n        sample), one byte LabVIEW leaves uninitialised in heap records, and from LabVIEW 2020\r\n        a list of classes, each with its parents - filled by a type cast's TCPI, empty in\r\n        every other record seen.\r\n        \"\"\"\r\n        ver = self.vi.getFileVersion()\r\n        for i in range(self.readUDClassAPILinkTailCount(bldata, \"Ancestors\")):\r\n            qualName = readQualifiedName(bldata, self.po)\r\n            pathRef = self.parsePathRef(bldata)\r\n            flag = int.from_bytes(bldata.read(1), byteorder='big', signed=False)\r\n            self.apiLinkAncestors.append((qualName, pathRef, flag,))\r\n        self.apiLinkTailByte = int.from_bytes(bldata.read(1), byteorder='big', signed=False)\r\n        if isGreaterOrEqVersion(ver, 20):\r\n            for i in range(self.readUDClassAPILinkTailCount(bldata, \"Hierarchy\")):\r\n                qualName = readQualifiedName(bldata, self.po)\r\n                pathRef = self.parsePathRef(bldata)\r\n                parents = []\r\n                for j in range(self.readUDClassAPILinkTailCount(bldata, \"Parents\")):\r\n                    parentName = readQualifiedName(bldata, self.po)\r\n                    parents.append((parentName, self.parsePathRef(bldata),))\r\n                self.apiLinkHierarchy.append((qualName, pathRef, parents,))\r\n\r\n    def prepareUDClassAPILinkTail(self):\r\n        ver = self.vi.getFileVersion()\r\n        data_buf = b''\r\n        data_buf += len(self.apiLinkAncestors).to_bytes(4, byteorder='big', signed=False)\r\n        for qualName, pathRef, flag in self.apiLinkAncestors:\r\n            data_buf += prepareQualifiedName(qualName, self.po)\r\n            data_buf += pathRef.prepareRSRCData()\r\n            data_buf += int(flag).to_bytes(1, byteorder='big', signed=False)\r\n        data_buf += int(self.apiLinkTailByte).to_bytes(1, byteorder='big', signed=False)\r\n        if isGreaterOrEqVersion(ver, 20):\r\n            data_buf += len(self.apiLinkHierarchy).to_bytes(4, byteorder='big', signed=False)\r\n            for qualName, pathRef, parents in self.apiLinkHierarchy:\r\n                data_buf += prepareQualifiedName(qualName, self.po)\r\n                data_buf += pathRef.prepareRSRCData()\r\n                data_buf += len(parents).to_bytes(4, byteorder='big', signed=False)\r\n                for parentName, parentRef in parents:\r\n                    data_buf += prepareQualifiedName(parentName, self.po)\r\n                    data_buf += parentRef.prepareRSRCData()\r\n        return data_buf\r\n\r\n    def initWithXMLUDClassAPILinkTailEntry(self, entry_elem):\r\n        qualName = []\r\n        pathRef = None\r\n        for subelem in entry_elem:\r\n            if (subelem.tag == \"QualifiedName\"):\r\n                self.initWithXMLQualifiedName(qualName, subelem)\r\n            elif (subelem.tag == \"PathRef\"):\r\n                pathRef = self.initWithXMLPathRef(subelem)\r\n        if pathRef is None:\r\n            raise AttributeError(\"{} {} has no PathRef\".format(self.ident, entry_elem.tag))\r\n        return qualName, pathRef\r\n\r\n    def initWithXMLUDClassAPILinkTail(self, lnkobj_elem):\r\n        tailByte = lnkobj_elem.get(\"APILinkTailByte\")\r\n        if tailByte is not None:\r\n            self.apiLinkTailByte = int(tailByte, 0)\r\n        legacy = lnkobj_elem.get(\"APILinkExtra\")\r\n        if legacy is not None and tailByte is None:\r\n            # the eight bytes an earlier patch kept verbatim: no ancestor, the byte, no hierarchy\r\n            raw = bytes.fromhex(legacy) + bytes(9)\r\n            if any(raw[0:4]) or any(raw[5:9]):\r\n                raise AttributeError(\"{} APILinkExtra {} names entries; extract the VI again\".format(self.ident, legacy))\r\n            self.apiLinkTailByte = raw[4]\r\n        for subelem in lnkobj_elem:\r\n            if (subelem.tag == \"APILinkAncestors\"):\r\n                for entry in subelem:\r\n                    qualName, pathRef = self.initWithXMLUDClassAPILinkTailEntry(entry)\r\n                    self.apiLinkAncestors.append((qualName, pathRef, int(entry.get(\"Flag\", \"1\"), 0),))\r\n            elif (subelem.tag == \"APILinkHierarchy\"):\r\n                for entry in subelem:\r\n                    qualName, pathRef = self.initWithXMLUDClassAPILinkTailEntry(entry)\r\n                    parents = [self.initWithXMLUDClassAPILinkTailEntry(p) for p in entry if p.tag == \"Parent\"]\r\n                    self.apiLinkHierarchy.append((qualName, pathRef, parents,))\r\n\r\n    def exportXMLUDClassAPILinkTailEntry(self, parent_elem, tag, qualName, pathRef, fname_base):\r\n        entry = ET.SubElement(parent_elem, tag)\r\n        subelem = ET.SubElement(entry, \"QualifiedName\")\r\n        self.exportXMLQualifiedName(qualName, subelem)\r\n        subelem = ET.SubElement(entry, \"PathRef\")\r\n        pathRef.exportXML(subelem, fname_base)\r\n        return entry\r\n\r\n    def exportXMLUDClassAPILinkTail(self, lnkobj_elem, fname_base):\r\n        ver = self.vi.getFileVersion()\r\n        if not isGreaterOrEqVersion(ver, 16):\r\n            return\r\n        lnkobj_elem.set(\"APILinkTailByte\", \"{:d}\".format(self.apiLinkTailByte))\r\n        if len(self.apiLinkAncestors) > 0:\r\n            subelem = ET.SubElement(lnkobj_elem, \"APILinkAncestors\")\r\n            for qualName, pathRef, flag in self.apiLinkAncestors:\r\n                entry = self.exportXMLUDClassAPILinkTailEntry(subelem, \"Ancestor\", qualName, pathRef, fname_base)\r\n                entry.set(\"Flag\", \"{:d}\".format(flag))\r\n        if len(self.apiLinkHierarchy) > 0:\r\n            subelem = ET.SubElement(lnkobj_elem, \"APILinkHierarchy\")\r\n            for qualName, pathRef, parents in self.apiLinkHierarchy:\r\n                entry = self.exportXMLUDClassAPILinkTailEntry(subelem, \"Class\", qualName, pathRef, fname_base)\r\n                for parentName, parentRef in parents:\r\n                    self.exportXMLUDClassAPILinkTailEntry(entry, \"Parent\", parentName, parentRef, fname_base)\r\n\r\n    def clearUDClassHeapAPISaveInfo(self):\r\n",
+   "why": "Reader, writer and XML form of what LabVIEW writes after a class link record's API link cache content (UDClassAPILinkCache): u32 N, N x (qualified name, path ref, u8) - the class's ancestors, nearest first; a u8; and from file version 20 u32 M, M x (qualified name, path ref, u32 K, K x (qualified name, path ref)) - a class with its parents, filled only by a type cast's TCPI (Panel.lvlib: Reference Position <- Window Position, Ref Display <- Reference Position). Nothing in it is aligned, an empty PTH0 still carries its tp and count as LVPath0 already reads it, and a VIPI is followed by nothing, so the next nextLinkInfo can sit at an odd offset. Decoded 2026-10-12 over the class link records of NI's examples on this station (509 VIs with a class link, raw sections pylabview had left as binary): 1249 records of file versions 17, 20 and 26 walk exactly onto the next record's nextLinkInfo with this layout, VIPI, TCPI, FPPI, DDPI, DyOM, VRPI and PNOM alike; only the 37 records of three LabVIEW 8.2 files do not, and upstream reads none of those either. Patched, 497 of those 509 VIs (all but the twelve 8.2 ones) extract with no LI block left binary and rebuild with every LI section byte-identical; before, 140 LIvi and 138 LIbd blocks stayed binary. THE PREVIOUS ENTRIES (class-link-cache-extra-*) READ A FIXED 8 BYTES AND PADDED TO EVEN: N, the byte and three of M's four bytes, the fourth supplied by the padding - right only while N and M are 0 and the content length is even, which held for every VI built here and failed on 140 LIvi and 138 LIbd blocks of NI's own examples ('List of LinkObjects incorrectly ended with 1 after VIPI' wherever a class has a parent - every Actor Framework actor). The u8 is 0 in a VIPI and a TCPI's 0 or 1, and in heap records takes ASCII-looking values (ff, 20, 61, 6e, 74, 75) and changed on every LabVIEW 2026 Save for Previous of one VI, so it is kept verbatim (APILinkTailByte), not interpreted. APILinkExtra from an older extract is still read when its entries are empty.",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-clear",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "        self.apiLinkCallParentNodes = 0\r\n        self.apiLinkContent = b''\r\n",
+   "replace": "        self.apiLinkCallParentNodes = 0\r\n        self.apiLinkContent = b''\r\n        self.clearUDClassAPILinkTail()\r\n",
+   "why": "Clears the decoded tail with the rest of the cache, so a record built from XML or cleared for reuse never serialises a previous record's ancestors (part of class-link-tail-helpers).",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-parse",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "        self.apiLinkContent = readLStr(bldata, 1, self.po)\r\n        self.appendPrintMapEntry(bldata.tell(), 4+len(self.apiLinkContent), 1, \"UDClassAPILinkCache.Content\")\r\n",
+   "replace": "        self.apiLinkContent = readLStr(bldata, 1, self.po)\r\n        self.appendPrintMapEntry(bldata.tell(), 4+len(self.apiLinkContent), 1, \"UDClassAPILinkCache.Content\")\r\n        if isGreaterOrEqVersion(ver, 16):\r\n            start_pos = bldata.tell()\r\n            self.parseUDClassAPILinkTail(bldata)\r\n            self.appendPrintMapEntry(bldata.tell(), bldata.tell()-start_pos, 1, \"UDClassAPILinkCache.Tail\")\r\n",
+   "why": "Reads the tail (class-link-tail-helpers) from file version 16. Upstream reads straight on into the offset list or the next record, so a DyOM answers 'Offset List length 16711680 exceeds limit', a VIPI 'List of LinkObjects incorrectly ended with ...', and the WHOLE block falls back to raw binary. BOTH BOUNDS ARE BRACKETED by composing one class caller (t128) under each version stamp and loading it in LabVIEW 2026, each arm with and without the part in question: 15 loads only WITHOUT the tail and 16 only WITH it; 19 loads only without M and 20 only with it (14 fails either way, for some other reason). NI's examples agree - 11 version-13 VIs carry no tail, 141 version-17 records carry N and the byte and no M. LabVIEW 2026's Save for Previous goes back to 2025 only, so it could not settle either bound. 8.2 files fail before this point, as upstream.",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-prepare",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "        data_buf += prepareLStr(self.apiLinkContent, 1, self.po)\r\n        return data_buf\r\n",
+   "replace": "        data_buf += prepareLStr(self.apiLinkContent, 1, self.po)\r\n        if isGreaterOrEqVersion(ver, 16):\r\n            data_buf += self.prepareUDClassAPILinkTail()\r\n        return data_buf\r\n",
+   "why": "Writes the tail back when a VI is rebuilt, with no padding after it - LabVIEW writes none. Verified by extract and rebuild of the same examples (every LI section of 497 VIs byte-identical), and the composer's class callers t115, t128, t157 and t162 come out byte-identical to what the previous entries wrote, at version stamps 20, 25 and 26, apart from the per-build BDPW, LVSR and RTSG (class-link-tail-helpers).",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-xml-in",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "        self.apiLinkCallParentNodes = int(lnkobj_elem.get(\"APILinkCallParentNodes\"), 0)\r\n",
+   "replace": "        self.apiLinkCallParentNodes = int(lnkobj_elem.get(\"APILinkCallParentNodes\"), 0)\r\n        self.initWithXMLUDClassAPILinkTail(lnkobj_elem)\r\n",
+   "why": "Reads APILinkTailByte, APILinkAncestors and APILinkHierarchy from the XML, so the tail survives an extract/edit/rebuild round trip and the composer can WRITE class link records (VIPI, DyOM, FPPI, DDPI) as XML, which is how it calls a class directly (docs/aixml-backends.md).",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-xml-out",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "        lnkobj_elem.set(\"APILinkCallParentNodes\", \"{:d}\".format(self.apiLinkCallParentNodes))\r\n",
+   "replace": "        lnkobj_elem.set(\"APILinkCallParentNodes\", \"{:d}\".format(self.apiLinkCallParentNodes))\r\n        self.exportXMLUDClassAPILinkTail(lnkobj_elem, fname_base)\r\n",
+   "why": "Exports the tail: APILinkTailByte from version 16, plus APILinkAncestors (Ancestor Flag=...) and APILinkHierarchy (Class with Parent children) when not empty, each entry a QualifiedName and a PathRef in pylabview's usual form.",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-xml-heap-tags",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",):\r\n                pass # These tags are parsed elswhere\r\n            elif (subelem.tag == \"APILinkCacheList\"):\r\n",
+   "replace": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",\"APILinkAncestors\",\"APILinkHierarchy\",):\r\n                pass # These tags are parsed elswhere\r\n            elif (subelem.tag == \"APILinkCacheList\"):\r\n",
+   "why": "Lets a heap class link record (FPPI, DDPI, VRPI, DyOM, TCPI, ...) carry APILinkAncestors and APILinkHierarchy in XML: initWithXMLUDClassHeapAPISaveInfo refuses any child it does not list, so without this a VI whose class has a parent extracts and then fails to rebuild ('contains unexpected tag APILinkAncestors').",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tail-xml-vi-tags",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",):\r\n                pass # These tags are parsed elswhere\r\n            else:\r\n                raise AttributeError(\"UDClassVIAPISaveInfo contains unexpected tag '{}'\".format(subelem.tag))\r\n",
+   "replace": "            if subelem.tag in (\"LinkSaveQualName\",\"LinkSavePathRef\",\"APILinkContent\",\"APILinkAncestors\",\"APILinkHierarchy\",):\r\n                pass # These tags are parsed elswhere\r\n            else:\r\n                raise AttributeError(\"UDClassVIAPISaveInfo contains unexpected tag '{}'\".format(subelem.tag))\r\n",
+   "why": "The same for a VIPI or RVPI record (initWithXMLUDClassVIAPISaveInfo): measured as 164 of 509 class-linked NI examples failing to rebuild before it.",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tcpi-class",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "class LinkObjVIToUDClassAPILink(LinkObjBase):\r\n",
+   "replace": "class LinkObjHeapTypeCastToUDClassAPILink(LinkObjBase):\r\n    \"\"\" HeapTypeCast To UDClassAPI Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n\r\n        start_pos = bldata.tell()\r\n        self.parseUDClassHeapAPISaveInfo(bldata)\r\n        self.appendPrintMapEntry(bldata.tell(), bldata.tell()-start_pos, 1, \\\r\n          \"{}.UDClassHeapAPISaveInfo\".format(type(self).__name__))\r\n        pass\r\n\r\n    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):\r\n        data_buf = b''\r\n        data_buf += self.ident[:4]\r\n        data_buf += self.prepareUDClassHeapAPISaveInfo(start_offs+len(data_buf))\r\n        return data_buf\r\n\r\n    def initWithXML(self, lnkobj_elem):\r\n        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)\r\n        self.initWithXMLUDClassHeapAPISaveInfo(lnkobj_elem)\r\n\r\n    def exportXML(self, lnkobj_elem, fname_base):\r\n        self.exportXMLUDClassHeapAPISaveInfo(lnkobj_elem, fname_base)\r\n\r\n\r\nclass LinkObjVIToUDClassAPILink(LinkObjBase):\r\n",
+   "why": "The TCPI record, which upstream does not know: LIbd's link from a type cast on the diagram (To More Specific Class and its kin) to a class - LabVIEW.exe names it HeapTypeCastToUDClassAPILinkRef beside the HeapObj-, DDO- and DynInfo- links pylabview has. Its layout is the HeapObj one: basic link save info, the API link cache with its tail, then the offset list. Without it every block holding one answers 'contains path data of unrecognized class' or 'unrecognized class b\\'TCPI\\'' and stays binary - 138 LIbd blocks of NI's examples, Actor Framework launchers and LUnit and LMock tests among them.",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "class-link-tcpi-ctor",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "    elif ident in (b'VRPI',):\r\n        ctor = LinkObjHeapObjToUDClassAPILink\r\n",
+   "replace": "    elif ident in (b'VRPI',):\r\n        ctor = LinkObjHeapObjToUDClassAPILink\r\n    elif ident in (b'TCPI',):\r\n        ctor = LinkObjHeapTypeCastToUDClassAPILink\r\n",
+   "why": "Maps the TCPI ident to its class (class-link-tcpi-class). Without it newLinkObject has no constructor for TCPI and the LIbd block holding one stays binary - 138 blocks of NI's class-linked examples before this entry, none after.",
+   "upstream": "not reported yet - the layout is LabVIEW 2016 and later, newer than upstream's samples. Remove the class-link-tail entries together once upstream reads it."
+  },
+  {
+   "id": "typedef-datafill-error-name",
+   "file": "pylabview/LVdatafill.py",
+   "find": "                sub_df = newDataFillObjectWithTD(self.vi, self.blockref, -1, self.tm_flags, sub_td, self.po)\r\n                self.value.append(sub_df)\r\n                sub_df.initWithRSRC(bldata)\r\n            except Exception as e:\r\n                raise RuntimeError(\"Data type {}: {}\".format(enumOrIntToName(client.nested.fullType()), str(e)))\r\n",
+   "replace": "                sub_df = newDataFillObjectWithTD(self.vi, self.blockref, -1, self.tm_flags, sub_td, self.po)\r\n                self.value.append(sub_df)\r\n                sub_df.initWithRSRC(bldata)\r\n            except Exception as e:\r\n                raise RuntimeError(\"Data type {}: {}\".format(enumOrIntToName(sub_td.fullType()), str(e)))\r\n",
+   "why": "DataFillTypeDef.initWithRSRCParse names an undefined `client` in its error handler, so ANY failure while reading a typedef's default data surfaces as `NameError: name 'client' is not defined` and the real exception is lost. The sibling class a few hundred lines up writes sub_td.fullType(), which is what is meant. Found through issue #96 (2026-10-21), where it hid the variant-consolidation fault below for a whole diagnosis: the user's report and the first run on NI's Simple Network Streams example both showed only the NameError and a later TypeError on TDObjectTag.ident. The Find spans the -1/tm_flags call above the handler because the corrected line alone already occurs in the sibling class, which provision.ps1 then reads as 'already present' and skips - measured on the first provisioning of this entry.",
+   "upstream": "not reported yet - a one-word fix, report together with the variant-consolidation entries."
+  },
+  {
+   "id": "variant-consolidation-inherit",
+   "file": "pylabview/LVdatafill.py",
+   "find": "class DataFillLVVariant(DataFill):\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n        self.useConsolidatedTypes = True\r\n",
+   "replace": "class DataFillLVVariant(DataFill):\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n        # A variant nested in the fill of a variant whose types are NOT consolidated stores its own\r\n        # types too (varcount + TDs). LVVariant raises this counter while it reads such a fill.\r\n        self.useConsolidatedTypes = (getattr(self.vi, 'nonConsolidatedVariantDepth', 0) == 0)\r\n",
+   "why": "ROOT CAUSE of issue #96 (Network Stream endpoints). A variant that is part of a TYPE DESCRIPTOR - the LVVariant inside a TDObjectTag - stores its types inline (varcount + TDs) instead of as VCTP indices, and pylabview reads it so. But a variant in the DEFAULT DATA of such a variant was always created with useConsolidatedTypes=True, so it read a varcount as a VCTP index, found no type there, and raised `LVVariant has no linked TD but is supposed to have DataFill` - upstream's own comment at that spot reads 'the lack of use of ConsolidatedTD should be propagated'. A Network Stream endpoint refnum is exactly that shape: its tag's NI_VAR_DATATYPE attribute holds the stream's data type with a default value, and a cluster element of type Variant (NI's own Simple Network Streams example streams cluster{string Message, variant Message Data}) puts a nested variant in it. The TDObjectTag then aborted before reading its ident, and checkSanity died on len(None). Measured 2026-10-21 on that example (LabVIEW 2026): unpatched readRSRC exits 1 with 0 files for Host and Target; patched it extracts 39 and 34 files, rebuilds, and the rebuilt VIs re-extract to byte-identical XML in every file. Paired with variant-consolidation-rsrc and -xml, which raise the counter.",
+   "upstream": "not reported yet - fixes upstream's own TODO in LVclasses.LVVariant.parseRSRCVariant. Remove the three variant-consolidation entries together."
+  },
+  {
+   "id": "variant-consolidation-rsrc",
+   "file": "pylabview/LVclasses.py",
+   "find": "            df = LVdatafill.newDataFillObjectWithTD(self.vi, self.blockref,\r\n                                                    -1, 0, td, self.po, expectContentKind=self.expectContentKind)\r\n            self.datafill.append(df)\r\n            df.initWithRSRC(bldata)\r\n",
+   "replace": "            depth = getattr(self.vi, 'nonConsolidatedVariantDepth', 0)\r\n            if not usesConsolidatedTD:\r\n                self.vi.nonConsolidatedVariantDepth = depth + 1\r\n            try:\r\n                df = LVdatafill.newDataFillObjectWithTD(self.vi, self.blockref,\r\n                                                        -1, 0, td, self.po, expectContentKind=self.expectContentKind)\r\n                self.datafill.append(df)\r\n                df.initWithRSRC(bldata)\r\n            finally:\r\n                self.vi.nonConsolidatedVariantDepth = depth\r\n",
+   "why": "Read half of variant-consolidation-inherit: while a variant whose types are inline (not consolidated) reads its default data, every DataFillLVVariant created underneath - at any depth of cluster or array - inherits useConsolidatedTypes=False. A counter on the VI rather than a parameter, because the nested fills are built through newDataFillObjectWithTD several classes away, none of which takes a flag.",
+   "upstream": "see variant-consolidation-inherit."
+  },
+  {
+   "id": "variant-consolidation-xml",
+   "file": "pylabview/LVclasses.py",
+   "find": "            elif (subelem.tag == \"DataFill\"):\r\n                for df_elem in subelem:\r\n                    df = LVdatafill.newDataFillObjectWithTag(self.vi, self.blockref, df_elem.tag, self.po)\r\n                    self.datafill.append(df)\r\n                    df.expectContentKind = self.expectContentKind\r\n                    df.initWithXML(df_elem)\r\n",
+   "replace": "            elif (subelem.tag == \"DataFill\"):\r\n                depth = getattr(self.vi, 'nonConsolidatedVariantDepth', 0)\r\n                if not self.useConsolidatedTypes:\r\n                    self.vi.nonConsolidatedVariantDepth = depth + 1\r\n                try:\r\n                    for df_elem in subelem:\r\n                        df = LVdatafill.newDataFillObjectWithTag(self.vi, self.blockref, df_elem.tag, self.po)\r\n                        self.datafill.append(df)\r\n                        df.expectContentKind = self.expectContentKind\r\n                        df.initWithXML(df_elem)\r\n                finally:\r\n                    self.vi.nonConsolidatedVariantDepth = depth\r\n",
+   "why": "XML half of variant-consolidation-inherit, so a REBUILD writes the nested variant back in the inline form it was read in. Without it the extract succeeds and the rebuild writes a VCTP index where LabVIEW expects a type list. Measured as the round trip in variant-consolidation-inherit: rebuilt Host and Target re-extract identically.",
+   "upstream": "see variant-consolidation-inherit."
+  },
+  {
+   "id": "ref-unknown-content-as-bin",
+   "file": "pylabview/LVdatatype.py",
+   "find": "    def exportXML(self, conn_elem, fname_base):\r\n        self.parseData()\r\n\r\n        conn_elem.set(\"RefType\", stringFromValEnumOrInt(REFNUM_TYPE, self.reftype))\r\n",
+   "replace": "    def exportXML(self, conn_elem, fname_base):\r\n        self.parseData()\r\n        if self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None:\r\n            return TDObject.exportXML(self, conn_elem, fname_base)\r\n\r\n        conn_elem.set(\"RefType\", stringFromValEnumOrInt(REFNUM_TYPE, self.reftype))\r\n",
+   "why": "A Ref-family type descriptor (main type 7) whose content pylabview does not model was exported INLINE with nothing but its RefType, and the rest of its bytes dropped - although newTDObjectRef's own docstring says such a refnum 'will be stored as BIN file'. Two shapes hit it: full types 0x73 and 0x74 (the Collections' Set/Map types, which are NOT refnums - their first word, a sub-type count, was read as a RefType: 2 = ByteStream for a Map, whose key/value TD indices were then lost, 1 = DataLog for 0x73, which rebuilt as 10 480 bytes of zeros), and a Refnum (0x70) whose RefType upstream has no class for (0x27, the .NET Core object refnum, whose assembly-qualified class name was dropped). LabVIEW then refused the rebuilt VI ('Memory is full', error 2) or broke its owning class. Measured 2026-11-06 over a copy of every example of LabVIEW 2026 (1 941 VI/VIM/CTL files) round-tripped in place: 11 files lost bytes in VCTP this way, and with the class members they block they were 36 of the 42 VIs the round trip broke (LMock, LUnit, Collections, Registration Map, SFTP, .NET Core). With the fix such a TD is written as Format=bin, which TDObjectRef.initWithXML already reads back through TDObject.initWithXML.",
+   "upstream": "not reported yet; TDObjectRef.exportXML ignores newTDObjectRef's 'stored as BIN file' contract."
+  },
+  {
+   "id": "lvsr-keep-bytes-beyond-version",
+   "file": "pylabview/LVblock.py",
+   "find": "            section.field8C = int(data.field8C)\r\n        # Any data added in future versions\r\n        section.field90 = bldata.read()\r\n",
+   "replace": "            section.field8C = int(data.field8C)\r\n        # Any data added in future versions\r\n        section.field90 = b''\r\n        section.field90 = bytes(data)[self.expectedRSRCSize(section_num):dataLen] + bldata.read()\r\n",
+   "why": "readinto() fills the WHOLE LVSRData struct (144 bytes) whatever the file's version, but the fields past the version's own size are only kept from version 15 on, and field90 - 'any data added in future versions' - is read from what is left AFTER the struct. So a file whose version says 14.x while its LVSR is already 144 bytes long lost its last 7 bytes on a round trip (inline padding and field8C, 00 00 00 FF FF FF FF on the one file measured). Measured 2026-11-06 on Wovalab's Asciidoc 'Basic Example.vi' among every example of LabVIEW 2026: LVSR 144 -> 137 bytes, and LabVIEW refused the rebuilt VI with 'Another user tampered with the VI password' (error 0x59) - the password check covers LVSR. With the fix the bytes beyond the version's expected size, read by readinto(), are kept in field90 and written back.",
+   "upstream": "not reported yet; LVSR.parseRSRCSectionData drops struct bytes beyond the version's size."
+  },
+  {
+   "id": "ref-unknown-content-as-bin-write",
+   "file": "pylabview/LVdatatype.py",
+   "find": "    def prepareRSRCData(self, avoid_recompute=False):\r\n        data_buf = b''\r\n        data_buf += int(self.reftype).to_bytes(2, byteorder='big', signed=False)\r\n        if self.ref_obj is not None:\r\n            data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n",
+   "replace": "    def updateData(self, avoid_recompute=False):\r\n        if (self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None) and self.raw_data:\r\n            return\r\n        super().updateData(avoid_recompute=avoid_recompute)\r\n\r\n    def prepareRSRCData(self, avoid_recompute=False):\r\n        if self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None:\r\n            return TDObject.prepareRSRCData(self, avoid_recompute=avoid_recompute)\r\n        data_buf = b''\r\n        data_buf += int(self.reftype).to_bytes(2, byteorder='big', signed=False)\r\n        if self.ref_obj is not None:\r\n            data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n",
+   "why": "WRITE half of ref-unknown-content-as-bin. A TD read back from Format=bin holds its raw bytes, but TDObjectRef.prepareRSRCData rebuilt it from the parsed fields - the RefType alone - when the VI was written, so the export fix alone changed the XML and still wrote the truncated TD (measured: the sweep after the export fix showed the same 11 VCTP differences). For the same two shapes - not a Refnum (0x70), or a RefType with no class - it now returns TDObject.prepareRSRCData, the raw content without header and label. AND such a TD's raw bytes are now kept as they are when the VI is written (updateData returns early): rebuilding them from content plus label re-ran the label heuristic, which found a false label INSIDE a .NET Core class name (a character whose code equals the bytes left) and padded it wrong - measured on Calling a .NET Core Assembly.vi, the 'reference' refnum's TD 108 -> 109 bytes.",
+   "upstream": "see ref-unknown-content-as-bin."
+  },
+  {
+   "id": "ref-family-non-refnum-raw",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            TD_MAIN_TYPE.Ref: TDObjectRef,\r\n            TD_MAIN_TYPE.NumberPointer: TDObject,\r\n",
+   "replace": "            TD_MAIN_TYPE.Ref: TDObjectRef if obj_type == TD_FULL_TYPE.Refnum else TDObject,\r\n            TD_MAIN_TYPE.NumberPointer: TDObject,\r\n",
+   "why": "The type factory gave EVERY full type of main type 7 a TDObjectRef, though only 0x70 is a Refnum. 0x73 and 0x74 (the Collections' types) were then parsed as refnums, their first word taken for a RefType - for 0x73 a DataLog, whose parser read on into the label, so the label was not found and the rebuilt TD had none (measured on Set Collection - Word Counting.vi after ref-unknown-content-as-bin: 'symmetric difference' gone, 28 -> 8 bytes). They are now plain TDObjects, which keep their content raw and find the label as for any other unmodelled type. 0x70 keeps TDObjectRef.",
+   "upstream": "not reported yet; newTDObject maps the whole main type 7 to TDObjectRef."
+  },
+  {
+   "id": "file-version-from-vers-when-lvsr-raw",
+   "file": "pylabview/LVrsrcontainer.py",
+   "find": "        vers = self.get_one_of('LVSR', 'vers') # TODO add LVIN when its supported\r\n        if vers is not None:\r\n            ver = vers.getVersion()\r\n        else:\r\n",
+   "replace": "        vers = self.get_one_of('LVSR', 'vers') # TODO add LVIN when its supported\r\n        if vers is not None:\r\n            ver = vers.getVersion()\r\n            if (not isinstance(ver, dict) or ver.get('major', 0) == 0) and self.get_one_of('vers') is not None:\r\n                ver = self.get_one_of('vers').getVersion()\r\n        else:\r\n",
+   "why": "getFileVersion() asks LVSR first and nothing else when LVSR exists. An LVSR pylabview cannot parse is kept raw, its version then reads as 0.0, and every version-dependent writer takes the oldest branch - BDPW.hasHash2() among them, so the rebuilt password block lost hash_2 (48 -> 32 bytes). Measured 2026-11-06 on JKI VI Tester's ExampleTestSuite (setUp.vi, tearDown.vi, New.vi: LabVIEW 8.2 files whose LVSR switches to raw) among every example of LabVIEW 2026. When LVSR yields no major version, the 'vers' block - which says 8.2 there - answers instead.",
+   "upstream": "not reported yet; getFileVersion has no fallback when LVSR is unparsed."
+  },
+  {
+   "id": "datatype-import-os",
+   "file": "pylabview/LVdatatype.py",
+   "find": "import enum\r\nimport struct\r\n",
+   "replace": "import enum\r\nimport os\r\nimport struct\r\n",
+   "why": "TDObject.exportXML writes an unmodelled type descriptor as a .bin file and names it with os.path.basename, but LVdatatype.py never imports os - upstream never reached that branch, because every type it met was modelled or exported inline. ref-family-non-refnum-raw and ref-unknown-content-as-bin send real TDs there, and without this the whole VCTP block hit 'name 'os' is not defined' and fell back to raw: the round trip stayed exact, but the reader saw no types at all for such a VI. Found through pylv_extract on Map Collection - Word Counting.vi, 2026-11-06.",
+   "upstream": "not reported yet; LVdatatype.py uses os without importing it."
+  },
+  {
+   "id": "empty-string-list",
+   "file": "pylabview/LVheap.py",
+   "find": "        tagParse = re.match(r\"^[(]([0-9A-Fx]+)[)](\\\".*\\\")$\", tagText, re.MULTILINE|re.DOTALL)\r\n        if tagParse is not None:\r\n            count = int(tagParse.group(1), 0)\r\n        if count is None:\r\n            raise AttributeError(\"Tag '{}' of Class '{}' has content with no string list length\"\\\r\n",
+   "replace": "        tagParse = re.match(r\"^[(]([0-9A-Fx]+)[)](\\\".*\\\")?$\", tagText, re.MULTILINE|re.DOTALL)\r\n        if tagParse is not None:\r\n            count = int(tagParse.group(1), 0)\r\n        if count is None:\r\n            raise AttributeError(\"Tag '{}' of Class '{}' has content with no string list length\"\\\r\n",
+   "why": "HeapNodeStringList.prepareContentXML writes an EMPTY list as `(0)` - no quoted string after the count - and initContentWithXML then refuses exactly that text ('has content with no string list length'), because its first pattern demands at least one quoted string. So pylabview cannot read back its own export of a text ring with no items, and a VI holding one fails every extract/rebuild round trip. The second pattern already matches `(0)` with zero groups and updateContent writes empty content for it. Measured 2026-11-08 in a reader+composer sweep of vi.lib: Test Fuzzy Control.vi (fuzzy logic.llb), whose `error ring` has items filled at run time by a Property Node; patched, it rebuilds.",
+   "upstream": "not reported yet; the reader of a string list does not accept the writer's own empty form."
+  },
+  {
+   "id": "usrdeftagflt-type-name",
+   "file": "pylabview/LVdatatyperef.py",
+   "find": "class RefnumUsrDefTagFlt(RefnumBase_RCIOOMId):\r\n    \"\"\" User Defined Tag Flatten Refnum Connector\r\n",
+   "replace": "class RefnumUsrDefTagFlt(RefnumUsrDefined):\r\n    \"\"\" User Defined Tag Flatten Refnum Connector\r\n",
+   "why": "A User Defined Tag Flatten refnum (RefType 29) carries the same OMId layout as a User Defined Tag refnum (21): ident string, firstclient, client index, and then a SECOND padded string, the type name. Upstream derives it from RefnumBase_RCIOOMId and stops after the client index, so the type name is read as the start of the LVVariant that follows ('TypeDesc -1 type 0x70 RefType 29 data size 60, expected 34'), the enclosing typedef fails its sanity check, and the next numeric TD is left with prop1 None - readRSRC then dies with \"unsupported operand type(s) for &: 'NoneType' and 'int'\" and extracts NOTHING. The IMAQ Image refnum of NI Vision is this type: bytes 09 'IMAQImage' 00 | 0001 | 000c | 09 'IMAQImage' 00, then the variant 2300 8000 ... exactly as a UsrDefndTag 'IMAQdx' session refnum carries it. Measured 2026-11-13 on the NI-IMAQdx examples of LabVIEW 2026: 4 of 5 sampled VIs failed with this cause; patched, Acquire Every Image.vi extracts with no TypeDesc warning. Deriving from RefnumUsrDefined also gives the XML a TypeName attribute and reads it back, so the round trip carries it.",
+   "upstream": "not reported yet. Remove this entry once upstream reads the type name - the Find spans the class line his fix would change, so provision fails loudly rather than stacking."
+  },
+  {
+   "id": "tag-empty-ident",
+   "file": "pylabview/LVdatatype.py",
+   "find": "                    identStr = subelem.text\r\n                    if identStr is not None:\r\n                        self.ident = identStr.encode(self.vi.textEncoding)\r\n",
+   "replace": "                    identStr = subelem.text\r\n                    self.ident = (identStr or \"\").encode(self.vi.textEncoding)\r\n",
+   "why": "A Tag type descriptor whose Ident is the EMPTY string is exported as <Ident /> - ElementTree reads its text as None - and read back with ident None, so the rebuild dies in prepareRSRCData: `strlen = len(self.ident)` -> \"object of type 'NoneType' has no len()\". NI Vision's IMAQ Image refnum carries exactly such a tag (its User Defined Tag Flatten refnum names it as its client). It only became reachable with usrdeftagflt-type-name: before that, no VI holding an IMAQ Image extracted at all. Measured 2026-11-13 on Acquire Single Image (Snap).vi of the NI-IMAQdx examples: extract, rebuild failed with that error; patched, the rebuild goes through.",
+   "upstream": "not reported yet. Remove this entry once upstream maps an empty <Ident /> to b'' - the Find spans the two lines such a fix rewrites."
+  },
+  {
+   "id": "td-size-4byte-main",
+   "file": "pylabview/LVdatatype.py",
+   "find": "        data_buf += self.prepareRSRCDataFinish()\r\n\r\n        data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)\r\n",
+   "replace": "        data_buf += self.prepareRSRCDataFinish()\r\n\r\n        data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
+   "why": "A type descriptor whose whole length passes 0x7FFF is written by LabVIEW with the 4-byte form of its size field (top bit set, as readVariableSizeFieldU2p2 reads it), and upstream writes it in 2 bytes whatever the size - the high bit then reads as the 4-byte flag and every later type descriptor of VCTP is lost (\"TypeDesc 31 type 0x00 data size 0\"). NI TestStand's 'TestStand API Numeric Constants' enum (1291 labels, 39 kB) is such a type: a pure extract + rebuild of a VI holding it, nothing edited, failed to load in LabVIEW 2026 with load error code 1 (Get Engine Reference.vi of a customer project, 2026-12-03, lvai_layout_diagram's fit-view rebuild). Measured on LabVIEW's own save: a main-list descriptor's 4-byte value is the whole length (2 more than the 2-byte one), a NESTED one's 4 more (`80 00 9A 17` where upstream wrote `9A 13`); with both entries the rebuilt VCTP is byte-identical to LabVIEW's and the VI loads.",
+   "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
+  },
+  {
+   "id": "td-size-4byte-bin",
+   "file": "pylabview/LVdatatype.py",
+   "find": "                data_buf = bin_fh.read()\r\n            data_head = int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False)\r\n",
+   "replace": "                data_buf = bin_fh.read()\r\n            data_head = (int(len(data_buf)+4).to_bytes(2, byteorder='big', signed=False) if len(data_buf)+4 <= 0x7FFF else int((len(data_buf)+6) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
+   "why": "The same 4-byte size field for a type descriptor read back from a Format=\"bin\" file (td-size-4byte-main).",
+   "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
+  },
+  {
+   "id": "td-size-4byte-nested",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            norm_obj_len = len(data_buf) + 4\r\n        data_head = int(norm_obj_len).to_bytes(2, byteorder='big', signed=False)\r\n",
+   "replace": "            norm_obj_len = len(data_buf) + 4\r\n        data_head = (int(norm_obj_len).to_bytes(2, byteorder='big', signed=False) if norm_obj_len <= 0x7FFF else int((norm_obj_len + (4 if isGreaterOrEqVersion(ver, 8,0,0,1) else 2)) | 0x80000000).to_bytes(4, byteorder='big', signed=False))\r\n",
+   "why": "The nested form of td-size-4byte-main: LabVIEW's 4-byte value of a nested type descriptor is 4 more than the 2-byte one would be (measured, file version 25; the pre-8.0 branch takes the main-list rule, unmeasured).",
+   "upstream": "not reported yet. Remove these entries once upstream writes the 4-byte size - each Find spans the line such a fix rewrites."
+  },
+  {
+   "id": "xml-fast-path-regexes",
+   "file": "pylabview/LVxml.py",
+   "find": "def escape_cdata_custom_chars(text, ccList):\r\n",
+   "replace": "import re as _re\r\n_CONTROL_CHARS = _re.compile(\"[\\x00-\\x1f]\")\r\n_CONTROL_NOT_WS = _re.compile(\"[\\x00-\\x08\\x0b-\\x1f]\")\r\n\r\ndef escape_cdata_custom_chars(text, ccList):\r\n",
+   "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
+   "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
+  },
+  {
+   "id": "xml-fast-path-escape",
+   "file": "pylabview/LVxml.py",
+   "find": "def escape_cdata_control_chars(text):\r\n    \"\"\" escape control characters\r\n    \"\"\"\r\n",
+   "replace": "def escape_cdata_control_chars(text):\r\n    \"\"\" escape control characters\r\n    \"\"\"\r\n    if isinstance(text, str) and _CONTROL_CHARS.search(text) is None:\r\n        return text\r\n",
+   "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
+   "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
+  },
+  {
+   "id": "xml-fast-path-unescape",
+   "file": "pylabview/LVxml.py",
+   "find": "def unescape_cdata_control_chars(text):\r\n    \"\"\" un-escape control characters\r\n    \"\"\"\r\n",
+   "replace": "def unescape_cdata_control_chars(text):\r\n    \"\"\" un-escape control characters\r\n    \"\"\"\r\n    if isinstance(text, str) and \"&#x\" not in text:\r\n        return text\r\n",
+   "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
+   "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
+  },
+  {
+   "id": "xml-fast-path-cdata-test",
+   "file": "pylabview/LVxml.py",
+   "find": "        if any(chr(c) in text for c in [c for c in range(0,32) if c not in (ord(\"\\n\"), ord(\"\\t\"),)]):\r\n",
+   "replace": "        if _CONTROL_NOT_WS.search(text) is not None:\r\n",
+   "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
+   "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
+  },
+  {
+   "id": "xml-fast-path-attrib-test",
+   "file": "pylabview/LVxml.py",
+   "find": "        if any(chr(c) in text for c in [c for c in range(0,32)]):\r\n",
+   "replace": "        if _CONTROL_CHARS.search(text) is not None:\r\n",
+   "why": "A text with no control character (writing) or no '&#x' (reading) is returned as it is. The functions called str.replace thirty times per text chunk: 4.4 of the 7.5 profiled seconds of a rebuild of a DQMH Main.vi (measured 2026-12-04; rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s, the output byte-identical over the 82 VIs of the ATM project).",
+   "upstream": "not reported yet. A speed-up only: remove the entries if upstream rewrites these functions."
+  },
+  {
+   "id": "salt-counts-collections",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            # Add sub-TD terminals within this TD\r\n            if td_obj.hasClients():\r\n                sub_lists = td_obj.getClientTypeDescsByType()\r\n                for k in out_lists:\r\n                    out_lists[k].extend(sub_lists[k])\r\n        return out_lists\r\n",
+   "replace": "            # Add sub-TD terminals within this TD\r\n            if td_obj.hasClients():\r\n                sub_lists = td_obj.getClientTypeDescsByType()\r\n                for k in out_lists:\r\n                    out_lists[k].extend(sub_lists[k])\r\n            elif td_obj.otype in (0x73, 0x74) and td_obj.raw_data:\r\n                # A Set (0x73) or Map (0x74) names its element types by FLAT VCTP index - a set\r\n                # one index, a map a count and then the indices - and LabVIEW counts their\r\n                # terminals into the password salt as it does a cluster's\r\n                VCTP = self.vi.get_or_raise('VCTP')\r\n                def collect(td):\r\n                    body = td.raw_data[4:]\r\n                    if td.otype == 0x73:\r\n                        idxs = [int.from_bytes(body[0:2], byteorder='big')]\r\n                    else:\r\n                        n = int.from_bytes(body[0:2], byteorder='big')\r\n                        idxs = [int.from_bytes(body[2+2*i:4+2*i], byteorder='big') for i in range(n)]\r\n                    for idx in idxs:\r\n                        el = VCTP.getFlatType(idx)\r\n                        el.parseData()\r\n                        if el.isNumber():\r\n                            out_lists['number'].append(el)\r\n                        elif el.isPath():\r\n                            out_lists['path'].append(el)\r\n                        elif el.isString():\r\n                            out_lists['string'].append(el)\r\n                        elif el.hasClients():\r\n                            out_lists['compound'].append(el)\r\n                        else:\r\n                            out_lists['other'].append(el)\r\n                        if el.hasClients():\r\n                            sub = el.getClientTypeDescsByType()\r\n                            for k in out_lists:\r\n                                out_lists[k].extend(sub[k])\r\n                        elif el.otype in (0x73, 0x74) and el.raw_data:\r\n                            collect(el)\r\n                collect(td_obj)\r\n        return out_lists\r\n",
+   "why": "The password hash (BDPW) is salted with the number, string and path terminal counts of the VI's interface, and getClientTypeDescsByType descends into clusters and arrays but not into a Set (0x73) or Map (0x74): their element types are unmodelled raw content, flat VCTP indices. LabVIEW counts them. A VI with a set or map on its pane rebuilt by pylabview then carried a salt LabVIEW does not compute; LabVIEW 2026 loads such a file in its own version, but saved as 25.0 it refused it, 'Another user tampered with the VI password' (0x59) - t220 (set{string} on the pane) answered no ExecState. Measured 2026-12-10 by brute-forcing the salt of LabVIEW's own Save for Previous 25.0: t220 2/5/0 against pylabview's 2/4/0 (the set's string), t215 map{string,int32} 5/5/0 against 4/4/0, t216 3/9/0 against 2/4/0 (five map keys, two inside clusters, and a uint64 value; a variant value counts as nothing). Set: one big-endian u16 index; map: a u16 count, then the indices (t216's map{string,uint64}: 0002 0010 0011).",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "stdint-empty-field",
+   "file": "pylabview/LVheap.py",
+   "find": "    def parseRSRCContent(self):\r\n        if not isinstance(self.content, (bytes, bytearray,)):\r\n            raise AttributeError(\"Tag '{}' of Class '{}' has no byte-like content\"\\\r\n              .format(self.tagEn.name, parentTopClassEn(self.parent).name))\r\n        bldata = BytesIO(self.content)\r\n        if self.btlen < 0:\r\n",
+   "replace": "    def parseRSRCContent(self):\r\n        if self.content is False and self.btlen < 0:\r\n            # an EMPTY field (sizeSpec 0) is a zero LabVIEW writes with no bytes at all, and it\r\n            # must stay empty: written back as one 00 byte it broke the load of the range fields\r\n            # of a fixed-point control with overflow status (LabVIEWMCP, 2026-12-10)\r\n            self.value = 0\r\n            return\r\n        if not isinstance(self.content, (bytes, bytearray,)):\r\n            raise AttributeError(\"Tag '{}' of Class '{}' has no byte-like content\"\\\r\n              .format(self.tagEn.name, parentTopClassEn(self.parent).name))\r\n        bldata = BytesIO(self.content)\r\n        if self.btlen < 0:\r\n",
+   "why": "A heap integer field LabVIEW writes with NO bytes (sizeSpec 0) reads as content False; HeapNodeStdInt refused it, fell back to hex and exported the value as `0` with Format=\"hex\", which the rebuild refuses (`fromhex() arg must contain an even number of hexadecimal digits`) - and padded to `00` it came back as ONE byte (24 1f 00 for LabVIEW's 04 1f), which loaded broken: `how did we get here without a BDHeap?`. Seen on the StdNumMin/Max/Inc of a fixed-point control with overflow status (class 551, which pylabview names Time128; its Seconds field is empty). Measured 2026-12-10 by a byte diff of LabVIEW's FPHb against pylabview's round trip. An empty field now stays empty: exported as empty text, rebuilt as sizeSpec 0.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "stdint-empty-field-xml",
+   "file": "pylabview/LVheap.py",
+   "find": "    def prepareContentXML(self, fname_base):\r\n        return \"{:d}\".format(self.value)\r\n\r\n    def initContentWithXML(self, tagText):\r\n        tagParse = re.match(\"^([0-9A-Fx-]+)$\", tagText)\r\n",
+   "replace": "    def prepareContentXML(self, fname_base):\r\n        if self.content is False and self.btlen < 0:\r\n            return \"\"\r\n        return \"{:d}\".format(self.value)\r\n\r\n    def initContentWithXML(self, tagText):\r\n        if tagText == \"\" and self.btlen < 0:\r\n            self.value = 0\r\n            self.content = False\r\n            return\r\n        tagParse = re.match(\"^([0-9A-Fx-]+)$\", tagText)\r\n",
+   "why": "The XML half of stdint-empty-field: an empty field is written and read as empty text.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "stdint-empty-field-write",
+   "file": "pylabview/LVheap.py",
+   "find": "    def updateContent(self):\r\n        if self.btlen < 0:\r\n            btlen = 1\r\n            for cklen in range(7,0,-1):\r\n",
+   "replace": "    def updateContent(self):\r\n        if self.content is False and self.btlen < 0 and self.value == 0:\r\n            return  # an empty field stays empty (stdint-empty-field)\r\n        if self.btlen < 0:\r\n            btlen = 1\r\n            for cklen in range(7,0,-1):\r\n",
+   "why": "The writing half of stdint-empty-field: updateContent rebuilt an empty zero as one 00 byte before every write.",
+   "upstream": "not reported yet."
+  },
+  {
+   "id": "nscr-link",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "class LinkObjNodeToScriptLink(LinkObjBase):\r\n    \"\"\" Node To Script Link Object Ref\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        raise NotImplementedError(\"LinkObj {} parsing not implemented\"\\\r\n          .format(self.ident))\r\n",
+   "replace": "class LinkObjNodeToScriptLink(LinkObjBase):\r\n    \"\"\" Node To Script Link Object Ref\r\n\r\n    A script node's (MATLAB script) link to its script server DLL, as LabVIEW 2026 saves it\r\n    (NI's MATLAB script node - Lorenz Diff Eq.vi): BasicLinkSaveInfo (qualified name\r\n    matscript.dll, an empty path, the flag), seven bytes (00 00 82 00 00 00 00 -\r\n    not a whole number of words) kept as read, then the LinkOffsetList naming the node. Not parsed at all upstream.\r\n    \"\"\"\r\n    def __init__(self, *args):\r\n        super().__init__(*args)\r\n        self.clearBasicLinkSaveInfo()\r\n        self.nscrWords = b'\\x00\\x00\\x82\\x00\\x00\\x00\\x00'\r\n        self.offsetList = []\r\n\r\n    def parseRSRCData(self, bldata):\r\n        self.ident = bldata.read(4)\r\n        self.parseBasicLinkSaveInfo(bldata)\r\n        self.nscrWords = bldata.read(7)\r\n        self.offsetList = self.parseLinkOffsetList(bldata)\r\n\r\n    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):\r\n        data_buf = b''\r\n        data_buf += self.ident[:4]\r\n        data_buf += self.prepareBasicLinkSaveInfo(start_offs+len(data_buf))\r\n        data_buf += self.nscrWords\r\n        data_buf += self.prepareLinkOffsetList(self.offsetList, start_offs+len(data_buf))\r\n        return data_buf\r\n\r\n    def initWithXML(self, lnkobj_elem):\r\n        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)\r\n        self.initWithXMLBasicLinkSaveInfo(lnkobj_elem)\r\n        for subelem in lnkobj_elem:\r\n            if subelem.tag == \"NSCRWords\":\r\n                self.nscrWords = bytes.fromhex(subelem.text or \"\")\r\n            elif subelem.tag == \"LinkOffsetList\":\r\n                self.offsetList = self.initWithXMLLinkOffsetList(subelem)\r\n\r\n    def exportXML(self, lnkobj_elem, fname_base):\r\n        self.exportXMLBasicLinkSaveInfo(lnkobj_elem, fname_base)\r\n        subelem = ET.SubElement(lnkobj_elem, \"NSCRWords\")\r\n        subelem.text = self.nscrWords.hex()\r\n        subelem = ET.SubElement(lnkobj_elem, \"LinkOffsetList\")\r\n        self.exportXMLLinkOffsetList(self.offsetList, subelem)\r\n",
+   "why": "NSCR (Node To Script, a MATLAB script node's link to matscript.dll) raised NotImplementedError, so LIbd stayed raw binary on read and no composed script node could carry the link. Layout read off NI's MATLAB script node - Lorenz Diff Eq.vi (2026-12-10).",
+   "upstream": "not reported yet."
+  }
+ ]
 }

@@ -1,0 +1,93 @@
+{
+ "about": "BARE refnum kinds: a Refnum TypeDesc with nothing nested, no Ident and no TypeName - one AIXML literal ref{<literal>} per kind, read and composed by ONE code path (aixml2vi.type_tree, vi2aixml.aixml_type). refType is pylabview's spelling in VCTP: a REFNUM_TYPE name, or the bare number where pylabview's enum ends (it stops at 34, TDMSFile). lvName is LabVIEW's own class name (TD<lvName>Imp in tdcore_26_3.dll); the literal is lvName without 'Refnum'. wire names the test in experiments/aixml-without-grpc/tests in which a composed wire of the kind loaded executable, ran, and logged no unexpected DWarn; a kind without it is REFUSED on a wire (unverified_wire_type) - an unmeasured refnum family ended LabVIEW without a word on 2026-11-19 (nisysapi, t225). learn_refnum_kind.py measures a kind and writes wire and evidence here; docs/aixml-backends.md, 'Refnum kinds'.",
+ "kinds": [
+  {
+   "literal": "TCPNetConn",
+   "refType": "TCPNetConn",
+   "lvName": "TCPNetConnRefnum",
+   "wire": "t227",
+   "evidence": "TCP Open Connection to a closed local port -> TCP Close Connection carried the refnum and error 56 through, no insanity (2026-11-19); as a TYPE on control, indicator, constant and cluster element t241 (issue #197)",
+   "type": "t241"
+  },
+  {
+   "literal": "UDPNetConn",
+   "refType": "UDPNetConn",
+   "lvName": "UDPNetConnRefnum",
+   "wire": "t234",
+   "evidence": "two UDP Opens on local port 0, UDP Write from B to 127.0.0.1 at A's port, UDP Read on A got the datagram back, both UDP Closes ended with error 0 (2026-12-10, issue #192); as a TYPE t241 (issue #197)",
+   "type": "t241"
+  },
+  {
+   "literal": "TLSNetworkConfig",
+   "refType": "36",
+   "lvName": "TLSNetworkConfigRefnum",
+   "wire": "t242",
+   "evidence": "New TLS Configuration -> Make TLS Configuration Immutable -> Close TLS Configuration, error code 0, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t243"
+  },
+  {
+   "literal": "TDMSFile",
+   "refType": "TDMSFile",
+   "lvName": "TDMSFileRefnum",
+   "wire": "t247",
+   "evidence": "TDMS In Memory Open -> TDMS Flush -> TDMS Stop Asynchronous Reads -> TDMS Advanced Synchronous Write -> TDMS Get Asynchronous Write Status -> TDMS Advanced Asynchronous Write -> TDMS Get Asynchronous Write Status (Data Ref) -> TDMS Get Asynchronous Read Status (Data Ref) -> TDMS Start Asynchronous Reads -> TDMS Get Asynchronous Read Status -> TDMS Configure Asynchronous Writes (Data Ref) -> TDMS List Contents -> TDMS Reserve File Size -> TDMS Advanced Asynchronous Read -> TDMS Configure Asynchronous Reads (Data Ref) -> TDMS In Memory Read Bytes -> TDMS Set Next Write Position -> TDMS Configure Asynchronous Reads -> TDMS Advanced Synchronous Read -> TDMS Set Next Read Position -> TDMS Set Channel Information -> TDMS Configure Asynchronous Writes -> TDMS Write -> TDMS Set Properties -> TDMS Get Properties -> TDMS Read -> TDMS Close, error code -68001, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t248"
+  },
+  {
+   "literal": "ByteStream",
+   "refType": "ByteStream",
+   "lvName": "ByteStreamRefnum",
+   "wire": "t253",
+   "evidence": "Read from Text File -> Flush File -> Get File Position -> Get File Size -> Set File Size -> Set File Position -> Write to Text File -> Close File, error code 1430, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t254"
+  },
+  {
+   "literal": "Occurrence",
+   "refType": "Occurrence",
+   "lvName": "OccurrenceRefnum",
+   "wire": "t255",
+   "evidence": "Generate Occurrence -> Set Occurrence, error code None, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)",
+   "type": "t256"
+  },
+  {
+   "literal": "DataSocket",
+   "refType": "DataSocket",
+   "lvName": "DataSocketRefnum",
+   "wire": "t245",
+   "type": "t246",
+   "evidence": "DataSocket Open -> DataSocket Read -> DataSocket Close, error code 54, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)"
+  },
+  {
+   "literal": "IrdaNetConn",
+   "refType": "IrdaNetConn",
+   "lvName": "IrdaNetConnRefnum",
+   "wire": "t262",
+   "evidence": "IrDA Open Connection -> IrDA Close Connection (TCP Close Connection, 1713, under its IrDA name), error code 58 with no IrDA device, loaded executable as a 2026 file with no unexpected DWarn; indicator and control from LabVIEW's Create Indicator/Control on the primitives, constant from Create Constant on a control terminal (2026-12-10)",
+   "type": "t262"
+  },
+  {
+   "literal": "BlueTooth",
+   "refType": "BluetoothCon",
+   "lvName": "BlueToothRefnum",
+   "wire": "t263",
+   "evidence": "Bluetooth Open Connection -> Bluetooth Close Connection (TCP Close Connection, 1713, under its Bluetooth name), error code 54 with no Bluetooth device, loaded executable as a 2026 file with no unexpected DWarn; indicator and control from LabVIEW's Create Indicator/Control on the primitives, constant from Create Constant on a control terminal (2026-12-10)",
+   "type": "t263"
+  },
+  {
+   "literal": "PythonSession",
+   "refType": "35",
+   "lvName": "PythonSessionRefnum",
+   "wire": "t249",
+   "type": "t250",
+   "evidence": "Open Python Session -> Close Python Session, error code 1664, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)"
+  },
+  {
+   "literal": "MATLABSession",
+   "refType": "37",
+   "lvName": "MATLABSessionRefnum",
+   "wire": "t251",
+   "type": "t252",
+   "evidence": "Open MATLAB Session -> Close MATLAB Session, error code 1732, loaded executable as a 2026 and a 2025 file with no unexpected DWarn; indicator, control and constant from LabVIEW's own save (learn_refnum_kind.py, 2026-12-10)"
+  }
+ ]
+}

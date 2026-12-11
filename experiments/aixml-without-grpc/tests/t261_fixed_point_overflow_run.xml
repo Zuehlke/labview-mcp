@@ -1,0 +1,18 @@
+<VI _name="FixedPointOverflowRun.vi" description="Fixed point WITH overflow status, fixed{+/-,16,8,ov}: To Fixed-Point saturates and sets the status, Fixed-Point Overflowed? reads it, Clear resets it, Remove drops it and Include adds a status again (2026-12-10, after the pylabview stdint-empty-field patch).">
+  <FreeLabel comment="Overflow status read, cleared, re-added" uid="4300" uid_parent="root"/>
+  <Control _name="x" type="double" value="300" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="fixed-point type" type="fixed{+/-,16,8,ov}" value="0" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="To Fixed-Point" inputs="number:4201.v,fixed-point type:4202.v" outputs="fixed-point:4210.f" uid="4210" uid_parent="root"/>
+  <Node _name="Fixed-Point Overflowed?" inputs="FXP:4210.f" outputs="overflow?:4211.o" uid="4211" uid_parent="root"/>
+  <Indicator _name="overflowed" type="bool" value="false" inputs="value:4211.o" uid="4212" uid_parent="root"/>
+  <Node _name="Clear Fixed-Point Overflow Status" inputs="FXP:4210.f" outputs="FXP with overflow cleared:4220.f,overflow?:" uid="4220" uid_parent="root"/>
+  <Node _name="Fixed-Point Overflowed?" inputs="FXP:4220.f" outputs="overflow?:4221.o" uid="4221" uid_parent="root"/>
+  <Indicator _name="after clear" type="bool" value="false" inputs="value:4221.o" uid="4222" uid_parent="root"/>
+  <Node _name="Remove Fixed-Point Overflow Status" inputs="FXP:4210.f" outputs="FXP with overflow removed:4230.f,overflow?:" uid="4230" uid_parent="root"/>
+  <Node _name="To Double Precision Float" inputs="number:4230.f" outputs="double precision float:4231.d" uid="4231" uid_parent="root"/>
+  <Indicator _name="value" type="double" value="0" inputs="value:4231.d" uid="4232" uid_parent="root"/>
+  <Constant _name="overflow" type="bool" value="true" outputs="value:4240.b" uid="4240" uid_parent="root"/>
+  <Node _name="Include Fixed-Point Overflow Status" inputs="FXP:4230.f,overflow:4240.b" outputs="FXP with overflow included:4241.f" uid="4241" uid_parent="root"/>
+  <Node _name="Fixed-Point Overflowed?" inputs="FXP:4241.f" outputs="overflow?:4242.o" uid="4242" uid_parent="root"/>
+  <Indicator _name="included" type="bool" value="false" inputs="value:4242.o" uid="4243" uid_parent="root"/>
+</VI>

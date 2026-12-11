@@ -1,0 +1,90 @@
+<VI _name="T247 Tdms File Refnum Kind.vi" description="A TDMSFile refnum on a wire, learned by learn_refnum_kind.py: TDMS In Memory Open -> TDMS Flush -> TDMS Stop Asynchronous Reads -> TDMS Advanced Synchronous Write -> TDMS Get Asynchronous Write Status -> TDMS Advanced Asynchronous Write -> TDMS Get Asynchronous Write Status (Data Ref) -> TDMS Get Asynchronous Read Status (Data Ref) -> TDMS Start Asynchronous Reads -> TDMS Get Asynchronous Read Status -> TDMS Configure Asynchronous Writes (Data Ref) -> TDMS List Contents -> TDMS Reserve File Size -> TDMS Advanced Asynchronous Read -> TDMS Configure Asynchronous Reads (Data Ref) -> TDMS In Memory Read Bytes -> TDMS Set Next Write Position -> TDMS Configure Asynchronous Reads -> TDMS Advanced Synchronous Read -> TDMS Set Next Read Position -> TDMS Set Channel Information -> TDMS Configure Asynchronous Writes -> TDMS Write -> TDMS Set Properties -> TDMS Get Properties -> TDMS Read -> TDMS Close.">
+  <Control _name="byte array or file path 6000" outputs="value:6000.v" type="array{uint8}" uid="6000" uid_parent="root"/>
+  <Node _name="TDMS In Memory Open" uid="4210" uid_parent="root" inputs="error in (no error):,byte array or file path:6000.v" outputs="error out:4210.error out,tdms file out:4210.tdms file out"/>
+  <Node _name="TDMS Flush" uid="4220" uid_parent="root" inputs="error in (no error):4210.error out,tdms file:4210.tdms file out" outputs="error out:4220.error out,tdms file out:4220.tdms file out"/>
+  <Node _name="TDMS Stop Asynchronous Reads" uid="4230" uid_parent="root" inputs="error in (no error):4220.error out,tdms file:4220.tdms file out" outputs="error out:4230.error out,tdms file out:4230.tdms file out"/>
+  <Control _name="data 6001" outputs="value:6001.v" type="array{uint32}" uid="6001" uid_parent="root"/>
+  <Node _name="TDMS Advanced Synchronous Write" uid="4240" uid_parent="root" inputs="error in (no error):4230.error out,data:6001.v,tdms file:4230.tdms file out" outputs="error out:4240.error out,tdms file out:4240.tdms file out"/>
+  <Node _name="TDMS Get Asynchronous Write Status" uid="4250" uid_parent="root" inputs="error in (no error):4240.error out,tdms file:4240.tdms file out" outputs="error out:4250.error out,number of pending writes:,tdms file out:4250.tdms file out"/>
+  <Control _name="data 6002" outputs="value:6002.v" type="array{uint32}" uid="6002" uid_parent="root"/>
+  <Node _name="TDMS Advanced Asynchronous Write" uid="4260" uid_parent="root" inputs="error in (no error):4250.error out,data:6002.v,tdms file:4250.tdms file out" outputs="error out:4260.error out,tdms file out:4260.tdms file out"/>
+  <Node _name="TDMS Get Asynchronous Write Status (Data Ref)" uid="4270" uid_parent="root" inputs="error in (no error):4260.error out,tdms file:4260.tdms file out" outputs="error out:4270.error out,number of pending writes:,tdms file out:4270.tdms file out"/>
+  <Node _name="TDMS Get Asynchronous Read Status (Data Ref)" uid="4280" uid_parent="root" inputs="error in (no error):4270.error out,tdms file:4270.tdms file out" outputs="error out:4280.error out,number of pending reads:,tdms file out:4280.tdms file out"/>
+  <Control _name="data type 6003" outputs="value:6003.v" type="uint32" uid="6003" uid_parent="root"/>
+  <Control _name="total count (-1) 6004" outputs="value:6004.v" type="int64" uid="6004" uid_parent="root"/>
+  <Node _name="TDMS Start Asynchronous Reads" uid="4290" uid_parent="root" inputs="data type:6003.v,error in (no error):4280.error out,total count (-1):6004.v,tdms file:4280.tdms file out" outputs="error out:4290.error out,tdms file out:4290.tdms file out"/>
+  <Node _name="TDMS Get Asynchronous Read Status" uid="4300" uid_parent="root" inputs="error in (no error):4290.error out,tdms file:4290.tdms file out" outputs="error out:4300.error out,all buffers full?:,number of buffers available:,tdms file out:4300.tdms file out"/>
+  <Control _name="timeout (5 s) 6005" outputs="value:6005.v" type="double" uid="6005" uid_parent="root"/>
+  <Control _name="max asynchronous writes (4) 6006" outputs="value:6006.v" type="uint32" uid="6006" uid_parent="root"/>
+  <Node _name="TDMS Configure Asynchronous Writes (Data Ref)" uid="4310" uid_parent="root" inputs="timeout (5 s):6005.v,error in (no error):4300.error out,max asynchronous writes (4):6006.v,tdms file:4300.tdms file out" outputs="error out:4310.error out,tdms file out:4310.tdms file out"/>
+  <Control _name="group name 6007" outputs="value:6007.v" type="string" uid="6007" uid_parent="root"/>
+  <Node _name="TDMS List Contents" uid="4320" uid_parent="root" inputs="error in (no error):4310.error out,group name:6007.v,tdms file:4310.tdms file out" outputs="error out:4320.error out,group/channel names:,group names:,tdms file out:4320.tdms file out"/>
+  <Control _name="data type 6008" outputs="value:6008.v" type="uint32" uid="6008" uid_parent="root"/>
+  <Control _name="append? (T) 6009" outputs="value:6009.v" type="bool" uid="6009" uid_parent="root"/>
+  <Control _name="reserve size 6010" outputs="value:6010.v" type="uint64" uid="6010" uid_parent="root"/>
+  <Node _name="TDMS Reserve File Size" uid="4330" uid_parent="root" inputs="data type:6008.v,append? (T):6009.v,error in (no error):4320.error out,reserve size:6010.v,tdms file:4320.tdms file out" outputs="error out:4330.error out,tdms file out:4330.tdms file out"/>
+  <Control _name="data type 6011" outputs="value:6011.v" type="uint32" uid="6011" uid_parent="root"/>
+  <Node _name="TDMS Advanced Asynchronous Read" uid="4340" uid_parent="root" inputs="data type:6011.v,error in (no error):4330.error out,tdms file:4330.tdms file out" outputs="error out:4340.error out,data:,tdms file out:4340.tdms file out,read process finished?:"/>
+  <Control _name="timeout (5 s) 6012" outputs="value:6012.v" type="double" uid="6012" uid_parent="root"/>
+  <Control _name="total size (in bytes) (-1) 6013" outputs="value:6013.v" type="int64" uid="6013" uid_parent="root"/>
+  <Control _name="max asynchronous reads (4) 6014" outputs="value:6014.v" type="uint32" uid="6014" uid_parent="root"/>
+  <Node _name="TDMS Configure Asynchronous Reads (Data Ref)" uid="4350" uid_parent="root" inputs="timeout (5 s):6012.v,error in (no error):4340.error out,total size (in bytes) (-1):6013.v,max asynchronous reads (4):6014.v,tdms file:4340.tdms file out" outputs="error out:4350.error out,tdms file out:4350.tdms file out"/>
+  <Control _name="byte count (-1: all) 6015" outputs="value:6015.v" type="int64" uid="6015" uid_parent="root"/>
+  <Control _name="offset (0) 6016" outputs="value:6016.v" type="int64" uid="6016" uid_parent="root"/>
+  <Node _name="TDMS In Memory Read Bytes" uid="4360" uid_parent="root" inputs="byte count (-1: all):6015.v,offset (0):6016.v,error in (no error):4350.error out,tdms file:4350.tdms file out" outputs="error out:4360.error out,data:,tdms file out:4360.tdms file out"/>
+  <Control _name="channel name in 6017" outputs="value:6017.v" type="string" uid="6017" uid_parent="root"/>
+  <Control _name="group name in 6018" outputs="value:6018.v" type="string" uid="6018" uid_parent="root"/>
+  <Control _name="from (0:start) 6019" outputs="value:6019.v" type="uint16{start,end}" uid="6019" uid_parent="root"/>
+  <Control _name="offset (0) 6020" outputs="value:6020.v" type="int64" uid="6020" uid_parent="root"/>
+  <Node _name="TDMS Set Next Write Position" uid="4370" uid_parent="root" inputs="channel name in:6017.v,group name in:6018.v,error in (no error):4360.error out,from (0:start):6019.v,offset (0):6020.v,tdms file:4360.tdms file out" outputs="error out:4370.error out,tdms file out:4370.tdms file out"/>
+  <Control _name="timeout (5 s) 6021" outputs="value:6021.v" type="double" uid="6021" uid_parent="root"/>
+  <Control _name="data type 6022" outputs="value:6022.v" type="uint32" uid="6022" uid_parent="root"/>
+  <Control _name="buffer size 6023" outputs="value:6023.v" type="uint32" uid="6023" uid_parent="root"/>
+  <Control _name="number of buffers (4) 6024" outputs="value:6024.v" type="uint32" uid="6024" uid_parent="root"/>
+  <Node _name="TDMS Configure Asynchronous Reads" uid="4380" uid_parent="root" inputs="timeout (5 s):6021.v,data type:6022.v,error in (no error):4370.error out,buffer size:6023.v,number of buffers (4):6024.v,tdms file:4370.tdms file out" outputs="error out:4380.error out,tdms file out:4380.tdms file out"/>
+  <Control _name="data type 6025" outputs="value:6025.v" type="int16" uid="6025" uid_parent="root"/>
+  <Control _name="count (-1) 6026" outputs="value:6026.v" type="int64" uid="6026" uid_parent="root"/>
+  <Node _name="TDMS Advanced Synchronous Read" uid="4390" uid_parent="root" inputs="data type:6025.v,count (-1):6026.v,error in (no error):4380.error out,tdms file:4380.tdms file out" outputs="error out:4390.error out,data:,tdms file out:4390.tdms file out,read process finished?:"/>
+  <Control _name="channel name in 6027" outputs="value:6027.v" type="string" uid="6027" uid_parent="root"/>
+  <Control _name="group name in 6028" outputs="value:6028.v" type="string" uid="6028" uid_parent="root"/>
+  <Control _name="from (0: start) 6029" outputs="value:6029.v" type="uint16{start,end}" uid="6029" uid_parent="root"/>
+  <Control _name="offset (0) 6030" outputs="value:6030.v" type="int64" uid="6030" uid_parent="root"/>
+  <Node _name="TDMS Set Next Read Position" uid="4400" uid_parent="root" inputs="channel name in:6027.v,group name in:6028.v,error in (no error):4390.error out,from (0: start):6029.v,offset (0):6030.v,tdms file:4390.tdms file out" outputs="error out:4400.error out,tdms file out:4400.tdms file out"/>
+  <Control _name="samples per channel 6031" outputs="value:6031.v" type="uint32" uid="6031" uid_parent="root"/>
+  <Control _name="data type 6032" outputs="value:6032.v" type="uint32" uid="6032" uid_parent="root"/>
+  <Control _name="data layout (0:non-interleaved) 6033" outputs="value:6033.v" type="uint16{non-interleaved,interleaved}" uid="6033" uid_parent="root"/>
+  <Control _name="channel name(s) 6034" outputs="value:6034.v" type="array{string}" uid="6034" uid_parent="root"/>
+  <Control _name="group name (Untitled) 6035" outputs="value:6035.v" type="string" uid="6035" uid_parent="root"/>
+  <Node _name="TDMS Set Channel Information" uid="4410" uid_parent="root" inputs="samples per channel:6031.v,data type:6032.v,data layout (0:non-interleaved):6033.v,error in (no error):4400.error out,channel name(s):6034.v,group name (Untitled):6035.v,tdms file:4400.tdms file out" outputs="error out:4410.error out,tdms file out:4410.tdms file out"/>
+  <Control _name="timeout (5 s) 6036" outputs="value:6036.v" type="double" uid="6036" uid_parent="root"/>
+  <Control _name="max write size 6037" outputs="value:6037.v" type="uint32" uid="6037" uid_parent="root"/>
+  <Control _name="data type 6038" outputs="value:6038.v" type="uint32" uid="6038" uid_parent="root"/>
+  <Control _name="pre-allocate? (F) 6039" outputs="value:6039.v" type="bool" uid="6039" uid_parent="root"/>
+  <Control _name="max asynchronous writes (4) 6040" outputs="value:6040.v" type="uint32" uid="6040" uid_parent="root"/>
+  <Node _name="TDMS Configure Asynchronous Writes" uid="4420" uid_parent="root" inputs="timeout (5 s):6036.v,max write size:6037.v,data type:6038.v,pre-allocate? (F):6039.v,error in (no error):4410.error out,max asynchronous writes (4):6040.v,tdms file:4410.tdms file out" outputs="error out:4420.error out,tdms file out:4420.tdms file out"/>
+  <Control _name="data layout (0:decimated) 6041" outputs="value:6041.v" type="uint16{decimated,interleaved}" uid="6041" uid_parent="root"/>
+  <Control _name="group name in (Untitled) 6042" outputs="value:6042.v" type="string" uid="6042" uid_parent="root"/>
+  <Control _name="channel name(s) in (Untitled) 6043" outputs="value:6043.v" type="string" uid="6043" uid_parent="root"/>
+  <Control _name="data 6044" outputs="value:6044.v" type="array{int32}" uid="6044" uid_parent="root"/>
+  <Node _name="TDMS Write" uid="4430" uid_parent="root" inputs="tdms file:4420.tdms file out,data layout (0:decimated):6041.v,group name in (Untitled):6042.v,channel name(s) in (Untitled):6043.v,data:6044.v,error in (no error):4420.error out" outputs="tdms file out:4430.tdms file out,group name out:,channel name(s) out:,error out:4430.error out"/>
+  <Control _name="property values 6045" outputs="value:6045.v" type="double" uid="6045" uid_parent="root"/>
+  <Control _name="property names 6046" outputs="value:6046.v" type="string" uid="6046" uid_parent="root"/>
+  <Control _name="channel name 6047" outputs="value:6047.v" type="string" uid="6047" uid_parent="root"/>
+  <Control _name="group name 6048" outputs="value:6048.v" type="string" uid="6048" uid_parent="root"/>
+  <Node _name="TDMS Set Properties" uid="4440" uid_parent="root" inputs="property values:6045.v,property names:6046.v,error in (no error):4430.error out,channel name:6047.v,group name:6048.v,tdms file:4430.tdms file out" outputs="error out:4440.error out,channel name out:,group name out:,tdms file out:4440.tdms file out"/>
+  <Control _name="data type 6049" outputs="value:6049.v" type="int32" uid="6049" uid_parent="root"/>
+  <Control _name="property name 6050" outputs="value:6050.v" type="string" uid="6050" uid_parent="root"/>
+  <Control _name="channel name 6051" outputs="value:6051.v" type="string" uid="6051" uid_parent="root"/>
+  <Control _name="group name 6052" outputs="value:6052.v" type="string" uid="6052" uid_parent="root"/>
+  <Node _name="TDMS Get Properties" uid="4450" uid_parent="root" inputs="data type:6049.v,property name:6050.v,error in (no error):4440.error out,channel name:6051.v,group name:6052.v,tdms file:4440.tdms file out" outputs="error out:4450.error out,channel name out:,group name out:,tdms file out:4450.tdms file out,property value:,found:"/>
+  <Control _name="offset (0) 6053" outputs="value:6053.v" type="int64" uid="6053" uid_parent="root"/>
+  <Control _name="count (-1: all) 6054" outputs="value:6054.v" type="int64" uid="6054" uid_parent="root"/>
+  <Control _name="group name in 6055" outputs="value:6055.v" type="string" uid="6055" uid_parent="root"/>
+  <Control _name="channel name(s) in 6056" outputs="value:6056.v" type="array{string}" uid="6056" uid_parent="root"/>
+  <Control _name="data type 6057" outputs="value:6057.v" type="array.2{double}" uid="6057" uid_parent="root"/>
+  <Control _name="return channels in file order? (F) 6058" outputs="value:6058.v" type="bool" uid="6058" uid_parent="root"/>
+  <Node _name="TDMS Read" uid="4460" uid_parent="root" inputs="tdms file:4450.tdms file out,offset (0):6053.v,count (-1: all):6054.v,group name in:6055.v,channel name(s) in:6056.v,error in (no error):4450.error out,data type:6057.v,return channels in file order? (F):6058.v" outputs="tdms file out:4460.tdms file out,group name out:,channel name(s) out:,data:,end of file?:,error out:4460.error out"/>
+  <Node _name="TDMS Close" uid="4470" uid_parent="root" inputs="error in (no error):4460.error out,tdms file:4460.tdms file out" outputs="error out:4470.error out,file path out:"/>
+  <Node _name="Unbundle By Name" uid="4480" uid_parent="root" fields="code" inputs="input cluster:4470.error out" outputs="code:4480.code"/>
+  <Indicator _name="code" inputs="value:4480.code" type="int32" uid="4490" uid_parent="root" value="0"/>
+</VI>

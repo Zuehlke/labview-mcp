@@ -1,0 +1,16 @@
+<VI _name="DotNetPropertyTimer.vi" description="A .NET Property Node written and read, and void Invoke Nodes: a System.Timers.Timer constructed with an interval, Interval written, Start() called, Interval and Enabled read, Stop() called. Enabled reads true only if Start reached the timer.">
+  <FreeLabel comment="Set, start and read a .NET timer" uid="4300" uid_parent="root"/>
+  <Control _name="interval" type="double" value="1000" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="new interval" type="double" value="250" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Constructor Node" target="Timer" type="{DotNet}{System.Timers.Timer, System, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089}" overload="1" signature="System.Double" inputs="error in (no error):,interval:4200.v" outputs="new reference:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" type="{DotNet}" fields="write+Interval" dotnet="System.Double" inputs="reference:4210.r,error in (no error):4210.e,Interval:4201.v" outputs="reference out:4211.r,error out:4211.e" uid="4211" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{DotNet}" target="Start" overload="3" returns="System.Void" inputs="reference:4211.r,error in (no error):4211.e" outputs="reference out:4212.r,error out:4212.e,Start:" uid="4212" uid_parent="root"/>
+  <Node _name="Property Node" type="{DotNet}" fields="read+Interval,read+Enabled" dotnet="System.Double;System.Boolean" inputs="reference:4212.r,error in (no error):4212.e" outputs="reference out:4213.r,error out:4213.e,Interval:4213.i,Enabled:4213.en" uid="4213" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{DotNet}" target="Stop" overload="4" returns="System.Void" inputs="reference:4213.r,error in (no error):4213.e" outputs="reference out:4214.r,error out:4214.e,Stop:" uid="4214" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4214.r,error in (no error):4214.e" outputs="error out:4215.e" uid="4215" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4215.e" outputs="status:4216.s,code:4216.c" uid="4216" uid_parent="root"/>
+  <Indicator _name="read interval" type="double" value="0" inputs="value:4213.i" uid="4238" uid_parent="root"/>
+  <Indicator _name="enabled" type="bool" value="false" inputs="value:4213.en" uid="4239" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="true" inputs="value:4216.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="-1" inputs="value:4216.c" uid="4241" uid_parent="root"/>
+</VI>

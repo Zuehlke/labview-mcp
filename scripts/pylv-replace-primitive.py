@@ -118,6 +118,11 @@ class Edit:
         self.bd_tree = ET.parse(self.bd_path)
         self.bd = self.bd_tree.getroot()
         self.bundle = lvheap.Bundle(main_xml)
+        # the main XML as pylabview wrote it, for WRITING: lvheap.Bundle is a read-only view that
+        # rewrites raw types for reading (a TLS configuration refnum, RefType 36, inline; sets and
+        # maps; labels decoded) - saved back, pylabview lost their bytes and LabVIEW refused to load
+        # the VI (load error 1, t243/t250/t252 of the branch acceptance project, 2026-12-10)
+        self.main_raw = ET.parse(main_xml).getroot()
         names, _ = aixml2vi.load_names()
         self.from_name, self.to_name = spec.get("from") or "", spec.get("to") or ""
         self.from_rid, self.to_rid = names.get(self.from_name), names.get(self.to_name)
@@ -191,16 +196,16 @@ class Edit:
                 el.text = dst_index
         self.stamp()
         self.bd_tree.write(self.bd_path, encoding="utf-8", xml_declaration=True)
-        ET.ElementTree(self.bundle.main).write(self.main_xml, encoding="utf-8", xml_declaration=True)
+        ET.ElementTree(self.main_raw).write(self.main_xml, encoding="utf-8", xml_declaration=True)
         return {"from": self.from_rid, "to": self.to_rid, "fromBefore": len(found), "toBefore": to_before,
                 "matches": [self.position(n) for n in found], "replaced": len(targets)}
 
     def stamp(self):
-        ins = self.bundle.main.find("LVSR/Section/Instrument")
+        ins = self.main_raw.find("LVSR/Section/Instrument")
         if ins is not None:
             ins.set("InStBit13", "1")
             ins.set("Signature", "%032x" % random.getrandbits(128))
-        guid = self.bundle.main.find("RTSG/Section/Guid")
+        guid = self.main_raw.find("RTSG/Section/Guid")
         if guid is not None:
             guid.text = "%032x" % random.getrandbits(128)
 

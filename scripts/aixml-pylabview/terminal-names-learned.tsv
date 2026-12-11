@@ -37,10 +37,8 @@ primResID	node	parmIndex	terminal
 1086	DataSocket Read	6	wait for updated value (T)
 1086	DataSocket Read	8	error in (no error)
 1086	DataSocket Read	9	ms timeout (10000)
-1087	DataSocket Write	1	connection out
 1087	DataSocket Write	10	data
 1087	DataSocket Write	11	connection in
-1087	DataSocket Write	3	timed out
 1087	DataSocket Write	8	error in (no error)
 1087	DataSocket Write	9	ms timeout (0)
 1087	DataSocket Write	out	error out
@@ -577,8 +575,6 @@ primResID	node	parmIndex	terminal
 2452	Insert Into Set	3	set out
 2453	Remove From Set	10	element
 2453	Remove From Set	11	set in
-2453	Remove From Set	2	set out
-2453	Remove From Set	3	not included?
 2454	Element of Set?	10	element
 2454	Element of Set?	11	set
 2454	Element of Set?	3	found?
@@ -860,8 +856,6 @@ primResID	node	parmIndex	terminal
 9140	IrDA Create Listener	3	listener ID
 9140	IrDA Create Listener	8	error in (no error)
 9140	IrDA Create Listener	out	error out
-9141	IrDA Discover	2	number of devices
-9141	IrDA Discover	3	device list
 9141	IrDA Discover	8	error in (no error)
 9141	IrDA Discover	out	error out
 9142	IrDA Open Connection	10	remote device id
@@ -871,15 +865,11 @@ primResID	node	parmIndex	terminal
 9142	IrDA Open Connection	9	timeout ms (60000)
 9142	IrDA Open Connection	out	error out
 9151	Bluetooth Create Listener	10	uuid
-9151	Bluetooth Create Listener	2	listener ID
-9151	Bluetooth Create Listener	3	channel
 9151	Bluetooth Create Listener	6	service description
 9151	Bluetooth Create Listener	7	address
 9151	Bluetooth Create Listener	8	error in (no error)
 9151	Bluetooth Create Listener	out	error out
 9152	Bluetooth Discover	10	time limit ms (10000)
-9152	Bluetooth Discover	2	number of devices
-9152	Bluetooth Discover	3	device list
 9152	Bluetooth Discover	8	error in (no error)
 9152	Bluetooth Discover	out	error out
 9153	Bluetooth Open Connection	10	channel (0)
@@ -892,3 +882,4 @@ primResID	node	parmIndex	terminal
 9154	Get Drag Drop Data	6	error in (no error)
 9154	Get Drag Drop Data	8	type
 9154	Get Drag Drop Data	9	data name
+8067	Get Volume Info	4	sector size (bytes)

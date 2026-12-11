@@ -47,10 +47,19 @@ internal static class PrimitiveTerminalNames
             var seen = r.Length > 2 && int.TryParse(r[2], out var s) ? s : 0;
             if (!ridOf.TryGetValue(name, out var have) || seen > have.Seen) ridOf[name] = (r[0], seen);
         }
+        // LabVIEW's own names (labview.rsc, block DNm#; learn_primitives.py), last and only where a
+        // prim part exists - as aixml2vi.load_names reads them: DNm# names node classes too
+        foreach (var r in Rows(Extra(extrasDirectory, "primitive-names-labview.tsv")))
+        {
+            if (r.Length < 2 || r[0].Length == 0 || !r[0].All(char.IsDigit)) continue;
+            if (!File.Exists(Path.Combine(extrasDirectory!, "parts", "prim__" + r[0] + ".xml"))) continue;
+            ridOf.TryAdd(Unescape(WebUtility.HtmlDecode(r[1])), (r[0], 0));
+        }
         var byRid = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var r in Rows(terminalNames)
                      .Concat(Rows(Extra(extrasDirectory, "terminal-names-learned.tsv")))
-                     .Concat(Rows(Extra(extrasDirectory, "terminal-names-extra.tsv"))))
+                     .Concat(Rows(Extra(extrasDirectory, "terminal-names-extra.tsv")))
+                     .Concat(Rows(Extra(extrasDirectory, "terminal-names-labview.tsv"))))
         {
             if (r.Length < 4 || r[0].Length == 0 || !r[0].All(char.IsDigit)) continue;
             if (!byRid.TryGetValue(r[0], out var set)) byRid[r[0]] = set = new(StringComparer.Ordinal);

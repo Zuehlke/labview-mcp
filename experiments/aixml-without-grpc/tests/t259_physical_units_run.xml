@@ -1,0 +1,14 @@
+<VI _name="UnitsRun.vi" description="Numerics with physical units composed and run - double{m}, double{m^2}, double{m^-3 kg}, double{Cdeg}, double{s} and double{m s^-1} on controls, a constant and indicators, through Multiply and Divide. Values are held in SI base units, and the unit label shows the AIXML unit (2026-12-10).">
+  <FreeLabel comment="Units multiply and divide" uid="4300" uid_parent="root"/>
+  <Control _name="length" type="double{m}" value="2" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="width" type="double{m}" value="3" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="Multiply" inputs="x:4201.v,y:4202.v" outputs="x*y:4210.a" uid="4210" uid_parent="root"/>
+  <Indicator _name="area" type="double{m^2}" value="0" inputs="value:4210.a" uid="4211" uid_parent="root"/>
+  <Control _name="density" type="double{m^-3 kg}" value="1000" outputs="value:4220.v" uid="4220" uid_parent="root"/>
+  <Indicator _name="density out" type="double{m^-3 kg}" value="0" inputs="value:4220.v" uid="4221" uid_parent="root"/>
+  <Control _name="temp" type="double{Cdeg}" value="300" outputs="value:4230.v" uid="4230" uid_parent="root"/>
+  <Indicator _name="temp out" type="double{Cdeg}" value="0" inputs="value:4230.v" uid="4231" uid_parent="root"/>
+  <Control _name="time" type="double{s}" value="1.5" outputs="value:4240.v" uid="4240" uid_parent="root"/>
+  <Node _name="Divide" inputs="x:4201.v,y:4240.v" outputs="x/y:4241.v" uid="4241" uid_parent="root"/>
+  <Indicator _name="speed" type="double{m s^-1}" value="0" inputs="value:4241.v" uid="4242" uid_parent="root"/>
+</VI>

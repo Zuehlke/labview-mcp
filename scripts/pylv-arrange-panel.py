@@ -163,6 +163,11 @@ class Arrange:
     def __init__(self, main_xml):
         self.main_xml = main_xml
         self.bundle = lvheap.Bundle(main_xml)
+        # the main XML as pylabview wrote it, for WRITING: lvheap.Bundle is a read-only view that
+        # rewrites raw types for reading (a TLS configuration refnum, RefType 36, inline; sets and
+        # maps; labels decoded) - saved back, pylabview lost their bytes and LabVIEW refused to load
+        # the VI (load error 1, t243/t250/t252 of the branch acceptance project, 2026-12-10)
+        self.main_raw = ET.parse(main_xml).getroot()
         base = os.path.splitext(os.path.basename(main_xml))[0]
         self.fp_path = os.path.join(os.path.dirname(os.path.abspath(main_xml)), base + "_FPHb.xml")
         self.fp_tree = ET.parse(self.fp_path)
@@ -316,7 +321,7 @@ class Arrange:
         win = aixml2vi.read_panel_window(self.fp)
         if win is None or "scrollBars" not in win:
             raise Refusal("panelWindow", "the panel shows one scroll bar only; its size is not known")
-        aixml2vi.set_panel_window(self.fp, self.bundle.main, geo)
+        aixml2vi.set_panel_window(self.fp, self.main_raw, geo)
         sb = aixml2vi.WINDOW_SCROLL_BAR if win["scrollBars"] else 0
         rect = lvheap.fmt_bounds((keep[0], keep[1], keep[0] + panel["height"] + sb, keep[1] + panel["width"] + sb))
         self.fp.find("pBounds").text = rect
@@ -324,7 +329,7 @@ class Arrange:
 
     def save(self):
         self.fp_tree.write(self.fp_path, encoding="utf-8", xml_declaration=True)
-        ET.ElementTree(self.bundle.main).write(self.main_xml, encoding="utf-8", xml_declaration=True)
+        ET.ElementTree(self.main_raw).write(self.main_xml, encoding="utf-8", xml_declaration=True)
 
 
 def main(argv):

@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/2416" source="donor_2416.vi"><types><TypeDesc Type="LVVariant" Format="inline" /><TypeDesc Type="LVVariant" Format="inline" /></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>4</objFlags>
+        <termList elements="2">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(10, 0, 21, 13)</termBounds>
+              <primIndex>574</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(0, 0, 10, 13)</termBounds>
+              <primIndex>574</primIndex>
+              <parmIndex>1</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>2416</primResID>
+        <primIndex>574</primIndex>
+        </SL__arrayElement>
+      </heap></part>

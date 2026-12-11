@@ -3545,6 +3545,379 @@ flavors are TYPED now but stay refused on a wire until a test measures them. The
 suite passed afterwards (t133, t136 and t138, the live-event tests, failed once under the
 sweep's full CPU load and passed alone).
 
+### Refnum kinds: BARE refnums are data, and learned (2026-12-10)
+
+**Symptom**: a user reported the TLS functions unsupported, the same day TCP (#197) and UDP (#192)
+had needed their fixes. NI's own `Connect to TLS Server.vi`, read and composed again, was refused:
+`net '856.immutable TLS configuration' carries a Refnum.36, which no composed wire has carried
+yet`. The TLS primitives (1730-1741) had their parts, terminal names and exact hotpoints already;
+what was missing was the TLS CONFIGURATION refnum - RefType 36, past the end of pylabview's
+`REFNUM_TYPE` (it stops at 34, TDMSFile). The TLS CONNECTION is a TCPNetConn and was admitted.
+
+**What a refnum family needed until then**, each a special case in code: a type literal in
+`type_tree` and in the reader, a `DDO_OF_KEY` entry, an entry in `unverified_wire_type`'s list,
+and parts for control, indicator and constant harvested from some NI VI that happened to hold
+one. Now a BARE kind - a Refnum with nothing nested, no Ident, no TypeName - is one row of
+`scripts/aixml-pylabview/parts/refnum-kinds.json`: `literal` (AIXML `ref{<literal>}`),
+`refType` (pylabview's spelling, a name or the bare number), `lvName` (LabVIEW's own class,
+`TD<lvName>Imp` in `tdcore_26_3.dll` - `TLSNetworkConfigRefnum`, so `ref{TLSNetworkConfig}`),
+`wire`/`type` (the suite tests) and `evidence`. One code path reads and composes every row; a row
+without `wire` is still REFUSED on a wire - an unmeasured family ended LabVIEW without a word
+(nisysapi, t225), so measuring stays the gate. TCPNetConn and UDPNetConn moved there.
+
+**A refnum past pylabview's enum was not writable either.** pylabview keeps one it READS raw
+(`Format="bin"`: the RefType u16 and the Pascal label, nothing between - `00 24` + `TLS
+configuration` in NI's example), and from an inline TypeDesc it wrote a descriptor LabVIEW
+refused: `ConstructEltTD(): type code 108 is invalid`, the VI not loaded (no ExecState).
+`lvheap.TypeTable` writes a numbered bare refnum raw as LabVIEW does, `Bundle` reads one back
+inline (`RefType="36"`); a raw refnum with anything else in its body stays raw.
+
+**Learning a kind** - `experiments/aixml-without-grpc/learn_refnum_kind.py <literal> [--write]`,
+LabVIEW running, nothing hand-written:
+1. From the prim parts it finds the kind's CREATORS (an output of the kind and no input), its
+   PASS-THROUGHS and its CLOSERS (an input and no output; TCP and UDP close with a pass-through,
+   taken by its name). Terminal direction is the term dco's `objFlags & 1`, names from the
+   learned tables.
+2. WIRE: creator -> each pass-through that keeps the chain executable (one that requires an input
+   is left out: Add Trusted Certificate needs its certificate) -> closer, the error chain through.
+   Composed with `AIXML2VI_ADMIT_REFNUM`, loaded, run, no `Insane` line, no DWarn outside
+   `EXPECTED_DWARNS` - as a 2026 AND a 2025 file.
+3. TYPE: with no part of its own, LabVIEW CREATES the objects. The creator and the closer are
+   each composed alone, a generated VI Server helper takes `Terminals[i]` of the only node in
+   `Nodes[]` and calls `{LV.Terminal}` Create Indicator / Create Control / Create Constant, saves,
+   and `harvest_parts.py` cuts the three parts from LabVIEW's save. `Terminals[]` follows the
+   part's termList order (New TLS Configuration's output at 1). A first attempt RETYPED another
+   kind's part and let LabVIEW save it: LabVIEW kept that kind's glyph (TCP's ImageResID -7094,
+   rsrcID 3407 on a TLS control) - its own is -2109, rsrcID 3489. The type probe is then composed
+   from the harvested parts and must pass step 2's checks.
+4. `--write`: the parts into `parts/`, the wire probe and the type probe as the next two suite
+   tests, `wire`, `type` and `evidence` into the registry.
+
+**Measured for TLSNetworkConfig** (t242, t243): New TLS Configuration -> Make TLS Configuration
+Immutable -> Close TLS Configuration, error 0, executable with no unexpected DWarn as 2026 and
+2025 files; control, indicator and constant load. NI's `Connect to TLS Server.vi`, read and
+composed again: executable. `TLS Client and Server with Self-Signed Server Certificate.vi`, read
+and composed again beside the example's `.pem` files: ran a TLS handshake over localhost, `data
+received by client` `foo`, `sent data matches received data?` true. That example also has a
+comment STARTING with a NUL, which the reader carries as `\00`; the composer wrote it raw into
+the heap XML and pylabview refused the file as not well-formed - `escape_heap_control_chars`
+writes it as pylabview does, `&#x00;`.
+
+**Seven more kinds learned the same day** (t245-t256), each wire run as a 2026 and a 2025 file:
+`ref{DataSocket}` (DataSocket Open -> Read -> Close, error 54 for the empty URL),
+`ref{TDMSFile}` (-68001), `ref{ByteStream}` - the FILE refnum, Open/Create/Replace File ->
+Close File (1430) - `ref{Occurrence}` (no error chain: judged by load, run and log),
+`ref{PythonSession}` (RefType 35, 1664 with no Python named) and `ref{MATLABSession}` (RefType 37,
+1732). TDMSFile, ByteStream and Occurrence were wire types of `unverified_wire_type`'s list since
+t109, t147 and t226 - only their LITERAL was missing: a TDMS, file or occurrence refnum on a
+panel or as a constant was refused, so 33 TDMS functions, 13 file functions and 3 occurrence
+functions could not be wired from a control. Two learner fixes came with them: a creator that
+REQUIRES an input (DataSocket Open's URL, Open Python Session) broke the bare probe - each other
+input now gets a control of its own type when the bare probe fails; and the closer is the one
+that carries `error out` (Refnum to Path and Set Occurrence were picked and left the probe
+nothing to read). `IrdaNetConn` and `BluetoothCon` were NOT learned by the script: they close through Close
+Connection, the primitive TCP shares (1713, its part typed TCPNetConn), which the learner does not
+find among the kind's own parts. They were measured by hand the same day (t262, t263): Open
+Connection with EVERY input wired (an unwired `service name`/`remote device id`, or `address`,
+loaded broken; the parts do not mark them required) -> indicator -> Close Connection, and a control
+and a constant into Close - error 58 / 54 with no device, 1 for the empty refnum. The indicator and
+control parts came from `learn_templates.py --panel` (LabVIEW's Create Indicator/Control on Open and
+Close Connection), the constants from `{LV.ControlTerminal}` Create Constant on a composed control.
+The same `--panel` route, and `{LV.Control}` `Indicator` = false on a composed indicator, gave the
+extended-precision complex control and indicator: To Single and To Extended Precision Complex
+verify wired.
+
+### Physical units composed (2026-12-10)
+
+**Symptom**: `type 'double{m^-3 kg}' is not composable yet` - the reader had spelt numerics with a
+unit since 2026-10-15, the composer refused them. NI's Map Collection example holds densities in
+`kg/m^3`, and every prim part cut from a VI with units (Greater?, Subtract, Multiply, the user
+event functions, Cast Unit Bases) carried the unit into the palette sweep's wired probe.
+
+`type_tree` writes `double{...}` (and `single`, `int32`, `int16`) as the `Unit` type with one
+`PhysUnit` per base - `Val1` the base (2 s, 3 m, 4 kg, 6 temperature, as the reader reads them),
+`Val2` the exponent as a u16 - and only for bases the reader has measured; anything else stays
+refused. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
+`double{m^2}`, `double{m^-3 kg}`, `double{Cdeg}`, `double{s}`, `double{m s^-1}` through Multiply and
+Divide, executable, `area` 6 for 2 m x 3 m and `speed` 1.333 for 2 m / 1.5 s; NI's `Numeric with
+Units.vi` read and composed again loads executable.
+
+- **The value is in SI base units**, flattened as the plain number (the Map example's constant
+  `9.9999999999999995e-07` is 1 mg/L as kg m^-3) - VI Server reads it back in base units too.
+- **The unit label (part 65) is written** as the AIXML unit: the parts are cut from NI's Numeric
+  with Units.vi and carried `"ft"`, which showed a composed metre control in feet. LabVIEW
+  kept `m^2`, `m^-3 kg`, `s^-1 m` and, for temperature, `K`, `degC` and `Cdeg` alike through its
+  own save; the composer writes `K`, the base the value is held in. `Cdeg` stays only the TYPE's
+  spelling, as NI's export writes it.
+- Not measured: a unit inside an array or cluster element, and bases other than the four.
+
+### Fixed point with its word lengths (2026-12-10)
+
+**Symptom**: `type 'fixed' is not composable yet` on To Fixed-Point and the six fixed-point
+functions of the Numeric palette. NI's export writes a fixed-point number as `fixed` and drops
+its word lengths, so no composer could rebuild the type; the reader wrote the same.
+
+The literal is now LabVIEW's own notation: `fixed{+/-,16,8}` (sign, word length, integer word
+length), `fixed{+/-,16,8,ov}` with the overflow status, and the reader writes it so. `fixed_type`
+builds the VCTP entry - `DataEncoding` 1 signed, `Field1E`/`Field20` the two lengths, `AllocOv`
+the status, three `Range`s (minimum, maximum, delta), each a mantissa times
+2^(Prop3 - Prop2) with Prop2 its bit length and Prop1 set for a negative one - and it came out
+IDENTICAL to LabVIEW's own `<+/-, 6, 3>`, `<+, 10, 4>` and `<+/-, 32, 16>` (overflow status on).
+A value is written in decimal and stored as the integer value * 2^(WL - IWL) in eight bytes,
+two's complement, plus one flag byte with the overflow status; a value outside the range or not a
+multiple of the delta is rounded or refused, never wrapped.
+
+Measured in LabVIEW 2026 (suite t260): a `fixed{+/-,16,8}` control and constant through Add
+(1.5 + -3.25 = -1.75), To Fixed-Point into `fixed{+,10,4}` (2.7 -> 2.6875, 15.99 -> 15.984375,
+the delta 1/64), To Double Precision Float, Integer to Fixed-Point Cast (96 -> 0.375, -256 -> -1)
+and Fixed-Point to Integer Cast back. The wire gate admits `FixedPoint`.
+
+- **With overflow status** (`fixed{...,ov}`), suite t261: To Fixed-Point saturates 300 into
+  127.99609375 and sets the status, Fixed-Point Overflowed? reads it, Clear resets it, Remove drops
+  it, Include adds it again. The first attempt said "a constant only": a plain control part
+  retyped to `,ov` loaded as `how did we get here without a BDHeap?`, and so did pylabview's
+  UNEDITED round trip of LabVIEW's own such control (part 117, the overflow LED, where the plain
+  one has 119). A byte diff of the two FPHb blocks found it: the control's `StdNumMin`/`Max`/`Inc`
+  are an object (class 551, which pylabview names Time128) whose first field LabVIEW writes with
+  NO bytes (`04 1f`). pylabview read that as content `False`, exported `0` with `Format="hex"`
+  (which its own rebuild refuses as odd hex) and, padded, wrote it back as one byte (`24 1f 00`).
+  The `stdint-empty-field` patches (`tools/pylabview/patches/patches.json`) keep an empty integer
+  field empty; the round trip is then byte-identical and loads. The control and indicator parts
+  are harvested from a VI LabVIEW made (`FixedPoint.ov` in `lvheap.type_key`); a constant takes
+  the plain part.
+- `format=` stays refused on a fixed-point number (`formatNotNumeric`): its number label was not
+  measured.
+
+### Map Get / Replace Value and indexing a map (2026-12-10)
+
+**Symptom**: NI's `Map Collection - Word Counting.vi` read by the reader was refused by the
+composer as `LOST STRUCTURE (diagram node of class Class018D not read x2)`, and with that fixed
+`Unbundle By Name 489: input is Map, not a cluster`.
+
+- **The reader**: `inplace()` reads the In Place pairs of class `decomposeArraySplitNode`,
+  `decomposeVariantNode`, `Class017E` (Variant Attribute Get / Replace) and `Class018D` (Map Get /
+  Replace Value), but the diagram loop skipped only the four older classes and noted the rest
+  as `not read` as well - a note that makes the composer refuse the whole document. The two
+  lists agree now.
+- **The composer** builds the map pair (`add_inplace_map`) from a part cut from that example
+  (`harvest_parts.py` `inplacepair/Class018F`): each half's five terms by position - left `map,
+  value, key, key not found?, default value`, right `map, value, key, key not found?, action` -
+  map, key and default value (left) and map, key, key not found? (right) on the structure's edge;
+  the part's ten types follow the terms, and the `action` enum (`Modify Entry only if found, Add
+  or Modify Entry, Delete Entry`) stays the donor's.
+- **A For Loop indexes a map** into one `cluster{key,value}` per entry, labelled as the map's
+  fields, and a set into its elements. The input-tunnel check turned every indexing input that
+  is no array into a plain tunnel (right for NI's exports that mark a string `index`); maps and
+  sets are exempt now.
+
+Measured: the Word Counting example read, composed and loaded executable; suite t269 counts
+`[a,b,a,c,a]` into a map and lists it as `[a,b,c]` / `[3,1,1]` (three runs). The first run
+reported six `Insane String/Numeric Constant ... owner=Pane` lines on the empty map constant's
+element display; three later runs of the same composition had none - not explained.
+Not done then: Array Split / Replace Subarrays and Waveform Unbundle / Bundle Elements (both done
+the same day, next section) and the two variant pairs - the reader reads them, the composer has no
+builder for them yet.
+
+### Async calls, Python Node, MATLAB nodes, variant pairs, a .NET constructor (2026-12-10)
+
+- **Start / Wait On Asynchronous Call** are Call By Reference nodes with `CBRSaveStyle` 01 / 02 and
+  `JoinCBRTimeout`; parts cut from NI's Asynchronous Call and Collect.vi. Unlike a plain Call By
+  Reference, EVERY slot of the callee's pane has a term (an unused one DCO objFlags `0x40`), and
+  only Start marks its inputs connectable (term objFlags `0x8000`). Suite t272: a strict
+  reference opened with option 0x100, Start with a and b, Wait collects the sum. NI's example
+  round-trips and computes `X + Y = 3`.
+- **Python Node** (`Class0183`): eight fixed rows (session, module path, function name, error),
+  then one `Class0184` argument per 8-px row, each DCO with TWO terms (input 0x8000, output
+  0x20000 pointing back to the DCO); the first is the return value, typed by `return type`.
+  t274 calls `add` and `describe` from `tests\fixtures\lvmcp_py_node.py` on a 32-bit Python
+  3.11 (`42`, `widget x41`); NI's PythonNode_AddTwoIntegers.vi round-trips and answers 42. The
+  suite has a `{fixtures}` placeholder for such paths since this day.
+- **Call MATLAB Function** (`Class0193` / `Class0194`) is the Python Node's layout with the source
+  file path as its one named row; one builder serves both (`SESSION_CALL_NODES`). **MATLAB
+  script** needed its `NSCR` link (Node To Script, matscript.dll) in LIbd: pylabview raised
+  NotImplementedError on it, so LIbd stayed raw on read and no composed script node carried it -
+  the reason it was refused ("Script support DLL not found"). The `nscr-link` patch
+  (tools/pylabview/patches) reads and writes it: BasicLinkSaveInfo, SEVEN bytes `00 00 82 00 00
+  00 00` kept as read (after the empty path, the flag ends at byte 50 - neither 12 nor 11 bytes
+  fitted), then the offset list; NI's example rebuilds byte-identical there. MATLAB is not
+  installed here, so t275 and t276 prove load, run and the error path (1732 from Open MATLAB
+  Session passed through; the script node's error out set), NOT a MATLAB call.
+- **Variant Attribute Get / Replace** (`Class0180`) and **Variant To / From Element**
+  (`variantPoserInterface`) go by position (`INPLACE_POSITIONAL`); the attribute comes out as a
+  variant, the element in the type of the `type` wire. t277 nests them as NI's Lookup Or Add
+  Variant Attribute.vi does and increments an attribute in place (5 -> 6); both of NI's subVIs
+  compose and load executable.
+- **Array Split** with SEVERAL split points: each one more `split length` term on the edge (with
+  its outer term, both naming one DCO) and one more subarray inside, 8 px a row, the half 8 px
+  taller (NI's Colored Gaussian Noise Generation.vi, which now composes and loads). t278: three
+  subarrays, head x10 and tail x100.
+- **Automation Open** with an ActiveX refnum OF ONE INTERFACE: `ref{ActiveX}{01=<type library>;
+  02=<coclass>;04=<interface>;kind=<Field24>}`, the GUIDs as pylabview spells VCTP's `AutoRef`
+  items (NI's Excel - Write Table.vi: Excel._Application has 01, 02 and 04, Field24 2; a
+  Workbook from Add only 01 and 04, Field24 5); the reader writes it back, a bare `ref{ActiveX}`
+  stays refused. Constants and Automation Open need no link: t279 opens the Scripting Runtime's
+  FileSystemObject and closes it with no error, and the same file with one digit of the coclass
+  changed answers -2147221164 (class not registered) - so the object is really created. NI
+  lists the type library in `AXVT` (LIvi) and `AXDT` (LIbd, offsets of the ActiveX Property
+  and Invoke Nodes only). ActiveX Property and Invoke Nodes compose since 2026-12-11 ("not
+  composable yet" until then; section below): LabVIEW's resave of a composed Dictionary VI
+  writes neither AXVT nor AXDT, and the composer writes none.
+- **.NET Constructor Node** - the type is spelled `ref{DotNet}{<assembly-qualified name>}`
+  (VCTP keeps the Version zeroed), the overload is `methCode`, the index in .NET's
+  `Type.GetConstructors()` (2 for PerformanceCounter(string, string, string), checked against
+  .NET's own order), and NI holds a `DNVA` link per assembly in LIvi (none for mscorlib). This
+  paragraph said "NOT composable" until 2026-12-11: composed, every invokeItem loaded `{size}`
+  insane, a FATAL DAbort, once an output was wired. Composable since; see the section below.
+
+### .NET Constructor Node and Register Event Callback composable (2026-12-11)
+
+- **The constructor's insanity was `oMId`.** The node's `oMId` is the CONSOLIDATED index of the
+  class's bare refnum type in the VI's VCTP, as on a property or invoke node (`_om_id`). The part
+  carried NI's `0006` - in NI's Task Monitor the bare PerformanceCounter refnum - and in every
+  composed VI index 6 was some other type. LabVIEW's own save of a composed, unwired constructor
+  showed it: `oMId` rewritten to the class's index, and its Error List read "Constructor Node:
+  Invalid constructor" (the unwired node had looked clean because LabVIEW checks it only with an
+  output wired). With `oMId` computed, StringBuilder(Int32) runs and a negative capacity
+  answers .NET's error 1172 (t280); PerformanceCounter(String, String, String) likewise, an
+  unknown category 1172 (t281).
+- What the bisection of 2026-12-10 had excluded stays excluded: font table, LVSR flags, uids,
+  compiled code, terminal labels. A detour: a BDEx block whose count did not match the LIbd
+  records made the insanity vanish - because LabVIEW then does not load the diagram at all
+  ("error of type 200" in exec state, see `typedef-constants.md` section 3c). A sane-looking
+  probe must be checked with `lvai_exec_state` before its sanity counts.
+- The donor's own types are no longer registered (they stayed in the VI's type list unused),
+  and the reader writes the class, `overload` and `signature` back (round trip of t281 composed).
+- **A private assembly** (PublicKeyToken=null) is linked by its FILE, as NI's Passing Data to a
+  .NET Event Callback.vi holds EventExample.DLL: DNVA in LIvi with the real version, the absolute
+  path and the path relative to the VI, and DNDA in LIbd listing the objects that use it (the
+  Constructor Node and the event source row of Register Event Callback). The composer looks for
+  `<name>.dll` beside the VI and in the search folders and refuses without it. A GAC assembly
+  keeps the old DNVA (path empty) and no DNDA, as NI's Task Monitor holds System.
+- **Register Event Callback** (eventRegCallback, part from NI's Passing Data to a .NET Event
+  Callback.vi): the callback refnum pair, the error pair, then one row each for the event source,
+  the callback VI's reference and the user parameter. WHICH event is the source row's LABEL - the
+  event's name on a copy of the source's refnum type - spelled `event="EventHappened"` in AIXML
+  (the reader writes it). The other rows take the wires' types: a strictly typed VI refnum into
+  `VI Ref`, anything into the user parameter (labelled with its terminal name). `oMId` names the
+  source's class. Suite t282 composes it INTO a copy of NI's `Dot NET` example folder (selftest
+  `inFolder`), registers EventHappened with NI's callback VI and the Meter knob's reference,
+  unregisters and closes: no error. Since the .NET Property Node (next section) t282 also WRITES
+  DoubleValue between register and unregister, and the Meter knob reads the written value - the
+  event reached NI's callback (this said "NOT measured: that the event reaches the callback" until
+  then). Not measured: an ActiveX event source (admitted, untested), and a node without a user
+  parameter (refused). A .NET refnum composes on a WIRE only: as a
+  panel control or a constant it is still refused ("no data object for type Refnum").
+- t282 logs one DWarn on load, "Could not find space in ReferenceList". It is the KNOB, not the
+  node: a composed knob (stdKnob, meter look) with a control reference logs it alone, the knob
+  without a reference and a plain numeric with one do not, and NI's example loads clean. The
+  knob part differs from NI's in image resource ids and part flags; not resolved. t282 names the
+  DWarn in expect.json `knownDwarns`.
+
+### .NET and ActiveX Property and Invoke Nodes composable (2026-12-11)
+
+- **.NET** (`type="{DotNet}"`, parts from NI's Passing Data to a .NET Event Callback.vi and
+  Calling a Private .NET Assembly.vi): the class is the wire's into `reference`, `oMId` names it
+  as on the Constructor Node. A property row is a propItem with a dnetItemInfo (the field's .NET
+  type, ObjMgrFlags 01 written, 02 read) and a propItemInfo (`omidTypeDesc` a VoidBlock around the
+  bare class refnum, the data type, the name; .NET has no PropItemCode). AIXML names each field's
+  type: `fields="write+Interval" dotnet="System.Double"` (`;` between fields). An invoke node is a
+  method row (a Void item labelled with the method, its dnetItemInfo the return type) beside the
+  return item, then an input / Void pair per parameter, 16 px apart: `target="Next" overload="1"
+  signature="System.Int32;System.Int32" returns="System.Int32"`. `overload` is the method's
+  `methCode`, its index in .NET's `GetMethods()` WITHOUT property accessors and events
+  (IsSpecialName); `System.Void` for no return. A class type is its assembly-qualified name.
+  Measured: System.Random(42).Next(0, 100) answers .NET's 66 (t283); a System.Timers.Timer's
+  Interval written, Start(), Interval and Enabled read, Stop() (t284); the event of t282. Static
+  members (no reference wired) are refused.
+- **ActiveX** (`type="{ActiveX}"`, parts from NI's Excel - Write Table.vi): AIXML names the
+  member only. Its DISPID (`methCode`, `PropItemCode`), kind and types come from the interface's
+  registered TYPE LIBRARY - the refnum's items 01 and 04 - read by `ax-typelib.ps1` (ITypeLib
+  over COM, the highest registered version, the dual interface's vtable half walked through its
+  bases for lcid, retval and the parameter count). VARTYPE -> LabVIEW: BSTR string, VARIANT_BOOL
+  boolean, VARIANT variant, an enum int32, a pointer to an interface an ActiveX refnum of it, a
+  coclass its DEFAULT interface (Workbooks.Open's Workbook* is `_Workbook`, items 01/04 only, as
+  NI's file holds it), a pointer to a scalar (VARIANT* Key) by reference as that scalar.
+- The flags, from NI's three ActiveX examples and LabVIEW's resaves of composed VIs:
+  `invokeFlags` = 8 | INVOKEKIND << 16 | 0x100000 on a dual interface | 0x200 with an lcid
+  parameter (Range on a Worksheet 140008, Workbooks.Add 110208, Run 110008, a non-dual
+  CWPlots3D.Item 010008). An axItemInfo's ObjMgrFlags: low byte 01 parameter, 02 return, 10
+  property, 11 a property that can be written (a READ row of CompareMode is 11 too); 0x2000
+  VARIANT, 0x4000 IDispatch, 0x800 enum, 0x8000 by reference (a VARIANT* parameter, a return
+  through retval); on a property 0x40000 / 0x20000 for the get / put the interface has,
+  0x108000 on a dual interface (Range's Value2, not dual, lacks it) and 0x200 for lcid. Written
+  as the fewest big-endian bytes keeping the top bit clear (`2001`, `008002`, `168811`). The
+  method row's `ActiveXItemOrigIndex` is the VTABLE's parameter count, lcid and retval included
+  (Open 15 parameters -> 0x11); a void method has none. A VARIANT by value is coerced in (term
+  294912, dsw 2048), by reference wired as is (32768); an optional parameter left unwired
+  carries no term flag.
+- Measured: FileSystemObject's GetExtensionName and FileExists (t285); a Dictionary's
+  CompareMode written, Add(Key, Item) and Exists(Key) with VARIANT* keys, Count and CompareMode
+  read - "ALPHA" found only in text mode, so the write reached the object (t286). LabVIEW's
+  resave of both changes no ActiveX field. NI's Excel - Macro.vi read and composed back has
+  every ActiveX row identical to NI's and is executable (Excel - Write Table.vi stops at an
+  `Insert Into Array` with a disabled index, not at ActiveX). The reader writes the AIXML the
+  composer takes, the .NET types included.
+- Not measured: an ActiveX property with parameters (an Invoke Node calls it; a Property Node
+  refuses), a by-reference OUTPUT, a non-dual interface's member composed (its flags are from
+  NI's file only), ActiveX controls on the panel (CW graphs), and a .NET static member.
+
+### Waveform Unbundle / Bundle Elements and Array Split / Replace Subarrays (2026-12-10)
+
+- **Waveform pair**: the reader wrote its fields as `?` (it knew only cluster fields); both sides
+  now name an ANALOG waveform's fields `t0, dt, Y, error, attributes`, indexed as Build Waveform
+  counts them (`aixml2vi.waveform_paths`, Y's element by the MeasureData flavour). In the heap it
+  is the cluster pair (`clusterPoserInterface`) with node flag `0x80000` on both halves - NI's
+  `0xD0000` / `0xC0000` against the cluster part's `0x50000` / `0x40000`, the same bit as Build
+  Waveform's nMux. Without the bit LabVIEW reads `Cluster is invalid or empty`. Suite t270:
+  dt doubled and Y tripled in place.
+- **Array Split pair**: two `decomposeArraySplitNode`s joined by an `arraySplitPoserInterface`,
+  four terms per half - array and split length on the structure's edge, the two subarrays
+  (`SubArray` of the array) inside. Both subarrays are called `element`, so the reader now
+  lists this pair's terminals in HEAP order (in wire order they came out swapped in one of NI's
+  three examples) and names a further split point `split length` / `element` instead of `?`; the
+  composer pairs `element`, `element#1` with the subarrays by position. Part cut from NI's
+  Buffered Stream to Tab-Delimited Text File.vi, which now reads, composes and loads executable;
+  suite t271 scales the head of `[1..6]` split at 2 and at 4. ONE split point only: Colored
+  Gaussian Noise Generation.vi splits at two and is refused by name (`split length#1`).
+
+### Waveform arithmetic with error terminals (2026-12-10)
+
+primResIDs 3915-3918 are Add ... Divide on waveforms WITH `error in (no error)` / `error out`.
+`labview.rsc` names them `Add` ... `Divide` like the plain primitives, so the reader wrote
+`?primResID 3916` and the composer knew no name. `primitive-names.tsv` already called 3915 `Add
+with Error Terminals`; `primitive-names-extra.tsv` names the other three the same way, read by
+reader and composer alike. Suite t268: two waveforms built from `[1,2,3]` and `[10,20,30]`,
+combined four ways and read back (`[11,22,33]`, `[9,18,27]`, `[10,40,90]`, `[10,10,10]`).
+
+### Node templates LabVIEW wires itself (2026-12-10)
+
+`harvest_templates.py --corpus` cuts a node template only where an NI example WIRES the node: it
+names each heap terminal by the net it shares, an unwired one only by elimination. Format Into
+File's only example leaves two inputs unwired, so it never came out.
+`experiments/palette-sweep/learn_templates.py` lets LabVIEW make the wired instance: the donor Add
+is Replaced by the node (as `learn_primitives.py` does), a helper walks `Terminals[]` and calls
+Create Indicator where `{LV.Terminal}` `Is Source?` is true and Create Control elsewhere, saves,
+and the reader's export of that VI goes through `harvest_templates.py --probe`. Learned so:
+Format Into File, and a ONE-output Scan From File (the corpus' five-output template left four
+outputs unwired and loaded broken). From the corpus the same day: Build Map, Build Cluster Array,
+Merge Signals. All five load executable wired; suite t257 runs Build Map (read back by Look In
+Map) and Build Cluster Array, t258 Format Into File and Scan From File through a file.
+
+- Build Map, Build Cluster Array and Merge Signals GROW: Build Map on its three-pair template
+  with one pair unwired loaded broken, as Concatenate Strings did. Build Map's pairs alternate
+  (key, value, key ...), and restacked one kind at a time three of its terminals overlapped -
+  `Insane Build Map DCO ... {graphics} (0x80)` - so a paired node is not restacked.
+- Not learnable this way: Start/Wait On Asynchronous Call (their terminals come from a strictly
+  typed VI reference - the input's name reads `?`), Python Node, Call MATLAB Function and Register
+  Event Callback (Create Control on their unwired reference input: error 1074), Waveform
+  Unbundle / Bundle Elements and Map Get / Replace Value (members of an In Place Element
+  structure; a corpus template loaded with `Unswizzled references remain`).
+
+What is NOT generic: a kind that is not bare (a family with an Ident or a class behind it, the
+user-defined refnums) keeps its own handling; a primitive that occurs in no harvested VI has no
+part, so no learner sees it; and RUNNING a family's real use (a certificate, a server) is a test
+of its own - the learner judges the transport.
+
 ### What is left, after (first blocker per VI)
 
 | blocker | VIs | note |

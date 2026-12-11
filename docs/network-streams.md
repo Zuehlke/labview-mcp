@@ -156,3 +156,24 @@ the document - shift registers, tunnels, Write/Read/Flush, a tag property node -
 wired into its Create node, and types `data out` with it (`Composer._stream_type`). The Target's
 endpoint reaches its Read through a shift register, which is why the lookup reads the AIXML rather
 than what is composed so far.
+
+## Endpoint and variable refnums on the panel (2026-12-10)
+
+**Symptom**: the palette sweep (`docs/unsupported-primitives.md`) listed Destroy Stream Endpoint,
+Flush Stream, both Create Network Stream ... Endpoint, Close Variable Connection and Search
+Variable Container as `no part for a DataExchange refnum (the harvested one is nisyscfg)`: a tag
+refnum is class-specific inside, and the only harvested refnum controls were NI-DAQ and nisyscfg
+ones. Composed into a diagram the streams always worked (t171, t172); a CONTROL or INDICATOR of an
+endpoint or a variable did not.
+
+`experiments/palette-sweep/learn_templates.py --panel` let LabVIEW wire Flush Stream and Search
+Variable Container (Create Control / Create Indicator on every terminal) and cut the parts, filed
+by tag class (`..._UsrDefndTag_DataExchange`, `..._UsrDefndTag_Variable`). Search Variable
+Container's `refnum array out` needed one more: an array ELEMENT of a tag refnum is class-specific
+as the scalar is, and the one `arrelem/fpdco/stdRefNum` part is a VI Server refnum - so the
+composer now looks for `arrelem/<prefix>/stdRefNum/<tag class>` first. One `Variable` part serves
+`Variable.Variable`, `VariableContainer.Variable` and `VariableObject.Variable` alike. Suite t264:
+an endpoint control through Flush Stream into an indicator and Destroy (error -1950678941 on the
+empty refnum), a variable control into Close Variable Connection (0), a container into Search
+(-1950678941, an empty refnum array). The Create Endpoint primitives' own wiring failed in the
+helper (error 1074, their polymorphic `data type` input); they verify wired with the new parts.

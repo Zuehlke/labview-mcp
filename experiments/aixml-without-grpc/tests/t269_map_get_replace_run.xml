@@ -1,0 +1,26 @@
+<VI _name="MapGetReplaceRun.vi" description="Counts words in a map with an In Place Element Structure's Map Get / Replace Value pair (value + 1, Add or Modify Entry), then a For Loop indexes the map - one cluster{word,count} per entry - into two arrays. Part cut from NI's Map Collection - Word Counting.vi (2026-12-10).">
+  <FreeLabel comment="Count words, then list the map" uid="4500" uid_parent="root"/>
+  <Control _name="words" type="array{string}" value="[a,b,a,c,a]" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Constant _name="empty map" type="map{string.word,uint64.count}" value="" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Structure _name="For Loop" count="4210.i" maxin="" maxout="" label="One word per iteration" uid="4210" uid_parent="root">
+    <Tunnel _id="In1" mode="index" inputs="value:4200.v" outputs="value:4211.w" uid="4211" uid_parent="4210"/>
+    <ShiftReg uid="4212" uid_parent="4210">
+      <Left inputs="value:4201.v" outputs="value:4213.m" uid="4213" uid_parent="4212"/>
+      <Right inputs="value:4224.m" outputs="value:4214.m" uid="4214" uid_parent="4212"/>
+    </ShiftReg>
+    <Structure _name="In Place Element Structure" uid="4220" uid_parent="4210">
+      <Node _name="Map Get / Replace Value" inputs="map:4213.m,key:4211.w,default value:" outputs="value:4221.c,key not found?:" uid="4221" uid_parent="4220"/>
+      <Node _name="Increment" inputs="x:4221.c" outputs="x+1:4222.c" uid="4222" uid_parent="4220"/>
+      <Constant _name="action" type="uint32{Modify Entry only if found,Add or Modify Entry,Delete Entry}" value="1" outputs="value:4223.a" uid="4223" uid_parent="4220"/>
+      <Node _id="4221" _name="Map Get / Replace Value" inputs="value:4222.c,action:4223.a" outputs="map:4224.m,key:,key not found?:" uid="4224" uid_parent="4220"/>
+    </Structure>
+  </Structure>
+  <Structure _name="For Loop" count="4230.i" maxin="" maxout="" label="One map entry per iteration" uid="4230" uid_parent="root">
+    <Tunnel _id="In1" mode="index" inputs="value:4214.m" outputs="value:4231.e" uid="4231" uid_parent="4230"/>
+    <Node _name="Unbundle By Name" fields="word,count" inputs="input cluster:4231.e" outputs="word:4232.w,count:4232.c" uid="4232" uid_parent="4230"/>
+    <Tunnel _id="Out1" mode="index" inputs="value:4232.w" outputs="value:4233.w" uid="4233" uid_parent="4230"/>
+    <Tunnel _id="Out2" mode="index" inputs="value:4232.c" outputs="value:4234.c" uid="4234" uid_parent="4230"/>
+  </Structure>
+  <Indicator _name="keys" type="array{string}" value="[]" inputs="value:4233.w" uid="4240" uid_parent="root"/>
+  <Indicator _name="counts" type="array{uint64}" value="[]" inputs="value:4234.c" uid="4241" uid_parent="root"/>
+</VI>

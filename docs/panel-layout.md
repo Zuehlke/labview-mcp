@@ -103,3 +103,22 @@ pane sizing above now applies only to the other front-panel clusters.
 
 Left alone: the composer's array scroll parts (39, 38, 44) differ by 1 px from what LabVIEW
 normalises them to; the arrangement does not depend on them.
+
+## 5. The file route lost raw types (fixed 2026-12-10)
+
+The branch acceptance project (`C:\Temp\LVMCP_BranchTest`, every composer test of the branch
+feat/tls-primitives-generic-refnums generated through `lvai_generate_vi`) had three VIs that
+generated `executable` and then would not load: `lvai_exec_state` answered -1, "LabVIEW load error
+code 1" - the TLS configuration (t243), Python session (t250) and MATLAB session (t252) refnum
+VIs. Generated with `cleanUpPanel: false` they loaded; with only the panel step they did not.
+
+`pylv-arrange-panel.py` read the bundle through `lvheap.Bundle`, a READ-ONLY view that rewrites
+raw types for reading - a refnum kind pylabview keeps as bytes (RefType 36 and up) becomes an
+inline `RefType="36"`, sets and maps become containers, labels are decoded - and saved that view
+back as the main XML to change only the window. pylabview then wrote those types without their
+bytes. The script now edits a fresh parse of the main XML; so does `pylv-replace-primitive.py`,
+which saved the view the same way to stamp the signature. `pylv-set-representation.py` was not
+affected: it writes the whole type table anew through `TypeTable.vctp_section`. Test:
+`PanelArrangeFileRouteTests.Arranging_keeps_a_raw_refnum_type_as_pylabview_wrote_it`, on the
+composed t243 VI, fails on the old script.
+

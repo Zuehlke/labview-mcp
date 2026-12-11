@@ -1,0 +1,170 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="node" key="node/callByRefNode/start" source="&lt;labview&gt;\examples/Application Control/VI Server/Asynchronous Call By Reference/Asynchronous Call and Collect.vi"><types><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0002" HasItem="0" Format="inline" Label="type specifier VI Refnum (for type only)"><TypeDesc Type="Function" FuncFlags="0x300" Pattern="0x78" HasThrall="0" Format="inline"><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="X + Y" ref.Flags="0x0D0B" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Wait (ms)" ref.Flags="0x0800" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Y" ref.Flags="0x0800" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="X" ref.Flags="0x0A00" /></TypeDesc></TypeDesc><TypeDesc Type="Refnum" RefType="LVObjCtl" CtlFlags="0x0002" HasItem="0" Format="inline" Label="type specifier VI Refnum (for type only)"><TypeDesc Type="Function" FuncFlags="0x300" Pattern="0x78" HasThrall="0" Format="inline"><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="X + Y" ref.Flags="0x0D0B" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="Void" Format="inline" ref.Flags="0x0000" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Wait (ms)" ref.Flags="0x0800" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Y" ref.Flags="0x0800" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="X" ref.Flags="0x0A00" /></TypeDesc></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="Void" Format="inline" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="Wait (ms)" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="Y" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="X" /></types><heap><SL__arrayElement class="callByRefNode" uid="496">
+        <objFlags>640</objFlags>
+        <termList elements="16">
+          <SL__arrayElement class="term" uid="513">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="514">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(56)</typeDesc>
+              <termBounds>(0, 0, 9, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="516">
+            <dco class="hGrowCItem" uid="518">
+              <objFlags>262145</objFlags>
+              <typeDesc>TypeID(57)</typeDesc>
+              <termBounds>(0, 30, 9, 43)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="520">
+            <objFlags>32768</objFlags>
+            <dco class="hGrowCItem" uid="521">
+              <objFlags>131072</objFlags>
+              <typeDesc>TypeID(58)</typeDesc>
+              <termBounds>(9, 0, 18, 13)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="523">
+            <dco class="hGrowCItem" uid="524">
+              <objFlags>524289</objFlags>
+              <typeDesc>TypeID(59)</typeDesc>
+              <termBounds>(9, 30, 18, 43)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2807">
+            <dco class="iUseDCO" uid="390">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(60)</typeDesc>
+              <termBounds>(47, 29, 55, 37)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2810">
+            <dco class="iUseDCO" uid="2808">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(61)</typeDesc>
+              <termBounds>(39, 29, 47, 37)</termBounds>
+              <paramIdx>1</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2813">
+            <dco class="iUseDCO" uid="2811">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(62)</typeDesc>
+              <termBounds>(31, 29, 39, 37)</termBounds>
+              <paramIdx>2</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2816">
+            <dco class="iUseDCO" uid="2814">
+              <objFlags>577</objFlags>
+              <typeDesc>TypeID(63)</typeDesc>
+              <termBounds>(23, 29, 31, 37)</termBounds>
+              <paramIdx>3</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2819">
+            <dco class="iUseDCO" uid="2817">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(64)</typeDesc>
+              <termBounds>(39, 21, 55, 29)</termBounds>
+              <paramIdx>4</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2822">
+            <dco class="iUseDCO" uid="2820">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(65)</typeDesc>
+              <termBounds>(23, 21, 39, 29)</termBounds>
+              <paramIdx>5</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2825">
+            <dco class="iUseDCO" uid="2823">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(66)</typeDesc>
+              <termBounds>(39, 13, 55, 21)</termBounds>
+              <paramIdx>6</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2828">
+            <dco class="iUseDCO" uid="2826">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(67)</typeDesc>
+              <termBounds>(23, 13, 39, 21)</termBounds>
+              <paramIdx>7</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2831">
+            <dco class="iUseDCO" uid="2829">
+              <objFlags>64</objFlags>
+              <typeDesc>TypeID(68)</typeDesc>
+              <termBounds>(47, 5, 55, 13)</termBounds>
+              <paramIdx>8</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2834">
+            <objFlags>32768</objFlags>
+            <dco class="iUseDCO" uid="2832">
+              <objFlags>576</objFlags>
+              <typeDesc>TypeID(69)</typeDesc>
+              <termBounds>(39, 5, 47, 13)</termBounds>
+              <paramIdx>9</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2837">
+            <objFlags>32768</objFlags>
+            <dco class="iUseDCO" uid="2835">
+              <objFlags>576</objFlags>
+              <typeDesc>TypeID(70)</typeDesc>
+              <termBounds>(31, 5, 39, 13)</termBounds>
+              <paramIdx>10</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="2840">
+            <objFlags>32768</objFlags>
+            <dco class="iUseDCO" uid="2838">
+              <objFlags>576</objFlags>
+              <typeDesc>TypeID(71)</typeDesc>
+              <termBounds>(23, 5, 31, 13)</termBounds>
+              <paramIdx>11</paramIdx>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <label class="label" uid="511">
+          <objFlags>1507658</objFlags>
+          <partID>16</partID>
+          <howGrow>4096</howGrow>
+          <bounds>(-17, 0, 0, 129)</bounds>
+          <image class="Image">
+            <ImageResID>-619</ImageResID>
+            </image>
+          <fgColor>01000000</fgColor>
+          <bgColor>01000000</bgColor>
+          <textRec class="textHair">
+            <flags>1536</flags>
+            <mode>82948</mode>
+            <text>"Start Asynchronous Call"</text>
+            <bgColor>01000000</bgColor>
+            </textRec>
+          </label>
+        <bounds>(85, 306, 146, 349)</bounds>
+        <shortCount>14</shortCount>
+        <clumpNum>262148</clumpNum>
+        <connectorTM>TypeID(72)</connectorTM>
+        <permDCOList elements="4">
+          <SL__arrayElement uid="514" />
+          <SL__arrayElement uid="518" />
+          <SL__arrayElement uid="521" />
+          <SL__arrayElement uid="524" />
+          </permDCOList>
+        <oMId>0005</oMId>
+        <CBRSaveStyle>01</CBRSaveStyle>
+        <JoinCBRTimeout>FF</JoinCBRTimeout>
+        <CBRExecAlias />
+        <CBRExecResolved />
+        <CBRRefPathAlias />
+        <CBRRefPath>505448300000000400000000</CBRRefPath>
+        <CBRCfgMode>00</CBRCfgMode>
+        </SL__arrayElement>
+      </heap></part>

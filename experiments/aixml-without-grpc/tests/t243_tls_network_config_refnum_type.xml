@@ -1,0 +1,8 @@
+<VI _name="T243 Tls Network Config Refnum Type.vi" description="A TLSNetworkConfig refnum as an indicator, a control and a constant.">
+  <Node _name="New TLS Configuration" uid="4210" uid_parent="root" inputs="error in (no error):,load OS trusted CAs?:" outputs="error out:,TLS configuration out:4210.TLS configuration out"/>
+  <Indicator _name="TLSNetworkConfig out" inputs="value:4210.TLS configuration out" type="ref{TLSNetworkConfig}" uid="4220" uid_parent="root" value=""/>
+  <Control _name="TLSNetworkConfig in" outputs="value:4230.value" type="ref{TLSNetworkConfig}" uid="4230" uid_parent="root" value=""/>
+  <Node _name="Close TLS Configuration" uid="4240" uid_parent="root" inputs="error in (no error):,TLS configuration:4230.value" outputs="error out:"/>
+  <Constant _name="TLS configuration" outputs="value:4250.value" type="ref{TLSNetworkConfig}" uid="4250" uid_parent="root" value=""/>
+  <Node _name="Close TLS Configuration" uid="4260" uid_parent="root" inputs="error in (no error):,TLS configuration:4250.value" outputs="error out:"/>
+</VI>

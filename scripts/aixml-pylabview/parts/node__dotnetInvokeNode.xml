@@ -1,0 +1,160 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="node" key="node/dotnetInvokeNode" source="&lt;labview&gt;\examples/Connectivity/Dot NET/Calling a Private .NET Assembly.vi"><types><TypeDesc Type="Refnum" RefType="DotNet" dNetFlags="0x00" dNetTypeName="NationalInstruments.Calculator, Calculator, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null" Format="inline" Label="new reference" /><TypeDesc Type="Refnum" RefType="DotNet" dNetFlags="0x00" dNetTypeName="NationalInstruments.Calculator, Calculator, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null" Format="inline" Label="new reference" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Void" Format="inline" Label="add" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="add" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="x" /><TypeDesc Type="Void" Format="inline" Label="x" /><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="y" /><TypeDesc Type="Void" Format="inline" Label="y" /></types><heap><SL__arrayElement class="invokeNode" uid="2976">
+                <objFlags>66048</objFlags>
+                <termList elements="10">
+                  <SL__arrayElement class="term" uid="2979">
+                    <objFlags>32768</objFlags>
+                    <dco class="hGrowCItem" uid="2980">
+                      <objFlags>65536</objFlags>
+                      <typeDesc>TypeID(16)</typeDesc>
+                      <termBounds>(0, 0, 9, 13)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2982">
+                    <dco class="hGrowCItem" uid="2983">
+                      <objFlags>262145</objFlags>
+                      <typeDesc>TypeID(17)</typeDesc>
+                      <termBounds>(0, 81, 9, 94)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2985">
+                    <objFlags>32768</objFlags>
+                    <dco class="hGrowCItem" uid="2986">
+                      <objFlags>131072</objFlags>
+                      <typeDesc>TypeID(18)</typeDesc>
+                      <termBounds>(9, 0, 18, 13)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2988">
+                    <dco class="hGrowCItem" uid="2989">
+                      <objFlags>524289</objFlags>
+                      <typeDesc>TypeID(19)</typeDesc>
+                      <termBounds>(9, 81, 18, 94)</termBounds>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2991">
+                    <dco class="invokeItem" uid="2992">
+                      <objFlags>196608</objFlags>
+                      <typeDesc>TypeID(20)</typeDesc>
+                      <termBounds>(18, 0, 34, 47)</termBounds>
+                      <privDataList elements="1">
+                        <SL__arrayElement class="dnetItemInfo" uid="157">
+                          <DotNetItemDataSize>10</DotNetItemDataSize>
+                          <DotNetItemObjMgrFlags>02</DotNetItemObjMgrFlags>
+                          <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                          </SL__arrayElement>
+                        </privDataList>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="2996">
+                    <dco class="invokeItem" uid="2997">
+                      <objFlags>65537</objFlags>
+                      <typeDesc>TypeID(21)</typeDesc>
+                      <termBounds>(18, 47, 34, 94)</termBounds>
+                      <privDataList elements="1">
+                        <SL__arrayElement class="dnetItemInfo" uid="194">
+                          <DotNetItemDataSize>10</DotNetItemDataSize>
+                          <DotNetItemObjMgrFlags>02</DotNetItemObjMgrFlags>
+                          <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                          </SL__arrayElement>
+                        </privDataList>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="3001">
+                    <objFlags>32768</objFlags>
+                    <dco class="invokeItem" uid="3002">
+                      <typeDesc>TypeID(22)</typeDesc>
+                      <termBounds>(34, 0, 50, 47)</termBounds>
+                      <privDataList elements="1">
+                        <SL__arrayElement class="dnetItemInfo" uid="241">
+                          <DotNetItemDataSize>10</DotNetItemDataSize>
+                          <DotNetItemObjMgrFlags>01</DotNetItemObjMgrFlags>
+                          <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                          </SL__arrayElement>
+                        </privDataList>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="3006">
+                    <dco class="invokeItem" uid="3007">
+                      <objFlags>131073</objFlags>
+                      <typeDesc>TypeID(23)</typeDesc>
+                      <termBounds>(34, 47, 50, 94)</termBounds>
+                      <privDataList elements="1">
+                        <SL__arrayElement class="dnetItemInfo" uid="259">
+                          <DotNetItemDataSize>10</DotNetItemDataSize>
+                          <DotNetItemObjMgrFlags>01</DotNetItemObjMgrFlags>
+                          <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                          </SL__arrayElement>
+                        </privDataList>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="3011">
+                    <objFlags>32768</objFlags>
+                    <dco class="invokeItem" uid="3012">
+                      <typeDesc>TypeID(24)</typeDesc>
+                      <termBounds>(50, 0, 66, 47)</termBounds>
+                      <privDataList elements="1">
+                        <SL__arrayElement class="dnetItemInfo" uid="260">
+                          <DotNetItemDataSize>10</DotNetItemDataSize>
+                          <DotNetItemObjMgrFlags>01</DotNetItemObjMgrFlags>
+                          <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                          </SL__arrayElement>
+                        </privDataList>
+                      </dco>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="3016">
+                    <dco class="invokeItem" uid="3017">
+                      <objFlags>131073</objFlags>
+                      <typeDesc>TypeID(25)</typeDesc>
+                      <termBounds>(50, 47, 66, 94)</termBounds>
+                      <privDataList elements="1">
+                        <SL__arrayElement class="dnetItemInfo" uid="261">
+                          <DotNetItemDataSize>10</DotNetItemDataSize>
+                          <DotNetItemObjMgrFlags>01</DotNetItemObjMgrFlags>
+                          <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                          </SL__arrayElement>
+                        </privDataList>
+                      </dco>
+                    </SL__arrayElement>
+                  </termList>
+                <label class="label" uid="2977">
+                  <objFlags>1507650</objFlags>
+                  <partID>16</partID>
+                  <howGrow>4096</howGrow>
+                  <bounds>(-17, 0, 0, 70)</bounds>
+                  <image class="Image">
+                    <ImageResID>-619</ImageResID>
+                    </image>
+                  <fgColor>01000000</fgColor>
+                  <bgColor>01000000</bgColor>
+                  <textRec class="textHair">
+                    <mode>82948</mode>
+                    <text>"Invoke Node"</text>
+                    <bgColor>01000000</bgColor>
+                    </textRec>
+                  </label>
+                <bounds>(156, 97, 223, 191)</bounds>
+                <shortCount>2</shortCount>
+                <clumpNum>196611</clumpNum>
+                <dcoList elements="6">
+                  <SL__arrayElement uid="2992" />
+                  <SL__arrayElement uid="2997" />
+                  <SL__arrayElement uid="3002" />
+                  <SL__arrayElement uid="3007" />
+                  <SL__arrayElement uid="3012" />
+                  <SL__arrayElement uid="3017" />
+                  </dcoList>
+                <permDCOList elements="4">
+                  <SL__arrayElement uid="2980" />
+                  <SL__arrayElement uid="2983" />
+                  <SL__arrayElement uid="2986" />
+                  <SL__arrayElement uid="2989" />
+                  </permDCOList>
+                <nodeName>"Calculator"</nodeName>
+                <oMId>0004</oMId>
+                <methName>"add"</methName>
+                <invokeFlags>08</invokeFlags>
+                <propList elements="0" />
+                <privDataList elements="0" />
+                </SL__arrayElement>
+              </heap></part>

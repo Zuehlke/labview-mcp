@@ -1,0 +1,15 @@
+<VI _name="ArraySplitTwoPointsRun.vi" description="Array Split / Replace Subarrays with TWO split points: three subarrays, the first multiplied by 10 and the third by 100 in place, the second passed through. Each further split point is one more split length on the structure's edge and one more subarray inside, 8 px a row (NI's Colored Gaussian Noise Generation.vi, 2026-12-10).">
+  <FreeLabel comment="Scale head and tail in place" uid="4300" uid_parent="root"/>
+  <Control _name="values" type="array{double}" value="[1,2,3,4,5,6]" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="first" type="int32" value="2" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="second" type="int32" value="2" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Structure _name="In Place Element Structure" uid="4220" uid_parent="root">
+    <Node _name="Array Split / Replace Subarrays" inputs="array:4200.v,split length:4201.v,split length:4202.v" outputs="element:4221.a,element:4221.b,element:4221.c" uid="4221" uid_parent="4220"/>
+    <Constant _name="ten" type="double" value="10" outputs="value:4222.v" uid="4222" uid_parent="4220"/>
+    <Constant _name="hundred" type="double" value="100" outputs="value:4223.v" uid="4223" uid_parent="4220"/>
+    <Node _name="Multiply" inputs="x:4221.a,y:4222.v" outputs="x*y:4224.r" uid="4224" uid_parent="4220"/>
+    <Node _name="Multiply" inputs="x:4221.c,y:4223.v" outputs="x*y:4225.r" uid="4225" uid_parent="4220"/>
+    <Node _id="4221" _name="Array Split / Replace Subarrays" inputs="element:4224.r,element:4221.b,element:4225.r" outputs="array:4226.v,split length:,split length:" uid="4226" uid_parent="4220"/>
+  </Structure>
+  <Indicator _name="result" type="array{double}" value="[]" inputs="value:4226.v" uid="4240" uid_parent="root"/>
+</VI>

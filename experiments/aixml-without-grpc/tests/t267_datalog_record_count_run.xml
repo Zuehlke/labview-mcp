@@ -1,0 +1,17 @@
+<VI _name="DatalogRecordCountRun.vi" description="Set Number of Records on a datalog file of doubles: three records written, the file cut to n records, Get Number of Records reads n back. The refnum is a ref{DataLog}{double} from Open/Create/Replace Datalog - the palette probe had a bare ref{DataLog}, which no code holds (2026-12-10).">
+  <FreeLabel comment="Write three records, keep n" uid="4400" uid_parent="root"/>
+  <Control _name="file" type="path" value="" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="n" type="int64" value="1" outputs="value:4206.v" uid="4206" uid_parent="root"/>
+  <Constant _name="records" type="array{double}" value="[1,2,3]" outputs="value:4205.v" uid="4205" uid_parent="root"/>
+  <Constant _name="record type" type="double" value="0" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="operation" type="uint16{open,replace,create,open or create,replace or create,replace or create with confirmation}" value="replace or create" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="Open/Create/Replace Datalog" inputs="datalog path (use dialog):4200.v,record type:4201.v,operation (0\3Aopen):4202.v" outputs="refnum out:4210.r,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Write Datalog" inputs="refnum:4210.r,record(s):4205.v,error in:4210.e" outputs="refnum out:4220.r,error out:4220.e" uid="4220" uid_parent="root"/>
+  <Node _name="Get Number of Records" inputs="refnum:4220.r,error in:4220.e" outputs="refnum out:4225.r,# of records:4225.n,error out:4225.e" uid="4225" uid_parent="root"/>
+  <Indicator _name="written" type="int64" value="0" inputs="value:4225.n" uid="4226" uid_parent="root"/>
+  <Node _name="Set Number of Records" inputs="refnum:4225.r,# of records:4206.v,error in:4225.e" outputs="refnum out:4230.r,error out:4230.e" uid="4230" uid_parent="root"/>
+  <Node _name="Get Number of Records" inputs="refnum:4230.r,error in:4230.e" outputs="refnum out:4240.r,# of records:4240.n,error out:4240.e" uid="4240" uid_parent="root"/>
+  <Indicator _name="kept" type="int64" value="0" inputs="value:4240.n" uid="4241" uid_parent="root"/>
+  <Node _name="Close File" inputs="refnum:4240.r,error in:4240.e" outputs="error out:4250.e" uid="4250" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4250.e" uid="4251" uid_parent="root"/>
+</VI>

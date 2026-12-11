@@ -262,7 +262,11 @@ def rebuild(main_xml, vi_path, timeout=120):
 
 
 class Bundle:
-    """Read-only view of an extracted bundle: main tree, both heaps, the type chain."""
+    """Read-only view of an extracted bundle: main tree, both heaps, the type chain. NEVER save
+    `main` back: its types are rewritten for reading (numbered refnums and sets/maps inline,
+    labels decoded), which pylabview cannot write - a file route that saved it produced VIs
+    LabVIEW refused to load (2026-12-10). Edit a fresh ET.parse of the main XML instead, or
+    write the type table anew through TypeTable.vctp_section as pylv-set-representation does."""
 
     def __init__(self, main_xml, collections=True):
         self.main_xml = main_xml
@@ -287,6 +291,7 @@ class Bundle:
             # composer copied a callee's map as it stood - a sidecar File of the CALLEE's bundle -
             # and the rebuild died with FileNotFoundError on <callee>_VCTP_td*.bin
             self._collections()
+            self._numbered_refnums()
         for td in self.flat:
             # a type still RAW names the file it came from, so a composer that cannot carry it
             # into another VI says WHICH callee (issue #140)
@@ -327,6 +332,35 @@ class Bundle:
                 td.set("Label", b[pos + 1:pos + 1 + n].decode("cp1252", "replace"))
             for i in idx:
                 ET.SubElement(td, "TypeDesc", {"TypeID": str(i)})
+
+    def _numbered_refnums(self):
+        """A BARE refnum of a kind pylabview's REFNUM_TYPE does not know (past 34, TDMSFile - the
+        TLS configuration is 36), which pylabview keeps raw: the RefType u16 and nothing but the
+        Pascal label after it. Rewritten inline as Type="Refnum" RefType="<number>", the form
+        TypeTable._numbered_refnum_form writes back out. A raw refnum with anything else in its
+        body stays raw - its fields are not known."""
+        for td in self.flat:
+            if td.get("Type") != "Refnum" or td.get("Format") != "bin" or not td.get("File"):
+                continue
+            try:
+                b = open(os.path.join(self.dir, td.get("File")), "rb").read()
+            except OSError:
+                continue
+            if len(b) < 2:
+                continue
+            label = None
+            if td.get("HasLabel") == "1":
+                if len(b) < 3 or len(b) - (3 + b[2]) not in (0, 1):
+                    continue
+                label = b[3:3 + b[2]].decode("cp1252", "replace")
+            elif len(b) != 2:
+                continue
+            for k in ("Format", "File", "HasLabel"):
+                td.attrib.pop(k, None)
+            td.set("RefType", str(int.from_bytes(b[0:2], "big")))
+            td.set("Format", "inline")
+            if label is not None:
+                td.set("Label", label)
 
     def _heap(self, block):
         sec = self.main.find(block + "/Section")
@@ -430,6 +464,9 @@ class TypeTable:
     def _flat_form(self, tree):
         if tree.get("Type") in COLLECTION_CODES:
             return self._collection_form(tree)
+        if tree.get("Type") == "Refnum" and (tree.get("RefType") or "").isdigit() \
+                and not any(c.tag == "TypeDesc" for c in tree):
+            return self._numbered_refnum_form(tree)
         if tree.get("Format") == "bin" and tree.get("File"):
             # a type pylabview keeps RAW, copied from a callee's bundle: its bytes name flat ids of
             # THAT file and its sidecar is not in this one - written as it stood, the rebuild died
@@ -483,6 +520,25 @@ class TypeTable:
         el.set("_raw", raw.hex())
         return el
 
+    def _numbered_refnum_form(self, tree):
+        """A BARE refnum of a kind pylabview's REFNUM_TYPE does not know (it ends at 34, TDMSFile):
+        pylabview keeps one it READS raw, and written inline it came out as a descriptor LabVIEW
+        refused - `ConstructEltTD(): type code 108 is invalid`, the VI not loaded (a TLS
+        configuration, 2026-12-10). Raw as LabVIEW writes it: the RefType u16, then the Pascal
+        label padded to an even length - Connect to TLS Server.vi's three TLS configuration
+        types read `00 24` + label, nothing between."""
+        raw = struct.pack(">H", int(tree.get("RefType")))
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "Format": "bin"})
+        label = tree.get("Label")
+        if label:
+            b = label.encode("cp1252", "replace")[:255]
+            raw += bytes([len(b)]) + b
+            if len(raw) % 2:
+                raw += b"\0"
+            el.set("HasLabel", "1")
+        el.set("_raw", raw.hex())
+        return el
+
     def use(self, flat_id):
         """A new consolidated index pointing at flat_id; returns the consolidated index."""
         self.toplevel.append(flat_id)
@@ -497,7 +553,7 @@ class TypeTable:
             raw = el.attrib.pop("_raw", None)
             if raw is not None:
                 if out_dir is None:
-                    raise RawTypeError("a map or set type needs the output folder to write its descriptor")
+                    raise RawTypeError("a raw type (a map, a set, a numbered refnum) needs the output folder to write its descriptor")
                 fn = "%s_VCTP_td%04d_%04d.bin" % (base, i, i)
                 with open(os.path.join(out_dir, fn), "wb") as f:
                     f.write(bytes.fromhex(raw))
@@ -535,6 +591,13 @@ def type_key(tree):
         return "Array%s.%s" % (dims if dims > 1 else "", type_key(elem[0]) if elem else "?")
     if t == "Tag":
         return "Tag." + (tree.get("TagType") or "?")
+    if t == "FixedPoint" and tree.get("AllocOv") == "1":
+        # a fixed-point number WITH its overflow status is another panel object: LabVIEW's control
+        # carries part 117 (the overflow LED) where the plain one has 119, and the plain part
+        # retyped loaded as "how did we get here without a BDHeap?". Its StdNumMin/Max/Inc are an
+        # object (class 551) whose first field LabVIEW writes EMPTY - pylabview wrote it back as one
+        # byte until the stdint-empty-field patch (patches.json, 2026-12-10)
+        return "FixedPoint.ov"
     if t == "Refnum":
         # a VI Server, VISA, user-event and class refnum are different objects behind one Type:
         # the parts once filed as plain "Refnum" were four kinds under one key (2026-10-10)

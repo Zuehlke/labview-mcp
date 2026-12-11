@@ -145,7 +145,9 @@ def str_sections(bundle, ids):
 
 
 def part_xml(kind, key, source, el, types, extra=None, images=None, strs=None, piccs=None):
-    p = ET.Element("part", {"kind": kind, "key": key, "source": source})
+    # provenance only, through the normaliser: harvest_templates' corpus route wrote the example's
+    # absolute path into six node templates on 2026-12-10, which the shipped-parts test caught
+    p = ET.Element("part", {"kind": kind, "key": key, "source": lvheap.portable_source(source)})
     # A CLEAN part comes from a VI LabVIEW generated from AIXML: default style, no captions,
     # no default data. Parts cut from NI's examples carry the example's styling and were
     # measured breaking a VI on their own (denylist.json), so the composer prefers clean ones.
@@ -454,6 +456,18 @@ class Harvester:
         if ref is None:
             return
         rt = resolve_types(b, ref)
+        kind = {"DotNet": "dotnet", "AutoRef": "ax"}.get(rt[0].get("RefType") if rt else None)
+        if kind and node.find("ddo") is None:
+            # a .NET or ActiveX node: its rows are the CLASS's members, typed from the .NET type
+            # or the type library, not from a VI Server table - one template part per kind and
+            # node class, kept with a parameter row (an invoke node) or one property row
+            # (2026-12-11)
+            rows = [t for t in terms if t.find("dco") is not None and t.find("dco").get("class") in ("propItem", "invokeItem")]
+            if node.get("class") == "propNode" and len(rows) == 1:
+                self.save("node", "node/%sPropNode" % kind, source, node, resolve_types(b, node))
+            elif node.get("class") == "invokeNode" and len(rows) >= 4:
+                self.save("node", "node/%sInvokeNode" % kind, source, node, resolve_types(b, node))
+            return
         cname = ref_class(rt[0] if rt else None)
         if cname is None and rt and node.get("class") == "propNode":
             cname = aixml2vi.tag_class(rt[0], node.findtext("nodeName")) or aixml2vi.session_class(rt[0])
@@ -582,7 +596,40 @@ class Harvester:
                 continue
             if cls == "callByRefNode" and not self.only_props:
                 # Call By Reference: four own terminals (hGrowCItem) and one iUseDCO per pane slot
-                self.save("node", "node/callByRefNode", source, e, resolve_types(b, e))
+                # Start / Wait On Asynchronous Call are the same class, told apart by CBRSaveStyle
+                # 01 / 02, each kept as its own part (2026-12-10)
+                style = (e.findtext("CBRSaveStyle") or "").strip()
+                key = {"01": "node/callByRefNode/start", "02": "node/callByRefNode/wait"}.get(style, "node/callByRefNode")
+                self.save("node", key, source, e, resolve_types(b, e))
+                continue
+            if cls == "Class0193" and not self.only_props:
+                # a Call MATLAB Function node: the Python Node's layout with the source file path
+                # as its one named input; kept only with an argument besides the return value
+                args = [t for t in e.find("termList") if t.find("dco") is not None
+                        and t.find("dco").get("class") not in (None, "hGrowCItem")]
+                if len(args) >= 2:
+                    self.save("node", "node/matlabNode", source, e, resolve_types(b, e))
+                continue
+            if cls == "Class0183" and not self.only_props:
+                # a Python Node: session, error, module path and function name (hGrowCItems), then
+                # the return type and one argument per parameter, each a Class0184 term followed by
+                # its dco-less output term (2026-12-10)
+                self.save("node", "node/pythonNode", source, e, resolve_types(b, e))
+                continue
+            if cls == "constructorNode" and not self.only_props:
+                # a .NET Constructor Node: four own terminals, then the constructor's item pair
+                # and one item pair per parameter, each item naming its .NET type in a
+                # dnetItemInfo - kept only with a parameter, the composer's template (2026-12-10)
+                if len(e.find("termList")) > 6:
+                    self.save("node", "node/constructorNode", source, e, resolve_types(b, e))
+                continue
+            if cls == "eventRegCallback" and not self.only_props:
+                # Register Event Callback: the callback refnum pair and the error pair
+                # (hGrowCItems), then one eventRegCBItem row each for the event source (labelled
+                # with the EVENT's name), the callback VI's strict reference and the user
+                # parameter - kept only with all three rows, the composer's template (2026-12-11)
+                if len(e.find("termList")) >= 7:
+                    self.save("node", "node/eventRegCallback", source, e, resolve_types(b, e))
                 continue
             if cls == "scriptNode" and not self.only_props:
                 # a script node (MATLAB script): a Formula Node's shape plus an error in and out
@@ -688,7 +735,9 @@ class Harvester:
                 diag = e.find("diagramList/SL__arrayElement")
                 nodes = {n.get("uid"): n for n in (diag.find("nodeList") if diag is not None else [])}
                 for poser in (e.find("multiSegPipeFlange2Size") if e.find("multiSegPipeFlange2Size") is not None else []):
-                    if poser.get("class") not in ("arrayPoserInterface", "clusterPoserInterface", "dataValRefPoserInterface"):
+                    if poser.get("class") not in ("arrayPoserInterface", "clusterPoserInterface", "dataValRefPoserInterface",
+                                                   "Class018F",     # Map Get / Replace Value, 2026-12-10
+                                                   "arraySplitPoserInterface", "Class0180", "variantPoserInterface"):
                         continue
                     halves = [nodes.get(poser.find(t).get("uid")) for t in
                               ("multiSegPipeFlange1Depth", "multiSegPipeFlange2Depth") if poser.find(t) is not None]

@@ -1,0 +1,4 @@
+<VI _name="T255 Occurrence Refnum Kind.vi" description="A Occurrence refnum on a wire, learned by learn_refnum_kind.py: Generate Occurrence -> Set Occurrence.">
+  <Node _name="Generate Occurrence" uid="4210" uid_parent="root" inputs="" outputs="occurrence:4210.occurrence"/>
+  <Node _name="Set Occurrence" uid="4220" uid_parent="root" inputs="occurrence:4210.occurrence" outputs=""/>
+</VI>

@@ -3538,14 +3538,47 @@ class LinkObjNodeToCINLink(LinkObjBase):
 
 class LinkObjNodeToScriptLink(LinkObjBase):
     """ Node To Script Link Object Ref
+
+    A script node's (MATLAB script) link to its script server DLL, as LabVIEW 2026 saves it
+    (NI's MATLAB script node - Lorenz Diff Eq.vi): BasicLinkSaveInfo (qualified name
+    matscript.dll, an empty path, the flag), seven bytes (00 00 82 00 00 00 00 -
+    not a whole number of words) kept as read, then the LinkOffsetList naming the node. Not parsed at all upstream.
     """
     def __init__(self, *args):
         super().__init__(*args)
+        self.clearBasicLinkSaveInfo()
+        self.nscrWords = b'\x00\x00\x82\x00\x00\x00\x00'
+        self.offsetList = []
 
     def parseRSRCData(self, bldata):
         self.ident = bldata.read(4)
-        raise NotImplementedError("LinkObj {} parsing not implemented"\
-          .format(self.ident))
+        self.parseBasicLinkSaveInfo(bldata)
+        self.nscrWords = bldata.read(7)
+        self.offsetList = self.parseLinkOffsetList(bldata)
+
+    def prepareRSRCData(self, start_offs=0, avoid_recompute=False):
+        data_buf = b''
+        data_buf += self.ident[:4]
+        data_buf += self.prepareBasicLinkSaveInfo(start_offs+len(data_buf))
+        data_buf += self.nscrWords
+        data_buf += self.prepareLinkOffsetList(self.offsetList, start_offs+len(data_buf))
+        return data_buf
+
+    def initWithXML(self, lnkobj_elem):
+        self.ident = getRsrcTypeFromPrettyStr(lnkobj_elem.tag)
+        self.initWithXMLBasicLinkSaveInfo(lnkobj_elem)
+        for subelem in lnkobj_elem:
+            if subelem.tag == "NSCRWords":
+                self.nscrWords = bytes.fromhex(subelem.text or "")
+            elif subelem.tag == "LinkOffsetList":
+                self.offsetList = self.initWithXMLLinkOffsetList(subelem)
+
+    def exportXML(self, lnkobj_elem, fname_base):
+        self.exportXMLBasicLinkSaveInfo(lnkobj_elem, fname_base)
+        subelem = ET.SubElement(lnkobj_elem, "NSCRWords")
+        subelem.text = self.nscrWords.hex()
+        subelem = ET.SubElement(lnkobj_elem, "LinkOffsetList")
+        self.exportXMLLinkOffsetList(self.offsetList, subelem)
 
 
 class LinkObjStaticCallByRefToVILink(LinkObjBase):

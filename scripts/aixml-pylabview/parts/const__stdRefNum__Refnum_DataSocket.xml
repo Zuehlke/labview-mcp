@@ -1,0 +1,64 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="const" key="const/stdRefNum/Refnum.DataSocket" source="solo_DataSocketClose_180257.vi"><types><TypeDesc Type="Refnum" RefType="DataSocket" Format="inline" Label="connection id" /><TypeDesc Type="Refnum" RefType="DataSocket" Format="inline" Label="connection id" /></types><heap><SL__arrayElement class="term" uid="78">
+            <objFlags>131136</objFlags>
+            <dco class="bDConstDCO" uid="73">
+              <typeDesc>TypeID(8)</typeDesc>
+              <dsw>4096</dsw>
+              <ddo class="stdRefNum" uid="66">
+                <objFlags>8192</objFlags>
+                <bounds>(43, 11, 70, 32)</bounds>
+                <partsList elements="4">
+                  <SL__arrayElement class="label" uid="68">
+                    <objFlags>1507658</objFlags>
+                    <partID>16</partID>
+                    <masterPart>9</masterPart>
+                    <howGrow>4096</howGrow>
+                    <bounds>(6, -75, 21, -1)</bounds>
+                    <image class="Image">
+                      <ImageResID>-619</ImageResID>
+                      </image>
+                    <fgColor>01000000</fgColor>
+                    <bgColor>01000000</bgColor>
+                    <textRec class="textHair">
+                      <mode>17428</mode>
+                      <text>"connection id"</text>
+                      <bgColor>01000000</bgColor>
+                      <fr elements="1">
+                        <SL__arrayElement class="fontRun">
+                          <fontid>1</fontid>
+                          </SL__arrayElement>
+                        </fr>
+                      </textRec>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="cosm" uid="69">
+                    <objFlags>2097</objFlags>
+                    <partID>1</partID>
+                    <masterPart>9</masterPart>
+                    <bounds>(11, 3, 24, 18)</bounds>
+                    <image class="Image">
+                      <ImageResID>-2097</ImageResID>
+                      </image>
+                    <bgColor>00B3B3B3</bgColor>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="cosm" uid="70">
+                    <objFlags>2355</objFlags>
+                    <partID>9</partID>
+                    <bounds>(0, 0, 27, 21)</bounds>
+                    <image class="Image">
+                      <ImageResID>-676</ImageResID>
+                      </image>
+                    <fgColor>00B3B3B3</fgColor>
+                    <bgColor>00B3B3B3</bgColor>
+                    </SL__arrayElement>
+                  <SL__arrayElement class="annex" uid="71">
+                    <partID>66</partID>
+                    <rsrcID>3417</rsrcID>
+                    </SL__arrayElement>
+                  </partsList>
+                <typeDesc>TypeID(9)</typeDesc>
+                <MouseWheelSupport>0</MouseWheelSupport>
+                </ddo>
+              <ConstValue>0000000000</ConstValue>
+              </dco>
+            </SL__arrayElement>
+          </heap></part>

@@ -1,0 +1,23 @@
+<VI _name="FixedPointRun.vi" description="Fixed point with its word lengths, fixed{+/-,16,8} and fixed{+,10,4} - a control and a constant through Add, To Fixed-Point, To Double Precision Float and the integer casts (2026-12-10). NI export writes fixed bare and loses the word lengths; ours keeps them.">
+  <FreeLabel comment="Fixed point keeps its word lengths" uid="4300" uid_parent="root"/>
+  <Control _name="a" type="fixed{+/-,16,8}" value="1.5" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="b" type="fixed{+/-,16,8}" value="-3.25" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Node _name="Add" inputs="x:4201.v,y:4202.v" outputs="x+y:4210.s" uid="4210" uid_parent="root"/>
+  <Node _name="To Double Precision Float" inputs="number:4210.s" outputs="double precision float:4211.d" uid="4211" uid_parent="root"/>
+  <Indicator _name="sum" type="double" value="0" inputs="value:4211.d" uid="4212" uid_parent="root"/>
+  <Node _name="To Double Precision Float" inputs="number:4202.v" outputs="double precision float:4213.d" uid="4213" uid_parent="root"/>
+  <Indicator _name="b as double" type="double" value="0" inputs="value:4213.d" uid="4214" uid_parent="root"/>
+  <Control _name="x" type="double" value="2.7" outputs="value:4220.v" uid="4220" uid_parent="root"/>
+  <Constant _name="fixed-point type" type="fixed{+,10,4}" value="0" outputs="value:4221.v" uid="4221" uid_parent="root"/>
+  <Node _name="To Fixed-Point" inputs="number:4220.v,fixed-point type:4221.v" outputs="fixed-point:4222.f" uid="4222" uid_parent="root"/>
+  <Indicator _name="x fixed" type="fixed{+,10,4}" value="0" inputs="value:4222.f" uid="4223" uid_parent="root"/>
+  <Node _name="To Double Precision Float" inputs="number:4222.f" outputs="double precision float:4224.d" uid="4224" uid_parent="root"/>
+  <Indicator _name="x back" type="double" value="0" inputs="value:4224.d" uid="4225" uid_parent="root"/>
+  <Control _name="i" type="int32" value="96" outputs="value:4401.v" uid="4401" uid_parent="root"/>
+  <Constant _name="cast type" type="fixed{+/-,16,8}" value="0" outputs="value:4402.v" uid="4402" uid_parent="root"/>
+  <Node _name="Integer to Fixed-Point Cast" inputs="integer:4401.v,fixed-point type:4402.v" outputs="fixed-point:4410.f" uid="4410" uid_parent="root"/>
+  <Node _name="To Double Precision Float" inputs="number:4410.f" outputs="double precision float:4411.d" uid="4411" uid_parent="root"/>
+  <Indicator _name="i as fixed" type="double" value="0" inputs="value:4411.d" uid="4412" uid_parent="root"/>
+  <Node _name="Fixed-Point to Integer Cast" inputs="fixed-point:4410.f" outputs="integer:4420.i" uid="4420" uid_parent="root"/>
+  <Indicator _name="i back" type="int16" value="0" inputs="value:4420.i" uid="4421" uid_parent="root"/>
+</VI>

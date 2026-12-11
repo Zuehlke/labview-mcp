@@ -1,0 +1,8 @@
+<VI _name="T256 Occurrence Refnum Type.vi" description="A Occurrence refnum as an indicator, a control and a constant.">
+  <Node _name="Generate Occurrence" uid="4210" uid_parent="root" inputs="" outputs="occurrence:4210.occurrence"/>
+  <Indicator _name="Occurrence out" inputs="value:4210.occurrence" type="ref{Occurrence}" uid="4220" uid_parent="root" value=""/>
+  <Control _name="Occurrence in" outputs="value:4230.value" type="ref{Occurrence}" uid="4230" uid_parent="root" value=""/>
+  <Node _name="Set Occurrence" uid="4240" uid_parent="root" inputs="occurrence:4230.value" outputs=""/>
+  <Constant _name="occurrence" outputs="value:4250.value" type="ref{Occurrence}" uid="4250" uid_parent="root" value=""/>
+  <Node _name="Set Occurrence" uid="4260" uid_parent="root" inputs="occurrence:4250.value" outputs=""/>
+</VI>

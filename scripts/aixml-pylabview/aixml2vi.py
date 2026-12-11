@@ -29,6 +29,7 @@ import random
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -687,12 +688,12 @@ DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum"
                    # NI Vision's IMAQ Image (a tag FLATTEN refnum): the same refnum object (2026-11-13)
                    "Refnum.UsrDefTagFlt": "stdRefNum",
                    "Refnum.IVIRef": "stdRefNum",
+                   # an ACTIVEX refnum with its interface (NI's Excel - Write Table.vi, 2026-12-10)
+                   "Refnum.AutoRef": "stdRefNum",
                    "Refnum.Queue": "stdRefNum",
                    # a MENU refnum in a cluster (MGI's Event Cluster) and an event registration
                    # or user event refnum on a pane: the same refnum object, retyped
                    "Refnum.Menu": "stdRefNum", "Refnum.EventReg": "stdRefNum", "Refnum.UserEvent": "stdRefNum",
-                   # TCP and UDP connection refnums (issue #197): parts harvested from NI's VIs
-                   "Refnum.TCPNetConn": "stdRefNum", "Refnum.UDPNetConn": "stdRefNum",
                    # a USER-DEFINED refnum control (XML DOM, TDM storage ...): the harvested
                    # Refnum.UsrDefined refnum object, retyped (2026-11-08)
                    "Refnum.UsrDefined": "stdRefNum",
@@ -700,6 +701,59 @@ DDO_OF_KEY.update({"Refnum.LVObjCtl": "stdRefNum", "Refnum.VisaRef": "stdRefNum"
                    # parts cut from NI's own udClassDDO objects (the XControl sweep, 2026-10-22)
                    "Refnum.UDClassInst": "udClassDDO",
                    "Picture": "stdPict", "MeasureData.Dynamicdata": "stdMeasureData"})
+
+
+DOTNET_MSCORLIB = ", mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"
+# .NET Framework parameter types a Constructor Node's terminal carries as a LabVIEW type
+DOTNET_PARAM_TYPES = {"System.String": "string", "System.Int32": "int32", "System.Double": "double",
+                      "System.Boolean": "bool", "System.Int16": "int16", "System.Int64": "int64",
+                      "System.SByte": "int8", "System.Byte": "uint8", "System.UInt16": "uint16",
+                      "System.UInt32": "uint32", "System.UInt64": "uint64", "System.Single": "single"}
+
+
+def dotnet_vctp_name(aqn):
+    """The assembly-qualified name as VCTP keeps it: Version zeroed, the rest as written."""
+    return re.sub(r"Version=[0-9.]+", "Version=0.0.0.0", aqn.strip())
+
+
+def _load_refnum_kinds():
+    """parts/refnum-kinds.json: the BARE refnum kinds (a Refnum with nothing nested, no Ident, no
+    TypeName) - TCP and UDP connections, the TLS configuration ... - each with its AIXML literal,
+    pylabview's RefType spelling and the test that measured its wire. One code path serves them
+    all; until 2026-12-10 every kind was a special case of its own in type_tree, DDO_OF_KEY, the
+    wire admission and the reader (issues #192, #197, the TLS report)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parts", "refnum-kinds.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("kinds", [])
+    except (OSError, ValueError):
+        return []
+
+
+REFNUM_KINDS = _load_refnum_kinds()
+BARE_REFNUM_BY_LITERAL = {k["literal"]: k for k in REFNUM_KINDS}
+BARE_REFNUM_BY_REFTYPE = {k["refType"]: k for k in REFNUM_KINDS}
+for _k in REFNUM_KINDS:
+    DDO_OF_KEY.setdefault("Refnum." + _k["refType"], "stdRefNum")
+
+
+def is_bare_refnum(tree):
+    """True for a Refnum of a kind parts/refnum-kinds.json lists, with nothing nested in it."""
+    return tree is not None and tree.get("Type") == "Refnum" \
+        and tree.get("RefType") in BARE_REFNUM_BY_REFTYPE and not fields(tree) \
+        and not tree.get("Ident") and not tree.get("TypeName")
+
+
+def bare_refnum_admitted(ref_type):
+    """A bare kind's WIRE is composed once a test measured it (`wire` in refnum-kinds.json).
+    AIXML2VI_ADMIT_REFNUM (comma-separated RefTypes) admits one for a measurement only -
+    learn_refnum_kind.py composes its probes with it."""
+    kind = BARE_REFNUM_BY_REFTYPE.get(ref_type)
+    if kind is None:
+        return False
+    return bool(kind.get("wire")) or ref_type in os.environ.get("AIXML2VI_ADMIT_REFNUM", "").split(",")
+
+
 # LabVIEW's type codes; a signal's lastSignalKind is 0x100 | code for a scalar - measured
 # 266 on double wires, 259 on int32, 289 on boolean in NI's own VIs.
 TYPE_CODE = {"NumInt8": 0x01, "NumInt16": 0x02, "NumInt32": 0x03, "NumInt64": 0x04,
@@ -885,6 +939,128 @@ def split_field(s):
 
 ENUM_BASE = {"uint8": "UnitUInt8", "uint16": "UnitUInt16", "uint32": "UnitUInt32"}
 
+DDO_OF_KEY.update({"FixedPoint": "stdNum", "FixedPoint.ov": "stdNum", "UnitFloat64": "stdNum", "UnitFloat32": "stdNum", "UnitInt32": "stdNum", "UnitInt16": "stdNum"})
+
+
+# a numeric WITH A PHYSICAL UNIT: the Unit- type with one PhysUnit per SI base unit (Val1 the base,
+# Val2 the exponent as a u16) - what vi2aixml.unit_text reads, written back. Bases as measured
+# there: 2 s, 3 m, 4 kg, 6 temperature (NI's export: Cdeg). double{m^-3 kg} is base 3 at -3 and
+# base 4 at 1 (NI's Map Collection example, 2026-12-10)
+UNIT_BASE = {"double": "UnitFloat64", "single": "UnitFloat32", "int32": "UnitInt32", "int16": "UnitInt16"}
+
+
+# FIXED POINT with its word lengths: fixed{+/-,16,8} (sign, word length, integer word length) and
+# fixed{+/-,16,8,ov} with the overflow status - LabVIEW's own <+/-, 16, 8> notation. NI's export
+# writes `fixed` bare, its word lengths dropped, so that spelling stays refused. In VCTP:
+# FixedPoint, DataEncoding 1 signed / 0 unsigned, Field1E the word length, Field20 the integer word
+# length, AllocOv the overflow status, and three Ranges (min, max, delta), each a mantissa times
+# 2^(Prop3 - Prop2), Prop2 the mantissa's bit length and Prop1 1 for a negative one - read off
+# LabVIEW's own <+/-, 6, 3>, <+, 10, 4> and <+/-, 32, 16> (2026-12-10). A value is the integer
+# value * 2^(WL - IWL), eight bytes two's complement, then one flag byte with the overflow status.
+FIXED_RE = re.compile(r"fixed\{\s*(\+/-|\+)\s*,\s*(\d+)\s*,\s*(-?\d+)\s*(,\s*ov\s*)?\}$")
+
+
+def fixed_params(tree):
+    return (tree.get("DataEncoding") == "1", int(tree.get("Field1E")), int(tree.get("Field20")),
+            tree.get("AllocOv") == "1")
+
+
+def fixed_literal(tree):
+    signed, wl, iwl, ov = fixed_params(tree)
+    return "fixed{%s,%d,%d%s}" % ("+/-" if signed else "+", wl, iwl, ",ov" if ov else "")
+
+
+def _fixed_range(mant, exp):
+    """One Range element: value = mant * 2^(exp - bits(mant))."""
+    neg = mant < 0
+    bits = 1 if mant in (0, -1) else abs(mant).bit_length()
+    raw = mant & 0xFFFFFFFFFFFFFFFF
+    el = ET.Element("Range", {"Prop1": "1" if neg else "0", "Prop2": str(bits), "Prop3": str(exp)})
+    el.text = "%r (0x%016X)" % (struct.unpack(">d", struct.pack(">Q", raw))[0], raw)
+    return el
+
+
+def fixed_type(text):
+    m = FIXED_RE.match(text.strip())
+    if not m:
+        return None
+    signed, wl, iwl, ov = m.group(1) == "+/-", int(m.group(2)), int(m.group(3)), bool(m.group(4))
+    if not 1 <= wl <= 64:
+        raise Unsupported("fixed point word length %d is outside 1..64" % wl)
+    el = ET.Element("TypeDesc", {"Type": "FixedPoint", "DataVersion": "1", "RangeFormat": "1",
+                                 "DataEncoding": "1" if signed else "0", "DataEndianness": "0",
+                                 "DataUnit": "3", "AllocOv": "1" if ov else "0", "LeftovFlags": "2",
+                                 "Field1E": str(wl), "Field20": str(iwl), "Format": "inline"})
+    if signed:
+        el.append(_fixed_range(-1, iwl))                               # -2^(iwl-1)
+        el.append(_fixed_range((1 << (wl - 1)) - 1, iwl - 1))
+    else:
+        el.append(_fixed_range(0, 1))
+        el.append(_fixed_range((1 << wl) - 1, iwl))
+    el.append(_fixed_range(1, iwl - wl + 1))                           # delta 2^-(wl-iwl)
+    return el
+
+
+def fixed_hex(tree, value):
+    from fractions import Fraction
+    signed, wl, iwl, ov = fixed_params(tree)
+    try:
+        q = Fraction(str(value).strip() or "0")
+    except ValueError:
+        raise _bad_literal(tree, value, "a fixed-point value is a number")
+    raw = round(q * (1 << (wl - iwl)) if wl >= iwl else q / (1 << (iwl - wl)))
+    lo, hi = (-(1 << (wl - 1)), (1 << (wl - 1)) - 1) if signed else (0, (1 << wl) - 1)
+    if not lo <= raw <= hi:
+        raise _bad_literal(tree, value, "outside the range of %s" % fixed_literal(tree))
+    return struct.pack(">Q", raw & 0xFFFFFFFFFFFFFFFF).hex().upper() + ("00" if ov else "")
+
+
+def fixed_text(tree, b, pos):
+    """(decimal text, next position) of a flattened fixed-point value."""
+    from fractions import Fraction
+    signed, wl, iwl, ov = fixed_params(tree)
+    raw = struct.unpack(">Q", b[pos:pos + 8])[0]
+    raw &= (1 << wl) - 1
+    if signed and raw >= 1 << (wl - 1):
+        raw -= 1 << wl
+    q = Fraction(raw) / (1 << (wl - iwl)) if wl >= iwl else Fraction(raw * (1 << (iwl - wl)))
+    d = q.numerator / q.denominator
+    text = repr(d) if Fraction(d) == q else str(q)
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text, pos + 8 + (1 if ov else 0)
+
+
+# the symbol a UNIT LABEL shows per base; temperature's is to be measured (NI's export spells the
+# TYPE Cdeg, which need not be a label LabVIEW accepts)
+UNIT_SYMBOL = {2: "s", 3: "m", 4: "kg", 6: os.environ.get("AIXML2VI_TEMP_UNIT", "K")}
+
+
+def unit_label_text(tree):
+    """`m^-3 kg` for a Unit type's PhysUnits, in base order, exponent 1 bare."""
+    out = []
+    for u in sorted(tree.findall("PhysUnit"), key=lambda u: int(u.get("Val1") or 0)):
+        sym = UNIT_SYMBOL.get(int(u.get("Val1") or -1))
+        if sym is None:
+            return None
+        e = int(u.get("Val2") or 1)
+        e = e - 0x10000 if e >= 0x8000 else e
+        out.append(sym if e == 1 else "%s^%d" % (sym, e))
+    return " ".join(out)
+
+
+def phys_units(text):
+    """[(base, exponent)] of `m^-3 kg`, or None when a name is no measured base."""
+    import vi2aixml
+    by_name = {v: k for k, v in vi2aixml.PHYS_UNITS.items()}
+    out = []
+    for tok in text.split():
+        mt = re.fullmatch(r"([A-Za-z]+)(?:\^(-?\d+))?", tok)
+        if not mt or mt.group(1) not in by_name:
+            return None
+        out.append((by_name[mt.group(1)], int(mt.group(2) or 1)))
+    return sorted(out) or None
+
 
 # AIXML's refnum kind -> VCTP's RefType, for the refnums that hold a data type
 REFNUM_CONTAINERS = {"Queue": "Queue", "UserEvent": "UserEvent", "Notifier": "NotifierRef",
@@ -958,13 +1134,39 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         if label:
             el.set("Label", label)
         return el
-    if aixml_type in ("ref{TCPNetConn}", "ref{UDPNetConn}"):
-        # a TCP or UDP CONNECTION refnum as a control, indicator, constant or cluster element:
-        # VCTP holds a bare Refnum of that RefType with nothing nested (TCP Listen.vi, UDP Get Raw
-        # Net Object.vi). The wire composed since t227/t234; the type literal was missing, so no
-        # subVI could take or return a connection and no typedef hold one (issue #197). NI's own
-        # exporter's spelling is not measured - the reader writes this one back.
-        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": aixml_type[4:-1], "Format": "inline"})
+    ma = re.fullmatch(r"ref\{ActiveX\}\{([^{}]+)\}", aixml_type)
+    if ma:
+        # an ACTIVEX refnum of one interface: ref{ActiveX}{01=<type library>;02=<coclass>;
+        # 04=<interface>;kind=<Field24>}, the GUIDs as pylabview spells VCTP's AutoRef items
+        # (NI's Excel - Write Table.vi: Excel._Application has 01, 02 and 04, Field24 2; a
+        # Workbook from Add only 01 and 04, Field24 5) - measured 2026-12-10
+        kv = dict(x.split("=", 1) for x in ma.group(1).split(";") if "=" in x)
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "AutoRef", "RefFlags": "0x01",
+                                     "Field20": "1", "Field24": kv.pop("kind", "2"), "Format": "inline"})
+        if label:
+            el.set("Label", label)
+        for uid in sorted(kv, key=lambda k: int(k, 16)):
+            ET.SubElement(el, "Item", {"UID": "0x%02X" % int(uid, 16), "ClassID": kv[uid].strip("{}")})
+        return el
+    md = re.fullmatch(r"ref\{DotNet\}\{(.+)\}", aixml_type, re.S)
+    if md:
+        # a .NET REFNUM of one class: ref{DotNet}{<assembly-qualified name>}. VCTP holds it with
+        # the assembly's Version zeroed (NI's Task Monitor Using .NET Objects.vi: 4.0.0.0 in the
+        # constructor's dnetItemInfo, 0.0.0.0 in the type), dNetFlags 0x00 (2026-12-10)
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "DotNet", "dNetFlags": "0x00",
+                                     "dNetTypeName": dotnet_vctp_name(md.group(1)), "Format": "inline"})
+        if label:
+            el.set("Label", label)
+        return el
+    mb = re.fullmatch(r"ref\{(\w+)\}", aixml_type)
+    if mb and mb.group(1) in BARE_REFNUM_BY_LITERAL:
+        # a BARE refnum kind (parts/refnum-kinds.json) as a control, indicator, constant or
+        # cluster element: VCTP holds a Refnum of that RefType with nothing nested (TCP Listen.vi,
+        # UDP Get Raw Net Object.vi, Connect to TLS Server.vi). TCP and UDP were special cases
+        # here until 2026-12-10 (issue #197); NI's own exporter's spelling is not measured - the
+        # reader writes this one back.
+        el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": BARE_REFNUM_BY_LITERAL[mb.group(1)]["refType"],
+                                     "Format": "inline"})
         if label:
             el.set("Label", label)
         return el
@@ -1068,6 +1270,12 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
                 kid = type_tree(t, lab, _top=False)
             kid.set("ref.Flags", "0x%04X" % int(flag, 16))
             el.append(kid)
+    elif m and m.group(1) == "fixed" and m.group(2) is None and fixed_type(aixml_type) is not None:
+        el = fixed_type(aixml_type)
+    elif m and m.group(1) in UNIT_BASE and m.group(2) is None and phys_units(m.group(3)):
+        el = ET.Element("TypeDesc", {"Type": UNIT_BASE[m.group(1)], "Prop1": "0", "Format": "inline"})
+        for base, exp in phys_units(m.group(3)):
+            ET.SubElement(el, "PhysUnit", {"Val1": str(base), "Val2": str(exp & 0xFFFF)})
     elif m and m.group(1) in ENUM_BASE and m.group(2) is None:
         # an enum is the unit-typed integer with one EnumLabel per item (measured: UnitUInt16
         # with Off/On/Auto for uint16{Off,On,Auto})
@@ -1382,6 +1590,27 @@ def fields(tree):
     return [c for c in tree if c.tag == "TypeDesc"]
 
 
+# an ANALOG waveform's fields as Build Waveform, Get Waveform Components and the In Place pair
+# count them - t0 0, dt 1, Y 2, error 3, attributes 4 (Composer.add_waveform_node, measured); Y's
+# element by the MeasureData flavor
+WAVEFORM_Y = {"Float64Waveform": "double", "Complex128Waveform": "complexdouble",
+              "Float32Waveform": "single", "FloatExtWaveform": "extended",
+              "Int8Waveform": "int8", "Int16Waveform": "int16", "Int32Waveform": "int32", "Int64Waveform": "int64",
+              "UInt8Waveform": "uint8", "UInt16Waveform": "uint16", "UInt32Waveform": "uint32", "UInt64Waveform": "uint64"}
+
+
+def waveform_paths(tree):
+    """[(label, type)] of an analog waveform's fields in index order, or None for any other
+    MeasureData (a digital waveform, a timestamp, dynamic data)."""
+    y = WAVEFORM_Y.get(tree.get("Flavor") or "") if tree is not None and tree.get("Type") == "MeasureData" else None
+    if y is None:
+        return None
+    return [("t0", type_tree("timestamp", "t0")), ("dt", type_tree("double", "dt")),
+            ("Y", type_tree("array{%s}" % y, "Y")),
+            ("error", type_tree("cluster{bool.status,int32.code,string.source}", "error")),
+            ("attributes", type_tree("variant", "attributes"))]
+
+
 def field_paths(cluster):
     """Every element a Bundle/Unbundle By Name can select, in the order its terminals' <i>
     counts them: depth-first, a nested cluster before its own fields (Unflatten From JSON.vi,
@@ -1450,6 +1679,9 @@ WIRE_SAFE = {"Boolean", "String", "Path", "LVVariant", "Void", "NumInt8", "NumIn
              # t99, 2026-10-10: DAQmx terminal / physical channel / old DAQ channel tags and a
              # picture wired control -> indicator, no insanity, values through
              "Tag", "Picture",
+             # t260, 2026-12-10: fixed{+/-,16,8} control and constant through Add, To Fixed-Point
+             # into fixed{+,10,4}, To Double Precision Float - values exact, no insanity
+             "FixedPoint",
              # t104: Transpose 2D Array's sub-array between two Reshape Arrays, values through
              "SubArray"}
 
@@ -1521,14 +1753,21 @@ def unverified_wire_type(tree):
             return "Refnum.%s (no element type)" % tree.get("RefType")
         # Occurrence: Generate Occurrence -> Set Occurrence -> Wait on Occurrence (100 ms) read
         # `timed out` false, no insanity (t226, 2026-11-19)
-        # TCPNetConn: TCP Open Connection to a closed local port -> TCP Close Connection carried the
-        # refnum and error 56 through, no insanity (t227, 2026-11-19)
-        # UDPNetConn: two UDP Opens on local port 0, UDP Write from B to 127.0.0.1 at A's `port`,
-        # UDP Read on A got the datagram back, both UDP Closes ended with error 0 (t234,
-        # 2026-12-10; issue #192, where the same chain also ran against two real devices)
+        # A BARE kind (TCPNetConn t227, UDPNetConn t234, ...): its measurement is DATA, in
+        # parts/refnum-kinds.json - `wire` and `evidence` (written there by learn_refnum_kind.py
+        # since 2026-12-10; TCP and UDP were entries of the list below until then)
+        if is_bare_refnum(tree):
+            return None if bare_refnum_admitted(tree.get("RefType")) else "Refnum." + tree.get("RefType")
+        # DotNet: Constructor Node (StringBuilder(Int32)) -> Close Reference ran, .NET's own error
+        # 1172 for a negative capacity, no insanity, once oMId named the class (t280, 2026-12-11)
+        if tree.get("RefType") == "AutoRef":
+            # ActiveX: Automation Open -> Close Reference on the Scripting Runtime ran (t279)
+            return None if tree.find("Item") is not None else "Refnum.ActiveX"
+        if tree.get("RefType") == "DotNet":
+            return None if tree.get("dNetTypeName") else "Refnum.DotNet"
         if tree.get("RefType") not in ("LVObjCtl", "VisaRef", "IVIRef", "UsrDefndTag", "UsrDefTagFlt", "TDMSFile", "UDClassInst",
-                                       "UserEvent", "EventReg", "Menu", "Queue", "ByteStream", "NotifierRef",
-                                       "DataValueRef", "DataLog", "Occurrence", "TCPNetConn", "UDPNetConn"):
+                                       "UserEvent", "EventReg", "Callback", "Menu", "Queue", "ByteStream", "NotifierRef",
+                                       "DataValueRef", "DataLog", "Occurrence"):
             # UsrDefined is a family of unrelated classes; only NI-TClk's session reference is
             # measured - niRFSA Get Session Reference -> Build Array -> niTClk Configure For
             # Homogeneous Triggers -> niTClk Synchronize answered NI's own build's error, no
@@ -2116,7 +2355,9 @@ def out_key(el, tname):
     found by the suite's t168 on 2026-10-20."""
     if el.tag == "Call" or (el.tag == "Node" and (el.get("_name") in ("Invoke Node", "Register For Events", "Property Node",
                                                                   "Call Parent Class Method", "Formula Node", "MATLAB script",
-                                                                  "Call By Reference", "Call Library Function Node")
+                                                                  "Call By Reference", "Call Library Function Node",
+                                                                  "Start Asynchronous Call", "Wait On Asynchronous Call",
+                                                                  "Register Event Callback")
                                                   or unescape(el.get("_name") or "") in _prim_names())):
         # ...and a PRIMITIVE: Rotate Right With Carry's input and output are both `value`, and
         # keyed by name alone the wire in and the wire out met on one terminal - LabVIEW died
@@ -2366,6 +2607,22 @@ def mac_roman_text(s):
 lv_text = lvheap.lv_text
 
 
+# not a line feed or tab (pylabview leaves those), and not a CR: written raw, the XML parser
+# turned CR LF into LF, which every composed label has relied on
+_HEAP_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def escape_heap_control_chars(root):
+    """A control character in heap TEXT (not a line break, not a tab) as pylabview spells it in
+    its heap XML - `&#x00;`, which its reader turns back into the byte (LVxml
+    unescape_cdata_control_chars). Written raw, the heap file was not well-formed XML and the
+    rebuild died: TLS Client and Server with Self-Signed Server Certificate.vi has a comment that
+    STARTS with a NUL, which the reader carries as `\\00` (2026-12-10)."""
+    for el in root.iter():
+        if el.text and _HEAP_CONTROL_CHARS.search(el.text):
+            el.text = _HEAP_CONTROL_CHARS.sub(lambda m: "&#x%02X;" % ord(m.group()), el.text)
+
+
 def fit_heap_text(root):
     """Every quoted string of a heap tree (pylabview writes string content as `"..."`) made
     MacRoman-safe in place."""
@@ -2486,6 +2743,12 @@ def timestamp_hex(text, tree=None):
 
 def _const_value(tree, value):
     t = tree.get("Type")
+    if t == "FixedPoint":
+        return fixed_hex(tree, value)
+    if t.startswith("Unit") and tree.find("PhysUnit") is not None:
+        # a numeric with a unit holds its value in SI BASE units, flattened as the plain number
+        # (NI's Map Collection example: 9.9999999999999995e-07 for 1 mg/L as kg m^-3)
+        t = "Num" + t[4:]
     if t in ("Cluster", "Array", "Map", "Set") or t in ENUM_BASE.values():
         return _flat(tree, value)
     if isinstance(value, list):
@@ -2594,10 +2857,19 @@ def load_names():
         seen = int(row[2]) if len(row) > 2 and row[2].isdigit() else 0
         if name not in prim_by_name or seen > prim_by_name[name][1]:
             prim_by_name[name] = (rid, seen)
+    # LabVIEW's OWN names (labview.rsc, block DNm#; learn_primitives.py), last: a name the tables
+    # above already map keeps its primResID, so only primitives nothing else named come from here
+    # - the 134 palette primitives no NI example uses, among them (2026-12-10)
+    # ONLY where a prim part exists: DNm# names every node class too (Build Array, Bundle, Property
+    # Node, Format Into File ...), and 57 such names of NI's code would have turned from the
+    # composer's own node templates into "primitives" (`nm not in self.prim_by_name` decides it)
+    for row in _tsv(os.path.join(HERE, "primitive-names-labview.tsv")):
+        if os.path.exists(os.path.join(HERE, "parts", "prim__%s.xml" % row[0])):
+            prim_by_name.setdefault(unescape(html.unescape(row[1])), (row[0], 0))
     terms = {}
     for row in _tsv(os.path.join(TABLES, "terminal-names.tsv")):
         terms[(row[0], row[2])] = unescape(html.unescape(row[3]))
-    for extra in ("terminal-names-learned.tsv", "terminal-names-extra.tsv"):
+    for extra in ("terminal-names-learned.tsv", "terminal-names-extra.tsv", "terminal-names-labview.tsv"):
         for row in _tsv(os.path.join(HERE, extra)):
             terms.setdefault((row[0], row[2]), unescape(html.unescape(row[3])))
     return {n: r for n, (r, _) in prim_by_name.items()}, terms
@@ -3375,7 +3647,13 @@ class Composer:
         if ddo_class is None:
             raise Unsupported("no data object for type %s" % t)
         key = None
-        if in_array and self.parts.get("arrelem/%s/%s" % (prefix, ddo_class)) is not None:
+        if in_array and tkey == "Refnum.UsrDefndTag" and lvheap.tag_refnum_class(tree) and \
+                self.parts.get("arrelem/%s/%s/%s" % (prefix, ddo_class, lvheap.tag_refnum_class(tree))) is not None:
+            # a tag refnum ELEMENT is class-specific like the scalar (the guard below): the generic
+            # arrelem part is a VI Server refnum - Search Variable Container's refnum array out,
+            # cut from LabVIEW's own Create Indicator (2026-12-10)
+            key = "arrelem/%s/%s/%s" % (prefix, ddo_class, lvheap.tag_refnum_class(tree))
+        if key is None and in_array and self.parts.get("arrelem/%s/%s" % (prefix, ddo_class)) is not None:
             key = "arrelem/%s/%s" % (prefix, ddo_class)
         if key is None and self._is_class_specifier(tree, prefix) and self.parts.get(self.CSC_KEY) is not None:
             key = self.CSC_KEY
@@ -3408,6 +3686,11 @@ class Composer:
             key, _ = self.pick("%s/%s/" % (prefix, ddo_class), want, other, tkey)
         if key is None and is_enum(tree):
             key, _ = self.pick("%s/%s/" % (prefix, ddo_class), want, other, "UnitUInt16")
+        if key is None and tkey == "FixedPoint.ov" and prefix == "const":
+            # a CONSTANT with the overflow status takes the plain fixed-point part retyped: it
+            # loaded executable and To Double Precision Float read 1.5 (2026-12-10); controls and
+            # indicators have parts of their own - see lvheap.type_key
+            key, _ = self.pick("%s/%s/" % (prefix, ddo_class), want, other, "FixedPoint")
         if key is None:
             raise Unsupported("no %s part for %s (%s)" % (prefix, ddo_class, t))
         holder, donor_types, src = self.instantiate(key)
@@ -3453,6 +3736,8 @@ class Composer:
             # the cluster's direction
             self._direction(ddo, is_ind)
         self._set_label(ddo, name)
+        if tree.find("PhysUnit") is not None:
+            self._set_unit_label(ddo, tree)
         # the object's own type is retyped; what it holds inside (a waveform control's t0, dt and
         # Y, a timestamp's boolean part) keeps the donor's - all of them retyped, pylabview
         # could not even parse the waveform's numeric parts
@@ -3808,6 +4093,77 @@ class Composer:
             ET.SubElement(holder, "kSLHDefaultValueMatchesCtlVI").text = "True"
             self.typedef_links.setdefault(os.path.normcase(unescape(ctl)), (unescape(ctl), td, [], []))[
                 2 if fp else 3].append(int(holder.get("uid")))
+
+    def write_dotnet_links(self, lvin):
+        """DNVA ("VI To Assembly Object Ref") in LIvi, one per .NET assembly a Constructor Node
+        names: the qualified name is the assembly's name, version 0.0.0.0, culture and public key
+        token, the path empty for an assembly from the GAC, and a VILSPathRef of thirteen empty
+        strings - as NI's Task Monitor Using .NET Objects.vi holds System."""
+        for aqn in sorted(getattr(self, "dotnet_assemblies", ())):
+            parts = [x.strip() for x in aqn.split(",")]
+            name = parts[0]
+            kv = dict(x.split("=", 1) for x in parts[1:] if "=" in x)
+            token = kv.get("PublicKeyToken", "null")
+            dll = None
+            if token.lower() == "null":
+                # a PRIVATE assembly (no strong name, not in the GAC) is found by its FILE: NI's
+                # Passing Data to a .NET Event Callback.vi names EventExample.DLL with its real
+                # version, the absolute path and the path relative to the VI - looked for here
+                # beside the VI and in the search folders (2026-12-11)
+                dll = self.find_assembly(name)
+                if dll is None:
+                    raise Unsupported(".NET assembly %s: a private assembly (PublicKeyToken=null) is found by "
+                                      "its file - %s.dll beside the VI or in a search folder" % (name, name))
+            rec = ET.SubElement(lvin, "DNVA", {"LinkSaveFlag": "0"})
+            q = ET.SubElement(rec, "LinkSaveQualName")
+            for x in (name, kv.get("Version", "0.0.0.0") if dll else "0.0.0.0", kv.get("Culture", "neutral"), token):
+                ET.SubElement(q, "String").text = x
+            if dll is None:
+                ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": "0"})
+                vp = ET.SubElement(rec, "VILSPathRef", {"Ident": "PTH0", "TpVal": "1"})
+                for _ in range(13):
+                    ET.SubElement(vp, "String")
+                continue
+            drive, rest = os.path.splitdrive(os.path.abspath(dll))
+            absolute = [drive.rstrip(":")] + [c for c in rest.split(os.sep) if c]
+            rel = resolve.link_ref(getattr(self, "caller_file", None) or dll, dll)
+
+            def path_ref(holder, tag, tp, comps):
+                pr = ET.SubElement(holder, tag, {"Ident": "PTH0", "TpVal": tp})
+                for c in comps:
+                    ET.SubElement(pr, "String").text = c or None
+            path_ref(rec, "LinkSavePathRef", "0", absolute)
+            path_ref(rec, "VILSPathRef", *rel)
+            # DNDA in the diagram's links, the objects that USE the private assembly - NI's
+            # example lists its Constructor Node and the event source row of its Register Event
+            # Callback; NI's Task Monitor, whose assembly is System's from the GAC, has none
+            users = sorted(set(getattr(self, "dotnet_users", {}).get(", ".join(parts[1:]), ())))
+            bdhp = self.main.find("LIbd/Section/BDHP")
+            if users and bdhp is not None:
+                d = ET.SubElement(bdhp, "DNDA", {"LinkSaveFlag": "0", "VILinkLibVersion": "1", "VILinkFieldA": "0",
+                                                  "VILinkField4": "2", "VILinkFieldB": "", "VILinkFieldC": "",
+                                                  "VILinkFieldD": "0", "TypedLinkFlags": "0"})
+                q2 = ET.SubElement(d, "LinkSaveQualName")
+                for x in (name, kv.get("Version", "0.0.0.0"), kv.get("Culture", "neutral"), token):
+                    ET.SubElement(q2, "String").text = x
+                path_ref(d, "LinkSavePathRef", "0", absolute)
+                ET.SubElement(d, "TypeDesc", {"TypeID": "0"})
+                ol = ET.SubElement(d, "LinkOffsetList")
+                for u in users:
+                    ET.SubElement(ol, "Offset").text = "0x%04X" % u
+                path_ref(d, "VILSPathRef", *rel)
+
+    def find_assembly(self, name):
+        """The file of a private .NET assembly `name`: <name>.dll beside the VI being written, or
+        in a search folder, the file name compared without case (NI ships EventExample.DLL)."""
+        dirs = [os.path.dirname(self.caller_file)] if getattr(self, "caller_file", None) else []
+        dirs += list(self.search_dirs or ())
+        for d in dirs:
+            if os.path.isdir(d):
+                for f in os.listdir(d):
+                    if f.lower() == name.lower() + ".dll":
+                        return os.path.join(d, f)
+        return None
 
     def write_typedef_links(self, lvin, path_ref, attrs):
         """VICC in LIvi per bound .ctl, TDCC in LIfp and LIbd naming its holders."""
@@ -7171,7 +7527,13 @@ class Composer:
 
     # ---- template nodes: heap nodes harvested with each terminal named (harvest_templates.py)
     CA_OPS = {"Add": 0, "Multiply": 0x10000, "AND": 0x20000, "OR": 0x30000, "XOR": 0x40000}
-    GROWABLE = {"Merge Errors", "Concatenate Strings", "Compound Arithmetic", "Format Into String"}
+    # Build Map, Build Cluster Array, Merge Signals: templates harvested from NI's examples on
+    # 2026-12-10. Build Map on its three-pair template with the third pair unwired loaded BROKEN,
+    # all three wired executable - the Concatenate Strings case below, so they grow and shrink too
+    GROWABLE = {"Merge Errors", "Concatenate Strings", "Compound Arithmetic", "Format Into String",
+                "Build Map", "Build Cluster Array", "Merge Signals"}
+    # inputs that grow in PAIRS (key, value, key, value): restacked one kind at a time they overlap
+    PAIRED_GROWABLE = {"Build Map"}
 
     def _templates(self, name):
         if not hasattr(self, "_tcache"):
@@ -7424,6 +7786,8 @@ class Composer:
                     dl.set("elements", str(len(dl)))
         tl.set("elements", str(len(tl)))
         for base, before in grown.items():
+            if name in self.PAIRED_GROWABLE:
+                break
             self._restack_growable(node, tl, before, [t for kk, t in by_key.items() if grow_base(kk) == base])
 
         def donor(t):
@@ -8470,6 +8834,19 @@ class Composer:
         self.report.append("Call Library Function Node %s -> %s in %s" % (
             uid, link.get("function"), "\\".join(x.text or "" for x in link.findall("Path"))))
 
+    def write_script_links(self, bdhp):
+        """One NSCR record per script node in LIbd/BDHP, as NI's MATLAB script node - Lorenz
+        Diff Eq.vi holds it: matscript.dll by name, an empty path, seven bytes kept as read and
+        the node's uid (2026-12-10)."""
+        for node_uid in getattr(self, "script_links", []):
+            rec = ET.SubElement(bdhp, "NSCR", {"LinkSaveFlag": "0"})
+            q = ET.SubElement(rec, "LinkSaveQualName")
+            ET.SubElement(q, "String").text = "matscript.dll"
+            ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
+            ET.SubElement(rec, "NSCRWords").text = "00008200000000"
+            ol = ET.SubElement(rec, "LinkOffsetList")
+            ET.SubElement(ol, "Offset").text = "0x%04X" % node_uid
+
     def write_clfn_links(self, bdhp, path_ref):
         """One NEXF record per Call Library Function Node in LIbd/BDHP, as LabVIEW saves it: the
         library's name as the user typed it (lvanlys.*), its path (TpVal 0 from <resource>,
@@ -8564,6 +8941,8 @@ class Composer:
     CBR_OWN = {"reference": 0x10000, "reference out": 0x40001, "error in (no error)": 0x20000,
                "error out": 0x80001}
 
+    ASYNC_CALLS = {"Start Asynchronous Call": "start", "Wait On Asynchronous Call": "wait"}
+
     def add_call_by_ref(self, el):
         """CALL BY REFERENCE (callByRefNode), read off NI's Gaussian surface data.vi: four own
         terminals - reference and error in on top, their outs beside them - and below them the
@@ -8597,7 +8976,14 @@ class Composer:
                      if i in geo and sl.get("Type") != "Void" and int(sl.get("ref.Flags") or "0", 16) & 0x100]
         if outs_left and sum(outs_left) * 2 > len(outs_left):
             geo = {i: (32 - b, 32 - r, 32 - t, 32 - l) for i, (t, l, b, r) in geo.items()}
-        got = self.instantiate("node/callByRefNode", own_uid=el.get("uid"))
+        # START / WAIT ON ASYNCHRONOUS CALL are this node with CBRSaveStyle 01 / 02 and
+        # JoinCBRTimeout, cut from NI's Asynchronous Call and Collect.vi: EVERY slot of the pane
+        # has a term there, an unused one with DCO objFlags 0x40, and only Start marks its
+        # inputs connectable (term objFlags 0x8000) - Wait's inputs and Start's outputs are
+        # drawn but take no wire (2026-12-10)
+        nm_ = unescape(el.get("_name") or "")
+        async_ = self.ASYNC_CALLS.get(nm_)
+        got = self.instantiate("node/callByRefNode" + ("/" + async_ if async_ else ""), own_uid=el.get("uid"))
         if got is None:
             raise Unsupported("no callByRefNode part harvested")
         node, donor_types, src = got
@@ -8614,10 +9000,14 @@ class Composer:
                 own[f] = t
                 continue
             kind = "out" if f & 1 else "in"
+            if f == 0x40:
+                tpl.setdefault("void", t)
+                tl.remove(t)
+                continue
             if kind not in tpl or (kind == "in" and t.findtext("objFlags") == "32768"):
                 tpl[kind] = t
             tl.remove(t)
-        if set(tpl) != {"in", "out"} or len(own) != 4:
+        if not {"in", "out"} <= set(tpl) or len(own) != 4 or (async_ and "void" not in tpl):
             raise Unsupported("callByRefNode part lacks its terminals")
         diag = self.diag_of(el)
         uid = el.get("uid")
@@ -8641,10 +9031,10 @@ class Composer:
         # the CALLEE's error out is the second `error out`: keyed() numbers it error out#1
         seen = {}
         for i, slot in enumerate(slots):
-            if slot.get("Type") == "Void":
+            if slot.get("Type") == "Void" and not async_:
                 continue
             flags = int(slot.get("ref.Flags") or "0", 16)
-            kind = "out" if flags & 0x100 else "in"
+            kind = "void" if slot.get("Type") == "Void" else "out" if flags & 0x100 else "in"
             t = copy.deepcopy(tpl[kind])
             lvheap.renumber(t, self.alloc)
             d = t.find("dco")
@@ -8656,8 +9046,14 @@ class Composer:
                     pi = ET.Element("paramIdx")
                     d.append(pi)
                 pi.text = str(i)
-            if kind == "in":
-                t.find("objFlags").text = "32768"
+            if kind == "in" and async_ != "wait":
+                of = t.find("objFlags")
+                if of is None:
+                    of = ET.Element("objFlags")
+                    t.insert(0, of)
+                of.text = "32768"
+            elif async_ and t.find("objFlags") is not None:
+                t.remove(t.find("objFlags"))
             if i in geo:
                 g = geo[i]
                 d.find("termBounds").text = lvheap.fmt_bounds((g[0] + 23, g[1] + 5, g[2] + 23, g[3] + 5))
@@ -8666,6 +9062,8 @@ class Composer:
                 del st.attrib[k]
             d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(st)
             tl.append(t)
+            if kind == "void":
+                continue
             name = slot.get("Label") or ""
             if kind == "out":
                 n = sum(1 for kk in self.CBR_OWN if kk == name) + seen.get(("out", name), 0)
@@ -8685,7 +9083,872 @@ class Composer:
         diag.nodes.append(node)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
         diag.placed.append((node, el))
-        self.report.append("Call By Reference (pattern 0x%X, %d slots) <- %s" % (code, len(slots), src))
+        self.report.append("%s (pattern 0x%X, %d slots) <- %s" % (nm_, code, len(slots), src))
+
+    def add_constructor(self, el):
+        """A .NET CONSTRUCTOR NODE (constructorNode), cut from NI's Task Monitor Using .NET
+        Objects.vi: four own terminals (reference in, new reference, error in, error out), then the
+        constructor's item pair (Void in labelled with the class, the class's refnum out) and one
+        item pair per parameter (the parameter's type in, a Void out labelled alike), each item a
+        16-pixel row naming its .NET type in a dnetItemInfo (the assembly-qualified name with a NUL,
+        hex). methName / nodeName are the class's short name, methCode the overload's index in
+        Type.GetConstructors() (2 for PerformanceCounter(string, string, string), checked against
+        .NET's own order), absent for 0. AIXML: target= the short name, type="{DotNet}{<assembly-
+        qualified name>}", overload= the index, signature= the parameters' .NET types separated by
+        `;` (System.String ...: DOTNET_PARAM_TYPES), their names on the inputs in order. 2026-12-10."""
+        self.check_attrs(el, ("target", "type", "overload", "signature", "_probew"))
+        m = re.fullmatch(r"\{DotNet\}\{(.+)\}", el.get("type") or "", re.S)
+        if m is None:
+            raise Unsupported("Constructor Node %s: type=\"{DotNet}{<assembly-qualified name>}\" is needed "
+                              "(a .NET Core class is not composable yet)" % el.get("uid"))
+        aqn = m.group(1).strip()
+        short = unescape(el.get("target") or "") or aqn.split(",")[0].split(".")[-1]
+        sig = [x.strip() for x in unescape(el.get("signature") or "").split(";") if x.strip()]
+        bad = [x for x in sig if x not in DOTNET_PARAM_TYPES]
+        if bad:
+            raise Unsupported("Constructor Node %s: parameter type %s is not composable (known: %s)"
+                              % (el.get("uid"), ", ".join(bad), ", ".join(sorted(DOTNET_PARAM_TYPES))))
+        ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
+        own_in = ("reference", "error in (no error)")
+        pnames = [t for t, _ in ins if t not in own_in]
+        if len(pnames) != len(sig):
+            raise Unsupported("Constructor Node %s: %d parameter input(s) for a signature of %d"
+                              % (el.get("uid"), len(pnames), len(sig)))
+        got = self.instantiate("node/constructorNode", own_uid=el.get("uid"))
+        if got is None:
+            raise Unsupported("no constructorNode part harvested")
+        node, donor_types, src = got
+        # every terminal is typed below; the donor's own types (PerformanceCounter) are not
+        # registered, or they stay in the VI's type list unused
+        ref = type_tree("ref{DotNet}{%s}" % aqn)
+        # oMId: the CONSOLIDATED index of the class's bare refnum type, as on a property or invoke
+        # node (_om_id). The part carried NI's 0006 - in NI's Task Monitor the bare
+        # PerformanceCounter refnum - and in a composed VI index 6 was any other type: every item
+        # then loaded FATALLY insane `InvokeItem {size}` once an output was wired, and unwired
+        # LabVIEW listed "Constructor Node: Invalid constructor" (2026-12-11; refused until then)
+        node.find("oMId").text = self._om_id_of(ref)
+        tl, dl = node.find("termList"), node.find("dcoList")
+        terms = list(tl)
+        own, items = terms[:4], terms[4:]
+        p_in, p_out = items[2], items[3]
+        for t in items[2:]:
+            tl.remove(t)
+        for c in list(dl):
+            dl.remove(c)
+
+        def hexname(name):
+            return (name + "\0").encode("latin-1").hex().upper()
+
+        def set_item(t, typ, dotnet):
+            t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(typ)
+            t.find("dco/privDataList/SL__arrayElement/DotNetItemType").text = hexname(dotnet)
+        diag = self.diag_of(el)
+        uid = el.get("uid")
+        # the own terminals typed as NI's node types them: reference and new reference with the
+        # class, the error pair with the error cluster - each LABELLED with its terminal's name
+        names = {65544: "reference", 262145: "new reference", 131072: "error in (no error)", 524289: "error out"}
+        for t in own:
+            nm = names.get(int(t.findtext("dco/objFlags") or 0))
+            if nm in ("reference", "new reference"):
+                lt = copy.deepcopy(ref)
+            elif nm:
+                lt = type_tree(self.ERROR_CLUSTER_TYPE)
+            else:
+                continue
+            lt.set("Label", nm)
+            t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(lt)
+        for t in own:
+            nm = names.get(int(t.findtext("dco/objFlags") or 0))
+            if nm:
+                self.ends[(uid, nm)] = (t.get("uid"), diag)
+        ctor_in, ctor_out = items[0], items[1]
+        set_item(ctor_in, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": short}), aqn)
+        cl = copy.deepcopy(ref)
+        cl.set("Label", short)
+        set_item(ctor_out, cl, aqn)
+        ET.SubElement(dl, "SL__arrayElement", {"uid": ctor_in.find("dco").get("uid")})
+        ET.SubElement(dl, "SL__arrayElement", {"uid": ctor_out.find("dco").get("uid")})
+        for k, (pname, dn) in enumerate(zip(pnames, sig)):
+            a, b = copy.deepcopy(p_in), copy.deepcopy(p_out)
+            for t in (a, b):
+                lvheap.renumber(t, self.alloc)
+                tb = t.find("dco/termBounds")
+                bb = lvheap.parse_bounds(tb.text)
+                tb.text = lvheap.fmt_bounds((18 + 16 * k, bb[1], 34 + 16 * k, bb[3]))
+            set_item(a, type_tree(DOTNET_PARAM_TYPES[dn], pname), dn + DOTNET_MSCORLIB)
+            set_item(b, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": pname}),
+                     dn + DOTNET_MSCORLIB)
+            tl.extend([a, b])
+            for t in (a, b):
+                ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
+            self.ends[(uid, pname)] = (a.get("uid"), diag)
+        tl.set("elements", str(len(tl)))
+        dl.set("elements", str(len(dl)))
+        # the dnetItemInfo uids stay in the composer's range: NI's Task Monitor with its two
+        # Constructor Nodes renumbered that way (items, terms and dnetItemInfo high, term before
+        # DCO as composed) loads sane and executable - "a LOW uid, as NI's" was written here as
+        # the cure for the `{size}` insanity until 2026-12-10 and cured nothing
+        bb = lvheap.parse_bounds(node.find("bounds").text)
+        half = int(os.environ.get("AIXML2VI_PROBE_CTOR_W") and el.get("_probew") or 0)
+        if half:
+            # PROBE ONLY: a row half `half` px wide, to find the width LabVIEW accepts
+            for t in list(tl)[:4]:
+                tb = t.find("dco/termBounds")
+                b_ = lvheap.parse_bounds(tb.text)
+                if b_[1] > 0:
+                    tb.text = lvheap.fmt_bounds((b_[0], 2 * half - 13, b_[2], 2 * half))
+            for t in list(tl)[4:]:
+                tb = t.find("dco/termBounds")
+                b_ = lvheap.parse_bounds(tb.text)
+                right = b_[1] > 0
+                tb.text = lvheap.fmt_bounds((b_[0], half if right else 0, b_[2], 2 * half if right else half))
+            bb = (bb[0], 0, bb[2], 2 * half)
+        node.find("bounds").text = lvheap.fmt_bounds((0, 0, 19 + 16 * len(sig), bb[3] - bb[1]))
+        for tag, val in (("nodeName", '"%s"' % short), ("methName", '"%s"' % short)):
+            node.find(tag).text = val
+        mc = node.find("methCode")
+        ov = int(el.get("overload") or 0)
+        if ov:
+            mc.text = str(ov)
+        elif mc is not None:
+            node.remove(mc)
+        for e in node.iter("typeDesc"):
+            e.attrib.pop("_t", None)
+        for key, net in outs:
+            if net and key == "new reference":
+                self.net_type[net] = ref
+            elif net and key == "error out":
+                self.net_type[net] = type_tree(self.ERROR_CLUSTER_TYPE)
+        diag.nodes.append(node)
+        diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
+        diag.placed.append((node, el))
+        # the assemblies the node names, for write_dotnet_links: the class's and its parameters'
+        self.dotnet_assemblies = getattr(self, "dotnet_assemblies", set())
+        self.dotnet_assemblies.add(", ".join(x.strip() for x in aqn.split(",")[1:]))
+        self.dotnet_users = getattr(self, "dotnet_users", {})
+        self.dotnet_users.setdefault(", ".join(x.strip() for x in aqn.split(",")[1:]), []).append(int(node.get("uid")))
+        self.report.append("Constructor Node %s (%d parameter(s), overload %d) <- %s" % (short, len(sig), ov, src))
+
+    def add_event_callback(self, el):
+        """REGISTER EVENT CALLBACK (eventRegCallback), cut from NI's Passing Data to a .NET Event
+        Callback.vi: the callback refnum pair and the error pair, then one eventRegCBItem row each
+        for the event source, the callback VI's reference and the user parameter. WHICH event is
+        registered is the source row's LABEL - the event's name on a copy of the source's refnum
+        type (`EventHappened` on the DataWatcher refnum) - written by event=; the rows' other types
+        are the wires': a strictly typed VI refnum (Static VI Reference strict="true") into VI Ref,
+        anything into the user parameter, labelled with its terminal's name. oMId names the
+        source's class as on a Constructor Node. The callback refnum is a Callback refnum `Event
+        Callback`, labelled on the input as NI's node has it. Composed and checked loading and
+        registering on NI's DataWatcher (t282, 2026-12-11)."""
+        self.check_attrs(el, ("event",))
+        event = unescape(el.get("event") or "")
+        if not event:
+            raise Unsupported("Register Event Callback %s: event= names the event to register" % el.get("uid"))
+        ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
+        fixed = ("event callback refnum", "error in (no error)", "event source", "VI Ref")
+        insd = dict(ins)
+        src = self.net_type.get(insd.get("event source") or "")
+        src = typedef_inner(src) if src is not None else None
+        if src is None or src.get("RefType") not in ("DotNet", "AutoRef"):
+            raise Unsupported("Register Event Callback %s: event source must be wired from a .NET or "
+                              "ActiveX refnum" % el.get("uid"))
+        vref = self.net_type.get(insd.get("VI Ref") or "")
+        if vref is None or not [f for f in fields(typedef_inner(vref)) if f.get("Type") == "Function"]:
+            raise Unsupported("Register Event Callback %s: VI Ref must be wired from a strictly typed VI "
+                              "reference (Static VI Reference strict=\"true\")" % el.get("uid"))
+        users = [(t, n) for t, n in ins if t not in fixed]
+        if len(users) != 1 or not users[0][1]:
+            raise Unsupported("Register Event Callback %s: exactly one wired user parameter is composable "
+                              "(the part's three rows)" % el.get("uid"))
+        uname, unet = users[0]
+        utype = self.net_type.get(unet)
+        if utype is None:
+            raise Unsupported("Register Event Callback %s: the user parameter's wire has no type" % el.get("uid"))
+        got = self.instantiate("node/eventRegCallback", own_uid=el.get("uid"))
+        if got is None:
+            raise Unsupported("no eventRegCallback part harvested")
+        node, _, src_ = got
+        diag = self.diag_of(el)
+        uid = el.get("uid")
+        cb = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "Callback", "Ident": "Event Callback",
+                                     "FirstClient": "0", "Format": "inline"})
+
+        def labelled(tree, label):
+            t = copy.deepcopy(lvheap.strip_label(tree))
+            if label:
+                t.set("Label", label)
+            return t
+        own = {65536: ("event callback refnum", labelled(cb, "event callback refnum"), False),
+               262145: ("event callback refnum", cb, True),
+               131072: ("error in (no error)", labelled(type_tree(self.ERROR_CLUSTER_TYPE), "error in (no error)"), False),
+               524289: ("error out", labelled(type_tree(self.ERROR_CLUSTER_TYPE), "error out"), True)}
+        rows = {131072: ("event source", labelled(src, event)),
+                524288: ("VI Ref", labelled(typedef_inner(vref), "VI Ref")),
+                1048576: (uname, labelled(utype, uname))}
+        for t in node.find("termList"):
+            d = t.find("dco")
+            f = int(d.findtext("objFlags") or 0)
+            if d.get("class") == "hGrowCItem" and f in own:
+                name, tree, out = own[f]
+                d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+                self.ends[(uid, out_key(el, name) if out else name)] = (t.get("uid"), diag)
+                if out:
+                    net = dict(outs).get(name)
+                    if net:
+                        self.net_type[net] = cb if name != "error out" else type_tree(self.ERROR_CLUSTER_TYPE)
+            elif d.get("class") == "eventRegCBItem" and f in rows:
+                name, tree = rows[f]
+                d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+                self.ends[(uid, name)] = (t.get("uid"), diag)
+                if f == 131072 and src.get("RefType") == "DotNet":
+                    # the source row USES the class's assembly: DNDA names it (write_dotnet_links)
+                    asm = ", ".join(x.strip() for x in (src.get("dNetTypeName") or "").split(",")[1:])
+                    self.dotnet_users = getattr(self, "dotnet_users", {})
+                    self.dotnet_users.setdefault(asm, []).append(int(d.get("uid")))
+            else:
+                raise Unsupported("Register Event Callback %s: an unknown row in the part" % uid)
+        for e in node.iter("typeDesc"):
+            e.attrib.pop("_t", None)
+        node.find("oMId").text = self._om_id_of(src)
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((0, 0, b[2] - b[0], b[3] - b[1]))
+        diag.nodes.append(node)
+        diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
+        diag.placed.append((node, el))
+        self.report.append("Register Event Callback %s <- %s" % (event, src_))
+
+    def dotnet_type(self, name, label=None):
+        """(LabVIEW type tree, the .NET type an item names) for a .NET type in AIXML: a primitive
+        by its short name (DOTNET_PARAM_TYPES, mscorlib), a class by its assembly-qualified name
+        as a refnum of that class, System.Void as Void."""
+        name = name.strip()
+        if name in ("System.Void", "Void", ""):
+            t = ET.Element("TypeDesc", {"Type": "Void", "Format": "inline"})
+            dn = "System.Void" + DOTNET_MSCORLIB
+        elif name in DOTNET_PARAM_TYPES:
+            t = type_tree(DOTNET_PARAM_TYPES[name])
+            dn = name + DOTNET_MSCORLIB
+        elif "," in name:
+            t = type_tree("ref{DotNet}{%s}" % name)
+            dn = name
+        else:
+            raise Unsupported(".NET type %r is not composable (known: %s, a class by its assembly-qualified "
+                              "name, System.Void)" % (name, ", ".join(sorted(DOTNET_PARAM_TYPES))))
+        if label:
+            t.set("Label", label)
+        return t, dn
+
+    def add_dotnet_node(self, el):
+        """A PROPERTY or INVOKE NODE on a .NET class, cut from NI's Passing Data to a .NET Event
+        Callback.vi (DataWatcher's DoubleValue written) and Calling a Private .NET Assembly.vi
+        (Calculator's add(x, y)): the four own terminals (reference and error, in and out), then
+        the rows. A property row is a propItem naming its .NET type in a dnetItemInfo (ObjMgrFlags
+        01 written, 02 read) and its name in a propItemInfo (omidTypeDesc a VoidBlock around the
+        class's bare refnum). An invoke node's method row is a Void item labelled with the method
+        and its return item beside it, then an input / Void pair per parameter, as on a
+        Constructor Node; methCode is the method's index in .NET's GetMethods() WITHOUT property
+        accessors and events (NextValue 8 on PerformanceCounter, checked). oMId names the class as
+        on a Constructor Node. The class is the wire's into `reference`.
+        AIXML: type="{DotNet}"; a property node fields="read+Name,write+Name" with dotnet= the
+        fields' .NET types separated by `;`; an invoke node target= the method, overload= its
+        index, signature= its parameters' .NET types, returns= its return type (System.Void for
+        none). 2026-12-11."""
+        self.check_attrs(el, ("target", "type", "fields", "dotnet", "overload", "signature", "returns"))
+        prop = unescape(el.get("_name") or "") == "Property Node"
+        ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
+        insd = dict(ins)
+        m = re.fullmatch(r"\{DotNet\}(?:\{(.+)\})?", el.get("type") or "", re.S)
+        if m is None:
+            raise Unsupported("%s %s: type=\"{DotNet}\" is needed" % (el.get("_name"), el.get("uid")))
+        ref = self.net_type.get(insd.get("reference") or "")
+        ref = typedef_inner(ref) if ref is not None else None
+        if ref is None or ref.get("RefType") != "DotNet":
+            raise Unsupported("%s %s: a .NET class refnum must be wired into reference (a static member "
+                              "is not composable yet)" % (el.get("_name"), el.get("uid")))
+        bare = lvheap.strip_label(ref)
+        cls_aqn = (ref.get("dNetTypeName") or "")
+        short = cls_aqn.split(",")[0].split(".")[-1]
+        got = self.instantiate("node/dotnetPropNode" if prop else "node/dotnetInvokeNode", own_uid=el.get("uid"))
+        if got is None:
+            raise Unsupported("no .NET %s part harvested" % ("property node" if prop else "invoke node"))
+        node, _, src = got
+        diag = self.diag_of(el)
+        uid = el.get("uid")
+        tl, dl = node.find("termList"), node.find("dcoList")
+        terms = list(tl)
+        own, rows = terms[:4], terms[4:]
+        for t in rows:
+            tl.remove(t)
+        for c in list(dl):
+            dl.remove(c)
+
+        def hexname(name):
+            return (name + "\0").encode("latin-1").hex().upper()
+
+        def set_row(t, tree, dn, mgr=None):
+            d = t.find("dco")
+            d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+            info = d.find("privDataList/SL__arrayElement")
+            info.find("DotNetItemType").text = hexname(dn)
+            if mgr:
+                info.find("DotNetItemObjMgrFlags").text = mgr
+
+        def place(t, row, half=None):
+            tb = t.find("dco/termBounds")
+            b = lvheap.parse_bounds(tb.text)
+            top = 18 + 16 * row
+            tb.text = lvheap.fmt_bounds((top, b[1], top + 16, b[3]))
+
+        def set_flag(e, value):
+            f = e.find("objFlags")
+            if value is None:
+                if f is not None:
+                    e.remove(f)
+                return
+            if f is None:
+                f = ET.Element("objFlags")
+                e.insert(0, f)
+            f.text = str(value)
+        # the own terminals: the reference typed as its wire, the error pair labelled
+        names = {65536: ("reference", False), 262145: ("reference out", True),
+                 131072: ("error in (no error)", False), 524289: ("error out", True)}
+        for t in own:
+            nm, out = names[int(t.findtext("dco/objFlags") or 0)]
+            if nm.startswith("reference"):
+                tree = copy.deepcopy(ref)
+            else:
+                tree = type_tree(self.ERROR_CLUSTER_TYPE)
+                tree.set("Label", nm)
+            t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+            self.ends[(uid, out_key(el, nm) if out else nm)] = (t.get("uid"), diag)
+            net = dict(outs).get(nm) if out else None
+            if net:
+                self.net_type[net] = copy.deepcopy(ref) if nm == "reference out" else type_tree(self.ERROR_CLUSTER_TYPE)
+        nrows = 0
+        if prop:
+            fields_ = [f for f in unescape(el.get("fields") or "").split(",") if f]
+            dts = [x for x in unescape(el.get("dotnet") or "").split(";") if x.strip()]
+            if not fields_ or len(dts) != len(fields_):
+                raise Unsupported("Property Node %s: one .NET type in dotnet= per field (%d fields, %d types)"
+                                  % (uid, len(fields_), len(dts)))
+            tpl = rows[0]
+            void_block = ET.Element("TypeDesc", {"Type": "VoidBlock", "Format": "inline"})
+            void_block.append(copy.deepcopy(bare))
+            for k, (f, dt) in enumerate(zip(fields_, dts)):
+                mode, _, name = f.partition("+")
+                if mode not in ("read", "write"):
+                    raise Unsupported("Property Node %s: field %r is not read+Name or write+Name" % (uid, f))
+                tree, dn = self.dotnet_type(dt, name)
+                t = copy.deepcopy(tpl)
+                lvheap.renumber(t, self.alloc)
+                d = t.find("dco")
+                if mode == "write":
+                    set_flag(t, 32768)
+                    set_flag(d, None)
+                else:
+                    set_flag(t, None)
+                    set_flag(d, 1)
+                set_row(t, tree, dn, "01" if mode == "write" else "02")
+                info = d.find("propList/SL__arrayElement")
+                info.find("omidTypeDesc").text = "TypeID(%d)" % self.heap_tid(void_block)
+                info.find("dataTypeDesc").text = "TypeID(%d)" % self.heap_tid(lvheap.strip_label(tree))
+                info.find("PropItemName").text = '"%s"' % name
+                place(t, k)
+                tl.append(t)
+                ET.SubElement(dl, "SL__arrayElement", {"uid": d.get("uid")})
+                key = name if mode == "write" else out_key(el, name)
+                self.ends[(uid, key)] = (t.get("uid"), diag)
+                if mode == "read":
+                    net = dict(outs).get(name)
+                    if net:
+                        self.net_type[net] = lvheap.strip_label(tree)
+            nrows = len(fields_)
+        else:
+            meth = unescape(el.get("target") or "")
+            if not meth:
+                raise Unsupported("Invoke Node %s: target= names the method" % uid)
+            sig = [x.strip() for x in unescape(el.get("signature") or "").split(";") if x.strip()]
+            own_in = ("reference", "error in (no error)")
+            pnames = [t for t, _ in ins if t not in own_in]
+            if len(pnames) != len(sig):
+                raise Unsupported("Invoke Node %s: %d parameter input(s) for a signature of %d" % (uid, len(pnames), len(sig)))
+            ret_t, ret_dn = self.dotnet_type(el.get("returns") or "System.Void", meth)
+            m_in, m_out, p_in, p_out = rows[0], rows[1], rows[2], rows[3]
+            set_row(m_in, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": meth}), ret_dn)
+            set_row(m_out, ret_t, ret_dn)
+            for t in (m_in, m_out):
+                place(t, 0)
+                tl.append(t)
+                ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
+            self.ends[(uid, out_key(el, meth))] = (m_out.get("uid"), diag)
+            net = dict(outs).get(meth)
+            if net and ret_t.get("Type") != "Void":
+                self.net_type[net] = lvheap.strip_label(ret_t)
+            for k, (pname, dt) in enumerate(zip(pnames, sig)):
+                tree, dn = self.dotnet_type(dt, pname)
+                a, b_ = copy.deepcopy(p_in), copy.deepcopy(p_out)
+                for t in (a, b_):
+                    lvheap.renumber(t, self.alloc)
+                    place(t, k + 1)
+                set_row(a, tree, dn)
+                set_row(b_, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": pname}), dn)
+                tl.extend([a, b_])
+                for t in (a, b_):
+                    ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
+                self.ends[(uid, pname)] = (a.get("uid"), diag)
+            node.find("methName").text = '"%s"' % meth
+            mc = node.find("methCode")
+            ov = int(el.get("overload") or 0)
+            if ov:
+                if mc is None:
+                    mc = ET.Element("methCode")
+                    node.insert(list(node).index(node.find("methName")) + 1, mc)
+                mc.text = str(ov)
+            elif mc is not None:
+                node.remove(mc)
+            nrows = 1 + len(sig)
+        tl.set("elements", str(len(tl)))
+        dl.set("elements", str(len(dl)))
+        for e in node.iter("typeDesc"):
+            e.attrib.pop("_t", None)
+        for e in node.iter("omidTypeDesc"):
+            e.attrib.pop("_t", None)
+        for e in node.iter("dataTypeDesc"):
+            e.attrib.pop("_t", None)
+        node.find("nodeName").text = '"%s"' % short
+        node.find("oMId").text = self._om_id_of(bare)
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((0, 0, 19 + 16 * nrows, b[3] - b[1]))
+        # the class's assembly linked as a Constructor Node links it - once: a constructor's
+        # entry carries the real version, the refnum's VCTP name a zeroed one
+        asm = ", ".join(x.strip() for x in cls_aqn.split(",")[1:])
+        self.dotnet_assemblies = getattr(self, "dotnet_assemblies", set())
+        if asm and not any(a.split(",")[0].strip() == asm.split(",")[0].strip() for a in self.dotnet_assemblies):
+            self.dotnet_assemblies.add(asm)
+        diag.nodes.append(node)
+        diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
+        diag.placed.append((node, el))
+        self.report.append(".NET %s %s on %s <- %s" % ("Property Node" if prop else "Invoke Node",
+                                                         el.get("fields") or el.get("target"), short, src))
+
+    # VARTYPE -> the LabVIEW type an ActiveX terminal carries (LabVIEW's own mapping, read off NI's
+    # Excel examples and the type library: BSTR a string, VARIANT a variant, VARIANT_BOOL a boolean)
+    AX_VT_TYPES = {2: "int16", 3: "int32", 4: "single", 5: "double", 8: "string", 11: "bool",
+                   12: "variant", 16: "int8", 17: "uint8", 18: "uint16", 19: "uint32", 20: "int64",
+                   21: "uint64", 22: "int32", 23: "uint32"}
+    _AX_TYPELIBS = {}
+
+    def ax_members(self, typelib, iid):
+        """The members of an ActiveX interface off its registered type library (ax-typelib.ps1),
+        cached per process."""
+        def std(g):
+            h = g.replace("-", "").upper()
+            return "%s-%s-%s-%s-%s" % (h[:8], h[8:12], h[12:16], h[16:20], h[20:])
+        typelib, iid = std(typelib), std(iid)
+        key = (typelib, iid)
+        if key not in self._AX_TYPELIBS:
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ax-typelib.ps1")
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+                                "-TypeLib", typelib, "-Iid", iid], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=60)
+            if r.returncode != 0 or not r.stdout.strip().startswith("{"):
+                raise Unsupported("ActiveX type library %s, interface %s: not readable (%s)"
+                                  % (typelib, iid, (r.stderr or r.stdout).strip().splitlines()[-1:] or "?"))
+            self._AX_TYPELIBS[key] = json.loads(r.stdout)
+        return self._AX_TYPELIBS[key]
+
+    @staticmethod
+    def ax_guid(g):
+        """A GUID as the type library spells it -> as an AutoRef item carries it (pylabview's
+        XXXXXXXX-XXXX-XXXX-XXXXXXXXXXXXXXXX)."""
+        h = g.replace("-", "").upper()
+        return "%s-%s-%s-%s" % (h[:8], h[8:12], h[12:16], h[16:])
+
+    def ax_type(self, desc, typelib, label=None):
+        """(LabVIEW type tree, kind) for a type-library type: a scalar, a VARIANT, an enum (an
+        alias or TKIND_ENUM: int32, as NI's 3D graph's ColorMapStyle), or a pointer to an
+        interface - an ActiveX refnum of that interface."""
+        vt = desc.get("vt")
+        if vt == 26 and desc.get("ptrTo") not in (None, 26, 29):
+            # a parameter passed BY REFERENCE (IDictionary's VARIANT* Key) is wired as its type
+            vt = desc["ptrTo"]
+        if vt == 26 and desc.get("ptrTo") == 29 and desc.get("refKind") in ("TKIND_DISPATCH", "TKIND_INTERFACE"):
+            t = type_tree("ref{ActiveX}{01=%s;04=%s;kind=4}" % (self.ax_guid(typelib), self.ax_guid(desc["ref"])))
+            kind = "object"
+        elif vt == 29 and desc.get("refKind") in ("TKIND_ENUM", "TKIND_ALIAS"):
+            t, kind = type_tree("int32"), "enum"
+        elif vt == 9:
+            t, kind = type_tree("variant"), "dispatch"
+        elif vt in self.AX_VT_TYPES:
+            t = type_tree(self.AX_VT_TYPES[vt])
+            kind = {8: "bstr", 11: "bool", 12: "variant"}.get(vt, "scalar")
+        else:
+            raise Unsupported("ActiveX type VARTYPE 0x%X is not composable yet" % vt)
+        if label:
+            t.set("Label", label)
+        return t, kind
+
+    @staticmethod
+    def ax_mgr(role, kind, dual=False, lcid=False, get=False, put=False, byref=False):
+        """An axItemInfo's ObjMgrFlags, as LabVIEW writes and re-derives them (NI's Excel - Write
+        Table.vi and Excel - Macro.vi, 3D Curve Graph (ActiveX).vi, and LabVIEW's resaves of a
+        composed FileSystemObject and Dictionary; 2026-12-11). The low byte: 01 a parameter, 02 a
+        method's return, 10 a property and 11 one that can be WRITTEN (a read row of
+        CompareMode is 11 too); 0x2000 a VARIANT, 0x4000 an IDispatch, 0x800 an enum; 0x8000 BY
+        REFERENCE - a VARIANT* parameter, a return through retval (a void method has none); on a
+        property 0x40000 / 0x20000 for the get / put the interface has, 0x100000 | 0x8000 on a
+        DUAL interface (Range's Value2, not dual, lacks both) and 0x200 for an lcid parameter
+        (Application's Visible). Written as LabVIEW does: the fewest big-endian bytes that keep
+        the top bit clear (2001, 008002, 168811)."""
+        f = {"param": 0x01, "return": 0x02, "read": 0x10, "write": 0x10}[role]
+        f |= {"variant": 0x2000, "dispatch": 0x4000, "enum": 0x800}.get(kind, 0)
+        if byref:
+            f |= 0x8000
+        if role == "return" and kind != "void":
+            f |= 0x8000
+        elif role in ("read", "write"):
+            f |= (0x40000 if get else 0) | (0x20001 if put else 0)
+            if dual:
+                f |= 0x108000
+            if lcid:
+                f |= 0x200
+        n = 1
+        while f >= 1 << (8 * n - 1):
+            n += 1
+        return "%0*X" % (2 * n, f)
+
+    def add_activex_node(self, el):
+        """A PROPERTY or INVOKE NODE on an ActiveX interface, cut from NI's Excel - Write Table.vi:
+        the four own terminals, then the rows, each with an axItemInfo (ObjMgrFlags ax_mgr, the
+        original VARTYPE 00FFFF, the parameter's index). WHICH member is its DISPID - methCode on an
+        invoke node, PropItemCode on a property row - and its parameters' and return's types come
+        from the interface's TYPE LIBRARY (ax-typelib.ps1): AIXML names the member only. The
+        interface is the wire's into `reference` (an ActiveX refnum with items 01 and 04). oMId
+        names it as on a .NET node. 2026-12-11."""
+        self.check_attrs(el, ("target", "type", "fields"))
+        prop = unescape(el.get("_name") or "") == "Property Node"
+        ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
+        insd = dict(ins)
+        uid = el.get("uid")
+        ref = self.net_type.get(insd.get("reference") or "")
+        ref = typedef_inner(ref) if ref is not None else None
+        if ref is None or ref.get("RefType") != "AutoRef":
+            raise Unsupported("%s %s: an ActiveX refnum must be wired into reference" % (el.get("_name"), uid))
+        items = {i.get("UID"): i.get("ClassID") for i in ref.findall("Item")}
+        if "0x01" not in items or "0x04" not in items:
+            raise Unsupported("%s %s: the ActiveX refnum names no type library (01) and interface (04)"
+                              % (el.get("_name"), uid))
+        typelib, iid = items["0x01"], items["0x04"]
+        lib = self.ax_members(typelib, iid)
+        bare = lvheap.strip_label(ref)
+        got = self.instantiate("node/axPropNode" if prop else "node/axInvokeNode", own_uid=uid)
+        if got is None:
+            raise Unsupported("no ActiveX %s part harvested" % ("property node" if prop else "invoke node"))
+        node, _, src = got
+        diag = self.diag_of(el)
+        tl, dl = node.find("termList"), node.find("dcoList")
+        terms = list(tl)
+        own, rows = terms[:4], terms[4:]
+        for t in rows:
+            tl.remove(t)
+        for c in list(dl):
+            dl.remove(c)
+
+        def set_flag(e, value):
+            f = e.find("objFlags")
+            if value is None:
+                if f is not None:
+                    e.remove(f)
+                return
+            if f is None:
+                f = ET.Element("objFlags")
+                e.insert(0, f)
+            f.text = str(value)
+
+        def set_row(t, tree, mgr, index, variant):
+            # index None: no ActiveXItemOrigIndex at all (a void method's rows, as LabVIEW saves them)
+            d = t.find("dco")
+            d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+            dsw = d.find("dsw")
+            if variant and dsw is None:
+                dsw = ET.Element("dsw")
+                dsw.text = "2048"
+                d.insert(list(d).index(d.find("typeDesc")) + 1, dsw)
+            elif not variant and dsw is not None:
+                d.remove(dsw)
+            info = d.find("privDataList/SL__arrayElement")
+            info.find("ActiveXItemObjMgrFlags").text = mgr
+            info.find("ActiveXItemOrigVarType").text = "00FFFF"
+            oi = info.find("ActiveXItemOrigIndex")
+            if index is None:
+                if oi is not None:
+                    info.remove(oi)
+            else:
+                if oi is None:
+                    oi = ET.SubElement(info, "ActiveXItemOrigIndex")
+                oi.text = index
+
+        def place(t, row):
+            tb = t.find("dco/termBounds")
+            b = lvheap.parse_bounds(tb.text)
+            top = 18 + 16 * row
+            tb.text = lvheap.fmt_bounds((top, b[1], top + 16, b[3]))
+        names = {65536: ("reference", False), 262145: ("reference out", True),
+                 131072: ("error in (no error)", False), 524289: ("error out", True)}
+        for t in own:
+            nm, out = names[int(t.findtext("dco/objFlags") or 0)]
+            tree = copy.deepcopy(ref) if nm.startswith("reference") else type_tree(self.ERROR_CLUSTER_TYPE)
+            if not nm.startswith("reference"):
+                tree.set("Label", nm)
+            t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(tree)
+            self.ends[(uid, out_key(el, nm) if out else nm)] = (t.get("uid"), diag)
+            net = dict(outs).get(nm) if out else None
+            if net:
+                self.net_type[net] = copy.deepcopy(ref) if nm == "reference out" else type_tree(self.ERROR_CLUSTER_TYPE)
+
+        def member(name, kinds):
+            # IUnknown's and IDispatch's own members (restricted, FUNCFLAG_FRESTRICTED) are no
+            # members a node can call: a vtable interface lists them too
+            ms = [m for m in lib["members"] if m["name"].lower() == name.lower() and m["invkind"] in kinds
+                  and not m.get("flags", 0) & 1]
+            if not ms:
+                raise Unsupported("%s %s: %r is no %s of the interface (type library %s)" % (
+                    el.get("_name"), uid, name, "property" if prop else "method", typelib))
+            return ms[0]
+        nrows = 0
+        if prop:
+            fields_ = [f for f in unescape(el.get("fields") or "").split(",") if f]
+            tpl = rows[0]
+            void_block = ET.Element("TypeDesc", {"Type": "VoidBlock", "Format": "inline"})
+            void_block.append(copy.deepcopy(bare))
+            for k, f in enumerate(fields_):
+                mode, _, name = f.partition("+")
+                if mode == "read":
+                    m = member(name, (2,))
+                    if m["params"]:
+                        raise Unsupported("Property Node %s: %r takes parameters - an Invoke Node calls it" % (uid, name))
+                    tree, kind = self.ax_type(m["ret"], typelib, m["name"])
+                elif mode == "write":
+                    m = member(name, (4, 8))
+                    tree, kind = self.ax_type(m["params"][-1]["type"], typelib, m["name"])
+                else:
+                    raise Unsupported("Property Node %s: field %r is not read+Name or write+Name" % (uid, f))
+                t = copy.deepcopy(tpl)
+                lvheap.renumber(t, self.alloc)
+                d = t.find("dco")
+                if mode == "write":
+                    set_flag(t, 294912 if kind == "variant" else 32768)
+                    set_flag(d, None)
+                else:
+                    set_flag(t, None)
+                    set_flag(d, 1)
+                kinds = {x["invkind"] for x in lib["members"] if x["memid"] == m["memid"]}
+                mgr = self.ax_mgr(mode, kind, dual=lib.get("dual"), lcid=bool(m.get("lcid")),
+                                  get=2 in kinds, put=bool(kinds & {4, 8}))
+                set_row(t, tree, mgr, "FF", kind == "variant")
+                info = d.find("propList/SL__arrayElement")
+                info.find("omidTypeDesc").text = "TypeID(%d)" % self.heap_tid(void_block)
+                info.find("dataTypeDesc").text = "TypeID(%d)" % self.heap_tid(lvheap.strip_label(tree))
+                info.find("PropItemName").text = '"%s"' % m["name"]
+                code = info.find("PropItemCode")
+                if code is None:
+                    code = ET.SubElement(info, "PropItemCode")
+                code.text = str(m["memid"])
+                place(t, k)
+                tl.append(t)
+                ET.SubElement(dl, "SL__arrayElement", {"uid": d.get("uid")})
+                key = m["name"] if mode == "write" else out_key(el, m["name"])
+                self.ends[(uid, key)] = (t.get("uid"), diag)
+                if name != m["name"]:
+                    self.ends[(uid, name if mode == "write" else out_key(el, name))] = (t.get("uid"), diag)
+                if mode == "read":
+                    net = dict(outs).get(name)
+                    if net:
+                        self.net_type[net] = lvheap.strip_label(tree)
+            nrows = len(fields_)
+        else:
+            m = member(unescape(el.get("target") or ""), (1, 2))
+            meth = m["name"]
+            own_in = ("reference", "error in (no error)")
+            wired = {t: n for t, n in ins if t not in own_in}
+            unknown = [t for t in wired if t not in [p["name"] for p in m["params"]]]
+            if unknown:
+                raise Unsupported("Invoke Node %s: %s is no parameter of %s (has: %s)" % (
+                    uid, ", ".join(unknown), meth, ", ".join(p["name"] for p in m["params"])))
+            if m["ret"].get("vt") == 24:
+                ret_t, ret_kind = ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": meth}), "void"
+            else:
+                ret_t, ret_kind = self.ax_type(m["ret"], typelib, meth)
+            m_in, m_out, req_in, req_out, opt_in, opt_out = rows[:6]
+            mgr = self.ax_mgr("return", ret_kind)
+            # the method row's index counts the VTABLE's parameters - lcid and retval included
+            # (Workbooks.Open 15 -> 0x11, Application.Run 31 -> 0x20, FileExists 1 -> 02)
+            nvt = m.get("vtParams")
+            if nvt is None:
+                nvt = len(m["params"]) + (0 if ret_kind == "void" else 1)
+            idx = None if ret_kind == "void" else "%02X" % nvt
+            set_row(m_in, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": meth}), mgr, idx, False)
+            set_row(m_out, ret_t, mgr, idx, False)
+            for t in (m_in, m_out):
+                place(t, 0)
+                tl.append(t)
+                ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
+            self.ends[(uid, out_key(el, meth))] = (m_out.get("uid"), diag)
+            net = dict(outs).get(meth)
+            if net and ret_kind != "void":
+                self.net_type[net] = lvheap.strip_label(ret_t)
+            for k, p in enumerate(m["params"]):
+                optional = bool(p["flags"] & 0x10)
+                tree, kind = self.ax_type(p["type"], typelib, p["name"])
+                byref = p["type"].get("vt") == 26 and p["type"].get("ptrTo") not in (None, 29)
+                a, b_ = copy.deepcopy(opt_in if optional else req_in), copy.deepcopy(opt_out if optional else req_out)
+                for t in (a, b_):
+                    lvheap.renumber(t, self.alloc)
+                    place(t, k + 1)
+                # a VARIANT passed by value is coerced into (294912, dsw 2048); one by reference
+                # is wired as it is (32768, no dsw), as LabVIEW saves IDictionary's VARIANT* Key
+                coerce = kind == "variant" and not byref
+                # an optional parameter left unwired carries no flag (Workbooks.Open's in Excel -
+                # Macro.vi); a wired one is flagged as a required one (Application.Run's Macro)
+                if not optional or wired.get(p["name"]):
+                    set_flag(a, 294912 if coerce else 32768)
+                else:
+                    set_flag(a, None)
+                pm = self.ax_mgr("param", kind, byref=byref)
+                set_row(a, tree, pm, "%02X" % (k + 1), coerce)
+                set_row(b_, ET.Element("TypeDesc", {"Type": "Void", "Format": "inline", "Label": p["name"]}), pm,
+                        "%02X" % (k + 1), False)
+                tl.extend([a, b_])
+                for t in (a, b_):
+                    ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
+                self.ends[(uid, p["name"])] = (a.get("uid"), diag)
+            node.find("methName").text = '"%s"' % meth
+            mc = node.find("methCode")
+            if mc is None:
+                mc = ET.Element("methCode")
+                node.insert(list(node).index(node.find("methName")) + 1, mc)
+            mc.text = str(m["memid"])
+            # invokeFlags: 8, the member's INVOKEKIND << 16, 0x100000 on a dual interface, 0x200
+            # with an lcid parameter (Range on a Worksheet 140008, Workbooks.Add 110208,
+            # Application.Run 110008, a non-dual CWPlots3D.Item 010008)
+            node.find("invokeFlags").text = "%06X" % (8 | (m["invkind"] << 16) | (0x100000 if lib.get("dual") else 0)
+                                                     | (0x200 if m.get("lcid") else 0))
+            nrows = 1 + len(m["params"])
+        tl.set("elements", str(len(tl)))
+        dl.set("elements", str(len(dl)))
+        for tag in ("typeDesc", "omidTypeDesc", "dataTypeDesc"):
+            for e in node.iter(tag):
+                e.attrib.pop("_t", None)
+        node.find("oMId").text = self._om_id_of(bare)
+        if node.find("nodeName") is not None and lib.get("name"):
+            node.find("nodeName").text = '"%s"' % lib["name"]
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((0, 0, 19 + 16 * nrows, b[3] - b[1]))
+        diag.nodes.append(node)
+        diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
+        diag.placed.append((node, el))
+        self.report.append("ActiveX %s %s <- %s" % ("Property Node" if prop else "Invoke Node",
+                                                     el.get("fields") or el.get("target"), src))
+
+    # a Python Node's fixed terminals in its part's order (NI's PythonNode_AddTwoIntegers.vi)
+    PYTHON_FIXED = ("session in", "session out", "module path", None, "function name", None,
+                    "error in (no error)", "error out")
+    # CALL MATLAB FUNCTION (Class0193 / Class0194 arguments) has the same layout, its fixed rows
+    # session, source file path, an unnamed string pair and error (NI's MATLAB - Cell Phone
+    # Towers.vi, 2026-12-10)
+    SESSION_CALL_NODES = {"Python Node": ("node/pythonNode", PYTHON_FIXED),
+                          "Call MATLAB Function": ("node/matlabNode",
+                                                   ("session in", "session out", "source file path", None,
+                                                    None, None, "error in (no error)", "error out"))}
+
+    def add_python_node(self, el):
+        """A PYTHON NODE (Class0183), cut from NI's PythonNode_AddTwoIntegers.vi: eight fixed
+        hGrowCItems (session, module path, function name and error, each in and out; the pass-
+        through outputs of path and name are not named), then one Class0184 argument per row of
+        8 px from y = 32, each DCO with TWO terms - its input (term objFlags 0x8000) and its output
+        (0x20000, a bare <dco uid> pointing back). The FIRST argument is the return value (DCO
+        objFlags 0x30000), typed by the `return type` wire; every other one an `input parameter`,
+        typed by its wire, its output `value`. AIXML as the reader writes it (vi2aixml.pythonnode).
+        2026-12-10 (t274)."""
+        ins, outs = keyed(pairs(el.get("inputs"))), keyed(pairs(el.get("outputs")))
+        din = dict(ins)
+        rt = self.net_type.get(din.get("return type") or "")
+        if rt is None:
+            raise Unsupported("%s %s: wire a constant of the return type into `return type`"
+                              % (unescape(el.get("_name") or ""), el.get("uid")))
+        params = [(k, n) for k, n in ins if k.split("#")[0] == "input parameter"]
+        ptypes = []
+        for k, n in params:
+            tt = self.net_type.get(n or "")
+            if tt is None:
+                raise Unsupported("Python Node %s: %s needs a wire of a known type" % (el.get("uid"), k))
+            ptypes.append(unlabel(tt))
+        kind = unescape(el.get("_name") or "")
+        part_key, fixed_names = self.SESSION_CALL_NODES[kind]
+        got = self.instantiate(part_key, own_uid=el.get("uid"))
+        if got is None:
+            raise Unsupported("no %s part harvested" % part_key)
+        node, donor_types, src = got
+        for e, tree in zip(lvheap.typeid_elements(node), donor_types):
+            e.text = "TypeID(%d)" % self.heap_tid(lvheap.strip_label(tree))
+        tl, dl = node.find("termList"), node.find("dcoList")
+        terms = list(tl)
+        fixed, args = terms[:8], terms[8:]
+        if len(args) < 4:
+            raise Unsupported("%s part lacks its argument rows" % part_key)
+        ret_pair, par_pair = (args[0], args[1]), (args[2], args[3])
+        for t in args:
+            tl.remove(t)
+        for c in list(dl):
+            dl.remove(c)
+        diag = self.diag_of(el)
+        uid = el.get("uid")
+        for t, nm in zip(fixed, fixed_names):
+            if nm:
+                self.ends[(uid, nm)] = (t.get("uid"), diag)
+
+        def add_pair(tpl, typ, row):
+            a, b = copy.deepcopy(tpl[0]), copy.deepcopy(tpl[1])
+            old_dco = a.find("dco").get("uid")
+            old_a, old_b = a.get("uid"), b.get("uid")
+            lvheap.renumber(a, self.alloc)
+            new_dco = a.find("dco").get("uid")
+            b.set("uid", str(self.alloc()))
+            b.find("dco").set("uid", new_dco)
+            refs = a.find("dco/termList")
+            for r in refs:
+                r.set("uid", {old_a: a.get("uid"), old_b: b.get("uid")}.get(r.get("uid"), r.get("uid")))
+            d = a.find("dco")
+            d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(typ)
+            tb = lvheap.parse_bounds(d.find("termBounds").text)
+            d.find("termBounds").text = lvheap.fmt_bounds((32 + 8 * row, tb[1], 40 + 8 * row, tb[3]))
+            tl.extend([a, b])
+            ET.SubElement(dl, "SL__arrayElement", {"uid": new_dco})
+            return a, b
+        ra, rb = add_pair(ret_pair, unlabel(rt), 0)
+        self.ends[(uid, "return type")] = (ra.get("uid"), diag)
+        self.ends[(uid, out_key(el, "return value"))] = (rb.get("uid"), diag)
+        if dict(outs).get("return value"):
+            self.net_type[dict(outs)["return value"]] = unlabel(rt)
+        for i, ((k, _), typ) in enumerate(zip(params, ptypes)):
+            a, b = add_pair(par_pair, typ, i + 1)
+            self.ends[(uid, k)] = (a.get("uid"), diag)
+            vk = rep_key("value", i)
+            self.ends[(uid, out_key(el, vk))] = (b.get("uid"), diag)
+            if dict(outs).get(vk):
+                self.net_type[dict(outs)[vk]] = typ
+        if dict(outs).get("error out"):
+            self.net_type[dict(outs)["error out"]] = type_tree(self.ERROR_CLUSTER_TYPE)
+        tl.set("elements", str(len(tl)))
+        dl.set("elements", str(len(dl)))
+        bb = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((0, 0, 33 + 8 * (1 + len(params)), bb[3] - bb[1]))
+        for e in node.iter("typeDesc"):
+            e.attrib.pop("_t", None)
+        diag.nodes.append(node)
+        diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
+        diag.placed.append((node, el))
+        self.report.append("%s (%d parameter(s)) <- %s" % (kind, len(params), src))
 
     def add_expr_node(self, el):
         """An Expression Node (exprNode): one input and one output bDDCO typed with the wired
@@ -8749,14 +10012,15 @@ class Composer:
         variables, an error in and out (vblName "??") along the bottom edge, inputs of any type
         and the outputs typed as the reader read them (`scripttypes` after </VI>) - double when
         it named none. Read off NI's MATLAB script node - Lorenz Diff Eq.vi (2026-10-22).
-        REFUSED for now: the node also needs an NSCR link in LIbd (Node To Script, naming
-        matscript.dll and the node's uid), which pylabview neither reads nor writes - composed
-        without it, LabVIEW answered "Script support DLL not found" on a station where NI's own
-        file compiles. The builder below is the measured rest of the shape."""
-        if os.environ.get("AIXML2VI_TRY_SCRIPT_NODE") != "1":
-            raise Unsupported("Node %s: a %r needs an NSCR link (Node To Script) that pylabview "
-                              "cannot write yet" % (el.get("uid"), el.get("_name")))
+        It also needs an NSCR link in LIbd (Node To Script, naming matscript.dll and the node's
+        uid): composed without it, LabVIEW answered "Script support DLL not found" on a station
+        where NI's own file compiles. pylabview neither read nor wrote that link until the
+        nscr-link patch (2026-12-10); refused until then."""
         self.add_formula_node(el, script=True)
+        # its NSCR link, written by write_script_links - pylabview reads and writes it since
+        # 2026-12-10 (tools/pylabview/patches, nscr-link)
+        self.script_links = getattr(self, "script_links", [])
+        self.script_links.append(int(self.diag_of(el).placed[-1][0].get("uid")))
 
     def add_formula_node(self, el, script=False):
         """A FORMULA NODE (fBox): one fBoxDCO per variable on the node's border - inputs on the
@@ -9015,7 +10279,9 @@ class Composer:
         self.write_class_links(lvin, bdhp, path_ref)
         self.write_typedef_links(lvin, path_ref, attrs)
         self.write_xctl_links(lvin, path_ref)
+        self.write_dotnet_links(lvin)
         self.write_clfn_links(bdhp, path_ref)
+        self.write_script_links(bdhp)
         for rec in getattr(self, "xnode_vi", []):
             lvin.append(rec)
         for rec in getattr(self, "xnode_bd", []):
@@ -11955,7 +13221,9 @@ class Composer:
     # the In Place pairs with NAMED terminals, each composed from its own part (harvest_parts.py
     # inplacepair/<poser class>, cut from NI's Channel Probe_Background Updater.vi)
     INPLACE_MULTI = {"Array Index / Replace Elements": "arrayPoserInterface",
-                     "Unbundle / Bundle Elements": "clusterPoserInterface"}
+                     "Unbundle / Bundle Elements": "clusterPoserInterface",
+                     # the same heap pair on an analog waveform's fields (2026-12-10)
+                     "Waveform Unbundle / Bundle Elements": "clusterPoserInterface"}
 
     def add_inplace_multi(self, el):
         """One half of an Array Index / Replace Elements or Unbundle / Bundle Elements pair, as
@@ -12000,9 +13268,20 @@ class Composer:
                 elem = unlabel(elem_of(inner))
                 fields = []
             else:
-                if inner.get("Type") != "Cluster":
-                    raise Unsupported("Node %s: %s on a %s" % (el.get("uid"), name, inner.get("Type")))
-                paths = field_paths(inner)
+                paths = waveform_paths(inner) if name.startswith("Waveform ") else None
+                if paths is None and (name.startswith("Waveform ") or inner.get("Type") != "Cluster"):
+                    raise Unsupported("Node %s: %s on a %s%s" % (el.get("uid"), name, inner.get("Type"),
+                                      " (an analog waveform only)" if name.startswith("Waveform ") else ""))
+                if paths is None:
+                    paths = field_paths(inner)
+                else:
+                    # a WAVEFORM pair is the cluster pair with node flag 0x80000 on both halves,
+                    # as Build Waveform's nMux: NI's 0xD0000 / 0xC0000 against the cluster
+                    # part's 0x50000 / 0x40000 (Waveform - Common Mathematical Operations.vi);
+                    # without it LabVIEW reads "Cluster is invalid or empty" (2026-12-10)
+                    for half in (left, right):
+                        of = half.find("objFlags")
+                        of.text = str(int(of.text or "0") | 0x80000)
                 labels = [p for p, _ in paths]
                 fields = [unescape(x) for x in split_top(el.get("fields") or "") if x]
                 for f in fields:
@@ -12130,7 +13409,8 @@ class Composer:
         else:
             keys = {("output cluster" if is_right else "input cluster"): (outer_of(roles[(is_right, "cluster")]), parent)}
             out_types = {"output cluster": info["tree"]}
-            paths = dict(field_paths(self._class_data(typedef_inner(info["tree"]))))
+            wp = waveform_paths(typedef_inner(info["tree"]))
+            paths = dict(wp if wp is not None else field_paths(self._class_data(typedef_inner(info["tree"]))))
             for f in info["fields"]:
                 keys[f] = (roles[(is_right, "field:" + f)], d)
                 out_types[f] = unlabel(paths[f])
@@ -12200,6 +13480,292 @@ class Composer:
         self.report.append("In Place element %s (%s)" % (el.get("uid"), "out" if el.get("_id") else "in"))
 
     INPLACE_DVR = "Data Value Reference Read / Write Element"
+    INPLACE_MAP = "Map Get / Replace Value"
+    # its terminals BY POSITION in each half's termList, as the reader names them (INPLACE_NAMED)
+    MAP_ROLES = (("map", "value", "key", "key not found?", "default value"),
+                 ("map", "value", "key", "key not found?", "action"))
+
+    # In Place pairs whose terms go BY POSITION, each half its own role list (the reader's
+    # INPLACE_NAMED): part, left roles, right roles. Both cut from NI's Lookup Or Add Variant
+    # Attribute.vi (Variant Attribute Lookup Table example), measured 2026-12-10 (t277)
+    INPLACE_POSITIONAL = {
+        "Variant Attribute Get / Replace": ("inplacepair/Class0180",
+                                            ("variant", "attribute", "attribute name", "found?"),
+                                            ("variant", "attribute", "attribute name", "found?")),
+        "Variant To / From Element": ("inplacepair/variantPoserInterface",
+                                      ("Variant", "type", "data", "error out"),
+                                      ("data", "Variant", "error out")),
+    }
+
+    def _positional_types(self, el, name):
+        """role -> type for a positional pair, from its left half's wires."""
+        err = type_tree(self.ERROR_CLUSTER_TYPE)
+        if name == "Variant Attribute Get / Replace":
+            # the attribute comes out as a VARIANT - the pair has no type input
+            return {"variant": type_tree("variant"), "attribute": type_tree("variant"),
+                    "attribute name": type_tree("string"), "found?": type_tree("bool")}
+        t = self.net_type.get(dict(pairs(el.get("inputs"))).get("type") or "")
+        if t is None:
+            raise Unsupported("Node %s: %s needs a constant of the element's type wired into `type`"
+                              % (el.get("uid"), name))
+        return {"Variant": type_tree("variant"), "type": unlabel(t), "data": unlabel(t), "error out": err}
+
+    def add_inplace_positional(self, el):
+        """One half of a pair of INPLACE_POSITIONAL: the left half (no _id) and the right naming
+        it in _id; each half's terms typed by role, an end on the structure's edge where the part
+        has its outer term, else on the node."""
+        name = unescape(el.get("_name") or "")
+        part, lroles, rroles = self.INPLACE_POSITIONAL[name]
+        st_el = self._by_uid.get(el.get("uid_parent"))
+        ip = next((x for x in getattr(self, "inplaces", []) if x["diag"].owner is st_el), None)
+        if ip is None:
+            raise Unsupported("Node %s: %r sits outside an In Place Element Structure" % (el.get("uid"), name))
+        node, d, parent = ip["node"], ip["diag"], ip["parent"]
+        self.inplace_pos = getattr(self, "inplace_pos", {})
+        if not el.get("_id"):
+            types = self._positional_types(el, name)
+            got = self.instantiate(part)
+            if got is None:
+                raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
+            wrap, _, srcpart = got
+            kids = list(wrap)
+            left, right, poser, outers = kids[0], kids[1], kids[2], kids[3:]
+            self._claim_into(left, el.get("uid"), poser.find("multiSegPipeFlange1Depth"))
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            roles = {}
+            for half, names in ((left, lroles), (right, rroles)):
+                terms = list(half.find("termList"))
+                if len(terms) != len(names):
+                    raise Unsupported("Node %s: the %s part has %d terms in a half, not %d"
+                                      % (el.get("uid"), name, len(terms), len(names)))
+                for t, role in zip(terms, names):
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(types[role])
+                    roles[(half is right, role)] = t
+            k_ = 1 + 2 * len(ip["pairs"])
+            d.nodes.insert(k_, left)
+            d.nodes.insert(k_ + 1, right)
+            node.find("termList").extend(outers)
+            node.find("multiSegPipeFlange2Size").append(poser)
+            ip["pairs"].append((left, right))
+            info = {"right": right, "poser": poser, "roles": roles, "outer": outer_by_dco, "types": types}
+            self.inplace_pos[el.get("uid")] = info
+            is_right = False
+            self.report.append("In Place %s <- %s" % (name, srcpart))
+        else:
+            info = self.inplace_pos.get(el.get("_id"))
+            if info is None:
+                raise Unsupported("Node %s: no left %s %s" % (el.get("uid"), name, el.get("_id")))
+            self._claim_into(info["right"], el.get("uid"), info["poser"].find("multiSegPipeFlange2Depth"))
+            is_right = True
+        names = rroles if is_right else lroles
+        for role in names:
+            t = info["roles"][(is_right, role)]
+            o = info["outer"].get(t.find("dco").get("uid"))
+            self.ends[(el.get("uid"), role)] = (o.get("uid"), parent) if o is not None else (t.get("uid"), d)
+        for t, _ in pairs(el.get("inputs")) + pairs(el.get("outputs")):
+            if t not in names:
+                raise Unsupported("Node %s: %s has no terminal %r here (has %s)" % (el.get("uid"), name, t, ", ".join(names)))
+        for t, net in pairs(el.get("outputs")):
+            if net:
+                self.net_type[net] = info["types"][t]
+
+    INPLACE_SPLIT = "Array Split / Replace Subarrays"
+    # each half's terms by position, as the reader names them: one split point
+    SPLIT_ROLES = ("array", "element", "split length", "element#1")
+
+    def _clone_split_rows(self, half, edge_tpl, inner_tpl, outers, dy):
+        """One more split point on an Array Split half: its `split length` term (a DCO on the
+        structure's edge, listing its own term and the structure's outer term) and its subarray
+        term, both dy px below the part's, renumbered; the half's dcoList and height grow with
+        them. Returns the new outer term."""
+        outer_tpl = next(o for o in outers if o.find("dco").get("uid") == edge_tpl.find("dco").get("uid"))
+        e, i, o = copy.deepcopy(edge_tpl), copy.deepcopy(inner_tpl), copy.deepcopy(outer_tpl)
+        old_e, old_o = e.get("uid"), o.get("uid")
+        lvheap.renumber(e, self.alloc)
+        lvheap.renumber(i, self.alloc)
+        o.set("uid", str(self.alloc()))
+        o.find("dco").set("uid", e.find("dco").get("uid"))
+        for r in e.find("dco/termList"):
+            r.set("uid", {old_e: e.get("uid"), old_o: o.get("uid")}.get(r.get("uid"), r.get("uid")))
+        for t in (e, i):
+            tb = t.find("dco/termBounds")
+            b = lvheap.parse_bounds(tb.text)
+            tb.text = lvheap.fmt_bounds((b[0] + dy, b[1], b[2] + dy, b[3]))
+        tl, dl = half.find("termList"), half.find("dcoList")
+        tl.extend([e, i])
+        tl.set("elements", str(len(tl)))
+        for t in (e, i):
+            ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
+        dl.set("elements", str(len(dl)))
+        hb = lvheap.parse_bounds(half.find("bounds").text)
+        half.find("bounds").text = lvheap.fmt_bounds((hb[0], hb[1], hb[2] + 8, hb[3]))
+        return [o]
+
+    def add_inplace_split(self, el):
+        """One half of an Array Split / Replace Subarrays pair, as the reader writes it: the left
+        half `inputs="array:,split length:" outputs="element:,element:"`, the right naming it in
+        _id, `inputs="element:,element:" outputs="array:,split length:"` - the subarrays in heap
+        order. In the heap two decomposeArraySplitNodes joined by an arraySplitPoserInterface, four
+        terms each: the array and the split length on the structure's edge, the two subarrays
+        (SubArray of the array) inside. ONE split point; a further one is refused. Part cut from
+        NI's Buffered Stream to Tab-Delimited Text File.vi (harvest_parts.py
+        inplacepair/arraySplitPoserInterface). Measured 2026-12-10 (t271)."""
+        name = self.INPLACE_SPLIT
+        st_el = self._by_uid.get(el.get("uid_parent"))
+        ip = next((x for x in getattr(self, "inplaces", []) if x["diag"].owner is st_el), None)
+        if ip is None:
+            raise Unsupported("Node %s: %r sits outside an In Place Element Structure" % (el.get("uid"), name))
+        node, d, parent = ip["node"], ip["diag"], ip["parent"]
+        self.inplace_split = getattr(self, "inplace_split", {})
+        names = [k for k, _ in keyed(pairs(el.get("inputs")))] + [k for k, _ in keyed(pairs(el.get("outputs")))]
+        # every further split point is one more `split length` (edge) and subarray (inside): the
+        # half's terms are array, element, then (split length, element) per split point, keyed
+        # as the composer keys repeated names - measured on NI's Colored Gaussian Noise
+        # Generation.vi (two split points, 8 px a row, 2026-12-10)
+        if not el.get("_id"):
+            splits = max(1, sum(1 for k in names if k.split("#")[0] == "split length"))
+        else:
+            splits = self.inplace_split.get(el.get("_id"), {}).get("splits", 1)
+        roles_all = ["array", "element"]
+        for k in range(splits):
+            roles_all += [rep_key("split length", k), rep_key("element", k + 1)]
+        bad = [k for k in names if k not in roles_all]
+        if bad:
+            raise Unsupported("Node %s: %s has no terminal %s (has %s)"
+                              % (el.get("uid"), name, ", ".join(map(repr, bad)), ", ".join(roles_all)))
+        if not el.get("_id"):
+            src = dict(pairs(el.get("inputs"))).get("array")
+            tree = self.net_type.get(src)
+            inner = typedef_inner(tree) if tree is not None else None
+            if inner is not None and inner.get("Type") == "SubArray":
+                inner = copy.deepcopy(inner)
+                inner.set("Type", "Array")
+            if inner is None or inner.get("Type") != "Array" or len(inner.findall("Dimension")) != 1:
+                raise Unsupported("Node %s: %s needs a 1D array wired into the left half's `array`" % (el.get("uid"), name))
+            arr = unlabel(inner)
+            sub = copy.deepcopy(arr)
+            sub.set("Type", "SubArray")
+            got = self.instantiate("inplacepair/arraySplitPoserInterface")
+            if got is None:
+                raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
+            wrap, _, srcpart = got
+            kids = list(wrap)
+            left, right, poser, outers = kids[0], kids[1], kids[2], kids[3:]
+            self._claim_into(left, el.get("uid"), poser.find("multiSegPipeFlange1Depth"))
+            want = {r: (arr if r == "array" else type_tree("int32") if r.startswith("split length") else sub)
+                    for r in roles_all}
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            roles = {}
+            for half in (left, right):
+                terms = list(half.find("termList"))
+                if len(terms) != len(self.SPLIT_ROLES):
+                    raise Unsupported("Node %s: the %s part has %d terms, not %d" % (el.get("uid"), name, len(terms), len(self.SPLIT_ROLES)))
+                for k in range(1, splits):
+                    outers += self._clone_split_rows(half, terms[2], terms[3], outers, 8 * k)
+                terms = list(half.find("termList"))
+                for t, role in zip(terms, roles_all):
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(want[role])
+                    roles[(half is right, role)] = t
+            k_ = 1 + 2 * len(ip["pairs"])
+            d.nodes.insert(k_, left)
+            d.nodes.insert(k_ + 1, right)
+            node.find("termList").extend(outers)
+            node.find("multiSegPipeFlange2Size").append(poser)
+            ip["pairs"].append((left, right))
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            info = {"right": right, "poser": poser, "roles": roles, "outer": outer_by_dco, "types": want,
+                    "splits": splits}
+            self.inplace_split[el.get("uid")] = info
+            is_right = False
+            self.report.append("In Place %s <- %s" % (name, srcpart))
+        else:
+            info = self.inplace_split.get(el.get("_id"))
+            if info is None:
+                raise Unsupported("Node %s: no left %s %s" % (el.get("uid"), name, el.get("_id")))
+            self._claim_into(info["right"], el.get("uid"), info["poser"].find("multiSegPipeFlange2Depth"))
+            is_right = True
+        roles, outer = info["roles"], info["outer"]
+        for role in roles_all:
+            t = roles[(is_right, role)]
+            o = outer.get(t.find("dco").get("uid"))
+            self.ends[(el.get("uid"), role)] = (o.get("uid"), parent) if o is not None else (t.get("uid"), d)
+        for t, net in keyed(pairs(el.get("outputs"))):
+            if net:
+                self.net_type[net] = info["types"][t]
+
+    def add_inplace_map(self, el):
+        """One half of a Map Get / Replace Value pair, as the reader writes it: the left half
+        `inputs="map:,key:,default value:" outputs="value:,key not found?:"`, the right naming it in
+        _id, `inputs="value:,action:" outputs="map:,key:,key not found?:"`. In the heap two
+        Class018D nodes joined by a Class018F poser; each half's five terms in the order of
+        MAP_ROLES, map/key/default value (left) and map/key/key not found? (right) on the
+        structure's edge, the rest inside. Part cut from NI's Map Collection - Word Counting.vi
+        (harvest_parts.py inplacepair/Class018F); its ten types follow the terms, the action an enum
+        kept as the donor's. Measured 2026-12-10 (t269)."""
+        name = self.INPLACE_MAP
+        st_el = self._by_uid.get(el.get("uid_parent"))
+        ip = next((x for x in getattr(self, "inplaces", []) if x["diag"].owner is st_el), None)
+        if ip is None:
+            raise Unsupported("Node %s: %r sits outside an In Place Element Structure" % (el.get("uid"), name))
+        node, d, parent = ip["node"], ip["diag"], ip["parent"]
+        self.inplace_map = getattr(self, "inplace_map", {})
+        boolean = type_tree("bool")
+        if not el.get("_id"):
+            src = dict(pairs(el.get("inputs"))).get("map")
+            tree = self.net_type.get(src)
+            inner = typedef_inner(tree) if tree is not None else None
+            if inner is None or inner.get("Type") != "Map":
+                raise Unsupported("Node %s: %s needs a map wired into the left half's `map`" % (el.get("uid"), name))
+            k, v = [unlabel(c) for c in inner if c.tag == "TypeDesc"][:2]
+            got = self.instantiate("inplacepair/Class018F")
+            if got is None:
+                raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
+            wrap, donor_types, srcpart = got
+            kids = list(wrap)
+            left, right, poser, outers = kids[0], kids[1], kids[2], kids[3:]
+            self._claim_into(left, el.get("uid"), poser.find("multiSegPipeFlange1Depth"))
+            action = list(donor_types)[9] if len(list(donor_types)) == 10 else None
+            if action is None:
+                raise Unsupported("Node %s: the %s part does not carry its ten terminal types" % (el.get("uid"), name))
+            want = {"map": unlabel(tree), "value": v, "key": k, "key not found?": boolean,
+                    "default value": v, "action": action}
+            outer_by_dco = {o.find("dco").get("uid"): o for o in outers}
+            roles = {}
+            for half, names in zip((left, right), self.MAP_ROLES):
+                for t, role in zip(list(half.find("termList")), names):
+                    t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(want[role])
+                    roles[(half is right, role)] = t
+            k_ = 1 + 2 * len(ip["pairs"])
+            d.nodes.insert(k_, left)
+            d.nodes.insert(k_ + 1, right)
+            node.find("termList").extend(outers)
+            node.find("multiSegPipeFlange2Size").append(poser)
+            ip["pairs"].append((left, right))
+            info = {"right": right, "poser": poser, "roles": roles, "outer": outer_by_dco,
+                    "tree": tree, "k": k, "v": v}
+            self.inplace_map[el.get("uid")] = info
+            is_right = False
+            self.report.append("In Place %s <- %s" % (name, srcpart))
+        else:
+            info = self.inplace_map.get(el.get("_id"))
+            if info is None:
+                raise Unsupported("Node %s: no left %s %s" % (el.get("uid"), name, el.get("_id")))
+            self._claim_into(info["right"], el.get("uid"), info["poser"].find("multiSegPipeFlange2Depth"))
+            is_right = True
+        roles, outer = info["roles"], info["outer"]
+        for role in self.MAP_ROLES[1 if is_right else 0]:
+            t = roles[(is_right, role)]
+            o = outer.get(t.find("dco").get("uid"))
+            self.ends[(el.get("uid"), role)] = (o.get("uid"), parent) if o is not None else (t.get("uid"), d)
+        known = set(self.MAP_ROLES[1 if is_right else 0])
+        for t, _ in pairs(el.get("inputs")) + pairs(el.get("outputs")):
+            if t not in known:
+                raise Unsupported("Node %s: %s has no terminal %r (known: %s)" % (el.get("uid"), name, t, ", ".join(sorted(known))))
+        types = {"map": info["tree"], "value": info["v"], "key": info["k"], "key not found?": boolean}
+        for t, net in pairs(el.get("outputs")):
+            if net:
+                self.net_type[net] = types[t]
+
 
     def add_inplace_dvr(self, el):
         """One half of a Data Value Reference Read / Write Element pair, as NI's export writes it
@@ -12443,7 +14009,8 @@ class Composer:
                 st = copy.deepcopy(st)
                 st.set("Type", "Array")
                 self.net_type[src] = st
-            if st is not None and typedef_inner(st).get("Type") != "Array":
+            if st is not None and typedef_inner(st).get("Type") not in ("Array", "Map", "Set"):
+                # (a map or set indexes too - one entry per iteration, 2026-12-10)
                 # (an array inside a TYPEDEF indexes like any array - All Types[] is
                 # ASC_ArrayOfUniqueIDStringParentIDStringName.ctl, lvai_class_names.xml)
                 # NI's exports mark some input tunnels `index` that a string or a scalar feeds -
@@ -12504,10 +14071,23 @@ class Composer:
                 # itself a typedef there: NI's converter's build of lvai_class_names.xml types the
                 # lpTun TypeDef{Array{TypeDef{Cluster}}} and the inner DCO TypeDef{Cluster}.
                 base = typedef_inner(tree)
-                if base.get("Type") != "Array":
+                if base.get("Type") in ("Map", "Set"):
+                    # a For Loop indexes a MAP into one cluster{key,value} per entry, labelled as
+                    # the map's fields, and a SET into its elements - NI's Map Collection - Word
+                    # Counting.vi unbundles `word,count` from it (2026-12-10)
+                    kv = [c for c in base if c.tag == "TypeDesc"]
+                    if base.get("Type") == "Set":
+                        elem = unlabel(kv[0])
+                    else:
+                        elem = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline"})
+                        for c in kv[:2]:
+                            elem.append(copy.deepcopy(c))
+                    arr, n = tree, 1
+                elif base.get("Type") != "Array":
                     raise Unsupported("Tunnel %s: an indexing input needs an array" % el.get("uid"))
-                arr, elem = tree, unlabel(elem_of(base))
-                n = len(base.findall("Dimension"))
+                else:
+                    arr, elem = tree, unlabel(elem_of(base))
+                    n = len(base.findall("Dimension"))
                 if n > 1:
                     # indexing an N-D array yields its (N-1)-D rows
                     elem = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
@@ -12716,6 +14296,23 @@ class Composer:
     FP_LABEL_PAD = 4
 
     @staticmethod
+    def _set_unit_label(ddo, tree):
+        """The UNIT LABEL (part 65) of a numeric with a unit: the part keeps its donor's - "ft" on
+        the parts cut from NI's Numeric with Units.vi, which showed a composed metre control in
+        feet. Written as the AIXML unit, the SI base units the value is held in."""
+        import vi2aixml
+        text = unit_label_text(tree)
+        for part in ddo.find("partsList"):
+            if part.get("class") == "label" and part.findtext("partID") == "65":
+                txt = part.find("textRec/text")
+                if txt is not None and text:
+                    txt.text = '"%s"' % text
+                    b = part.find("bounds")
+                    if b is not None:
+                        t, l, bt, _ = lvheap.parse_bounds(b.text)
+                        b.text = lvheap.fmt_bounds((t, l, bt, l + int(-(-text_width(text) // 1)) + 4))
+
+    @staticmethod
     def _set_label(ddo, name):
         for part in ddo.find("partsList"):
             if part.get("class") == "label" and part.findtext("partID") == "16":
@@ -12877,7 +14474,7 @@ class Composer:
         # stays the source, so the contents start at the structure's left edge.
         def border_of(el):
             # an In Place Element Structure's element pairs sit on its border as tunnels do
-            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR,))
+            pair = el.tag == "Node" and unescape(el.get("_name") or "") in (self.INPLACE_PAIRS + tuple(self.INPLACE_MULTI) + (self.INPLACE_DVR, self.INPLACE_MAP, self.INPLACE_SPLIT) + tuple(self.INPLACE_POSITIONAL))
             if el.tag not in ("Tunnel", "Left", "Right") and not pair:
                 return None
             p = el.get("uid_parent")
@@ -13873,6 +15470,12 @@ class Composer:
                     self.add_local(e)
                 elif e.tag == "Node" and nm == "Feedback Node":
                     self.add_feedback(e)
+                elif e.tag == "Node" and nm in ("Property Node", "Invoke Node") and \
+                        (e.get("type") or "").startswith("{DotNet}"):
+                    self.add_dotnet_node(e)
+                elif e.tag == "Node" and nm in ("Property Node", "Invoke Node") and \
+                        (e.get("type") or "") == "{ActiveX}":
+                    self.add_activex_node(e)
                 elif e.tag == "Node" and nm in ("Property Node", "Invoke Node") and self._xctl_instance_of(e):
                     self.add_xctl_node(e, *self._xctl_instance_of(e))
                 elif e.tag == "Node" and nm == "Property Node" and self._class_prop_type(e) is not None:
@@ -13891,9 +15494,15 @@ class Composer:
                     self.add_clfn(e)
                 elif e.tag == "Node" and nm == "MATLAB script":
                     self.add_script_node(e)
+                elif e.tag == "Node" and nm in self.SESSION_CALL_NODES:
+                    self.add_python_node(e)
+                elif e.tag == "Node" and nm == "Constructor Node":
+                    self.add_constructor(e)
+                elif e.tag == "Node" and nm == "Register Event Callback":
+                    self.add_event_callback(e)
                 elif e.tag == "Node" and nm == "Decimate 1D Array":
                     self.add_decimate(e)
-                elif e.tag == "Node" and nm == "Call By Reference":
+                elif e.tag == "Node" and nm in ("Call By Reference", "Start Asynchronous Call", "Wait On Asynchronous Call"):
                     self.add_call_by_ref(e)
                 elif e.tag == "Node" and nm == "Global Variable":
                     self.add_global(e)
@@ -13903,6 +15512,12 @@ class Composer:
                     self.add_inplace_multi(e)
                 elif e.tag == "Node" and nm == self.INPLACE_DVR:
                     self.add_inplace_dvr(e)
+                elif e.tag == "Node" and nm == self.INPLACE_MAP:
+                    self.add_inplace_map(e)
+                elif e.tag == "Node" and nm == self.INPLACE_SPLIT:
+                    self.add_inplace_split(e)
+                elif e.tag == "Node" and nm in self.INPLACE_POSITIONAL:
+                    self.add_inplace_positional(e)
                 elif e.tag == "Node" and nm.startswith("In Place "):
                     raise Unsupported("Node %s: %r is not composable yet" % (e.get("uid"), nm))
                 elif e.tag == "Node" and nm == "Call Parent Class Method":
@@ -14410,6 +16025,8 @@ class Composer:
                                "scrollBars %(scrollBars)s" % win)
         fit_heap_text(self.fp)
         fit_heap_text(self.bd)
+        escape_heap_control_chars(self.fp)
+        escape_heap_control_chars(self.bd)
         ET.ElementTree(self.fp).write(os.path.join(out_dir, base + "_FPHb.xml"),
                                       encoding="utf-8", xml_declaration=True)
         ET.ElementTree(self.bd).write(os.path.join(out_dir, base + "_BDHb.xml"),

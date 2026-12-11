@@ -1,0 +1,6 @@
+<VI _name="T251 Matlab Session Refnum Kind.vi" description="A MATLABSession refnum on a wire, learned by learn_refnum_kind.py: Open MATLAB Session -> Close MATLAB Session.">
+  <Node _name="Open MATLAB Session" uid="4210" uid_parent="root" inputs="release name:,error in (no error):" outputs="session out:4210.session out,error out:4210.error out"/>
+  <Node _name="Close MATLAB Session" uid="4220" uid_parent="root" inputs="session in:4210.session out,error in:4210.error out" outputs="error out:4220.error out"/>
+  <Node _name="Unbundle By Name" uid="4230" uid_parent="root" fields="code" inputs="input cluster:4220.error out" outputs="code:4230.code"/>
+  <Indicator _name="code" inputs="value:4230.code" type="int32" uid="4240" uid_parent="root" value="0"/>
+</VI>

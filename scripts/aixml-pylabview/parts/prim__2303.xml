@@ -1,0 +1,109 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/2303" source="donor_2303.vi"><types><TypeDesc Type="Refnum" RefType="VisaRef" Ident="VXI/GPIB-VXI/VME MemAcc" FirstClient="0" Format="inline" Label="VISA resource name"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="source space (A16:  1)" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="source width (8)" /><TypeDesc Type="Refnum" RefType="VisaRef" Ident="VXI/GPIB-VXI/VME MemAcc" FirstClient="0" Format="inline" Label="VISA resource name"><LVVariant Index="0" HasVarItem2="1" VarType2="0" Version="auto">
+          <DataType Index="0" Type="Void" Format="inline" />
+          </LVVariant>
+        </TypeDesc><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="source offset (0)" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="length" /><TypeDesc Type="NumUInt32" Prop1="0" Format="inline" Label="dest offset (0)" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="dest space (A16:  1)" /><TypeDesc Type="NumUInt16" Prop1="0" Format="inline" Label="dest width (same as source)" /><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>644</objFlags>
+        <termList elements="11">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(0, 0, 7, 7)</termBounds>
+              <primIndex>332</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(0, 7, 16, 13)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>1</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(0, 13, 16, 19)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>2</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="67">
+            <dco class="parm" uid="65">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(4)</typeDesc>
+              <termBounds>(0, 25, 7, 32)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>4</parmIndex>
+              <inplace>1</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="70">
+            <dco class="parm" uid="68">
+              <typeDesc>TypeID(5)</typeDesc>
+              <termBounds>(7, 0, 13, 7)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>5</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="73">
+            <dco class="parm" uid="71">
+              <typeDesc>TypeID(6)</typeDesc>
+              <termBounds>(13, 0, 19, 7)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>7</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="76">
+            <dco class="parm" uid="74">
+              <typeDesc>TypeID(7)</typeDesc>
+              <termBounds>(19, 0, 25, 7)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>9</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="79">
+            <dco class="parm" uid="77">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(8)</typeDesc>
+              <termBounds>(25, 0, 32, 7)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>11</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="82">
+            <dco class="parm" uid="80">
+              <typeDesc>TypeID(9)</typeDesc>
+              <termBounds>(16, 7, 32, 13)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>12</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="85">
+            <dco class="parm" uid="83">
+              <typeDesc>TypeID(10)</typeDesc>
+              <termBounds>(16, 13, 32, 19)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>13</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="88">
+            <dco class="parm" uid="86">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(11)</typeDesc>
+              <termBounds>(25, 25, 32, 32)</termBounds>
+              <primIndex>332</primIndex>
+              <parmIndex>15</parmIndex>
+              <inplace>8</inplace>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>2303</primResID>
+        <primIndex>332</primIndex>
+        </SL__arrayElement>
+      </heap></part>

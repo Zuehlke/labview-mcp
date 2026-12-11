@@ -1,0 +1,14 @@
+<VI _name="ActiveXInvokeFso.vi" description="ActiveX Invoke Nodes on the Microsoft Scripting Runtime's FileSystemObject (scrrun.dll, on every Windows): GetExtensionName(Path) returns a string, FileExists(FileSpec) a boolean. The members are named; DISPIDs and types come from the type library.">
+  <FreeLabel comment="Call FileSystemObject methods" uid="4300" uid_parent="root"/>
+  <Control _name="path" type="string" value="C:\5Cdata\5Creport.csv" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Constant _name="Scripting.FileSystemObject" type="ref{ActiveX}{01=420B2830-E718-11CF-893D00A0C9054228;02=0D43FE01-F093-11CF-894000A0C9054228;04=2A0B9D10-4B87-11D3-A97A00104B365C9F;kind=2}" value="" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Node _name="Automation Open" inputs="error in (no error):,open new instance:,machine name:,Automation Refnum:4201.v" outputs="error out:4210.e,Automation Refnum:4210.r" uid="4210" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{ActiveX}" target="GetExtensionName" inputs="reference:4210.r,error in (no error):4210.e,Path:4200.v" outputs="reference out:4211.r,error out:4211.e,GetExtensionName:4211.x" uid="4211" uid_parent="root"/>
+  <Node _name="Invoke Node" type="{ActiveX}" target="FileExists" inputs="reference:4211.r,error in (no error):4211.e,FileSpec:4200.v" outputs="reference out:4212.r,error out:4212.e,FileExists:4212.f" uid="4212" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4212.r,error in (no error):4212.e" outputs="error out:4213.e" uid="4213" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="status,code" inputs="input cluster:4213.e" outputs="status:4214.s,code:4214.c" uid="4214" uid_parent="root"/>
+  <Indicator _name="extension" type="string" value="" inputs="value:4211.x" uid="4238" uid_parent="root"/>
+  <Indicator _name="exists" type="bool" value="true" inputs="value:4212.f" uid="4239" uid_parent="root"/>
+  <Indicator _name="failed" type="bool" value="true" inputs="value:4214.s" uid="4240" uid_parent="root"/>
+  <Indicator _name="code" type="int32" value="-1" inputs="value:4214.c" uid="4241" uid_parent="root"/>
+</VI>

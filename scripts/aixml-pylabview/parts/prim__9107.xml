@@ -1,0 +1,56 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/9107" source="donor_9107.vi"><types><TypeDesc Type="Refnum" RefType="NotifierRef" Format="inline" Label="notifier"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Refnum" RefType="NotifierRef" Format="inline" Label="notifier out"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /></TypeDesc><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="canceled notifcation" /><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>516</objFlags>
+        <termList elements="5">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(0, 0, 8, 8)</termBounds>
+              <primIndex>478</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(24, 0, 32, 8)</termBounds>
+              <primIndex>478</primIndex>
+              <parmIndex>3</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="64">
+            <dco class="parm" uid="62">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(3)</typeDesc>
+              <termBounds>(0, 24, 8, 32)</termBounds>
+              <primIndex>478</primIndex>
+              <parmIndex>8</parmIndex>
+              <inplace>1</inplace>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="67">
+            <dco class="parm" uid="65">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(4)</typeDesc>
+              <termBounds>(8, 24, 16, 32)</termBounds>
+              <primIndex>478</primIndex>
+              <parmIndex>9</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="70">
+            <dco class="parm" uid="68">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(5)</typeDesc>
+              <termBounds>(24, 24, 32, 32)</termBounds>
+              <primIndex>478</primIndex>
+              <parmIndex>11</parmIndex>
+              <inplace>2</inplace>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>9107</primResID>
+        <primIndex>478</primIndex>
+        </SL__arrayElement>
+      </heap></part>

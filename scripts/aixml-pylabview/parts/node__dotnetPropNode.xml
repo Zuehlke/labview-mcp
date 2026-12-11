@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="node" key="node/dotnetPropNode" source="&lt;labview&gt;\examples/Connectivity/Dot NET/Passing Data to a .NET Event Callback.vi"><types><TypeDesc Type="Refnum" RefType="DotNet" dNetFlags="0x00" dNetTypeName="EventExample.DataWatcher, EventExample, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null" Format="inline" Label="new reference" /><TypeDesc Type="Refnum" RefType="DotNet" dNetFlags="0x00" dNetTypeName="EventExample.DataWatcher, EventExample, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null" Format="inline" Label="new reference" /><TypeDesc Type="Cluster" Format="inline" Label="error in (no error)"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error out"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="DoubleValue" /></types><heap><SL__arrayElement class="propNode" uid="31">
+                        <objFlags>2163200</objFlags>
+                        <termList elements="5">
+                          <SL__arrayElement class="term" uid="80">
+                            <objFlags>32768</objFlags>
+                            <dco class="hGrowCItem" uid="81">
+                              <objFlags>65536</objFlags>
+                              <typeDesc>TypeID(44)</typeDesc>
+                              <termBounds>(0, 0, 9, 13)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="83">
+                            <dco class="hGrowCItem" uid="84">
+                              <objFlags>262145</objFlags>
+                              <typeDesc>TypeID(45)</typeDesc>
+                              <termBounds>(0, 97, 9, 110)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="88">
+                            <objFlags>32769</objFlags>
+                            <dco class="hGrowCItem" uid="89">
+                              <objFlags>131072</objFlags>
+                              <typeDesc>TypeID(46)</typeDesc>
+                              <termBounds>(9, 0, 18, 13)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="93">
+                            <dco class="hGrowCItem" uid="94">
+                              <objFlags>524289</objFlags>
+                              <typeDesc>TypeID(47)</typeDesc>
+                              <termBounds>(9, 97, 18, 110)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="102">
+                            <objFlags>32768</objFlags>
+                            <dco class="propItem" uid="105">
+                              <typeDesc>TypeID(48)</typeDesc>
+                              <termBounds>(18, 0, 34, 110)</termBounds>
+                              <privDataList elements="1">
+                                <SL__arrayElement class="dnetItemInfo" uid="289">
+                                  <DotNetItemDataSize>10</DotNetItemDataSize>
+                                  <DotNetItemObjMgrFlags>01</DotNetItemObjMgrFlags>
+                                  <DotNetItemType>53797374656D2E446F75626C652C206D73636F726C69622C2056657273696F6E3D342E302E302E302C2043756C747572653D6E65757472616C2C205075626C69634B6579546F6B656E3D6237376135633536313933346530383900</DotNetItemType>
+                                  </SL__arrayElement>
+                                </privDataList>
+                              <propList elements="1">
+                                <SL__arrayElement class="propItemInfo" uid="114">
+                                  <objFlags>4096</objFlags>
+                                  <omidTypeDesc>TypeID(49)</omidTypeDesc>
+                                  <dataTypeDesc>TypeID(50)</dataTypeDesc>
+                                  <PropItemName>"DoubleValue"</PropItemName>
+                                  </SL__arrayElement>
+                                </propList>
+                              </dco>
+                            </SL__arrayElement>
+                          </termList>
+                        <bounds>(93, 116, 128, 226)</bounds>
+                        <shortCount>2</shortCount>
+                        <clumpNum>327683</clumpNum>
+                        <dcoList elements="1">
+                          <SL__arrayElement uid="105" />
+                          </dcoList>
+                        <permDCOList elements="4">
+                          <SL__arrayElement uid="81" />
+                          <SL__arrayElement uid="84" />
+                          <SL__arrayElement uid="89" />
+                          <SL__arrayElement uid="94" />
+                          </permDCOList>
+                        <nodeName>"DataWatcher"</nodeName>
+                        <oMId>0006</oMId>
+                        </SL__arrayElement>
+                      </heap></part>

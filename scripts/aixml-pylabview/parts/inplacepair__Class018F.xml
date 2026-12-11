@@ -1,0 +1,162 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="inplacepair" key="inplacepair/Class018F" source="&lt;labview&gt;\examples/Collections/Map Collection - Word Counting.vi"><types><TypeDesc Type="Map" Format="inline" File="Map Collection - Word Counting_VCTP_td0014_0014.bin" HasLabel="1" Label="map constant"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="word" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="count" /></TypeDesc><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="count" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" /><TypeDesc Type="Boolean" Format="inline" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="count" /><TypeDesc Type="Map" Format="inline" File="Map Collection - Word Counting_VCTP_td0014_0014.bin" HasLabel="1" Label="map constant"><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="word" /><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="count" /></TypeDesc><TypeDesc Type="NumUInt64" Prop1="0" Format="inline" Label="count" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="word" /><TypeDesc Type="Boolean" Format="inline" /><TypeDesc Type="UnitUInt32" Prop1="0" Format="inline" Label="Replace Action"><EnumLabel>Modify Entry only if found</EnumLabel>
+        <EnumLabel>Add or Modify Entry</EnumLabel>
+        <EnumLabel>Delete Entry</EnumLabel>
+        </TypeDesc></types><heap><pair><SL__arrayElement class="Class018D" uid="14">
+                        <objFlags>65792</objFlags>
+                        <termList elements="5">
+                          <SL__arrayElement class="term" uid="30">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="28">
+                              <objFlags>8388608</objFlags>
+                              <termList elements="2">
+                                <SL__arrayElement uid="30" />
+                                <SL__arrayElement uid="68" />
+                                </termList>
+                              <typeDesc>TypeID(70)</typeDesc>
+                              <termBounds>(0, 0, 12, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="33">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="31">
+                              <objFlags>33816577</objFlags>
+                              <typeDesc>TypeID(71)</typeDesc>
+                              <termBounds>(24, 16, 36, 32)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="36">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="34">
+                              <objFlags>25165824</objFlags>
+                              <termList elements="2">
+                                <SL__arrayElement uid="36" />
+                                <SL__arrayElement uid="70" />
+                                </termList>
+                              <typeDesc>TypeID(72)</typeDesc>
+                              <termBounds>(12, 0, 24, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="39">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="37">
+                              <objFlags>67371009</objFlags>
+                              <typeDesc>TypeID(73)</typeDesc>
+                              <termBounds>(12, 16, 24, 32)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="42">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="40">
+                              <objFlags>8388608</objFlags>
+                              <termList elements="2">
+                                <SL__arrayElement uid="42" />
+                                <SL__arrayElement uid="73" />
+                                </termList>
+                              <typeDesc>TypeID(74)</typeDesc>
+                              <termBounds>(24, 0, 36, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          </termList>
+                        <bounds>(18, 0, 54, 32)</bounds>
+                        <shortCount>2</shortCount>
+                        <dcoList elements="3">
+                          <SL__arrayElement uid="34" />
+                          <SL__arrayElement uid="37" />
+                          <SL__arrayElement uid="40" />
+                          </dcoList>
+                        <dcoAgg uid="31" />
+                        <poser uid="6" />
+                        <Tag0277 uid="28" />
+                        </SL__arrayElement>
+                      <SL__arrayElement class="Class018D" uid="44">
+                        <termList elements="5">
+                          <SL__arrayElement class="term" uid="49">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="47">
+                              <objFlags>8388609</objFlags>
+                              <termList elements="2">
+                                <SL__arrayElement uid="49" />
+                                <SL__arrayElement uid="76" />
+                                </termList>
+                              <typeDesc>TypeID(75)</typeDesc>
+                              <termBounds>(0, 16, 12, 32)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="54">
+                            <objFlags>32832</objFlags>
+                            <dco class="Class018E" uid="51">
+                              <objFlags>33816576</objFlags>
+                              <typeDesc>TypeID(76)</typeDesc>
+                              <termBounds>(24, 0, 36, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="57">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="55">
+                              <objFlags>25165825</objFlags>
+                              <termList elements="2">
+                                <SL__arrayElement uid="57" />
+                                <SL__arrayElement uid="80" />
+                                </termList>
+                              <typeDesc>TypeID(77)</typeDesc>
+                              <termBounds>(12, 16, 24, 32)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="60">
+                            <objFlags>64</objFlags>
+                            <dco class="Class018E" uid="58">
+                              <objFlags>75497473</objFlags>
+                              <termList elements="2">
+                                <SL__arrayElement uid="60" />
+                                <SL__arrayElement uid="81" />
+                                </termList>
+                              <typeDesc>TypeID(78)</typeDesc>
+                              <termBounds>(24, 16, 36, 32)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          <SL__arrayElement class="term" uid="63">
+                            <objFlags>32832</objFlags>
+                            <dco class="Class018E" uid="61">
+                              <objFlags>262144</objFlags>
+                              <typeDesc>TypeID(79)</typeDesc>
+                              <termBounds>(12, 0, 24, 16)</termBounds>
+                              </dco>
+                            </SL__arrayElement>
+                          </termList>
+                        <bounds>(18, 236, 54, 268)</bounds>
+                        <shortCount>6</shortCount>
+                        <dcoList elements="3">
+                          <SL__arrayElement uid="55" />
+                          <SL__arrayElement uid="58" />
+                          <SL__arrayElement uid="61" />
+                          </dcoList>
+                        <dcoAgg uid="51" />
+                        <poser uid="6" />
+                        <Tag0277 uid="47" />
+                        </SL__arrayElement>
+                      <SL__arrayElement class="Class018F" uid="6">
+                    <multiSegPipeFlange1Depth uid="14" />
+                    <multiSegPipeFlange2Depth uid="44" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="68">
+                    <objFlags>32768</objFlags>
+                    <dco uid="28" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="70">
+                    <objFlags>32768</objFlags>
+                    <dco uid="34" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="73">
+                    <dco uid="40" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="76">
+                    <dco uid="47" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="80">
+                    <dco uid="55" />
+                    </SL__arrayElement>
+                  <SL__arrayElement class="term" uid="81">
+                    <dco uid="58" />
+                    </SL__arrayElement>
+                  </pair></heap></part>

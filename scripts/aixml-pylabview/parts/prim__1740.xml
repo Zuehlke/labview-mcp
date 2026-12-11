@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="prim" key="prim/1740" source="donor_1740.vi"><types><TypeDesc Type="Boolean" Format="inline" Label="TLS?" /><TypeDesc Type="Refnum" RefType="TCPNetConn" Format="inline" Label="TCP connection" /></types><heap><SL__arrayElement class="prim" uid="54">
+        <objFlags>4</objFlags>
+        <termList elements="2">
+          <SL__arrayElement class="term" uid="58">
+            <dco class="parm" uid="56">
+              <objFlags>1</objFlags>
+              <typeDesc>TypeID(1)</typeDesc>
+              <termBounds>(0, 16, 32, 32)</termBounds>
+              <primIndex>599</primIndex>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="61">
+            <dco class="parm" uid="59">
+              <typeDesc>TypeID(2)</typeDesc>
+              <termBounds>(0, 0, 32, 16)</termBounds>
+              <primIndex>599</primIndex>
+              <parmIndex>1</parmIndex>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(40, 40, 72, 72)</bounds>
+        <shortCount>2</shortCount>
+        <primResID>1740</primResID>
+        <primIndex>599</primIndex>
+        </SL__arrayElement>
+      </heap></part>

@@ -1,0 +1,19 @@
+<VI _name="PythonNodeRun.vi" description="Python Node (Class0184 arguments, the first the return value): a 3.11 session opened, add(a, b) and describe(name, count) called from tests\5Cfixtures\5Clvmcp_py_node.py, the session closed. Part cut from NI's PythonNode_AddTwoIntegers.vi (2026-12-10).">
+  <FreeLabel comment="Call two Python functions" uid="4300" uid_parent="root"/>
+  <Control _name="a" type="int32" value="41" outputs="value:4200.v" uid="4200" uid_parent="root"/>
+  <Control _name="b" type="int32" value="1" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Control _name="name" type="string" value="widget" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Constant _name="version" type="string" value="3.11" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+  <Constant _name="module" type="path" value="{fixtures}\5Clvmcp_py_node.py" outputs="value:4204.v" uid="4204" uid_parent="root"/>
+  <Constant _name="add" type="string" value="add" outputs="value:4205.v" uid="4205" uid_parent="root"/>
+  <Constant _name="describe" type="string" value="describe" outputs="value:4206.v" uid="4206" uid_parent="root"/>
+  <Constant _name="int return" type="int32" value="0" outputs="value:4207.v" uid="4207" uid_parent="root"/>
+  <Constant _name="string return" type="string" value="" outputs="value:4208.v" uid="4208" uid_parent="root"/>
+  <Node _name="Open Python Session" inputs="python version:4203.v,python path:,error in (no error):" outputs="session out:4210.s,error out:4210.e" uid="4210" uid_parent="root"/>
+  <Node _name="Python Node" inputs="session in:4210.s,module path:4204.v,function name:4205.v,error in (no error):4210.e,return type:4207.v,input parameter:4200.v,input parameter:4201.v" outputs="session out:4211.s,error out:4211.e,return value:4211.r" uid="4211" uid_parent="root"/>
+  <Node _name="Python Node" inputs="session in:4211.s,module path:4204.v,function name:4206.v,error in (no error):4211.e,return type:4208.v,input parameter:4202.v,input parameter:4200.v" outputs="session out:4212.s,error out:4212.e,return value:4212.r" uid="4212" uid_parent="root"/>
+  <Node _name="Close Python Session" inputs="session in:4212.s,error in:4212.e" outputs="error out:4213.e" uid="4213" uid_parent="root"/>
+  <Indicator _name="sum" type="int32" value="0" inputs="value:4211.r" uid="4240" uid_parent="root"/>
+  <Indicator _name="text" type="string" value="" inputs="value:4212.r" uid="4241" uid_parent="root"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4213.e" uid="4242" uid_parent="root"/>
+</VI>

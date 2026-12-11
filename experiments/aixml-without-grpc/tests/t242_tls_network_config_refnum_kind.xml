@@ -1,0 +1,7 @@
+<VI _name="T242 Tls Network Config Refnum Kind.vi" description="A TLSNetworkConfig refnum on a wire, learned by learn_refnum_kind.py: New TLS Configuration -> Make TLS Configuration Immutable -> Close TLS Configuration.">
+  <Node _name="New TLS Configuration" uid="4210" uid_parent="root" inputs="error in (no error):,load OS trusted CAs?:" outputs="error out:4210.error out,TLS configuration out:4210.TLS configuration out"/>
+  <Node _name="Make TLS Configuration Immutable" uid="4220" uid_parent="root" inputs="error in (no error):4210.error out,TLS configuration:4210.TLS configuration out" outputs="error out:4220.error out,immutable TLS configuration:4220.immutable TLS configuration"/>
+  <Node _name="Close TLS Configuration" uid="4230" uid_parent="root" inputs="error in (no error):4220.error out,TLS configuration:4220.immutable TLS configuration" outputs="error out:4230.error out"/>
+  <Node _name="Unbundle By Name" uid="4240" uid_parent="root" fields="code" inputs="input cluster:4230.error out" outputs="code:4240.code"/>
+  <Indicator _name="code" inputs="value:4240.code" type="int32" uid="4250" uid_parent="root" value="0"/>
+</VI>

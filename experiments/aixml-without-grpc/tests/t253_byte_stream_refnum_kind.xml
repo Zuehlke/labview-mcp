@@ -1,0 +1,20 @@
+<VI _name="T253 Byte Stream Refnum Kind.vi" description="A ByteStream refnum on a wire, learned by learn_refnum_kind.py: Read from Text File -> Flush File -> Get File Position -> Get File Size -> Set File Size -> Set File Position -> Write to Text File -> Close File.">
+  <Control _name="prompt (Open existing file) 6000" outputs="value:6000.v" type="string" uid="6000" uid_parent="root"/>
+  <Control _name="count 6001" outputs="value:6001.v" type="int32" uid="6001" uid_parent="root"/>
+  <Control _name="file (use dialog) 6002" outputs="value:6002.v" type="path" uid="6002" uid_parent="root"/>
+  <Node _name="Read from Text File" uid="4210" uid_parent="root" inputs="prompt (Open existing file):6000.v,error in:,count:6001.v,file (use dialog):6002.v" outputs="error out:4210.error out,cancelled:,text:,refnum out:4210.refnum out"/>
+  <Node _name="Flush File" uid="4220" uid_parent="root" inputs="error in:4210.error out,refnum:4210.refnum out" outputs="error out:4220.error out,refnum out:4220.refnum out"/>
+  <Node _name="Get File Position" uid="4230" uid_parent="root" inputs="error in:4220.error out,refnum:4220.refnum out" outputs="error out:4230.error out,offset (in bytes):,refnum out:4230.refnum out"/>
+  <Node _name="Get File Size" uid="4240" uid_parent="root" inputs="error in:4230.error out,file:4230.refnum out" outputs="error out:4240.error out,size (in bytes):,refnum out:4240.refnum out"/>
+  <Control _name="size (in bytes) 6003" outputs="value:6003.v" type="int64" uid="6003" uid_parent="root"/>
+  <Node _name="Set File Size" uid="4250" uid_parent="root" inputs="error in:4240.error out,size (in bytes):6003.v,file:4240.refnum out" outputs="error out:4250.error out,refnum out:4250.refnum out"/>
+  <Control _name="from (0:start) 6004" outputs="value:6004.v" type="uint16{start,end,current}" uid="6004" uid_parent="root"/>
+  <Control _name="offset (in bytes) (0) 6005" outputs="value:6005.v" type="int64" uid="6005" uid_parent="root"/>
+  <Node _name="Set File Position" uid="4260" uid_parent="root" inputs="error in:4250.error out,from (0:start):6004.v,offset (in bytes) (0):6005.v,refnum:4250.refnum out" outputs="error out:4260.error out,refnum out:4260.refnum out"/>
+  <Control _name="prompt (Choose or enter file path) 6006" outputs="value:6006.v" type="string" uid="6006" uid_parent="root"/>
+  <Control _name="text 6007" outputs="value:6007.v" type="string" uid="6007" uid_parent="root"/>
+  <Node _name="Write to Text File" uid="4270" uid_parent="root" inputs="prompt (Choose or enter file path):6006.v,error in:4260.error out,text:6007.v,file (use dialog):4260.refnum out" outputs="error out:4270.error out,cancelled:,refnum out:4270.refnum out"/>
+  <Node _name="Close File" uid="4280" uid_parent="root" inputs="error in:4270.error out,refnum:4270.refnum out" outputs="error out:4280.error out,path:"/>
+  <Node _name="Unbundle By Name" uid="4290" uid_parent="root" fields="code" inputs="input cluster:4280.error out" outputs="code:4290.code"/>
+  <Indicator _name="code" inputs="value:4290.code" type="int32" uid="4300" uid_parent="root" value="0"/>
+</VI>

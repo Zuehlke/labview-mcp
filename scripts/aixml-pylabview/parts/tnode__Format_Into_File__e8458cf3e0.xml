@@ -1,0 +1,64 @@
+<?xml version='1.0' encoding='utf-8'?>
+<part kind="tnode" key="tnode/Format_Into_File/e8458cf3e0" source="AIXML-generated probe: donor_2083.vi" node="Format Into File" ins="format string|input file|error in|input 1" outs="output file refnum|error out" mode="" nodeFlags="65536" clean="1"><types><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="format string" /><TypeDesc Type="Path" Prop1="0xFFFFFFFF" Format="inline" Label="input file" /><TypeDesc Type="Refnum" RefType="ByteStream" Format="inline" /><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="Cluster" Format="inline" Label="error IO"><TypeDesc Type="Boolean" Format="inline" Label="status" /><TypeDesc Type="NumInt32" Prop1="0" Format="inline" Label="code" /><TypeDesc Type="String" Prop1="0xFFFFFFFF" Format="inline" Label="source" /></TypeDesc><TypeDesc Type="NumFloat64" Prop1="0" Format="inline" Label="input 1" /></types><heap><SL__arrayElement class="printf" uid="54">
+        <objFlags>65536</objFlags>
+        <termList elements="6">
+          <SL__arrayElement class="term" uid="60" aixml="format string">
+            <objFlags>32768</objFlags>
+            <dco class="printfArg" uid="58">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(20)</typeDesc>
+              <termBounds>(0, 10, 9, 22)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="63" aixml="input file">
+            <objFlags>32768</objFlags>
+            <dco class="printfArg" uid="61">
+              <objFlags>196608</objFlags>
+              <typeDesc>TypeID(21)</typeDesc>
+              <termBounds>(0, 0, 9, 10)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="66" aixml="output file refnum">
+            <dco class="printfArg" uid="64">
+              <objFlags>65537</objFlags>
+              <typeDesc>TypeID(22)</typeDesc>
+              <termBounds>(0, 22, 9, 32)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="69" aixml="error in">
+            <objFlags>32768</objFlags>
+            <dco class="printfArg" uid="67">
+              <objFlags>65536</objFlags>
+              <typeDesc>TypeID(23)</typeDesc>
+              <termBounds>(9, 0, 20, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="72" aixml="error out">
+            <dco class="printfArg" uid="70">
+              <objFlags>65537</objFlags>
+              <typeDesc>TypeID(24)</typeDesc>
+              <termBounds>(9, 16, 20, 32)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          <SL__arrayElement class="term" uid="75" aixml="input 1">
+            <objFlags>32768</objFlags>
+            <dco class="printfArg" uid="73">
+              <typeDesc>TypeID(25)</typeDesc>
+              <termBounds>(20, 0, 28, 16)</termBounds>
+              </dco>
+            </SL__arrayElement>
+          </termList>
+        <bounds>(42, 40, 71, 72)</bounds>
+        <shortCount>2</shortCount>
+        <dcoList elements="1">
+          <SL__arrayElement uid="73" />
+          </dcoList>
+        <permDCOList elements="5">
+          <SL__arrayElement uid="58" />
+          <SL__arrayElement uid="61" />
+          <SL__arrayElement uid="64" />
+          <SL__arrayElement uid="67" />
+          <SL__arrayElement uid="70" />
+          </permDCOList>
+        </SL__arrayElement>
+      </heap></part>
