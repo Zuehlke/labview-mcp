@@ -107,7 +107,7 @@ internal sealed class RunTools(LvaiConnection connection)
             [{"control":"Card Simulator","value":"true"},{"control":"User Input","value":"23456"}].
             Each is written with Value (Signaling) after runForMs, signalGapMs apart; the snapshot
             follows the last. A LATCHED boolean is PRESSED (key focus + space bar on its panel) on
-            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring or enum an item name or its number. A failed signal makes
+            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring or enum an item name or its number, a tab control a page label or its number. A failed signal makes
             `ok` false (`signals.errorCode`).
             """)]
         string? signalsJson = null,
@@ -610,7 +610,9 @@ internal sealed class RunTools(LvaiConnection connection)
                         "through the handler's own unit test.",
                 1073 => "Error 1073: a property LabVIEW does not write while the VI runs. The " +
                         "signals from there on were NOT sent; the snapshot was still taken.",
-                1055 or 1026 => $"Error {signalCode}: a signal names no control on the target's panel. " +
+                1055 or 1026 => $"Error {signalCode}: a signal names no control on the target's panel " +
+                                "(top-level or on a tab control's page; a cluster's element is signalled " +
+                                "through its whole cluster). " +
                                 "The signals from there on were NOT sent; the snapshot was still taken.",
                 _ => $"Error {signalCode} stopped the signals at that point; the snapshot was " +
                      "still taken. errorXml names the source.",

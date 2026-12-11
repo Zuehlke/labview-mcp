@@ -53,7 +53,8 @@ per call:
   cluster in one write. A live check found `set` refusing `Boiler Simulation Controls.Run Interlock`.
 - A name may be `Control@Property` (2026-11-18): `@Disabled` reads `Enabled`, `Disabled` or
   `Disabled and Grayed Out`; `@Blinking`, `@Visible` and `@Key Focus` read `TRUE`/`FALSE`. The
-  control is a top-level one or a `Cluster.Element` one level down (`Boiler Controls.Pilot@Blinking`).
+  control is one on the panel - top-level or on a tab control's page, since 2026-12-11 - or a
+  `Cluster.Element` one level down (`Boiler Controls.Pilot@Blinking`).
   ActiveX reads a VALUE only, so these come from the composed helper `scripts/lvai_control_props.xml`,
   run while the VI is held: one run lists every control's four properties, whatever the step asks.
   An unknown property or a label it did not list is a named `problem`. Why: the second CLD round
@@ -107,6 +108,51 @@ names the item too, from the panel's types read from the file (`ComValues.EnumIt
 expectation names the item: `{"Direction shown":"Reverse"}`. A RING still reads as its number, as
 in `lvai_run_vi_and_read_values`. `RingSignalTests`.
 
+## Controls on a tab control's page (2026-12-11, issue #208)
+
+A `signal`, a `press`, a `Control@Property` read and `lvai_run_vi_and_read_values`' `signalsJson`
+and `disabled` answered nothing for a control on a TAB CONTROL's page: Error 1055 ("not a control
+on the panel"), or "no control labelled". Each helper that finds a control by its label collected
+`Front Panel` -> `Controls[]`, which holds the TOP-LEVEL controls only; Search 1D Array answered
+-1 and the Class Name node of the invalid refnum raised 1055. Reads and `set` were not affected:
+ActiveX finds a control by name anywhere on the panel.
+
+The four helpers (`lvai_signal_running`, `lvai_focus_control`, `lvai_control_props`,
+`lvai_run_for_ms` twice) now walk the panel's controls breadth-first: every `TabControl` appends
+the `Controls on Page[]` of each of its `Pages` to the list, so a tab control on a page is walked
+too, and the top-level controls come first - a top-level label wins over a page control of the
+same name. NI's own `exnSharedSub get all control refnums.vi` (vi.lib, express) walks the same two
+properties. A cluster on a page is listed with its elements as on the panel.
+
+The same repro found a second gap: a KNOB is a numeric of class `Knob`, not `Digital`, and the
+signal helpers converted by Class Name - so `"7"` fell to Unflatten From XML and answered Error
+1103. The numeric frame now takes `Digital`, `Knob` (knob, dial, gauge, meter) and `Slide` (slide,
+tank, thermometer).
+
+A TAB CONTROL's own value - its page - had no frame either: `"Page 2"` answered Error 1103 on an
+inner and on a top-level tab control alike. Both signal helpers now look the text up among the
+pages' `Page Label`s and otherwise read it as a number, as for a ring or an enum.
+
+Measured with a copy of NI's `Programmatically Manipulate a Tab Control.vi` (LabVIEW 2026):
+`Knob` on "First Page" signalled 7 and read 7, `Knob@Disabled` Enabled, `Knob@Visible` TRUE; with
+`runForMs` the signal went through and `disabled` listed 15 controls (12 before: `Knob`, `Tank`
+and `Waveform Chart` were missing).
+
+Then on a test project (`C:\Temp\Tab208_Test`, 2026-12-11): a copy of the same example with, on
+its second page, a latched Stop Button `Page Stop`, a disabled slide `Page Slide`, a cluster
+`Page Cluster` holding a push button `Flag`, and a tab control `Inner Tab` whose first page holds a
+grayed numeric `Deep Numeric` - all placed by a throwaway helper with `New VI Object`, a page as
+owner (a `New VI Object` with `position/next to` unwired is broken). In one `steps` call 14 of 14
+expectations held: `Knob`, `Tank` (a slide indicator), `Page Slide` (disabled), `Deep Numeric`
+(nested), `Inner Tab` = "Page 2" and `Page Cluster` = `[true]` were signalled and read back;
+`@Disabled` read `Disabled`, `Disabled and Grayed Out` and `Enabled` as set; `Tab Control` =
+"Second Page" switched the page; `press` on `Page Stop` was a key press (`pressedByKey`) and
+the latch read TRUE with its key focus. A press with the page NOT shown went through as well.
+`runForMs` signalled six page controls, pressed the latch (`latchedPressed: 1`) and listed 20
+controls under `disabled`, the page controls after the top-level ones. A name that is nowhere
+answers the new texts (1055 on signal and `signalsJson`, "no control labelled" on `@`).
+`TabPageControlsTests`.
+
 ## Latched booleans are pressed by key (2026-11-27)
 
 A `press` - or a `signal` with TRUE - on a latched boolean first meets Error 1193, as every write
@@ -142,8 +188,9 @@ What it gives up, against the switch it replaces:
   fifteen. Follow a press with an expectation of what it should cause.
 - **One helper run more per latched press** (the refused write first, then the focus): a press
   took about 0.5-1.5 s here.
-- **Only a top-level control.** A latched button inside a cluster is still driven by signalling
-  the whole cluster. Only TRUE can be pressed; FALSE to a latch stays Error 1193.
+- **Only a control of the panel or of a tab control's page** (pages since 2026-12-11, measured on
+  a latched Stop Button on a page, shown or not; see "Controls on a tab control's page").
+  A latched button inside a cluster is still driven by signalling the whole cluster. Only TRUE can be pressed; FALSE to a latch stays Error 1193.
 
 ## What it was until 2026-11-27: `latchedAsSwitch` (2026-11-17), kept as the record
 

@@ -1,4 +1,4 @@
-<VI _name="lvai_signal_running.vi" description="Fire Value (Signaling) on named controls of a VI that is ALREADY RUNNING\2C and return. Derived 2026-11-13 from the signal section of lvai_run_for_ms.xml (its nodes copied as they are): Open VI Reference by path reaches the VI in memory in the instance this helper runs in (LabVIEW's main instance\2C over ActiveX)\3B each Signal Names line is found by its label on the front panel\2C its Signal Values line converted to the control's type (a boolean TRUE or 1\2C a numeric its number\2C a string its text\2C anything else LabVIEW XML) and written with Value (Signaling)\2C which fires its Value Change event\3B signal gap ms is waited after each. Used by lvai_running_vi (press\2C signal).">
+<VI _name="lvai_signal_running.vi" description="Fire Value (Signaling) on named controls of a VI that is ALREADY RUNNING\2C and return. Derived 2026-11-13 from the signal section of lvai_run_for_ms.xml (its nodes copied as they are): Open VI Reference by path reaches the VI in memory in the instance this helper runs in (LabVIEW's main instance\2C over ActiveX)\3B each Signal Names line is found by its label on the front panel - top-level or on a tab control's page at any depth (issue #208)\2C its Signal Values line converted to the control's type (a boolean TRUE or 1\2C a numeric its number\2C a string its text\2C anything else LabVIEW XML) and written with Value (Signaling)\2C which fires its Value Change event\3B signal gap ms is waited after each. Used by lvai_running_vi (press\2C signal).">
   <Control _name="VI Path" conIdx="0" connection="required" description="Absolute path of a VI ALREADY IN MEMORY - running - as a string. Open VI Reference by path reaches that same VI." outputs="value:5000.value" type="string" uid="5000" uid_parent="root" value=""/>
   <Constant _name="newline" outputs="value:5040.value" type="string" uid="5040" uid_parent="root" value="\0A"/>
   <Constant _name="1D string array type" outputs="value:5050.value" type="array{string}" uid="5050" uid_parent="root" value="[]"/>
@@ -14,8 +14,52 @@
   <Node _name="Decimal String To Number" inputs="string:6004.value" outputs="number:6012.gap" uid="6012" uid_parent="root"/>
   <Node _name="Property Node" fields="read+Front Panel" type="{LV.VI}" inputs="reference:5120.vi reference,error in (no error):5120.error out" outputs="Front Panel:6020.panel,reference out:,error out:6020.err" uid="6020" uid_parent="root"/>
   <Node _name="Property Node" fields="read+Controls[]" type="{LV.Panel}" inputs="reference:6020.panel,error in (no error):6020.err" outputs="Controls[]:6021.controls,reference out:,error out:6021.err" uid="6021" uid_parent="root"/>
+  <FreeLabel comment="Controls on tab pages too, top-level first" uid="8001" uid_parent="root"/>
+  <Constant _name="tab control class" outputs="value:8053.value" type="ref{LV.TabControl}" uid="8053" uid_parent="root" value=""/>
+  <Structure _name="While Loop" count="8000.i" label="Append each tab control's page controls" uid="8000" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:8053.value" outputs="value:8002.cls" uid="8002" uid_parent="8000"/>
+    <ShiftReg uid="8010" uid_parent="8000">
+      <Left inputs="value:6021.controls" outputs="value:8011.all" uid="8011" uid_parent="8010"/>
+      <Right inputs="value:8040.all" outputs="value:8012.flat" uid="8012" uid_parent="8010"/>
+    </ShiftReg>
+    <Node _name="Index Array" inputs="array:8011.all,index:8000.i" outputs="element:8020.ctl" uid="8020" uid_parent="8000"/>
+    <Node _name="Property Node" fields="read+Class Name" type="{LV.Control}" inputs="reference:8020.ctl,error in (no error):" outputs="Class Name:8021.class,reference out:,error out:" uid="8021" uid_parent="8000"/>
+    <Structure _name="Case Structure" selectin="8021.class" uid="8030" uid_parent="8000">
+      <Tunnel _id="In1" inputs="value:8020.ctl" uid="8031" uid_parent="8030"/>
+      <Tunnel _id="In2" inputs="value:8011.all" uid="8032" uid_parent="8030"/>
+      <Tunnel _id="In3" inputs="value:8002.cls" uid="8033" uid_parent="8030"/>
+      <Tunnel _id="Out1" outputs="value:8040.all" uid="8040" uid_parent="8030"/>
+      <CaseFrame selector="&quot;TabControl&quot;" selectout="" label="Every page's controls go to the end" uid="8050" uid_parent="8030">
+        <Tunnel _id="In1" outputs="value:8051.ctl" uid="8051" uid_parent="8050"/>
+        <Tunnel _id="In2" outputs="value:8052.all" uid="8052" uid_parent="8050"/>
+        <Tunnel _id="In3" outputs="value:8056.cls" uid="8056" uid_parent="8050"/>
+        <Node _name="To More Specific Class" inputs="reference:8051.ctl,error in:,target class:8056.cls" outputs="specific class reference:8054.tab,error out:" uid="8054" uid_parent="8050"/>
+        <Node _name="Property Node" fields="read+Pages" type="{LV.TabControl}" inputs="reference:8054.tab,error in (no error):" outputs="Pages:8055.pages,reference out:,error out:" uid="8055" uid_parent="8050"/>
+        <Structure _name="For Loop" count="" maxin="" maxout="" label="One page's controls" uid="8060" uid_parent="8050">
+          <Tunnel _id="In1" inputs="value:8055.pages" mode="index" outputs="value:8061.page" uid="8061" uid_parent="8060"/>
+          <Node _name="Property Node" fields="read+Controls on Page[]" type="{LV.Page}" inputs="reference:8061.page,error in (no error):" outputs="Controls on Page[]:8062.ctls,reference out:,error out:" uid="8062" uid_parent="8060"/>
+          <Node _name="Build Array" concat="true" inputs="array:8064.acc,array:8062.ctls" outputs="appended array:8065.acc" uid="8065" uid_parent="8060"/>
+          <ShiftReg uid="8063" uid_parent="8060">
+            <Left inputs="value:8052.all" outputs="value:8064.acc" uid="8064" uid_parent="8063"/>
+            <Right inputs="value:8065.acc" outputs="value:8066.acc" uid="8066" uid_parent="8063"/>
+          </ShiftReg>
+        </Structure>
+        <Tunnel _id="Out1" inputs="value:8066.acc" uid="8057" uid_parent="8050"/>
+      </CaseFrame>
+      <CaseFrame selector="Default" selectout="" uid="8070" uid_parent="8030">
+        <Tunnel _id="In1" outputs="value:" uid="8071" uid_parent="8070"/>
+        <Tunnel _id="In2" outputs="value:8072.all" uid="8072" uid_parent="8070"/>
+        <Tunnel _id="In3" outputs="value:" uid="8074" uid_parent="8070"/>
+        <Tunnel _id="Out1" inputs="value:8072.all" uid="8073" uid_parent="8070"/>
+      </CaseFrame>
+    </Structure>
+    <Node _name="Increment" inputs="x:8000.i" outputs="x+1:8080.next" uid="8080" uid_parent="8000"/>
+    <Node _name="Array Size" inputs="array:8040.all" outputs="size(s):8081.n" uid="8081" uid_parent="8000"/>
+    <Node _name="Greater Or Equal?" inputs="x:8080.next,y:8081.n" outputs="x &gt;= y?:8082.done" uid="8082" uid_parent="8000"/>
+    <Condition inputs="value:8082.done" uid="8083" uid_parent="8000" value="stop"/>
+  </Structure>
   <Structure _name="For Loop" count="" maxin="" maxout="" uid="6030" uid_parent="root">
-    <Tunnel _id="In1" inputs="value:6021.controls" mode="index" outputs="value:6031.ctl" uid="6031" uid_parent="6030"/>
+    <Tunnel _id="In1" inputs="value:8012.flat" mode="index" outputs="value:6031.ctl" uid="6031" uid_parent="6030"/>
     <Node _name="Property Node" fields="read+Label.Text" type="{LV.Control}" inputs="reference:6031.ctl,error in (no error):" outputs="Label.Text:6032.label,reference out:,error out:" uid="6032" uid_parent="6030"/>
     <Tunnel _id="Out1" inputs="value:6032.label" mode="index" outputs="value:6033.labels" uid="6033" uid_parent="6030"/>
   </Structure>
@@ -23,7 +67,7 @@
     <Tunnel _id="In1" inputs="value:6010.names" mode="index" outputs="value:6101.name" uid="6101" uid_parent="6100"/>
     <Tunnel _id="In2" inputs="value:6011.values" mode="index" outputs="value:6102.value" uid="6102" uid_parent="6100"/>
     <Tunnel _id="In3" inputs="value:6033.labels" outputs="value:6103.labels" uid="6103" uid_parent="6100"/>
-    <Tunnel _id="In4" inputs="value:6021.controls" outputs="value:6104.controls" uid="6104" uid_parent="6100"/>
+    <Tunnel _id="In4" inputs="value:8012.flat" outputs="value:6104.controls" uid="6104" uid_parent="6100"/>
     <Tunnel _id="In5" inputs="value:6012.gap" outputs="value:6105.gap" uid="6105" uid_parent="6100"/>
     <Node _name="Search 1D Array" inputs="1D array:6103.labels,element:6101.name,start index (0):" outputs="index of element:6110.idx" uid="6110" uid_parent="6100"/>
     <Node _name="Index Array" inputs="array:6104.controls,index:6110.idx" outputs="element:6111.ctl" uid="6111" uid_parent="6100"/>
@@ -56,7 +100,7 @@
         <Tunnel _id="Out1" inputs="value:6153.v" uid="6154" uid_parent="6150"/>
         <Tunnel _id="Out2" inputs="value:6152.err" uid="6155" uid_parent="6150"/>
       </CaseFrame>
-      <CaseFrame selector="&quot;Digital&quot;" selectout="" uid="6160" uid_parent="6120">
+      <CaseFrame selector="&quot;Digital&quot;\2C &quot;Knob&quot;\2C &quot;Slide&quot;" selectout="" label="Any numeric: its number" uid="6160" uid_parent="6120">
         <Tunnel _id="In1" outputs="value:6161.value" uid="6161" uid_parent="6160"/>
         <Tunnel _id="In2" outputs="value:6162.err" uid="6162" uid_parent="6160"/>
         <Tunnel _id="In3" outputs="value:" uid="6503" uid_parent="6160"/>
@@ -96,6 +140,27 @@
         <Node _name="To Variant" inputs="anything:6541.n" outputs="Variant:6542.v" uid="6542" uid_parent="6530"/>
         <Tunnel _id="Out1" inputs="value:6542.v" uid="6543" uid_parent="6530"/>
         <Tunnel _id="Out2" inputs="value:6536.err" uid="6544" uid_parent="6530"/>
+      </CaseFrame>
+      <CaseFrame selector="&quot;TabControl&quot;" selectout="" uid="8400" uid_parent="6120" label="A page label or a number">
+        <Tunnel _id="In1" outputs="value:8401.value" uid="8401" uid_parent="8400"/>
+        <Tunnel _id="In2" outputs="value:8402.err" uid="8402" uid_parent="8400"/>
+        <Tunnel _id="In3" outputs="value:8403.ctl" uid="8403" uid_parent="8400"/>
+        <Constant _name="tab control class" outputs="value:8404.value" type="ref{LV.TabControl}" uid="8404" uid_parent="8400" value=""/>
+        <Node _name="To More Specific Class" inputs="reference:8403.ctl,error in:8402.err,target class:8404.value" outputs="specific class reference:8405.ref,error out:8405.err" uid="8405" uid_parent="8400"/>
+        <Node _name="Property Node" fields="read+Pages" type="{LV.TabControl}" inputs="reference:8405.ref,error in (no error):8405.err" outputs="Pages:8406.pages,reference out:,error out:8406.err" uid="8406" uid_parent="8400"/>
+        <Structure _name="For Loop" count="" maxin="" maxout="" label="One label per page" uid="8410" uid_parent="8400">
+          <Tunnel _id="In1" inputs="value:8406.pages" mode="index" outputs="value:8411.page" uid="8411" uid_parent="8410"/>
+          <Node _name="Property Node" fields="read+Page Label" type="{LV.Page}" inputs="reference:8411.page,error in (no error):" outputs="Page Label:8412.label,reference out:,error out:" uid="8412" uid_parent="8410"/>
+          <Tunnel _id="Out1" inputs="value:8412.label" mode="index" outputs="value:8413.labels" uid="8413" uid_parent="8410"/>
+        </Structure>
+        <Node _name="Search 1D Array" inputs="1D array:8413.labels,element:8401.value,start index (0):" outputs="index of element:8420.idx" uid="8420" uid_parent="8400"/>
+        <Node _name="Greater Or Equal To 0?" inputs="x:8420.idx" outputs="x &gt;= 0?:8421.found" uid="8421" uid_parent="8400"/>
+        <Node _name="To Double Precision Float" inputs="number:8420.idx" outputs="double precision float:8422.d" uid="8422" uid_parent="8400"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:8401.value" outputs="number:8423.number" uid="8423" uid_parent="8400"/>
+        <Node _name="Select" inputs="t:8422.d,s:8421.found,f:8423.number" outputs="s? t\3Af:8424.n" uid="8424" uid_parent="8400"/>
+        <Node _name="To Variant" inputs="anything:8424.n" outputs="Variant:8425.v" uid="8425" uid_parent="8400"/>
+        <Tunnel _id="Out1" inputs="value:8425.v" uid="8426" uid_parent="8400"/>
+        <Tunnel _id="Out2" inputs="value:8406.err" uid="8427" uid_parent="8400"/>
       </CaseFrame>
       <CaseFrame selector="Default" selectout="" uid="6170" uid_parent="6120">
         <Tunnel _id="In1" outputs="value:6171.value" uid="6171" uid_parent="6170"/>
