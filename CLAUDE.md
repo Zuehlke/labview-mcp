@@ -117,6 +117,10 @@ still in memory, captures a bare-name `Call` in silence, and the earlier build's
 in the IDE - not active, so `lvai_vis_in_memory` and `lvai_close_active_project` do not see it,
 only `lvai_labview_state` - made the class add of the new same-named library answer 56003
 (2026-12-11, `docs/cold-build-atm-pc-oo-2.md`). A clean `lvai_vis_in_memory` is no reason to skip it.
+The restart is `lvai_ensure_labview restart: "ifNeeded"` (since 2026-12-11; nothing could do it
+before - ActiveX Quit is ignored): it quits only when LabVIEW holds something of an earlier build,
+by WM_CLOSE to its frame, never a kill, refuses unsaved changes and dialogs, and starts the same
+LabVIEW again. `docs/labview-state.md` §5.
 
 ## Generating LabVIEW code
 

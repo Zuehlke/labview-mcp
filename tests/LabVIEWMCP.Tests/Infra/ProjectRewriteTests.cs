@@ -226,4 +226,37 @@ public sealed class ProjectRewriteTests : IDisposable
                      ProjectRewrite.MovedIntoOwner(removed, owned));
         Assert.Empty(ProjectRewrite.MovedIntoOwner(removed, []));
     }
+
+    /// <summary>The ATM P/C OO run 2 close (2026-12-11): two classes added to a library were
+    /// reported missing, because a library's LVClass items were not read as members.</summary>
+    [Fact]
+    public void A_class_that_joined_a_library_is_moved_not_missing()
+    {
+        var root = _tree.PathOf("app");
+        Directory.CreateDirectory(Path.Combine(root, "Classes", "Store"));
+        var project = Path.Combine(root, "App.lvproj");
+        File.WriteAllText(project, """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Project Type="Project" LVVersion="26008000">
+            	<Item Name="My Computer" Type="My Computer">
+            		<Item Name="App.lvlib" Type="Library" URL="../App.lvlib"/>
+            	</Item>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(root, "App.lvlib"), """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <Library LVVersion="26008000">
+            	<Item Name="Classes" Type="Folder">
+            		<Item Name="Store.lvclass" Type="LVClass" URL="../Classes/Store/Store.lvclass"/>
+            	</Item>
+            	<Item Name="Helper.vi" Type="VI" URL="../Helper.vi"/>
+            </Library>
+            """);
+
+        var owned = LvClass.OwnedMemberPaths(project);
+
+        Assert.Contains(Path.Combine(root, "Classes", "Store", "Store.lvclass"), owned);
+        Assert.Equal(["My Computer/Store.lvclass", "My Computer/Helper.vi"],
+                     ProjectRewrite.MovedIntoOwner(["My Computer/Store.lvclass", "My Computer/Helper.vi"], owned));
+    }
 }

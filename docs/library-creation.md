@@ -405,3 +405,31 @@ The project listing is the same `lvai_add_vis_to_project` call on both routes. I
 `Inner.vi` after the other entries, and LabVIEW's next close sorts it into name order
 (`projectRewrite.changed` true, nothing else changed).
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/remove-from-library/`.
+
+## 10. Three findings of the ATM P/C OO run 2 (2026-12-11, `docs/cold-build-atm-pc-oo-2.md` §3)
+
+**A same-named library in ANOTHER open project: 56003, now refused before anything.** The second
+build of an application ran in a LabVIEW that still had the first build's project open, unsaved and
+not active. It held its own `ATM.lvlib`. `lvai_create_library` created the new, empty `ATM.lvlib`
+and listed it; then AddItem of the first CLASS answered `Error 56003` with no cause, and the empty
+library stayed behind. With that project closed by hand, the same call went through unchanged.
+Neither `lvai_vis_in_memory` (`noActiveProject`) nor `lvai_close_active_project` (1055) reaches a
+project that is not active.
+- Since then `lvai_create_library` and LabVIEW's route of `lvai_add_to_library` read the open
+  projects from OUTSIDE (`OpenProjects`): Project Explorer window titles, resolved to paths through
+  `RecentFiles.projectPathList` in LabVIEW's INI (read only).
+- Another open project listing a library of the same FILE NAME at another path is refused as
+  `sameNamedLibraryOpen`, naming it, before LabVIEW is touched.
+- An open project the recent list does not resolve is not refused; a 56003 answer still lists it
+  under `otherOpenProjects` with the cause in its note.
+- VI Server has no list of open projects (the catalogue has none), hence the window titles.
+
+**A folder two library calls empty TOGETHER is removed by the close sweep.** The house rule adds
+a library's API and its private subVIs in two calls. A `SubVIs` folder holding both was emptied
+only by the pair, and `ProjectFolderLedger` recorded a folder only when ONE call took all its
+entries - so the sweep left it. The ledger now counts every item the library calls of this server
+took over in the project, until the next close sweep.
+
+**A class that joined a library is "moved", not "missing".** The close's `projectRewrite` read only
+`Type="VI"` members of the project's libraries (`LvClass.OwnedMemberPaths`), so two classes added
+to `ATM.lvlib` were reported as "went missing". `LVClass` items count now.

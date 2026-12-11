@@ -27,6 +27,8 @@ internal static class WindowKinds
     public const string HiddenSystem = "hidden-system";
     public const string Untitled = "untitled";
     public const string PossibleDialog = "possible-dialog";
+    /// <summary>A LabVIEW tool window a person opened on purpose, shown and not modal: no dialog.</summary>
+    public const string ToolWindow = "tool-window";
     /// <summary>LabVIEW's start-up splash, `_Loading`: it goes away by itself, so it is no dialog.</summary>
     public const string Loading = "loading";
     /// <summary>A HIDDEN titled window nothing measured explains: maybe a dialog, maybe a new system class.</summary>
@@ -107,6 +109,9 @@ internal static class LabViewState
         "Context Help", "Tools", "Set Title", "RunService.vi", "Closed", "Window monitor",
     };
 
+    /// <summary>LabVIEW tool windows that are never a dialog when shown (measured, one by one).</summary>
+    internal static readonly HashSet<string> ToolWindowTitles = new(StringComparer.Ordinal) { "Context Help" };
+
     /// <summary>
     /// Window classes that live in LabVIEW.exe without being LabVIEW's own - input method editors,
     /// OLE and DDE plumbing, GDI+, NI's licence manager's WPF host. Measured 2026-10-07 in one `-All`
@@ -182,6 +187,9 @@ internal static class LabViewState
         // Nigel chat start as "a person answers it".
         if (title == LoadingTitle) return WindowKinds.Loading;
         if (title.StartsWith("Getting Started", StringComparison.Ordinal)) return WindowKinds.GettingStarted;
+        // Measured 2026-12-11: a VISIBLE `Context Help` (Ctrl+H) was a possible dialog, in
+        // lvai_labview_state and in the restart's refusal (`dialogOpen`). It is a tool window.
+        if (window.Visible && ToolWindowTitles.Contains(title)) return WindowKinds.ToolWindow;
         if (ProjectTitle.IsMatch(title)) return WindowKinds.Project;
         if (ViTitle.IsMatch(title) || UntitledViTitle.IsMatch(title)) return WindowKinds.Vi;
 

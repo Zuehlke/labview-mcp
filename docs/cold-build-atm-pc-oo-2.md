@@ -68,17 +68,22 @@ the DQMH template case shows (`docs/dqmh-scripting.md`).
 What does show it: `lvai_labview_state` lists the window under `unsaved`. Restart, or at least
 read `lvai_labview_state`, before the second build of an application.
 
+Changed the same day: `lvai_create_library` and `lvai_add_to_library` refuse such a call before
+anything is created (`sameNamedLibraryOpen`), and a 56003 answer names the other open projects
+(`docs/library-creation.md` §10).
+
 ### 3.2 The close's `projectRewrite` names classes that joined a library as "missing"
 
 After the library, `lvai_close_active_project` reported "2 project entries outside Dependencies
 went missing" - `Account Store.lvclass` and `ATM Session.lvclass`. Both were in `ATM.lvlib`, which
 the project lists. The 10 VIs were correctly counted under `movedIntoLibraryOrClass`; classes are
-not. A false alarm; the check should treat a `.lvclass` like a VI there.
+not. A false alarm. Fixed the same day: library `LVClass` items count as members (`docs/library-creation.md` §10).
 
 ### 3.3 Smaller
 
 - An empty `SubVIs` folder stayed in the `.lvproj` after LabVIEW dropped the members' loose
-  entries; removed by hand with the project closed.
+  entries; removed by hand with the project closed. Cause: the API and the private VIs were added
+  in two calls, and the folder ledger counted per call. Fixed the same day (`docs/library-creation.md` §10).
 - The four scratch harnesses (`Scratch\`) were not listed and are now broken
   (`callersLeftBroken`): by design, they are by-products.
 - The graft saved the supplied 17.0 VI as 26.0 (no pin), as in run 1.

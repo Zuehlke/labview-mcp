@@ -34,7 +34,7 @@ Agents generate files; you alone open and close projects, swap subVIs (`lvai_swa
 list VIs in a project (`lvai_add_vis_to_project`). The server refuses a project change while
 calls overlap (`projectChangeWhileParallel`); no wave needs one. Close with `projectPath`.
 While an agent grafts, make no LabVIEW call of your own: run a suite before or after.
-Restart LabVIEW between two builds of one application.
+Restart LabVIEW between two builds of one application: `lvai_ensure_labview restart: "ifNeeded"`.
 
 ## A multi-VI application starts with a build contract
 

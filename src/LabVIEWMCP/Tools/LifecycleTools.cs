@@ -40,6 +40,12 @@ internal sealed class LifecycleTools(LvaiConnection connection)
         call again - the second call finds the instance and waits. A 'starting' that persists past
         about two minutes with LabVIEW visibly up: ask whoever is at the machine to open Nigel, then
         call lvai_status once. For a long unattended wait use `LabVIEWMCP --ensure-labview`.
+        RESTART only when asked (`restart`): "ifNeeded" quits LabVIEW only when it holds something of
+        an earlier build - a project or VI window open, a VI of the user's in memory - else nothing
+        happens (`restart.restarted: false` with the reason); "always" quits regardless. Refused,
+        with nothing closed, on unsaved changes (`unsavedChanges`), a dialog (`dialogOpen`) or
+        several LabVIEWs. The quit is WM_CLOSE to LabVIEW's frame, never a kill (ActiveX Quit was
+        measured ignored); then LabVIEW starts as above. Use it between two builds of one application.
         """)]
     public async Task<string> EnsureLabViewAsync(
         [Description("How long to wait for the gRPC service to answer, in seconds (capped at 45)")]
@@ -54,12 +60,90 @@ internal sealed class LifecycleTools(LvaiConnection connection)
         [Description(AixmlBackend.ParameterDescription + """
              On pylabview READY means LabVIEW answers over ActiveX; nothing waits for NI's service.
             """)]
-        string? backend = null)
+        string? backend = null,
+        [Description("""
+            Omit for no restart. "ifNeeded": quit and restart LabVIEW only when it holds something of an
+            earlier build (open project or VI window, a user VI in memory); "always": regardless.
+            Unsaved changes or a dialog refuse it with nothing closed.
+            """)]
+        string? restart = null)
     {
         if (!AixmlBackend.TryResolve(backend, "lvai_ensure_labview", out var choice, out var bad))
             return AixmlBackend.Refusal(bad);
-        return AixmlTools.WithBackend(await EnsureCoreAsync(waitSeconds, keepAutoSave,
-            choice.Name == AixmlBackend.PyLabview, ct), choice);
+
+        JsonObject? restartReport = null;
+        if (restart is { Length: > 0 })
+        {
+            if (!LabViewRestart.IsMode(restart))
+                return AixmlTools.WithBackend(Json.Error("badArguments",
+                    $"restart '{restart}' is not one of \"{LabViewRestart.IfNeeded}\", \"{LabViewRestart.Always}\".",
+                    new { restart }), choice);
+            var (report, refusal) = await RestartFirstAsync(restart, backend, ct);
+            if (refusal is not null) return AixmlTools.WithBackend(refusal, choice);
+            restartReport = report;
+        }
+
+        var answer = await EnsureCoreAsync(waitSeconds, keepAutoSave, choice.Name == AixmlBackend.PyLabview, ct);
+        if (restartReport is not null && JsonNode.Parse(answer) is JsonObject parsed)
+        {
+            var withRestart = new JsonObject { ["restart"] = restartReport };
+            foreach (var (key, value) in parsed.ToList()) { parsed.Remove(key); withRestart[key] = value; }
+            answer = withRestart.ToJsonString(Indented);
+        }
+        return AixmlTools.WithBackend(answer, choice);
+    }
+
+    /// <summary>
+    /// The restart's first half: read LabVIEW from outside and its VIs in memory, decide, and quit it
+    /// when needed (LabViewRestart). Answers the report for the answer, or the refusal to return.
+    /// </summary>
+    private async Task<(JsonObject? Report, string? Refusal)> RestartFirstAsync(string mode, string? backend,
+                                                                                CancellationToken ct)
+    {
+        var machine = Win32LabViewMachine.Instance;
+        var snapshot = LabViewState.Take(machine);
+        var memory = new LabViewRestart.MemoryReading(false, [], []);
+        if (snapshot.LabView.Count == 1)
+        {
+            try
+            {
+                memory = LabViewRestart.FromVisInMemory(JsonNode.Parse(await new LabViewStateTools(connection)
+                    .VisInMemoryAsync(LabViewStateTools.Contexts.All, null, false, 60, backend, ct)));
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or IOException)
+            {
+                // the windows decide alone; the report says the memory was not read
+            }
+        }
+
+        var decision = LabViewRestart.Decide(mode, snapshot, memory);
+        var reasons = new JsonArray([.. decision.Reasons.Select(r => (JsonNode)r)]);
+        if (decision.Refusal is { } code)
+            return (null, Json.Error(code, decision.Message!, new JsonObject { ["restart"] = mode, ["found"] = reasons }));
+
+        var report = new JsonObject
+        {
+            ["mode"] = mode,
+            ["restarted"] = decision.Restart,
+            ["reasons"] = reasons,
+            ["memoryRead"] = memory.MemoryRead,
+        };
+        if (!decision.Restart) return (report, null);
+
+        // THE SAME LabVIEW COMES BACK - 32 or 64 bit, with its -pref: Resolve() records the one
+        // running now as "last seen", which the start below takes unless the settings file names one.
+        try { report["labviewQuit"] = LabViewContext.Resolve().ExePath; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+
+        var quit =await LabViewRestart.QuitAsync(machine, snapshot.Single!, TimeSpan.FromSeconds(30), ct);
+        report["quit"] = quit;
+        if (quit["quit"]?.GetValue<bool>() is not true)
+        {
+            report["restarted"] = false;
+            return (null, Json.Error("quitDidNotFinish",
+                (string?)quit["note"] ?? "LabVIEW did not quit.", new JsonObject { ["restart"] = report }));
+        }
+        return (report, null);
     }
 
     private async Task<string> EnsureCoreAsync(int waitSeconds, bool keepAutoSave, bool overCom,

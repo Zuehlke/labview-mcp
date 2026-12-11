@@ -252,6 +252,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
 
             async Task<string> AddThroughLabViewAsync()
             {
+            // Another open project holding a library of this name makes AddItem answer 56003
+            // (measured 2026-12-11): refused before LabVIEW is touched.
+            if (projectPath is { Length: > 0 } && OpenProjects.Refusal(projectPath, library) is { } clash)
+                return clash;
 
             var aixml = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, HelperAixmlFileName) : null)
@@ -388,6 +392,11 @@ internal sealed class LibraryTools(LvaiConnection connection)
                             ["errorSource"] = ErrorSource(values),
                         });
                     else
+                    {
+                        // 56003 on AddItem: measured 2026-12-11 with another open project holding a
+                        // library of the same name (OpenProjects); name what is open beside it.
+                        var others = code == 56003 && projectPath is { Length: > 0 }
+                            ? OpenProjects.OthersNow(projectPath) : [];
                         return Json.Document(new JsonObject
                         {
                             ["ok"] = false,
@@ -398,10 +407,17 @@ internal sealed class LibraryTools(LvaiConnection connection)
                             ["itemsAdded"] = added.DeepClone(),
                             ["memberSaveErrors"] = memberSaveErrors.DeepClone(),
                             ["steps"] = steps,
+                            ["otherOpenProjects"] = others.Count > 0 ? OpenProjects.Describe(others) : null,
                             ["note"] = "AddItem or the save of the library file stopped at this item. " +
                                 "The items before it are already in the library and saved - re-run " +
-                                "with only the ones that are left, because re-adding one is refused.",
+                                "with only the ones that are left, because re-adding one is refused." +
+                                (code == 56003
+                                    ? " Error 56003 was measured with ANOTHER project open in LabVIEW that holds a " +
+                                      "library of the same name (otherOpenProjects): close it in LabVIEW or restart " +
+                                      "LabVIEW - it is not the active project, so lvai_close_active_project does not reach it."
+                                    : ""),
                         });
+                    }
                 }
 
                 added.Add(new JsonObject

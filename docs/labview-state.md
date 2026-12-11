@@ -1,10 +1,10 @@
 # Looking at a running LabVIEW: `lvai_labview_state` and `lvai_vis_in_memory`
 
 Two read-only tools, ported 2026-10-17 from a colleague's fork, where they are the eyes of a
-restart route (`lvai_restart_labview`, `lvai_answer_dialog`). The restart and the dialog answering
-are **not** ported: the machine interface here (`Infra/LabViewMachine.cs`) has no call that closes
-a process or posts a key or a click, so nothing behind these two tools can change a running
-LabVIEW. What was ported, and what was added here, is below.
+restart route (`lvai_restart_labview`, `lvai_answer_dialog`). The fork's restart and dialog
+answering are **not** ported. Since 2026-12-11 `lvai_ensure_labview restart` restarts LabVIEW on
+these readings, with one writing call in the machine interface: WM_CLOSE to LabVIEW's frame (§5).
+Nothing here kills a process or posts a key or a click.
 
 ## 1. `lvai_labview_state` - from outside, no LabVIEW call
 
@@ -120,7 +120,40 @@ whole reason the context has to be chosen. Nothing was reported in an instance i
 `lvai_labview_state` showed the same four unsaved windows from outside, plus the Project
 Explorer's `*` - a project change, which no VI bit carries.
 
-## 5. Not measured yet
+## 5. The restart: `lvai_ensure_labview restart` (2026-12-11)
+
+WHY. CLAUDE.md asks for a restart between two builds of one application, and nothing could do it.
+The second ATM P/C OO build ran beside the first build's open project and its library add answered
+56003 (`docs/cold-build-atm-pc-oo-2.md` §3.1).
+
+**Measured, LabVIEW 2026 Q3 32-bit, the only LabVIEW on this station:**
+- `Application.Quit` over ActiveX (late-bound, `CallByName`) was IGNORED twice: once with an
+  unsaved project open, once on a clean LabVIEW. No dialog appeared; the process stayed.
+- WM_CLOSE posted to the `LVFrame` window (owner none) ended a clean LabVIEW in 8.2 s: no crash
+  dump, LVAutoSave empty. With run 2's project open (not modified) it ended in 3.6 s, and the
+  restart, start included, took 30.6 s.
+- A SHOWN `Context Help` window was classified `possible-dialog` and refused the restart as
+  `dialogOpen`. It is a tool window now (`tool-window`, `LabViewState.ToolWindowTitles`), also in
+  `lvai_labview_state`.
+
+**What it does** (`Infra/LabViewRestart.cs`):
+- `restart: "ifNeeded"` quits only when LabVIEW holds something of an earlier build: a project or VI
+  window open, or a VI of the `other` origin in memory (`lvai_vis_in_memory`). Otherwise
+  `restart.restarted: false` with the reason, and nothing happens.
+- `restart: "always"` quits regardless.
+- Refused with nothing closed: unsaved changes (a `*` window that is no scratch VI, a modified VI
+  in memory that is no helper), a possible dialog, or more than one LabVIEW.
+- The quit waits up to 30 s for the process to end. One still running is reported as
+  `quitDidNotFinish` with the dialogs it shows; nothing is killed.
+- The SAME LabVIEW starts again: `LabViewContext.Resolve()` records the running exe and its `-pref`
+  as "last seen" just before the quit, and the start takes it unless the settings file names one
+  (`labviewQuit` in the answer; measured: `chosen: remembered`).
+
+**Not measured:** a 64-bit LabVIEW (none installed here). The quit reads the process by name and
+the frame by window class, neither of which depends on bitness, but that a 64-bit LabVIEW's frame
+is also `LVFrame` is assumed, not measured.
+
+## 6. Not measured yet
 
 - `possible-dialog` and its screenshot on this station: no dialog was up.
 - Which instance a VI opened with `lvai_open_file` WITHOUT a project lands in.

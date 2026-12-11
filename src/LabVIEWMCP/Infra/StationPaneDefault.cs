@@ -141,6 +141,23 @@ internal static class StationPaneDefault
             : (FactoryDefault, $"LabVIEW's own default {FactoryDefault} - {reading.Note}");
     }
 
+    /// <summary>
+    /// The INI of the LabVIEW the tools work for, else the located one - READ ONLY, like every
+    /// use of it here (OpenProjects reads its recent-project list).
+    /// </summary>
+    internal static string? IniHere()
+    {
+        try
+        {
+            if (IniOf(LabViewContext.Resolve()) is { } ini) return ini;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // fall back to the locator
+        }
+        return Locate();
+    }
+
     /// <summary>The INI LabVIEW reads its settings from: the -pref file, else LabVIEW.ini beside the exe.</summary>
     private static string? IniOf(LabViewContext context) =>
         context.IniFile ?? (context.Root is { } root ? Path.Combine(root, "LabVIEW.ini") : null);

@@ -20,13 +20,29 @@ internal static class ProjectFolderLedger
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Every item a library call of this server took over, per project, until the close sweep.
+    /// WHY: measured 2026-12-11 (ATM P/C OO run 2). The house rule adds a library's API and its
+    /// private subVIs in TWO calls; a `SubVIs` folder holding both emptied only through the pair,
+    /// so neither call alone recorded it and the sweep left it behind.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, HashSet<string>> TakenOver =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Records every folder of <paramref name="projectPath"/> (as read from the file now) whose
-    /// entries are all among <paramref name="itemPaths"/>. Answers the folder paths recorded.
+    /// entries are all among <paramref name="itemPaths"/> or the items an EARLIER library call
+    /// on this project took over. Answers the folder paths recorded.
     /// </summary>
     internal static IReadOnlyList<string> Record(string projectPath, IEnumerable<string> itemPaths)
     {
         var full = Path.GetFullPath(projectPath);
-        var items = new HashSet<string>(itemPaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        var taken = TakenOver.GetOrAdd(full, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        HashSet<string> items;
+        lock (taken)
+        {
+            taken.UnionWith(itemPaths.Select(Path.GetFullPath));
+            items = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+        }
         var found = new List<string>();
         try
         {
@@ -58,6 +74,7 @@ internal static class ProjectFolderLedger
     {
         var full = Path.GetFullPath(projectPath);
         var removed = new List<string>();
+        TakenOver.TryRemove(full, out _);
         if (!Recorded.TryRemove(full, out var folders) || !File.Exists(full)) return removed;
         var (text, style) = LvTextFile.Read(full);
         XElement? root;
@@ -82,7 +99,11 @@ internal static class ProjectFolderLedger
     }
 
     /// <summary>For tests: forget every record.</summary>
-    internal static void Reset() => Recorded.Clear();
+    internal static void Reset()
+    {
+        Recorded.Clear();
+        TakenOver.Clear();
+    }
 
     private static bool IsFolder(XElement e) => (string?)e.Attribute("Type") == "Folder";
 

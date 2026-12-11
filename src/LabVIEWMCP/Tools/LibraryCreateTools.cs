@@ -85,6 +85,10 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
                 }
             }
 
+            // Another open project holding a library of this name: AddItem of a class answers
+            // 56003 after the library was created (measured 2026-12-11) - refused before anything.
+            if (OpenProjects.Refusal(project, library) is { } clash) return clash;
+
             var scripts = StatusTools.ScriptsDirectory();
             var aixml = scripts is null ? null : Path.Combine(scripts, HelperAixmlFileName);
             if (aixml is null || !File.Exists(aixml))
