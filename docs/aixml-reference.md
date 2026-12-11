@@ -1869,6 +1869,20 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Script Node` | `error in` (1/2) | `2-D Array of Real`, `error out` (1/2) |
 <!-- END generated: node terminals -->
 
+### `New VI Object` needs `style` or `path` wired (issue #203)
+
+LabVIEW breaks a `New VI Object` with NEITHER `style` nor `path` wired: "New VI Object: Contains
+unwired or bad terminal". `style` (a uint32 style id) names the object to create, `path` a subVI
+file to drop; one of the two is enough. The report read it as "`path` is required", because the
+probe wired neither and a wired `path` fixed it. Measured 2026-12-11 on LabVIEW 2026 with the
+report's own probe: broken as written; executable with a U32 constant on `style` and `path`
+unwired; executable with an empty path on `path` and `style` unwired. Neither clearing the
+donor's wired flags (term objFlags 0x8000) on the unwired inputs nor typing the unwired `style`
+U32 instead of the donor's Variant made it executable, so the composer was left as it was. NI
+does the same: each of the 19 `New VI Object` calls in `examples\Application Control\VI Scripting`
+wires exactly one of the two, 17 `style`, 2 `path`. `lvai_check_aixml` refuses the document as
+`newViObjectWithoutStyleOrPath` before it is composed.
+
 ### Terminal ORDER inside `inputs` is significant — `Bundle By Name` proves it
 
 **Corrected 2026-08-09. This section previously claimed "`Bundle By Name` does not work" and
