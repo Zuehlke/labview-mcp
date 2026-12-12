@@ -103,14 +103,15 @@ public sealed class TypedefBuildFindingsTests
             File.WriteAllText(old, Report().ToString());
             File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-1));
 
-            var stale = CarayaRunTools.FindReport(dir, runner, null, DateTime.UtcNow.AddSeconds(-5));
+            var before = CarayaRunTools.SnapshotReports(dir, reportPath: null);
+            var stale = CarayaRunTools.FindReport(dir, runner, null, DateTime.UtcNow.AddSeconds(-5), before);
             Assert.Equal(old, stale.Path);
             Assert.False(stale.Fresh);
 
             // control: a report written during the run is taken, whatever it is called
             var fresh = Path.Combine(dir, "Channel-TestReport.xml");
             File.WriteAllText(fresh, Report().ToString());
-            var found = CarayaRunTools.FindReport(dir, runner, null, DateTime.UtcNow.AddSeconds(-5));
+            var found = CarayaRunTools.FindReport(dir, runner, null, DateTime.UtcNow.AddSeconds(-5), before);
             Assert.Equal(fresh, found.Path);
             Assert.True(found.Fresh);
         }

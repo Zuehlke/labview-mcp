@@ -31,8 +31,9 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
     [Description("""
         Test: RUN a Caraya suite runner (from lvai_generate_caraya_test_runner) and answer from its
         JUnit report: per suite the test and failure counts, every failing case NAMED with its suite
-        and test VI. `ok` only when the report was written BY THIS RUN (`reportFresh`), has at least
-        one test and no failure or error. Executes the code under test.
+        and test VI. `ok` only when the runner completed, the report was created or changed during
+        the run (`reportFresh`), and it has at least one test and no failure or error.
+        Executes the code under test.
         The runner's `error out` is NOT the verdict (7002 on any failure, and its source can name
         the wrong VI) - it is under `runnerErrorOut` with `sourceNamesAFailingSuite`. A Caraya
         failure body is just "FAIL", so the case LABEL identifies it.
@@ -60,12 +61,14 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
         // Every answer names the backend that ran - the run's own answer had neither field until
         // 2026-10-12, so a suite run on pylabview read exactly like one on grpc.
         return AixmlBackend.Named(await RunCarayaTestsCoreAsync(runnerViPath, reportPath, fixturesJson,
-                                                                timeoutSeconds, ct), choice);
+            timeoutSeconds, ct, () => DateTime.UtcNow, (runner, timeout, token) =>
+                new RunTools(connection).RunViAndReadValuesAsync(
+                    runner, inputsJson: null, timeoutSeconds: timeout, ct: token)), choice);
     }
 
-    private async Task<string> RunCarayaTestsCoreAsync(string runnerViPath, string? reportPath,
-                                                       string? fixturesJson,
-                                                       int timeoutSeconds, CancellationToken ct) =>
+    internal static async Task<string> RunCarayaTestsCoreAsync(
+        string runnerViPath, string? reportPath, string? fixturesJson, int timeoutSeconds,
+        CancellationToken ct, Func<DateTime> utcNow, Func<string, int, CancellationToken, Task<string>> runVi) =>
         await Rpc.GuardAsync(async () =>
         {
             var runner = Path.GetFullPath(runnerViPath);
@@ -93,14 +96,14 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
                 }
             }
 
-            var started = DateTime.UtcNow.AddSeconds(-2);   // file-system clock granularity
+            var before = SnapshotReports(folder, reportPath);
+            var started = utcNow().AddSeconds(-2);   // file-system clock granularity
             var wall = Stopwatch.StartNew();
-            var ran = await new RunTools(connection).RunViAndReadValuesAsync(
-                runner, inputsJson: null, timeoutSeconds: timeoutSeconds, ct: ct);
-            var values = (JsonNode.Parse(ran) as JsonObject)?["values"] as JsonObject;
-            var errorOut = ErrorOut(values);
+            var ran = JsonNode.Parse(await runVi(runner, timeoutSeconds, ct)) as JsonObject;
+            var errorOut = ErrorOut(ran?["values"] as JsonObject);
+            var executionProblem = ExecutionProblem(ran);
 
-            var report = FindReport(folder, runner, reportPath, started);
+            var report = FindReport(folder, runner, reportPath, started, before);
             var answer = new JsonObject
             {
                 ["runnerViPath"] = runner,
@@ -113,11 +116,12 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
             {
                 answer["ok"] = false;
                 answer["runnerErrorOut"] = errorOut;
-                answer["note"] = report.Path is null
-                    ? "The run wrote no JUnit report beside the runner. Read runnerErrorOut: a " +
-                      "runner that could not start (a broken test VI, 7101) writes none."
-                    : "The report there is OLDER than this run, so it says nothing about it. " +
-                      "Read runnerErrorOut: the runner probably did not reach Caraya's writer.";
+                var note = report.Path is null
+                    ? "The run wrote no JUnit report at the expected location."
+                    : "The existing JUnit report did not become fresh during this run.";
+                answer["note"] = note + (executionProblem is null
+                    ? " Read runnerErrorOut for errors from the runner."
+                    : " " + executionProblem);
                 return Json.Document(answer);
             }
 
@@ -136,15 +140,37 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
             }
             answer["runnerErrorOut"] = errorOut;
             var tests = parsed["tests"]!.GetValue<int>();
-            answer["ok"] = tests > 0 && failing.Count == 0 && parsed["errors"]!.GetValue<int>() == 0;
-            answer["note"] = failing.Count == 0
+            answer["ok"] = executionProblem is null && tests > 0 && failing.Count == 0
+                && parsed["errors"]!.GetValue<int>() == 0;
+            answer["note"] = executionProblem ?? (failing.Count == 0
                 ? tests > 0 ? $"All {tests} test(s) passed." : "The report carries no test at all."
                 : $"{failing.Count} case(s) failed - named in `failing`, with the test VI each is in. " +
-                  "Caraya's failure body is the literal \"FAIL\"; the label is the identification.";
+                  "Caraya's failure body is the literal \"FAIL\"; the label is the identification.");
             return Json.Document(answer);
         });
 
+    private static string? ExecutionProblem(JsonObject? run)
+    {
+        if (run is null) return "The runner returned no execution result.";
+        if ((bool?)run["ok"] == false)
+            return (string?)run["errorKind"] is { } kind
+                ? $"Runner execution failed ({kind}). {(string?)run["error"]}"
+                : $"Runner execution failed. {(string?)run["note"]}";
+        // The gRPC reply has an RPC code and a separate helper status. The VI's own error out
+        // belongs to the suite and never controls whether execution reached the report.
+        if ((int?)run["errorCode"] is { } code && code != 0)
+            return $"Runner execution failed (LabVIEW error {code}). {(string?)run["errorMessage"]}";
+        if ((bool?)run["helperFailed"] == true)
+            return $"Runner execution helper failed (LabVIEW error {(int?)run["helperErrorCode"]}).";
+        return null;
+    }
+
     internal readonly record struct Report(string? Path, bool Fresh);
+    internal readonly record struct ReportStamp(DateTime CreatedUtc, DateTime WrittenUtc, long Length)
+    {
+        public static ReportStamp Read(FileInfo file) =>
+            new(file.CreationTimeUtc, file.LastWriteTimeUtc, file.Length);
+    }
 
     internal sealed record Fixture(string From, IReadOnlyList<string> To);
 
@@ -221,26 +247,39 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
         return reset;
     }
 
-    /// <summary>The report this run wrote: the given path, or the newest Caraya JUnit file beside the runner.</summary>
-    internal static Report FindReport(string folder, string runner, string? reportPath, DateTime startedUtc)
+    internal static Dictionary<string, ReportStamp> SnapshotReports(string folder, string? reportPath)
     {
+        IEnumerable<FileInfo> files = reportPath is { Length: > 0 }
+            ? [new FileInfo(reportPath)]
+            : new DirectoryInfo(folder).EnumerateFiles("*.xml");
+        return files.Where(file => file.Exists).ToDictionary(file => file.FullName, ReportStamp.Read);
+    }
+
+    /// <summary>The given path, or the newest fresh Caraya JUnit file beside the runner.</summary>
+    internal static Report FindReport(string folder, string runner, string? reportPath, DateTime startedUtc,
+                                      IReadOnlyDictionary<string, ReportStamp> before)
+    {
+        // The clock tolerance allows a coarse timestamp on a new write. A report that already
+        // had that timestamp when the run started also needs an observable file change.
+        bool IsFresh(FileInfo file) =>
+            file.LastWriteTimeUtc >= startedUtc &&
+            (!before.TryGetValue(file.FullName, out var stamp) || stamp != ReportStamp.Read(file));
+
         if (reportPath is { Length: > 0 })
         {
-            var given = Path.GetFullPath(reportPath);
-            return File.Exists(given)
-                ? new Report(given, File.GetLastWriteTimeUtc(given) >= startedUtc)
-                : new Report(null, false);
+            var given = new FileInfo(reportPath);
+            return given.Exists ? new Report(given.FullName, IsFresh(given)) : new Report(null, false);
         }
 
-        var candidates = Directory.EnumerateFiles(folder, "*.xml")
-            .Where(IsCarayaReport)
-            .OrderByDescending(File.GetLastWriteTimeUtc)
+        var candidates = new DirectoryInfo(folder).EnumerateFiles("*.xml")
+            .Where(file => IsCarayaReport(file.FullName))
+            .OrderByDescending(file => file.LastWriteTimeUtc)
             .ToList();
-        var fresh = candidates.FirstOrDefault(f => File.GetLastWriteTimeUtc(f) >= startedUtc);
-        if (fresh is not null) return new Report(fresh, true);
+        var fresh = candidates.FirstOrDefault(IsFresh);
+        if (fresh is not null) return new Report(fresh.FullName, true);
 
         var byName = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(runner)}-TestReport.xml");
-        var stale = File.Exists(byName) ? byName : candidates.FirstOrDefault();
+        var stale = File.Exists(byName) ? byName : candidates.FirstOrDefault()?.FullName;
         return new Report(stale, false);
     }
 

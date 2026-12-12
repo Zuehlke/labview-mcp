@@ -839,6 +839,12 @@ cannot call the tool, which is the same failure the plugin tool-prefix drift pro
 The runner was unreleased, so it cost nothing to name properly. Rename the other two only as a
 deliberate, announced change.
 
+`lvai_run_caraya_tests` snapshots the explicit report path or the XML files beside the runner
+before running it. A passing JUnit report must be created or observably changed during execution.
+A recent report left untouched has `reportFresh: false`, even within the two-second tolerance
+for filesystem timestamps. If runner execution fails, `ok` is false and `note` includes the
+execution diagnostic. The Caraya suite error cluster is available separately under `runnerErrorOut`.
+
 ### 4b. The FIRST run after a rebuild answers `Error 1` and writes no report
 
 Measured 2026-09-04 on a four-suite run: immediately after the test VIs were rebuilt, the runner
