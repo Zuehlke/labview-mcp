@@ -683,6 +683,11 @@ This is §1d's shape again: a check that passes while the diagram disagrees. The
 what `verify` does and does not cover, and names the condition — panes differing in type — under
 which the export has to be read by hand.
 
+With `verify: true`, the post-save export must succeed and contain a complete AIXML VI document.
+If the export is unavailable, the swap reports `ok: false` and `swapExportUnavailable`. The
+`verify` step keeps the export reply, `socketsLeft` remains unknown, and the saved swap and
+constant counts still describe the edits already written.
+
 **And the largest single row of that run was a missing reader.** 154 s of wall clock for 4.2 s of
 LabVIEW went on establishing what types the class's fields carry, because nothing reported them:
 `lvai_describe_class` gave names and byte counts but not types, and `lvai_describe_ctl` on the

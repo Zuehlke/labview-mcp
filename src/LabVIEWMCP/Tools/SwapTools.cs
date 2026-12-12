@@ -2,6 +2,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml;
+using System.Xml.Linq;
 using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
@@ -33,6 +35,29 @@ namespace LabVIEWMcp.Tools;
 [McpServerToolType]
 internal sealed class SwapTools(LvaiConnection connection)
 {
+    private readonly Func<string, string, int, CancellationToken, Task<string>>? _exportVi;
+    private readonly Func<string, string, int, CancellationToken, Task<string>>? _runHelper;
+
+    // Keep offline tests on the swap composition without generating or running native helpers.
+    internal SwapTools(LvaiConnection connection,
+                       Func<string, string, int, CancellationToken, Task<string>> exportVi,
+                       Func<string, string, int, CancellationToken, Task<string>> runHelper)
+        : this(connection)
+    {
+        _exportVi = exportVi;
+        _runHelper = runHelper;
+    }
+
+    private Task<string> ExportAsync(string viPath, string path, int timeout, CancellationToken ct) =>
+        _exportVi?.Invoke(viPath, path, timeout, ct) ??
+        new AixmlTools(connection).ConvertViToAixmlAsync(
+            viPath, path, returnContent: true, maxContentChars: 0, timeout, refresh: true, ct: ct);
+
+    private Task<string> RunHelperAsync(string viPath, string inputs, int timeout, CancellationToken ct) =>
+        _runHelper?.Invoke(viPath, inputs, timeout, ct) ??
+        new RunTools(connection).RunViAndReadValuesAsync(viPath, inputs, includeRawXml: false,
+            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeout, ct: ct);
+
     /// <summary>Name of the swap helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvai_swap_subvis.xml";
 
@@ -76,6 +101,7 @@ internal sealed class SwapTools(LvaiConnection connection)
         [Description("""
             Re-export the VI before and after and report `callTargets`, `socketsLeft` (the verdict)
             and `wiringLost` (REPORTING ONLY - uids are unstable across Replace; never branch on it).
+            A failed or incomplete post-save export fails verification. The edits stay saved.
             """)]
         bool verify = true,
         [Description("""
@@ -222,10 +248,12 @@ internal sealed class SwapTools(LvaiConnection connection)
             ["edits"] = answers,
             ["elapsedMs"] = elapsed.ElapsedMilliseconds,
             ["note"] = stoppedAt is null
-                ? $"Every VI was swapped and verified against {AixmlBackend.ExportName()}."
+                ? verify
+                    ? $"Every VI was swapped and verified against {AixmlBackend.ExportName()}."
+                    : "Every VI was swapped and saved."
                 : $"Stopped at '{Path.GetFileName(stoppedAt)}'. The {written} VI(s) before " +
-                  "it are already SAVED - they were swapped successfully. That one and " +
-                  "everything after it still call their sockets, so the suite tests nothing.",
+                  "it were swapped and saved. Read the stopped VI's answer for its save and " +
+                  "verification status. Later VIs were not attempted.",
         });
     }
 
@@ -341,9 +369,7 @@ internal sealed class SwapTools(LvaiConnection connection)
                 var beforePath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
                     Path.ChangeExtension(Path.GetFileName(viPath), ".swap-before.xml"));
                 Directory.CreateDirectory(Path.GetDirectoryName(beforePath)!);
-                var beforeExport = await new AixmlTools(connection).ConvertViToAixmlAsync(
-                    viPath, beforePath, returnContent: true, maxContentChars: 0, timeoutSeconds,
-                    refresh: true, ct: ct);
+                var beforeExport = await ExportAsync(viPath, beforePath, timeoutSeconds, ct);
                 if ((Parse(beforeExport) as JsonObject)?["xml"]?.GetValue<string>() is { } beforeXml)
                     wiringBefore = WiringByUid(beforeXml);
 
@@ -352,9 +378,7 @@ internal sealed class SwapTools(LvaiConnection connection)
                                                 or UnauthorizedAccessException) { }
             }
 
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            var answer = await RunHelperAsync(helperVi, inputs.ToJsonString(), timeoutSeconds, ct);
             steps.Add(new JsonObject { ["step"] = "swap", ["answer"] = Json.Slim(Parse(answer), verbose) });
 
             var values = (Parse(answer) as JsonObject)?["values"] as JsonObject;
@@ -415,28 +439,38 @@ internal sealed class SwapTools(LvaiConnection connection)
             var socketsLeft = -1;
             JsonArray? wiringLost = null;
             var wiringChecked = false;
+            var verificationCancelled = false;
             if (swapped && verify)
             {
+                // A fixed file name can make a failed write look like a successful export.
                 var exportPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-                    Path.ChangeExtension(Path.GetFileName(viPath), ".swap-verify.xml"));
-                Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
+                    $"swap-verify-{Guid.NewGuid():N}.xml");
                 // TIMED HERE, BY THE COMPOSER. The callee does not always carry an elapsedMs on
                 // this path, so the slimmed sub-answer had none - and a step with no duration
                 // cannot be chosen against when picking the next thing to optimise, which is the
                 // whole method this repository uses. A composing tool always knows how long its
                 // own step took, so it reports it rather than hoping the callee did.
                 var verifyWall = Stopwatch.StartNew();
-                var exported = await new AixmlTools(connection).ConvertViToAixmlAsync(
-                    viPath, exportPath, returnContent: true, maxContentChars: 0, timeoutSeconds,
-                    refresh: true, ct: ct);
+                // Exporters differ in whether they return an error or throw on a cancelled read.
+                // Keep that diagnostic with the result of the swap that has already saved.
+                var exported = await Rpc.GuardAsync(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
+                    return ExportAsync(viPath, exportPath, timeoutSeconds, ct);
+                });
+                var verifyAnswer = Parse(exported);
+                verificationCancelled = ct.IsCancellationRequested
+                    || (verifyAnswer as JsonObject)?["errorKind"]?.ToString() == "cancelled";
+                var verifiedXml = verificationCancelled ? null : VerifiedXml(verifyAnswer);
                 steps.Add(new JsonObject
                 {
                     ["step"] = "verify",
                     ["elapsedMs"] = verifyWall.ElapsedMilliseconds,
-                    ["answer"] = Json.Slim(Parse(exported), verbose),
+                    ["answer"] = Json.Slim(verifyAnswer, verbose || verifiedXml is null),
                 });
 
-                if ((Parse(exported) as JsonObject)?["xml"]?.GetValue<string>() is { } xml)
+                if (verifiedXml is { } xml)
                 {
                     socketsLeft = swaps.Count(s => xml.Contains(s.Socket, StringComparison.Ordinal));
                     targets = new JsonArray([.. Targets(xml).Select(t => (JsonNode)t!)]);
@@ -479,7 +513,7 @@ internal sealed class SwapTools(LvaiConnection connection)
             // step, so two agents had to list their test VIs in the .lvproj by hand - about 135 s
             // of wall clock each. `wiringLost` stays in the answer because reading it against the
             // export is occasionally useful, but nothing may branch on it.
-            var ok = swapped && missing.Count == 0 && socketsLeft <= 0
+            var ok = swapped && missing.Count == 0 && (!verify || socketsLeft == 0)
                      && constantOutcome.Ambiguous.Count == 0 && constantOutcome.Missing.Count == 0;
             var result = new JsonObject
             {
@@ -531,8 +565,24 @@ internal sealed class SwapTools(LvaiConnection connection)
                                 constantOutcome),
             };
             BadWireCleanup.Attach(result, cleanup);
+            if (swapped && verify && socketsLeft < 0 && missing.Count == 0)
+                result["errorKind"] ??= verificationCancelled ? "cancelled" : "swapExportUnavailable";
             return Json.Document(result);
         });
+
+    private static string? VerifiedXml(JsonNode? answer)
+    {
+        if (answer is not JsonObject report || Json.LooksFailed(report)
+            || report["errorCode"] is not JsonValue status || !status.TryGetValue<int>(out var code) || code != 0
+            || report["xmlWritten"] is not JsonValue written || !written.TryGetValue<bool>(out var complete) || !complete
+            || report["xmlTruncated"] is not JsonValue truncated || !truncated.TryGetValue<bool>(out var cut) || cut
+            || report["xml"] is not JsonValue content || !content.TryGetValue<string>(out var xml)
+            || string.IsNullOrWhiteSpace(xml))
+            return null;
+
+        try { return XDocument.Parse(xml).Root?.Name == "VI" ? xml : null; }
+        catch (XmlException) { return null; }
+    }
 
     /// <summary>
     /// HOW MANY NODES REALLY CHANGED. Three cases, and the first is the one that retires the
@@ -590,6 +640,9 @@ internal sealed class SwapTools(LvaiConnection connection)
                    "entries still present in the export, so one entry naming a repeated socket " +
                    "reads 1 until the LAST node is swapped. `diagramSubVis` lists the diagram's " +
                    "names with repetition and is the per-node view." + onDiagram;
+        if (verify && socketsLeft < 0)
+            return "The VI was saved, but verification could not read a complete AIXML export. " +
+                   "Read the verify step for details.";
         return verify
             ? $"Swapped, and verified against {AixmlBackend.ExportName()}: no socket name survives in "
               + "it, and `callTargets` is what the diagram now calls. `wiringLost` is REPORTING "
