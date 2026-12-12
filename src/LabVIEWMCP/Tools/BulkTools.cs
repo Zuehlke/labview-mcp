@@ -2,7 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Lvai;
@@ -2151,27 +2152,29 @@ internal sealed class BulkTools(LvaiConnection connection)
             }
 
             // GATED ON EXECUTABILITY, because `ok` is the field a script reads and moves on from.
-            // `ok: false` here is a MEASUREMENT, never a rollback: the file is written and the
-            // call targets are right. gateOnExecState turns it off for a deliberately unfinished
-            // intermediate state - the placeholder-plus-retarget route is built out of those, and
+            // `ok: false` here reports execution state after the file was written.
+            // gateOnExecState turns it off for a deliberately unfinished intermediate state -
+            // the placeholder-plus-retarget route is built out of those, and
             // a gate that forbids them would break the one workflow this tool exists to serve.
             var broken = gateOnExecState && verifyStep?["broken"]?.GetValue<bool>() == true;
             if (broken)
                 return PyOutcome(false, "verify", steps, total, viPath, directory, keepBundle,
-                    "The edit was applied and the call targets are right - and the result is NOT " +
+                    "The edit was applied and the result is NOT " +
                     "EXECUTABLE (eBad). Nothing was rolled back; the .vi on disk carries the " +
                     "change. Read errors and linkerErrors in the verify step. The usual cause is a breached " +
                     "connector pane contract, which never mentions linking in its symptom. Pass " +
                     "gateOnExecState: false when the VI is deliberately unfinished at this point.");
 
             return PyOutcome(true, null, steps, total, viPath, directory, keepBundle,
-                verify
-                    ? "Rebuilt. The verify step is LabVIEW's OWN export of the result - read its " +
-                      "callTargets and confirm the change you meant is there, and its execState " +
-                      "for whether LabVIEW can still run the caller."
-                    : "Rebuilt. NOTHING HERE CONFIRMS THE EDIT - verify was false, so LabVIEW has " +
-                      "not read the file back, and its executability was not measured either. " +
-                      "Export it yourself before believing this.");
+                verifyStep?["ran"]?.GetValue<bool>() switch
+                {
+                    true => "Rebuilt. Read the verify step's callTargets to confirm the intended " +
+                            "change and its execState for whether LabVIEW can run the caller.",
+                    false => "Rebuilt. The AIXML export was unavailable or incomplete. Call targets " +
+                             "remain unverified. Read execState for the independent execution check.",
+                    null => "Rebuilt with verification disabled. Call targets and executability " +
+                            "remain unverified.",
+                });
         }));
 
     /// <summary>
@@ -2200,39 +2203,82 @@ internal sealed class BulkTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// LabVIEW's own reading of the rebuilt file. The distinct `target=` values are pulled out
+    /// The AIXML export of the rebuilt file. The distinct `target=` values are pulled out
     /// because a retarget is the operation whose success is least visible otherwise - the script
     /// reports how many strings it rewrote, which is not the same as LabVIEW resolving them.
     /// </summary>
-    private async Task<JsonObject> VerifyStepAsync(string viPath, int timeoutSeconds,
-                                                   CancellationToken ct)
+    internal async Task<JsonObject> VerifyExportAsync(string viPath, int timeoutSeconds,
+                                                       CancellationToken ct = default,
+                                                       Func<string, Stream>? openRead = null)
     {
-        var exportPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-            $"{Path.GetFileNameWithoutExtension(viPath)}-verify.xml");
-        Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
+        var exportDirectory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "verify",
+                                           Path.GetRandomFileName());
+        var exportPath = Path.Combine(exportDirectory, $"{Path.GetFileNameWithoutExtension(viPath)}-verify.xml");
+        int? errorCode = null;
+        string? errorMessage = null;
+        XElement? vi = null;
+        try
+        {
+            Directory.CreateDirectory(exportDirectory);
+            var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+                viPath, exportPath, returnContent: false, maxContentChars: 0, timeoutSeconds,
+                refresh: true, ct: ct);
+            errorCode = ErrorCode(answer);
+            if (!Failed(answer) && Parsed(answer)?["xmlBytes"]?.GetValue<long>() > 0)
+            {
+                try
+                {
+                    await using var stream = openRead is null ? File.OpenRead(exportPath) : openRead(exportPath);
+                    using var reader = XmlReader.Create(stream, new XmlReaderSettings
+                    {
+                        Async = true,
+                        DtdProcessing = DtdProcessing.Prohibit,
+                    });
+                    vi = (await XDocument.LoadAsync(reader, LoadOptions.None, ct)).Root;
+                }
+                catch (XmlException)
+                {
+                    // Keep the failed export at its reported path for inspection.
+                }
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // The VI has already been rebuilt. Keep the export failure local to this step.
+            vi = null;
+            errorMessage = failure.Message;
+        }
 
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
-            viPath, exportPath, returnContent: false, maxContentChars: 0, timeoutSeconds,
-            refresh: true, ct: ct);
-
+        var ran = false;
         var targets = new JsonArray();
-        if (File.Exists(exportPath))
-            foreach (var target in Regex.Matches(await File.ReadAllTextAsync(exportPath, ct),
-                                                 @"target=""([^""]*)""")
-                         .Select(m => m.Groups[1].Value).Distinct().Order())
+        if (vi?.Name == "VI")
+        {
+            ran = true;
+            foreach (var target in vi.Descendants("Call").Attributes("target")
+                         .Select(attribute => attribute.Value).Distinct().Order())
                 targets.Add(target);
+        }
 
         var step = new JsonObject
         {
             ["step"] = "verify",
-            ["ran"] = Parsed(answer) is JsonObject o && o["ok"]?.GetValue<bool>() != false,
-            ["errorCode"] = ErrorCode(answer),
+            ["ran"] = ran,
+            ["errorCode"] = errorCode,
             ["callTargets"] = targets,
             ["exportPath"] = exportPath,
         };
+        if (errorMessage is not null)
+            step["note"] = "The AIXML export was unavailable. Call targets remain unverified. " + errorMessage;
+        return step;
+    }
 
-        // The export above proves the call POINTS at the right VI. It cannot prove the wires into
-        // it still carry the right type, and after a retarget onto a subVI whose pane holds
+    private async Task<JsonObject> VerifyStepAsync(string viPath, int timeoutSeconds,
+                                                   CancellationToken ct)
+    {
+        var step = await VerifyExportAsync(viPath, timeoutSeconds, ct);
+
+        // Call targets report which VI each call points at. Check the wire types independently.
+        // After a retarget onto a subVI whose pane holds
         // typedefs they do not: the stub was cloned with the bare underlying type, so every wired
         // input comes out coerced. Nothing else in this cycle sees that - validation, the
         // retarget and a run all pass - which is why the check belongs here, at the step that
@@ -2280,18 +2326,19 @@ internal sealed class BulkTools(LvaiConnection connection)
             if (reading.CouldNotOpen) step["execStateCode"] = reading.Code;
         }
 
-        step["note"] = "Exporting does not keep the VI in memory - measured - so the path can " +
-                       "still be regenerated afterwards. Only lvai_open_file burns it." +
+        step["note"] = (step["note"]?.GetValue<string>()
+                       ?? (step["ran"]!.GetValue<bool>()
+                           ? "Exporting does not keep the VI in memory - measured - so the path can " +
+                             "still be regenerated afterwards. Only lvai_open_file burns it."
+                           : "The AIXML export was unavailable or incomplete. Call targets remain unverified.")) +
                        (dots is { Count: > 0 }
                            ? $" {dots.Count} terminal(s) now wear a COERCION DOT: the retarget " +
                              "linked, but the subVI's pane carries typedefs the stub could not. " +
                              "Repair with lvai_bind_typedef_constants."
                            : "") +
                        (reading is { Broken: true }
-                           ? " AND THE VI IS NOT EXECUTABLE (eBad). The edit was written and the " +
-                             "call targets are right, so this is not a rollback - but LabVIEW " +
-                             "cannot run the result. A breached connector pane contract is the " +
-                             "usual cause and it never mentions linking."
+                           ? " THE VI IS NOT EXECUTABLE (eBad). The edit was written. A breached " +
+                             "connector pane contract is the usual cause and it never mentions linking."
                            : "");
         return step;
     }

@@ -132,6 +132,11 @@ Closes the active project, extracts the VI with pylabview, runs the operations i
 **strips the compiled code** (`stripCompiled`), rebuilds, checks the saved file for a leftover
 `VICD` block, and AIXML-exports the result so LabVIEW gets a vote.
 
+When verification is enabled, the verify step reports `ran: true` after a successful export
+produces a fresh, well-formed AIXML document at `exportPath`. Call targets are read from its
+`Call` elements. The execution-state check runs independently of the export and can still report
+a broken VI.
+
 **The strip is not optional and has no switch.** A VI converted while its callees were loaded
 carries compiled code, and pylabview copies it through unparsed — so after any edit LabVIEW runs the
 VI as it was BEFORE the edit. Measured 2026-09-29 on a `conpane`-only change: result `0` where the
