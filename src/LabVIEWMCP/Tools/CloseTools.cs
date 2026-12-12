@@ -125,7 +125,10 @@ internal sealed class CloseTools(LvaiConnection connection)
         it back (opt-in, for a session that changed nothing in the project). The saved file is
         then swept of adopted strays, each named in `projectSweep`.
         Error 1055 means no project was active - also what a second call answers, which verifies
-        the close.
+        the close. With projectPath, ONLY that project is closed: when another one is active it is
+        closed by its path if its Project Explorer is open (`closedBy: path`), else refused
+        (`activeProjectMismatch`, both paths named); a library or class window in front is
+        `activeWindowNotAProject`.
         Refused (`projectChangeWhileParallel`) while tool calls overlap - several agents on one
         LabVIEW - or overlapped in the last 60 s: projects are the orchestrator's job then.
         With projectPath it also strips the compiled code other tools DEFERRED while agents shared
@@ -143,7 +146,8 @@ internal sealed class CloseTools(LvaiConnection connection)
         bool regenerateHelper = false,
         [Description("""
             The .lvproj being closed; optional - otherwise the active project's path is read first
-            (`projectPathFrom`). The saved file is swept of helper VIs, LV_MCP sockets and entries
+            (`projectPathFrom`). Never another project: one that is not active is closed by path
+            or the call refuses. The saved file is swept of helper VIs, LV_MCP sockets and entries
             whose file is missing, each named.
             """)]
         string? projectPath = null,
@@ -203,6 +207,7 @@ internal sealed class CloseTools(LvaiConnection connection)
             // close with a path removed it. Reading the active project is one helper run, and it
             // is read BEFORE the close because afterwards there is nothing active to read.
             var pathFrom = projectPath is { Length: > 0 } ? "argument" : null;
+            if (pathFrom is "argument") projectPath = Path.GetFullPath(projectPath!);
             if (pathFrom is null)
             {
                 var (active, _, activePath) = await new ActionTools(connection)
@@ -212,6 +217,11 @@ internal sealed class CloseTools(LvaiConnection connection)
                     projectPath = activePath;
                     pathFrom = "active project";
                 }
+                // A LIBRARY OR CLASS WINDOW IN FRONT (issue #198): Active Project then answers a
+                // project with no path, and the helper's Save fails with a bare error 1. Said here,
+                // before anything runs, because no path means nothing to fall back on either.
+                else if (active is true && activePath == VisInMemory.NotAPath)
+                    return NotAProjectRefusal(helperVi, aixml, helperGenerated, wall.ElapsedMilliseconds);
             }
 
             // THE FILE AS IT IS BEFORE LabVIEW's SAVE, so the answer can say what the save changed
@@ -219,13 +229,37 @@ internal sealed class CloseTools(LvaiConnection connection)
             // lost its Dependencies and an installer's 64-bit run-time component, 2026-11-13).
             var before = ProjectRewrite.Take(projectPath);
 
+            // THE HELPER COMPARES the active project with the one meant, in the SAME run as Save and
+            // Close (issue #198): until 2026-12-11 a projectPath was taken on trust, so with another
+            // project active THAT one was saved and closed and this answer described the named file -
+            // rewrite check and sweep included, on a project LabVIEW still held. A path read from the
+            // active project is passed too, so the front window cannot change between read and close.
+            var expected = projectPath ?? "";
             var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputsJson: null, includeRawXml: false, helperViPath: null,
+                helperVi, inputsJson: new JsonObject { [ExpectedPathInput] = expected }.ToJsonString(),
+                includeRawXml: false, helperViPath: null,
                 helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
                 backend: choice.Name, ct: ct);
+            var activeFound = ActivePathOf(answer);
+
+            // WAY 3 AS THE FALLBACK: the project meant is LOADED but not the active one (another
+            // project's window or one of its library windows is in front, or none is). Closed BY
+            // PATH - lvai_close_project, measured 2026-10-11 and again 2026-12-11 on issue #198's
+            // scratch projects. Only when its Project Explorer window is open: Project.Open on a
+            // project LabVIEW does NOT hold would load it, save it (a rewrite in a newer LabVIEW)
+            // and close it again, which nobody asked for.
+            JsonObject? byPath = null;
+            if (projectPath is { Length: > 0 } && NeedsPathFallback(answer)
+                && ProjectWindowOpen(ProjectWindowTitles(), projectPath))
+            {
+                byPath = await new ActionTools(connection).CloseProjectByPathAsync(projectPath, timeoutSeconds, ct);
+                if ((bool?)byPath["ran"] == true && (int?)byPath["errorCode"] == 0)
+                    answer = SucceededRunner;
+            }
 
             var described = DescribeProjectClose(answer, helperVi, aixml, helperGenerated,
-                                                 wall.ElapsedMilliseconds, projectPath, before);
+                                                 wall.ElapsedMilliseconds, projectPath, before,
+                                                 activeFound, byPath);
             if (restoreProjectFile) described = RestoreProjectFile(described, before);
             if (pathFrom is null) return described;
             try
@@ -391,13 +425,16 @@ internal sealed class CloseTools(LvaiConnection connection)
     /// </summary>
     internal static string DescribeProjectClose(
         string runnerAnswer, string helperVi, string aixml, bool helperGenerated,
-        long? elapsedMs = null, string? projectPath = null, ProjectRewrite.Snapshot? before = null)
+        long? elapsedMs = null, string? projectPath = null, ProjectRewrite.Snapshot? before = null,
+        string? activePath = null, JsonObject? byPath = null)
     {
         if (Verdict(runnerAnswer) is not { } verdict) return runnerAnswer;
         var (status, code, source) = verdict;
 
         var raised = status is not null && status != "0";
         var closed = status is not null && !raised;
+        var mismatch = code == MismatchCode;
+        var windowNotAProject = activePath == VisInMemory.NotAPath;
         var nothingToClose = code == "1055";
 
         var result = new JsonObject
@@ -428,6 +465,34 @@ internal sealed class CloseTools(LvaiConnection connection)
                           "the helper VI generated correctly."
                         : "The chain raised an error, so the project was probably not closed.",
         };
+
+        // WHICH project was active, and whether the named one was reached another way (#198).
+        if (activePath is not null) result["activeProjectPath"] = activePath;
+        if (byPath is not null)
+        {
+            result["closedBy"] = closed ? "path" : null;
+            result["closeByPath"] = byPath.DeepClone();
+            if (closed)
+                result["note"] = $"'{projectPath}' was LOADED but not the active project " +
+                    (activePath is { Length: > 0 } a ? $"('{a}' was) " : "(none was) ") +
+                    "- so it was SAVED and closed by its path instead. The active project, if any, is untouched.";
+        }
+        if (!closed && windowNotAProject)
+        {
+            result["refused"] = "activeWindowNotAProject";
+            result["note"] = NotAProjectNote;
+        }
+        else if (!closed && mismatch)
+        {
+            result["refused"] = "activeProjectMismatch";
+            result["note"] = $"Refused: the active project is '{activePath}', not '{projectPath}'. " +
+                "Nothing was saved or closed. " + (byPath is null
+                    ? "The project named has no Project Explorer window, so it was not closed by its " +
+                      "path either: if LabVIEW does not hold it, there is nothing to close."
+                    : "Closing it by its path failed as well - see closeByPath.");
+        }
+        else if (!closed && nothingToClose && projectPath is { Length: > 0 } && byPath is not null)
+            result["note"] = "No project was active, and closing the named one by its path failed - see closeByPath.";
 
         // WHAT LabVIEW's SAVE CHANGED, compared BEFORE the sweep below edits the file, so the two
         // reports do not mix: this one is LabVIEW's rewrite, the sweep names its own removals.
@@ -472,13 +537,94 @@ internal sealed class CloseTools(LvaiConnection connection)
             : new JsonObject
             {
                 ["swept"] = false,
-                ["reason"] = nothingToClose ? "nothingWasClosed" : "closeDidNotSucceed",
+                ["reason"] = nothingToClose ? "nothingWasClosed"
+                           : mismatch || windowNotAProject ? "closeRefused" : "closeDidNotSucceed",
                 ["note"] = "Nothing was saved, so nothing was adopted and there is nothing to "
                          + "tidy. The file is not rewritten on a close that did not happen.",
             };
 
         return Json.Document(result);
     }
+
+    /// <summary>The helper's input naming the project meant; empty closes whatever is active.</summary>
+    internal const string ExpectedPathInput = "expected path";
+
+    /// <summary>The helper's own error when the active project is not the expected one (issue #198).</summary>
+    internal const string MismatchCode = "5198";
+
+    internal const string NotAProjectNote =
+        "Refused: the window in front is a LIBRARY or CLASS window of a project, and LabVIEW's " +
+        "Active Project then names a project with no path, on which Save fails with a bare error 1 " +
+        "(issue #198). Nothing was saved or closed. Bring the project's Project Explorer window to " +
+        "the front, or close the library or class window, and call again - or pass projectPath, " +
+        "which closes that project by its path while its Project Explorer window is open.";
+
+    /// <summary>A runner answer that says the close succeeded - what a successful close by path stands for.</summary>
+    internal static readonly string SucceededRunner = new JsonObject
+    {
+        ["values"] = new JsonObject
+        {
+            ["status"] = new JsonObject { ["value"] = "0" },
+            ["code"] = new JsonObject { ["value"] = "0" },
+            ["source"] = new JsonObject { ["value"] = "" },
+        },
+    }.ToJsonString();
+
+    /// <summary>The path of the project the helper found active; null when the answer carries none.</summary>
+    internal static string? ActivePathOf(string runnerAnswer)
+    {
+        try
+        {
+            return JsonNode.Parse(runnerAnswer) is JsonObject o && o["values"] is JsonObject v
+                ? Value(v, "project path") : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Whether the helper refused because the project meant was not the active one (5198 - another
+    /// project or a library window of one in front) or because none was active (1055) - the two
+    /// states in which a LOADED project can still be closed by its path.
+    /// </summary>
+    internal static bool NeedsPathFallback(string runnerAnswer) =>
+        Verdict(runnerAnswer) is { } v && (v.Code == MismatchCode || v.Code == "1055");
+
+    /// <summary>
+    /// Whether LabVIEW shows a Project Explorer for this project's FILE NAME - read from the
+    /// window titles (`Repro.lvproj - Project Explorer`), with no LabVIEW call. A name, not a path:
+    /// a same-named project from another folder also matches, and then the close by path loads,
+    /// saves and closes the one named, whose rewrite projectRewrite reports.
+    /// </summary>
+    internal static bool ProjectWindowOpen(IEnumerable<string> titles, string projectPath)
+    {
+        var name = Path.GetFileName(projectPath);
+        return titles.Any(t => t.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+                               && t.EndsWith("Project Explorer", StringComparison.Ordinal));
+    }
+
+    private static IEnumerable<string> ProjectWindowTitles() =>
+        LabViewState.Take(Win32LabViewMachine.Instance).Windows.Select(w => w.Window.Title);
+
+    /// <summary>The refusal when a library or class window is in front and no path was given.</summary>
+    internal static string NotAProjectRefusal(string helperVi, string aixml, bool helperGenerated, long elapsedMs) =>
+        Json.Document(new JsonObject
+        {
+            ["closed"] = false,
+            ["nothingToClose"] = false,
+            ["refused"] = "activeWindowNotAProject",
+            ["activeProjectPath"] = VisInMemory.NotAPath,
+            ["helperViPath"] = helperVi,
+            ["helperAixmlPath"] = Path.GetFullPath(aixml),
+            ["helperGenerated"] = helperGenerated,
+            ["elapsedMs"] = elapsedMs,
+            ["note"] = NotAProjectNote,
+            ["projectSweep"] = new JsonObject
+            {
+                ["swept"] = false,
+                ["reason"] = "closeRefused",
+                ["note"] = "Nothing was saved, so nothing was adopted and there is nothing to tidy.",
+            },
+        });
 
     /// <summary>
     /// The helper's own error cluster, out of the runner's payload. Null when the payload is not a

@@ -270,6 +270,52 @@ the gRPC service until a human dismisses it.
 Verified by A/B, since validation says nothing about behaviour: run the helper → `status 0`; run it
 again → `Error 1055`, no active project. The project really is gone.
 
+### "Active" is the project whose window is in FRONT, and the close now checks it (issue #198)
+
+Measured 2026-12-11 on two scratch projects, `Repro.lvproj` (holding `R.lvlib`) and
+`Other.lvproj`, in LabVIEW 2026 Q3 32-bit, over ActiveX:
+
+- With both opened, `Other` last, `Project:Active Project` is `Other`. Until that day
+  `lvai_close_active_project projectPath=Repro.lvproj` saved and closed `Other`, then reported
+  `Repro` saved, compared `Repro`'s file and swept it while LabVIEW still held it (metman-oss's
+  issue; the tool took `projectPath` on trust).
+- Once `Other` was closed, `Repro` stayed LOADED, with its Project Explorer open, yet
+  `Active Project` answered **1055**: "active" means a project window is in front, not "a project
+  is loaded".
+- With a library window of a project in front (`R.lvlib on Repro.lvproj/My Computer`), the
+  issue measured in LabVIEW 2025 Q3 64-bit that `Active Project` answers a project whose `Path` is
+  `<Not A Path>`; `Save` on it fails with a bare **error 1** and `Close` never runs (52-60 ms).
+  The same in LabVIEW 2026 Q3 32-bit, measured 2026-12-11 (13:52) with the window opened by
+  double-click from the Project Explorer: `<Not A Path>`. A first attempt three minutes earlier
+  answered the project WITH its path and closed it normally (291 ms): there the library was only
+  SELECTED in the Project Explorer, not opened, so the Project Explorer was the window in front
+  (the user's account). Not a version difference - this paragraph said "not so in 2026" for those
+  three minutes.
+
+What the tool does since: the helper takes `expected path`, reads the active project's `Path`,
+compares it case-insensitively and puts its own **error 5198** into the chain before `Save` when the
+two differ - in ONE run, so the front window cannot change between check and close. Measured: `Repro`
+expected with `Other` active answered 5198 with `Other`'s path, and neither file changed; `Other`
+expected in capitals closed `Other` (89 ms). Without `projectPath` the path read first is passed
+as the expected one, and `<Not A Path>` is refused before anything runs (`activeWindowNotAProject`).
+Measured with the library window in front: no path - refused in 110 ms, nothing closed; with
+`projectPath` - closed by its path (below) in 391 ms, `.lvproj` unchanged.
+
+**A loaded project that is not active is closed by its PATH** - `lvai_close_project`
+(`Application` `Project.Open` hands back the reference LabVIEW already holds, then `Save` and
+`Close`; first measured 2026-10-11). Measured again 2026-12-11: `Repro`, loaded with 1055 active,
+closed with no error in 99 ms, its Project Explorer gone. The close falls back to it on 5198 or 1055
+ONLY while a window titled `<file name> - Project Explorer` is open (read from the window list, no
+LabVIEW call): on a project LabVIEW does not hold, `Project.Open` would load it, save it - a rewrite
+in a newer LabVIEW - and close it again. Otherwise the answer is `activeProjectMismatch` with both
+paths.
+
+`Application` also has `Project:Projects[]` (in `resource\lvserver.rsc`, ActiveX `AllProjects`,
+dispid 0x69) - the list of loaded projects, which would replace the window-title test. NOT YET
+AUTHORABLE: no harvested VI uses it, so the composer has no part for it, and a late-bound read from
+64-bit PowerShell answered null with two projects loaded (inconclusive, not a measurement of the
+property). That is the next step if the window test proves too coarse.
+
 ### That `Save` has a side effect on the caller's project, and it is not cosmetic
 
 Measured 2026-08-22, on a throwaway project built for an unrelated test. Before the call the
