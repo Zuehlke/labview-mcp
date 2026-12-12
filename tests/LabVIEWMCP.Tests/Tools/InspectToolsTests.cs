@@ -228,25 +228,76 @@ public sealed class InspectToolsTests : IDisposable
     /// ValidateAIXML, ConvertAIXMLToVI and RunVIAsTopLevel only, which its own remarks say.
     /// </summary>
     [Fact]
-    public async Task AFailedExportSaysSo()
+    public async Task AFailedExportSaysSoAndRemovesItsScratchFile()
     {
-        await using var server = await ServerWith(xml: null);
+        await using var server = await ServerWith();
         server.Service.ErrorCode = 7;
 
         var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
+        var request = server.Service.Last<LabVIEWMcp.Lvai.ConvertVIToAIXMLRequest>("ConvertVIToAIXML");
 
         Assert.Equal("exportFailed", Res.Str(result, "errorKind"));
+        Assert.False(File.Exists(request.AiXMLFilePath));
     }
 
-    /// <summary>The scratch export lands in the cache directory, not in %TEMP%.</summary>
     [Fact]
-    public async Task TheScratchExportLivesUnderTheCacheRoot()
+    public async Task ASuccessfulReplyWithoutAnExportDoesNotReusePreviousTerminals()
+    {
+        await using var server = await ServerWith();
+        var tool = new InspectTools(server.Connection);
+        var vi = WriteVi();
+
+        Assert.Contains("in one", await tool.ViTerminalsAsync(vi, backend: "grpc", refresh: true));
+        server.Service.XmlFileContent = null;
+        var result = await tool.ViTerminalsAsync(vi, backend: "grpc", refresh: true);
+
+        Assert.StartsWith("{", result);
+        Assert.Equal("exportUnreadable", Res.Str(result, "errorKind"));
+    }
+
+    [Fact]
+    public async Task OverlappingReadsOfDifferentSameNamedVIsKeepTheirOwnTerminals()
+    {
+        await using var firstServer = await ServerWith();
+        await using var secondServer = await ServerWith(Aixml.Replace("in one", "other input"));
+        var firstExportWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        firstServer.Service.BeforeXmlExportReply = (_, ct) =>
+        {
+            firstExportWritten.SetResult();
+            return releaseFirst.Task.WaitAsync(ct);
+        };
+        var otherFolder = Directory.CreateDirectory(Path.Combine(_dir, "other")).FullName;
+        var otherVi = WriteVi(Path.Combine(otherFolder, "Widget.vi"));
+
+        var first = new InspectTools(firstServer.Connection)
+            .ViTerminalsAsync(WriteVi(), backend: "grpc", refresh: true);
+        try
+        {
+            await firstExportWritten.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var other = await new InspectTools(secondServer.Connection)
+                .ViTerminalsAsync(otherVi, backend: "grpc", refresh: true);
+            Assert.Contains("other input", other);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+        }
+
+        Assert.Contains("in one", await first);
+    }
+
+    /// <summary>The scratch export lives under the cache root for the duration of its read.</summary>
+    [Fact]
+    public async Task TheScratchExportLivesUnderTheCacheRootAndIsRemoved()
     {
         await using var server = await ServerWith();
 
-        await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
+        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
+        var request = server.Service.Last<LabVIEWMcp.Lvai.ConvertVIToAIXMLRequest>("ConvertVIToAIXML");
 
-        var scratch = Path.Combine(CacheDirectory.Scratch, "terminals-Widget.xml");
-        Assert.True(File.Exists(scratch), $"no scratch export at {scratch}");
+        Assert.Contains("in one", result);
+        Assert.Equal(CacheDirectory.Scratch, Path.GetDirectoryName(request.AiXMLFilePath));
+        Assert.False(File.Exists(request.AiXMLFilePath));
     }
 }

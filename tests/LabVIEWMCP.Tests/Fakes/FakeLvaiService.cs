@@ -49,6 +49,8 @@ internal sealed class FakeLvaiService : LVAI.LVAIBase
     public List<string> GeneratedFiles { get; } = [];
     /// <summary>When set, ConvertVIToAIXML writes this to the requested aiXMLFilePath.</summary>
     public string? XmlFileContent { get; set; }
+    /// <summary>Invoked after writing export XML and before returning the RPC reply.</summary>
+    internal Func<ConvertVIToAIXMLRequest, CancellationToken, Task>? BeforeXmlExportReply { get; set; }
     /// <summary>When set, ConvertAIXMLToVI writes this to the requested viPath.</summary>
     public string? ViFileContent { get; set; }
     /// <summary>When set, ConvertAIXMLToVI copies this file to the requested viPath - a real VI,
@@ -263,14 +265,17 @@ internal sealed class FakeLvaiService : LVAI.LVAIBase
         Unary(nameof(ApplyAIXMLToVI), request,
             () => new ApplyAIXMLToVIResponse { ErrorCode = ErrorCode, ErrorMessage = ErrorMessage });
 
-    public override Task<ConvertVIToAIXMLResponse> ConvertVIToAIXML(
-        ConvertVIToAIXMLRequest request, ServerCallContext context) =>
-        Unary(nameof(ConvertVIToAIXML), request, () =>
-        {
-            if (XmlFileContent is not null)
-                File.WriteAllText(request.AiXMLFilePath, XmlFileContent);
-            return new ConvertVIToAIXMLResponse { ErrorCode = ErrorCode, ErrorMessage = ErrorMessage };
-        });
+    public override async Task<ConvertVIToAIXMLResponse> ConvertVIToAIXML(
+        ConvertVIToAIXMLRequest request, ServerCallContext context)
+    {
+        Record(nameof(ConvertVIToAIXML), request);
+        ThrowIfConfigured(nameof(ConvertVIToAIXML));
+        if (XmlFileContent is { } xml)
+            File.WriteAllText(request.AiXMLFilePath, xml);
+        if (BeforeXmlExportReply is { } beforeReply)
+            await beforeReply(request, context.CancellationToken);
+        return new ConvertVIToAIXMLResponse { ErrorCode = ErrorCode, ErrorMessage = ErrorMessage };
+    }
 
     public override Task<ConvertAIXMLToVIResponse> ConvertAIXMLToVI(
         ConvertAIXMLToVIRequest request, ServerCallContext context) =>
