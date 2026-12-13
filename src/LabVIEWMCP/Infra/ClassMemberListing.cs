@@ -39,8 +39,12 @@ internal static class ClassMemberListing
     /// <summary>
     /// Lists <paramref name="viPath"/> in the class its own LIBN names, when that class is a file
     /// near it and does not list it yet. Null when the VI belongs to no class.
+    /// With <paramref name="write"/> false nothing is written: a VI its class does not list
+    /// answers `notListed` (the stub retry of lvai_generate_contract_stubs, issue #214).
+    /// A class file that cannot be written - read-only, locked - answers `classNotWritable`
+    /// instead of throwing (issue #214: the exception reached the client as badArguments).
     /// </summary>
-    internal static Result? Ensure(string viPath)
+    internal static Result? Ensure(string viPath, bool write = true)
     {
         IReadOnlyList<string> owners;
         try { owners = ViFile.Owners(viPath); }
@@ -70,13 +74,25 @@ internal static class ClassMemberListing
             .Select(i => LvClass.MemberPath(classPath, (string?)i.Attribute("URL") ?? ""))
             .Any(p => p is not null && string.Equals(Path.GetFullPath(p), vi, StringComparison.OrdinalIgnoreCase));
         if (listed) return new Result("alreadyListed", classPath, null);
+        if (!write)
+            return new Result("notListed", classPath,
+                $"{Path.GetFileName(classPath)} does not list {Path.GetFileName(vi)}, so the VI reads " +
+                "'library does not claim to own this VI'.");
 
         // LabVIEW's own byte style kept - BOM and line endings (LvTextFile)
-        var (text, style) = LvTextFile.Read(classPath);
-        var close = text.LastIndexOf("</LVClass>", StringComparison.Ordinal);
-        if (close < 0) return new Result("classUnreadable", classPath, "No </LVClass> closing tag.");
-        var item = $"\t<Item Name=\"{Escape(Path.GetFileName(vi))}\" Type=\"VI\" URL=\"{Escape(Url(classPath, vi))}\"/>{style.Newline}";
-        LvTextFile.Write(classPath, text[..close] + item + text[close..], style);
+        try
+        {
+            var (text, style) = LvTextFile.Read(classPath);
+            var close = text.LastIndexOf("</LVClass>", StringComparison.Ordinal);
+            if (close < 0) return new Result("classUnreadable", classPath, "No </LVClass> closing tag.");
+            var item = $"\t<Item Name=\"{Escape(Path.GetFileName(vi))}\" Type=\"VI\" URL=\"{Escape(Url(classPath, vi))}\"/>{style.Newline}";
+            LvTextFile.Write(classPath, text[..close] + item + text[close..], style);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new Result("classNotWritable", classPath,
+                $"The class file could not be written, so it does not list the VI: {e.Message}");
+        }
         return new Result("listed", classPath,
             "The composed method was listed in its class (one <Item> written into the .lvclass). " +
             "Write it with no project holding the class open: LabVIEW's next save of a class it " +

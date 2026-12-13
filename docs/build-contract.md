@@ -93,13 +93,14 @@ Over the whole contract:
 | rule | severity |
 |---|---|
 | `duplicatePath` | error |
+| `duplicateQualifiedName` (two files under one owner-qualified name, case-insensitive, e.g. `Device.lvlib:Read.vi` and `device.lvlib:Read.vi`; since 2026-12-13, issue #218) | error |
 | `sameFileNameTwice` (two loose VIs with one file name: Error 1051) | error |
 | `sameFileName` (owned and loose, e.g. the ATM `Deposit.vi`) | warning |
 | `ambiguousCall` | error |
 | `callsItself`, `callCycle` | error |
 | `installationNamesake` (a palette VI of the same name) | warning |
 | `sharedOutputDirectory` | warning |
-| `duplicateTerminalName`, `noType`, `badConnection` | error |
+| `duplicateTerminalName` (one label on two terminals; the message says whether they are an input and an output, or two inputs or outputs - until 2026-12-13 it always spoke of an input and an output), `noType`, `badConnection` | error |
 | `duplicateMessage` (two `messages` entries of one name), `messageVi` (a `sentBy`/`handledBy` naming no contract VI, or several) | error |
 
 The answer carries the **waves**. Wave 0 calls nothing in the contract; wave *n* calls only
@@ -123,7 +124,30 @@ run. A builder asks for its slice and does not read the file.
 Each named VI that exists is exported (on the chosen backend, through the export cache) and its
 PANE is compared with the contract:
 - missing and extra terminals;
-- direction, type (whitespace ignored), conIdx and connection.
+- direction, type, conIdx and connection;
+- the class of a class-object terminal whose contract entry names one (`class`), by FILE NAME.
+
+**Type: white space around `{ } [ ] ,` is ignored, white space INSIDE a cluster field's label is
+not** (since 2026-12-13, issue #222). Until then all white space was stripped, so a contract field
+`controlleraddress` matched a saved `controller address` - and a caller's Unbundle By Name of the
+contract's field is refused by the composer (`no field 'controller address'`). The error-cluster
+recognition of the plan still strips all of it.
+
+**Class: `ref{UDClassInst}` names no class** - a terminal of Pump.lvclass matched a contract
+promising Motor.lvclass until 2026-12-13 (issue #221). The pylabview export names each terminal's
+class after `</VI>` (`<?lvmcp classes uid=.. names=..?>`), and verify compares its FILE NAME with
+the contract's `class` - only for an explicit `class` on a SCALAR class terminal with ONE exported
+name. No name (NI's export), several names, or a class member's own terminals (no `class` key)
+leave it to the other checks; an equal file name is not proof of the same file in another folder.
+
+**A label twice on one pane - in the contract or in the built VI - is THAT VI's difference**
+(`'x' is 2 terminals in the contract (conIdx 0, 1)`), and its pane is not compared further. Until
+2026-12-13 (issue #220) the comparison threw, and the whole batch answered `badArguments` with no
+result for the VIs that had none; the plan names the contract case as `duplicateTerminalName`.
+
+**A qualified name two entries share is refused as a `vis` selector** (`badArguments`, "name it by
+its path", before any export); a path selects its own file. Until 2026-12-13 (issue #218) every
+qualified lookup took the FIRST entry, so the contract's order chose which file verify read.
 
 A missing `connection` in the export counts as `required`, as LabVIEW reads it. A `supplied` VI,
 or one with no terminals in the contract, is only checked for existence. With `vis` given, a VI
@@ -550,9 +574,19 @@ Productised the same day:
 - a member of a class inside a library (`Lib.lvlib:X.lvclass`) and a member of a library that
   exists during the build: skipped that day, stubbed since the same day's section 9g.
 
+**A class file that cannot be written** (read-only, locked) leaves the stub on disk and answers
+`failed` with `classMembership` `classNotWritable` (since 2026-12-13, issue #214; the exception
+reached the client as `badArguments` until then). **A RETRY over such a stub LISTS it in its
+class** (`stubbed`, `stubOfEarlierRun`, `classMembership` `listed`) and leaves the stub file as it
+was; a class still not writable is `failed` again (`classNotWritable`). Until that day the existing
+stub was skipped as `exists` with `ok: true`, and its callers were told to proceed against a VI that
+reads "library does not claim to own this VI". Only a file recognised as a contract stub is listed
+this way; a stub the class lists already, and a real VI at the
+path, are skipped as `exists` as before.
+
 Tests: `BuildContractStubTests` (the AIXML, the refusals, the `class` key) and
 `ContractClassStubTests` (the tool on a copy of the real `Pump` class: stub written, listed in the
-`.lvclass`, LIBN naming the class).
+`.lvclass`, LIBN naming the class; the read-only class and its retry).
 
 ### 9g. A member of an existing library, and of a class inside it, as a stub (measured 2026-12-08)
 

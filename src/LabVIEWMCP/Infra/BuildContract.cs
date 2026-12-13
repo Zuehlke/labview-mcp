@@ -430,9 +430,19 @@ internal static class BuildContract
                     RenameLoose(same)));
         }
 
+        // ---- one qualified name, one file (issue #218): two files under one owner-qualified name -
+        // `Device.lvlib:Read.vi` and `device.lvlib:Read.vi`, LabVIEW's names are case-insensitive -
+        // made every lookup take the FIRST entry, so the contract's ORDER chose which file verify read
+        foreach (var same in doc.Vis.Where(v => v.Owner is { Length: > 0 })
+                                    .GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
+                                    .Where(g => g.Select(v => v.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
+            errors.Add(new Finding("error", "duplicateQualifiedName", same.Key, null,
+                $"{same.Count()} entries are called '{same.Key}': {string.Join(" and ", same.Select(v => v.Path))}. " +
+                "LabVIEW holds one VI per qualified name, and a call or a verify by this name cannot tell them apart.",
+                "rename one of them, or give it another owner"));
+
         // ---- calls: every one resolves to exactly one entry, or is named as external
-        var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
-                                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var byQualified = QualifiedIndex(doc);
         var edges = doc.Vis.ToDictionary(v => v.Index, _ => new HashSet<int>());
         foreach (var vi in doc.Vis)
         {
@@ -750,7 +760,7 @@ internal static class BuildContract
     /// The entries a call names: by qualified name first, then by bare file name. Null when it
     /// names none of them. A bare name matching an owned VI AND a loose one is ambiguous.
     /// </summary>
-    internal static IReadOnlyList<Vi>? Resolve(Document doc, IReadOnlyDictionary<string, Vi> byQualified, string call)
+    internal static IReadOnlyList<Vi>? Resolve(Document doc, ILookup<string, Vi> byQualified, string call)
     {
         var name = call.Replace(@"\3A", ":", StringComparison.Ordinal).Trim();
         if (name.Contains('\\') || name.Contains('/'))
@@ -759,11 +769,23 @@ internal static class BuildContract
             var byPath = doc.Vis.Where(v => string.Equals(v.FullPath, full, StringComparison.OrdinalIgnoreCase)).ToList();
             return byPath.Count > 0 ? byPath : null;
         }
-        if (name.Contains(':')) return byQualified.TryGetValue(name, out var q) ? [q] : null;
+        // EVERY entry of that name: two files under one qualified name are ambiguous, never the
+        // first of them (issue #218; the plan refuses such a contract as duplicateQualifiedName)
+        if (name.Contains(':')) return byQualified[name].ToList() is { Count: > 0 } q ? q : null;
 
         var bare = doc.Vis.Where(v => string.Equals(v.FileName, name, StringComparison.OrdinalIgnoreCase)).ToList();
         return bare.Count > 0 ? bare : null;
     }
+
+    /// <summary>Every entry by its qualified name, case-insensitive - all of them, for <see cref="Resolve"/>.</summary>
+    internal static ILookup<string, Vi> QualifiedIndex(Document doc) =>
+        doc.Vis.ToLookup(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a selector that matches several entries is told to write instead.</summary>
+    internal static string AmbiguityHint(string name) =>
+        name.Replace(@"\3A", ":", StringComparison.Ordinal).Contains(':')
+            ? "ambiguous - several entries carry this qualified name; name it by its path"
+            : "ambiguous - name it by its qualified name or its path";
 
     /// <summary>
     /// The fix for a loose VI sharing its file name with an owned one: RENAME the loose one. An
@@ -783,10 +805,22 @@ internal static class BuildContract
 
     private static void CheckNames(Vi vi, List<Finding> errors)
     {
+        // The message names the case at hand: until 2026-12-13 it always spoke of "an input and an
+        // output", also for two INPUTS of one label (the replay of issue #220)
         foreach (var twice in vi.Terminals.GroupBy(t => t.Name, StringComparer.Ordinal).Where(g => g.Count() > 1))
+        {
+            var slots = string.Join(", ", twice.Select(t => t.ConIdx?.ToString() ?? "none"));
+            int inputs = twice.Count(t => !t.IsOutput), outputs = twice.Count(t => t.IsOutput);
+            var what = inputs > 0 && outputs > 0
+                ? $"is {Many(inputs, "input")} and {Many(outputs, "output")} (conIdx {slots}). LabVIEW refuses a " +
+                  "pane where an input and an output carry the same name, and a Call cannot address either."
+                : $"is {Many(twice.Count(), inputs > 0 ? "input" : "output")} (conIdx {slots}). A Call addresses a " +
+                  "terminal by its label, so it cannot tell them apart, and mode=verify cannot compare the pane.";
             errors.Add(new Finding("error", "duplicateTerminalName", vi.Path, twice.Key,
-                "Two terminals share one label - LabVIEW refuses a pane where an input and an output carry " +
-                "the same name, and a Call cannot address either."));
+                $"'{twice.Key}' {what}", "give each terminal its own label"));
+        }
+
+        static string Many(int n, string noun) => n == 1 ? $"an {noun}" : $"{n} {noun}s";
 
         foreach (var t in vi.Terminals.Where(t => t.Type.Length == 0))
             errors.Add(new Finding("error", "noType", vi.Path, t.Name, "The terminal has no type literal."));
@@ -905,9 +939,19 @@ internal static class BuildContract
         return waves;
     }
 
-    /// <summary>A type literal without whitespace, for comparing a contract with an export.</summary>
+    /// <summary>A type literal without whitespace, for recognising the error cluster and the like.</summary>
     public static string Normalise(string type) =>
         string.Concat(type.Where(c => !char.IsWhiteSpace(c)));
+
+    /// <summary>
+    /// A type literal as a PANE COMPARISON reads it: white space around the delimiters
+    /// <c>{ } [ ] ,</c> and at the ends goes, white space INSIDE a cluster field's label stays.
+    /// Issue #222: <see cref="Normalise"/> strips all of it, so a contract's `controlleraddress`
+    /// matched a saved field `controller address` - and an Unbundle By Name of the contract's
+    /// field is refused by the composer (`no field 'controller address'`).
+    /// </summary>
+    public static string NormaliseForCompare(string type) =>
+        System.Text.RegularExpressions.Regex.Replace(type.Trim(), @"\s*([{}\[\],])\s*", "$1");
 
     // ------------------------------------------------------------------ verifying a built VI
 
@@ -920,8 +964,22 @@ internal static class BuildContract
                                        IReadOnlyList<ViTerminals.Terminal> builtOutputs)
     {
         var differences = new List<string>();
-        var built = builtInputs.Select(t => (t, output: false)).Concat(builtOutputs.Select(t => (t, output: true)))
-                               .ToDictionary(x => x.t.Name, x => x, StringComparer.Ordinal);
+
+        // ONE LABEL, ONE TERMINAL, on both sides, before anything is compared by label (issue #220:
+        // a repeated label threw out of ToDictionary and the whole verify batch answered badArguments,
+        // with no result for the VIs that had none). An ambiguous pane is this VI's difference only.
+        var builtAll = builtInputs.Select(t => (t, output: false)).Concat(builtOutputs.Select(t => (t, output: true))).ToList();
+        foreach (var twice in vi.Terminals.GroupBy(t => t.Name, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            differences.Add($"'{twice.Key}' is {twice.Count()} terminals in the contract " +
+                            $"(conIdx {string.Join(", ", twice.Select(t => t.ConIdx?.ToString() ?? "none"))}) - " +
+                            "the pane cannot be compared by label until the contract names each once");
+        foreach (var twice in builtAll.GroupBy(x => x.t.Name, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            differences.Add($"'{twice.Key}' is {twice.Count()} terminals on the built pane " +
+                            $"(conIdx {string.Join(", ", twice.Select(x => x.t.ConIdx?.ToString() ?? "none"))}) - " +
+                            "the pane cannot be compared by label until the VI labels each once");
+        if (differences.Count > 0) return differences;
+
+        var built = builtAll.ToDictionary(x => x.t.Name, x => x, StringComparer.Ordinal);
         var promised = vi.Terminals.ToDictionary(t => t.Name, StringComparer.Ordinal);
 
         foreach (var p in vi.Terminals)
@@ -933,8 +991,10 @@ internal static class BuildContract
             }
             if (b.output != p.IsOutput)
                 differences.Add($"'{p.Name}' is built as an {(b.output ? "output" : "input")}, promised as an {(p.IsOutput ? "output" : "input")}");
-            if (p.Type.Length > 0 && Normalise(p.Type) != Normalise(b.t.Type))
+            if (p.Type.Length > 0 && NormaliseForCompare(p.Type) != NormaliseForCompare(b.t.Type))
                 differences.Add($"'{p.Name}' type {b.t.Type}, promised {p.Type}");
+            else if (ClassDiffers(p, b.t) is { } classDifference)
+                differences.Add(classDifference);
             if (p.ConIdx is { } c && b.t.ConIdx != c)
                 differences.Add($"'{p.Name}' sits on conIdx {b.t.ConIdx}, promised {c}");
             if (p.Ctl is { } pctl && !SameCtl(pctl, b.t.Ctl))
@@ -950,6 +1010,37 @@ internal static class BuildContract
             differences.Add($"'{extra}' is on the built pane but not in the contract");
 
         return differences;
+    }
+
+    /// <summary>
+    /// A class-object terminal carrying ANOTHER class than the contract's `class` (issue #221):
+    /// `ref{UDClassInst}` names no class, so a Pump.lvclass terminal matched a contract promising
+    /// Motor.lvclass. The export names the class per uid (the reader's
+    /// <c>&lt;?lvmcp classes?&gt;</c>). Reported only where the evidence is unambiguous - an
+    /// explicit `class` on a SCALAR class terminal and ONE class name exported for it - and only by
+    /// FILE NAME: a missing or ambiguous name leaves the other checks to speak, and an equal name
+    /// cannot prove the same file across two folders.
+    /// </summary>
+    private static string? ClassDiffers(Terminal p, ViTerminals.Terminal built)
+    {
+        if (p.Class is not { Length: > 0 } promisedClass
+            || NormaliseForCompare(p.Type) != "ref{UDClassInst}"
+            || built.Classes is not { } names) return null;
+        var exported = names.Select(ClassFileName).Where(n => n.Length > 0)
+                            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (exported.Count != 1) return null;
+        var promisedName = System.IO.Path.GetFileName(promisedClass);
+        return string.Equals(exported[0], promisedName, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"'{p.Name}' carries {exported[0]}, promised {promisedName}";
+    }
+
+    /// <summary>`Motor.lvclass` from `Lib.lvlib:Motor.lvclass`, a path, or the bare name.</summary>
+    private static string ClassFileName(string name)
+    {
+        var last = name.Replace(@"\3A", ":", StringComparison.Ordinal).Replace(@"\5C", @"\", StringComparison.Ordinal)
+                       .Split(':', '\\', '/').LastOrDefault() ?? "";
+        return last.Trim();
     }
 
     /// <summary>The same .ctl: by full path, or by file name where the export named it relatively.</summary>

@@ -34,8 +34,11 @@ internal static class ViTerminals
 {
     /// <param name="Ctl">The typedef a bound instance names (the export's `ctl=`, written by the
     /// pylabview reader from the file's TDCC links), as exported; null when it is none.</param>
+    /// <param name="Classes">The classes of the terminal's `ref{UDClassInst}`s in type order - the
+    /// element's `class=`, else the reader's <c>&lt;?lvmcp classes uid=.. names=..?&gt;</c> for its
+    /// uid; null when the export names none (NI's export never does).</param>
     internal readonly record struct Terminal(string Name, string Type, int? ConIdx, string? Connection,
-                                             string? Ctl = null);
+                                             string? Ctl = null, IReadOnlyList<string>? Classes = null);
 
     internal readonly record struct Instance(string Name, string Inputs, string Outputs);
 
@@ -223,8 +226,9 @@ internal static class ViTerminals
 
         // A wrapper is Calls and nothing else. A plain VI may well contain Calls too - those are
         // its subVIs, not instances of it - so the absence of front-panel terminals is the tell.
-        var controls = Read(root, "Control");
-        var indicators = Read(root, "Indicator");
+        var classes = ClassTrailers(aixml);
+        var controls = Read(root, "Control", classes);
+        var indicators = Read(root, "Indicator", classes);
         if (controls.Count > 0 || indicators.Count > 0) instances = [];
 
         return new Result(name, controls, indicators, instances, description);
@@ -245,15 +249,32 @@ internal static class ViTerminals
     /// Crossing into another VI is not a risk to guard against: section 2 of the AIXML reference
     /// has the root element as <c>VI</c>, one per document, and there is no nesting container.
     /// </summary>
-    private static List<Terminal> Read(XElement root, string element) =>
+    private static List<Terminal> Read(XElement root, string element,
+                                       IReadOnlyDictionary<string, IReadOnlyList<string>> classes) =>
         root.Descendants(element)
             .Select(e => new Terminal(
                 (string?)e.Attribute("_name") ?? "",
                 (string?)e.Attribute("type") ?? "",
                 int.TryParse((string?)e.Attribute("conIdx"), out var idx) ? idx : null,
                 (string?)e.Attribute("connection"),
-                (string?)e.Attribute("ctl")))
+                (string?)e.Attribute("ctl"),
+                (string?)e.Attribute("class") is { Length: > 0 } cls ? [cls]
+                    : (string?)e.Attribute("uid") is { } uid && classes.TryGetValue(uid, out var names) ? names : null))
             .ToList();
+
+    /// <summary>
+    /// The reader's class trailers after <c>&lt;/VI&gt;</c>, by uid. Read from the TEXT: a
+    /// processing instruction after the root element is not part of the parsed element.
+    /// </summary>
+    private static Dictionary<string, IReadOnlyList<string>> ClassTrailers(string aixml)
+    {
+        var byUid = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                     aixml, @"<\?lvmcp\s+classes\s+uid=""([^""]*)""\s+names=""([^""]*)""\s*\?>"))
+            byUid[m.Groups[1].Value] = [.. System.Net.WebUtility.HtmlDecode(m.Groups[2].Value)
+                                              .Split('|', StringSplitOptions.RemoveEmptyEntries)];
+        return byUid;
+    }
 
     /// <summary>
     /// A `Call` element ready to paste, with every PANE terminal listed and no net wired. Nets are

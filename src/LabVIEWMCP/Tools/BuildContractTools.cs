@@ -36,8 +36,11 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         and the `messages` (sender, handler, WHEN it is sent, what its DATA carries) its VIs send or
         handle, so both sides read one entry.
         mode=verify (after a wave): exports each built VI named in `vis` (default: all that exist)
-        and compares its pane with the contract - missing or extra terminals, type, conIdx,
-        connection, direction. `ok` is false on any difference or on a named VI not yet built.
+        and compares its pane with the contract - missing or extra terminals, type (white space
+        in a field label counts), conIdx, connection, direction, and a terminal's `class` by file
+        name. `ok` is false on any difference or on a named VI not yet built; a label twice on one
+        pane is that VI's difference, and a qualified name two entries share is refused - name it
+        by its path.
         """)]
     public async Task<string> CheckBuildContractAsync(
         [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
@@ -100,15 +103,14 @@ internal sealed class BuildContractTools(LvaiConnection connection)
 
         if (!string.IsNullOrWhiteSpace(callSkeletonsFor))
         {
-            var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
-                                     .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var byQualified = BuildContract.QualifiedIndex(doc);
             var skeletons = new JsonObject();
             foreach (var name in Lines(callSkeletonsFor))
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
                 skeletons[name] = hit is { Count: 1 }
                     ? ViTerminals.CallSkeleton(ToResult(hit[0]))
-                    : hit is null ? "not a VI of this contract" : "ambiguous - name it by its qualified name";
+                    : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name);
             }
             answer["callSkeletons"] = skeletons;
         }
@@ -217,8 +219,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                 "fails mode=plan. Run lvai_check_build_contract mode=plan and fix them.",
                 new { contractPath, errors = plan.Errors.Select(f => f.ToJson().ToJsonString()).ToArray() });
 
-        var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
-                                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var byQualified = BuildContract.QualifiedIndex(doc);
         var called = new HashSet<int>();
         foreach (var caller in doc.Vis)
             foreach (var call in caller.Calls)
@@ -237,7 +238,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
                 var hit = BuildContract.Resolve(doc, byQualified, name);
                 if (hit is not { Count: 1 })
                     return Json.Error("badArguments",
-                        $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : "ambiguous - name it by its qualified name")}.",
+                        $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name))}.",
                         new { name });
                 selected.Add(hit[0]);
             }
@@ -255,7 +256,38 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             if (reason is null && named.Count == 0 && !called.Contains(vi.Index))
                 reason = "no VI of the contract calls it, so no builder waits for it";
             if (reason is null && File.Exists(vi.FullPath))
+            {
+                // A STUB OF AN EARLIER RUN whose class never listed it (issue #214: the class file
+                // was read-only then). Skipping it as `exists` told its callers to proceed while the
+                // stub read "library does not claim to own this VI" - so the retry LISTS it now, as
+                // the first run would have. Only a recognised stub: a real VI is never touched.
+                if (vi.IsClassMember && BuildContract.IsStubFile(vi.FullPath)
+                    && ClassMemberListing.Ensure(vi.FullPath, write: false) is { Action: "notListed" })
+                {
+                    var relisted = ClassMemberListing.Ensure(vi.FullPath);
+                    if (relisted is { Action: "listed" or "alreadyListed" })
+                        stubbed.Add(new JsonObject
+                        {
+                            ["vi"] = vi.Path,
+                            ["path"] = vi.FullPath,
+                            ["builder"] = vi.Builder,
+                            ["stubOfEarlierRun"] = true,
+                            ["classMembership"] = relisted.Fact(),
+                        });
+                    else
+                        failed.Add(new JsonObject
+                        {
+                            ["vi"] = vi.Path,
+                            ["errorKind"] = "classMembership",
+                            ["message"] = $"A stub of an earlier run is at this path and its class does not list it; " +
+                                          $"listing it failed ({relisted?.Action}): {relisted?.Note} Make the class " +
+                                          "file writable, close any project holding it, and run again.",
+                            ["classMembership"] = relisted?.Fact(),
+                        });
+                    continue;
+                }
                 reason = "exists: a file at this path is never overwritten - it may be the real VI";
+            }
             if (reason is not null)
             {
                 skipped.Add(new JsonObject { ["vi"] = vi.Path, ["reason"] = reason });
@@ -403,15 +435,14 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             selected = [.. doc.Vis];
         else
         {
-            var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
-                                     .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var byQualified = BuildContract.QualifiedIndex(doc);
             selected = [];
             foreach (var name in named)
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
                 if (hit is not { Count: 1 })
                     return Json.Error("badArguments",
-                        $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : "ambiguous - name it by its qualified name")}.",
+                        $"'{name}' in vis is {(hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name))}.",
                         new { name });
                 selected.Add(hit[0]);
             }

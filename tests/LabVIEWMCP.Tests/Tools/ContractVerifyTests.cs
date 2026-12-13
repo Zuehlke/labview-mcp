@@ -1,0 +1,132 @@
+using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Fakes;
+using LabVIEWMcp.Tests.Support;
+using LabVIEWMcp.Tools;
+using Xunit;
+
+namespace LabVIEWMcp.Tests.Tools;
+
+/// <summary>
+/// lvai_check_build_contract mode=verify through the tool, for the selector and the batch:
+/// issue #218 (a qualified name two files share is refused before any export, in either order)
+/// and issue #220 (a repeated label costs only its own VI, not the whole batch).
+/// </summary>
+public sealed class ContractVerifyTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("contractverify").FullName;
+    private const string Err = BuildContract.ErrorClusterType;
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+    }
+
+    private string Root => _dir.Replace("\\", "\\\\");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_shared_qualified_name_is_refused_and_a_path_selects_its_own_file(bool swapped)
+    {
+        var a = """{ "path": "A/Read.vi", "owner": "Device.lvlib", "kind": "existing" }""";
+        var b = """{ "path": "B/Read.vi", "owner": "device.lvlib", "kind": "existing" }""";
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract,
+            $$"""{ "root": "{{Root}}", "vis": [ {{(swapped ? b : a)}}, {{(swapped ? a : b)}} ] }""");
+        await using var server = await LvaiTestServer.StartAsync();
+        var tools = new BuildContractTools(server.Connection);
+
+        var plan = await tools.CheckBuildContractAsync(contract);
+        Assert.False(Res.Bool(plan, "ok"), plan);
+        Assert.Contains("duplicateQualifiedName", plan);
+
+        var byName = await tools.CheckBuildContractAsync(contract, "verify", "Device.lvlib:Read.vi", backend: "pylabview");
+        Assert.Contains("badArguments", byName);
+        Assert.Contains("by its path", byName);
+
+        var byPath = await tools.CheckBuildContractAsync(contract, "verify", "A/Read.vi", backend: "pylabview");
+        var only = Assert.Single(Res.Arr(byPath, "results"));
+        Assert.Equal("A/Read.vi", only!["vi"]!.GetValue<string>());
+        Assert.Equal("notBuilt", only["status"]!.GetValue<string>());
+    }
+
+    /// <summary>The issue's replay: stubs from a valid contract, then a second input `x` on Scale.vi.</summary>
+    [Fact]
+    public async Task A_repeated_label_costs_only_its_own_vi()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        string Leaf(string path, string extraInput = "") => $$"""
+            { "path": "{{path}}", "builder": "{{Path.GetFileNameWithoutExtension(path)}}",
+              "inputs":  [ { "name": "x", "type": "double", "conIdx": 0, "connection": "recommended" },{{extraInput}}
+                           { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+              "outputs": [ { "name": "y", "type": "double", "conIdx": 4, "connection": "recommended" },
+                           { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ] }
+            """;
+        string Contract(string scale) => $$"""
+            { "root": "{{Root}}", "panePattern": 4833, "vis": [ {{scale}}, {{Leaf("Sibling\\\\Sibling.vi")}},
+              { "path": "Caller\\Caller.vi", "builder": "caller", "calls": ["Scale.vi", "Sibling.vi"],
+                "inputs":  [ { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+                "outputs": [ { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
+            """;
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract, Contract(Leaf("Scale\\\\Scale.vi")));
+        await using var server = await LvaiTestServer.StartAsync();
+        var tools = new BuildContractTools(server.Connection);
+
+        var stubs = await tools.GenerateContractStubsAsync(contract);
+        Assert.True(Res.Bool(stubs, "ok"), stubs);
+        var valid = await tools.CheckBuildContractAsync(contract, "verify", backend: "pylabview");
+        Assert.Equal(2, Res.Int(valid, "matched"));
+
+        await File.WriteAllTextAsync(contract, Contract(Leaf("Scale\\\\Scale.vi",
+            """ { "name": "x", "type": "double", "conIdx": 1, "connection": "recommended" },""")));
+        Assert.Contains("duplicateTerminalName", await tools.CheckBuildContractAsync(contract));
+
+        var verify = await tools.CheckBuildContractAsync(contract, "verify", backend: "pylabview");
+        Assert.False(Res.Bool(verify, "ok"), verify);
+        Assert.DoesNotContain("badArguments", verify);
+        Assert.Equal(1, Res.Int(verify, "matched"));
+        Assert.Equal(1, Res.Int(verify, "differs"));
+        Assert.Contains("'x' is 2 terminals in the contract", verify);
+        Assert.Equal(1, Res.Int(verify, "notBuilt"));
+    }
+
+    /// <summary>
+    /// Issue #221 through a real export: a stub whose `Pump in` carries Pump.lvclass matches a
+    /// contract promising Pump.lvclass and differs from one promising Motor.lvclass - both are
+    /// `ref{UDClassInst}`, only the reader's class trailer tells them apart.
+    /// </summary>
+    [Fact]
+    public async Task A_class_terminal_carrying_another_class_differs()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var source = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "add-to-class", "before", "Pump", "Pump.lvclass");
+        Directory.CreateDirectory(Path.Combine(_dir, "Pump"));
+        File.Copy(source, Path.Combine(_dir, "Pump", "Pump.lvclass"));
+
+        string Contract(string cls) => $$"""
+            { "root": "{{Root}}", "panePattern": 4833, "vis": [
+              { "path": "Read Rate.vi", "builder": "rate",
+                "inputs":  [ { "name": "Pump in", "type": "ref{UDClassInst}", "class": "{{cls}}", "conIdx": 0, "connection": "required" },
+                             { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+                "outputs": [ { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ] },
+              { "path": "Main\\Main.vi", "builder": "main", "calls": ["Read Rate.vi"],
+                "inputs":  [ { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+                "outputs": [ { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
+            """;
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract, Contract("Pump\\\\Pump.lvclass"));
+        await using var server = await LvaiTestServer.StartAsync();
+        var tools = new BuildContractTools(server.Connection);
+
+        var stubs = await tools.GenerateContractStubsAsync(contract);
+        Assert.True(Res.Bool(stubs, "ok"), stubs);
+        var same = await tools.CheckBuildContractAsync(contract, "verify", "Read Rate.vi", backend: "pylabview");
+        Assert.True(Res.Bool(same, "ok"), same);
+
+        await File.WriteAllTextAsync(contract, Contract("Motor\\\\Motor.lvclass"));
+        var other = await tools.CheckBuildContractAsync(contract, "verify", "Read Rate.vi", backend: "pylabview");
+        Assert.False(Res.Bool(other, "ok"), other);
+        Assert.Contains("'Pump in' carries Pump.lvclass, promised Motor.lvclass", other);
+    }
+}
