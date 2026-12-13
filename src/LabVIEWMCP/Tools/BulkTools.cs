@@ -2259,17 +2259,40 @@ internal sealed class BulkTools(LvaiConnection connection)
                 targets.Add(target);
         }
 
+        // ONE FOLDER PER CALL, so it goes again: kept only for a failed export that left a file to
+        // inspect, and then named in the answer. A verified export, or one that wrote nothing,
+        // leaves no folder behind - every pylv_apply used to add one to %TEMP% for good.
+        var keep = !ran && File.Exists(exportPath);
+        if (!keep) RemoveVerifyFolder(exportDirectory);
+        SweepVerifyFolders(Path.GetDirectoryName(exportDirectory)!, TimeSpan.FromDays(1));
+
         var step = new JsonObject
         {
             ["step"] = "verify",
             ["ran"] = ran,
             ["errorCode"] = errorCode,
             ["callTargets"] = targets,
-            ["exportPath"] = exportPath,
+            ["exportPath"] = keep ? exportPath : null,
         };
         if (errorMessage is not null)
             step["note"] = "The AIXML export was unavailable. Call targets remain unverified. " + errorMessage;
         return step;
+    }
+
+    private static void RemoveVerifyFolder(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The failed exports kept for inspection go after a day, so they cannot pile up either.</summary>
+    internal static void SweepVerifyFolders(string root, TimeSpan olderThan)
+    {
+        if (!Directory.Exists(root)) return;
+        var cutoff = DateTime.UtcNow - olderThan;
+        foreach (var folder in Directory.EnumerateDirectories(root))
+            if (Directory.GetLastWriteTimeUtc(folder) < cutoff)
+                RemoveVerifyFolder(folder);
     }
 
     private async Task<JsonObject> VerifyStepAsync(string viPath, int timeoutSeconds,

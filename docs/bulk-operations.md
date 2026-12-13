@@ -133,9 +133,14 @@ Closes the active project, extracts the VI with pylabview, runs the operations i
 `VICD` block, and AIXML-exports the result so LabVIEW gets a vote.
 
 When verification is enabled, the verify step reports `ran: true` after a successful export
-produces a fresh, well-formed AIXML document at `exportPath`. Call targets are read from its
-`Call` elements. The execution-state check runs independently of the export and can still report
-a broken VI.
+produces a fresh, well-formed AIXML document in a folder of its own under
+`%TEMP%\LabVIEWMCP\verify`. Call targets are read from its `Call` elements. The execution-state
+check runs independently of the export and can still report a broken VI.
+
+The folder is removed again after a verified export and after one that wrote nothing; only a
+FAILED export that left a file is kept, named in `exportPath`, and such folders go after a day
+(`SweepVerifyFolders`). Until 2026-12-13 every `pylv_apply` left its folder behind (issue #215's
+fix introduced one per call; before that one fixed file per VI name was overwritten).
 
 **The strip is not optional and has no switch.** A VI converted while its callees were loaded
 carries compiled code, and pylabview copies it through unparsed — so after any edit LabVIEW runs the
