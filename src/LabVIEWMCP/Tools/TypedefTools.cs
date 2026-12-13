@@ -705,7 +705,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             }
 
             var first = await Run(EnumerateOnly);
-            if (first is null) return null;
+            if (first is null || SweepCoverage(first, EnumerateOnly) is not null) return null;
 
             var nodes = Nodes(first, subViName: null);
 
@@ -718,6 +718,8 @@ internal sealed class TypedefTools(LvaiConnection connection)
             foreach (var (name, index) in nodes)
             {
                 if (await Run(index) is not { } values) continue;
+                // a cut read proves nothing about the terminals it missed: unknown, as above
+                if (SweepCoverage(values, index) is not null) return null;
 
                 var names = StringArray(values, "terminal names");
                 var flags = BoolArray(values, "coercion dots");
@@ -951,6 +953,12 @@ internal sealed class TypedefTools(LvaiConnection connection)
                     "answer follows.",
                     new JsonObject { ["run"] = JsonNode.Parse(first) });
 
+            if (SweepCoverage(firstValues, EnumerateOnly) is { } cutEnumeration)
+                return Json.Error("sweepIncomplete",
+                    $"The helper's enumeration was cut short in every retry - {cutEnumeration} - so NOTHING " +
+                    "can be concluded about this VI, in particular not that it is clean.",
+                    new JsonObject { ["run"] = JsonNode.Parse(first), ["retriedRuns"] = retriedRuns });
+
             var matched = Nodes(firstValues, subViName);
             if (subViName is { Length: > 0 } && matched.Count == 0)
                 return Json.Error("subViNotOnDiagram",
@@ -1043,6 +1051,28 @@ internal sealed class TypedefTools(LvaiConnection connection)
     }
 
     /// <summary>
+    /// The typedef repair a coerced file-route terminal needs, or null. A binding repairs only a
+    /// source feeding a terminal that IS a typedef (`sinkTypedef`) and is not bound to that typedef
+    /// already: an I32 control into a plain DBL input is a real conversion, and the repair named
+    /// for it until 2026-12-13 sent an agent at a tool that replaces the control and saves the VI
+    /// (issue #232).
+    /// </summary>
+    internal static string? FileDotRepair(JsonObject source, string? sinkTypedef)
+    {
+        if (sinkTypedef is not { Length: > 0 }) return null;
+        var sinkCtl = sinkTypedef.Split(':')[^1];
+        if ((string?)source["ctl"] is { Length: > 0 } bound &&
+            string.Equals(Path.GetFileName(bound), sinkCtl, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return (string?)source["kind"] switch
+        {
+            "Constant" => "lvai_bind_typedef_constants",
+            "Control" => "lvai_bind_pane_typedef",
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// Why the saved dots may not be what LabVIEW draws now, or null: a callee whose connector pane
     /// changed since the VI was saved (or could not be read) - LabVIEW loads the caller against
     /// the callee as it is, and draws the dots for that.
@@ -1097,15 +1127,18 @@ internal sealed class TypedefTools(LvaiConnection connection)
                     ["coercionDot"] = dot,
                 };
                 if (variant) terminal["intoVariant"] = true;
+                if (dot && !variant && (string?)t["sinkTypedef"] is { Length: > 0 } sinkTypedef)
+                    terminal["sinkTypedef"] = sinkTypedef;
                 if (dot && !variant && t["source"] is JsonObject source)
                 {
                     terminal["source"] = source.DeepClone();
-                    terminal["repair"] = (string?)source["kind"] switch
-                    {
-                        "Constant" => "lvai_bind_typedef_constants",
-                        "Control" => "lvai_bind_pane_typedef",
-                        _ => null,
-                    };
+                    if (FileDotRepair(source, (string?)t["sinkTypedef"]) is { } repair)
+                        terminal["repair"] = repair;
+                    else
+                        terminal["conversion"] = (string?)t["sinkTypedef"] is { Length: > 0 }
+                            ? "The source is already bound to the terminal's typedef, or is no constant or control: " +
+                              "binding it repairs nothing."
+                            : "A real conversion into a terminal that is no typedef - no typedef binding removes it.";
                 }
                 terminals.Add(terminal);
             }
@@ -1137,8 +1170,10 @@ internal sealed class TypedefTools(LvaiConnection connection)
                         ? $"Nothing to repair. The {intoVariant} dot(s) there are on VARIANT inputs (marked " +
                           "intoVariant) - an ordinary conversion into a Variant, which no typedef binding changes."
                         : "No coercion dot on any subVI call terminal. Nothing to repair."
-                    : $"{coerced} terminal(s) are coerced. Each names its `source` and the `repair` for it " +
-                      "(read from the file: what is wired into the terminal).",
+                    : $"{coerced} terminal(s) are coerced. Each names its `source` (read from the file: what " +
+                      "is wired into the terminal). Where the terminal is a typedef (`sinkTypedef`) it names " +
+                      "the `repair` that binds the source; any other dot is a real conversion (`conversion`) " +
+                      "that no typedef binding removes.",
         };
         if (coerced > 0) result["repairs"] = Repairs();
         return Json.Document(result);
@@ -1161,7 +1196,29 @@ internal sealed class TypedefTools(LvaiConnection connection)
     internal static bool SweepRunRead(JsonObject? values, int nodeIndex) =>
         values is not null && (nodeIndex == EnumerateOnly
             ? Nodes(values, subViName: null).Count > 0
-            : (Value(values, "subvi found") ?? "").Length > 0);
+            : (Value(values, "subvi found") ?? "").Length > 0) && SweepCoverage(values, nodeIndex) is null;
+
+    /// <summary>
+    /// Why one sweep run read LESS than it found, or null: the helper reports how many calls the
+    /// traversal returned (`call count`) and how many pane slots the call has (`terminal count`),
+    /// and the loops' outputs must hold that many. A run whose VI reference was closed while its
+    /// loops still read answered 7, 6 and 0 of 12 terminals - and `clean` (issue #228). A helper
+    /// built before those indicators existed reports neither, and nothing is checked.
+    /// </summary>
+    internal static string? SweepCoverage(JsonObject? values, int nodeIndex)
+    {
+        if (values is null) return null;
+        static int? Count(JsonObject v, string name) =>
+            int.TryParse(Value(v, name), System.Globalization.NumberStyles.Integer,
+                         System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+        var seen = StringArray(values, "subvis seen").Count;
+        if (Count(values, "call count") is { } calls && seen < calls)
+            return $"the enumeration read {seen} of the {calls} subVI calls LabVIEW listed";
+        if (nodeIndex != EnumerateOnly && (Value(values, "subvi found") ?? "").Length > 0 &&
+            Count(values, "terminal count") is { } slots && StringArray(values, "terminal names").Count < slots)
+            return $"the call's terminals were read for {StringArray(values, "terminal names").Count} of its {slots} pane slots";
+        return null;
+    }
 
     /// <summary>
     /// Turn the per-subVI helper runs into this tool's answer. Separated from the RPC work so the
@@ -1220,7 +1277,15 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 ["terminals"] = terminals,
             };
 
-            if (values is null || found.Length == 0)
+            if (values is not null && found.Length > 0 && SweepCoverage(values, nodeIndex) is { } cut)
+            {
+                // a cut read is no negative result: the terminals it did not reach may carry dots
+                failed++;
+                call["coverage"] = "incomplete";
+                call["note"] = $"The sweep read less than the call has - {cut} - in every retry, so this " +
+                               "call is NOT shown to be free of dots.";
+            }
+            else if (values is null || found.Length == 0)
             {
                 failed++;
                 call["note"] = values is null

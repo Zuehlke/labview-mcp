@@ -968,6 +968,20 @@ def link_target_text(path, caller_file):
     return "\\".join(comps)
 
 
+def ctl_beside(link_path, vi_file):
+    """The same-named .ctl BESIDE the VI, for a typedef link whose target is not there, or None. A
+    link whose target moved resolves so as LabVIEW loads it: Write Drink Type.vi (a fixture copied
+    out of its project) links ..\\..\\TypeDefs\\Drink Type.ctl, and VI Server's Typedef:Path
+    answered the Drink Type.ctl next to it (measured 2026-12-05). typedef_links_by_uid (the path
+    an export names) and TypedefLinks (the type it reads) both use it, so the path and the
+    definition always come from the SAME file - until 2026-12-13 only the path did, and a
+    verification compared the sibling's path with the embedded copy's items (issue #226)."""
+    if not vi_file or not link_path:
+        return None
+    beside = os.path.join(os.path.dirname(vi_file), os.path.basename(link_path))
+    return beside if os.path.isfile(beside) else None
+
+
 def typedef_links_by_uid(main, vi_file):
     """Heap uid -> absolute .ctl path of every TYPEDEF instance the VI links (TDCC in LIfp and
     LIbd): a link's LinkOffsetList names the uids of the objects bound to it - 0x78 = 120 for a
@@ -989,14 +1003,8 @@ def typedef_links_by_uid(main, vi_file):
                 continue
             if kind == 0 and len(comps) > 1 and len(comps[0]) == 1:
                 path = comps[0] + ":\\" + "\\".join(comps[1:])
-            if not os.path.isfile(path) and vi_file:
-                # a link whose target moved resolves, as LabVIEW loads it, to the same-named .ctl
-                # BESIDE the VI: Write Drink Type.vi (a fixture copied out of its project) links
-                # ..\..\TypeDefs\Drink Type.ctl, and VI Server's Typedef:Path answered the
-                # Drink Type.ctl next to it (measured 2026-12-05)
-                beside = os.path.join(os.path.dirname(vi_file), os.path.basename(path))
-                if os.path.isfile(beside):
-                    path = beside
+            if not os.path.isfile(path):
+                path = ctl_beside(path, vi_file) or path
             for off in tdcc.findall("LinkOffsetList/Offset"):
                 try:
                     out[str(int(off.text, 16))] = os.path.normpath(path)
@@ -1168,7 +1176,10 @@ class TypedefLinks:
         key = tuple(names)
         if key not in self._files:
             path = self._link(names)
-            self._files[key] = (path, link_file(path, self.file_path) if path is not None else None)
+            f = link_file(path, self.file_path) if path is not None else None
+            if f is None and path is not None:
+                f = ctl_beside(link_target_text(path, self.file_path), self.file_path)
+            self._files[key] = (path, f)
         return self._files[key]
 
     def _prefetch(self, bundle):
@@ -3110,8 +3121,11 @@ class Reader:
             # the COERCION DOT LabVIEW saved on this terminal: term objFlags 0x40000 (with dsw
             # 1024/2048 on its dco) - the composer writes it as LabVIEW does (call_input_dot)
             inner = aixml2vi.typedef_inner(tree)
+            # the typedef the TERMINAL is, the callee's file first: only such a sink has a .ctl a
+            # coerced source can be bound to (issue #232)
+            sink_td = disk[i][3] if disk is not None and disk.get(i) is not None else typedef_name(tree)
             terms.append((i, name, bool(out), bool(int(term.findtext("objFlags") or 0) & 0x40000),
-                          inner is not None and inner.get("Type") == "LVVariant"))
+                          inner is not None and inner.get("Type") == "LVVariant", sink_td))
             self.term_owner[term.get("uid")] = (el, name, not out)
         if disk is not None:
             add_gained(None)
@@ -5130,13 +5144,19 @@ def write_coercion_dots(reader, root, path):
     for el, terms in reader.call_terms:
         sources = {n: net.split(".")[0] for n, net in aixml2vi.pairs(el.get("inputs")) if net}
         entry = {"uid": el.get("uid"), "subVi": el.get("target") or "?", "terminals": []}
-        for slot, name, out, dot, variant in terms:
+        for slot, name, out, dot, variant, sink_td in terms:
             t = {"terminal": name, "paneSlot": slot, "output": out, "coercionDot": dot}
             if dot and variant:
                 t["intoVariant"] = True
+            if dot and sink_td:
+                t["sinkTypedef"] = sink_td
             src = by_uid.get(sources.get(name)) if not out else None
             if dot and src is not None:
                 t["source"] = {"kind": src.tag, "name": src.get("_name") or src.get("target") or ""}
+                if src.get("ctl"):
+                    # the typedef the source is bound to (set_typedef_ctls): bound to the sink's
+                    # own .ctl, binding it again repairs nothing
+                    t["source"]["ctl"] = aixml2vi.unescape(src.get("ctl"))
             entry["terminals"].append(t)
         finding = reader.subvi_findings.get(el.get("uid"))
         if finding is not None:
@@ -5164,6 +5184,12 @@ def main(argv):
     FULL_LINK_CHECK = "--full-link-check" in argv or \
         os.environ.get("LABVIEWMCP_FULL_LINK_CHECK", "").strip().lower() in ("1", "true", "on", "yes")
     argv = [a for a in argv if a != "--full-link-check"]
+    if FULL_LINK_CHECK:
+        # a full check reads every linked file AGAIN: its cache entries live for this one read.
+        # Path, size and write time can be equal for two different files - a callee replaced with
+        # its time kept - and the resident worker then answered the old pane in full mode while a
+        # fresh process saw the new one (issue #227). The by-date entries stay: they rest on times.
+        linkcache.drop_full_check_entries()
     LINK_STATS.update(read=set(), skippedByDate=set())
     src = argv[0]
     tmp = None

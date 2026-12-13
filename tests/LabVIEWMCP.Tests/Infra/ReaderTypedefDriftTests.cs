@@ -168,4 +168,39 @@ public sealed class ReaderTypedefDriftTests
         Assert.Equal(new Dictionary<string, string> { ["Account Manager.lvlib:" + Deposit] = "unresolved" }, Findings(text));
         Assert.Contains("double.Amount", TypeOf(Vi(text), "Deposit Argument"));
     }
+
+    /// <summary>
+    /// Issue #226: a typedef link whose .ctl moved resolves, as LabVIEW loads it, to the same-named
+    /// .ctl BESIDE the VI. The export named that sibling in ctl= but read the TYPE from the embedded
+    /// copy and reported the link unresolved - so a contract verify passed the stale items and
+    /// failed the sibling's. Path and definition now come from the same file. Mode Name.vi links
+    /// ..\Types\Mode.ctl (Off, Voltage, Current); the sibling Mode.ctl defines Off, Stop.
+    /// </summary>
+    [Fact]
+    public async Task A_typedef_resolved_beside_the_vi_gives_the_path_and_the_type_of_that_file()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        var folder = Path.Combine(Path.GetTempPath(), "typedef-beside-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(Path.Combine(folder, "F"));
+        try
+        {
+            var fixtures = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures");
+            File.Copy(Path.Combine(fixtures, "bind-typedef", "composed", "F", "Mode Name.vi"), Path.Combine(folder, "F", "Mode Name.vi"));
+            File.Copy(Path.Combine(fixtures, "reader", "issue136-enum", "Mode.ctl"), Path.Combine(folder, "F", "Mode.ctl"));
+            var output = Path.Combine(folder, "out.xml");
+            var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                                               [Path.Combine(folder, "F", "Mode Name.vi"), output, "--full-link-check"], 300, default);
+            Assert.True(run.ExitCode == 0 && File.Exists(output), run.StdErr + run.StdOut);
+
+            var text = File.ReadAllText(output);
+            var mode = Vi(text).Descendants("Control").Single(c => (string?)c.Attribute("_name") == "Mode");
+            Assert.Equal("uint16{Off,Stop}", (string?)mode.Attribute("type"));
+            Assert.EndsWith(@"F\5CMode.ctl", (string?)mode.Attribute("ctl"));
+            Assert.Equal("drift", Findings(text)["Mode.ctl"]);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
 }

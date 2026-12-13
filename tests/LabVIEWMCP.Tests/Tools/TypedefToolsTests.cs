@@ -316,6 +316,40 @@ public class TypedefToolsTests
         Assert.True(TypedefTools.SweepAttempts >= 3);
     }
 
+    /// <summary>
+    /// Issue #228: a run whose loops were cut - fewer calls than the traversal listed, fewer
+    /// terminal names than the call has pane slots - is retried like an empty one, and a cut
+    /// read that survives every retry fails its call: never `clean`. A helper without the count
+    /// indicators is read as before.
+    /// </summary>
+    [Fact]
+    public void ACutSweepRunIsRetriedAndNeverClean()
+    {
+        var cutEnumeration = new JsonObject
+        {
+            ["subvis seen"] = Array("String", "Calibrate.vi"),
+            ["call count"] = Scalar("I32", "2"),
+        };
+        Assert.NotNull(TypedefTools.SweepCoverage(cutEnumeration, TypedefTools.EnumerateOnly));
+        Assert.False(TypedefTools.SweepRunRead(cutEnumeration, TypedefTools.EnumerateOnly));
+        cutEnumeration["call count"] = Scalar("I32", "1");
+        Assert.True(TypedefTools.SweepRunRead(cutEnumeration, TypedefTools.EnumerateOnly));
+
+        var names = new[] { "Profile", "", "", "Result", "", "", "", "" };
+        var cutNode = JsonNode.Parse(DotsRun(names, ["0", "0", "0", "0", "0", "0", "0", "0"]))!["values"]!.AsObject();
+        cutNode["terminal count"] = Scalar("I32", "12");
+        Assert.False(TypedefTools.SweepRunRead(cutNode, 0));
+
+        var run = new JsonObject { ["errorCode"] = 0, ["values"] = cutNode.DeepClone() }.ToJsonString();
+        var result = Dots(("Calibrate.vi", 0, run));
+        Assert.False((bool)result["clean"]!);
+        Assert.False((bool)result["ok"]!);
+        Assert.Equal("incomplete", (string?)result["calls"]![0]!["coverage"]);
+
+        var old = JsonNode.Parse(DotsRun(names, ["0", "0", "0", "0", "0", "0", "0", "0"]))!["values"]!.AsObject();
+        Assert.Null(TypedefTools.SweepCoverage(old, 0));
+    }
+
     private static JsonObject Array(string element, params string[] vals)
     {
         var xml = $"<Array>\r\n  <Name>a</Name>\r\n  <Dimsize>{vals.Length}</Dimsize>\r\n" +

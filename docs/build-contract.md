@@ -149,6 +149,14 @@ result for the VIs that had none; the plan names the contract case as `duplicate
 its path", before any export); a path selects its own file. Until 2026-12-13 (issue #218) every
 qualified lookup took the FIRST entry, so the contract's order chose which file verify read.
 
+**A literal path is matched BEFORE `\3A` is decoded** (2026-12-13, issue #229). `Meter.lvlib\3ARead.vi`
+is a Windows path whose separator and the file name's first two characters spell AIXML's escaped
+colon: decoded first, it selected the entry `Meter.lvlib:Read.vi` (`A/Read.vi`) in silence. Now a
+selector - or a `calls` entry - containing `\3A` that is the path of one entry and, decoded, the
+qualified name of ANOTHER resolves to both and is refused as ambiguous ("write a path with '/' or a
+qualified name with ':'"); one that only one reading matches selects that entry (the literal
+spelling alone was refused before).
+
 A missing `connection` in the export counts as `required`, as LabVIEW reads it. A `supplied` VI,
 or one with no terminals in the contract, is only checked for existence. With `vis` given, a VI
 that is not built yet fails the gate. Without it, an unbuilt VI is listed and belongs to a later

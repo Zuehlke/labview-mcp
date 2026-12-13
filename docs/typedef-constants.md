@@ -277,6 +277,26 @@ The terminal is still found by `Name`.
 subVI call was examined" on every run. The index is now a position in the traverse's `References`,
 enumerated and used in the same pass as before.
 
+**CLOSE REFERENCE WAITS FOR BOTH LOOPS, AND A CUT SWEEP IS NO CLEAN ONE** (2026-12-13, issue #228).
+The helper's `Close Reference` took its error from the traversal alone, so nothing ordered it after
+the two loops that read the calls and their terminals: 20 serial runs on an unchanged caller with
+12 assigned terminals answered 12 (13 times), 7, 6 and 0 - every one `clean`, the last with one call
+and no terminal. Close Reference now takes `Merge Errors` of the traversal and both loops' last
+errors. The helper also reports `call count` (Traverse's `# of Refs`) and `terminal count` (the size
+of `Terminals[]`), and `SweepCoverage` compares them with what the loops returned: a cut run is
+retried like an empty one, a call still cut after every retry fails (`coverage: "incomplete"`,
+`ok`/`clean` false), and a cut enumeration answers `sweepIncomplete`. Not a slot count from the
+names: a sparse pane has unassigned slots, which come back nameless and still count. The issue's
+reporter measured a private variant with the close ordered after both loops at 12/12 coverage; the
+scheduling mechanism is not confirmed. A helper built before these indicators is checked as before.
+MEASURED here on LabVIEW 2026 the same day, a composed caller with two calls (Sub.vi 6 terminals,
+AddBias.vi 4), ten serial `route: "labview"` sweeps each with a fresh LabVIEW: the old helper read
+all 10 terminals every time but needed 10 retried runs (empty reads) over the ten sweeps; the new
+helper 0 retries, about 1 s a sweep - and 0 again on the same caller loaded BROKEN (a required
+`error in` unwired). One earlier run on that broken caller left LabVIEW deadlocked (no dialog, no
+CPU) on the fifth sweep, after LabVIEW logged the caller "going from good to bad after compiling";
+it did not recur in those 30 sweeps, and its cause is not known.
+
 **`{LV.SubVI} Terminals[]` is indexed by connector pane SLOT, not by terminal.** On pattern 4833 it
 is sixteen entries; a measured five-terminal call occupied slots **0, 4, 9, 11, 15** and left eleven
 nameless. Counting the nameless ones reports a five-terminal call as sixteen clean terminals.
@@ -318,6 +338,31 @@ The file says what LabVIEW drew AT THE LAST SAVE. The default steps aside for La
 - `viModifiedInMemory` - LabVIEW holds the VI with unsaved changes (one held unchanged is the file);
 - `readerFailed`, `readerMissing`.
 `route: "labview"` is the sweep of §4; `LABVIEWMCP_COERCION_READ=labview` makes it the default again.
+
+**The composer compares typedef IDENTITY, and a `ctl=` source is the typedef it is bound to**
+(2026-12-13, issues #230 and #231). `call_input_dot` compared only typedef-ness, and read a
+Constant or Control composed BOUND by `ctl=` as its plain type - the binding happens after the
+wiring. So a constant bound to exactly the typedef its callee terminal expects carried a dot LabVIEW
+does not draw, and a Gain.ctl wire into a Bias.ctl input, or a bound constant into a plain DBL
+input, carried none where LabVIEW draws one - an extra dot on one call hid a missing one on the
+next. Now the wire of a bound source carries its TypeDef (`net_bound`, read only by the dot), and
+two typedefs with different qualified names coerce (`dsw` 1024 as for plain-into-typedef; that case's
+`dsw` was not measured apart - the file route reads the bit). The issue's LabVIEW columns, as the
+regression tests assert them, and LabVIEW's sweep answered the same slots as the file route on all
+seven composed callers before any LabVIEW save (measured here 2026-12-13): bind-typedef's Sub.vi (`Config in` slot 0, `Gain` slot 5) - plain 0
+and 5, Config bound 5, Gain bound 0, both bound none; a Gain.ctl constant into a Bias.ctl input a
+dot, into a Gain.ctl input none, into a plain double a dot. A source composed plain because its
+binding went to LabVIEW's Replace (`typedefNotBound`) is still read as plain; that Replace saves
+the VI through LabVIEW, which writes the dots again.
+
+**A `repair` only where the terminal IS a typedef** (2026-12-13, issue #232). Every coerced input
+with a Constant or Control source named a binding repair, so an I32 control into a plain DBL input
+- a real conversion - sent an agent at `lvai_bind_pane_typedef`, which replaces the control and
+saves the VI. The reader now writes the terminal's typedef (`sinkTypedef`, the callee's file first)
+and a bound source's `ctl`; the repair is named only for a typedef terminal whose source is not
+bound to that `.ctl` already, and every other dot says `conversion` instead. The dot and its
+`source` stay. `CoercionDotsFileRouteTests` asserted the constant repair for an int32 into a plain
+double until that day.
 The file route treats a diagram with no call as LabVIEW's does: `ok`, not `clean`.
 
 ## 5. Repairing them — `lvai_bind_typedef_constants`

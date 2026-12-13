@@ -1848,6 +1848,14 @@ def wire_mismatch(src, want):
     return a != b
 
 
+def typedef_qualified_name(tree):
+    """The qualified name of the typedef a type IS (its Label children, `Lib.lvlib:Gain.ctl`), or
+    None for a plain type or a typedef that carries no name."""
+    if tree is None or tree.get("Type") != "TypeDef":
+        return None
+    return ":".join(l.get("Text") or "" for l in tree.findall("Label")) or None
+
+
 def call_input_dot(wired, want):
     """The `dsw` of the coercion dot LabVIEW draws where a wire of type `wired` feeds a subVI input
     of type `want`, or None for no dot. A PLAIN value into a TYPEDEF terminal: 1024 (NI's
@@ -1861,6 +1869,12 @@ def call_input_dot(wired, want):
     if wired is None or want is None:
         return None
     if (want.get("Type") == "TypeDef") != (wired.get("Type") == "TypeDef"):
+        return 1024
+    a_name, b_name = typedef_qualified_name(wired), typedef_qualified_name(want)
+    if a_name and b_name and a_name.lower() != b_name.lower():
+        # one typedef into ANOTHER: LabVIEW draws the dot as on a plain value into a typedef
+        # (a Gain.ctl wire into a Bias.ctl input, issue #231); the dsw of this case was not
+        # measured apart, and the file route reads the dot's bit, not the dsw
         return 1024
     a, b = typedef_inner(wired), typedef_inner(want)
     if a is None or b is None:
@@ -3115,6 +3129,10 @@ class Composer:
         self.used_uids = set(lvheap.all_uids(self.fp)) | set(lvheap.all_uids(self.bd))
         self.ends = {}               # (aixml uid, terminal) -> (heap term uid, Diagram)
         self.net_type = {}           # net -> inlined type tree (unlabelled)
+        # net -> the TypeDef a Control or Constant with ctl= is composed BOUND to: its wire carries
+        # that typedef, which only the coercion dot of a Call input reads (call_input_dot) - the
+        # net's own type stays as it was for every other consumer (issues #230, #231)
+        self.net_bound = {}
         # (what, net, wanted type tree) for a sink whose type is FIXED - judged after wiring,
         # when every net's type is known (check_wiring); and faults found while composing
         self.sink_checks = []
@@ -4510,6 +4528,8 @@ class Composer:
             for _, net in pairs(el.get("outputs")):
                 if net:
                     self.net_type[net] = type_tree(aixml_type)
+                    if bound is not None:
+                        self.net_bound[net] = bound
         self.report.append("%s %r <- %s" % (el.tag, name, src))
 
     def _callee_terminal(self, call_el, tname):
@@ -4755,6 +4775,8 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = type_tree(aixml_type, constant=True)
+                if bound is not None:
+                    self.net_bound[net] = bound
         if _CLASS_CTX["names"]:
             self._class_const_links(term, ddo, _CLASS_CTX["names"])
         self.report.append("Constant %r <- %s" % (name, src))
@@ -8426,7 +8448,7 @@ class Composer:
             # its OWN name: as `src` it overwrote the part's source, and the report line below
             # printed a wire type (`<Element 'TypeDesc' at 0x...>`) or `None` as where the Call
             # came from - reported by the pump-station cold build, 2026-11-01
-            wired = self.net_type.get(net) if net else None
+            wired = (getattr(self, "net_bound", {}).get(net) or self.net_type.get(net)) if net else None
             t, want = by_dir["in"][tname]
             dot = call_input_dot(wired, want)
             if dot is not None:

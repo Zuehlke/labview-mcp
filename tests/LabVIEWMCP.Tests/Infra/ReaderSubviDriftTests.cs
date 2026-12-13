@@ -152,4 +152,51 @@ public sealed class ReaderSubviDriftTests
         Assert.Equal("drift", Assert.Single(Findings(full!)).Status);
         Assert.Equal(["error out", "timed out?", "New Balance", "Success"], Terminals(full!).Outputs);
     }
+
+    /// <summary>
+    /// Issue #227: the resident worker keeps the callee panes it read (linkcache) keyed by path,
+    /// write time and size - and a callee REPLACED with its size and time kept is the same key. A
+    /// full link check then answered the old pane in the worker while a fresh process read the new
+    /// one. Here the worker's cache is handed exactly that stale entry - a pane with no terminals,
+    /// under the callee's true key - before a full check: the check must read the file again.
+    /// </summary>
+    [Fact]
+    public async Task A_full_link_check_reads_a_callee_again_whose_cache_key_did_not_change()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        var root = Path.Combine(Path.GetTempPath(), "subvi-drift-" + Guid.NewGuid().ToString("n")[..8]);
+        try
+        {
+            foreach (var file in Directory.GetFiles(FixtureDirectory, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(root, Path.GetRelativePath(FixtureDirectory, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+            var probe = Path.Combine(root, "stale_cache_probe.py");
+            await File.WriteAllTextAsync(probe, """
+                import os, sys
+                sys.path.insert(0, sys.argv[1])
+                import linkcache, vi2aixml
+                caller, callee, out = sys.argv[2:5]
+                st = os.stat(callee)
+                key = (os.path.normcase(os.path.abspath(callee)), st.st_mtime_ns, st.st_size, True)
+                linkcache.CALLEE_PANES[key] = ({}, None)
+                vi2aixml.main([caller, out, "--full-link-check"])
+                """);
+            var output = Path.Combine(root, "out.xml");
+            var run = await PyLabview.RunAsync(setup.Bundle, probe,
+                [setup.ComposerDirectory, Path.Combine(root, "Controller", "Deposit Amount.vi"),
+                 Path.Combine(root, "Libraries", "Account Manager", "Deposit.vi"), output], 300, default);
+            Assert.True(run.ExitCode == 0 && File.Exists(output), run.StdErr + run.StdOut);
+
+            var text = await File.ReadAllTextAsync(output);
+            Assert.Empty(Findings(text));
+            Assert.Equal(["error out", "timed out?", "New Balance"], Terminals(text).Outputs);
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
 }
