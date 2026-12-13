@@ -1958,6 +1958,43 @@ def plain(tree):
     return t
 
 
+def enum_type(tree):
+    """A primitive's own enum type from its part: no label, the items without pylabview's
+    indentation (issue #223)."""
+    t = lvheap.strip_label(tree)
+    for e in t.iter():
+        e.tail = None
+        if e.tag != "EnumLabel":
+            e.text = None
+    return t
+
+
+def enum_sig(tree):
+    """An enum's shape WITH its items - type_sig drops them: a wire carrying the same items
+    into a fixed enum terminal is no coercion, a plain U16 or another enum is."""
+    t = enum_type(typedef_inner(tree))
+    for e in t.iter():
+        for k in [k for k in e.attrib if k == "Label" or k.startswith("ref.")]:
+            del e.attrib[k]
+    return ET.tostring(t)
+
+
+def coercion_dot(term):
+    """MEASURED on NI's Continuous Decimating.vi: a coerced input terminal carries objFlags bit
+    0x40000 - the coercion dot - with dsw 1024 on its dco."""
+    f = term.find("objFlags")
+    if f is None:
+        f = ET.Element("objFlags")
+        term.insert(0, f)
+    f.text = str(int(f.text or 0) | 0x40000)
+    dco = term.find("dco")
+    dsw = dco.find("dsw")
+    if dsw is None:
+        dsw = ET.Element("dsw")
+        dco.insert(list(dco).index(dco.find("typeDesc")) + 1, dsw)
+    dsw.text = "1024"
+
+
 def numeric_join(types):
     """The type LabVIEW coerces mixed numeric inputs to: the widest representation wins.
     Non-numeric groups are returned as the first member - they are not coerced."""
@@ -5271,6 +5308,17 @@ class Composer:
     # palette functions that are XNODES, with the subVI that does their work - kept equal to
     # AixmlCheck.XNodeCallRoutes (Match Regular Expression: measured 2026-11-11, the Call runs)
     XNODE_CALL_ROUTES = {"Match Regular Expression": "Match Regular Expression_Execute.vi"}
+    # (primResID, parmIndex) of every input that is a FIXED MODE ENUM - `operation (0:open)`,
+    # `byte order`, `from (0:start)` - whose items come from its part (issue #223). Exactly the
+    # enum inputs whose items occur ONCE in their part; an enum on SEVERAL terminals of one part
+    # (Select's t, f and output, Coerce To Type's) is the donor's DATA, not the node's own type.
+    # ComposerFixedEnumTests holds this list and the parts together after a re-harvest.
+    FIXED_ENUM_INPUTS = frozenset({
+        ("1084", "10"), ("1164", "9"), ("1165", "9"), ("1355", "4"), ("1600", "4"), ("1716", "7"),
+        ("1731", "6"), ("1733", "10"), ("1734", "10"), ("2010", "1"), ("2012", "7"), ("2012", "9"),
+        ("2012", "10"), ("2021", "10"), ("2022", "7"), ("2025", "9"), ("2033", "9"), ("2159", "7"),
+        ("24135", "5"), ("8014", "9"), ("8050", "9"), ("8050", "10"), ("8051", "9"), ("8054", "9"),
+        ("8054", "10"), ("8057", "6"), ("8072", "5"), ("8073", "5"), ("8078", "9")})
     PRIM_MODES = {"In Range and Coerce": ("includeHigh", "includeLow", "aggregate"),   # name -> mode attributes add_node writes
                   "Read from Text File": ("readLines", "convertEol"),
                   "Write to Text File": ("convertEol",),
@@ -5460,6 +5508,17 @@ class Composer:
             if self.term_names.get((rid, term_slot(t.find("dco"), prim.get("class")))) in \
                     ("error in (no error)", "error in", "error out"):
                 canon[i] = b"error terminal %d" % i
+        # A FIXED MODE ENUM is the terminal's own type, not a member of any group: plain() made
+        # Open/Create/Replace File's `operation` (6 items) and `access` (3 items) both a U16,
+        # so they shared a group - unwired, both came out U16 and Create Constant made a number;
+        # with only `operation` wired, `access` took its six items (issue #223).
+        fixed = {}
+        for i, t in enumerate(terms):
+            if (rid, term_slot(t.find("dco"), prim.get("class"))) in self.FIXED_ENUM_INPUTS \
+                    and lvheap.strip_label(donor_types[i]).find("EnumLabel") is not None:
+                fixed[i] = enum_type(donor_types[i])
+                donor[i] = new_types[i] = fixed[i]
+                canon[i] = b"fixed enum %d" % i
         wired_in = {}
         for tname, net in ins:
             if net and net in self.net_type:
@@ -5656,19 +5715,15 @@ class Composer:
             if i in scalar_into_compound:
                 continue
             if i in wired_in and ET.tostring(joined[i]) != ET.tostring(new_types[i]):
-                f = t.find("objFlags")
-                if f is None:
-                    f = ET.Element("objFlags")
-                    t.insert(0, f)
-                f.text = str(int(f.text or 0) | 0x40000)
-                dco = t.find("dco")
-                dsw = dco.find("dsw")
-                if dsw is None:
-                    dsw = ET.Element("dsw")
-                    dco.insert(list(dco).index(dco.find("typeDesc")) + 1, dsw)
-                dsw.text = "1024"
+                coercion_dot(t)
             elif i not in wired_in:
                 new_types[i] = joined[i]
+        # A fixed enum keeps its own type wired or not; anything but the same items (a plain U16,
+        # another enum) wears a coercion dot, as on a node LabVIEW placed (issue #223)
+        for i, ft in fixed.items():
+            if i in wired_in and enum_sig(new_types[i]) != enum_sig(ft):
+                coercion_dot(terms[i])
+            new_types[i] = ft
         # An OUTPUT of another donor type follows the input's ARRAY SHAPE: Not A Number/Path/
         # Refnum? cut from a matrix example answers an array of booleans, and with a scalar wired
         # in LabVIEW answers one boolean. The output keeps its element type and loses (or gains)
