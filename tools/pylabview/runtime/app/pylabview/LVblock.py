@@ -5764,9 +5764,9 @@ class TypeDescListBase(CompleteBlock):
 
     def prepareRSRCTopTypesList(self, section, section_num):
         data_buf = b''
-        data_buf += int(len(section.topLevel)).to_bytes(2, byteorder='big')
+        data_buf += LV.prepareVariableSizeFieldU2p2(len(section.topLevel))
         for i, val in enumerate(section.topLevel):
-            data_buf += int(val).to_bytes(2, byteorder='big')
+            data_buf += LV.prepareVariableSizeFieldU2p2(val)
         return data_buf
 
     def exportXMLTypeDescList(self, section_elem, section_num, section, fname_base):

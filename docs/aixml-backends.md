@@ -147,6 +147,42 @@ loaded a composed file yet (`NotLoadedNote`); the same note comes with a project
 the 2015 comparison. Below 2015 the composer still writes its own version, which that LabVIEW
 refuses with Error 1125.
 
+**THE EVENT TYPE ENUM IS WRITTEN AS THE TARGET'S, since 2026-12-13 (issue #212).** vi.lib's
+`lveventtype.ctl` - the `Type` of every event data cluster, the event specs of the Event
+Structure's `GetHandledEvents`/`SetHandledEvents` Invoke Nodes, the `Event Type` of Flush Event
+Queue (prim 2135) - is embedded in six parts (18 copies, `control-events.json` included), all cut
+from LabVIEW 2026 with 68 items. LabVIEW 2025 Q3 (25.3.7) has 67: no `URL Change?` (index 65). A
+reporter composed the issue's one-node probe for 2025 and LabVIEW 2025 broke it with `Bad linkage
+to method information`; with parts harvested from 2025's own copy of the same example, which
+differed by that one item in each copy, only the unwired `FrameIndex` was left, and a 73-node VI
+using GetHandledEvents, Add/Duplicate Frame and SetHandledEvents ran there. `retarget_version` now
+removes the items a target lacks (`EVENT_TYPE_ITEMS_SINCE`, `drop_newer_event_types`) from every
+`lveventtype.ctl` in VCTP - every part ends there, so one place covers the Invoke Nodes, the Event
+Data Node (the dynamic-event path keeps the donor's Type, also in VCTP), the structure and prim
+2135. Measured here in LabVIEW 2026 only: the probe composed for 25 is broken by its unwired
+`FrameIndex` alone, `user-event-two-loops` composed for 25 is executable
+(`ComposerEventTypeOlderReleaseTests` checks the written list from the file). Releases OLDER than
+2025 get the 2025 list; which items they lack in addition is not measured. The Event Structures
+LabVIEW 2019 loaded (below) carried the 2026 list: a structure tolerates the embedded copy, the
+method linkage of an Invoke Node does not.
+**Only the `lveventtype.ctl` copies, never a plain enum or a value - measured 2026-12-13 with the
+branch's test project (`C:\temp\BranchTest_212_213_20261213`).** A version of the fix that also
+shortened PLAIN enums carrying the list (Flush Event Queue's `event type or object`, a constant
+wired into it) and renumbered the constant's value ("User Event" 66 -> 65) made the VI wrong in
+LabVIEW 2026: it reads a 2025 file's plain enum value by NUMBER against its own 68-item list, 65
+is `URL Change?` there, and Flush Event Queue discarded nothing (5 user events queued, 5 left;
+the same VI as a 2026 file: 0). Wrapping the constant in the typedef without a link changed
+nothing. And LabVIEW 2026's OWN Save for Previous 2025 changes neither: the SetHandledEvents probe,
+`user-event-two-loops` and that Flush VI all come out with 68 items, `URL Change?` included, and
+the constant at 66 (a bound typedef constant gets a `TDCC` link to `<vilib>\event_ctls.llb\
+lveventtype.ctl`; the method types get none). So the composer leaves values and plain enums as
+LabVIEW does, and a typedef it BOUND in the file (a `ctl=` constant or control, TDCC-linked) as
+well (`keep` of `drop_newer_event_types`, the composer's `bound_type_ids`): shortened with the
+parts' copies, the bound constant's 66 named "Value Change" in its own 67-item list (LabVIEW
+2026 still flushed the user events, relinking it to its own `.ctl`; what LabVIEW 2025 makes of
+it is not measured, and LabVIEW's own 2025 file is the safer model). Whether LabVIEW 2025 accepts LabVIEW's own 2025 save of the probe is not known here -
+the reporter's composed file with the 2026 typedef copies is the one measured broken.
+
 **LabVIEW 2019 IS A TARGET TOO SINCE 2026-11-23** (issue #149). On a user's
 LabVIEW 2019 (19.0f2, 32-bit) station the default output was refused with Error 1125, and the
 same AIXML composed with `aixml2vi.py --lv-version 19 --labview-root <LabVIEW 2019>` loaded and ran

@@ -30,7 +30,7 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-33 entries; the paragraphs below group them by the defect each fixes.
+38 entries; the paragraphs below group them by the defect each fixes.
 
 `salt-counts-collections` (`LVdatatype.py`, 2026-12-10): the password salt counts the pane's
 number, string and path terminals, and upstream does not descend into a Set or Map, whose element
@@ -94,6 +94,16 @@ descriptor of VCTP, and LabVIEW refused the file with load error code 1. NI Test
 broke it. LabVIEW's value is the whole length for a main-list descriptor, 4 more than the 2-byte
 value for a nested one; patched, the rebuilt VCTP is byte-identical (`PylabviewLargeTypeDescriptorTests`,
 `docs/diagram-layout.md` 7ag).
+
+`vctp-toplevel-u2p2` (`LVblock.py`, 2026-12-13, issue #213): the same family. VCTP's TopLevel list
+(the consolidated type ids every other block names) is read in the variable-size form - 2 bytes,
+4 with the top bit set above 0x7FFF - and upstream wrote its count and each entry in 2 bytes. Two
+2 MB LabVIEW 2025 application VIs with 46 161 and 45 091 entries came back from a pure extract +
+rebuild with a count the reader took as 877 723 648 and looped over; an entry above 0x7FFF would
+swallow the next one, one above 0xFFFF raised `OverflowError`. The patch writes both with
+`LVmisc.prepareVariableSizeFieldU2p2`, upstream's own helper; the reporter's rebuilt VCTP was then
+byte-identical to LabVIEW's. `PylabviewVctpTopLevelTests` grows a fixture's list past 32 767
+entries and reads it back (unpatched: 14 018 489 entries, stopped after 60 s).
 
 `xml-fast-path-*` (`LVxml.py`, 2026-12-04): a speed-up, not a defect. Writing and reading the XML,
 upstream ran every text chunk through thirty `str.replace` calls, one per control character - 4.4
