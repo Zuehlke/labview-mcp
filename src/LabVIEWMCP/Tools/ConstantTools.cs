@@ -347,10 +347,12 @@ internal sealed class ConstantTools(LvaiConnection connection)
     private async Task<XElement?> ExportAsync(string vi, int timeoutSeconds, CancellationToken ct)
     {
         var target = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "setconst",
-                                  Path.GetFileNameWithoutExtension(vi) + ".xml");
+                                  $"{Path.GetFileNameWithoutExtension(vi)}-{Guid.NewGuid():N}.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
             vi, target, returnContent: true, maxContentChars: 0, timeoutSeconds, refresh: true, ct: ct);
+        try { File.Delete(target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         try
         {
             var xml = (JsonNode.Parse(answer) as JsonObject)?["xml"]?.GetValue<string>();

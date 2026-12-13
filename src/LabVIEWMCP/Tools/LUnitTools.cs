@@ -413,7 +413,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                 {
                     var verifyElapsed = Stopwatch.StartNew();
                     var exportPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-                        Path.ChangeExtension(Path.GetFileName(viPath), ".lunit-verify.xml"));
+                        $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.lunit-verify.xml");
                     Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
                     var exported = await new AixmlTools(connection).ConvertViToAixmlAsync(
                         viPath, exportPath, returnContent: true, maxContentChars: 0, timeoutSeconds,

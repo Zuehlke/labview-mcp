@@ -112,6 +112,36 @@ public sealed class PyLabviewRetargetTests : IDisposable
         return dir;
     }
 
+    /// <summary>
+    /// The composer links a subVI RELATIVELY (TpVal 1). --path writes an absolute path, and kept
+    /// under TpVal 1 it loaded as "Missing subVI" - measured 2026-12-13 on a composed caller
+    /// retargeted from Double.vi onto Triple.vi in another folder: execState 0 in LabVIEW 2026.
+    /// </summary>
+    [Fact]
+    public async Task AnAbsolutePathReplacesARelativeLinkAsAbsolute()
+    {
+        var dir = NewDirectory();
+        var target = Path.Combine(dir, "Shared", "Triple.vi");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "");
+        var mainXml = Path.Combine(dir, "Caller.xml");
+        var heapXml = Path.Combine(dir, "Caller_BDHb.xml");
+        File.WriteAllText(mainXml,
+            "<RSRC>\n      <LVIN>\n" +
+            Record("IUVI", ["Double.vi"], ["..", "Shared", "Double.vi"]).Replace("TpVal=\"0\"", "TpVal=\"1\"") +
+            "      </LVIN>\n</RSRC>\n");
+        File.WriteAllText(heapXml, "<heap>\n  <text>\"Double.vi\"</text>\n</heap>\n");
+
+        var run = await RunAsync(mainXml, heapXml, "Double.vi", "Triple.vi", "--path", target);
+        if (run is null) return;
+
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        var text = File.ReadAllText(mainXml);
+        Assert.Contains("""<LinkSavePathRef Ident="PTH0" TpVal="0">""", text);
+        Assert.DoesNotContain("TpVal=\"1\"", text);
+        Assert.Contains("<String>Triple.vi</String>", text);
+    }
+
     [Fact]
     public async Task ListPrintsTheWholeQualifiedName_NotJustTheLibrary()
     {

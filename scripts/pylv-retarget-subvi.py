@@ -203,7 +203,11 @@ def rewrite_chunk(chunk, old_qual, new_qual, old_file, new_file, new_path):
         did_path = 1
         # `parts` came from the file and is already escaped; new segments are not.
         parts = [escape(q) for q in new_path] if new_path else parts[:-1] + [escape(new_file)]
-        return m.group(1) + render_segments(parts, indent_of(m.group(2))) + m.group(3)
+        # --path writes ABSOLUTE segments, so the path type goes with them: the composer links a
+        # subVI RELATIVELY (TpVal 1, `..`/`Shared`/`Double.vi`), and an absolute path kept under
+        # TpVal 1 loaded as "Missing subVI" (the issue-check project, 2026-12-13)
+        opening = re.sub(r'TpVal="\d+"', 'TpVal="0"', m.group(1)) if new_path else m.group(1)
+        return opening + render_segments(parts, indent_of(m.group(2))) + m.group(3)
 
     chunk = PATH_BLOCK.sub(path, chunk)
 
@@ -267,6 +271,10 @@ def main():
             sys.exit(f"  ABORT: --path ends in {os.path.basename(target)!r} but the new subVI is "
                      f"{new!r}; the last path segment IS the file name.")
         drive, rest = os.path.splitdrive(os.path.abspath(target))
+        # LabVIEW saves a drive letter as its own segment WITHOUT the colon (`C`, `Program Files
+        # (x86)`, ... in every LabVIEW-saved path); `C:` loaded as "Missing subVI" (2026-12-13)
+        if re.fullmatch(r"[A-Za-z]:", drive):
+            drive = drive[0]
         new_path = [drive] + [p for p in rest.split(os.sep) if p]
 
     old_qual = resolve(names, old)

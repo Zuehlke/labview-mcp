@@ -659,11 +659,15 @@ What the tool rewrites, per matched record:
 | element | from | to |
 |---|---|---|
 | `LinkSaveQualName` | `NI_Gmath.lvlib` / `Error Function.vi` | `Celsius To Fahrenheit.vi` (one segment) |
-| `LinkSavePathRef` | `<vilib>` / `gmath` / `SpecialFunctions.llb` / `Error Function.vi` | `C:` / `temp` / `UnitTest` / `Celsius To Fahrenheit.vi` |
+| `LinkSavePathRef` | `<vilib>` / `gmath` / `SpecialFunctions.llb` / `Error Function.vi` | `C` / `temp` / `UnitTest` / `Celsius To Fahrenheit.vi` |
 | `VILSPathRef` | the `NI_Gmath.lvlib` path above | `<VILSPathRef Ident="PTH0" TpVal="0" ZeroFill="True" />` |
 | `_BDHb.xml` `<text>` | `"Error Function.vi"` ×3 | `"Celsius To Fahrenheit.vi"` ×3 |
 
-`TpVal="0"` is kept for the absolute path — that is what `--path` has always produced. The
+`TpVal="0"` is written for the absolute path, and the drive is its own segment WITHOUT the
+colon (`C`, as every LabVIEW-saved path spells it). Until 2026-12-13 the script wrote `C:` and kept
+the old record's `TpVal`: a caller the COMPOSER had linked relatively (`TpVal="1"`, `..`/`Shared`/
+`Double.vi`) came out "Missing subVI" after a retarget into another folder, `execState 0`; with both
+fixed it ran (5 -> 15 through the new target). The table above said `C:` until then. The
 `ZeroFill` form for the now-absent library was taken from the empty `LinkSavePathRef` shape the
 script's own comments document; it is a **reasoned guess that LabVIEW accepted**, not something
 measured from a reference file.
@@ -838,6 +842,12 @@ users' permission allow-lists, where a rename fails **silently** — the agent r
 cannot call the tool, which is the same failure the plugin tool-prefix drift produced that morning.
 The runner was unreleased, so it cost nothing to name properly. Rename the other two only as a
 deliberate, announced change.
+
+`lvai_run_caraya_tests` snapshots the explicit report path or the XML files beside the runner
+before running it. A passing JUnit report must be created or observably changed during execution.
+A recent report left untouched has `reportFresh: false`, even within the two-second tolerance
+for filesystem timestamps. If runner execution fails, `ok` is false and `note` includes the
+execution diagnostic. The Caraya suite error cluster is available separately under `runnerErrorOut`.
 
 ### 4b. The FIRST run after a rebuild answers `Error 1` and writes no report
 

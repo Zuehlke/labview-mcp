@@ -4908,3 +4908,57 @@ notifier and user-event refnums but not into `DataValueRef`, so `Bump.vi`'s expo
 composed again ("a class object needs its class named"). It descends into `DataValueRef` now;
 read again, `Bump.vi` composed over itself, was executable and the caller still read 42.
 `ComposerInPlaceDvrTests.The_reader_names_the_class_inside_a_data_value_reference`.
+
+## A primitive's mode enum came out a plain number (fixed 2026-12-13, issue #223)
+
+**Symptom** (reported on LabVIEW 2026 Q3 64-bit): Create Constant on Open/Create/Replace File's
+`operation` or `access` of a composed VI made a NUMBER, where a node LabVIEW placed makes an enum.
+With only `operation` wired, `access` carried the six operations; with only `access` wired,
+`operation` carried the three access modes. A native save kept the wrong types.
+
+**Cause**: `plain()` drops enum items from every donor type, so the two modes - both U16 enums in
+the part - became one U16 and one polymorphic GROUP in `add_node`. Unwired, the group stayed U16;
+wired, every member took the wired type.
+
+**Fix**: `FIXED_ENUM_INPUTS` names the 29 inputs (25 primitives) that are a fixed mode enum by
+`(primResID, parmIndex)` - exactly the enum inputs whose items occur ONCE in their part. Each keeps
+its part's enum wired or not, is no member of any group, and a wire of other items (a plain U16,
+another enum) wears a coercion dot (objFlags `0x40000`, dsw 1024, as `coercion_dot()` writes it
+for polymorphic inputs). An enum on SEVERAL terminals of one part - Select's `t`, `f` and output,
+Coerce To Type's, Scan Value's - is the donor's DATA and stays in the generic normalisation.
+
+**Measured** in LabVIEW 2026 (32-bit), from the file and by loading: the issue's probe unwired, with
+only `operation` wired, and with two U16 constants, and `scripts/aixml-skeletons/log-append.xml` -
+3 and 6 items on `access` / `operation`, `start|end|current` on Set File Position's `from`, the dot
+only where a U16 is wired; all four `execState 1`. The composer before the fix gave U16/U16 and
+6/6 on the same probes. Not measured: Create Constant in the IDE, and a fixed mode wired with
+another representation (an I32) - it is typed and dotted like the U16 case. A mode input whose
+part's donor wired a plain number carries no items to keep and is not in the table.
+`ComposerFixedEnumTests` holds the table against the parts and the probes against the file.
+
+## An export answered a file an earlier call left at its path (fixed 2026-12-13, issues #215, #217)
+
+**Symptom** (#215, #217, reported with the fake service): after a failed export, `pylv_apply`'s
+verify step and `lvai_swap_subvis` read the call targets and sockets of ANOTHER VI - the one an
+earlier call had exported to the same path.
+
+**Cause, at the root**: `lvai_convert_vi_to_aixml` answers `xmlWritten`, `xmlBytes` and `xml` from
+WHATEVER file sits at the target afterwards (`FileFactsAsync`). On the pylabview route a failed
+read did not stop that: a file left at the path came back as this export, `xmlWritten: true`. The
+callers named their scratch file after the VI (`<name>-verify.xml`, `<name>.swap-verify.xml`), so
+two VIs of one name - or one read after another's failure - shared it.
+
+**Fix**: the export REMOVES a file already at its target before it starts (`StaleTargetRefusal`;
+`exportTargetLocked` when it cannot), so `xmlWritten: true` always means this call wrote it - on
+both routes. The reported fixes for #215 and #217 stay as they are (their own export folder, a
+complete `VI` document required), and every other internal scratch export is named per call
+(`<name>-<guid>...`): the constant setter, the conIdx lookup, the LUnit verify, the swap's
+before-export and the test generator's two reads. `AixmlExportCacheTests.A_failed_export_never_
+answers_a_file_an_earlier_call_left_at_the_path` holds it.
+
+**Measured** in LabVIEW 2026 on 2026-12-13 (`C:\Temp\IssueCheck_215-223`, two `Caller.vi` in `A\`
+and `B\` with different panes): `pylv_apply` retargets of both answered their own export folder and
+their own call target; four overlapping `lvai_vi_terminals` reads each answered their own pane and
+left no scratch file; a swap with `verify` answered `socketsLeft: 0`; a Caraya report left
+untouched (its time stamped ahead) answered `reportFresh: false`. The failing export itself was not
+provoked in LabVIEW; the unit tests drive it through the fake service.
