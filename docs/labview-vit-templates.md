@@ -1224,7 +1224,21 @@ ordinary `<Tunnel>` carrying that refnum - even if nothing inside the frames rea
 tunnel is inert on the diagram and it is the whole reason the dynamic terminal becomes reachable:
 AIXML keeps a tunnel, so after a regeneration the net still touches the structure and the only
 missing piece is a BRANCH onto the terminal beside it. Without it the wire would have to be
-composed across the diagram, which AIXML cannot describe and pylabview cannot do.
+composed across the diagram, which AIXML cannot describe. The pylabview COMPOSER does compose it,
+from that tunnel (`_wire_registration`: the dynamic terminal becomes one more end of the tunnel's
+net, as in LabVIEW's own save); what it cannot do is guess the net without one, so the rule holds
+on both backends. Since 2026-12-13 the composer also SHOWS the dynamic terminals (the part carried
+them hidden, `0x800000` on the term, the same bit `pylv-show-dynamic-events.py` clears) and drops
+a registration tunnel no frame reads - the wire then ends on the left terminal alone, as the
+user's own structure, wired by hand and saved beside ours, has it (left term `0x8040`, right
+`0x40`; NI's Dynamic Event Generation.vi the same). Rendered and run: `Ticks Received = 5`.
+And the registration is TAKEN OFF THE RIGHT terminal for what reads it after the structure on its
+diagram - the loop's output tunnel towards `Unregister For Events` - rather than wired around the
+structure (the user: "Der Event reg Ausgang wird normalerweise hinten wieder abgenommen"); the
+right terminal then carries `0x8040` too. In AIXML that net has no source, so the reader writes it
+after `</VI>` as `<?lvmcp dynout uid= net=?>` beside `dynreg`, and the composer makes the right
+terminal its source again: export and recompose keep it, the result executable. Until 2026-12-13 this paragraph said pylabview could not do it at all - a user
+read that as a limit only NI could lift.
 
 It is recorded in `CLAUDE.md` under "Generating LabVIEW code", not only here, because that is the
 file an authoring session actually reads - the same lesson as "a rule that lives only in an agent

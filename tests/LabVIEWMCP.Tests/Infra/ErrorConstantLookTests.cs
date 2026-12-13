@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Infra;
@@ -22,16 +23,17 @@ public sealed class ErrorConstantLookTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
-    private async Task<XElement?> ComposedClusterAsync(string type, string value = "[false,0,]")
+    private async Task<XElement?> ComposedClusterAsync(string type, string value = "[false,0,]", string? ctl = null)
     {
         var setup = AixmlComposer.Locate(out _);
         var bundle = PyLabview.Locate();
         if (setup is null || bundle is null) return null;
         var xml = Path.Combine(_dir, "probe.xml");
         var vi = Path.Combine(_dir, "Probe.vi");
+        var bind = ctl is null ? "" : $" ctl=\"{ctl.Replace("\\", "\\5C")}\"";
         await File.WriteAllTextAsync(xml, $"""
             <VI _name="Probe.vi" description="x">
-              <Constant _name="c" outputs="value:4230.value" type="{type}" uid="4230" uid_parent="root" value="{value}"/>
+              <Constant _name="c" outputs="value:4230.value" type="{type}" uid="4230" uid_parent="root" value="{value}"{bind}/>
               <Indicator _name="o" inputs="value:4230.value" type="{type}" uid="4231" uid_parent="root" value="{value}"/>
             </VI>
             """);
@@ -42,7 +44,11 @@ public sealed class ErrorConstantLookTests : IDisposable
         var extract = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy, ["-x", "-i", vi, "-m", Path.Combine(x, "Probe.xml")], 120, default);
         Assert.True(extract.ExitCode == 0, extract.StdErr);
         var heap = XElement.Load(Directory.GetFiles(x, "*_BDHb.xml").Single());
-        return heap.Descendants("ddo").Single(d => (string?)d.Attribute("class") == "stdClust" && (string?)d.Attribute("uid") == "4230");
+        var ddo = heap.Descendants("ddo").Single(d => (string?)d.Attribute("uid") == "4230");
+        // a bound constant: the typedef holder takes the uid, the cluster is its body part
+        return (string?)ddo.Attribute("class") == "typeDef"
+            ? ddo.Element("partsList")!.Elements().Single(p => (string?)p.Attribute("class") == "stdClust")
+            : ddo;
     }
 
     private static string Frame(XElement ddo) =>
@@ -95,6 +101,18 @@ public sealed class ErrorConstantLookTests : IDisposable
         Assert.Equal("00FF00FF", Frame(outer));
         var inner = outer.Descendants("SL__arrayElement").Single(e => (string?)e.Attribute("class") == "stdClust");
         Assert.Equal("00993300", Frame(inner));
+    }
+
+    // A cluster constant BOUND to a typedef (ctl=) stays expanded: viewed as an icon LabVIEW draws
+    // the .ctl's own 32 x 32 icon, which the plain cluster's 16 x 22 box clipped into a pink frame
+    // (user forum, 2026-12-13: Custom.ctl into Create User Event; rendered on LabVIEW 2026 both ways).
+    [Fact]
+    public async Task A_typedef_cluster_constant_stays_expanded()
+    {
+        var ctl = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef", "Types", "Config.ctl");
+        if (await ComposedClusterAsync("cluster{double.Gain,string.Name}", "[1,]", ctl) is not { } ddo) return;
+        Assert.Equal(0, long.Parse(ddo.Element("objFlags")!.Value) & 0x10000000);
+        Assert.NotEqual("(16, 22)", Size(ddo.Element("bounds")!.Value));
     }
 
     private static string Size(string bounds)

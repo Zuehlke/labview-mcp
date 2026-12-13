@@ -4759,6 +4759,11 @@ class Composer:
             self._fit_cluster(ddo, name, tree, vals if isinstance(vals, list) else [])
             if (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE:
                 self._error_constant_look(ddo)
+            elif bound is not None:
+                # a BOUND typedef cluster stays expanded: viewed as an icon LabVIEW draws the
+                # .ctl's own 32 x 32 icon, which the 16 x 22 box of a plain cluster clips into a
+                # pink frame (user forum, 2026-12-13: Create User Event fed by Custom.ctl)
+                self.report.append("Constant %r: a typedef cluster, kept expanded (not as an icon)" % name)
             elif os.environ.get("AIXML2VI_NO_CLUSTER_ICON") != "1":
                 self._cluster_icon_look(ddo)
         else:
@@ -11855,6 +11860,16 @@ class Composer:
         for c in list(node.find("tunnelList")):
             node.find("tunnelList").remove(c)
         fixed_dcos = {t.find("dco").get("uid"): t for t in fixed}
+        # the DYNAMIC EVENT TERMINALS SHOWN, always (Show Dynamic Event Terminals): the part, cut
+        # from NI's Radio Buttons.vi, carries them hidden (0x800000 on the term), so a composed
+        # registration ran into a terminal nobody saw and an unwired one left nothing to wire to.
+        # The user's rule of 2026-09-10, which pylv-show-dynamic-events.py applies on NI's route
+        # (its A/B: 0x800040 -> 0x40); LabVIEW's save of a wired structure has 0x8040 left and 0x40
+        # right, as NI's Dynamic Event Generation.vi (the user's structure, 2026-12-13)
+        for t in fixed:
+            tf = t.find("objFlags")
+            if t.find("dco").get("class") == "eventDynDCO" and tf is not None:
+                tf.text = str(int(tf.text or 0) & ~0x800000)
         proto = copy.deepcopy(dl[0])
         pd = Diagram(proto)
         for c in list(pd.srn_terms):
@@ -11988,6 +12003,92 @@ class Composer:
         """A frame handling a user event - among others, too (NewProjectDialog.vi's `<Resize>:
         User Event; "Main Pane": Pane Size`)."""
         return any(self._event_of(it)[1] == "User Event" for it in event_items(unescape(frame.get("selector") or "")))
+
+    def _fold_unread_registration_tunnels(self, vi):
+        """An Event Structure's registration refnum written as an ordinary <Tunnel> that NO frame
+        reads becomes a direct wire onto the DYNAMIC EVENT terminal, as LabVIEW draws one wired by
+        hand (the user, 2026-12-13: "So müsste das Icon aussehen, beim User Events Eingang"): the
+        tunnel and its frame halves leave the document and the net is given as `dynreg`, the route
+        the reader's export already takes. The tunnel stays the AUTHORING rule - it is how a
+        document names the registration's net - and a tunnel a frame reads is kept. The net
+        counts as a registration when it leads back, through loop and frame tunnels, to a
+        `Register For Events` output; anything else is left alone."""
+        producer = {}
+        for e in vi.iter():
+            if isinstance(e.tag, str):
+                for _, n in pairs(e.get("outputs")):
+                    if n:
+                        producer[n] = e
+
+        def from_register(net):
+            for _ in range(32):
+                e = producer.get(net)
+                if e is None:
+                    return False
+                if e.tag == "Node" and e.get("_name") == "Register For Events":
+                    return True
+                if e.tag != "Tunnel":
+                    return False
+                ins = [n for _, n in pairs(e.get("inputs")) if n]
+                if len(ins) != 1:
+                    return False
+                net = ins[0]
+            return False
+
+        parent_of = {c: p for p in vi.iter() for c in p}
+        self.dyn_out_alias = {}
+        for st in [e for e in vi.iter("Structure") if e.get("_name") == "Event Structure"]:
+            frames = [f for f in st if isinstance(f.tag, str) and f.tag == "CaseFrame"]
+            if not any(self._is_user_event_frame(f) or self._is_dyn_frame(f) for f in frames):
+                continue
+            regs = [t for t in st if isinstance(t.tag, str) and t.tag == "Tunnel"
+                    and (t.get("_id") or "").startswith("In")
+                    and any(n and from_register(n) for _, n in pairs(t.get("inputs")))]
+            reg_net = self.dyn_given.get(st.get("uid")) or (
+                next(n for _, n in pairs(regs[0].get("inputs")) if n) if len(regs) == 1 else None)
+            if reg_net is None:
+                continue
+            out = self.dyn_out_given.get(st.get("uid"))
+            if out is None and st.get("uid") not in self.dyn_given:
+                # the registration TAKEN OFF THE RIGHT dynamic terminal: every consumer of the
+                # net after the structure, on its diagram (the loop's output tunnel towards
+                # Unregister For Events), reads that terminal, as LabVIEW code passes it on -
+                # not a wire around the structure (the user, 2026-12-13)
+                out = "%s.dynout" % st.get("uid")
+                moved = 0
+                for sib in parent_of.get(st, []):
+                    if sib is st or not isinstance(sib.tag, str) or not sib.get("inputs"):
+                        continue
+                    raw = sib.get("inputs").split(",")
+                    # the raw items, so a terminal name keeps its escapes (pairs() unescapes)
+                    new = [(t + ":" + out) if t and n == reg_net else item
+                           for item in raw for t, _, n in [item.rpartition(":")]]
+                    if new != raw:
+                        sib.set("inputs", ",".join(new))
+                        moved += 1
+                if moved:
+                    self.dyn_out_given[st.get("uid")] = out
+                    self.report.append("Event Structure %s: %d consumer(s) of the registration read the right "
+                                       "dynamic event terminal" % (st.get("uid"), moved))
+                else:
+                    out = None
+            if out is not None:
+                self.dyn_out_alias[out] = reg_net
+            if st.get("uid") in self.dyn_given or len(regs) != 1:
+                continue
+            tun = regs[0]
+            halves = [h for f in frames for h in f if isinstance(h.tag, str) and h.tag == "Tunnel"
+                      and h.get("_id") == tun.get("_id")]
+            if any(n for h in halves for _, n in pairs(h.get("outputs"))):
+                continue
+            net = next(n for _, n in pairs(tun.get("inputs")) if n)
+            st.remove(tun)
+            for f in frames:
+                for h in [h for h in f if h in halves]:
+                    f.remove(h)
+            self.dyn_given[st.get("uid")] = net
+            self.report.append("Event Structure %s: the unread registration tunnel %s wired onto the dynamic "
+                               "event terminal instead" % (st.get("uid"), tun.get("_id")))
 
     def _registration_of(self, struct_el):
         """(net, type) of the EVENT REGISTRATION REFNUM wired into an Event Structure through one
@@ -12299,6 +12400,13 @@ class Composer:
         self.dyn_reg = getattr(self, "dyn_reg", {})
         self.dyn_reg[el.get("uid")] = net
         self.ends[(el.get("uid"), "dyn")] = (left[0].get("uid"), self.diag_of(el))
+        if el.get("uid") in getattr(self, "dyn_out_given", {}):
+            # the RIGHT terminal drives the registration on (`dynout`); wired, it carries the
+            # 0x8000 the left one does
+            right = next(t for t in dyn if t is not left[0])
+            rf = right.find("objFlags")
+            rf.text = str(int(rf.text or 0) | 0x8000)
+            self.ends[(el.get("uid"), "dynout")] = (right.get("uid"), self.diag_of(el))
 
     def add_event_reg(self, el):
         """Register For Events (eventRegNode): built like a property node - four fixed hGrowCItem
@@ -14460,7 +14568,8 @@ class Composer:
             return ([(el.get("selectout"), (uid, "selectout"))] if el.get("selectout") else []), []
         if el.tag == "Structure" and el.get("_name") == "Event Structure":
             net = getattr(self, "dyn_reg", {}).get(uid)
-            return [], (([(net, (uid, "dyn"))] if net else [])
+            out = getattr(self, "dyn_out_given", {}).get(uid) if net else None
+            return ([(out, (uid, "dynout"))] if out else []), (([(net, (uid, "dyn"))] if net else [])
                         + ([(el.get("timeoutin"), (uid, "timeout"))] if el.get("timeoutin") else []))
         if el.tag == "Structure" and el.get("_name") == "Case Structure":
             return [], ([(el.get("selectin"), (uid, "sel"))] if el.get("selectin") else [])
@@ -15327,6 +15436,10 @@ class Composer:
             self.call_links[mc.group(1)] = (mc.group(2), html.unescape(mc.group(3)).split("|"))
         for mc in re.finditer(r'<[?]lvmcp\s+dynreg\s+uid="([^"]*)"\s+net="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.dyn_given[mc.group(1)] = html.unescape(mc.group(2))
+        self.dyn_out_given = {}
+        for mc in re.finditer(r'<[?]lvmcp\s+dynout\s+uid="([^"]*)"\s+net="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
+            self.dyn_out_given[mc.group(1)] = html.unescape(mc.group(2))
+        self._fold_unread_registration_tunnels(vi)
         for mc in re.finditer(r'<\?lvmcp\s+scripttypes\s+uid="([^"]*)"\s+types="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
             self.script_types[mc.group(1)] = [(unescape(k), v) for k, _, v in
                                               (x.partition(":") for x in split_top(html.unescape(mc.group(2)).replace("|", ",")))]
@@ -15533,6 +15646,10 @@ class Composer:
                     for f in frames_el:
                         if f.get("selectout"):
                             self.net_type[f.get("selectout")] = unlabel(self.net_type[cel.get("selectin")])
+            # the registration off the RIGHT dynamic terminal has the type of the one going in
+            for o, r in getattr(self, "dyn_out_alias", {}).items():
+                if r in self.net_type and o not in self.net_type:
+                    self.net_type[o] = self.net_type[r]
             ready = [e for e in pending if all(net in self.net_type or net is None
                                                for _, net in inputs_of(e))]
             if not ready:

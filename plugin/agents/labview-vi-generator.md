@@ -139,16 +139,24 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   seven elements, and a string join was rebuilt from a For loop, while `Filter 1D Array__ogtk.vi`
   and `1D Array to String__ogtk.vi` sat in the index both times.
 - **AN EVENT STRUCTURE'S REGISTRATION REFNUM ALWAYS GOES IN AS AN ORDINARY `<Tunnel>` — even when
-  nothing inside the frames reads it.** The user's rule of 2026-09-11, and it is the difference
-  between a one-call repair and an impossible one. A `<Tunnel>` on a `<Structure>` is something
-  AIXML keeps; the wire onto the **dynamic event terminal** is the one thing the format cannot
-  express at all, and without the tunnel that wire has to be composed across the diagram — which
-  pylabview cannot do either. With the tunnel, what is missing is a BRANCH of a net that already
-  touches the structure, and **`lvai_wire_dynamic_events`** makes it in one call. An unread tunnel
-  is inert on the diagram, and it keeps the shape identical after every regeneration because it
-  lives in your AIXML rather than in LabVIEW's layout.
+  nothing inside the frames reads it.** The user's rule of 2026-09-11. AIXML has no terminal for
+  the **dynamic event terminal**, so the tunnel is how the document says WHICH net is the
+  registration. **On pylabview (the default) the composer then wires the dynamic event terminal
+  itself**, in the same call, as one more end of that net (`_wire_registration`, measured
+  2026-10-10: the user-event skeleton runs `Ticks Received = 5` from one generate) - no
+  `lvai_wire_dynamic_events` needed. The dynamic terminals are SHOWN, and a tunnel NO frame reads
+  is folded away: the wire goes straight onto the left terminal, as LabVIEW draws one wired by
+  hand (since 2026-12-13; the report says `unread registration tunnel ... wired onto the dynamic
+  event terminal`). A tunnel a frame reads stays. What reads the registration AFTER the structure
+  on its diagram (the loop's output tunnel towards `Unregister For Events`) is fed from the RIGHT
+  dynamic terminal, as LabVIEW code passes it on - write it reading the same net as the tunnel;
+  the composer moves it (`consumer(s) of the registration read the right dynamic event terminal`). Without the tunnel the composer refuses a
+  user-event frame by name. This paragraph said until 2026-12-13 that pylabview could not compose
+  that wire either - true only of NI's converter.
 
-  Two things about that tool, both measured, both worth knowing before you write the frames. It
+  **`lvai_wire_dynamic_events`** is for a VI the composer did not write (NI's converter, an
+  existing VI): with the tunnel, what is missing is a BRANCH of a net that already touches the
+  structure, and it makes it in one call. Two things about that tool, both measured. It
   works **without** the tunnel as well — it falls back to the `Register For Events` node and wires
   across the loop border, and LabVIEW then creates the tunnel itself — so `sourceFrom` in its
   answer says which route ran, and `tunnel` is the one to design for. And **only a RENDER shows

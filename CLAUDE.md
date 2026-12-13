@@ -631,8 +631,11 @@ clean-up for it (Arrange FP moves and resizes the window); ignored and reported 
   never a Local Variable as a substitute.
 - On grpc: a labelled placeholder constant into a prim input, then `lvai_set_event_data_fields`.
   On pylabview the composer writes it in one go.
-- **Route the registration refnum into the structure as a `<Tunnel>`**, then
-  `lvai_wire_dynamic_events` wires the dynamic terminal.
+- **Route the registration refnum into the structure as a `<Tunnel>`**: on pylabview the composer
+  then wires the dynamic terminal itself, SHOWS both dynamic terminals, drops a tunnel no frame
+  reads, and feeds what reads the registration after the structure from the RIGHT terminal, as
+  LabVIEW code passes it on (`dynout` after `</VI>` in an export); `lvai_wire_dynamic_events` does it
+  for a VI it did not write (until 2026-12-13 this rule named only the tool).
 - A front-panel event can read the control terminal inside its own frame instead of an Event Data
   Node; a user event cannot.
 - `lvai_generate_vi_with_events` registers front-panel events.
