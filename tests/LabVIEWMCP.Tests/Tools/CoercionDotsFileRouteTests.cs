@@ -84,7 +84,10 @@ public sealed class CoercionDotsFileRouteTests
             Assert.True((bool)x["coercionDot"]!);
             Assert.Equal(0, (int)x["paneSlot"]!);
             Assert.Equal("Constant", (string?)x["source"]!["kind"]);
-            Assert.Equal("lvai_bind_typedef_constants", (string?)x["repair"]);
+            // an int32 into a PLAIN double is a real conversion: no typedef to bind (issue #232;
+            // this test asserted the constant repair for it until 2026-12-13)
+            Assert.Null(x["repair"]);
+            Assert.NotNull(x["conversion"]);
             var v = first.Single(t => (string?)t!["terminal"] == "v")!;
             Assert.True((bool)v["intoVariant"]!);
             Assert.Null(v["repair"]);
@@ -155,6 +158,104 @@ public sealed class CoercionDotsFileRouteTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    private static async Task<int[]> DotSlots(AixmlComposer.Setup setup, string vi, string dir)
+    {
+        var json = Path.Combine(dir, Path.GetFileNameWithoutExtension(vi) + ".dots.json");
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+            [vi, Path.Combine(dir, "out.xml"), "--coercion-dots", json], 120, default);
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        var dots = JsonNode.Parse(await File.ReadAllTextAsync(json))!;
+        return [.. dots["calls"]!.AsArray().SelectMany(c => c!["terminals"]!.AsArray())
+                    .Where(t => (bool)t!["coercionDot"]!).Select(t => (int)t!["paneSlot"]!).Order()];
+    }
+
+    private static string Ctl(string path) => path.Replace("\\", "\\5C");
+
+    /// <summary>
+    /// Issue #230: a constant composed BOUND to the typedef its callee terminal expects carries no
+    /// dot - the composer marked it as if it were plain. LabVIEW's column of the issue, on the
+    /// bind-typedef fixture's Sub.vi (Config in at slot 0, Gain at 5): plain 0 and 5, Config bound
+    /// 5, Gain bound 0, both bound none.
+    /// </summary>
+    [Fact]
+    public async Task A_constant_bound_to_the_callee_typedef_carries_no_dot()
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var source = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef");
+        var dir = Directory.CreateTempSubdirectory("dots230").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Types"));
+            foreach (var f in new[] { "Sub.vi", "Caller plain LV.vi", @"Types\Config.ctl", @"Types\Gain.ctl" })
+                File.Copy(Path.Combine(source, f), Path.Combine(dir, f));
+            var exported = Path.Combine(dir, "plain.xml");
+            var read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                [Path.Combine(dir, "Caller plain LV.vi"), exported], 120, default);
+            Assert.True(read.ExitCode == 0, read.StdErr);
+            var plain = await File.ReadAllTextAsync(exported);
+            plain = plain[..(plain.IndexOf("</VI>", StringComparison.Ordinal) + 5)];
+            var config = $"_name=\"Config in\" ctl=\"{Ctl(Path.Combine(dir, "Types", "Config.ctl"))}\" ";
+            var gain = $"_name=\"Gain\" ctl=\"{Ctl(Path.Combine(dir, "Types", "Gain.ctl"))}\" ";
+
+            foreach (var (name, text, slots) in new (string, string, int[])[]
+                     {
+                         ("Neither", plain, [0, 5]),
+                         ("ConfigOnly", plain.Replace("_name=\"Config in\" ", config), [5]),
+                         ("GainOnly", plain.Replace("_name=\"Gain\" ", gain), [0]),
+                         ("Both", plain.Replace("_name=\"Config in\" ", config).Replace("_name=\"Gain\" ", gain), []),
+                     })
+            {
+                await Compose(setup, dir, name, text);
+                Assert.Equal(slots, await DotSlots(setup, Path.Combine(dir, name + ".vi"), dir));
+            }
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>
+    /// Issue #231: the dot compares typedef IDENTITY, not only typedef-ness. A Gain.ctl constant
+    /// into a Bias.ctl input is coerced, into a Gain.ctl input it is not, into a plain double it is.
+    /// Fixtures/coercion-typedefs holds Gain.ctl (LabVIEW's save, from bind-typedef) and Bias.ctl,
+    /// a plain DBL typedef composed by lvai_create_typedef's file route (pylv-compose-ctl.py).
+    /// </summary>
+    [Theory]
+    [InlineData("Bias.ctl", true)]
+    [InlineData("Gain.ctl", false)]
+    [InlineData(null, true)]
+    public async Task A_typedef_wire_into_another_typedef_or_a_plain_input_carries_a_dot(string? sinkCtl, bool dot)
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var source = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "coercion-typedefs");
+        var dir = Directory.CreateTempSubdirectory("dots231").FullName;
+        try
+        {
+            File.Copy(Path.Combine(source, "Gain.ctl"), Path.Combine(dir, "Gain.ctl"));
+            File.Copy(Path.Combine(source, "Bias.ctl"), Path.Combine(dir, "Bias.ctl"));
+            const string err = "cluster{bool.status,int32.code,string.source}";
+            var sink = sinkCtl is null ? "" : $" ctl=\"{Ctl(Path.Combine(dir, sinkCtl))}\"";
+            await Compose(setup, dir, "Add", $"""
+                <VI _name="Add.vi" description="Probe callee.">
+                  <Control _name="Factor" type="double"{sink} uid="4201" uid_parent="root" value="0" conIdx="9" connection="recommended" outputs="value:4201.value" />
+                  <Control _name="error in" type="{err}" uid="4203" uid_parent="root" value="[false,0,]" conIdx="8" connection="required" outputs="value:4203.value" />
+                  <Indicator _name="y" type="double" uid="4204" uid_parent="root" value="0" conIdx="3" connection="recommended" inputs="value:4201.value" />
+                  <Indicator _name="error out" type="{err}" uid="4205" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4203.value" />
+                </VI>
+                """);
+            await Compose(setup, dir, "Caller", $"""
+                <VI _name="Caller.vi" description="Probe caller.">
+                  <Constant _name="Factor" type="double" ctl="{Ctl(Path.Combine(dir, "Gain.ctl"))}" uid="4201" uid_parent="root" value="2" outputs="value:4201.value" />
+                  <Control _name="error in" type="{err}" uid="4203" uid_parent="root" value="[false,0,]" conIdx="8" connection="required" outputs="value:4203.value" />
+                  <Call _name="Add.vi" target="Add.vi" uid="4210" uid_parent="root" inputs="Factor:4201.value,error in:4203.value" outputs="error out:4210.err" />
+                  <Indicator _name="error out" type="{err}" uid="4207" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4210.err" />
+                </VI>
+                """);
+            Assert.Equal(dot ? [9] : [], await DotSlots(setup, Path.Combine(dir, "Caller.vi"), dir));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     [Fact]
     public void A_control_source_names_the_pane_repair_and_a_filter_matches_bare_names()
     {
@@ -162,7 +263,7 @@ public sealed class CoercionDotsFileRouteTests
             {"calls": [
               {"uid": "5", "subVi": "Channel.lvclass:Write.vi", "terminals": [
                 {"terminal": "cfg", "paneSlot": 0, "output": false, "coercionDot": true,
-                 "source": {"kind": "Control", "name": "cfg"}},
+                 "sinkTypedef": "Config.ctl", "source": {"kind": "Control", "name": "cfg"}},
                 {"terminal": "out", "paneSlot": 3, "output": true, "coercionDot": false}]},
               {"uid": "6", "subVi": "Other.vi", "terminals": []}]}
             """)!;
@@ -174,6 +275,32 @@ public sealed class CoercionDotsFileRouteTests
 
         var none = JsonNode.Parse(TypedefTools.DescribeFileDots(dots, @"C:\P\A.vi", "Nope.vi"))!;
         Assert.Equal("subViNotOnDiagram", (string?)none["errorKind"]);
+    }
+
+    /// <summary>Issue #232: a typedef repair only where the terminal IS a typedef and the source is
+    /// not bound to it already - a plain DBL sink keeps its dot and source and names no repair.</summary>
+    [Fact]
+    public void Only_a_typedef_terminal_names_a_binding_repair()
+    {
+        var dots = (JsonObject)JsonNode.Parse("""
+            {"calls": [
+              {"uid": "5", "subVi": "Product.vi", "terminals": [
+                {"terminal": "Value", "paneSlot": 11, "output": false, "coercionDot": true,
+                 "source": {"kind": "Control", "name": "X"}},
+                {"terminal": "Factor", "paneSlot": 9, "output": false, "coercionDot": true,
+                 "sinkTypedef": "Gain.ctl", "source": {"kind": "Constant", "name": "Factor"}},
+                {"terminal": "Bias", "paneSlot": 10, "output": false, "coercionDot": true,
+                 "sinkTypedef": "Lib.lvlib:Bias.ctl",
+                 "source": {"kind": "Constant", "name": "Bias", "ctl": "C:\\T\\Bias.ctl"}}]}]}
+            """)!;
+        var terminals = JsonNode.Parse(TypedefTools.DescribeFileDots(dots, @"C:\P\A.vi", null))!["calls"]![0]!["terminals"]!.AsArray();
+        var value = terminals.Single(t => (string?)t!["terminal"] == "Value")!;
+        Assert.True((bool)value["coercionDot"]!);
+        Assert.Equal("X", (string?)value["source"]!["name"]);
+        Assert.Null(value["repair"]);
+        Assert.Equal("lvai_bind_typedef_constants",
+            (string?)terminals.Single(t => (string?)t!["terminal"] == "Factor")!["repair"]);
+        Assert.Null(terminals.Single(t => (string?)t!["terminal"] == "Bias")!["repair"]);
     }
 
     /// <summary>A diagram with no call is no clean bill of health, on this route either.</summary>

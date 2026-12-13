@@ -4565,6 +4565,25 @@ for every call, so caches in its globals were empty on the next read. They live 
 `linkcache.py` now, an imported module the worker keeps; a key is path, size, write time and
 check mode, so a changed file is read again.
 
+**A full check keeps its cache entries for ONE read** (2026-12-13, issue #227). Path, size and write
+time do not tell two files apart that were swapped with the time kept: a callee replaced by another
+of the same byte length and `mtime_ns` answered its OLD pane in the resident worker - two full
+checks in a row, no drift - while a fresh process read the new one. `vi2aixml.main` now drops every
+full-check entry (`linkcache.drop_full_check_entries`) before a full check, so the check reads every
+linked file as the files are now; within one read the cache still spares a second extraction of the
+same file. The by-date entries stay - that mode rests on the times by design. Regression:
+`ReaderSubviDriftTests.A_full_link_check_reads_a_callee_again_whose_cache_key_did_not_change` hands
+the worker's cache exactly such a stale entry under the callee's true key.
+
+**A typedef link resolved BESIDE the VI gives the path AND the type of that file** (2026-12-13,
+issue #226). A link whose `.ctl` is not at its saved path resolves, as LabVIEW loads it, to the
+same-named `.ctl` beside the VI (measured 2026-12-05, `typedef_links_by_uid`). Only the `ctl=` path
+used that fallback: the TYPE was still read from the embedded copy and the link reported
+`unresolved`, so `lvai_check_build_contract mode=verify` passed a contract promising the stale enum
+items and failed the one describing the sibling. `ctl_beside` now serves both, so the export names
+the sibling, reads its definition and reports `drift` where the copy differs. Regression:
+`ReaderTypedefDriftTests.A_typedef_resolved_beside_the_vi_gives_the_path_and_the_type_of_that_file`.
+
 | `Main.vi` of the ATM module | first read | second read |
 |---|---|---|
 | old reader, own process | 1.4 s | 1.4 s |

@@ -762,13 +762,41 @@ internal static class BuildContract
     /// </summary>
     internal static IReadOnlyList<Vi>? Resolve(Document doc, ILookup<string, Vi> byQualified, string call)
     {
+        // A LITERAL path first: `Meter.lvlib\3ARead.vi` is a Windows path whose separator and the
+        // file name's first two characters spell AIXML's escaped colon, so decoding it first
+        // silently picked another entry, `Meter.lvlib:Read.vi` (issue #229). When the literal path
+        // names an entry and the decoded name names a DIFFERENT one, both are answered: the caller
+        // reports the selector as ambiguous instead of switching entries.
+        var raw = call.Trim();
+        if (raw.Contains(@"\3A", StringComparison.Ordinal) && ByPath(doc, raw) is { Count: > 0 } literal)
+        {
+            var decoded = ResolveDecoded(doc, byQualified, raw);
+            if (decoded is null || decoded.All(literal.Contains)) return literal;
+            return [.. literal, .. decoded.Where(v => !literal.Contains(v))];
+        }
+        return ResolveDecoded(doc, byQualified, raw);
+    }
+
+    /// <summary>The entries whose path is <paramref name="path"/>, relative to the contract or absolute.</summary>
+    private static List<Vi> ByPath(Document doc, string path)
+    {
+        string full;
+        try
+        {
+            full = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(doc.Root, path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or System.IO.PathTooLongException)
+        {
+            return [];
+        }
+        return doc.Vis.Where(v => string.Equals(v.FullPath, full, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private static IReadOnlyList<Vi>? ResolveDecoded(Document doc, ILookup<string, Vi> byQualified, string call)
+    {
         var name = call.Replace(@"\3A", ":", StringComparison.Ordinal).Trim();
         if (name.Contains('\\') || name.Contains('/'))
-        {
-            var full = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(name) ? name : System.IO.Path.Combine(doc.Root, name));
-            var byPath = doc.Vis.Where(v => string.Equals(v.FullPath, full, StringComparison.OrdinalIgnoreCase)).ToList();
-            return byPath.Count > 0 ? byPath : null;
-        }
+            return ByPath(doc, name) is { Count: > 0 } byPath ? byPath : null;
         // EVERY entry of that name: two files under one qualified name are ambiguous, never the
         // first of them (issue #218; the plan refuses such a contract as duplicateQualifiedName)
         if (name.Contains(':')) return byQualified[name].ToList() is { Count: > 0 } q ? q : null;
@@ -783,7 +811,10 @@ internal static class BuildContract
 
     /// <summary>What a selector that matches several entries is told to write instead.</summary>
     internal static string AmbiguityHint(string name) =>
-        name.Replace(@"\3A", ":", StringComparison.Ordinal).Contains(':')
+        name.Contains(@"\3A", StringComparison.Ordinal)
+            ? @"ambiguous - read literally it is one entry's path, and with \3A read as ':' it names another " +
+              "entry (or several entries share that qualified name); write a path with '/' or a qualified name with ':'"
+            : name.Replace(@"\3A", ":", StringComparison.Ordinal).Contains(':')
             ? "ambiguous - several entries carry this qualified name; name it by its path"
             : "ambiguous - name it by its qualified name or its path";
 

@@ -304,6 +304,42 @@ public class BuildContractTests
         Assert.Contains("by its path", BuildContract.AmbiguityHint("Device.lvlib:Read.vi"));
     }
 
+    // ---------------------------------------------------------------- issue #229: a literal path that spells \3A
+
+    private const string LiteralAndQualified =
+        "{\"path\": \"A/Read.vi\", \"owner\": \"Meter.lvlib\", \"kind\": \"existing\"}," +
+        "{\"path\": \"Meter.lvlib\\\\3ARead.vi\", \"kind\": \"existing\"}";
+
+    private const string LiteralAndQualifiedSwapped =
+        "{\"path\": \"Meter.lvlib\\\\3ARead.vi\", \"kind\": \"existing\"}," +
+        "{\"path\": \"A/Read.vi\", \"owner\": \"Meter.lvlib\", \"kind\": \"existing\"}";
+
+    /// <summary>`Meter.lvlib\3ARead.vi` is a Windows path AND, decoded, the qualified name of
+    /// another entry: it was resolved as the qualified name and verification silently checked
+    /// A/Read.vi. Both are answered now - ambiguous - and the unambiguous spellings each name one.</summary>
+    [Theory]
+    [InlineData(LiteralAndQualified)]
+    [InlineData(LiteralAndQualifiedSwapped)]
+    public void ALiteralPathSpellingAnEscapedColonIsNeverSilentlyAnotherEntry(string vis)
+    {
+        var doc = Doc(vis);
+        var index = BuildContract.QualifiedIndex(doc);
+        var both = BuildContract.Resolve(doc, index, @"Meter.lvlib\3ARead.vi")!;
+        Assert.Equal(2, both.Count);
+        Assert.Contains("'/'", BuildContract.AmbiguityHint(@"Meter.lvlib\3ARead.vi"));
+        Assert.Equal(@"Meter.lvlib\3ARead.vi", BuildContract.Resolve(doc, index, "Meter.lvlib/3ARead.vi")!.Single().Path);
+        Assert.Equal("A/Read.vi", BuildContract.Resolve(doc, index, "Meter.lvlib:Read.vi")!.Single().Path);
+    }
+
+    /// <summary>With no qualified namesake the literal spelling names its own entry (it was refused).</summary>
+    [Fact]
+    public void ALiteralPathSpellingAnEscapedColonNamesItsEntryWhenNothingElseMatches()
+    {
+        var doc = Doc("{\"path\": \"Meter.lvlib\\\\3ARead.vi\", \"kind\": \"existing\"}");
+        Assert.Equal(@"Meter.lvlib\3ARead.vi",
+            BuildContract.Resolve(doc, BuildContract.QualifiedIndex(doc), @"Meter.lvlib\3ARead.vi")!.Single().Path);
+    }
+
     [Fact]
     public void OneOwnedEntryPerQualifiedNameIsNoError() =>
         Assert.DoesNotContain(Plan("{\"path\": \"A/Read.vi\", \"owner\": \"Device.lvlib\", \"kind\": \"existing\"}," +

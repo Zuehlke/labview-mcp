@@ -1,4 +1,4 @@
-<VI _name="lvbd_coercion_dots.vi" description="For ONE subVI call node on a VI's block diagram - addressed by its index among the diagram\27s subVI calls at ANY depth (TRAVERSE for GObjects\2C class SubVI) - report every terminal's Name\2C {LV.Terminal} Coercion Dot? and the type code in Type Descriptor[1] (0x53 in the low byte is a Variant\2C whose dot is an ordinary conversion)\2C and alongside it the VI Name of every subVI call. Until 2026-11-30 the calls came from Block Diagram All Objects[]\2C which holds the TOP-LEVEL objects only\3A a call inside a loop or case was never seen (Process Samples of the week test\2C two calls in a For Loop\2C answered subViCalls 0). A coercion dot means the wired type is not identical to the terminal type\2C which is what the placeholder-plus-retarget route leaves behind when the real subVI's pane carries typedefs. ADDRESSED BY INDEX\2C NOT BY NAME\3A a diagram may call the same subVI several times\2C and matching on VI Name collapses them to one - measured\2C a caller with four coerced terminals across two nodes reported two\2C and could report clean while a second node still wore dots. The index is safe here because subvis seen is emitted in the same pass and resolved in the same session\3B nothing persists it. Pass node index -1 to enumerate only. TWO SEQUENTIAL LOOPS\2C never nested\3A a nested pair accumulating through shift registers was measured to keep only the LAST outer iteration. Opened in the ACTIVE PROJECT's application instance when a project is active - a second copy opened in this instance reads NO subVI calls while the project holds the VI (measured 2026-10-13) - and in this instance when none is\2C so it still works while pylv_apply has the project closed. Read only.">
+<VI _name="lvbd_coercion_dots.vi" description="For ONE subVI call node on a VI's block diagram - addressed by its index among the diagram\27s subVI calls at ANY depth (TRAVERSE for GObjects\2C class SubVI) - report every terminal's Name\2C {LV.Terminal} Coercion Dot? and the type code in Type Descriptor[1] (0x53 in the low byte is a Variant\2C whose dot is an ordinary conversion)\2C and alongside it the VI Name of every subVI call. Until 2026-11-30 the calls came from Block Diagram All Objects[]\2C which holds the TOP-LEVEL objects only\3A a call inside a loop or case was never seen (Process Samples of the week test\2C two calls in a For Loop\2C answered subViCalls 0). A coercion dot means the wired type is not identical to the terminal type\2C which is what the placeholder-plus-retarget route leaves behind when the real subVI's pane carries typedefs. ADDRESSED BY INDEX\2C NOT BY NAME\3A a diagram may call the same subVI several times\2C and matching on VI Name collapses them to one - measured\2C a caller with four coerced terminals across two nodes reported two\2C and could report clean while a second node still wore dots. The index is safe here because subvis seen is emitted in the same pass and resolved in the same session\3B nothing persists it. Pass node index -1 to enumerate only. TWO SEQUENTIAL LOOPS\2C never nested\3A a nested pair accumulating through shift registers was measured to keep only the LAST outer iteration. Opened in the ACTIVE PROJECT's application instance when a project is active - a second copy opened in this instance reads NO subVI calls while the project holds the VI (measured 2026-10-13) - and in this instance when none is\2C so it still works while pylv_apply has the project closed. CLOSE REFERENCE WAITS FOR BOTH LOOPS (Merge Errors of the traversal and both loops\27 last errors)\3A wired to the traversal alone it could close the VI while the loops still read it\2C and a sweep then answered fewer calls or terminals and still clean - 12\2C 7\2C 6 and 0 of 12 terminals in 20 runs (issue #228). call count (Traverse\27s # of Refs) and terminal count (the size of Terminals[]) let the caller tell a complete sweep from a cut one. Read only.">
   <Control _name="vi path" conIdx="0" connection="required" outputs="value:10.value" type="string" uid="10" uid_parent="root" value=""/>
   <Control _name="node index" conIdx="1" connection="required" outputs="value:11.value" type="string" uid="11" uid_parent="root" value="-1"/>
 
@@ -34,7 +34,7 @@
   </Structure>
   <Constant _name="SubVI Class Name" type="string" uid="26" uid_parent="root" value="SubVI" outputs="value:26.v"/>
   <Constant _name="Block Diagram" type="uint16{FP,BD,Other}" uid="27" uid_parent="root" value="1" outputs="value:27.v"/>
-  <Call target="VI Scripting - Traverse.lvlib\3ATraverse for GObjects.vi" inputs="VI Refnum:24.vi reference,Class Name:26.v,error in (no error):24.error out,Traverse Target:27.v,Other Refnum:,Traverse Generated Code (F):" outputs="dup VI Refnum:,References:28.objs,# of Refs:,error out:28.error out" uid="28" uid_parent="root"/>
+  <Call target="VI Scripting - Traverse.lvlib\3ATraverse for GObjects.vi" inputs="VI Refnum:24.vi reference,Class Name:26.v,error in (no error):24.error out,Traverse Target:27.v,Other Refnum:,Traverse Generated Code (F):" outputs="dup VI Refnum:,References:28.objs,# of Refs:28.nrefs,error out:28.error out" uid="28" uid_parent="root"/>
 
   <Constant type="ref{LV.SubVI}" value="" outputs="value:30.value" uid="30" uid_parent="root"/>
 
@@ -44,6 +44,7 @@
     <Node _name="To More Specific Class" inputs="reference:101.obj,error in:,target class:103.subclass" outputs="specific class reference:104.sv,error out:104.error out" uid="104" uid_parent="100"/>
     <Node _name="Property Node" fields="read+VI Name" type="{LV.SubVI}" inputs="reference:104.sv,error in (no error):" outputs="VI Name:110.name,reference out:,error out:110.error out" uid="110" uid_parent="100"/>
     <Tunnel _id="Out1" inputs="value:110.name" mode="index" outputs="value:140.seen" uid="140" uid_parent="100"/>
+    <Tunnel _id="Out2" inputs="value:110.error out" outputs="value:141.err" uid="141" uid_parent="100"/>
   </Structure>
 
   <Node _name="Index Array" inputs="array:28.objs,index:15.number" outputs="element:142.element" uid="142" uid_parent="root"/>
@@ -58,9 +59,12 @@
     <Tunnel _id="Out1" inputs="value:210.tname" mode="index" outputs="value:230.names" uid="230" uid_parent="200"/>
     <Tunnel _id="Out2" inputs="value:210.dot" mode="index" outputs="value:231.dots" uid="231" uid_parent="200"/>
     <Tunnel _id="Out3" inputs="value:212.element" mode="index" outputs="value:232.codes" uid="232" uid_parent="200"/>
+    <Tunnel _id="Out4" inputs="value:210.error out" outputs="value:233.err" uid="233" uid_parent="200"/>
   </Structure>
+  <Node _name="Array Size" inputs="array:150.terms" outputs="size(s):151.n" uid="151" uid_parent="root"/>
 
-  <Node _name="Close Reference" inputs="reference:24.vi reference,error in (no error):28.error out" outputs="error out:300.error out" uid="300" uid_parent="root"/>
+  <Node _name="Merge Errors" inputs="error in:28.error out,error in:141.err,error in:233.err" outputs="error out:299.err" uid="299" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:24.vi reference,error in (no error):299.err" outputs="error out:300.error out" uid="300" uid_parent="root"/>
   <Node _name="Unbundle By Name" fields="code,source" inputs="input cluster:300.error out" outputs="code:310.code,source:310.source" uid="310" uid_parent="root"/>
 
   <Indicator _name="subvis seen" conIdx="4" connection="recommended" inputs="value:140.seen" type="array{string}" uid="900" uid_parent="root" value="[]"/>
@@ -68,6 +72,8 @@
   <Indicator _name="terminal names" conIdx="6" connection="recommended" inputs="value:230.names" type="array{string}" uid="902" uid_parent="root" value="[]"/>
   <Indicator _name="coercion dots" conIdx="7" connection="recommended" inputs="value:231.dots" type="array{bool}" uid="903" uid_parent="root" value="[]"/>
   <Indicator _name="terminal type codes" conIdx="9" connection="recommended" inputs="value:232.codes" type="array{int16}" uid="906" uid_parent="root" value="[]"/>
+  <Indicator _name="call count" conIdx="10" connection="recommended" inputs="value:28.nrefs" type="int32" uid="907" uid_parent="root" value="0"/>
+  <Indicator _name="terminal count" conIdx="12" connection="recommended" inputs="value:151.n" type="int32" uid="908" uid_parent="root" value="0"/>
   <Indicator _name="code" conIdx="8" connection="recommended" inputs="value:310.code" type="int32" uid="904" uid_parent="root" value="0"/>
   <Indicator _name="source" conIdx="15" connection="recommended" inputs="value:310.source" type="string" uid="905" uid_parent="root" value=""/>
 </VI>
