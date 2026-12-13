@@ -3576,6 +3576,11 @@ class Reader:
                 if not int(d.findtext("objFlags") or 0) & 1:
                     self.dyn_terms = getattr(self, "dyn_terms", {})
                     self.dyn_terms[term.get("uid")] = el
+                else:
+                    # ...and which net the RIGHT one drives (`dynout`): the registration taken
+                    # off the structure again, as LabVIEW code passes it on (2026-12-13)
+                    self.dyn_out_terms = getattr(self, "dyn_out_terms", {})
+                    self.dyn_out_terms[term.get("uid")] = el
                 for ts in frame_srn_terms:
                     for t in ts.get(d.get("uid"), []):
                         self.term_owner[t.get("uid")] = IGNORED
@@ -5081,6 +5086,10 @@ class Reader:
                     self._add(el, "inputs", term, net)
             for tu in sig.find("termList"):
                 self.term_net[tu.get("uid")] = net
+                st = getattr(self, "dyn_out_terms", {}).get(tu.get("uid"))
+                if st is not None:
+                    self.dyn_out_nets = getattr(self, "dyn_out_nets", {})
+                    self.dyn_out_nets[st.get("uid")] = net
 
     @staticmethod
     def _add(el, attr, term, net):
@@ -5326,6 +5335,10 @@ def main(argv):
         # the net wired into an Event Structure's dynamic event terminal, which NI's export leaves
         # out: with no tunnel carrying the registration the composer has nothing else to go on
         text += '\n<?lvmcp dynreg uid="%s" net="%s"?>' % (uid, html.escape(net, quote=True))
+    for uid, net in sorted(getattr(reader, "dyn_out_nets", {}).items()):
+        # the net the RIGHT dynamic event terminal drives - sourceless in AIXML, named after its
+        # first consumer; the composer makes that terminal its source again
+        text += '\n<?lvmcp dynout uid="%s" net="%s"?>' % (uid, html.escape(net, quote=True))
     for el, types in getattr(reader, "script_types", []):
         # a script node's OUTPUT types, which its code does not declare
         if el.get("uid"):

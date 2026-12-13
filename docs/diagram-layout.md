@@ -3607,3 +3607,29 @@ expanded cluster constant left, and all of them are executable.
 
 Switch: `DiagramCleanup.ClusterConstantsAsIcons`, or `LABVIEWMCP_LAYOUT_CLUSTER_ICONS=0`. Tests:
 `ClusterIconsTests` on `Fixtures/layout/file-route/atm-main` (two expanded constants).
+
+### 8t. A lane for i and stop beside a structure; a free comment off the wires, 2026-12-13
+
+The user's review of the user-event demo (a While Loop round an Event Structure, i into the
+structure's left tunnel, the stop terminal from its right one): "Hier soll der Wire nicht hinter
+der Event Structure sein. Das ist unübersichtlich!" Both terminals stood UNDER the structure's
+edges - the loop's corner rule (`LoopCorners`) found the code in both corners and put them below
+it - and their wires ran from there exactly ON the structure's border, i's at x = the left border
+(540), the stop wire at the right one (876 -> 877), hidden by the frame.
+
+`TerminalLanes` (on): a loop terminal wired through a tunnel on the NEAR border of a structure in
+the loop - i to a left tunnel, the stop terminal from a right one (`LaneTarget`) - keeps
+`TerminalLane` = 16 px between it and that structure: the code moves right for i, the loop grows
+right for stop. The corner rule then finds both corners free, the terminals stand BESIDE the
+structure, and the loop is 22 px lower. Rendered on LabVIEW 2026: each wire in its own lane, the VI
+runs 5 of 5 ticks. `LoopPush` (off since 7ad) moved the code only 4 px clear of i - no room for a
+wire - and only where the corners were free.
+
+The diagram then came out with its free comment ("Two loops, joined only by the Tick event.") ON
+Register For Events' wires: the note rules (8, 7z) placed it clear of the wires as they ran then,
+and the side compaction (`CompactSides`) moved the code under it. `CommentsOffWires` (on): after
+the compaction a free comment that lies on a wire box goes into free room in the TOP HALF of the
+code, else above all of it in its own column (7ac's direction). The lower half is left out on
+purpose: the wires the writer routes later run there where the plan's wire boxes say nothing - a
+spot right of Register For Events came out on two of them. Tests: `TerminalLaneTests`, on the raw
+dump `Fixtures/layout/user-event-demo-raw.txt`. Both switches take `LO_SET` like the others.

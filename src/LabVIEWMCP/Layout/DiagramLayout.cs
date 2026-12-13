@@ -2078,6 +2078,31 @@ internal static class DiagramLayout
             var (fa, fdy) = shape.Frames.Values.First();
             var boxes = fa.Pos.Where(kv => !kv.Key.IsLoopTerminal)
                 .Select(kv => (O: kv.Key, B: Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y + (fa.Pinned.Contains(kv.Key) ? 0 : fdy)))).ToList();
+            // a terminal wired to a TUNNEL on the near border of a structure in the loop - i into a
+            // left tunnel, the stop terminal from a right one - gets a lane of its own between it
+            // and that structure: standing under the structure's edge, its wire ran up (down)
+            // exactly ON the border, hidden by the frame (the user's review of 2026-12-13, the
+            // user-event demo: "Hier soll der Wire nicht hinter der Event Structure sein")
+            if (TerminalLanes == 1)
+                foreach (var t in s.Frames[0].Objects.Where(o => o.IsLoopTerminal))
+                {
+                    var target = LaneTarget(s.Frames[0], t);
+                    if (target is null) continue;
+                    var sb = boxes.FirstOrDefault(b => b.O == target).B;
+                    if (sb == default) continue;
+                    if (t.OwnSource)
+                    {
+                        var x = 11 - shape.Left;
+                        var lane = x + t.Box.W + TerminalLane - sb.L;
+                        if (lane > 0) { shape.Left += lane; shape.W += lane; }
+                    }
+                    else
+                    {
+                        var x = shape.W - 18 - t.Box.W - shape.Left;
+                        var lane = sb.R + TerminalLane - x;
+                        if (lane > 0) shape.W += lane;
+                    }
+                }
             // where each terminal stands with the short inset, in the code's coordinates, 4 px clear
             var free = boxes.Count > 0 && StopFeeder(s.Frames[0]) is null;
             var push = 0;
@@ -2254,6 +2279,31 @@ internal static class DiagramLayout
     public static int FrameLoose = 1;
     public static int LoopOrder = 1;
     public static int LoopPush = 0;
+    /// <summary>A loop terminal wired to a tunnel on the near border of a structure keeps a lane
+    /// of <see cref="TerminalLane"/> px between it and that structure (2026-12-13).</summary>
+    public static int TerminalLanes = 1;
+    /// <summary>A free comment the side compaction left on wires moves up into free room (2026-12-13).</summary>
+    public static int CommentsOffWires = 1;
+    public const int TerminalLane = 16;
+
+    /// <summary>The structure whose NEAR border a loop terminal is wired to through a tunnel: i
+    /// to a tunnel on a structure's left border, the stop terminal from one on its right border.
+    /// Null for anything else (a node, a shift register, a tunnel on the far side).</summary>
+    private static DObject? LaneTarget(Diagram d, DObject terminal)
+    {
+        var end = (terminal.Box.L, terminal.Box.T);
+        foreach (var w in d.Wires.Where(w => w.Ends.Count == 2 && w.Ends.Contains(end)))
+        {
+            var other = w.Ends.First(e => e != end);
+            foreach (var st in d.Objects.Where(o => o.IsStructure))
+                foreach (var b in st.Tunnels.Where(b => b.L == other.X && b.T == other.Y))
+                {
+                    if (terminal.OwnSource && b.L <= st.Box.L + 4) return st;
+                    if (!terminal.OwnSource && b.R >= st.Box.R - 4) return st;
+                }
+        }
+        return null;
+    }
     public static int CommentsFollow = 1;
     public static int StraightErrors = 1;
     public static int MergeByOutput = 1;
@@ -2955,6 +3005,35 @@ internal static class DiagramLayout
                 if (spot is not { } sp || (sp.L == te.L && sp.T == te.T)) { Trace?.Invoke($"COMMENT? {t.Key} near {n.Key} spot={spot is not null} te={te.L},{te.T} ne={ne.L},{ne.T}"); continue; }
                 c.Pos[t] = (c.Pos[t].X + sp.L - te.L, c.Pos[t].Y + sp.T - te.T);
                 Trace?.Invoke($"COMMENT {t.Key} follows {n.Key} to {sp.L},{sp.T}");
+            }
+        }
+        // a free comment the compaction left ON wires goes up into free room, as a free note inside
+        // the code does (7ac): the note rules placed it clear of the wires as they ran then, and the
+        // sides moved under it - the user-event demo's "Two loops, joined only by the Tick event."
+        // came down over Register For Events' wires once the event loop stood 22 px lower
+        // (2026-12-13)
+        if (CommentsOffWires == 1)
+        {
+            var nodesW = c.Pos.Keys.Where(o => !o.IsText).ToList();
+            var wires = WireBoxes(ctx, g, nodesW, c.Pos).Select(w => w.B).ToList();
+            foreach (var t in c.Pos.Keys.Where(o => o.IsText && !c.Pinned.Contains(o) && !c.Notes.Contains(o)).ToList())
+            {
+                var te = Ext(c, t);
+                if (!wires.Any(w => w.Overlaps(te))) continue;
+                var rest = c.Pos.Keys.Where(o => o != t).Select(o => Ext(c, o)).ToList();
+                var box = Box.Union(rest);
+                bool Clear(Box b) => !rest.Any(r => r.Overlaps(b, 6)) && !wires.Any(w => w.Overlaps(b));
+                Box? spot = null;
+                // free room in the TOP HALF of the code, from the top down, nearest its own column
+                // first: lower down the wires the writer routes later run where the plan's wire
+                // boxes say nothing (a spot right of Register For Events came out on two of them)
+                for (var cy = box.T; spot is null && cy + te.H <= box.T + box.H / 2; cy += 4)
+                    foreach (var cx in new[] { te.L, box.L }.Concat(Enumerable.Range(0, Math.Max(0, (box.W - te.W) / 8) + 1).Select(k => box.L + k * 8)))
+                        if (cx >= box.L && cx + te.W <= box.R && Clear(new Box(cx, cy, te.W, te.H))) { spot = new Box(cx, cy, te.W, te.H); break; }
+                // else above all of it, in its own column
+                spot ??= new Box(Math.Max(box.L, Math.Min(te.L, box.R - te.W)), box.T - RowGap - te.H, te.W, te.H);
+                c.Pos[t] = (c.Pos[t].X + spot.Value.L - te.L, c.Pos[t].Y + spot.Value.T - te.T);
+                Trace?.Invoke($"COMMENT {t.Key} off wires to {spot.Value.L},{spot.Value.T}");
             }
         }
         var all = Box.Union(c.Pos.Keys.Select(o => Ext(c, o)));
