@@ -68,6 +68,49 @@ public sealed class ComposerEventTypeOlderReleaseTests : IDisposable
             .ToList();
     }
 
+    /// <summary>The installed `lveventtype.ctl` (inside `event_ctls.llb`), or null.</summary>
+    private static string? EventTypeCtl() =>
+        new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles }
+            .Select(f => Path.Combine(Environment.GetFolderPath(f), "National Instruments"))
+            .Where(Directory.Exists)
+            .SelectMany(ni => Directory.EnumerateDirectories(ni, "LabVIEW 2026"))
+            .Select(lv => Path.Combine(lv, "vi.lib", "event_ctls.llb"))
+            .Where(File.Exists)
+            .Select(llb => Path.Combine(llb, "lveventtype.ctl"))
+            .FirstOrDefault();
+
+    /// <summary>
+    /// A constant BOUND to `lveventtype.ctl` (ctl=, TDCC-linked) keeps the 2026 list and its value,
+    /// as LabVIEW 2026's own Save for Previous 2025 keeps them: "User Event" stays 66 of 68 items.
+    /// Shortened with the parts' copies, its value named "Value Change" in the file. Measured on
+    /// 2026-12-13 with the branch's test project: the VI flushed its 5 user events in LabVIEW 2026
+    /// (5 left without the flush). The Flush Event Queue probe; SKIPS without LabVIEW 2026's vi.lib.
+    /// </summary>
+    [Fact]
+    public async Task A_constant_bound_to_the_typedef_keeps_its_list_and_value()
+    {
+        if (EventTypeCtl() is not { } ctl) return;
+        if (await EventTypeListsAsync(SetHandledEvents, "list", 26) is not { } lists) return;
+        var items = lists[0];
+        Assert.Equal("User Event", items[66]);
+        var document = $$"""
+            <VI _name="Flush Probe.vi" description="an event type constant into Flush Event Queue">
+              <Constant _name="Tick" type="int32" value="0" outputs="value:4200.value" uid="4200" uid_parent="root"/>
+              <Node _name="Create User Event" inputs="user event datatype:4200.value,error in:" outputs="user event:4201.u,error out:4201.e" uid="4201" uid_parent="root"/>
+              <Node _name="Register For Events" inputs="event registration refnum:,error in (no error):4201.e,event source:4201.u" outputs="event registration refnum:4202.r,error out:4202.e" uid="4202" uid_parent="root"/>
+              <Constant _name="event type or object" type="uint32{{{string.Join(",", items)}}}" ctl="{{ctl.Replace("\\", "\\5C")}}" value="66" outputs="value:4203.value" uid="4203" uid_parent="root"/>
+              <Node _name="Flush Event Queue" inputs="event registration refnum:4202.r,event type or object:4203.value,keep most recent:,error in (no error):4202.e" outputs="event reg refnum out:,number of events discarded:,error out:4204.e" uid="4204" uid_parent="root"/>
+              <Indicator _name="error out" inputs="value:4204.e" type="cluster{bool.status,int32.code,string.source}" uid="4205" uid_parent="root" value="[false,0,]"/>
+            </VI>
+            """;
+        var for25 = (await EventTypeListsAsync(document, "flush", 25))!;
+        var bound = Assert.Single(for25, l => l.Count == 68);
+        Assert.Equal("User Event", bound[66]);
+        var heap = await File.ReadAllTextAsync(Path.Combine(_dir, "x-flush25", "a_BDHb.xml"));
+        Assert.Contains("<ConstValue>00000042</ConstValue>", heap);
+        Assert.Contains("<String>lveventtype.ctl</String>", await File.ReadAllTextAsync(Path.Combine(_dir, "x-flush25", "a.xml")));
+    }
+
     [Theory]
     [InlineData("set")]
     [InlineData("userevent")]
