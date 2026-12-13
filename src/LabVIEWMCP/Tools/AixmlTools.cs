@@ -38,7 +38,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         """)]
     public async Task<string> ConvertViToAixmlAsync(
         [Description(@"Absolute path to the source .vi")] string viPath,
-        [Description(@"Absolute path of the .xml file to write")] string aiXmlFilePath,
+        [Description(@"Absolute path of the .xml file to write. A file already there is removed first, so `xmlWritten` true means THIS call wrote it")] string aiXmlFilePath,
         [Description("Also return the written XML inline")] bool returnContent = true,
         [Description("Truncate inline content to this many characters (0 = unlimited)")]
         int maxContentChars = 60000,
@@ -88,6 +88,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
+            if (StaleTargetRefusal(aiXmlFilePath) is { } locked) return locked;
             // Before the connection is even touched: a hit is two file reads and a copy, so this
             // answers on a machine where LabVIEW is closed or still coming up.
             if (!refresh && AixmlExportStore.TryCopyTo(viPath, aiXmlFilePath, roots))
@@ -1175,6 +1176,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
     {
         if (AixmlComposer.Locate(out var missing) is not { } setup)
             return BackendNotAvailable(missing, choice);
+        if (StaleTargetRefusal(aixmlPath) is { } locked) return locked;
 
         // Through the export cache since 2026-10-15: NI's cached export first, then the reader's
         // own, then a fresh read that is cached under the reader's key (CachedReader).
@@ -1231,6 +1233,30 @@ internal sealed class AixmlTools(LvaiConnection connection)
                 "message naming a number refers to the file at aiXmlSentToLabview, and " +
                 "symbolicUids gives the symbol each number came from.")),
         ];
+    }
+
+    /// <summary>
+    /// A file already at the export target is REMOVED before the export (issues #215, #217). The
+    /// answer's `xmlWritten`, `xmlBytes` and `xml` describe whatever file sits at the path
+    /// afterwards, so a failed read - the reader's or NI's - over a file an earlier call left there
+    /// answered that earlier VI's content as this one's: `pylv_apply` verified call targets and
+    /// `lvai_swap_subvis` counted sockets on the wrong export. Null when the target is free; a
+    /// refusal when the old file cannot be removed, because it would be read back as this export.
+    /// </summary>
+    internal static string? StaleTargetRefusal(string aixmlPath)
+    {
+        try
+        {
+            if (File.Exists(aixmlPath)) File.Delete(aixmlPath);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Json.Error("exportTargetLocked",
+                $"A file already at '{aixmlPath}' could not be removed ({e.Message}), and it would be " +
+                "read back as this export. Pass another aiXmlFilePath.",
+                new { aiXmlFilePath = aixmlPath });
+        }
     }
 
     private static async Task<(string, JsonNode?)[]> FileFactsAsync(

@@ -147,6 +147,7 @@ internal sealed class InspectTools(LvaiConnection connection)
         var folder = CacheDirectory.Scratch;
         Directory.CreateDirectory(folder);
         var scratch = Path.Combine(folder, $"terminals-{Guid.NewGuid():N}.xml");
+        var keep = false;
 
         try
         {
@@ -224,16 +225,21 @@ internal sealed class InspectTools(LvaiConnection connection)
 
             var parsed = ViTerminals.Parse(xml);
             if (parsed is null)
+            {
+                // the answer names the file, so an unreadable one stays for inspection
+                keep = xml is not null;
                 return TerminalRead.Failed(Json.Error("exportUnreadable",
                     "The export reported success but no readable AIXML was written.",
-                    new { viPath, exportPath = scratch, xmlBytes = xml?.Length ?? 0 }));
+                    new { viPath, exportPath = keep ? scratch : null, xmlBytes = xml?.Length ?? 0 }));
+            }
 
             return new TerminalRead(parsed, null, provenance, xml?.Length ?? 0);
         }
         finally
         {
-            try { File.Delete(scratch); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (!keep)
+                try { File.Delete(scratch); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 

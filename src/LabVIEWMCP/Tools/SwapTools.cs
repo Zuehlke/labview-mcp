@@ -367,7 +367,7 @@ internal sealed class SwapTools(LvaiConnection connection)
             if (verify)
             {
                 var beforePath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-                    Path.ChangeExtension(Path.GetFileName(viPath), ".swap-before.xml"));
+                    $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.swap-before.xml");
                 Directory.CreateDirectory(Path.GetDirectoryName(beforePath)!);
                 var beforeExport = await ExportAsync(viPath, beforePath, timeoutSeconds, ct);
                 if ((Parse(beforeExport) as JsonObject)?["xml"]?.GetValue<string>() is { } beforeXml)

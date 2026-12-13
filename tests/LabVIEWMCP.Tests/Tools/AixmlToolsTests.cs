@@ -178,6 +178,29 @@ public class AixmlExportCacheTests : IDisposable
                                         maxContentChars: 60000, timeoutSeconds: 180,
                                         refresh: refresh, roots: _roots);
 
+    /// <summary>
+    /// Issues #215 and #217 at their root: the answer describes the file at the target path, so a
+    /// failed export over a file an EARLIER call left there answered that file - `xmlWritten` true
+    /// and the other VI's content - as this export. The target is removed first now.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_export_never_answers_a_file_an_earlier_call_left_at_the_path()
+    {
+        await using var server = await LvaiTestServer.StartAsync();
+        var tools = new AixmlTools(server.Connection);
+        var target = server.TempPath("shared.xml");
+        await File.WriteAllTextAsync(target, """<VI _name="Other.vi"><Call target="Z.vi" uid="1"/></VI>""");
+        server.Service.XmlFileContent = null;   // the export writes nothing
+        server.Service.ErrorCode = 7;
+
+        var answer = await ConvertAsync(tools, Path.Combine(_tree, "Mine.vi"), target, refresh: true);
+
+        Assert.Equal(7, Res.Int(answer, "errorCode"));
+        Assert.False(Res.Bool(answer, "xmlWritten"));
+        Assert.Null(System.Text.Json.Nodes.JsonNode.Parse(answer)!["xml"]);
+        Assert.False(File.Exists(target));
+    }
+
     [Fact]
     public async Task An_installation_vi_is_exported_once_and_served_from_disk_after_that()
     {

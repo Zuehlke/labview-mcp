@@ -1144,7 +1144,7 @@ internal sealed class TestTools(LvaiConnection connection)
     internal async Task<JsonNode?> ComposedCallTargetsAsync(string viPath, string scratch,
                                                              int timeoutSeconds, CancellationToken ct)
     {
-        var export = Path.Combine(scratch, Path.GetFileNameWithoutExtension(viPath) + ".targets.xml");
+        var export = Path.Combine(scratch, $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.targets.xml");
         var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
             viPath, export, returnContent: true, maxContentChars: 0, timeoutSeconds, refresh: true, ct: ct);
         try { File.Delete(export); }
@@ -1173,7 +1173,7 @@ internal sealed class TestTools(LvaiConnection connection)
     internal async Task<ViTerminals.Result?> ExportedTerminalsAsync(
         string viPath, string scratch, int timeoutSeconds, CancellationToken ct)
     {
-        var export = Path.Combine(scratch, Path.GetFileNameWithoutExtension(viPath) + ".shape.xml");
+        var export = Path.Combine(scratch, $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.shape.xml");
         try
         {
             var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(

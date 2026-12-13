@@ -1419,11 +1419,13 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         // unset means the route's own choice, else the server default (pylabview)
         backend ??= AixmlBackend.InEffect;
         var export = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-            Path.ChangeExtension(Path.GetFileName(viPath), ".conidx.xml"));
+            $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.conidx.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(export)!);
         var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
             viPath, export, returnContent: true, maxContentChars: 200000,
             timeoutSeconds: timeoutSeconds, refresh: true, backend: backend, ct: ct);
+        try { File.Delete(export); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         if ((Read(answer) as JsonObject)?["xml"]?.GetValue<string>() is not { } xml)
             return (null, "The VI could not be exported, so a terminal NAME cannot be turned into " +
                           "a conIdx. Pass dispatchTerminalIndices instead.");
