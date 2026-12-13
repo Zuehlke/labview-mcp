@@ -16209,6 +16209,38 @@ def refuse_newer_than_target(vi, major):
                                                               NEWER_THAN_TARGET["map or set"], major))
 
 
+# Items of vi.lib's `lveventtype.ctl` - the "Event Type" enum of every event data cluster, the
+# event specs of the Event Structure's GetHandledEvents/SetHandledEvents and the `Event Type` of
+# Flush Event Queue (prim 2135) - by the first LabVIEW major that has them. The parts carry the
+# LabVIEW 2026 list (68 items). LabVIEW 2025 Q3's has no `URL Change?` (index 65): its own
+# harvest of the Event Structure scripting example differed from our parts by that one item in
+# each copy, and LabVIEW 2025 reported a SetHandledEvents/GetHandledEvents Invoke Node composed
+# with the 2026 list as `Bad linkage to method information`, with the 2025 list not (issue #212,
+# 2026-12-13). Older releases are not measured: they get the 2025 list.
+EVENT_TYPE_ITEMS_SINCE = {"URL Change?": 26}
+
+
+def drop_newer_event_types(root, major):
+    """Remove from every `lveventtype.ctl` enum in the consolidated types the items LabVIEW
+    20`major` does not have (EVENT_TYPE_ITEMS_SINCE). The typedef is matched by its label, the
+    items by their names, so a list already without them is left as it is. Answers how many items
+    went."""
+    dropped = 0
+    for td in root.iter("TypeDesc"):
+        if td.get("Type") != "TypeDef":
+            continue
+        label = td.find("Label")
+        if label is None or label.get("Text") != "lveventtype.ctl":
+            continue
+        for enum in td.findall("TypeDesc"):
+            for item in enum.findall("EnumLabel"):
+                since = EVENT_TYPE_ITEMS_SINCE.get(item.text)
+                if since is not None and major < since:
+                    enum.remove(item)
+                    dropped += 1
+    return dropped
+
+
 def retarget_version(bdir, base, major):
     """Stamp a composed bundle as a LabVIEW `major` file (25 for LabVIEW 2025).
 
@@ -16225,10 +16257,15 @@ def retarget_version(bdir, base, major):
     whether an older LabVIEW reads every one of them needs that LabVIEW.
     LVSR's Field90 is 16 ZERO bytes in a LabVIEW 2015 file - ten VIs LabVIEW 2026 saved for
     previous as 2015, 2026-12-07 - where 2019 and later write the MD5 of nothing (d41d8cd9...).
-    2016 to 2018 are not measured and keep the later value."""
+    2016 to 2018 are not measured and keep the later value.
+    The event type enum, `lveventtype.ctl`, loses the items the target does not have
+    (drop_newer_event_types, issue #212)."""
     word_old, word_new = "26008000", "%02d008000" % major
     main_xml = os.path.join(bdir, base + ".xml")
     m = ET.parse(main_xml)
+    vctp = m.getroot().find("VCTP")
+    if vctp is not None:
+        drop_newer_event_types(vctp, major)
     if major <= 15:
         f90 = m.getroot().find("LVSR/Section/Field90")
         if f90 is not None and f90.get("File"):
