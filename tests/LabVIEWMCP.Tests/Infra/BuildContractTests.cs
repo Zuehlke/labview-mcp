@@ -269,4 +269,163 @@ public class BuildContractTests
         Assert.Contains(differences, d => d.Contains("'Extra' is on the built pane but not in the contract"));
         Assert.DoesNotContain(differences, d => d.StartsWith("'error in' is required"));
     }
+
+    // ---------------------------------------------------------------- issue #218: one qualified name, two files
+
+    private const string TwoReads =
+        "{\"path\": \"A/Read.vi\", \"owner\": \"Device.lvlib\", \"kind\": \"existing\"}," +
+        "{\"path\": \"B/Read.vi\", \"owner\": \"device.lvlib\", \"kind\": \"existing\"}";
+
+    private const string TwoReadsSwapped =
+        "{\"path\": \"B/Read.vi\", \"owner\": \"device.lvlib\", \"kind\": \"existing\"}," +
+        "{\"path\": \"A/Read.vi\", \"owner\": \"Device.lvlib\", \"kind\": \"existing\"}";
+
+    [Theory]
+    [InlineData(TwoReads)]
+    [InlineData(TwoReadsSwapped)]
+    public void TwoFilesUnderOneQualifiedNameAreAnErrorInEitherOrder(string vis)
+    {
+        var result = Plan(vis);
+        var finding = Assert.Single(result.Errors, f => f.Rule == "duplicateQualifiedName");
+        Assert.Contains("A/Read.vi", finding.Message);
+        Assert.Contains("B/Read.vi", finding.Message);
+    }
+
+    [Theory]
+    [InlineData(TwoReads)]
+    [InlineData(TwoReadsSwapped)]
+    public void AQualifiedSelectorMatchesBothFilesAndAPathOnlyItsOwn(string vis)
+    {
+        var doc = Doc(vis);
+        var index = BuildContract.QualifiedIndex(doc);
+        Assert.Equal(2, BuildContract.Resolve(doc, index, "Device.lvlib:Read.vi")!.Count);
+        Assert.Equal(2, BuildContract.Resolve(doc, index, @"Device.lvlib\3ARead.vi")!.Count);
+        Assert.Equal("A/Read.vi", BuildContract.Resolve(doc, index, "A/Read.vi")!.Single().Path);
+        Assert.Contains("by its path", BuildContract.AmbiguityHint("Device.lvlib:Read.vi"));
+    }
+
+    [Fact]
+    public void OneOwnedEntryPerQualifiedNameIsNoError() =>
+        Assert.DoesNotContain(Plan("{\"path\": \"A/Read.vi\", \"owner\": \"Device.lvlib\", \"kind\": \"existing\"}," +
+                                   "{\"path\": \"B/Read.vi\", \"owner\": \"Other.lvlib\", \"kind\": \"existing\"}").Errors,
+                              f => f.Rule == "duplicateQualifiedName");
+
+    // ---------------------------------------------------------------- issue #220: a repeated label
+
+    [Fact]
+    public void ALabelRepeatedInTheContractIsThisVisDifferenceNotAnException()
+    {
+        var vi = Doc("{\"path\": \"Scale.vi\", \"builder\": \"s\", " +
+                     Pane(T("x", "double", 0, "required") + "," + T("x", "double", 1, "recommended") + "," +
+                          T("error in", Err, 11, "required"),
+                          T("error out", Err, 15, "recommended")) + "}").Vis[0];
+
+        var differences = BuildContract.Compare(vi,
+            [new("x", "double", 0, "required"), new("error in", Err, 11, "required")],
+            [new("error out", Err, 15, "recommended")]);
+
+        var only = Assert.Single(differences);
+        Assert.Contains("'x' is 2 terminals in the contract", only);
+        Assert.Contains("conIdx 0, 1", only);
+    }
+
+    [Fact]
+    public void ALabelRepeatedOnTheBuiltPaneIsThisVisDifferenceNotAnException()
+    {
+        var differences = BuildContract.Compare(OneLeaf(),
+            [new("Path", "path", 0, "recommended"), new("Path", "path", 1, "optional"), new("error in", Err, 11, "required")],
+            [new("Accounts", "array{string}", 4, "recommended"), new("error out", Err, 15, "recommended")]);
+
+        Assert.Contains("'Path' is 2 terminals on the built pane", Assert.Single(differences));
+    }
+
+    [Fact]
+    public void ADuplicateLabelIsExplainedByTheCaseAtHand()
+    {
+        var twoInputs = Plan("{\"path\": \"Scale.vi\", \"kind\": \"existing\", \"inputs\": [" +
+                             "{\"name\": \"x\", \"type\": \"double\", \"conIdx\": 0}, {\"name\": \"x\", \"type\": \"double\", \"conIdx\": 1}]}");
+        var f = Assert.Single(twoInputs.Errors, e => e.Rule == "duplicateTerminalName");
+        Assert.Equal("'x' is 2 inputs (conIdx 0, 1). A Call addresses a terminal by its label, so it cannot tell them " +
+                     "apart, and mode=verify cannot compare the pane.", f.Message);
+        Assert.DoesNotContain("an output", f.Message);
+
+        var inAndOut = Plan("{\"path\": \"Scale.vi\", \"kind\": \"existing\", " +
+                            "\"inputs\": [{\"name\": \"x\", \"type\": \"double\", \"conIdx\": 0}], " +
+                            "\"outputs\": [{\"name\": \"x\", \"type\": \"double\", \"conIdx\": 4}]}");
+        Assert.StartsWith("'x' is an input and an output (conIdx 0, 4). LabVIEW refuses",
+            Assert.Single(inAndOut.Errors, e => e.Rule == "duplicateTerminalName").Message);
+    }
+
+    // ---------------------------------------------------------------- issue #221: the class a terminal carries
+
+    private static BuildContract.Vi MotorReader(string promisedClass) =>
+        Doc("{\"path\": \"Read Speed.vi\", \"kind\": \"existing\", \"inputs\": [" +
+            $"{{\"name\": \"Motor in\", \"type\": \"ref{{UDClassInst}}\", \"conIdx\": 0, \"class\": \"{promisedClass}\"}}]}}").Vis[0];
+
+    [Theory]
+    [InlineData("Motor/Motor.lvclass", null)]
+    [InlineData("Pump/Pump.lvclass", "'Motor in' carries Motor.lvclass, promised Pump.lvclass")]
+    public void AnExplicitClassIsComparedByFileName(string promised, string? expected)
+    {
+        var differences = BuildContract.Compare(MotorReader(promised),
+            [new("Motor in", "ref{UDClassInst}", 0, null, null, ["Motor.lvclass"])], []);
+        if (expected is null) Assert.Empty(differences);
+        else Assert.Equal(expected, Assert.Single(differences));
+    }
+
+    [Fact]
+    public void AQualifiedExportedClassNameIsComparedByItsFileName() =>
+        Assert.Empty(BuildContract.Compare(MotorReader("Motor/Motor.lvclass"),
+            [new("Motor in", "ref{UDClassInst}", 0, null, null, [@"Drives.lvlib\3AMotor.lvclass"])], []));
+
+    [Fact]
+    public void MissingOrAmbiguousClassEvidenceLeavesTheOtherChecksToSpeak()
+    {
+        Assert.Empty(BuildContract.Compare(MotorReader("Pump/Pump.lvclass"),
+            [new("Motor in", "ref{UDClassInst}", 0, null)], []));
+        Assert.Empty(BuildContract.Compare(MotorReader("Pump/Pump.lvclass"),
+            [new("Motor in", "ref{UDClassInst}", 0, null, null, ["Motor.lvclass", "Gear.lvclass"])], []));
+    }
+
+    [Fact]
+    public void AWrongStructuralTypeStillDiffersBeforeAnyClassCheck() =>
+        Assert.Contains("type double", Assert.Single(BuildContract.Compare(MotorReader("Pump/Pump.lvclass"),
+            [new("Motor in", "double", 0, null, null, ["Motor.lvclass"])], [])));
+
+    [Fact]
+    public void TheExportNamesTheClassOfEachTerminalByUid()
+    {
+        var parsed = ViTerminals.Parse("""
+            <VI _name="Read Speed.vi" description="">
+              <Control _name="Motor in" type="ref{UDClassInst}" conIdx="0" outputs="value:" uid="4200" uid_parent="root"/>
+              <Indicator _name="Speed" type="double" conIdx="4" inputs="value:" uid="4201" uid_parent="root"/>
+            </VI>
+            <?lvmcp classes uid="4200" names="Motor.lvclass"?>
+            """)!;
+        Assert.Equal(["Motor.lvclass"], parsed.Inputs.Single().Classes!);
+        Assert.Null(parsed.Outputs.Single().Classes);
+    }
+
+    // ---------------------------------------------------------------- issue #222: white space inside a field label
+
+    private static BuildContract.Vi Controller(string field) =>
+        Doc("{\"path\": \"Connect.vi\", \"kind\": \"existing\", \"inputs\": [" +
+            $"{{\"name\": \"Config\", \"type\": \"{field}\", \"conIdx\": 0}}]}}").Vis[0];
+
+    [Theory]
+    [InlineData("cluster{string.controller address,int32.port}", true)]
+    [InlineData("cluster{ string.controller address , int32.port }", true)]
+    [InlineData("cluster{string.controlleraddress,int32.port}", false)]
+    [InlineData("cluster{string.controller host,int32.port}", false)]
+    [InlineData("cluster{string.controller  address,int32.port}", false)]
+    public void WhiteSpaceInsideAFieldLabelCountsAndAroundDelimitersDoesNot(string promised, bool matches)
+    {
+        var differences = BuildContract.Compare(Controller(promised),
+            [new("Config", "cluster{string.controller address, int32.port}", 0, null)], []);
+        Assert.Equal(matches, differences.Count == 0);
+    }
+
+    [Fact]
+    public void TheErrorClusterIsStillRecognisedWithAnySpacing() =>
+        Assert.Equal(BuildContract.Normalise(Err), BuildContract.Normalise("cluster{ bool.status , int32.code, string.source }"));
 }

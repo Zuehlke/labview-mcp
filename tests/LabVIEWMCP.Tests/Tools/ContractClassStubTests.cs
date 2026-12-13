@@ -111,4 +111,73 @@ public sealed class ContractClassStubTests : IDisposable
         Assert.Equal(["Lab.lvlib", ], ViFile.Owners(member));
         Assert.Equal(["Lab.lvlib", "Pump.lvclass", ], ViFile.Owners(method));
     }
+
+    /// <summary>
+    /// Issue #214: a READ-ONLY class file let the stub be written and the listing fail with an
+    /// exception (badArguments), and a retry after write access came back skipped the stub as
+    /// `exists` with ok: true - the class still did not list it. Now the first run answers
+    /// classMembership `classNotWritable`; a retry still read-only fails the same way and changes
+    /// nothing; a retry once writable LISTS the stub, leaves it as it was, and answers ok.
+    /// A listed stub is the normal `exists` skip.
+    /// </summary>
+    [Fact]
+    public async Task A_stub_its_class_could_not_list_is_listed_on_retry()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var source = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "add-to-class", "before", "Pump", "Pump.lvclass");
+        Directory.CreateDirectory(Path.Combine(_dir, "Pump"));
+        var cls = Path.Combine(_dir, "Pump", "Pump.lvclass");
+        File.Copy(source, cls);
+        var stub = Path.Combine(_dir, "Pump", "Get Rate.vi");
+
+        const string err = BuildContract.ErrorClusterType;
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract, $$"""
+            { "root": "{{_dir.Replace("\\", "\\\\")}}", "panePattern": 4833, "vis": [
+              { "path": "Pump\\Get Rate.vi", "owner": "Pump.lvclass", "builder": "pump",
+                "inputs":  [ { "name": "Pump in", "type": "ref{UDClassInst}", "conIdx": 11, "connection": "dynamic" },
+                             { "name": "error in", "type": "{{err}}", "conIdx": 8, "connection": "required" } ],
+                "outputs": [ { "name": "Pump out", "type": "ref{UDClassInst}", "conIdx": 3, "connection": "dynamic" },
+                             { "name": "error out", "type": "{{err}}", "conIdx": 0, "connection": "recommended" } ] },
+              { "path": "Use Rate.vi", "builder": "main", "calls": ["Pump.lvclass:Get Rate.vi"],
+                "inputs":  [ { "name": "error in", "type": "{{err}}", "conIdx": 11, "connection": "required" } ],
+                "outputs": [ { "name": "error out", "type": "{{err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
+            """);
+        await using var server = await LvaiTestServer.StartAsync();
+        var tools = new BuildContractTools(server.Connection);
+
+        var classBefore = await File.ReadAllBytesAsync(cls);
+        File.SetAttributes(cls, File.GetAttributes(cls) | FileAttributes.ReadOnly);
+        string first;
+        try { first = await tools.GenerateContractStubsAsync(contract); }
+        finally { File.SetAttributes(cls, File.GetAttributes(cls) & ~FileAttributes.ReadOnly); }
+
+        Assert.False(Res.Bool(first, "ok"), first);
+        Assert.Contains("\"classMembership\"", first);
+        Assert.Contains("classNotWritable", first);
+        Assert.True(File.Exists(stub), first);
+        Assert.Equal(classBefore, await File.ReadAllBytesAsync(cls));
+
+        var stubBefore = await File.ReadAllBytesAsync(stub);
+        File.SetAttributes(cls, File.GetAttributes(cls) | FileAttributes.ReadOnly);
+        string stillReadOnly;
+        try { stillReadOnly = await tools.GenerateContractStubsAsync(contract); }
+        finally { File.SetAttributes(cls, File.GetAttributes(cls) & ~FileAttributes.ReadOnly); }
+        Assert.False(Res.Bool(stillReadOnly, "ok"), stillReadOnly);
+        Assert.Contains("classNotWritable", stillReadOnly);
+        Assert.Equal(classBefore, await File.ReadAllBytesAsync(cls));
+
+        var retry = await tools.GenerateContractStubsAsync(contract);
+
+        Assert.True(Res.Bool(retry, "ok"), retry);
+        Assert.Contains("\"stubOfEarlierRun\"", retry);
+        Assert.Contains("\"listed\"", retry);
+        Assert.Contains("URL=\"../Get Rate.vi\"", await File.ReadAllTextAsync(cls));
+        Assert.Equal(stubBefore, await File.ReadAllBytesAsync(stub));
+
+        // and a LISTED stub is the normal skip
+        var again = await tools.GenerateContractStubsAsync(contract);
+        Assert.True(Res.Bool(again, "ok"), again);
+        Assert.Contains("exists:", again);
+    }
 }

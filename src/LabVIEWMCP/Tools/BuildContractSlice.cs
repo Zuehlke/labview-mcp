@@ -62,15 +62,14 @@ internal static class BuildContractSlice
         foreach (var name in typeNames)
             if (rawTypes?[name] is { } literal) types[name] = literal.DeepClone();
 
-        var byQualified = doc.Vis.GroupBy(v => v.QualifiedName, StringComparer.OrdinalIgnoreCase)
-                                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var byQualified = BuildContract.QualifiedIndex(doc);
         var skeletons = new JsonObject();
         foreach (var call in mine.SelectMany(v => v.Calls).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var hit = BuildContract.Resolve(doc, byQualified, call);
             skeletons[call] = hit is { Count: 1 }
                 ? ViTerminals.CallSkeleton(BuildContractTools.ToResult(hit[0]))
-                : hit is null ? "not a VI of this contract" : "ambiguous - name it by its qualified name";
+                : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(call);
         }
 
         var myWaves = new JsonArray();
