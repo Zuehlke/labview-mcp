@@ -4759,6 +4759,11 @@ class Composer:
             self._fit_cluster(ddo, name, tree, vals if isinstance(vals, list) else [])
             if (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE:
                 self._error_constant_look(ddo)
+            elif bound is not None:
+                # a BOUND typedef cluster stays expanded: viewed as an icon LabVIEW draws the
+                # .ctl's own 32 x 32 icon, which the 16 x 22 box of a plain cluster clips into a
+                # pink frame (user forum, 2026-12-13: Create User Event fed by Custom.ctl)
+                self.report.append("Constant %r: a typedef cluster, kept expanded (not as an icon)" % name)
             elif os.environ.get("AIXML2VI_NO_CLUSTER_ICON") != "1":
                 self._cluster_icon_look(ddo)
         else:

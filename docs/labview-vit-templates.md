@@ -1224,7 +1224,11 @@ ordinary `<Tunnel>` carrying that refnum - even if nothing inside the frames rea
 tunnel is inert on the diagram and it is the whole reason the dynamic terminal becomes reachable:
 AIXML keeps a tunnel, so after a regeneration the net still touches the structure and the only
 missing piece is a BRANCH onto the terminal beside it. Without it the wire would have to be
-composed across the diagram, which AIXML cannot describe and pylabview cannot do.
+composed across the diagram, which AIXML cannot describe. The pylabview COMPOSER does compose it,
+from that tunnel (`_wire_registration`: the dynamic terminal becomes one more end of the tunnel's
+net, as in LabVIEW's own save); what it cannot do is guess the net without one, so the rule holds
+on both backends. Until 2026-12-13 this paragraph said pylabview could not do it at all - a user
+read that as a limit only NI could lift.
 
 It is recorded in `CLAUDE.md` under "Generating LabVIEW code", not only here, because that is the
 file an authoring session actually reads - the same lesson as "a rule that lives only in an agent

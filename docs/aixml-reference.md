@@ -4062,9 +4062,14 @@ persistent, so the variable must be set where the SERVER starts.
 
 **Arrays are NOT viewed as icons**: the same flag on an array constant's ddo changed nothing in
 LabVIEW's render, and no array constant switched by LabVIEW was at hand to measure. They keep the
-sized display above. A cluster constant that a `ctl=` binds through LabVIEW's Replace (a library's
-typedef, a cluster typedef) takes the `.ctl`'s look - not measured whether Replace keeps the icon
-view. Not done for existing VIs: `lvai_layout_diagram` does not switch constants. Tests:
+sized display above. **A cluster constant BOUND to a typedef stays EXPANDED** (2026-12-13, user
+forum): viewed as an icon, LabVIEW draws a typedef cluster with the `.ctl`'s own 32 x 32 icon, and
+the plain cluster's 16 x 22 box above clipped it into a garbled pink frame (a `Custom.ctl` constant
+into `Create User Event`, rendered on LabVIEW 2026). The composer now skips the icon view for a
+constant it binds in the file (`typedefBound`) and reports it (`kept expanded`); the box LabVIEW
+gives a typedef icon view was not measured, so it is not written. A cluster constant that a `ctl=`
+binds through LabVIEW's Replace (a library's typedef) takes the `.ctl`'s look - not measured
+whether Replace keeps the icon view. Not done for existing VIs: `lvai_layout_diagram` does not switch constants. Tests:
 `ErrorConstantLookTests`. Probes: `C:\Temp\LVMCP_ConstIcon` (not shipped).
 
 ## 10. Workflow

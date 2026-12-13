@@ -62,10 +62,12 @@ it **loads** the VI, so a spec written before that wire exists is discarded. Exp
 ## The shapes worth copying
 
 **The registration refnum reaches the Event Structure as an ordinary `<Tunnel>`** (uid 4231, fed by
-4221 on the While Loop). Author it even though nothing inside the frames reads it: a `<Tunnel>` on a
-`<Structure>` survives every regeneration, so `lvai_wire_dynamic_events` only has to BRANCH a net
-that already touches the structure rather than composing one across the diagram, which pylabview
-cannot do. Every run here reported `sourceFrom: "tunnel"`.
+4221 on the While Loop). Author it even though nothing inside the frames reads it: it is how the
+document names the registration's net. The pylabview composer wires the dynamic event terminal
+onto that net itself; on NI's converter `lvai_wire_dynamic_events` only has to BRANCH a net that
+already touches the structure. Every run of that tool here reported `sourceFrom: "tunnel"`. (Until
+2026-12-13 this said pylabview could not compose the wire - the paragraph above already showed it
+does.)
 
 **AT LEAST TWO FRAMES, OR REGISTRATION CANNOT HAPPEN.** This skeleton has two and the second one
 is LOAD-BEARING - that was not said here, and two independent builds paid for it. A structure whose
