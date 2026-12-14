@@ -242,6 +242,17 @@ things went wrong, each handled now:
   (LabVIEW's own 2025 save of the crashing VI, the control), both linking `..\Sensor\Sensor.lvclass`.
   If the control aborts too, the composer's file is not what LabVIEW 2025 fails on.
 
+  **The run in a class link record narrows with the format** (an outside report on LabVIEW 2025,
+  2026-12-14): after the cache string's padding, before the id count, 8 bytes in 20.0 to 25.0, 4 in
+  16.0 to 19.0, none in 9.0 to 15.0. pylabview writes that run from the file's version, not the
+  composer: `LVlinkinfo.py` (`parseUDClassAPILinkTail`/`prepareUDClassAPILinkTail`) reads and writes
+  the ancestor list and the tail byte from 16 on, and the hierarchy list from 20 on - the same two
+  boundaries. Checked that day with the branch build in LabVIEW 2026: `Caller.vi`, a dynamic dispatch
+  call of `Motor.lvclass:Read Speed.vi` on a class constant (`DyOM`, `FPPI`, `DDPI`), composed into
+  projects pinned to 19.0 and to 15.0, came out as 19.0 and 15.0 files, executable, and ran
+  (`C:\Temp\LVMCP_ClassVer_20261214\pin19`, `pin15`). Not checked: loading them in LabVIEW 2019
+  or 2015 itself - only 2026 is installed here.
+
   **A class on the FRONT PANEL was left out of that layout until 2026-11-30 (issue #169).** The
   older-layout branch of `write_class_links` returned after the `DyOM`s and the class constants'
   `FPPI`s, before the front-panel links, so every class-typed control and indicator of a file for a
@@ -2074,7 +2085,12 @@ parts), and an unsigned value at 2^31 or more as its 32-bit two's complement: La
 of `4294967295` on a uint32 ring is `FF` (the fixture below). Written as 8 bytes it left the VI
 broken, `Error 47 Unknown heap` in NI's export. A value beyond 32 bits, or a non-integer one, is
 refused by name. The reader read `FF` on a uint32 ring as 255 and on an int16 ring as 255; it
-reads the integer by its own width now and then in the type's.
+reads the integer by its own width now and then in the type's. **Still refused, and what LabVIEW
+writes for them** (an outside report on LabVIEW 2025, 2026-12-14, not measured here): a SGL or DBL
+ring's item values are the whole IEEE bytes (`3e4481d5e4f53e6c` is 9.5493951901e-09), and an
+unsigned ring's value is its bit pattern at the ring's width; no U64 ring was in its sample. Before
+format 10.0 there is no `ringSparseValues` - the composer writes 15.0 at the oldest, so that form
+never arises.
 
 `PylabviewRingTextTests` pins the reader to `Fixtures/reader/ring-cp1252/Ring CP1252.vi`, generated
 by NI's converter and SAVED BY LABVIEW, and checks the composer by a round trip through that
