@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace LabVIEWMcp.Infra;
 
 /// <summary>
@@ -49,11 +51,12 @@ internal static class AutoSaveRecovery
         /// <summary>
         /// Integer kB reported "0 kB" for anything under a kilobyte, which reads like nothing was
         /// deleted next to a count that says otherwise. This line is the only visible evidence the
-        /// clear happened, so it should not contradict itself.
+        /// clear happened, so it should not contradict itself. Formatted INVARIANT: the line goes
+        /// into logs and tool answers, and a German regional format wrote "6,1 kB" (issue #236).
         /// </summary>
         private static string Size(long bytes) =>
-            bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024):0.#} MB"
-            : bytes >= 1024 ? $"{bytes / 1024.0:0.#} kB"
+            bytes >= 1024 * 1024 ? string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0.#} MB")
+            : bytes >= 1024 ? string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0:0.#} kB")
             : $"{bytes} bytes";
     }
 

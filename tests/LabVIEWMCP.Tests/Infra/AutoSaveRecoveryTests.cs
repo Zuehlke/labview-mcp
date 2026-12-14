@@ -1,3 +1,4 @@
+using System.Globalization;
 using LabVIEWMcp.Infra;
 using Xunit;
 
@@ -128,6 +129,31 @@ public class AutoSaveRecoveryTests : IDisposable
         var described = AutoSaveRecovery.Clear(_root).Describe();
 
         Assert.Contains(expected, described, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The size reads the same in every regional format: under en-DE it came out "6,1 kB" and the
+    /// gate failed on a correct size (issue #236).
+    /// </summary>
+    [Theory]
+    [InlineData("en-DE", 6272, "6.1 kB")]
+    [InlineData("de-CH", 6272, "6.1 kB")]
+    [InlineData("en-DE", 1536 * 1024, "1.5 MB")]
+    [InlineData("en-US", 1536 * 1024, "1.5 MB")]
+    public void The_size_is_culture_independent(string culture, int bytes, string expected)
+    {
+        Write("one.zip", bytes);
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo(culture);
+            var described = AutoSaveRecovery.Clear(_root).Describe();
+            Assert.Contains(expected, described, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     /// <summary>

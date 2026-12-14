@@ -327,4 +327,58 @@ public sealed class ViServerNameCheckTests
         Assert.Contains(("property", "{Visa.Instr}", "Message Based Settings:Termination Character Enable"), names);
         Assert.DoesNotContain(names, n => n.Class.StartsWith("{LV.", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// Issue #237's document, verbatim: a write of <c>Use Default if Unwired</c> on a Tunnel. The
+    /// catalogue listed it as read/write - a row added by hand from a string in lvserver.rsc - and
+    /// no Property Node offers it (LabVIEW 2026, scripting shown, 2026-12-14). It is refused up
+    /// front, as an ERROR naming the routes that work, instead of passing the check and failing
+    /// in the composer as "not in the harvested table".
+    /// </summary>
+    private const string UseDefaultIfUnwired = """
+        <VI _name="probe_usedefault.vi" description="probe">
+          <Constant _name="tunnel" outputs="value:5201.value" type="ref{LV.Tunnel}" uid="5201" uid_parent="root" value=""/>
+          <Constant _name="v" outputs="value:5202.value" type="bool" uid="5202" uid_parent="root" value="true"/>
+          <Node _name="Property Node" fields="write+Use Default if Unwired" inputs="reference:5201.value,error in (no error):,Use Default if Unwired:5202.value" outputs="reference out:,error out:5203.err" type="{LV.Tunnel}" uid="5203" uid_parent="root"/>
+          <Indicator _name="error out" conIdx="15" connection="recommended" inputs="value:5203.err" type="cluster{bool.status,int32.code,string.source}" uid="5204" uid_parent="root" value="[false,0,]"/>
+        </VI>
+        """;
+
+    [Theory]
+    [InlineData("write+Use Default if Unwired")]
+    [InlineData("read+Use Default if Unwired")]
+    public void Use_Default_if_Unwired_is_refused_as_no_VI_Server_property(string field)
+    {
+        var xml = UseDefaultIfUnwired.Replace("write+Use Default if Unwired", field, StringComparison.Ordinal);
+
+        var finding = Assert.Single(AixmlCheck.Check(xml), f => f.Code == AixmlCheck.NotAViServerProperty);
+
+        Assert.Equal(AixmlCheck.Severity.Error, finding.Severity);
+        Assert.Equal("5203", finding.Uid);
+        Assert.Contains("pylv-set-use-default.py", finding.Message);
+        Assert.Contains("Create Constant", finding.Message);
+        Assert.Null(ViServerVocabulary.PropertiesOf("{LV.Tunnel}")?.FirstOrDefault(p => p == "Use Default if Unwired"));
+    }
+
+    [Fact]
+    public async Task The_composer_refuses_Use_Default_if_Unwired_with_the_working_route()
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var dir = Path.Combine(Path.GetTempPath(), "usedefault-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var xml = Path.Combine(dir, "probe.xml");
+            await File.WriteAllTextAsync(xml, UseDefaultIfUnwired);
+            var composed = await AixmlComposer.ComposeAsync(setup, xml, Path.Combine(dir, "probe.vi"), [], 120, default);
+            Assert.True(composed.Refused, composed.Message);
+            Assert.Contains("is not a VI Server property", composed.Message);
+            Assert.DoesNotContain("harvested table", composed.Message);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
 }

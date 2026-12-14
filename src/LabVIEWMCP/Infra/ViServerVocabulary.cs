@@ -26,7 +26,8 @@ internal static class ViServerVocabulary
         Dictionary<string, HashSet<string>> Properties,
         Dictionary<string, HashSet<string>> Methods,
         HashSet<string> Classes,
-        Dictionary<string, List<(string Property, string Object)>> SubObjects);
+        Dictionary<string, List<(string Property, string Object)>> SubObjects,
+        Dictionary<string, string> NotProperties);
 
     private static readonly Lazy<Tables> Data = new(Build);
 
@@ -48,6 +49,20 @@ internal static class ViServerVocabulary
     /// <summary>The known property names of a class, or null when nothing is known about it.</summary>
     internal static IReadOnlySet<string>? PropertiesOf(string cls) =>
         Data.Value.Properties.TryGetValue(cls, out var names) ? names : null;
+
+    /// <summary>
+    /// Why <paramref name="name"/> is NOT a VI Server property, or null when nothing says so: a
+    /// catalogue row whose access is <c>none</c> names something LabVIEW shows elsewhere (a
+    /// right-click setting) and no Property Node offers - <c>{LV.Tunnel}</c> <c>Use Default if
+    /// Unwired</c> read <c>read/write</c> until 2026-12-14 and a client composed against it (issue
+    /// #237). Such a row is no known name. Matched by name on any class, unless that class has a
+    /// real property of the same name.
+    /// </summary>
+    internal static string? NotAProperty(string cls, string name)
+    {
+        if (PropertiesOf(cls) is { } own && own.Contains(name)) return null;
+        return Data.Value.NotProperties.TryGetValue(name, out var why) ? why : null;
+    }
 
     /// <summary>The known method names of a class, or null when nothing is known about it.</summary>
     internal static IReadOnlySet<string>? MethodsOf(string cls) =>
@@ -95,8 +110,13 @@ internal static class ViServerVocabulary
             set.Add(name);
         }
 
+        var notProperties = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var row in Rows("vi-server-properties.tsv"))
-            if (row.Length >= 2) Add(properties, row[0], row[1]);
+        {
+            if (row.Length >= 3 && row[2] == "none")
+                notProperties[row[1]] = row.Length >= 4 ? row[3] : "";
+            else if (row.Length >= 2) Add(properties, row[0], row[1]);
+        }
         foreach (var row in Rows("vi-server-methods.tsv"))
             if (row.Length >= 2) Add(methods, row[0], FoldMethod(row[1]));
         foreach (var row in Rows("vi-server-aixml-names.tsv"))
@@ -123,7 +143,7 @@ internal static class ViServerVocabulary
             list.Add((row[1], row[2]));
         }
 
-        return new Tables(properties, methods, classes, subObjects);
+        return new Tables(properties, methods, classes, subObjects, notProperties);
     }
 
     /// <summary>

@@ -134,17 +134,22 @@ the source VI and only 44 for writing, so almost everything reads `read`. That s
 happened to be set up, **not** whether the property is writable. Use `write+` when you need to
 write and let LabVIEW reject it if it is read-only.
 
-**One row was added by hand, and it is the one row AIXML cannot use: `{LV.Tunnel}` `Use Default
-if Unwired`, `read/write`.** Added 2026-10-12. It was not harvested from a node like every other
-row, because there is no node to harvest it from: the AIXML generator refuses it on a Property
-Node with `Invalid property`. That it exists is the string in LabVIEW's `resource\lvserver.rsc`;
-`read/write` is the IDE's own behaviour (a right-click setting on any output tunnel), not a
-measurement through VI Server, and `{LV.Tunnel}`'s generic `SetProperty` / `GetProperty` methods
-are unmeasured as a route to it. It is listed so a search for it finds this paragraph instead of
-nothing. **What works is the heap flag**: `0x200000` in a Case Structure output `selTun`'s
-`objFlags`, set in a pylabview bundle by `scripts/pylv-set-use-default.py` - the route
-`lvai_wire_dynamic_events` takes for the tunnel its right-side wire creates
-(`docs/labview-vit-templates.md` §5a).
+**One row names something that is NOT a VI Server property: `{LV.Tunnel}` `Use Default if
+Unwired`, access `none`.** It was added by hand on 2026-10-12 from the string in LabVIEW's
+`resource\lvserver.rsc` and listed as `read/write` - the IDE's right-click setting on an output
+tunnel, never seen in a Property Node. A client composed against that row (issue #237). Checked
+2026-12-14 in LabVIEW 2026 with scripting shown (`server.viscripting.showScriptingOperationsInEditor`):
+a Property Node on a Tunnel reference offers no such item, so there is no code to harvest. It may be
+a private property behind `SuperSecretPrivateSpecialStuff` - not checked, and not to be relied on.
+The row now reads `none`, with the route in its source column; `lvai_check_aixml` answers
+`notAViServerProperty` (an ERROR) for it, and the composer refuses it by name with the same routes
+instead of "not in the harvested table". **What works is the heap flag**: `0x200000` in a Case
+Structure output `selTun`'s `objFlags` - a tunnel set by right-click in the IDE and saved read
+`0x300801` the same day, `0x100000` being LabVIEW's own "unwired in a frame" - set in a pylabview
+bundle by `scripts/pylv-set-use-default.py`, the route `lvai_wire_dynamic_events` takes for the
+tunnel its right-side wire creates (`docs/labview-vit-templates.md` §5a). For a VI LabVIEW holds
+open and a helper saves itself, give each frame a value: `{LV.Terminal}` `Create Constant` on the
+inner terminal.
 
 **Method names have two spellings and both work.** The same file contains `Print VI To HTML` and
 `Print.VI To Printer` — space and dot for what is the same `Category Method` shape. Verified:

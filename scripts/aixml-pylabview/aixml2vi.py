@@ -6334,6 +6334,15 @@ class Composer:
                     out[r] = t
         return out
 
+    # names LabVIEW shows as a setting and no Property Node offers - refused with the route that
+    # works, not as "not in the harvested table", which reads as a gap a harvest could close
+    # (issue #237: no item in LabVIEW 2026's Property Node, scripting shown, 2026-12-14)
+    NOT_VI_SERVER_PROPERTIES = {
+        "Use Default if Unwired": "it is the right-click setting on an output tunnel, objFlags "
+        "0x200000 on its selTun, which scripts/pylv-set-use-default.py sets in the file; for a VI "
+        "LabVIEW holds open, give each frame a value ({LV.Terminal} Create Constant)",
+    }
+
     def add_property_node(self, el):
         """A Property Node on a VI Server class (type="{LV.VI}"), composed from one harvested
         propNode: the four fixed terminals (reference, reference out, error in, error out) are
@@ -6401,6 +6410,9 @@ class Composer:
                 items_sub, _ = rows_for(sub)
                 if items_sub is not None:
                     cls, items, crow = sub, items_sub, table["classes"][sub]
+        if items is None and missing in self.NOT_VI_SERVER_PROPERTIES:
+            raise Unsupported("Property Node %s: %r is not a VI Server property - %s"
+                              % (el.get("uid"), missing, self.NOT_VI_SERVER_PROPERTIES[missing]))
         if items is None:
             near = self._nearest_property(cls, missing) if isinstance(missing, str) else None
             raise Unsupported("Property Node %s: property %r of %s is not in the harvested table%s"
