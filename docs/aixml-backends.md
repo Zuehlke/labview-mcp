@@ -1050,20 +1050,29 @@ node 18 + 8 dims groups + 1 high (`_index_array_geometry`); Get Waveform Compone
 12 px down, its output the right 16 px; the Event Data Node 16 px a row, the longest name + 16 wide
 (all eleven of Delacor's), and placed 8 px in from its frame's left edge where LabVIEW keeps it - at
 30 px it floated in the frame (`PylabviewGrowableNodeTests`).
-**An Event Data Node that can be dragged off its border after the VI was reopened is LabVIEW's
-own behaviour, not the composer's (measured 2026-12-14, LabVIEW 2026 32-bit)**. A user's report (a
-GIF: a composed user-event frame's node dragged freely into the frame, where it should only slide
-along the left border) led to a day of comparisons. They ended when an Event Structure placed
-from the palette in a NEW VI, saved, closed and opened again showed the same: its node dragged off
-the border too. While the structure is still in memory as placed, its node holds to the border.
-What was ruled out on the way, all identical to LabVIEW's own save: the node's flags (0x150000),
-bounds (x 8), terminals and its "Event Data" cluster type; nothing in the file decides it. The
-order of the frame's nodeList (LabVIEW writes the data node right after the sRN, the composer
-appends it later) was reordered and changed nothing. The same goes for the node defined in the
-zPlaneList rather than the nodeList, the frame's and structure's objFlags, the aggregate terminal's
-stale bounds, and classic zlib instead of the bundled interpreter's zlib-ng. A byte copy of one VI
-was once fixed and once loose: test such a drag only in a freshly started LabVIEW, the VI opened
-by File > Open, and against a palette-made reference saved and reopened the same way.
+**An Event Data Node stays on its border only where the Event Structure's content rectangle
+(`contRect`) lies 8 px inside the structure's bounds, since 2026-12-14** (LabVIEW 2026 32-bit, measured
+in the editor by the user). The composer wrote every multi-frame structure's `contRect` 6 px in - right
+for a Case Structure, wrong for the others - so the node, at x 8, stood 2 px INSIDE the frame: LabVIEW
+drew it on the border but let it be dragged freely into the frame after the VI was reopened (a GIF of
+a composed user-event frame). The user's palette-made reference held. Variants of it carrying the
+composer's structure and diagram objFlags, shown dynamic event terminals, `InStBit13` = 0 and uids
+above 20 000 - each alone and all together - held too; the composed VI held once its `contRect`
+alone was set 8 px in, and did not with only a taller structure. Each structure now keeps its donor's
+inset (`_note_cont_inset`): Event 8, Case 6, Stacked Sequence 10/6/10/6, Diagram Disable 1,
+Conditional Disable 3 (`ComposerStructureInsetTests`).
+Generated end to end with the fix (composer and layout), a Timeout frame and the user-event
+skeleton's frame both held their node to the border in the editor (the user, same day).
+THIS PARAGRAPH SAID UNTIL THAT DAY that a loose node was LabVIEW's own behaviour, because a
+palette-made structure saved and reopened had dragged off too, and that the nodeList order, the
+objFlags, the zPlaneList placement, the aggregate terminal's stale bounds and the zlib flavour had
+been ruled out. The last five stand (none of them decides it); the first did not survive the
+user's reference. The order change of the same day (`order_border_nodes`) stays reverted.
+**The layout keeps the data node inside its frame (same day)**: `lvai_layout_diagram` sized an
+event structure to its code alone and left the node where it stood - LabVIEW's route slides such a
+node up, the file route does not - so a Timeout frame holding only its node came out 75 px high
+with the 49 px node at 30, 4 px out under the structure. The planned height now reaches the node's
+bottom plus the 8 px border (`LayoutEventDataNodeTests`).
 **A row wider than 30 000 px wraps into a band below (`ROW_MAX`), since the same day**: a bounds
 coordinate is a signed 16-bit number in the heap, and `lvbd_layout_apply` - ten passes, each a
 loop in its own column because each waits for the one before - reached 34 254 px and failed to
