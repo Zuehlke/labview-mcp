@@ -1050,18 +1050,20 @@ node 18 + 8 dims groups + 1 high (`_index_array_geometry`); Get Waveform Compone
 12 px down, its output the right 16 px; the Event Data Node 16 px a row, the longest name + 16 wide
 (all eleven of Delacor's), and placed 8 px in from its frame's left edge where LabVIEW keeps it - at
 30 px it floated in the frame (`PylabviewGrowableNodeTests`).
-**Placed at x = 8 was not enough: the node must also be the frame diagram's FIRST node after the
-sRN, since 2026-12-14** (a user's report with a GIF: the node drawn on the left border of a
-user-event frame, but dragged freely into the middle of the frame, where LabVIEW lets one only slide
-along the border). Flags (0x150000), bounds and the event structure's `dataNodeList` were all as
-LabVIEW writes them; the ORDER was not. In every event frame of 40 LabVIEW-saved NI examples and
-the ATM's DQMH Main the data node is `nodeList[1]` and a filter node `nodeList[2]`; the composer
-appended the node after the frame's primitives - always so for a node it synthesises for a frame
-the AIXML gives none, and in the user-event skeleton for a written one too (index 3 of 5).
-`order_border_nodes` moves both into place after `finish_events`
-(`ComposerEventDataNodeOrderTests`). The composed skeleton still loads executable and runs (5 of
-5 ticks). NOT MEASURED here: the drag itself - that the reordered node now stays on the border
-was not checked in the editor.
+**An Event Data Node that can be dragged off its border after the VI was reopened is LabVIEW's
+own behaviour, not the composer's (measured 2026-12-14, LabVIEW 2026 32-bit)**. A user's report (a
+GIF: a composed user-event frame's node dragged freely into the frame, where it should only slide
+along the left border) led to a day of comparisons. They ended when an Event Structure placed
+from the palette in a NEW VI, saved, closed and opened again showed the same: its node dragged off
+the border too. While the structure is still in memory as placed, its node holds to the border.
+What was ruled out on the way, all identical to LabVIEW's own save: the node's flags (0x150000),
+bounds (x 8), terminals and its "Event Data" cluster type; nothing in the file decides it. The
+order of the frame's nodeList (LabVIEW writes the data node right after the sRN, the composer
+appends it later) was reordered and changed nothing. The same goes for the node defined in the
+zPlaneList rather than the nodeList, the frame's and structure's objFlags, the aggregate terminal's
+stale bounds, and classic zlib instead of the bundled interpreter's zlib-ng. A byte copy of one VI
+was once fixed and once loose: test such a drag only in a freshly started LabVIEW, the VI opened
+by File > Open, and against a palette-made reference saved and reopened the same way.
 **A row wider than 30 000 px wraps into a band below (`ROW_MAX`), since the same day**: a bounds
 coordinate is a signed 16-bit number in the heap, and `lvbd_layout_apply` - ten passes, each a
 loop in its own column because each waits for the one before - reached 34 254 px and failed to
