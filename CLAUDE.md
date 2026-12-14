@@ -780,7 +780,7 @@ document; `experiments/` does not ship.
 | Class housekeeping: description, folders, members, VI descriptions | `docs/lvclass-creation.md` §10, §10f/§10g (file routes) | `lvai_set_class_description`, `lvai_move_to_folder`, `lvai_add_to_class`, `lvai_set_vi_descriptions` |
 | Interfaces | `docs/lvclass-interfaces.md` | `lvai_create_interface`, `lvai_set_class_interfaces` |
 | Class methods | `docs/class-method-tooling.md` | `lvai_add_class_method` |
-| Libraries | `docs/library-creation.md` (§8, §9 file routes) | `lvai_create_library`, `lvai_add_to_library`, `lvai_remove_from_library` |
+| Libraries | `docs/library-creation.md` (§8, §9, §11 file routes) | `lvai_create_library`, `lvai_add_to_library`, `lvai_remove_from_library` |
 | Actor Framework; overrides | `docs/labview-actor-framework.md`, `docs/af-override-tools.md` | `lvai_create_message_class`, `lvai_create_override`, `lvai_af_add_hook` |
 | Typedefs | `docs/typedef-constants.md`, `docs/typedef-disconnect.md` | `lvai_create_typedef`, `lvai_describe_ctl`, `lvai_bind_*`, `lvai_coercion_dots` |
 | DQMH | `docs/dqmh-patterns.md`, `docs/dqmh-scripting.md` | `lvai_dqmh_reference`, `lvai_dqmh_*` |

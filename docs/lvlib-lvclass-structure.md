@@ -42,7 +42,25 @@ name LabVIEW's own directories.
 | `Parent` | 90 | one ancestor class, plain text (§3) |
 | `Parent Libraries` | 85 | the container holding the `Parent` entries |
 | `LVClass` | 61 | a class nested inside a library |
-| `Friends List` | 16 | container for `Friended Library` entries — the *community* mechanism |
+| `Friends List` | 16 | container for `Friended Library` AND `Friended VI` entries — the *community* mechanism (§1a) |
+
+### 1a. The Friends List (corrected 2026-12-14)
+
+The table above said until 2026-12-14 that a `Friends List` holds `Friended Library` entries. It
+holds `Friended VI` entries too - an outside report (LabVIEW 2025) said so, and LabVIEW 2026's own
+files agree. Counted over the 1 090 `.lvlib` and `.lvclass` files under LabVIEW 2026's `vi.lib`
+and `resource` (2026-12-14): 30 friends lists, 43 `Friended Library` and 9 `Friended VI` items, no
+other item type, none with a property.
+
+- A `Friended VI` is named by the VI's QUALIFIED name (`Actor Framework.lvlib:Actor.lvclass:Launch
+  Actor.vi`, `IconMaker.lvlib:lv_icon.vi`); a `Friended Library` by the library's file name, or a
+  class by its qualified name (`Actor Framework.lvlib:Stop Msg.lvclass`). Each carries a `URL`.
+- The list is the FIRST item of its file in all 30 (the item order, `library-creation.md` §8c).
+- It is NEVER empty: no file holds an empty one. The report says the last friend out takes the
+  list with it (not measured here).
+- Friends are NOT sorted: of the 8 lists holding several, 2 are in name order. The report says a
+  new friend most likely goes last (not measured there or here).
+- A friend is not a member: it confers the Community scope (`NI.LibItem.Scope` `4`, §2).
 
 ## 2. Access scope
 
@@ -217,10 +235,10 @@ The ones worth reading, with their frequency over all 318 files:
 
 | Property | Count | Meaning |
 |---|---|---|
-| `NI.Lib.Icon` (`Bin`) | 318 | the library icon, a flattened + compressed LabVIEW image cluster. Not decoded here |
+| `NI.Lib.Icon` (`Bin`) | 318 | the library icon, two LabVIEW image clusters zlib-compressed in a `Bin` envelope; decoded since 2026-12-06 (`class-icons.md`, `OwnerIconProperty`; "not decoded here" until 2026-12-14). A new library's is a 12-row banner (`library-creation.md` §11) |
 | `NI.Lib.Version` (`Str`) | 318 | `1.0.0.0`-style version |
 | `NI.LV.All.SourceOnly` (`Bool`) | 309 | source-only library |
-| `NI.Lib.SourceVersion` (`Int`) | 304 | LabVIEW's internal source version |
+| `NI.Lib.SourceVersion` (`Int`) | 304 | the file's `LVVersion` in decimal (`0x26008000` is `637566976`), written only when LabVIEW saves in its OWN version: LabVIEW 2026 left it out of every library it saved for 25.0 or 20.0 (`library-creation.md` §11; "LabVIEW's internal source version" until 2026-12-14) |
 | `NI.Lib.HelpPath` (`Str`) | 113 | help file |
 | `NI.Lib.ContainingLib` / `ContainingLibPath` | 66 | this library/class is nested inside another one |
 | `NI.Lib.Description` (`Str`) | 12 | the library description — **usually absent**, so a generated document has to derive its summary |

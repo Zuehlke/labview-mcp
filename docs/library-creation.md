@@ -7,6 +7,10 @@ hand too. Both are tools now. The colleague's fork had neither.
 
 ## 1. `lvai_create_library`
 
+**Since 2026-12-14 the default is the FILE route (§11)**: the library and its project entry are
+written with no LabVIEW, in the project's pinned save version. What follows is LabVIEW's route,
+taken with `route: "labview"` or where LabVIEW holds the project (`fileRouteSkipped`).
+
 NI's route is two VI Server methods, the pair NI's own AddActor provider uses and
 `scripts/lvai_create_actor_library.xml` already drove: `{LV.Application}` `Library.Create` in the
 ACTIVE project's application instance, then `{LV.Library}` `Save` with the path. The helper is
@@ -492,3 +496,63 @@ was LabVIEW's route only.
 **A class that joined a library is "moved", not "missing".** The close's `projectRewrite` read only
 `Type="VI"` members of the project's libraries (`LvClass.OwnedMemberPaths`), so two classes added
 to `ATM.lvlib` were reported as "went missing". `LVClass` items count now.
+
+## 11. `lvai_create_library` in the FILE (2026-12-14)
+
+**The lead.** An outside hand-over (LabVIEW 2025, files of format 25.0) said a new library is
+`<Library LVVersion>` with four properties and no item - `NI.Lib.Icon` (the default banner),
+`NI.Lib.SourceVersion` (the `LVVersion` in decimal), `NI.Lib.Version` `1.0.0.0`,
+`NI.LV.All.SourceOnly` `true` - and that a library written from these values is LabVIEW's byte for
+byte. Taken as a hypothesis and measured again on LabVIEW 2026.
+
+**Measured.** Five libraries made by LabVIEW 2026's own route (`Library.Create` + `Save`, this
+tool with `route: "labview"`), one per project kind: unpinned (26.0), pinned to 25.0 and to 20.0,
+and two with a two-line description (26.0 and 20.0). They are the fixtures in
+`tests/LabVIEWMCP.Tests/Fixtures/new-library`. All five: UTF-8 with a BOM, CRLF, one tab per level,
+no item, the properties in name order - `NI.Lib.Description` (only with a description, its line
+break written CRLF), `NI.Lib.Icon`, `NI.Lib.SourceVersion`, `NI.Lib.Version` `1.0.0.0`,
+`NI.LV.All.SourceOnly` `true`. The `LVVersion` is the project's pin (`20008000`, `25008000`) or the
+running version (`26008000`).
+
+**One claim did not hold: `NI.Lib.SourceVersion` is written only in the saving LabVIEW's OWN
+version.** The two 26.0 libraries carry `637566976` (`0x26008000`); the three saved for 25.0 and
+20.0 have no `NI.Lib.SourceVersion` at all. The hand-over's 25.0 files were LabVIEW 2025 saving
+in its own version, where it is there. The route writes it when the version it writes is the
+running LabVIEW's, and leaves it out otherwise.
+
+**The icon held.** Each decodes (`OwnerIconProperty.Decode`) to a 12-row banner: palette index 255
+on rows 0 and 11 and columns 0 and 31, one fill inside, index 0 below, the mask opaque on the 12
+rows, the 1-bit image the frame alone, the 8-bit colours LabVIEW's table; the blob's version is the
+file's `LVVersion`, its zlib stream level 6 (`789c`). The five fills were 5, 61, 11, 120 and 185 -
+a different one for each library of one session; the hand-over's count adds 21. Which LabVIEW
+picks was not read, so the route picks one of the six from the library's file name (FNV-1a,
+`NewLibraryFile.FillFor`) - ours, stable for a name. The 2 496 inflated bytes depend on the fill
+alone (the version sits outside the stream), and LabVIEW's stream is standard zlib at level 6
+(`zlib.compress(data, 6)` reproduced it in every file tried); .NET's `ZLibStream` writes another
+valid stream. So the six level-6 streams are stored (`NewLibraryFile.BannerStreams`, each
+inflated to the banner by a test) and `NewLibraryFile.IconText` wraps one in the version.
+
+**Byte for byte.** For LabVIEW's fill, `NewLibraryFile.Compose` with our icon text (+
+`OwnerXmlEdit.SetDescription` for the two described ones) gives each of the five files exactly
+(`NewLibraryFileTests`).
+
+**The route** (`LibraryCreateTools.CreateInFileAsync`): refused before anything is written where
+LabVIEW holds the project - a Project Explorer of its file name, or the active project
+(`projectInMemory`) - and then LabVIEW's route runs (`fileRouteSkipped`), or with `route: "file"`
+nothing does (`fileRouteRefused`). Otherwise: the version (pin, else the running LabVIEW; neither
+is `versionUnknown`), the library written with `FileMode.CreateNew`, the `<Item Type="Library">`
+line before `Dependencies` (`LvClass.AddLibraryToProject`, as LabVIEW's route did; the library is
+taken away again if the project cannot be edited), members through `lvai_add_to_library` - its file
+route for `.vi`/`.ctl`, LabVIEW's for a class, after which the project is closed - and the same
+read-back as LabVIEW's route plus `iconDecodes`. No LabVIEW is needed with a pinned project.
+
+**In LabVIEW 2026** (2026-12-14, the branch build driven by `scripts/mcp_drive.py`): two libraries
+written by this route, one in a project pinned to 20.0 and one unpinned, each given a member
+(`Double.vi`, generated beside it) through `lvai_add_to_library`'s file route - LabVIEW 2026 was
+not called for either. `lvai_exec_state` read both members executable, and both ran: `Value` 21
+gave 42, -1 gave error 5000 with the source `Filed F.lvlib:Double.vi`, the member's qualified name,
+so LabVIEW loaded it as the library's member. LabVIEW then saved the 20.0 library itself (the
+description, unchanged, through `lvai_set_class_description route=labview`): every line came back
+byte for byte, `LVVersion="20008000"` and no `NI.Lib.SourceVersion` kept - all but the icon, whose
+image LabVIEW re-encoded to the same 2 496 bytes in its own zlib stream (that build still
+compressed with .NET; the stored streams above came from this finding).
