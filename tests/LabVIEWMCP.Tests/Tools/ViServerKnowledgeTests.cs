@@ -171,7 +171,9 @@ public class ViServerKnowledgeTests
         string[] added = ["{LV.Project}", "{LV.ProjectItem}", "{LV.Library}", "{LV.LVClassLibrary}",
                           "{LV.Application}", "{LV.VI}",   // these two: harvested, plus single hand-added rows
                           // inherited from their parent class, 2026-11-20 (every row has a source)
-                          "{LV.XYGraph}", "{LV.DigitalGraph}", "{LV.MixedSignalGraph}"];
+                          "{LV.XYGraph}", "{LV.DigitalGraph}", "{LV.MixedSignalGraph}",
+                          // Use Default if Unwired: access `none`, the route in its source (issue #237)
+                          "{LV.Tunnel}"];
         foreach (var (resource, width) in new[] { ("vi-server-methods.tsv", 5), ("vi-server-properties.tsv", 4) })
         {
             var lines = KnowledgeTools.Load(resource).Replace("\r\n", "\n").Split('\n');

@@ -5952,7 +5952,7 @@ class	property	access	source
 {LV.Tunnel}	Position:Top	read
 {LV.Tunnel}	Selected	read
 {LV.Tunnel}	Total Bounds Rect	read
-{LV.Tunnel}	Use Default if Unwired	read/write
+{LV.Tunnel}	Use Default if Unwired	none	NOT a VI Server property: LabVIEW 2026 offers no Property Node item for it, scripting shown (2026-12-14, issue #237). The right-click setting on an output tunnel is objFlags 0x200000 on its selTun - scripts/pylv-set-use-default.py sets it in the file
 {LV.TypeCast}	Bounds	read
 {LV.TypeCast}	Bounds:Area Height	read
 {LV.TypeCast}	Bounds:Area Width	read

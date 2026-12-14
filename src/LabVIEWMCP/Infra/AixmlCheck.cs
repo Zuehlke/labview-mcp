@@ -316,6 +316,9 @@ internal static class AixmlCheck
     /// <summary>The finding that KILLS LabVIEW inside ConvertAIXMLToVI; the RPC tools refuse it.</summary>
     internal const string CrashingPropertyName = "propertyNameUnknown";
 
+    /// <summary>A name LabVIEW shows as a setting but no Property Node offers (issue #237).</summary>
+    internal const string NotAViServerProperty = "notAViServerProperty";
+
     /// <summary>A sub-object's property written bare on its owner: `Plot Name` for `Plot.Plot Name`.</summary>
     internal const string SubObjectPropertyName = "propertyOnSubObject";
 
@@ -376,6 +379,14 @@ internal static class AixmlCheck
                     if (plus < 0) continue;
                     var name = UnescapeAixml(field[(plus + 1)..]);
                     if (name.Length == 0 || known.Contains(name)) continue;
+                    if (ViServerVocabulary.NotAProperty(cls, name) is { } why)
+                    {
+                        findings.Add(new Finding(Severity.Error, NotAViServerProperty,
+                            $"\"{name}\" on {cls} is not a VI Server property, so no Property Node can "
+                            + $"read or write it ({why.Replace("NOT a VI Server property: ", "")}). For a VI LabVIEW holds open, give each frame "
+                            + "a value instead ({LV.Terminal} Create Constant on the inner terminal).", uid));
+                        continue;
+                    }
                     var dot = name.IndexOf('.');
                     if (dot > 0 && known.Contains(name[..dot])) continue;
 
