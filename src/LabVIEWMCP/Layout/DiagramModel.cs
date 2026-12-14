@@ -72,6 +72,10 @@ internal sealed class DObject
     /// <summary>A comment whose text did not fit its box: <see cref="Box"/> is already the size it
     /// gets once the apply helper writes Size to Text? = TRUE.</summary>
     public bool FitToText { get; set; }
+    /// <summary>A Case, Event or Disable Structure's selector label width as saved (the file dump's
+    /// selw); 0 where the dump did not carry it. The structure is kept at least this + <see
+    /// cref="DiagramLayout.SelectorLabelSpare"/> wide (issue #238).</summary>
+    public int SelectorLabelW { get; init; }
     /// <summary>A structure's Frame Size, the writable twin of Bounds; null for anything else.</summary>
     public (int W, int H)? FrameSize { get; init; }
     public List<Diagram> Frames { get; } = [];
@@ -160,6 +164,7 @@ internal sealed class DiagramModel
                         Total = f.Length > 14 ? ParseRect(f[14]) : null,
                         // a Text's own text, line breaks written as \n and '|' as '/' by the dump
                         Text = f.Length > 15 && f[3] == "Text" ? f[15].Replace("\\n", "\n") : null,
+                        SelectorLabelW = f.Length > 16 ? I(f[16]) : 0,
                     });
                     break;
                 case "W" when f.Length >= 4:

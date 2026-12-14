@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="event-timeout.vi" description="Skeleton. A BARE Event Structure, no loop: it waits for ONE event - OK pressed - or for the timeout, handles it once, and the VI ends. The timeout terminal is wired (timeoutin): unwired it is -1 and the Timeout frame never fires. Copy the shapes, not the file.">
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code, passed through." outputs="value:4200.value" type="cluster{bool.status,int32.code,string.source}" uid="4200" uid_parent="root" value="[false,0,]"/>
+  <Control _name="timeout (ms)" conIdx="0" connection="recommended" description="How long to wait for OK, in ms." outputs="value:4201.value" type="int32" uid="4201" uid_parent="root" value="200"/>
+  <FreeLabel comment="Waits once: OK or the timeout" uid="4290" uid_parent="root"/>
+  <Structure _name="Event Structure" timeoutin="4201.value" uid="4230" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4200.value" uid="4231" uid_parent="4230"/>
+    <CaseFrame selector=" &quot;OK&quot;\3A Value Change " uid="4400" uid_parent="4230" label="OK was pressed in time">
+      <Tunnel _id="In1" outputs="value:4401.value" uid="4401" uid_parent="4400"/>
+      <Control _name="OK" description="Answers the wait." outputs="value:4403.value" style="latched" type="bool" uid="4403" uid_parent="4400" value="false"/>
+      <Constant _name="timed out" outputs="value:4404.value" type="bool" uid="4404" uid_parent="4400" value="false"/>
+      <Tunnel _id="Out1" inputs="value:4404.value" uid="4405" uid_parent="4400"/>
+      <Tunnel _id="Out2" inputs="value:4401.value" uid="4406" uid_parent="4400"/>
+    </CaseFrame>
+    <CaseFrame selector=" Timeout " uid="4500" uid_parent="4230" label="Nothing happened in time">
+      <Tunnel _id="In1" outputs="value:4501.value" uid="4501" uid_parent="4500"/>
+      <Constant _name="timed out" outputs="value:4502.value" type="bool" uid="4502" uid_parent="4500" value="true"/>
+      <Tunnel _id="Out1" inputs="value:4502.value" uid="4503" uid_parent="4500"/>
+      <Tunnel _id="Out2" inputs="value:4501.value" uid="4504" uid_parent="4500"/>
+    </CaseFrame>
+    <Tunnel _id="Out1" outputs="value:4280.value" uid="4280" uid_parent="4230"/>
+    <Tunnel _id="Out2" outputs="value:4281.value" uid="4281" uid_parent="4230"/>
+  </Structure>
+  <Indicator _name="timed out?" conIdx="4" connection="recommended" description="TRUE when OK was not pressed in time." inputs="value:4280.value" type="bool" uid="4298" uid_parent="root" value="false"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, passed through." inputs="value:4281.value" type="cluster{bool.status,int32.code,string.source}" uid="4299" uid_parent="root" value="[false,0,]"/>
+</VI>

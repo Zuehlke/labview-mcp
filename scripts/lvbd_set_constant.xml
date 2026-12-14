@@ -35,7 +35,8 @@
       <Tunnel _id="In1" outputs="value:4411.value" uid="4411" uid_parent="4410"/>
       <Tunnel _id="In2" outputs="value:4412.value" uid="4412" uid_parent="4410"/>
       <Tunnel _id="In3" outputs="value:4413.value" uid="4413" uid_parent="4410"/>
-      <Node _name="Fract/Exp String To Number" inputs="string:4412.value" outputs="number:4414.number" uid="4414" uid_parent="4410"/>
+      <Constant _name="use system decimal point" outputs="value:4488.value" type="bool" uid="4488" uid_parent="4410" value="false"/>
+      <Node _name="Fract/Exp String To Number" inputs="string:4412.value,use system decimal point (T):4488.value" outputs="number:4414.number" uid="4414" uid_parent="4410"/>
       <Node _name="Property Node" fields="write+Value" type="{LV.Constant}" inputs="reference:4411.value,error in (no error):4413.value,Value:4414.number" outputs="reference out:,error out:4415.err" uid="4415" uid_parent="4410"/>
       <Tunnel _id="Out1" inputs="value:4415.err" uid="4416" uid_parent="4410"/>
     </CaseFrame>

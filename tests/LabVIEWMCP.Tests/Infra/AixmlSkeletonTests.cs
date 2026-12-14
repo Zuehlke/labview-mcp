@@ -19,7 +19,7 @@ public sealed class AixmlSkeletonTests
         "cluster-array-loop", "text-table-read", "text-table-write",
         "find-by-key", "control-group-disable", "string-command-queue",
         "record-update", "path-beside-vi", "log-append", "error-case",
-        "graph-plot-names", "panel-close-event",
+        "graph-plot-names", "panel-close-event", "event-timeout",
     ];
 
     public static TheoryData<string> AddedSkeletons => new(Added);
@@ -32,7 +32,10 @@ public sealed class AixmlSkeletonTests
     [MemberData(nameof(AddedSkeletons))]
     public void ASkeletonPassesThePreCheckWithNoErrorAndNoWarning(string name)
     {
-        var findings = AixmlCheck.Check(Text(name));
+        var findings = AixmlCheck.Check(Text(name))
+            // event-timeout wires the Event Structure's timeout, which only pylabview composes:
+            // the warning says so, and is the point of that skeleton
+            .Where(f => !(name == "event-timeout" && f.Code == "eventTimeoutPylabviewOnly"));
 
         Assert.DoesNotContain(findings, f => f.Severity is AixmlCheck.Severity.Error or AixmlCheck.Severity.Warning);
     }
@@ -127,6 +130,22 @@ public sealed class AixmlSkeletonTests
         var frame = vi.Descendants("CaseFrame").Single(f => f.Attribute("selector")!.Value == " Panel Close? ");
         var filter = frame.Elements("Node").Single(n => n.Attribute("_name")!.Value == "Event Filter Node");
         Assert.Equal("Discard?", filter.Attribute("fields")!.Value);
+    }
+
+    /// <summary>
+    /// A user's prompt "create a .vi containing a bare event structure. nothing extra" led agents
+    /// on long detours (2026-12-14). The bare skeleton has no loop, and its Timeout frame comes
+    /// with a WIRED timeout: unwired it is -1, the frame never fires and the VI never ends.
+    /// </summary>
+    [Fact]
+    public void A_bare_event_structure_has_no_loop_and_wires_the_timeout_of_its_Timeout_frame()
+    {
+        var vi = XDocument.Parse(Text("event-timeout")).Root!;
+        var ev = vi.Elements("Structure").Single();
+        Assert.Equal("Event Structure", ev.Attribute("_name")!.Value);
+        Assert.Contains(ev.Elements("CaseFrame"), f => f.Attribute("selector")!.Value == " Timeout ");
+        var net = ev.Attribute("timeoutin")!.Value;
+        Assert.Contains(vi.Elements("Control"), c => c.Attribute("outputs")!.Value == "value:" + net);
     }
 
     [Fact]

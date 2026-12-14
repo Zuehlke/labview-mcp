@@ -1115,6 +1115,16 @@ public sealed class ShippedHelperAixmlTests
     /// </summary>
     private static readonly HashSet<string> DrawingStyleOnly = ["primitiveForConstant", "errorStatusUnbundled"];
 
+    /// <summary>
+    /// A warning a file carries ON PURPOSE: the event-timeout skeleton (2026-12-14) exists to show
+    /// the wired Event Structure timeout, which only pylabview composes - the warning says exactly
+    /// that, and is no defect.
+    /// </summary>
+    private static readonly Dictionary<string, string> Deliberate = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["event-timeout.xml"] = "eventTimeoutPylabviewOnly",
+    };
+
     [Theory]
     [MemberData(nameof(Helpers))]
     public void AShippedHelperHasNoErrorsOrWarnings(string path)
@@ -1122,6 +1132,7 @@ public sealed class ShippedHelperAixmlTests
         var findings = AixmlCheck.Check(File.ReadAllText(path))
                                  .Where(f => f.Severity != AixmlCheck.Severity.Info)
                                  .Where(f => !DrawingStyleOnly.Contains(f.Code))
+                                 .Where(f => !(Deliberate.TryGetValue(Path.GetFileName(path), out var code) && f.Code == code))
                                  .ToList();
 
         Assert.True(findings.Count == 0,
