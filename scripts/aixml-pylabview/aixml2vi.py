@@ -11709,6 +11709,9 @@ class Composer:
             sa.set("elements", str(len(sa)))
             case.find("SelectDefaultCase").text = "%02X" % default
             case.find("SelectNRightType").text = str(len(ra))
+            # the selector label shows the frame dIdx names (0), as LabVIEW writes it: an enum's
+            # items quoted, the rest as authored (issue #238: the template's text stayed)
+            self._case_label(case, self._case_label_text(kind, items[0] if items else []), kind)
 
     def add_case_bool(self, el):
         """A Case Structure with a BOOLEAN selector and frames "True" and "False".
@@ -11768,7 +11771,78 @@ class Composer:
         self.cases.append((case, frame_diags, parent))
         self.case_by_uid[el.get("uid")] = self.cases[-1]
         self.ends[(el.get("uid"), "sel")] = (sel.get("uid"), parent)
+        # the selector label shows the frame dIdx names - the template's own, kept
+        shown = int(case.findtext("dIdx") or 0)
+        self._case_label(case, "True" if value_of.get(shown) == 1 else "False", "bool")
         self.report.append("Structure 'Case Structure' (boolean) <- %s" % src)
+
+    @staticmethod
+    def _case_label_text(kind, its):
+        """A frame's selector as LabVIEW's selector label shows it: '"Alpha", Default' for an
+        enum (its items quoted, a range '"A".."C"'), everything else as authored ('0, Default',
+        '"abc"', 'No Error'); the error frame 'Error ..', as LabVIEW saves it."""
+        out = []
+        for x in its:
+            if kind == "enum" and x != "Default":
+                if ".." in x:
+                    a, b = x.split("..", 1)
+                    x = ('"%s"' % a if a else "") + ".." + ('"%s"' % b if b else "")
+                else:
+                    x = '"%s"' % x
+            elif kind == "error" and x == "Error":
+                x = "Error .."
+            out.append(x)
+        return ", ".join(out)
+
+    def _case_label(self, case, text, kind):
+        """Write the selector label's TEXT now; its BOUNDS follow in place_case_labels(), once the
+        structure's width is final. Also for an Event Structure (kind "event", text "[0] ...")
+        and a Diagram Disable or Conditional Disable Structure (kind "disable")."""
+        t = case.find("selString/textRec/text")
+        if t is None:
+            return
+        t.text = '" %s "' % lv_text(text)
+        self.case_labels = getattr(self, "case_labels", [])
+        self.case_labels.append((case, text, kind))
+
+    # The selector label of a Case Structure, as LabVIEW lays it out (issue #238): 15 px high, its
+    # left edge ceil((W - w) / 2) - 6 but at least 8, W the structure's width and w the label's.
+    # LabVIEW does NOT lay the label out on load - it draws the shown frame's name into the stored
+    # bounds - so the template's (left-aligned, sized for the template's text) cut the name off
+    # until the user changed the frame or resized the structure. The width is the text's width in
+    # the diagram font plus CASE_LABEL_PAD, at least CASE_LABEL_MIN; an error case's is
+    # CASE_LABEL_ERROR on both frames. Fitted on 141 Case Structures of 120 vi.lib VIs
+    # (2026-12-14): the left edge held for 136, the width for 127 - the rest wider, labels
+    # LabVIEW had not laid out again. docs/aixml-reference.md "Case selector label".
+    # The SAME left edge holds for an Event Structure's label (10 of 11 in 150 NI examples) and a
+    # Disable Structure's (6 of 6); an Event label's saved width rarely follows its text (frames
+    # changed since), so it is estimated as text + EVENT_LABEL_PAD. Their height stays the
+    # template's (17); the case label's 15 is LabVIEW 2025's own save from issue #238.
+    CASE_LABEL_PAD = 10
+    CASE_LABEL_MIN = 36
+    CASE_LABEL_ERROR = 54
+    EVENT_LABEL_PAD = 15
+
+    @classmethod
+    def case_label_bounds(cls, text, structure_width, kind=None, height=15):
+        if kind == "error":
+            w = cls.CASE_LABEL_ERROR
+        else:
+            pad = cls.EVENT_LABEL_PAD if kind == "event" else cls.CASE_LABEL_PAD
+            w = max(cls.CASE_LABEL_MIN, -int(-text_width(text) // 1) + pad)
+        left = max(8, -(-(structure_width - w) // 2) - 6)
+        return (0, left, height, left + w)
+
+    def place_case_labels(self):
+        for case, text, kind in getattr(self, "case_labels", []):
+            b = case.find("bounds")
+            s = case.find("selString/bounds")
+            if b is None or s is None:
+                continue
+            top, left, bottom, right = lvheap.parse_bounds(b.text)
+            old = lvheap.parse_bounds(s.text)
+            height = 15 if kind not in ("event", "disable") else old[2] - old[0]
+            s.text = lvheap.fmt_bounds(self.case_label_bounds(text, right - left, kind, height))
 
     def add_case_tunnel(self, outer_el, case_el, halves):
         """One case tunnel: its outside half (`outer_el`, on the structure) and one inside half
@@ -12376,7 +12450,9 @@ class Composer:
             # LabVIEW does not regenerate it) - frame 0
             sel = node.find("selString/textRec/text")
             if sel is not None and frames_el:
-                sel.text = '" [0] %s "' % lv_text(unescape(frames_el[0].get("selector") or "").strip())
+                # bounds centred on the structure once its width is final (place_case_labels):
+                # the template's sat at its own place, (0, 171, 17, 361) - outside a narrow structure
+                self._case_label(node, "[0] %s" % unescape(frames_el[0].get("selector") or "").strip(), "event")
 
     def _wire_registration(self, node, el, frames_el):
         """A structure with user-event frames: its DYNAMIC EVENT terminals carry the registration
@@ -13162,12 +13238,12 @@ class Composer:
                     node.insert(list(node).index(info), e)
                 e.text = "%02X" % val
             # the selector label and dIdx show the frame that runs, as NI's own VIs do
-            txt = node.find("selString/textRec/text")
-            if txt is not None and sels:
-                txt.text = '" %s "' % lv_text(sels[active])
             shown = active
         else:
+            sels = [unescape(f.get("selector") or "").strip() for f in frames_el]
             shown = 0
+        if sels:
+            self._case_label(node, sels[shown], "disable")
         if node.find("dIdx") is not None:
             node.find("dIdx").text = str(shown)
         for e in node.iter("typeDesc"):
@@ -15769,6 +15845,7 @@ class Composer:
             self.add_label(el)
         self.tidy_constants()
         self.layout(nets)
+        self.place_case_labels()
         for hidden, slave in getattr(self, "fb_pairs", []):
             slave.find("bounds").text = hidden.find("bounds").text   # one node on the diagram
             # the hidden node's terminals sit in DIAGRAM coordinates (LabVIEW's: termBounds equal

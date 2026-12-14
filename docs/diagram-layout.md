@@ -3633,3 +3633,28 @@ code, else above all of it in its own column (7ac's direction). The lower half i
 purpose: the wires the writer routes later run there where the plan's wire boxes say nothing - a
 spot right of Register For Events came out on two of them. Tests: `TerminalLaneTests`, on the raw
 dump `Fixtures/layout/user-event-demo-raw.txt`. Both switches take `LO_SET` like the others.
+
+### 8u. Selector labels: a structure stays wider than its label, and the label is centred, 2026-12-14
+
+**Symptom** (issue #238 and the branch test `C:\Temp\Branch238_Test`): the engine sized a Case
+Structure to its contents alone - 60 px under a 62 px `"Ethernet"` label - and the file route
+shifted a selector label by half the structure's growth. An Event Structure's label, composed at
+the template's place (left 171 in a 543 px structure), so ended RIGHT of the narrowed structure
+(the user's screenshot of `Bare Event Structure.vi`: `[0] Timeout` outside the border).
+
+**Measured** on 264 structures with a selector label in 120 `vi.lib` VIs and 150 NI examples
+(LabVIEW 2026): LabVIEW centres the label at `ceil((W - w) / 2) - 6`, at least 8 - Case 239 of
+247, Event 10 of 11, Disable 6 of 6 - and no structure was narrower than its label + 27.
+
+**Now:**
+- `lvbd_file_dump.py` writes the saved label width as a 17th field, `selw`, on every Case, Event
+  and Disable Structure; `DiagramModel` reads it as `SelectorLabelW` (0 from a dump without it -
+  the VI Server route's - which changes nothing).
+- the engine keeps such a structure at least `selw + SelectorLabelSpare` (28) wide.
+- `lvbd_layout_write.py` places the label by LabVIEW's rule on every resize, for all three kinds
+  (it shifted the label by `dw // 2` until then).
+- the composer writes every selector label by the same rule (`docs/aixml-reference.md` "Case
+  selector label").
+
+Tests: `LayoutSelectorLabelTests` (fixtures `case-selector-labels-composed.txt`,
+`bare-event-structure-composed.txt`), `ComposerCaseSelectorLabelTests`.

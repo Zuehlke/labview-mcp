@@ -1118,9 +1118,52 @@ frame. And a terminal whose **name embeds its default value** must be spelled ou
 `inputs`: `Error Cluster From Error Code.vi` takes `error code (0)` and
 `error message (&quot;&quot;)`, quotes included.
 
+#### Case selector label
+
+The label on a Case Structure's top border (`selString` in the heap) is CACHED in the file: its
+text is the selector of the frame on display (`dIdx`), and LabVIEW does **not** lay it out again on
+load - it draws the real frame name into the stored bounds. It lays the label out only when the
+visible frame changes and the label's width with it, or when the structure is resized.
+
+Until 2026-12-14 the pylabview composer kept the harvested template's label - text and bounds
+(issue #238): every composed Case Structure showed its frame name cut off at the left edge
+(`"Etherne` for `"Ethernet"`) until the user changed the frame. It now writes the label as LabVIEW
+does:
+
+- text: the displayed frame's selector - an enum's items quoted (`"Alpha", Default`), a boolean's
+  `True`/`False`, the error frame `Error ..`, the rest as authored (`0, Default`, `"abc"`);
+- height 15 px; left edge `ceil((W - w) / 2) - 6`, at least 8, `W` the structure's width;
+- width `w`: the text's width in the diagram font (`text_width`) plus 10 px, at least 36; an
+  error case's is 54 on both frames.
+
+Measured: the issue's repro saved by LabVIEW 2025 after a frame change (enum `(0, 70, 15, 118)`,
+int `(0, 64, 15, 124)`, boolean `(0, 76, 15, 112)` on 200 px structures - the composer now writes
+exactly these), the reporter's ~3 500 structures for the left edge, and our sweep of 141 Case
+Structures in 120 `vi.lib` VIs (LabVIEW 2026): the left edge held for 136, the width model for
+127; the rest were wider, labels LabVIEW had not laid out again. Most `vi.lib` labels are 17 px
+high (older saves); 15 is LabVIEW 2025's.
+
+The same left edge holds for an **Event Structure**'s label (10 of 11 in 150 NI examples) and a
+**Diagram/Conditional Disable Structure**'s (6 of 6), and the composer places those by it too
+(their height stays the template's 17; an Event label's width is estimated as text + 15 - saved
+ones rarely match their text, since frames change). Until 2026-12-14 an Event label stayed where
+the template had it, left 171 of a 543 px structure: right of the composed 200 px one, and after
+our layout outside its border (a user's screenshot, `[0] Timeout`). The file layout route
+(`lvbd_layout_write.py`) places all three by the rule on a resize, and the layout engine keeps
+such a structure at least its label + 28 wide (`docs/diagram-layout.md` 8u). Tests:
+`ComposerCaseSelectorLabelTests`, `LayoutSelectorLabelTests`.
+
 ### Event Structure
 
-> **Reading only — and it fails *silently*.** NI lists `Event Structure` (and `Timed Loop`)
+**On pylabview (the default) an Event Structure IS authored and composed**: control events, user
+events, ` Panel Close? `, ` Timeout ` with a wired `timeoutin`. For a BARE one - wait once for
+one event or a timeout, no loop - copy `scripts/aixml-skeletons/event-timeout.xml`; it was
+generated and run (2026-12-14). Wire `timeoutin` whenever there is a ` Timeout ` frame: unwired
+the timeout is -1, the frame never fires and the VI waits for ever. The warning below is NI's
+gRPC converter's; until 2026-12-14 it opened this section unqualified, and a prompt for "a bare
+event structure, nothing extra" sent agents on long detours (a user's report).
+
+> **On grpc only: reading only — and it fails *silently*.** NI lists `Event Structure` (and `Timed Loop`)
 > among the node families the generator does not support (§9). Exports are complete and the
 > syntax below is accurate, but authoring one does not produce an error. Measured:
 >

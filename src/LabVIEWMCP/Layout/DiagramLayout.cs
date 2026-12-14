@@ -94,6 +94,12 @@ internal static class DiagramLayout
     /// for one whose text the dump read.</summary>
     public const int LabelTextPad = 24;
     public const int SubdiagramLabelMax = 600;
+    /// <summary>How much wider than its selector label a Case, Event or Disable Structure stays:
+    /// LabVIEW centres the label at ceil((W - w) / 2) - 6, at least 8, with its arrows beside it.
+    /// No structure of 264 measured in vi.lib and NI's examples was narrower than its label + 27
+    /// (2026-12-14); sized to its contents alone, our layout made a case 60 px wide under a 62 px
+    /// "Ethernet" label, and an Event Structure's label hung outside it (issue #238).</summary>
+    public const int SelectorLabelSpare = 28;
     /// <summary>Extra inset where a structure inside sits against the border: room for a wire
     /// between its ports and ours to run up or down.</summary>
     public static int Lane = 8;
@@ -2029,6 +2035,7 @@ internal static class DiagramLayout
         // height left above the code made Stop Module 3081 px wide against 1600 (2026-10-18)
         var textW = labels.Where(t => t.Text is not null).Select(LabelWidth).DefaultIfEmpty(0).Max();
         shape.W = Math.Max(shape.W, Math.Min(textW, SubdiagramLabelMax));
+        if (s.SelectorLabelW > 0) shape.W = Math.Max(shape.W, s.SelectorLabelW + SelectorLabelSpare);
         // the band a subdiagram label takes above the code: LabVIEW re-wraps a multi-line label to
         // the structure's width, so it needs the lines its text wraps to THERE, not its old height.
         // Kept at the old height, Delacor's six-line note over the Error frame's inner case made a

@@ -26,6 +26,7 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
 | two loops joined by a user event with data | `user-event-two-loops.xml` (+ `.md`) | Event Structure, user event payload |
 | a Web Browser control | `web-browser-title-poll.xml` (+ `.md`), `web-browser-read-page-title.xml` | `ref{LV.…}` stand-ins, polling |
 | name a graph's plots, its axis, any plot/scale/cursor property | `graph-plot-names.xml` | `VI Server Reference` on a graph, `write+Value` FIRST, `write+Active Plot,write+Plot.Plot Name` in a For Loop, `read+Plot.Plot Name`, `Y Scale.Name Label.Text` |
+| a BARE Event Structure: wait once for one event or a timeout, no loop | `event-timeout.xml` | ` "OK"\3A Value Change ` and ` Timeout ` frames, `timeoutin` wired from a control, the error cluster through a tunnel - **pylabview only** |
 | end an event loop when the user closes the panel | `panel-close-event.xml` | ` Panel Close? ` frame (no source), `Event Filter Node` `Discard?`, a latched Stop, `Or` on the error cluster - **pylabview only** |
 
 ## What every one of these ten shows
@@ -90,6 +91,14 @@ pylabview composer builds it. Run there with the panel open (`lv-com.ps1 -OpenPa
 sysclose`): the close box ended the loop after 1 556 ms and `Discard?` TRUE kept the panel open;
 without the message the VI ran until it was aborted at 3 s. `lvai_run_vi_and_read_values` cannot
 fire a window event, so an agent verifies such a VI by executability and an export only.
+
+`event-timeout` (2026-12-14, LabVIEW 2026 32-bit) is pylabview only as well: `timeoutin` has no
+attribute in NI's format. Added after a user's prompt "create a .vi containing a bare event
+structure. nothing extra" led agents on long detours - the only Event Structure shapes on hand
+were a user-event pair and a Panel Close loop, and the reference opened with a grpc-era "reading
+only" warning. Run: timeout 200 ms -> `timed out?` TRUE after 219 ms, 0 ms -> TRUE at once, OK
+pressed (signalled) within a 5 s timeout -> FALSE and the VI ended on its own. A Timeout frame
+with `timeoutin` unwired never fires (-1): the VI then waits for ever.
 
 A skeleton is a frozen measurement. Terminal names of a node NOT in this table still come from
 `lvai_aixml_reference` (all of them in one call) or `lvai_vi_terminals`.

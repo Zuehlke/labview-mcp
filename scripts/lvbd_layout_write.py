@@ -224,7 +224,14 @@ class Writer:
             s = e.find(label)
             if s is not None and s.find("bounds") is not None and dw:
                 b = rect(s, "bounds")
-                self.edits.append((s, "bounds", [b[0], b[1] + dw // 2, b[2], b[3] + dw // 2]))
+                # as LabVIEW centres it on a resize (issue #238): left edge ceil((W - w) / 2) - 6,
+                # at least 8 - on Case (136 of 141 vi.lib, 103 of 106 example structures), Event
+                # (10 of 11) and Disable Structures (6 of 6). Shifted by half the growth, a
+                # composer's off-centre label stayed off centre; an Event Structure's, cut from a
+                # 543 px template at 171, ended up right of a structure the layout had narrowed
+                lw = b[3] - b[1]
+                left = max(8, -(-(nw - lw) // 2) - 6)
+                self.edits.append((s, "bounds", [b[0], left, b[2], left + lw]))
         self.border(o, e, old_abs, new_abs, (w, h), (nw, nh))
         frames = e.find("diagramList")
         for k, f in enumerate(frames):
