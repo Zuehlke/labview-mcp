@@ -12905,9 +12905,29 @@ class Composer:
         diag.nodes.append(node)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
         diag.placed.append((node, el))
+        self._border_nodes = getattr(self, "_border_nodes", [])
+        self._border_nodes.append((diag, node, 1))
         self.event_data_nodes = getattr(self, "event_data_nodes", {})
         self.event_data_nodes[frame.get("uid")] = node.get("uid")
         self.report.append("Event Data Node <- %s" % src)
+
+    def order_border_nodes(self):
+        """An event frame's Event Data Node is the FIRST node of its diagram after the sRN, its
+        Event Filter Node the second - in every frame of 40 LabVIEW-saved NI examples and the
+        ATM's DQMH Main (2026-12-14). LabVIEW ties the node to the left border by that place,
+        not by its flags or bounds: appended after the frame's primitives it loaded on the
+        border but dragged FREELY into the frame (user report, 2026-12-14)."""
+        for diag, node, want in getattr(self, "_border_nodes", []):
+            lst = diag.nodes
+            if node not in list(lst):
+                continue
+            lst.remove(node)
+            kids = list(lst)
+            at = next((i + 1 for i, c in enumerate(kids) if c.get("class") == "sRN"), 0)
+            if want == 2:
+                # after the frame's data node, when it has one
+                at += 1 if len(kids) > at and kids[at].get("class") == "eventDataNode" else 0
+            lst.insert(at, node)
 
     @staticmethod
     def _hidden(f):
@@ -13019,6 +13039,8 @@ class Composer:
         diag.nodes.append(node)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
         diag.placed.append((node, el))
+        self._border_nodes = getattr(self, "_border_nodes", [])
+        self._border_nodes.append((diag, node, 2))
         self.event_filter_nodes = getattr(self, "event_filter_nodes", {})
         self.event_filter_nodes[frame.get("uid")] = node.get("uid")
         self.report.append("Event Filter Node <- %s" % src)
@@ -15750,6 +15772,7 @@ class Composer:
             self.add_event_filter(e)
         self.finish_cases()
         self.finish_events()
+        self.order_border_nodes()
         self.pair_flat_seq_tunnels()
         nets = self.wire(elements)
         self.check_wiring(elements)
