@@ -104,7 +104,8 @@
         <Tunnel _id="In1" outputs="value:6161.value" uid="6161" uid_parent="6160"/>
         <Tunnel _id="In2" outputs="value:6162.err" uid="6162" uid_parent="6160"/>
         <Tunnel _id="In3" outputs="value:" uid="6503" uid_parent="6160"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:6161.value" outputs="number:6163.number" uid="6163" uid_parent="6160"/>
+        <Constant _name="use system decimal point" outputs="value:8428.value" type="bool" uid="8428" uid_parent="6160" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:6161.value,use system decimal point (T):8428.value" outputs="number:6163.number" uid="6163" uid_parent="6160"/>
         <Node _name="To Variant" inputs="anything:6163.number" outputs="Variant:6164.v" uid="6164" uid_parent="6160"/>
         <Tunnel _id="Out1" inputs="value:6164.v" uid="6165" uid_parent="6160"/>
         <Tunnel _id="Out2" inputs="value:6162.err" uid="6166" uid_parent="6160"/>
@@ -119,7 +120,8 @@
         <Node _name="Search 1D Array" inputs="1D array:6516.items,element:6511.value,start index (0):" outputs="index of element:6517.idx" uid="6517" uid_parent="6510"/>
         <Node _name="Greater Or Equal To 0?" inputs="x:6517.idx" outputs="x &gt;= 0?:6518.found" uid="6518" uid_parent="6510"/>
         <Node _name="To Double Precision Float" inputs="number:6517.idx" outputs="double precision float:6519.d" uid="6519" uid_parent="6510"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:6511.value" outputs="number:6520.number" uid="6520" uid_parent="6510"/>
+        <Constant _name="use system decimal point" outputs="value:8429.value" type="bool" uid="8429" uid_parent="6510" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:6511.value,use system decimal point (T):8429.value" outputs="number:6520.number" uid="6520" uid_parent="6510"/>
         <Node _name="Select" inputs="t:6519.d,s:6518.found,f:6520.number" outputs="s? t\3Af:6521.n" uid="6521" uid_parent="6510"/>
         <Node _name="To Variant" inputs="anything:6521.n" outputs="Variant:6522.v" uid="6522" uid_parent="6510"/>
         <Tunnel _id="Out1" inputs="value:6522.v" uid="6523" uid_parent="6510"/>
@@ -135,7 +137,8 @@
         <Node _name="Search 1D Array" inputs="1D array:6536.items,element:6531.value,start index (0):" outputs="index of element:6537.idx" uid="6537" uid_parent="6530"/>
         <Node _name="Greater Or Equal To 0?" inputs="x:6537.idx" outputs="x &gt;= 0?:6538.found" uid="6538" uid_parent="6530"/>
         <Node _name="To Double Precision Float" inputs="number:6537.idx" outputs="double precision float:6539.d" uid="6539" uid_parent="6530"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:6531.value" outputs="number:6540.number" uid="6540" uid_parent="6530"/>
+        <Constant _name="use system decimal point" outputs="value:8430.value" type="bool" uid="8430" uid_parent="6530" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:6531.value,use system decimal point (T):8430.value" outputs="number:6540.number" uid="6540" uid_parent="6530"/>
         <Node _name="Select" inputs="t:6539.d,s:6538.found,f:6540.number" outputs="s? t\3Af:6541.n" uid="6541" uid_parent="6530"/>
         <Node _name="To Variant" inputs="anything:6541.n" outputs="Variant:6542.v" uid="6542" uid_parent="6530"/>
         <Tunnel _id="Out1" inputs="value:6542.v" uid="6543" uid_parent="6530"/>
@@ -156,7 +159,8 @@
         <Node _name="Search 1D Array" inputs="1D array:8413.labels,element:8401.value,start index (0):" outputs="index of element:8420.idx" uid="8420" uid_parent="8400"/>
         <Node _name="Greater Or Equal To 0?" inputs="x:8420.idx" outputs="x &gt;= 0?:8421.found" uid="8421" uid_parent="8400"/>
         <Node _name="To Double Precision Float" inputs="number:8420.idx" outputs="double precision float:8422.d" uid="8422" uid_parent="8400"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:8401.value" outputs="number:8423.number" uid="8423" uid_parent="8400"/>
+        <Constant _name="use system decimal point" outputs="value:8431.value" type="bool" uid="8431" uid_parent="8400" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:8401.value,use system decimal point (T):8431.value" outputs="number:8423.number" uid="8423" uid_parent="8400"/>
         <Node _name="Select" inputs="t:8422.d,s:8421.found,f:8423.number" outputs="s? t\3Af:8424.n" uid="8424" uid_parent="8400"/>
         <Node _name="To Variant" inputs="anything:8424.n" outputs="Variant:8425.v" uid="8425" uid_parent="8400"/>
         <Tunnel _id="Out1" inputs="value:8425.v" uid="8426" uid_parent="8400"/>

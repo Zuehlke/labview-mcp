@@ -75,7 +75,8 @@
         <Tunnel _id="In3" outputs="value:223.value" uid="223" uid_parent="220"/>
         <Tunnel _id="In4" outputs="value:224.value" uid="224" uid_parent="220"/>
         <Tunnel _id="In5" outputs="value:228.value" uid="228" uid_parent="220"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:223.value" outputs="number:225.number" uid="225" uid_parent="220"/>
+        <Constant _name="use system decimal point" outputs="value:4200.value" type="bool" uid="4200" uid_parent="220" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:223.value,use system decimal point (T):4200.value" outputs="number:225.number" uid="225" uid_parent="220"/>
         <Node _name="Invoke Node" target="Ctrl Val.Set" type="{LV.VI}" inputs="reference:221.value,error in (no error):224.value,Control Name:222.value,Value:225.number" outputs="reference out:,error out:226.error out" uid="226" uid_parent="220"/>
         <Tunnel _id="Out1" inputs="value:226.error out" uid="227" uid_parent="220"/>
       </CaseFrame>
@@ -108,7 +109,8 @@
         <Node _name="Search 1D Array" inputs="1D array:268.Strings [],element:263.value,start index (0):" outputs="index of element:269.index of element" uid="269" uid_parent="260"/>
         <Node _name="Greater Or Equal To 0?" inputs="x:269.index of element" outputs="x &gt;= 0?:270.x &gt;= 0?" uid="270" uid_parent="260"/>
         <Node _name="To Double Precision Float" inputs="number:269.index of element" outputs="double precision float:271.double precision float" uid="271" uid_parent="260"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:263.value" outputs="offset past number:272.offset past number,number:272.number" uid="272" uid_parent="260"/>
+        <Constant _name="use system decimal point" outputs="value:4201.value" type="bool" uid="4201" uid_parent="260" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:263.value,use system decimal point (T):4201.value" outputs="offset past number:272.offset past number,number:272.number" uid="272" uid_parent="260"/>
         <Node _name="Select" inputs="t:271.double precision float,s:270.x &gt;= 0?,f:272.number" outputs="s? t\3Af:273.s? t\3Af" uid="273" uid_parent="260"/>
         <Node _name="Greater Than 0?" inputs="x:272.offset past number" outputs="x &gt; 0?:276.x &gt; 0?" uid="276" uid_parent="260"/>
         <Node _name="Or" inputs="x:270.x &gt;= 0?,y:276.x &gt; 0?" outputs="x .or. y?:277.x .or. y?" uid="277" uid_parent="260"/>
@@ -131,7 +133,8 @@
         <Node _name="Search 1D Array" inputs="1D array:328.Strings [],element:323.value,start index (0):" outputs="index of element:329.index of element" uid="329" uid_parent="320"/>
         <Node _name="Greater Or Equal To 0?" inputs="x:329.index of element" outputs="x &gt;= 0?:330.x &gt;= 0?" uid="330" uid_parent="320"/>
         <Node _name="To Double Precision Float" inputs="number:329.index of element" outputs="double precision float:331.double precision float" uid="331" uid_parent="320"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:323.value" outputs="offset past number:332.offset past number,number:332.number" uid="332" uid_parent="320"/>
+        <Constant _name="use system decimal point" outputs="value:4202.value" type="bool" uid="4202" uid_parent="320" value="false"/>
+        <Node _name="Fract/Exp String To Number" inputs="string:323.value,use system decimal point (T):4202.value" outputs="offset past number:332.offset past number,number:332.number" uid="332" uid_parent="320"/>
         <Node _name="Select" inputs="t:331.double precision float,s:330.x &gt;= 0?,f:332.number" outputs="s? t\3Af:333.s? t\3Af" uid="333" uid_parent="320"/>
         <Node _name="Greater Than 0?" inputs="x:332.offset past number" outputs="x &gt; 0?:336.x &gt; 0?" uid="336" uid_parent="320"/>
         <Node _name="Or" inputs="x:330.x &gt;= 0?,y:336.x &gt; 0?" outputs="x .or. y?:337.x .or. y?" uid="337" uid_parent="320"/>
