@@ -115,9 +115,17 @@ typedef) and `Gain` (a DBL typedef):
 - each constant becomes a typedef holder exactly as the composer writes a `ctl=` constant (§3b),
   so the script calls the composer's own `bind_typedef_instances`. The holder sits at the old
   record's position. LabVIEW writes no `savedSize` on a scalar body;
-- one TDCC per `.ctl` in `LIbd`, naming the holder uids. A VICC in `LIvi` is written only where no
-  instance equals the `.ctl`'s TypeDef: `Config.ctl` (own cluster labelled `Config`, instance
-  `Config in`) got one, `Gain.ctl` none;
+- one TDCC per `.ctl` in `LIbd`, naming the holder uids. In THIS save `Config.ctl` (own cluster
+  labelled `Config`, instance `Config in`) got a VICC in `LIvi` and `Gain.ctl` none, and this line
+  read a rule off it: "a VICC only where no instance equals the `.ctl`'s TypeDef". That rule rests
+  on this one save. Counted 2026-12-14 over 600 randomly drawn VIs of LabVIEW 2026's `vi.lib`:
+  1 020 of 1 021 `.ctl` files a VI names in a TDCC also have a VICC (the one without:
+  `Registration Mode.ctl` in `Actor Core.vi`, not looked into), and 121 VICCs have no TDCC beside
+  them. An outside
+  report on LabVIEW 2025 has a VICC for every typedef with a running use, scalars included, and
+  none only where every use sits in a disabled frame or the VI was saved broken. Why `Gain.ctl` got
+  none here is open. `pylv-bind-typedef.py` reproduces this save (no VICC for `Gain.ctl`), and the
+  bound caller loads and runs either way;
 - the call's coercion dot goes;
 - **BDEx grows by one zero entry per new LIbd link record** (count 1 -> 3: one IUVI before, two
   TDCC added). The first attempt kept the old count. Everything else matched LabVIEW's file after

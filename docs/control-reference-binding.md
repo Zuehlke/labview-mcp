@@ -45,7 +45,7 @@ produces. Taken out of NI's own
   <termList elements="1">
     <SL__arrayElement class="term" uid="196">
       <dco class="ctlRefDCO" uid="234">
-        <typeDesc>TypeID(83)</typeDesc>      <!-- the CONTROL's type, not a refnum type -->
+        <typeDesc>TypeID(83)</typeDesc>      <!-- a REFNUM named Boolean, strict to Boolean (see below) -->
         …
       </dco></SL__arrayElement></termList>
   <label …><text>"Boolean"</text></label>    <!-- the control's label -->
@@ -63,11 +63,19 @@ that one VI:
 | 231 | 921 | `stdString` | String |
 | 280 | 5749 | `stdGraph` | Waveform Chart |
 
-**`typeDesc` is the control's OWN type** — `TypeID(83)` is `<TypeDesc Type="Boolean" Format="inline"/>`,
-not a refnum descriptor. That is what makes this more than a field edit: an unbound refnum constant
-generated from AIXML carries a refnum type (`<TypeDesc Flags="-1"/>` in the probe), so turning one
-into the other means composing an object of a **different class with a different child structure and
-a different type**, not renaming a tag.
+**`typeDesc` is a REFNUM, named with the control's label; a strict one holds the control's type
+inside it.** Until 2026-12-14 this paragraph said the opposite - "`typeDesc` is the control's OWN
+type, `TypeID(83)` is `<TypeDesc Type="Boolean"/>`, not a refnum descriptor". That read heap id 83
+as an index into the type table. A heap id goes through `DTHP`'s shift and `VCTP`'s top-level list
+first (`scripts/aixml-pylabview/lvheap.py`, `flat_of_heap`). Resolved that way, in LabVIEW 2026's
+copy of the same example: uid 234 `TypeID(83)` -> `Refnum` `LVObjCtl`, `CtlFlags` `0x0008`
+(Boolean), label `Boolean`, holding `Boolean`; uid 249 `TypeID(84)` -> `Refnum` `LVObjCtl`
+`0x001B` (String), label `String`, holding nothing (not strict); uid 283 `TypeID(104)` -> `Refnum`
+`LVObjCtl` `0x0017`, label `Waveform Chart`, holding `NumFloat64`. In 300 randomly drawn example
+VIs, 9 more such constants: all refnums. An outside census of LabVIEW 2025's `vi.lib` found the
+same on 2 549 of 2 549. What stays true: the constant is a different object class (`ctlRefConst`,
+`ctlRefDCO`) from an unbound refnum constant, with the binding in `ddo` - and since 2026-10-20 it is
+authored through the `VI Server Reference` node anyway (header).
 
 ## 3. SO DO NOT PATCH THE HEAP FOR IT
 

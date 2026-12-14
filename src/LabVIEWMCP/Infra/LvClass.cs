@@ -963,10 +963,11 @@ internal static class LvClass
         url.Length == 0 ? null : Resolve(System.IO.Path.GetFullPath(lvclassPath), url);
 
     /// <summary>
-    /// The ancestor chain, checking both representations in the order the census established:
-    /// plain-text <c>Parent</c> items (LabVIEW 2026 only, 85 of 189 classes) then the encoded
-    /// <c>ParentClassLinkInfo</c> (every version at or below 20xxxxxx). No file carried both, and
-    /// 71 carried neither, which means <c>LabVIEW Object</c>.
+    /// The class's parents, checking both representations: plain-text <c>Parent</c> items
+    /// (written from format 20.0 on) then the encoded <c>ParentClassLinkInfo</c> (older formats).
+    /// No file carries both; neither means <c>LabVIEW Object</c>. The items are the DIRECT
+    /// parents - the parent class and the implemented interfaces, in name order - never the
+    /// ancestors above them (lvlib-lvclass-structure.md §3, recounted 2026-12-14).
     /// </summary>
     private static (IReadOnlyList<string>, string, IReadOnlyList<(string Name, string? Url)>)
         Ancestors(XElement root)
@@ -982,7 +983,7 @@ internal static class LvClass
             .Select(pair => (Name: pair.Item1!, Url: pair.Item2))
             .ToList();
 
-        // The entries are the whole chain, nearest first.
+        // The DIRECT parents only (class and interfaces, in name order), not the chain above.
         if (plain.Count > 0)
             return ([.. plain.Select(l => l.Name)], "Parent Libraries items (plain text)", plain);
 

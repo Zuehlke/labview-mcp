@@ -362,10 +362,24 @@ LabVIEW enforces the scope only when that link is there.
 
 **What the route writes now.** `scripts/pylv-add-to-class.py` writes the record as LabVIEW saved it
 in the fixtures: `VILB`, `LinkSaveFlag` 2, an empty `LinkSaveQualName`, a `LinkSavePathRef` with the
-owner's path relative to the file (`["", "Lib", "Lib.lvlib"]`), as the LAST record of the file's
+owner's path relative to the file (`["", "Lib", "Lib.lvlib"]`), as the FIRST record of the file's
 own list (`LVIN` for a VI, `LVCC` for a `.ctl`). It is equal to LabVIEW's for `Helper.vi` and
 `Mode.ctl` in both fixtures, library and class, and the file-route tests now compare it. The script
 answers `vilb` per file.
+
+**First, not last** (2026-12-14). Until that day the record went LAST. The fixtures could not tell
+the two apart: their lists hold the `VILB` alone. Counted over 600 randomly drawn VIs of LabVIEW
+2026's `vi.lib` (a pylabview extract of each), a list that holds the `VILB` beside other records
+has it first in 399 of 425, last in 20 (after `VIVI`s, e.g. `PID Gain Schedule.vi`:
+`VIVI VIVI VILB`) and in the middle in 6. An outside report on LabVIEW 2025 saw *Add > File...* write `VIPI VILB VICC` and the
+next save `VILB VIPI VICC`, and a list in its order load unbroken; whether LabVIEW cares where the
+record sits was not measured there or here. The route now writes LabVIEW's most frequent form.
+Checked that day with the branch build (`scripts/mcp_drive.py`, probe
+`C:\Temp\LVMCP_VilbFirst2_20261214`, a copy of §8b's): `HelperD.vi`, which calls `Inner.vi` and so
+holds a `VIVI`, added to `FA.lvlib` with `scope: "private"` on the file route, came out with
+`VILB` then `VIVI` in its list and stayed executable, and `CallerD.vi` outside the library was
+broken with "This VI cannot access the referenced item in private scope" - the scope is enforced
+with the record first.
 
 | probe `C:\Temp\LVMCP_Issue184_20261207`, LabVIEW 2026 | caller outside the library |
 |---|---|

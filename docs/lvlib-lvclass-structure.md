@@ -81,8 +81,14 @@ writes the *effective* scope onto each class member.
 
 - **`.lvlib`: the scope usually sits on the folder and the children inherit it.** In the DQMH
   module template every VI under the `Public API` folder (`Scope = 1`) carries no scope property of
-  its own. A reader must propagate downward. But this is not absolute: **60 non-folder items in the
-  corpus carry their own `NI.LibItem.Scope`**, and an item's own value wins over the folder's.
+  its own. A reader must propagate downward. **60 non-folder items in the corpus carry their own
+  `NI.LibItem.Scope`** (where they sit in that corpus was not recorded). Until 2026-12-14 this line added
+  "an item's own value wins over the folder's"; no saved file shows the two together. Counted
+  that day over LabVIEW 2026's `vi.lib`, `resource` and `examples` (1 298 libraries and classes):
+  3 077 items sit under a folder or Property Definition that carries a scope, and NONE of them
+  carries its own; 916 items carry their own scope (`2` 424, `3` 465, `4` 27), every one outside a
+  scoped folder. So read an item's own scope where it has one, and the folder's otherwise; which
+  would win if a file held both is not measured.
 - **`.lvclass`: every member VI carries its own effective scope** in `NI.ClassItem.MethodScope`.
   No propagation needed — read it per item.
 - **READING `MethodScope` IS SAFE; WRITING IT IS NOT.** Measured 2026-10-17 on a two-field probe
@@ -128,11 +134,19 @@ purely on the version that last saved the file.** Measured over 189 classes:
 
 | Representation | Classes | LVVersion |
 |---|---|---|
-| `Parent Libraries` / `Parent` items, plain text | 85 | **26xxxxxx only** (LabVIEW 2026) |
-| `NI.LVClass.ParentClassLinkInfo`, encoded blob | 33 | every version **≤ 20xxxxxx** (incl. one 8.2) |
+| `Parent Libraries` / `Parent` items, plain text | 85 | 26xxxxxx in this census - but see below |
+| `NI.LVClass.ParentClassLinkInfo`, encoded blob | 33 | older versions (incl. one 8.2) |
 | neither → derives from `LabVIEW Object` | 71 | any |
 
 Not one file carried both. A reader must therefore check both, in that order.
+
+**The boundary is format 20.0, not 26** (recounted 2026-12-14 over the 1 298 `.lvclass` and
+`.lvlib` files of LabVIEW 2026's `vi.lib`, `resource` and `examples`; this table said "26xxxxxx
+only" and "every version ≤ 20xxxxxx" until then). The item is in classes saved as `20008000` (80),
+`21008000` (9) and `26008000` (518); the blob only in classes saved as 8.2 to `17008000` (40). No
+file holds both, and no class at 20.0 or later holds the blob. A class saved by 19.0 had no
+parent in that set, so the boundary lies between 17.0 and 20.0; an outside census over LabVIEW
+2025's `vi.lib` puts it at 20.0 (blob up to `19008000`).
 
 ### The plain-text form (LabVIEW 2026)
 
@@ -145,9 +159,16 @@ Not one file carried both. A reader must therefore check both, in that order.
 </Item>
 ```
 
-**The entries are the whole ancestor chain, nearest first** — the first `Parent` is the immediate
-parent, the rest are its ancestors. 80 of 85 classes list one entry, 5 list two. `Name` is the
-qualified name (`<owning library>:<class>`), `URL` resolves like any other.
+**The entries are the DIRECT parents: the parent class and every interface the class implements,
+never an ancestor further up.** Until 2026-12-14 this said "the whole ancestor chain, nearest
+first". Counted that day over LabVIEW 2026's installation: 599 classes list one entry, 8 list two,
+and each of the 8 lists one class and one interface (`Mock Log.lvclass`, `Flathead.lvclass`,
+`Caller A.lvclass`, ...). Of 119 parent links followed to a class that itself has parents, none
+repeated a grandparent class. The entries are in NAME order, not parent first: `Mock Log.lvclass`
+lists the interface `Log.lvclass` before its parent class `Mock.lvclass`. So the kind of each entry
+is read by opening it (`NI.LVClass.IsInterface`), as `lvai_describe_class` does (`parentLinks`), and
+the chain by following the parent class's own file. `Name` is the qualified name
+(`<owning library>:<class>`), `URL` resolves like any other.
 
 ### The encoded form (older files)
 
