@@ -255,11 +255,15 @@ def aixml_type(tree):
 # a numeric's PHYSICAL UNIT: one <PhysUnit Val1=base Val2=exponent> per SI base unit, the exponent
 # a signed 16-bit number (65533 is -3). NI's export spells the product `m^-3 kg` - in base order,
 # separated by a space, exponent 1 bare. Measured 2026-10-15 on the cache's units: 2 = s, 3 = m,
-# 4 = kg (double{s}, double{m}, double{m^-3 kg}); the rest is LabVIEW's base-unit order and is
-# NOT measured here, so an index outside the three reads as "unknown unit" rather than a guess.
+# 4 = kg (double{s}, double{m}, double{m^-3 kg}).
 # Base 6 is temperature: NI writes it `Cdeg` (12 of 12 over its shipping examples, the Malleable VIs'
 # Thermal Test, 2026-11-06); a Kelvin-labelled control on the same base was not among them.
-PHYS_UNITS = {2: "s", 3: "m", 4: "kg", 6: "Cdeg"}
+# The other five since 2026-12-14: LabVIEW 2026's own string table (resource\lvstring.rsc) lists the
+# SI base units in the order radian, steradian, second, meter, kilogram, ampere, kelvin, mole,
+# candela - index 0 to 8, which agrees with every base measured above - and an outside report on
+# LabVIEW 2025 gives the same nine; composed, each loads executable and reads back as written
+# (docs/aixml-backends.md, "A numeric WITH A PHYSICAL UNIT").
+PHYS_UNITS = {0: "rad", 1: "sr", 2: "s", 3: "m", 4: "kg", 5: "A", 6: "Cdeg", 7: "mol", 8: "cd"}
 
 
 def unit_text(units):

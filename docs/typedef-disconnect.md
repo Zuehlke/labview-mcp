@@ -723,6 +723,15 @@ typedef'd subject have **identical** fPDCO tables — same fPDCO uid, same `Type
 same-shape swap therefore shifts nothing. And the block diagram references the **fPDCO** uid, not
 the ddo uid, so the ddo may be replaced outright.
 
+**The number itself, decoded later** (stated here 2026-12-14; this section said only that it did
+not have to be decoded). A heap `TypeID(n)` names the consolidated (`TopLevel`) index
+`IndexShift + n - 1`, where `IndexShift` is `DTHP`'s `TypeDescSlice` attribute; `TopLevel` then
+names the flat type. It is not the `TopLevel` index itself because the list starts with entries no
+heap names (in a `.ctl` its own type, §14), and the shift skips them. `lvheap.Bundle.flat_of_heap` reads it so, and the reader and the composer
+have relied on it on every VI since 2026-10. Checked again 2026-12-14 on the three control
+reference constants of NI's `Control References.vi` and nine more in the examples: each resolves to
+the refnum LabVIEW shows (`docs/control-reference-binding.md` §2).
+
 ### 10b. What actually blocks it: the heap's values are encoded against a TypeDesc
 
 With the addressing settled the transplant was straightforward to write — lift the subject's
@@ -1504,7 +1513,9 @@ as a real typedef that its instances follow.
 as `fileRouteRefused`):
 
 - `strict`: LabVIEW writes the TypeDef's `Flag1` as 0xE73B0149 for a strict DBL, a value whose
-  derivation was not worked out;
+  derivation was not worked out (answered 2026-12-14: `0xE73B0149` is 2026-12-06 12:10:49 UTC, the
+  time the type was made - a strict typedef's `Flag1` is the time its type last changed, in
+  seconds since 1904 UTC; `docs/pylabview-controls.md` §5);
 - `elementTypedefs`: they are bound by LabVIEW's `Replace`;
 - `refnumElement`: LabVIEW types such a refnum from a wire;
 - `classObjects`: measured on LabVIEW's route only;

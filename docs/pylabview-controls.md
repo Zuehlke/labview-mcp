@@ -181,10 +181,17 @@ the untested case flagged in FINDINGS §3.7.
 
 ## 5. What is still unknown
 
-* **What `Flag1` on the TypeDef descriptor means.** It is not strictness (§2). It is non-zero on
-  26 of 697 controls, near-unique per control, and skews heavily to booleans - 22 of 53 booleans
-  against 1 of 526 clusters. A per-type checksum stored for some controls and not others is the
-  shape that fits, but nothing has tested it.
+* ~~What `Flag1` on the TypeDef descriptor means.~~ **Answered 2026-12-14: a time stamp**, whole
+  seconds since 1904-01-01 UTC - the time a STRICT typedef's type last changed. It is not the
+  strictness flag (§2), and the "per-type checksum" this line guessed was wrong. Counted over 497
+  randomly drawn `.ctl` files of LabVIEW 2026's `vi.lib` (strictness from `LVSR`'s
+  `StrictTypeDefVI`): 146 of 151 Strict Type Defs hold a non-zero `Flag1`, and every one decodes
+  to a date from 2002 to 2023; 221 of 230 Type Defs hold 0, and the 9 others decode to dates as
+  well (a typedef once strict keeps its stamp, most likely; not measured). The 26 of 697 this
+  line counted were most likely the strict ones of that sample (not re-checked). The class route measured the same field
+  as the type's modification time (`docs/lvclass-creation.md` §10i: three adds, three stamps at
+  the times of the adds). An outside report on LabVIEW 2025 found the same, and that LabVIEW
+  neither recomputes it on save nor refuses a strict typedef holding 0.
 * **Whether `1` is a plain custom control.** Nothing sampled returned `1`; the three `.ctl` files
   without a `TypeDef` wrapper are the obvious candidates to probe.
 * **Why the enum copy count varies** between 1 and 39. Probably clusters and arrays embedding the

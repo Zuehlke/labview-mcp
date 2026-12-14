@@ -253,8 +253,14 @@ things went wrong, each handled now:
   same as in the 2026 file), and **no `DDPI`** - the 2026 file has both. That is what the branch
   writes since; the pinned VI then composed as a 25.0 file with execState 1 in LabVIEW 2026
   (`ComposerFrontPanelClassOlderTests`). LabVIEW's save also wrote `APILinkLibVersion` 1.0.0.0
-  where the class is 1.0.0.1; the composer keeps the class's version, as for the `DyOM`s, which
-  loaded that way before. Not measured: a `TCPI` (a class flowing into a STATIC call declared with
+  where the class is 1.0.0.1; the composer kept the class's version, as for the `DyOM`s, which
+  loaded that way before. **1.0.0.0 was the class's `NI.LVClass.LowestCompatibleVersion`, and that
+  is what every class link record holds** (2026-12-14): over LabVIEW 2026's `vi.lib`, the `DyOM`,
+  `FPPI`, `DDPI` and `TCPI` records naming a class whose two versions differ (AppBuilder's
+  `AB_Build.lvclass` 1.0.0.60 / 1.0.0.45 and kin) hold the lowest compatible version in 93 of 93.
+  The composer writes it since (`_class_version`, `NI.Lib.Version` where the class has none). A
+  caller of `Motor.lvclass:Read Speed.vi` (class 1.0.0.1, lowest compatible 1.0.0.0) composed with
+  `1.0.0.0` in all five records and ran (`C:\Temp\LVMCP_ClassVer_20261214`). Not measured: a `TCPI` (a class flowing into a STATIC call declared with
   an ancestor), which the older branch still does not write, and a load in LabVIEW 2025 itself.
 
   **The user's third test answered that, and moved the question from the FILE to the RENDER.**
@@ -2013,8 +2019,9 @@ are. Re-run over the same 865 VIs, the cache still untouched:
   current files a cluster's REFNUM (4 bytes, written empty), an EMPTY variant (20 fixed bytes after
   the version word, written empty; a variant holding data stays undecoded), a PICTURE
   (length-prefixed) and a numeric with a UNIT now decode - `double{m}`, `double{m^-3 kg}`, the unit
-  as `PhysUnit Val1` = base (2 s, 3 m, 4 kg; others unmeasured and left undecoded) and `Val2` = a
-  signed 16-bit exponent.
+  as `PhysUnit Val1` = base (2 s, 3 m, 4 kg; others unmeasured and left undecoded until
+  2026-12-14, now all nine - see "A numeric WITH A PHYSICAL UNIT") and `Val2` = a signed 16-bit
+  exponent.
 - **String bytes are Windows-1252**, the station's code page, not MacRoman: NI writes byte 0xD1 as
   `Ñ` and 0xFF as `ÿ`, cp1252's own characters occur, and the five undefined bytes appear as
   U+0081/8D/8F/90/9D. `lvheap.value_text`/`value_bytes` hold the rule, and the COMPOSER uses
@@ -3696,7 +3703,16 @@ event functions, Cast Unit Bases) carried the unit into the palette sweep's wire
 `type_tree` writes `double{...}` (and `single`, `int32`, `int16`) as the `Unit` type with one
 `PhysUnit` per base - `Val1` the base (2 s, 3 m, 4 kg, 6 temperature, as the reader reads them),
 `Val2` the exponent as a u16 - and only for bases the reader has measured; anything else stays
-refused. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
+refused. **All nine SI base units since 2026-12-14**: 0 `rad`, 1 `sr`, 2 `s`, 3 `m`, 4 `kg`, 5 `A`,
+6 temperature, 7 `mol`, 8 `cd`. Until that day only 2, 3, 4 and 6 were known, and a unit on any
+other base was refused by the composer and read as unknown. The order is LabVIEW 2026's own: its
+string table `resource\lvstring.rsc` lists radian, steradian, second, meter, kilogram, ampere,
+kelvin, mole, candela, which agrees with the four bases measured before, and an outside report on
+LabVIEW 2025 gives the same nine. Checked through the branch build (`C:\Temp\LVMCP_Units_20261214`):
+controls of `double{A}`, `{mol}`, `{cd}`, `{rad}`, `{sr}` and `{s}`, Multiply into `double{s A}`
+and Divide into `double{s^-1 mol}` composed executable, ran (2 A x 7 s = 14, 3 mol / 7 s =
+0.4286), and read back as written. That LabVIEW draws the label for these five as the composer
+writes it (`UNIT_SYMBOL`) was not looked at. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
 `double{m^2}`, `double{m^-3 kg}`, `double{Cdeg}`, `double{s}`, `double{m s^-1}` through Multiply and
 Divide, executable, `area` 6 for 2 m x 3 m and `speed` 1.333 for 2 m / 1.5 s; NI's `Numeric with
 Units.vi` read and composed again loads executable.

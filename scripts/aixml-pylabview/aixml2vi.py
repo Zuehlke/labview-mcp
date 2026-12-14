@@ -1032,8 +1032,10 @@ def fixed_text(tree, b, pos):
 
 
 # the symbol a UNIT LABEL shows per base; temperature's is to be measured (NI's export spells the
-# TYPE Cdeg, which need not be a label LabVIEW accepts)
-UNIT_SYMBOL = {2: "s", 3: "m", 4: "kg", 6: os.environ.get("AIXML2VI_TEMP_UNIT", "K")}
+# TYPE Cdeg, which need not be a label LabVIEW accepts). Bases 0, 1, 5, 7, 8 since 2026-12-14
+# (vi2aixml.PHYS_UNITS says how they were settled)
+UNIT_SYMBOL = {0: "rad", 1: "sr", 2: "s", 3: "m", 4: "kg", 5: "A",
+               6: os.environ.get("AIXML2VI_TEMP_UNIT", "K"), 7: "mol", 8: "cd"}
 
 
 def unit_label_text(tree):
@@ -10505,13 +10507,18 @@ class Composer:
 
     @staticmethod
     def _class_version(lvclass):
-        """A class's NI.Lib.Version as LabVIEW stores it in a link: four uint16, big-endian, one
-        integer - 1.0.0.0 is 281474976710656 in every record of the measured files."""
+        """The version a class LINK RECORD holds (DyOM, FPPI, DDPI, TCPI): the class's
+        NI.LVClass.LowestCompatibleVersion, else its NI.Lib.Version - four uint16, big-endian, one
+        integer (1.0.0.0 is 281474976710656). Counted 2026-12-14 on LabVIEW 2026's vi.lib: of the
+        records naming a class whose two versions differ (AppBuilder's AB_Build.lvclass 1.0.0.60,
+        lowest compatible 1.0.0.45, and kin), 93 of 93 hold the lowest compatible version. Until that
+        day this wrote NI.Lib.Version, which loaded too (docs/aixml-backends.md)."""
         try:
-            for p in ET.parse(lvclass).getroot().iter("Property"):
-                if p.get("Name") == "NI.Lib.Version" and p.text:
-                    parts = [int(x) for x in p.text.strip().split(".")][:4] + [0, 0, 0, 0]
-                    return sum(v << (48 - 16 * i) for i, v in enumerate(parts[:4]))
+            props = {p.get("Name"): (p.text or "").strip() for p in ET.parse(lvclass).getroot().iter("Property")}
+            text = props.get("NI.LVClass.LowestCompatibleVersion") or props.get("NI.Lib.Version")
+            if text:
+                parts = [int(x) for x in text.split(".")][:4] + [0, 0, 0, 0]
+                return sum(v << (48 - 16 * i) for i, v in enumerate(parts[:4]))
         except (ET.ParseError, OSError, ValueError):
             pass
         return 1 << 48
