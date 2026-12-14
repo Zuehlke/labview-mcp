@@ -560,8 +560,11 @@ internal static class LvClass
         text.Append("\t<Property Name=\"NI.Lib.SourceVersion\" Type=\"Int\">637566976</Property>\r\n");
         text.Append("\t<Property Name=\"NI.Lib.Version\" Type=\"Str\">1.0.0.0</Property>\r\n");
         text.Append("\t<Property Name=\"NI.LV.All.SourceOnly\" Type=\"Bool\">true</Property>\r\n");
-        text.Append("\t<Property Name=\"NI.LVClass.ClassNameVisibleInProbe\" Type=\"Bool\">false</Property>\r\n");
+        // true, as LabVIEW writes it on every class (522 of 522 in LabVIEW 2026's vi.lib,
+        // 2026-12-14); `false` loaded too, but hid the class name in a probe.
+        text.Append("\t<Property Name=\"NI.LVClass.ClassNameVisibleInProbe\" Type=\"Bool\">true</Property>\r\n");
         text.Append($"\t<Property Name=\"NI.LVClass.FlattenedPrivateDataCTL\" Type=\"Bin\">{privateDataBlob}</Property>\r\n");
+        text.Append("\t<Property Name=\"NI.LVClass.IsTransferClass\" Type=\"Bool\">false</Property>\r\n");
         text.Append("\t<Property Name=\"NI.LVClass.LowestCompatibleVersion\" Type=\"Str\">1.0.0.0</Property>\r\n");
 
         if (parentQualifiedName is not null && parentUrl is not null)

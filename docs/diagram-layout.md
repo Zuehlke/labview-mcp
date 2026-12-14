@@ -2680,8 +2680,15 @@ k = 1, a tap at joint 2, n-2 lengths: wire_tree.parse) and the fan pass rewrote 
 | a third, two-ended | `04080000301B` | code 6 |
 
 LabVIEW saves many constant wires so (9 in Process.vi, 81 in the GUI's Main.vi, 43 in the login popup's, as
-saved after our layout), with `02 01 00 08` for a straight one. Why it chooses the form is not
-known. The fan pass is the only pass that rewrote a table without decoding it - the detour pass and
+saved after our layout), with `02 01 00 08` for a straight one. Why it chooses the form: **the
+tap form is how LabVIEW saves a BROKEN two-ended wire** (answered 2026-12-14; until then this line
+said "not known"). Measured on 400 randomly drawn `vi.lib` VIs of LabVIEW 2026 (pylabview
+extract, `lvbd_fan_route._segments` as the chain test): 11 549 two-ended wires were chains, none of
+them flagged broken; the 2 in the tap form were both flagged broken - `lastSignalKind` low byte
+`ff`, or `state` bit `0x02`/`0x08`. A chain on a broken wire is what does not load, so the rule
+below - rewrite a two-ended wire only when its table reads as a chain - is also the rule "never
+touch a broken wire": every pass of `lvbd_layout_write.py` (two-ended routing, `channels`,
+`unstack`) and the fan pass take only tables `_segments` reads. The fan pass is the only pass that rewrote a table without decoding it - the detour pass and
 the spread step take only tables `_segments` reads, which a tap table never is (its lengths do not
 add up). The fix gives the fan pass the same rule: a constant's wire is rewritten only when its
 saved table is two-ended and drawn from the constant (termList[0]). With it the three VIs open

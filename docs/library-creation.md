@@ -375,6 +375,28 @@ answers `vilb` per file.
 Both members stayed executable. Not measured: a private CLASS member on the file route
 (`lvai_add_to_class` runs the same script, so it gets the record too).
 
+### 8c. LabVIEW's order of items: folders before files, digits as numbers (2026-12-14)
+
+The file routes (`lvai_add_to_library`, `lvai_add_to_class`, `lvai_move_to_folder`;
+`OwnerXmlEdit.InsertSorted`) put a new item where LabVIEW's save puts it. Until that day they
+compared names case-insensitively and ordinally, which upper-cases, and ignored the kind of item.
+
+**Measured** on the `.lvlib` and `.lvclass` files LabVIEW 2026 ships in `vi.lib` (1 382 containers
+of two or more items and no `NI.SortType` 3; census script in that day's session, not shipped):
+- a folder (an item with no `URL`) comes before every file in all 1 382;
+- in 6 containers a case-insensitive ordinal order and "a run of digits as one number" disagree,
+  and LabVIEW's file follows the second in all 6: `Assert 8-bit.vim` before `Assert 16-bit.vim`
+  (`NI_Bit Manipulation.lvlib`), `Get I8.vi` before `Get I16.vi` (`JSONtext.lvlib`),
+  `Async Write Ref I32.vi` before `Async Write Ref I64.vi` (`High Speed File Handle.lvclass`).
+  The ordinal compare filed `Get I16.vi` first, and the item's place differed from LabVIEW's.
+
+The rule (`LabViewNameOrder`): a `Friends List` first, then folders, then files; within each run,
+character by character, LOWERCASED, so `_` comes before every letter, and a run of digits
+compared as one number. Under `NI.SortType` 3 the author's order stands, and a new item goes
+last. The rule came from an outside report made on LabVIEW 2025 (1 294 of 1 296 containers there);
+the 2026 numbers above are our own. 443 of the 1 382 follow neither order; why was not read, so
+neither rule is a check for a whole existing file.
+
 ## 9. `lvai_remove_from_library` in the FILE (2026-12-06)
 
 **`lvai_remove_from_library` writes the removal into the files with no LabVIEW by default.** If

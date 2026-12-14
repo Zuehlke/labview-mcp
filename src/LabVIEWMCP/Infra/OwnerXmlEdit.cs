@@ -258,17 +258,27 @@ internal static class OwnerXmlEdit
 
     // ------------------------------------------------------------------ folders
 
-    /// <summary>Insert <paramref name="node"/> among <paramref name="container"/>'s items in name order.</summary>
+    /// <summary>
+    /// Insert <paramref name="node"/> among <paramref name="container"/>'s items where LabVIEW's
+    /// save puts it: a `Friends List` first, then the items with no URL (folders), then files,
+    /// each run in <see cref="LabViewNameOrder"/>. Under `NI.SortType` 3 the author's order
+    /// stands and the item goes last. docs/library-creation.md §8c.
+    /// </summary>
     private static void InsertSorted(Node container, Node node)
     {
         var at = -1;
-        for (var i = 0; i < container.Parts.Count; i++)
-            if (container.Parts[i] is Node sibling && !Pinned.Contains(sibling.Type)
-                && StringComparer.OrdinalIgnoreCase.Compare(sibling.Name, node.Name) > 0)
-            {
-                at = i;
-                break;
-            }
+        if (!AuthorOrdered(container))
+        {
+            var rank = Rank(node);
+            for (var i = 0; i < container.Parts.Count; i++)
+                if (container.Parts[i] is Node sibling && !Pinned.Contains(sibling.Type)
+                    && (Rank(sibling) > rank
+                        || Rank(sibling) == rank && LabViewNameOrder.Instance.Compare(sibling.Name, node.Name) > 0))
+                {
+                    at = i;
+                    break;
+                }
+        }
         if (at < 0)
         {
             var last = container.Parts.FindLastIndex(p => p is Node);
@@ -276,6 +286,14 @@ internal static class OwnerXmlEdit
         }
         container.Parts.Insert(at, node);
     }
+
+    private static int Rank(Node item) =>
+        item.Type == "Friends List" ? 0 : Content(item.Open).Contains(" URL=\"", StringComparison.Ordinal) ? 2 : 1;
+
+    private static bool AuthorOrdered(Node container) =>
+        container.Parts.OfType<Line>().Any(l =>
+            Content(l.Value).TrimStart('\t').StartsWith("<Property Name=\"NI.SortType\"", StringComparison.Ordinal)
+            && Content(l.Value).Contains(">3</Property>", StringComparison.Ordinal));
 
     /// <summary>
     /// The file with each of <paramref name="items"/> listed as a VI item (`Name`, `URL` as the
