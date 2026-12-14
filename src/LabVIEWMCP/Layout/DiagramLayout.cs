@@ -136,6 +136,10 @@ internal static class DiagramLayout
     /// the border: at 16 px the error rail of a case or event frame ran 14 px over it, the nodes
     /// on it 10 px (the user's rule of 2026-12-02, docs/diagram-layout.md 7u). Loops had room
     /// for their iteration terminal already.</summary>
+    /// <summary>An Event Structure's border: its contRect lies 8 px inside its bounds on every side
+    /// (LabVIEW's save; the composer wrote 6 until 2026-12-14).</summary>
+    private const int EventFrameInset = 8;
+
     private static (int L, int T, int R, int B) Insets(string cls) => cls switch
     {
         "WhileLoop" => (18, 17, 18, 36),
@@ -2136,6 +2140,13 @@ internal static class DiagramLayout
         }
         shape.PortTop = shape.Top;
         shape.H = Math.Max(shape.Top + contentH + ib, 50);
+        // an event frame keeps its Event Data Node inside: the node is not laid out, and the FILE
+        // route leaves it where it stands. Sized to its code alone, a frame holding nothing else
+        // came out 75 px high with its 49 px node standing at 30 - 4 px out under the structure
+        // (2026-12-14); LabVIEW's route slides such a node up, the file route does not
+        var nodeBottom = s.Frames.SelectMany(f => f.Objects.Where(o => IsBorderNode(f, o) && IsEventDataNode(o)))
+            .Select(o => o.Box.B - s.Box.T + EventFrameInset).DefaultIfEmpty(0).Max();
+        shape.H = Math.Max(shape.H, nodeBottom);
         if (Trace is not null && s.Key == Environment.GetEnvironmentVariable("LO_TRACE_LBL"))
             Trace($"SHAPEH {s.Key} W={shape.W} it={it} labelH={labelH} contentH={contentH} ib={ib} H={shape.H} dys={string.Join(",", shape.Frames.Select(kv => kv.Key.Id.Split('.')[^1] + ":" + kv.Value.Dy))}");
         shape.Rail = rail >= 0 ? shape.Top + rail : null;

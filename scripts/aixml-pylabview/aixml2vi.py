@@ -11586,6 +11586,7 @@ class Composer:
         self.cases = getattr(self, "cases", [])
         self.case_by_uid = getattr(self, "case_by_uid", {})
         self.cases.append((case, frame_diags, parent))
+        self._note_cont_inset(case)
         self.case_by_uid[el.get("uid")] = self.cases[-1]
         self.ends[(el.get("uid"), "sel")] = (sel.get("uid"), parent)
         self.pending_cases = getattr(self, "pending_cases", [])
@@ -11769,6 +11770,7 @@ class Composer:
         parent.z.insert(0, ET.Element("SL__arrayElement", {"uid": case.get("uid")}))
         parent.placed.append((case, el))
         self.cases.append((case, frame_diags, parent))
+        self._note_cont_inset(case)
         self.case_by_uid[el.get("uid")] = self.cases[-1]
         self.ends[(el.get("uid"), "sel")] = (sel.get("uid"), parent)
         # the selector label shows the frame dIdx names - the template's own, kept
@@ -11922,6 +11924,22 @@ class Composer:
                    "Mouse Leave": ("3", "1", "0", "1073741838", "4", True),
                    "Timeout": ("4", "0", "0", "1073741825", "1", False)}
 
+    def _note_cont_inset(self, node):
+        """Keep the content rectangle's inset the structure's donor has - LabVIEW's own: an Event
+        Structure 8 px on every side, a Case Structure 6, a stacked sequence 10/6, a Diagram
+        Disable 1, a Conditional Disable 3. Every one was written 6 px in until 2026-12-14, and
+        an event frame's Event Data Node, at x 8, then stood 2 px INSIDE the frame instead of on
+        its border: LabVIEW drew it there but let it be dragged freely into the frame after the
+        VI was reopened. The user's palette-made VI and the composed one with the contRect alone
+        set 8 px in held the node to the border; one with only a taller structure did not."""
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        cr = node.find("contRect")
+        if cr is None or not cr.text:
+            return
+        c = lvheap.parse_bounds(cr.text)
+        self._cont_insets = getattr(self, "_cont_insets", {})
+        self._cont_insets[id(node)] = (c[0] - b[0], c[1] - b[1], b[2] - c[2], b[3] - c[3])
+
     def add_event(self, el):
         """An Event Structure (eventStruct), built like a case structure: one diagram per frame,
         selTun tunnels with an inner terminal per frame, and the dynamic-event and timeout
@@ -12012,6 +12030,7 @@ class Composer:
         self.cases = getattr(self, "cases", [])
         self.case_by_uid = getattr(self, "case_by_uid", {})
         self.cases.append((node, frame_diags, parent))
+        self._note_cont_inset(node)
         self.case_by_uid[el.get("uid")] = self.cases[-1]
         self.case_tunnel_part = getattr(self, "case_tunnel_part", {})
         self.case_tunnel_part[node.get("uid")] = "seltun/event"
@@ -13254,6 +13273,7 @@ class Composer:
         self.cases = getattr(self, "cases", [])
         self.case_by_uid = getattr(self, "case_by_uid", {})
         self.cases.append((node, frame_diags, parent))
+        self._note_cont_inset(node)
         self.case_by_uid[el.get("uid")] = self.cases[-1]
         self.case_tunnel_part = getattr(self, "case_tunnel_part", {})
         self.case_tunnel_part[node.get("uid")] = "commenttun"
@@ -13312,6 +13332,7 @@ class Composer:
         self.cases = getattr(self, "cases", [])
         self.case_by_uid = getattr(self, "case_by_uid", {})
         self.cases.append((node, frame_diags, parent))
+        self._note_cont_inset(node)
         self.case_by_uid[el.get("uid")] = self.cases[-1]
         self.case_tunnel_part = getattr(self, "case_tunnel_part", {})
         self.case_tunnel_part[node.get("uid")] = "stackseqtun"
@@ -14920,7 +14941,8 @@ class Composer:
             t, l, b, r = lvheap.parse_bounds(case.find("bounds").text)
             cr = case.find("contRect")
             if cr is not None:
-                cr.text = lvheap.fmt_bounds((t + 6, l + 6, b - 6, r - 6))
+                it, il, ib, ir = getattr(self, "_cont_insets", {}).get(id(case), (6, 6, 6, 6))
+                cr.text = lvheap.fmt_bounds((t + it, l + il, b - ib, r - ir))
             for fd in frame_diags:
                 sb = fd.srn.find("bounds")
                 if sb is not None:

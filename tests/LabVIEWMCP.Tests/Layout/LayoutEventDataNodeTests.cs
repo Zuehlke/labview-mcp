@@ -38,4 +38,23 @@ public sealed class LayoutEventDataNodeTests(ITestOutputHelper output)
         Assert.All(left, t => Assert.True(t.Y + es.Tunnels[t.Tunnel].H <= top,
             $"left port {t.Tunnel} reaches {t.Y + es.Tunnels[t.Tunnel].H}, the data node starts at {top}"));
     }
+
+    /// <summary>An event frame keeps its Event Data Node inside the structure. The node is not laid
+    /// out, and the file route leaves it where it stands; sized to its code alone, a Timeout frame
+    /// holding only its data node (Source, Type, Time: 49 px, 30 px below the top) was planned 75 px
+    /// high and the node hung 4 px out under the structure (2026-12-14). Fixture: the file dump of
+    /// that VI as the composer wrote it, before any layout.</summary>
+    [Fact]
+    public void An_event_structure_is_planned_tall_enough_for_its_data_node()
+    {
+        var model = Load("event-data-node-only-composed.txt");
+        var s = model.AllObjects.Single(o => o.Class == "EventStructure");
+        var node = model.AllObjects.Single(o => o.Class == "NamedUnbundler");
+        var plan = DiagramLayout.Plan(model);
+        var size = plan.Sizes.Single(z => z.DiagramId == s.DiagramId && z.Index == s.Index);
+        // the node's bottom below the structure's top, and the 8 px border under it
+        var need = node.Box.B - s.Box.T + 8;
+        output.WriteLine($"planned {size.Target.H} px, the data node needs {need}");
+        Assert.True(size.Target.H >= need, $"planned {size.Target.H} px, the data node needs {need}");
+    }
 }
