@@ -1515,7 +1515,8 @@ as `fileRouteRefused`):
 - `strict`: LabVIEW writes the TypeDef's `Flag1` as 0xE73B0149 for a strict DBL, a value whose
   derivation was not worked out (answered 2026-12-14: `0xE73B0149` is 2026-12-06 12:10:49 UTC, the
   time the type was made - a strict typedef's `Flag1` is the time its type last changed, in
-  seconds since 1904 UTC; `docs/pylabview-controls.md` §5);
+  seconds since 1904 UTC; `docs/pylabview-controls.md` §5); measured on LabVIEW's own kind change in §15: the stamp is the time
+  the kind became strict, and `lvai_set_ctl_kind` writes it in the file);
 - `elementTypedefs`: they are bound by LabVIEW's `Replace`;
 - `refnumElement`: LabVIEW types such a refnum from a wire;
 - `classObjects`: measured on LabVIEW's route only;
@@ -1525,3 +1526,60 @@ as `fileRouteRefused`):
 Where LabVIEW places the control on the `.ctl`'s panel depends on how it was pasted. The
 composer's position is kept, which is cosmetic. Test: `TypedefFileRouteTests`, against LabVIEW's
 saves in `tests/LabVIEWMCP.Tests/Fixtures/typedef-file`.
+
+## 15. A `.ctl`'s KIND changed in the file - measured 2026-12-14
+
+`lvai_set_ctl_kind` changes a `.ctl` between Control, Type Def and Strict Type Def with no LabVIEW
+(`scripts/pylv-ctl-kind.py` on a pylabview bundle, rebuilt in place). The lead came from an outside
+hand-over measured on LabVIEW 2025; what follows was measured here, on LabVIEW 2026.
+
+**The reference is LabVIEW's own kind change:** the `.ctl` opened by path, VI Server's
+`{LV.VI} Control VI Type` written (1 Control, 2 Type Def, 3 Strict - one higher than the file's
+flag, §14 and `lvai_describe_ctl`), then `Save.Instrument` in place. Done on the three Type Defs of
+`Fixtures/typedef-file` (a DBL, a U16 enum, a cluster of two DBL) in all six directions, and on the
+enum as a member of a library. LabVIEW's file then differs from the one before in what EVERY save
+rewrites (the instrument `Signature`, `InStBit13` and `InStBit23`, the two LVSR hashes, `HIST`) and
+in three things more:
+
+| | Control | Type Def | Strict Type Def |
+|---|---|---|---|
+| `LVSR` `Execution` `TypeDefVI` / `StrictTypeDefVI` | 0 / 0 | 1 / 0 | 1 / 1 |
+| consolidated type 1 (`VCTP` `TopLevel` Index 1) | the control's own type | a `TypeDef` wrapper nesting that type | the same wrapper |
+| the wrapper's `Flag1` | - | `0x0` | the time of the change |
+
+- **The wrapper** nests the type (`Nested="True"`, the control's label kept) and carries one
+  `Label` per owning library, outermost first as `LIBN` lists them, then the file name: a member
+  of `Kinds.lvlib` reads `Kinds.lvlib`, `Mode.ctl`. LabVIEW did not touch the `.lvlib`.
+- **The stamp** is whole seconds since 1904-01-01 UTC at the moment of the change: `0xE7460AC2`
+  is 2026-12-14 21:06:10, the second the helper ran. Strict back to Type Def writes `0x0` again,
+  so a Type Def does NOT keep the stamp of an earlier strict life (`docs/pylabview-controls.md` §5
+  guessed it did).
+- **The flat type list is rebuilt**, which the hand-over did not say: LabVIEW lists each
+  `TopLevel` entry's types in `TopLevel` order, the types a type refers to before it, and a type
+  equal to one already listed not again. So in a Control the control's type and the panel's copy
+  of it are ONE flat entry, in a Type Def two (the wrapper's nested copy is inline): Gain's table
+  has 18 flat types as a Control and 19 as a Type Def, and every later `FlatTypeID` moves by one.
+  Consolidated indices - what the other blocks name - do not move.
+
+**The file route writes exactly that.** The script's output, rebuilt and extracted again, equals
+LabVIEW's own result in all 21 comparisons (18 plain, 3 library member; the stamp passed in), with 0
+differing lines beyond what every save rewrites. A chain Type Def > Strict > Control > Type Def >
+Control > Strict > Type Def gives the original's content back (the container's bytes differ by
+pylabview's packing only).
+
+**Users load and run after a change in the file.** A VI using the three typedefs - bound controls,
+a bound constant, bound indicators - ran with Gain 1.5, Mode Current, Limits [1,4] and answered 3,
+Current, 5 after each of the six changes above, made by the FILE route with nothing of it in memory,
+and LabVIEW read each `.ctl` back as the kind written (VI Server 3, 1, 2, 1, 3, 2). The users' files
+were not saved: LabVIEW updates a user when it loads it. Not measured here: what LabVIEW's save of a
+user writes after a change (the hand-over says Type Def to Control disconnects each instance), and a
+user with Auto-Update from Type Def. turned off, which the hand-over reports BROKEN under Type Def
+to Control and unbroken again when changed back.
+
+**What the route refuses** (nothing written): a `.ctl` LabVIEW holds in memory (`ctlInMemory`; its
+next save would undo the change), a class's private data control, a flag-patched `.ctl` whose type 1
+is still a connector pane (`needsLabviewSave`, §13), a type table holding a type pylabview keeps raw
+(its bytes name flat ids that move), and a table holding a second wrapper of the file's own name -
+the hand-over reports one in a `CPC2` and that LabVIEW drops it on the way to a Control; not seen
+here, so refused rather than guessed. Test: `CtlKindFileRouteTests`, against LabVIEW's saves in
+`tests/LabVIEWMCP.Tests/Fixtures/typedef-file` and `Fixtures/ctl-kind`.
