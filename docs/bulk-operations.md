@@ -77,7 +77,8 @@ by hand. **Since 2026-11-01 a SUCCESS is compact**: each step keeps its name, `s
 `errorCode`, its answer is slimmed (`Json.Slim`), and `execState`, `executable`, `preCheck` and
 `repairs` are lifted to the top; `verbose: true` returns every step whole. `lvai_generate_vis`
 drops a successful entry's `steps` entirely and states a note shared by every entry once under
-`common`; multi-VI `lvai_exec_state` does the same for executable VIs. A broken or failed entry is
+`common` - since 2026-12-15 also a `versionWarning` (or `warning`) every entry shares, which a
+pinned project's batch repeated in each of its 17 entries until then; multi-VI `lvai_exec_state` does the same for executable VIs. A broken or failed entry is
 never reduced. In-process callers get the full answer (the compaction is in the MCP wrappers).
 
 **`ok: false` with `failedAtStep: "connectorPane"` still means the `.vi` was written.** The

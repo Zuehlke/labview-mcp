@@ -644,6 +644,12 @@ physical-units VI (t259). Such a control takes its plain number over COM, in the
 VI ran with the suite's expectations (area 6, speed 1.333...). Only floating point: an integer
 type with braces is an enum, `uint16{Only}` with one item included (`ComValuesTests`).
 
+READING such a value back gave no number until 2026-12-15: `charge` (`double{s A}`) came back as
+the STRING `"14"` with the AIXML type as `type` and no XML, because `ComValues.ToLabviewXml`
+covered no unit type. It now writes the value as its base float (`DBL`), so `value` is the number
+in base units, and the run answer names the unit beside it (`"unit": "s A"`); in a batch such a
+value goes to `valueDetails` with its unit (measured on the branch test project, P20 and P26).
+
 ## Reading where a VI's terminals actually sit: `Connector Pane:Reference`
 
 The third capability with no RPC behind it, and the one that catches a whole class of silent defect:

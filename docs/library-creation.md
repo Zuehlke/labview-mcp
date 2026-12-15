@@ -69,6 +69,12 @@ The same call list on pylabview and grpc, each in a fresh project with two gener
 The loose VI entries were already gone after the members were added: LabVIEW's own save dropped
 them once they belonged through the library, so `looseEntriesRemoved` was empty both times.
 
+On the FILE route (2026-12-14) the members step drops the members' own entries itself, from any
+project folder (`projectEntriesDropped`), and `lvai_create_library` answered
+`looseEntriesRemoved: []` although six VIs had left the folder "Order" (branch test, 2026-12-15).
+Those entries now count as removed: a 20.0 project with A.vi and B.vi in folder "Grp" answered
+`looseEntriesRemoved: ["A.vi", "B.vi"]`, and the project lists only the library.
+
 **A fixture difference found on the way, not a defect of these tools**: a `<FreeLabel _name="c">`
 composed without complaint on pylabview and was refused by NI's schema on grpc (`attribute '_name'
 is not declared for element 'FreeLabel'`). The composer is more lenient than `ValidateAIXML` about

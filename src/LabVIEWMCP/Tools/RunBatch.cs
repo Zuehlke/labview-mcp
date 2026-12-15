@@ -72,7 +72,7 @@ internal static class RunBatch
             foreach (var (name, entry) in source)
             {
                 if (entry is JsonObject e && e["problem"] is null && e["xmlKeptBecause"] is null && e["xml"] is null
-                    && e["typedefDrift"] is null)
+                    && e["typedefDrift"] is null && e["unit"] is null)
                     values[name] = e["value"]?.DeepClone();
                 else
                     details[name] = entry?.DeepClone();

@@ -560,6 +560,12 @@ internal static class ComValues
             return element;
         }
 
+        // A FLOAT WITH A UNIT, `double{s A}`: the unit is no part of the value, which LabVIEW reads
+        // over ActiveX in base units. Without this the branch test of 2026-12-15 answered such a
+        // value as the string "14" with no native number beside it.
+        if (Braces(type) is { Head: "double" or "single" or "extended" } unit)
+            return Scalar(Tags[unit.Head], name, LabviewText(unit.Head, value));
+
         if (Braces(type) is { Head: "cluster" } cluster && value is Array fieldsValue)
         {
             var fields = SplitTop(cluster.Body);

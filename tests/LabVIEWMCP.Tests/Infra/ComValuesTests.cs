@@ -248,6 +248,18 @@ public sealed class ComValuesTests
     }
 
     [Fact]
+    public void A_float_with_a_unit_is_a_plain_number_in_base_units()
+    {
+        // branch test 2026-12-15: `charge` (double{s A}) came back as the string "14"
+        var charge = ComValues.ToLabviewXml("charge", "double{s A}", 14.0)!;
+        Assert.Equal("DBL", charge.Name.LocalName);
+        Assert.True(LvNativeValue.TryDecode(charge, out var native));
+        Assert.Equal(14.0, native!.GetValue<double>());
+        Assert.Equal("SGL", ComValues.ToLabviewXml("r", "single{s^-1 mol}", 0.5f)!.Name.LocalName);
+        Assert.Equal("EW", ComValues.ToLabviewXml("m", "uint16{Low,High}", (ushort)1)!.Name.LocalName);
+    }
+
+    [Fact]
     public void An_array_whose_element_carries_a_label_keeps_its_values()
     {
         // the reader types a composed helper's `node names found` as array{string.String}; the

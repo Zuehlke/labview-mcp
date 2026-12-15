@@ -363,6 +363,10 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
                     projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
                 steps.Add(new JsonObject { ["step"] = "closeProjectAfterMembers", ["answer"] = Read(closed) });
             }
+            // The members step's file route drops the members' own entries itself, from any folder
+            // (`projectEntriesDropped`, full paths). The branch test of 2026-12-15 read
+            // `looseEntriesRemoved: []` here although six entries had left the folder "Order".
+            foreach (var name in EntriesDroppedByMembers(filled)) looseRemoved.Add(name);
             var loose = (filled?["projectEntriesToRemove"] as JsonArray)?
                 .Select(n => n?.GetValue<string>()).OfType<string>().ToList() ?? [];
             foreach (var name in RemoveLooseEntries(project, LooseAtTarget(project, loose))) looseRemoved.Add(name);
@@ -420,6 +424,14 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
 
     /// <summary>The connection's port, or null where there is none (a test's null connection).</summary>
     private static int? PortOf(LvaiConnection? connection) => connection?.Port;
+
+    /// <summary>
+    /// The file names of the project entries the members step's FILE route dropped itself
+    /// (`projectEntriesDropped`, full paths) - entries in a folder included.
+    /// </summary>
+    internal static IEnumerable<string> EntriesDroppedByMembers(JsonObject? filled) =>
+        (filled?["projectEntriesDropped"] as JsonArray)?
+            .Select(n => n?.GetValue<string>()).OfType<string>().Select(Path.GetFileName).OfType<string>() ?? [];
 
     /// <summary>The names of <paramref name="names"/> listed DIRECTLY under My Computer, any item kind.</summary>
     internal static HashSet<string> LooseAtTarget(string project, IReadOnlyCollection<string> names)

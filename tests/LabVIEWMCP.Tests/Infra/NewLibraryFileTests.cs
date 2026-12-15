@@ -167,6 +167,19 @@ public sealed class NewLibraryFileTests
     }
 
     [Fact]
+    public void The_entries_the_members_step_dropped_count_as_removed()
+    {
+        // Branch test 2026-12-15: six VIs left the project folder "Order" through the members
+        // step's file route, and the answer read `looseEntriesRemoved: []`.
+        var filled = new System.Text.Json.Nodes.JsonObject
+        {
+            ["projectEntriesDropped"] = new System.Text.Json.Nodes.JsonArray(@"C:\P\Order\Aaa.vi", @"C:\P\Order\Step 10.vi"),
+        };
+        Assert.Equal(["Aaa.vi", "Step 10.vi"], LabVIEWMcp.Tools.LibraryCreateTools.EntriesDroppedByMembers(filled));
+        Assert.Empty(LabVIEWMcp.Tools.LibraryCreateTools.EntriesDroppedByMembers(null));
+    }
+
+    [Fact]
     public async Task A_project_LabVIEW_holds_refuses_the_file_route_and_writes_nothing()
     {
         var dir = Directory.CreateTempSubdirectory("newlib").FullName;

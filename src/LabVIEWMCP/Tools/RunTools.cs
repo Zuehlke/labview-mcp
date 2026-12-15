@@ -779,6 +779,9 @@ internal sealed class RunTools(LvaiConnection connection)
             };
             // the IN-MEMORY element, whose text is LabVIEW's - its ToString above already wrote CRLF
             if (nativeValues) LvNativeValue.Fill(entry, xml, includeXml);
+            // the value is in base units; the unit itself is the control's, said beside it
+            if (ComValues.Braces(aixmlType) is { Head: "double" or "single" or "extended" } unit)
+                entry["unit"] = unit.Body;
             if (panel.FirstOrDefault(i => i.Name == reading.Name) is { EmbeddedType: not null } drifted)
                 entry["typedefDrift"] = TypedefDriftEntry(drifted, reading.Value);
             values[reading.Name] = entry;

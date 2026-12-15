@@ -1698,7 +1698,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         }
         if (compacted.Count == 0) return answer;
 
-        var common = Json.Hoist(compacted, ["note"]);
+        var common = Json.Hoist(compacted, ["note", "versionWarning", "warning"]);
         if (common.Count > 0) batch["common"] = common;
         batch["slimmed"] = compacted.Count;
         batch["slimmedNote"] = "Entries that generated carry only their decision fields; `common` " +

@@ -309,6 +309,21 @@ public sealed class CompactAnswerTests
     }
 
     [Fact]
+    public void A_pinned_projects_version_warning_is_said_once()
+    {
+        // branch test 2026-12-15: 17 entries of a 20.0 project each carried the same sentence
+        const string pinned = @"C:\P\P.lvproj pins save version 20.0, so this VI was written as a LabVIEW 2020 file.";
+        var full = VisBatch();
+        foreach (var i in new[] { 0, 1 })
+            foreach (var step in full["results"]![i]!["answer"]!["steps"]!.AsArray().OfType<JsonObject>())
+                if ((string?)step["step"] == "convert") step["answer"]!["versionWarning"] = pinned;
+        var compact = Parse(BulkTools.CompactGenerateVisAnswer(full.ToJsonString()));
+        Assert.Equal(pinned, compact["common"]!["versionWarning"]!.GetValue<string>());
+        Assert.Null(compact["results"]![0]!["answer"]!["versionWarning"]);
+        Assert.Null(compact["results"]![1]!["answer"]!["versionWarning"]);
+    }
+
+    [Fact]
     public void A_batch_with_nothing_generated_is_returned_untouched()
     {
         var full = VisBatch();

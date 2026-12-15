@@ -90,6 +90,17 @@ public sealed class BatchCallTests
         Assert.All(answer["runs"]!.AsArray(), r => Assert.Null(r!["typedefDrift"]));
     }
 
+    [Fact]
+    public void AValueWithAUnitKeepsItsUnit()
+    {
+        var run = RunBatch.CompactRun(0, Obj("{}"), Obj("""
+            {"errorCode":0,"values":{"charge":{"type":"DBL","value":14,"unit":"s A"},"n":{"type":"I32","value":3}}}
+            """));
+        Assert.Equal(3, run["values"]!["n"]!.GetValue<int>());
+        Assert.Equal(14, run["valueDetails"]!["charge"]!["value"]!.GetValue<int>());
+        Assert.Equal("s A", run["valueDetails"]!["charge"]!["unit"]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("""{"ok":false,"errorKind":"inputNotSet","error":"refused"}""")]
     [InlineData("""{"errorCode":0,"helperFailed":true,"helperErrorCode":1055,"values":{}}""")]
