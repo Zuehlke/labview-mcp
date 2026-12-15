@@ -238,16 +238,18 @@ def junction_for(min_dx):
     return min_dx - 22 if min_dx > 30 else min_dx // 2
 
 
-def route_heap(bd, hotpoints, source_first=True, absolute_owners=()):
+def route_heap(bd, hotpoints, source_first=True, absolute_owners=(), only=None):
     """Replace the generic table of every signal whose ends' geometry is known with the route
     between their hotpoints - a TWO-ended wire wherever its ends are located, a FAN-OUT only where
     every end's hotpoint is EXACT (a fan-out's table spells out every length, so one end a pixel
     off is a wire LabVIEW repairs). The source is the first end of a signal the composer wrote.
+    `only`: the uids of the signals to route; every other table is left as it is (an in-place edit
+    of an existing VI routes the wires it changed, heap_edit.py).
     -> (signals routed, signals left generic)"""
     g = Geometry(bd, absolute_owners)
     done = left = 0
     for s in bd.iter("SL__arrayElement"):
-        if s.get("class") != "signal":
+        if s.get("class") != "signal" or (only is not None and s.get("uid") not in only):
             continue
         tl = s.find("termList")
         if tl is None or len(tl) < 2 or not source_first:

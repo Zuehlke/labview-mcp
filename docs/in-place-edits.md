@@ -6,6 +6,8 @@ Two edits of code that ALREADY EXISTS, made through VI Server so that nothing el
 |---|---|---|
 | `lvai_set_representation` | changes the representation of numerics - front-panel controls and indicators, cluster elements, the fields of a typedef `.ctl`, block diagram constants - and saves the file | `scripts/lvai_set_representation.xml` |
 | `lvai_replace_primitive` | replaces primitive nodes by another primitive, the IDE's right-click > Replace, and saves the VI | `scripts/lvai_replace_primitive.xml` |
+| `lvai_delete_node` | deletes ONE node from a diagram, its chain bypassed on request, in the FILE (section 14) | `scripts/pylv-delete-node.py` |
+| `lvai_insert_node` | puts ONE subVI or primitive into an existing wire, in the FILE (section 15) | `scripts/pylv-insert-node.py` |
 
 ## 1. Why these are tools
 
@@ -576,3 +578,100 @@ so a VI executable before is executable after - `lvai_exec_state` confirms it. `
 
 Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/replace-primitive/` (`Base.vi`, LabVIEW's
 `Swap1.vi` and `Swap3.vi`, the 20.0 `Prim File 20.vi`), `Tools/ReplacePrimitiveFileRouteTests.cs`.
+
+## 14. `lvai_delete_node`: one node out, in the FILE (2026-12-15)
+
+**The gap** (report of 2026-12-14, items 1 and 2): nothing deleted a single node of an existing VI
+- `lvai_swap_subvis` with an empty target is `badArguments`, `lvai_af_remove_hook` takes AF
+overrides only - and nothing put a subVI into an error chain: `lvai_graft_diagram replaceDiagram`
+did it by rebuilding the whole diagram, every uid new and everything laid out again, which a DQMH
+`Main.vi` cannot afford. Both edits are now written into the file by pylabview, with no LabVIEW,
+in `scripts/aixml-pylabview/heap_edit.py`.
+
+**What the heap holds** (pylabview's BDHb XML, read off LabVIEW 2026's own saves):
+
+- a diagram (`class="diag"`) has a `zPlaneList`, a `nodeList` and a `signalList`. An object is
+  written IN FULL where the serialiser meets it first and as a bare `<SL__arrayElement uid=".."/>`
+  everywhere after. LabVIEW's save writes a node in full in `zPlaneList` and refers to it from
+  `nodeList`; the composer does it the other way round. Both load. An edit finds both by uid.
+- a node's terminals are `term` objects in its `termList`, each with a `dco` naming its own heap
+  type (`typeDesc TypeID(n)`); a subVI node also names its pane type (`connectorTM`).
+- a WIRE is a `signal`: a `termList` of term uids, the SOURCE first, a `compressedWireTable` (its
+  route, `wire_route.py`), `state` and `lastSignalKind`. A fan-out is one signal with several sinks.
+- a CONSTANT is a `term` in the diagram's own `sRN` (self-reference node) termList with a
+  `bDConstDCO`, referred to from `zPlaneList`.
+- a subVI node is named BY UID in its link record: `IUVI` in `LIbd/BDHP`, `<LinkOffsetList>` holding
+  `0x035C` (uid 860; written zero-padded to four digits). The record IS the call's target. `LIvi`
+  holds one `VIVI` per callee VI, with no offsets.
+- `BDEx` is a big-endian count and one 4-byte entry per `LIbd` record (`docs/typedef-constants.md`
+  §3c). A count that is neither 0 nor the record count is "VI has an error of type 200" on load -
+  measured again here: the first delete kept 3 entries beside 2 records and LabVIEW refused the
+  VI with exactly that text.
+- heap type ids are numbered in serialisation order and map to the consolidated list through
+  `DTHP`'s `TypeDescSlice` (`IndexShift`, `Count`); the heap's slice ENDS the consolidated list in
+  every file read. `MUID` holds the largest uid.
+
+**The delete** removes the node's definition and every reference to it; each wire it sourced; the
+node's sinks from the wires that fed it (a wire left with one end goes); its link records and the
+`VIVI` of a callee no other call names; the removed records' `BDEx` entries. A comment anchored to
+the node is detached (`commentsDetached`). Its heap types are LEFT as orphans.
+
+`bypass` keeps a chain closed: for a pair (input, output) - "auto" pairs `X in` with `X out` and
+`error in (no error)` with `error out` - the wire into the input keeps its source and other sinks
+and gains every sink of the output's wire, which goes. Both terminals must carry one type
+(`bypassTypesDiffer`). `deleteConstants` also removes a constant whose only wire fed the node.
+Refused: a structure, a node in no `nodeList` (an Event Data Node, a case selector), a terminal
+not wired, the wrong direction, an ambiguous name.
+
+**Measured** (LabVIEW 2026, 2026-12-15; probe VIs composed, then saved by LabVIEW over ActiveX):
+
+| VI | edit | result |
+|---|---|---|
+| `ChainC.vi` (error in -> A -> C -> B -> error out), LabVIEW's save | delete C, bypass auto | `execState` 1. LabVIEW's resave of the edited file differs from it ONLY in the heap type ids (the 17 orphans compacted), `shortCount`, `BDSE`'s size estimate and `InStBit13` - every signal, table and position identical, so LabVIEW repaired no wire. Its wiring equals LabVIEW's own `Chain.vi` |
+| DQMH `Main.vi` (ATM cold build 10), 79 KB | delete `Module Did Init.vi` in a case frame, bypass auto, deleteConstants | `execState` 1; `Synchronize Caller Events.vi`'s error out now feeds the frame's tunnel; the `Initialized?` constant gone; IUVI and VIVI gone, BDEx 39 -> 38; every other node's bounds unchanged |
+| the same | delete `Status Updated.vi` (error in/out unwired there) with bypass | refused `bypassNotWired` - the reader names unwired pane terminals too, so `terminals()` keeps only wired ones |
+
+What was NOT measured: LabVIEW's OWN delete (Edit > Delete) of the same node, to compare files -
+no VI Server route was driven for it (`lvai_af_remove_hook`'s helper needs an AF class). The
+reference is LabVIEW's load and resave of the edited file, plus LabVIEW's save of the VI without
+the node. Unmeasured: deleting a node whose output feeds a tunnel that other frames also feed (the
+tunnel keeps its other frames' wires; this frame's is left unwired, `sinksLeftUnwired`).
+
+## 15. `lvai_insert_node`: one node into a wire, in the FILE (2026-12-15)
+
+The node is not drawn by hand: the COMPOSER (`aixml2vi.py`) composes a scratch VI BESIDE the edited
+one - `lvmcp insert donor <pid>.vi`, deleted again - holding a Control of the wire's source type
+into the node's `input`, the node's `output` into an Indicator of the sink's type. Beside it, so
+its link records are relative to the same folder; in the edited file's own LabVIEW version
+(`--lv-version`, read from its `vers` block, when older than the parts). Then:
+
+- the node is copied over and every uid in it renumbered past `MUID` (which is raised);
+- every `TypeID(n)` in it - terminals, `connectorTM` - names the donor's type; each is appended to
+  `VCTP` (flat list and `TopLevel`) and the heap slice grows (`DTHP Count`), so the new heap ids are
+  the next ones. A file whose heap slice does not end the list is refused (`typeTableLayout`);
+- its `IUVI` record is copied with its offset set to the new uid; a `VIVI` too when the VI calls
+  that subVI nowhere else, its `TypeDesc` pointing at the node's pane type; `BDEx` grows by one
+  zero entry per record (where its count matched the records; the composer's empty form stays);
+- the wire's sink moves to the node's input and a NEW signal runs from its output to the sink -
+  other sinks of a fan-out stay on the old wire;
+- the node is placed on the wire, its input terminal level with the source's hotpoint, centred
+  between source and sink - or 16 px right of the source when there is no room (`placed.room`
+  false, it overlaps); the two changed wires get the composer's routes, every other table is left.
+
+**Measured** (LabVIEW 2026, 2026-12-15):
+
+| VI | edit | result |
+|---|---|---|
+| `Chain.vi` (A -> B), LabVIEW's save | C into A.error out -> B.error in | `execState` 1; its wiring equals LabVIEW's own `ChainC.vi`. LabVIEW's resave moved the node's definition to `zPlaneList`, deduplicated the appended flat types, set the VIVI's TypeID to 1 (as for its other VIVIs), renumbered heap types - and changed no signal or table |
+| `Num.vi` (x fanned out to y and z) | `Increment` into x -> y only | run with x 5: y 6, z 5 |
+| DQMH `Main.vi` | `Clear Errors.vi` into `Verify Account In File.vi` error out -> `Merge Errors` error in, inside the Verify Account case | `execState` 1; placed between the two (room), rendered by LabVIEW in place; no VIVI added (Main calls Clear Errors elsewhere); BDEx 39 -> 40. `Merge Errors` repeats `error in`: the sink is matched among the wire's own sinks |
+
+Each tool rebuilds the file into a scratch folder and reads it BACK before it replaces the VI
+(`--check`: the node gone and each bypassed source wired to each former sink, or the node there
+and wired in and out, the old wire gone); `notVerified` writes nothing. Then executability is read
+over ActiveX (`execState`), ok false when broken, with the backup named. A VI LabVIEW holds is
+refused (`viInMemory`): its next save would undo the edit.
+
+Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/diagram-edit/` (`A.vi`, `B.vi`, `C.vi`,
+`Chain.vi`, `ChainC.vi`, `Num.vi` as LabVIEW 2026 saved them, `dqmh/Main.vi` of the ATM cold build),
+`Python/test_diagram_edit.py`, `Tools/DiagramEditToolsTests.cs`.
