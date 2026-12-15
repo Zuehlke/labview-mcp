@@ -291,10 +291,36 @@ internal static class ClassGeneology
         // THE LAST entry, not an earlier one with the same version and fields: after the parent's
         // path only its few trailing bytes (19 on every class seen) may follow, never another entry
         var path = parent.IndexOf("PTH0"u8);
-        var tail = parent.Length - (path + 8 + U32(old, parentAt + path + 4));
-        if (tail is < 0 or > 32)
+        var tailAt = parentAt + path + 8 + U32(old, parentAt + path + 4);
+        if (!IsHistoryTail(old, tailAt))
             throw new Refused("geneologyUnread", "the entry for the class's fields is not the history's last");
         return (p, parentAt);
+    }
+
+    /// <summary>
+    /// The history's tail after the parent's path: 15 bytes, a u32 count, then that many
+    /// u32-length strings - the class's EARLIER qualified names. Measured 2026-12-15 on PCTests'
+    /// Message.lvclass, which had joined, left and joined PC Framework.lvlib: count 3,
+    /// `Message.lvclass`, `PC Framework.lvlib:Message.lvclass`, `Message.lvclass` (103 bytes).
+    /// A class never renamed has count 0 (19 bytes). Until then any tail over 32 bytes was taken
+    /// for another entry, and such a class was refused.
+    /// </summary>
+    internal static bool IsHistoryTail(byte[] b, int at)
+    {
+        const int Fixed = 15;
+        if (at < 0 || at + Fixed + 4 > b.Length) return false;
+        var p = at + Fixed;
+        var count = U32(b, p);
+        p += 4;
+        if (count is < 0 or > 64) return false;
+        for (var i = 0; i < count; i++)
+        {
+            if (p + 4 > b.Length) return false;
+            var n = U32(b, p);
+            if (n is < 1 or > 1024 || p + 4 + n > b.Length) return false;
+            p += 4 + n;
+        }
+        return p == b.Length;
     }
 
     private static byte[] AppendCore(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,

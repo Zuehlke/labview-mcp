@@ -57,6 +57,20 @@ def stem_partner(name):
     return None
 
 
+
+def closest_terminal(message, i_name, o_name):
+    """From the composer's `has no input 'X' on its pane (has: a, b, ...)`, the (input, output) with
+    X replaced by the ONE pane terminal that is X plus a parenthetical; None when there is no such
+    single terminal."""
+    m = re.search(r"has no (input|output) '([^']*)' on its pane \(has: (.*)\)\s*$", message, re.S)
+    if not m:
+        return None
+    kind, asked, have = m.group(1), m.group(2), [h.strip() for h in m.group(3).split(", ")]
+    hits = [h for h in have if h != asked and re.sub(r"\s*\(.*\)$", "", h).strip() == asked]
+    if len(hits) != 1:
+        return None
+    return (hits[0], o_name) if kind == "input" else (i_name, hits[0])
+
 class DiagramEdit:
     def __init__(self, main_xml, vi_path=None):
         self.main_xml = main_xml
@@ -66,6 +80,9 @@ class DiagramEdit:
         self.bd_path = os.path.join(self.dir, base + "_BDHb.xml")
         self.bd_tree = ET.parse(self.bd_path)
         self.bd = self.bd_tree.getroot()
+        self.fp_path = os.path.join(self.dir, base + "_FPHb.xml")
+        self._fp_tree = None
+        self.fp_dirty = False
         # the main XML as pylabview wrote it - written back; lvheap.Bundle is read-only
         self.main_raw = ET.parse(main_xml).getroot()
         self.reader = vi2aixml.Reader(main_xml, vi_path)
@@ -165,15 +182,56 @@ class DiagramEdit:
         if any(e.get("class") == "diag" for e in node.iter()):
             raise Refusal("structureNotSupported", "%s %s holds diagrams of its own (a structure)"
                           % (el.tag, self.el_name(el)))
+        owner = self.structure_owner(node)
+        if owner:
+            raise Refusal("partOfStructure", "%s %s belongs to %s - it goes with the structure, "
+                          "not on its own" % (el.tag, self.el_name(el), owner))
+        kind = node.get("class")
+        if kind not in DELETABLE or (kind == "ctlRefConst" and node.find("ddo") is None):
+            raise Refusal("nodeKindNotMeasured", "%s %s is a %s node, which this tool has not been "
+                          "measured to delete safely (docs/in-place-edits.md §14b)"
+                          % (el.tag, self.el_name(el), kind))
         return el, node
+
+    def structure_owner(self, node):
+        """What makes `node` part of a structure, or None. Stress sweep 2026-12-15 (LabVIEW's log
+        named each): an Event Structure lists its Event Data and Event Filter Nodes in
+        dataNodeList/filterNodeList (`Insane Event Data Node ... list order`), and an In Place
+        Element Structure's border terminal shares its element node's dco (`Unswizzle record ...
+        tagName "dco"`, then LabVIEW ended). Deleting either left the structure naming a uid that
+        was gone. A Feedback Node is two nodes (its hidden half lists it in lsrDCOList) and is
+        refused the same way."""
+        inside = {id(x) for x in node.iter()}
+        mine = {x.get("uid") for x in node.iter() if x.get("uid") and x.get("class")}
+        for x in self.bd.iter():
+            if id(x) in inside or len(x) or x.get("class") or x.get("uid") not in mine:
+                continue
+            if x.tag == "attachedObject":
+                continue      # a comment attached to the node: the delete detaches it
+            lst = self.parent.get(x)
+            holder = self.parent.get(lst) if lst is not None else None
+            if x.tag == "dco":
+                # x's parent is a term, in the termList of the structure that borders the node
+                st = self.parent.get(holder) if holder is not None else None
+                return "a border terminal of %s %s" % (st.get("class") if st is not None else "?",
+                                                       st.get("uid") if st is not None else "?")
+            if (lst is not None and holder is not None and lst.tag not in ("nodeList", "termList", "zPlaneList")
+                    and holder.get("class") not in ("diag", "signal")):
+                return "%s %s (its %s)" % (holder.get("class"), holder.get("uid"), lst.tag)
+        return None
 
     def terminals(self, node):
         """name -> (term uid, is sink) for the node's WIRED terminals, as the reader names them."""
         mine = {t.get("uid") for t in node.find("termList")}
         wired = {t for s in self.signals() for t in self.sig_terms(s)}
         out = {}
+        # names that several wired terminals share - Merge Errors' growable `error in` (PCTests,
+        # 2026-12-15): the dict keeps one of them, so a bypass would drop the others' sources
+        self.shared_names = set()
         for tu, el, name, sink in self.owners():
             if tu in mine and tu in wired:
+                if name in out:
+                    self.shared_names.add(name)
                 out[name] = (tu, sink)
         return out
 
@@ -184,6 +242,7 @@ class DiagramEdit:
         diag = self.diag_of(uid)
         if diag is None:
             raise Refusal("nodeNotFound", "node %s is in no diagram's nodeList" % uid)
+        self._refuse_generated(diag)
         terms = {t.get("uid") for t in node.find("termList")}
         named = self.terminals(node)
         sigs = [s for s in self.signals() if terms & set(self.sig_terms(s))]
@@ -250,6 +309,7 @@ class DiagramEdit:
             lst = self.parent[s]
             lst.remove(s)
             _set_count(lst)
+        result["panelLinkCounted"] = self._unlink_panel(node) or self._unlink_local(node)
         self._remove_object(uid)
         result["commentsDetached"] = self._detach_comments(uid)
         gone = set(all_uids(node))
@@ -262,6 +322,147 @@ class DiagramEdit:
         self.stamp()
         return result
 
+    def _refuse_generated(self, el):
+        """A diagram inside an XNode is the XNode's GENERATED code: no export shows it, LabVIEW
+        regenerates it, and a node written there is one no reader sees (stress sweep 2026-12-15:
+        Increment into `Error Ring.xnode`'s inner wire, `no node ... on the diagram`)."""
+        p = self.parent.get(el)
+        while p is not None:
+            if p.get("class") == "xNode":
+                raise Refusal("insideXNode", "the wire is inside XNode %s - its diagram is generated "
+                              "code; edit the wire outside it" % p.get("uid"))
+            p = self.parent.get(p)
+
+    # ---- panel links ----------------------------------------------------------------------------
+    @property
+    def fp(self):
+        if self._fp_tree is None:
+            self._fp_tree = ET.parse(self.fp_path) if os.path.exists(self.fp_path) else None
+        return self._fp_tree.getroot() if self._fp_tree is not None else None
+
+    def hgrow_annex(self, fp_uid, field="hGrowNodeListLength"):
+        """The annex `field` of panel object `fp_uid` (a control's ddo, or the pane) that counts
+        the diagram nodes linked to it, or None. hGrowNodeListLength counts Property and Invoke
+        Nodes, refListLength control reference constants (PANEL_COUNTS)."""
+        fp = self.fp
+        if fp is None:
+            return None
+        for el in fp.iter():
+            if el.get("uid") == fp_uid and el.find("partsList") is not None:
+                for a in el.find("partsList"):
+                    if a.get("class") == "annex" and a.find(field) is not None:
+                        return a.find(field)
+                return None
+        return None
+
+    def panel_link_counts(self, field="hGrowNodeListLength"):
+        """{panel uid: (nodes on the diagram linked to it, its annex count or None)} for every panel
+        object a node is linked to or whose count is not 0, for one counter `field`."""
+        classes = PANEL_COUNTS[field]
+        refs = {}
+        for el in self.bd.iter():
+            d = el.find("ddo")
+            if d is not None and d.get("uid") and len(d) == 0 and el.get("class") in classes:
+                refs[d.get("uid")] = refs.get(d.get("uid"), 0) + 1
+        out = {u: (n, None) for u, n in refs.items()}
+        fp = self.fp
+        for el in (fp.iter() if fp is not None else []):
+            parts = el.find("partsList") if el.get("uid") else None
+            for a in (parts if parts is not None else []):
+                n = a.find(field) if a.get("class") == "annex" else None
+                if n is not None:
+                    if el.get("uid") in refs or int(n.text or "0"):
+                        out[el.get("uid")] = (refs.get(el.get("uid"), 0), int(n.text or "0"))
+                    break
+        return out
+
+    def _unlink_panel(self, node):
+        """A node LINKED to a control (or the pane) is counted on the panel object, in its annex:
+        a Property or Invoke Node in hGrowNodeListLength, a control reference constant in
+        refListLength. LabVIEW's own delete counts it down (measured 2026-12-15, 2 -> 1); a delete
+        that leaves it makes LabVIEW die on load - `fpsane.cpp: Fatal insanity` - with no dump.
+        -> the panel uid counted down, or None."""
+        d = node.find("ddo")
+        if d is None or not d.get("uid") or len(d):
+            return None
+        field = next((f for f, cl in PANEL_COUNTS.items() if node.get("class") in cl), None)
+        if field is None:
+            return None
+        a = self.hgrow_annex(d.get("uid"), field)
+        if a is None and field == "refListLength":
+            # a panel object whose annex has no refListLength keeps no such count: the pylabview
+            # composer writes none, and LabVIEW loads its VIs (2 of 19 in the stress corpus) -
+            # nothing to count down
+            return None
+        if a is None or int(a.text or "0") < 1:
+            raise Refusal("panelLinkUnknown", "the node is linked to panel object %s, whose count of "
+                          "linked nodes was not found - LabVIEW would not load the VI" % d.get("uid"))
+        a.text = str(int(a.text) - 1)
+        self.fp_dirty = True
+        return d.get("uid")
+
+    def _local_target(self, node):
+        """The fPDCO a LOCAL variable (a gRef with no connectorTM - a global has one) belongs to:
+        its terminal's dco paramIdx indexes the panel's ddoList (the reader's own mapping)."""
+        if node.get("class") != "gRef" or node.find("connectorTM") is not None or self.fp is None:
+            return None
+        t = node.find("termList/SL__arrayElement")
+        i = int(t.findtext("dco/paramIdx") or 0) if t is not None else 0
+        dl = next(self.fp.iter("ddoList"), None)
+        order = [e.get("uid") for e in dl] if dl is not None else []
+        if i >= len(order):
+            return None
+        return next((e for e in self.fp.iter("SL__arrayElement")
+                     if e.get("class") == "fPDCO" and e.get("uid") == order[i]), None)
+
+    def local_counts(self):
+        """{fPDCO uid: (locals on the diagram, termListLength - 1, objFlags bit 64 set)}."""
+        n = {}
+        for g in self.bd.iter("SL__arrayElement"):
+            f = self._local_target(g) if g.get("class") == "gRef" else None
+            if f is not None:
+                n[f.get("uid")] = n.get(f.get("uid"), 0) + 1
+        out = {}
+        for f in (self.fp.iter("SL__arrayElement") if self.fp is not None else []):
+            if f.get("class") == "fPDCO":
+                tl = int(f.findtext("termListLength") or 1)
+                out[f.get("uid")] = (n.get(f.get("uid"), 0), tl - 1,
+                                     bool(int(f.findtext("objFlags") or 0) & 64))
+        return out
+
+    def _unlink_local(self, node):
+        """A control's fPDCO counts its LOCAL variables: termListLength is 1 + their number, and
+        objFlags bit 64 is set while there is one (41 locals in 512 VIs, 2026-12-15). LabVIEW's
+        own delete of a local counts it down and clears the bit with the last one; a delete that
+        left both made LabVIEW end on load, with no dump and no log line. -> the fPDCO uid."""
+        f = self._local_target(node)
+        if f is None:
+            if node.get("class") == "gRef" and node.find("connectorTM") is None:
+                raise Refusal("panelLinkUnknown", "the local variable's control was not found on the "
+                              "panel - LabVIEW would not load the VI")
+            return None
+        tl = f.find("termListLength")
+        if tl is None or int(tl.text or "1") < 2:
+            raise Refusal("panelLinkUnknown", "control %s counts no local variable - LabVIEW would "
+                          "not load the VI" % f.get("uid"))
+        tl.text = str(int(tl.text) - 1)
+        if tl.text == "1":
+            fl = f.find("objFlags")
+            if fl is not None:
+                v = int(fl.text or "0") & ~64
+                if v:
+                    fl.text = str(v)
+                else:
+                    f.remove(fl)          # LabVIEW drops an objFlags of 0 (measured)
+        self.fp_dirty = True
+        return f.get("uid")
+
+    def _has_annex(self, fp_uid):
+        for el in (self.fp.iter() if self.fp is not None else []):
+            if el.get("uid") == fp_uid and el.find("partsList") is not None:
+                return any(a.get("class") == "annex" for a in el.find("partsList"))
+        return False
+
     def is_constant(self, term_uid):
         t = self.defs.get(term_uid)
         return t is not None and t.find("dco") is not None and t.find("dco").get("class") == "bDConstDCO"
@@ -269,6 +470,15 @@ class DiagramEdit:
     def _bypass_pairs(self, bypass, named):
         if not bypass:
             return []
+        pairs = self._bypass_pairs_raw(bypass, named)
+        shared = sorted({i for i, _ in pairs} & getattr(self, "shared_names", set()))
+        if shared:
+            raise Refusal("bypassAmbiguous", "several wired inputs are named %s (a growable node such as "
+                          "Merge Errors): a bypass would keep one source and drop the others' - "
+                          "delete it without bypass and rewire, or regenerate" % shared)
+        return pairs
+
+    def _bypass_pairs_raw(self, bypass, named):
         if bypass == "auto":
             pairs = []
             for n, (_, sink) in named.items():
@@ -414,6 +624,10 @@ class DiagramEdit:
         term = self.defs.get(term_uid)
         dco = term.find("dco") if term is not None else None
         t = dco.findtext("typeDesc") if dco is not None else None
+        if not t and dco is not None and len(dco) == 0 and dco.get("uid") in self.defs:
+            # a bare reference to a dco defined elsewhere on the diagram (a tunnel's inner
+            # terminal names its outer dco; stress sweep 2026-12-15, `typeUnknown` on 34 wires)
+            t = self.defs[dco.get("uid")].findtext("typeDesc")
         if not t and dco is not None and self.reader.b.fp is not None:
             fp = next((e for e in self.reader.b.fp.iter() if e.get("uid") == dco.get("uid") and e.get("class")), None)
             t = fp.findtext("typeDesc") if fp is not None else None
@@ -437,6 +651,7 @@ class DiagramEdit:
                               % (len(sinks), [self._end_text(k) for k in sinks]))
             snk = sinks[0]
         diag = next(d for d in self.diags if sig in list(d.find("signalList") if d.find("signalList") is not None else []))
+        self._refuse_generated(diag)
         what = {k: spec[k] for k in ("call", "node") if spec.get(k)}
         if len(what) != 1:
             raise Refusal("badSpec", "name what to insert: `call` (a subVI) or `node` (a primitive)")
@@ -445,7 +660,20 @@ class DiagramEdit:
                 "insert": what, "input": i_name, "output": o_name}
         if dry_run:
             return plan
-        donor = self.compose_donor(what, i_name, o_name, self.term_tree(src), self.term_tree(snk), compose_args)
+        for _ in range(2):
+            try:
+                donor = self.compose_donor(what, i_name, o_name, self.term_tree(src), self.term_tree(snk),
+                                           compose_args)
+                break
+            except Refusal as x:
+                # `error in` asked, the callee says `error in (no error)` (NI's own VIs): take the ONE
+                # terminal whose name is the asked one plus a parenthetical (stress sweep 2026-12-15:
+                # every Clear Errors.vi insert with the default input was refused)
+                fixed = closest_terminal(str(x), i_name, o_name) if x.kind == "composerRefused" else None
+                if fixed is None:
+                    raise
+                i_name, o_name = fixed
+                plan["input"], plan["output"] = i_name, o_name
         node, links, vivis = donor
         # --- types: every TypeID(n) inside the node, the donor's heap ids -> new heap ids here
         types = self.TypeAppender(self)
@@ -765,6 +993,16 @@ class DiagramEdit:
                     mine = set(all_uids(heap)) if heap is not None else {int(new)}
                     if not any(_hex(o.text) in mine for r in self._bd_link_records() for o in _offsets(r)):
                         missing.append("no link record names the call %s" % new)
+        # every panel object counts the nodes linked to it (LabVIEW dies on load otherwise)
+        for field in PANEL_COUNTS:
+            for fp_uid, (linked, counted) in sorted(self.panel_link_counts(field).items()):
+                if linked != counted and not (counted is None and field == "refListLength"):
+                    missing.append("panel object %s counts %s linked nodes in %s, the diagram has %d"
+                                   % (fp_uid, counted, field, linked))
+        for fp_uid, (locs, counted, flag) in sorted(self.local_counts().items()):
+            if locs != counted or bool(locs) != flag:
+                missing.append("control %s counts %d local variables (flag %s), the diagram has %d"
+                               % (fp_uid, counted, flag, locs))
         # every diagram link record names objects that exist
         present = set(all_uids(self.bd))
         for r in self._bd_link_records():
@@ -830,6 +1068,8 @@ class DiagramEdit:
         self.fix_bdex()
         self.fix_bdex_added()
         self.bd_tree.write(self.bd_path, encoding="utf-8", xml_declaration=True)
+        if self.fp_dirty:
+            self._fp_tree.write(self.fp_path, encoding="utf-8", xml_declaration=True)
         ET.ElementTree(self.main_raw).write(self.main_xml, encoding="utf-8", xml_declaration=True)
 
 
@@ -847,6 +1087,26 @@ def copy_el(e):
     return copy.deepcopy(e)
 
 
+# The heap classes delete() takes: each was deleted in the stress sweep of 2026-12-15 (512 VIs) and
+# the result LOADED in LabVIEW 2026 with no crash, or - the linked ones and locals - is counted down
+# as LabVIEW's own delete does and was loaded after that fix. Anything else is refused
+# (nodeKindNotMeasured): a node kind no sweep has loaded may be referenced from somewhere the edit
+# does not know, and LabVIEW then ends on load with no dump (docs/in-place-edits.md §14b).
+DELETABLE = frozenset((
+    "prim", "iUse", "dynIUse", "polyIUse", "callParentDynIUse", "callByRefNode", "statVIRef",
+    "nMux", "mux", "demux", "mergeErrors", "printf", "concat", "subset", "cpdArith",
+    "aBuild", "aIndx", "aReplace", "aDelete", "aInsert", "aInit",
+    "propNode", "invokeNode", "eventRegNode",
+    "gRef",            # a local (counted on its control) or a global variable
+    "ctlRefConst",     # only a LINKED one (counted on its control); see find()
+))
+
+# the diagram nodes a panel object's annex counts (hGrowNodeListLength): linked Property and Invoke
+# Nodes; a control reference constant is not counted (512 VIs, 21 linked objects, 2026-12-15)
+HGROW_NODES = ("propNode", "invokeNode")
+# the annex counter for each kind of linked node; a control reference constant is counted in
+# refListLength (512 VIs: 17 of 19 agree, the 2 others have no annex at all; 2026-12-15)
+PANEL_COUNTS = {"hGrowNodeListLength": HGROW_NODES, "refListLength": ("ctlRefConst",)}
 CLASS_SUFFIX = "&#x07;&#x00;"   # a class's own VIPI, as the qualified name's last String reads
 LINK_LISTS = ("LinkOffsetList", "APILinkCacheList")
 

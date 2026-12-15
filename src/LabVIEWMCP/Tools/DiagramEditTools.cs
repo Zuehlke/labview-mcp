@@ -43,7 +43,10 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
         Name it by `nodeUid` (the uid an AIXML export, lvai_convert_vi_to_aixml, gives the Call or
         Node) or `nodeName` (a Call's target, qualified or by file name, or a Node's _name; several
         matches need `occurrence`). Any depth - inside case frames, loops, event cases. A structure
-        is refused (`structureNotSupported`).
+        is refused (`structureNotSupported`), so is a node it owns - Event Data Node, In Place
+        border node, Feedback Node (`partOfStructure`) - and a node kind no stress sweep has
+        loaded (`nodeKindNotMeasured`, docs/in-place-edits.md §14b). A linked Property/Invoke
+        Node, reference constant or local is counted down on its control (`panelLinkCounted`).
         `bypass` keeps a chain closed: "auto" wires the source of every `X in` to every sink of its
         `X out` (`error in (no error)` with `error out`); or a JSON array of [input, output] pairs.
         Without it the node's sinks are left UNWIRED (`sinksLeftUnwired`) - a required input there

@@ -625,6 +625,12 @@ must carry one type (`bypassTypesDiffer`). With "auto" the tool finds the pairs 
   Until then "auto" found no pair on a Merge Errors (PCTests, GapTests2).
 - Two wired inputs onto one output are refused (`bypassAmbiguous`): the output's sinks would get
   two sources. Name the pair with `bypass: [[input, output]]`.
+- So are wired inputs that SHARE one name, also when named explicitly (`bypassAmbiguous`). The
+  Merge Errors PRIMITIVE grows by `error in`, `error in`, ... On PCTests' PC Main (four wired)
+  "auto" bypassed one of them in a dry run and would have dropped the other three sources
+  (`wiresRemoved: 4`), because the terminals were collected by name. Measured live on
+  2026-12-15. The Merge Errors SUBVI (`error in 1 (no error)`) with one wired input pairs, and
+  was inserted, then deleted with "auto", `execState` 1 after each.
 
 `deleteConstants` also removes a constant whose only wire fed the node.
 
@@ -632,7 +638,11 @@ Refused:
 - A structure (`structureNotSupported`, naming its kind). Until 2026-12-15 a structure's uid
   answered `nodeNotFound`, which reads as a wrong uid.
 - Any other element that is not a node: a control, indicator, constant or tunnel (`notANode`).
-- A node in no `nodeList` (an Event Data Node, a case selector).
+- A node that belongs to a structure (`partOfStructure`, §14c): an Event Data Node or Event
+  Filter Node, an In Place Element Structure's border node, a Feedback Node. Until 2026-12-15
+  this list said an Event Data Node is in no `nodeList`. It is in one, and the stress sweep
+  deleted 142 of them; LabVIEW logged `Insane Event Data Node`.
+- A node kind the stress sweep has not loaded (`nodeKindNotMeasured`, §14b).
 - A terminal not wired, or named in the wrong direction.
 - An ambiguous name.
 
@@ -649,6 +659,99 @@ no VI Server route was driven for it (`lvai_af_remove_hook`'s helper needs an AF
 reference is LabVIEW's load and resave of the edited file, plus LabVIEW's save of the VI without
 the node. Unmeasured: deleting a node whose output feeds a tunnel that other frames also feed (the
 tunnel keeps its other frames' wires; this frame's is left unwired, `sinksLeftUnwired`).
+
+### 14a. A node LINKED to a control: the panel counts it (measured 2026-12-15)
+
+A Property or Invoke Node LINKED to a front-panel object carries `<ddo uid="N"/>`. Such a node is
+created with Create > Property Node on a control, and an export writes it as `link="Numeric"`.
+`N` is a uid in the PANEL heap: the control's ddo, or the pane (`paneHierarchy`).
+
+That panel object COUNTS its linked nodes, in the `hGrowNodeListLength` of the annex part in
+its `partsList`.
+
+- **Measured on 512 VIs:** the stress corpus (NI examples, the ATM DQMH build, GapTests,
+  PCTests) has 21 linked objects, and every count equals the number of `propNode`/`invokeNode`
+  linked to it. A control reference constant (`ctlRefConst`) also names its control by `ddo`,
+  but it is NOT counted (Caller B's `event log`: 4 Invoke Nodes, 1 reference constant, count 4).
+- **LabVIEW's own delete** counts it down. Measured with VI Scripting `Delete` and
+  `Save.Instrument` on `Handling Mouse Wheel Events.vi`: the Picture control's count went 2 -> 1,
+  and the rest of the panel changed only in font metrics.
+- **`lvai_delete_node` did not count it down** until that day. The stress sweep deleted
+  `Append String` from Caller B's `Actor Core.vi`. Loading the result hung LabVIEW for 326 s and
+  then ended the process. Loaded alone, the same file ended LabVIEW within 2 s. There was no
+  crash dump; NI's log has `fpsane.cpp(1140) : DWarn ... Fatal insanity (0x00000004)` naming the
+  VI.
+
+Now:
+
+- The delete counts the linked object down (`panelLinkCounted`, the panel uid).
+- A count it cannot find is refused (`panelLinkUnknown`).
+- The check after the rebuild compares every panel object's count with the diagram, for every
+  edit.
+
+Fixture: `Fixtures/diagram-edit/linked` holds a composed VI and LabVIEW's own delete of it. Test:
+`test_diagram_edit.py` `PanelLinked`. The rule and the sweep are in
+`experiments/diagram-edit-sweep/` (`hgrow_rule.py`, `sweep.py`, `load.ps1`, `analyze.py`).
+
+**Two more counts on the panel**, found the same day by the same sweep. Each ended LabVIEW on load
+until the delete counted it down:
+
+- **A control reference constant** linked to a control (`ctlRefConst` with `<ddo uid=.../>`) is
+  counted in the annex's `refListLength`, not in `hGrowNodeListLength`. In the corpus 17 of 19
+  agree (`reflist_rule.py`). The other 2 are VIs our composer wrote: their annex has no
+  `refListLength`, and LabVIEW loads them. A delete there counts nothing down.
+- **A local variable** (a `gRef` with no `connectorTM`; a global has one) is counted on its
+  control's `fPDCO`:
+  - `termListLength` is 1 plus the number of locals, and `objFlags` bit 64 is set while there is
+    at least one. All 41 locals in 512 VIs agree (`locals_rule.py`).
+  - A local names its control by `paramIdx`, an index into the panel's `ddoList`.
+  - LabVIEW's own scripting `Delete` of a local took 2 -> 1 and dropped the flag. Our result is
+    identical to it apart from font metrics.
+  - Before this fix, LabVIEW ended while loading such a VI, with no dump and no line in its log.
+
+Both answer `panelLinkCounted`. The check after the rebuild compares all three counts. Tests:
+`LocalVariable`, `PanelLinked`.
+
+### 14b. Only measured node kinds are deleted (2026-12-15)
+
+`delete` takes a node only if its heap class is in `DELETABLE`. A class gets on that list after
+the stress sweep has deleted it and the result LOADED in LabVIEW 2026 with no crash:
+
+- `prim`, `iUse`, `dynIUse`, `polyIUse`, `callParentDynIUse`, `callByRefNode`, `statVIRef`;
+- `nMux`, `mux`, `demux`, `mergeErrors`, `printf`, `concat`, `subset`, `cpdArith`;
+- the array nodes `aBuild`, `aIndx`, `aReplace`, `aDelete`, `aInsert`, `aInit`;
+- `propNode`, `invokeNode`, `eventRegNode`;
+- a local or global variable (`gRef`);
+- a linked control reference constant.
+
+Every other kind is refused with `nodeKindNotMeasured` before anything is written, for example
+`scanf`, `decimate`, a comment node or an unlinked reference constant. A node kind no sweep has
+loaded may be referenced from somewhere the edit does not know, and then LabVIEW ends on load
+with no dump. Extend the list only after a sweep (`sweep.py`, `load-all.ps1`) has loaded such
+deletes.
+
+The sweep on 512 VIs, including 3 251 deletable nodes, found:
+
+| what was deleted | loaded | LabVIEW ended |
+|---|---|---|
+| prim, subVI calls, unlinked Property/Invoke Nodes, array and string nodes | about 1 100 | never |
+| linked Property/Invoke Node, linked reference constant, local | after the fix: all of them (§14a) | before the fix: 5 times |
+| Event Data Node, In Place border node | refused now (§14c) | once, and the files LabVIEW logged as insane |
+
+### 14c. A node a structure owns is refused (2026-12-15)
+
+A node belongs to its structure, and is refused with `partOfStructure`, in two cases:
+
+- **An object outside the node lists it.** An Event Structure lists its Event Data and Event
+  Filter Nodes in `dataNodeList` and `filterNodeList`. A Feedback Node's hidden half lists it in
+  `lsrDCOList`.
+- **A terminal outside the node names the node's dco by a bare reference.** An In Place Element
+  Structure's border terminal shares its element node's dco.
+
+Deleting such a node left the structure naming a uid that was gone. LabVIEW then logged
+`Insane Event Data Node ... list order` or `Unswizzle record ... tagName "dco"`, and in one case
+it ended. A comment attached to the node (`attachedObject`) does not count, because the delete
+detaches it. Tests: `PartOfStructure`, with the fixture `inplace`.
 
 ## 15. `lvai_insert_node`: one node into a wire, in the FILE (2026-12-15)
 
@@ -694,6 +797,24 @@ refused (`viInMemory`): its next save would undo the edit.
 Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/diagram-edit/` (`A.vi`, `B.vi`, `C.vi`,
 `Chain.vi`, `ChainC.vi`, `Num.vi` as LabVIEW 2026 saved them, `dqmh/Main.vi` of the ATM cold build),
 `Python/test_diagram_edit.py`, `Tools/DiagramEditToolsTests.cs`.
+
+**The default input finds its parenthesised pane name** (2026-12-15). In the stress sweep, every
+insert of `Clear Errors.vi` with the default input `error in` was refused: the composer refused
+the call, because the callee's pane says `error in (no error)`. When the composer names the
+callee's terminals, the insert now takes the ONE terminal whose name is the asked name plus a
+parenthetical. It does the same for the output. The answer's `input` and `output` say which
+terminals were taken. With two such candidates it still refuses rather than guess.
+
+**Two more insert defects from the stress sweep** (2026-12-15; 663 inserts, 70 of them Increment on a
+numeric wire):
+
+- **A terminal LabVIEW wrote with a BARE dco reference had no type.** A tunnel's inner side and a
+  case frame's selector carry `<dco uid="N"/>`, and the type is where `N` is defined. The insert
+  looked only at the terminal and at the panel, so 34 inserts were refused as `typeUnknown`. The
+  dyncall and PC Main fixtures alone had 242 such terminals. Test: `BareDcoReference`.
+- **A wire inside an XNode is the XNode's generated code.** No export shows it, and an Increment
+  inserted there was a node no reader saw (`no node ... on the diagram`). Both delete and insert
+  now refuse it (`insideXNode`).
 
 ### 15a. A DYNAMIC DISPATCH call: `DyOM` and `VIPI` (measured 2026-12-15)
 

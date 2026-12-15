@@ -51,8 +51,10 @@ def typedef_of(main, names):
 
 def private_typedef(main):
     hits = [td for td in main.findall("VCTP/Section/TypeDesc") if td.get("Type") == "TypeDef"]
-    hits = [td for td in hits if len(td.findall("Label")) == 2 and
-            (td.findall("Label")[0].get("Text") or "").lower().endswith(".lvclass")]
+    # the class and its control; a class in a library has the library's name first
+    # (PCTests 2026-12-15: refused as notPrivateData until then)
+    hits = [td for td in hits if len(td.findall("Label")) >= 2 and
+            (td.findall("Label")[-2].get("Text") or "").lower().endswith(".lvclass")]
     if len(hits) != 1:
         raise Refusal("notPrivateData", "the old control carries %d class TypeDefs" % len(hits))
     return hits[0]
@@ -82,9 +84,9 @@ def merge(old_xml, new_xml, class_file):
 
     old_td = private_typedef(old)
     names = [l.get("Text") for l in old_td.findall("Label")]
-    if names[0].lower() != class_file.lower():
-        raise Refusal("notPrivateData", "the control's TypeDef names %s, not %s" % (names[0], class_file))
-    ctl_name = names[1]
+    if names[-2].lower() != class_file.lower():
+        raise Refusal("notPrivateData", "the control's TypeDef names %s, not %s" % (names[-2], class_file))
+    ctl_name = names[-1]
     new_td = typedef_of(new, [ctl_name])
     if new_td is None:
         raise Refusal("composedNotTypedef", "the composed control has no TypeDef named %s" % ctl_name)

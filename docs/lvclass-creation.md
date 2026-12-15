@@ -2568,9 +2568,22 @@ link records now counts as a caller too, for the rename as well
 - Until that day `ClassGeneology.EntryTypes` read only a TypeDef with exactly two names.
 - So the remove (and the add, §10i) refused such a class as `notPrivateData` and went to LabVIEW's
   route.
-- Now the class is matched as the second-last name.
-- Fixture: `Fixtures/remove-class-field-inlib`, PCTests' `Message.lvclass` as LabVIEW saved it in
-  the library.
+- Now the class is matched as the second-last name, in C# and in the two Python scripts
+  (`pylv-class-add-fields.py`, `pylv-bind-typedef.py`).
+- The live check then hit a second refusal, `geneologyUnread` ("not the history's last").
+  - After the parent's path the history lists the class's EARLIER qualified names: 15 bytes, a
+    u32 count, then that many u32-length strings.
+  - PCTests' class had left the library and joined it again, so it carries three:
+    `Message.lvclass`, `PC Framework.lvlib:Message.lvclass` and `Message.lvclass` (103 bytes).
+  - An unrenamed class has a count of 0 (19 bytes), and the old check allowed at most 32 bytes.
+  - `ClassGeneology.IsHistoryTail` now parses the list. An append leaves it as it is, as
+    LabVIEW's own add did.
+- A class whose history was last written before it joined the library still goes to LabVIEW's
+  route. Its last entry's TypeDef names no library, so it does not match the control byte for
+  byte (`geneologyUnread`, nothing written). After one LabVIEW add or delete in the library, the
+  file route takes it.
+- Fixture: `Fixtures/remove-class-field-inlib`, PCTests' `Message.lvclass` with `Tag` added by
+  LabVIEW in the library.
 
 ### 10k. `lvai_rename_class_field` - LabVIEW's route only (2026-12-15)
 

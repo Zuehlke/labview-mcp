@@ -127,6 +127,29 @@ public sealed class ClassFieldEditToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_class_inside_a_library_is_removed_by_the_file_route()
+    {
+        // PCTests, 2026-12-15: Message.lvclass in PC Framework.lvlib went to LabVIEW's route
+        // (notPrivateData, then geneologyUnread on its earlier-names tail)
+        if (!Ready()) return;
+        var source = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "remove-class-field-inlib");
+        foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(_dir, Path.GetRelativePath(source, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(f, to);
+        }
+        var lvclass = Path.Combine(_dir, "Message", "Message.lvclass");
+        var answer = JsonNode.Parse(await new ClassFieldEditTools(null!).RemoveClassFieldAsync(
+            lvclass, fields: "Tag", projectPath: Path.Combine(_dir, "InLib.lvproj"), route: "file"))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.Equal("file", answer["route"]!.GetValue<string>());
+        var text = File.ReadAllText(lvclass);
+        Assert.Equal(["Command", "Amount", "Priority"], ClassGeneology.EntryTypes(Control(text), "Message.lvclass").Labels);
+        Assert.Contains("PC Framework.lvlib", text);
+    }
+
+    [Fact]
     public async Task A_field_whose_accessor_a_VI_calls_by_dynamic_dispatch_is_not_removed()
     {
         if (!Ready()) return;

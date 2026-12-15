@@ -176,6 +176,172 @@ class Delete(Base):
                 kinds.add(x.kind)
         self.assertIn("paired", kinds)
 
+    def test_a_bypass_over_inputs_that_share_one_name_is_refused(self):
+        # PCTests' PC Main, 2026-12-15: its Merge Errors primitive has four wired inputs, each
+        # named `error in`; auto bypassed one and dropped the three other sources
+        e = self.edit(self.copy("pcmain/PC Main.vi", "pcmain"))
+        merge = next(el.get("uid") for el, _ in e.candidates() if e.el_name(el) == "Merge Errors")
+        with self.assertRaises(heap_edit.Refusal) as c:
+            e.delete({"uid": merge, "bypass": "auto"}, dry_run=True)
+        self.assertEqual("bypassAmbiguous", c.exception.kind)
+        with self.assertRaises(heap_edit.Refusal) as c:
+            e.delete({"uid": merge, "bypass": [["error in", "error out"]]}, dry_run=True)
+        self.assertEqual("bypassAmbiguous", c.exception.kind)
+        r = e.delete({"uid": merge}, dry_run=True)       # without bypass the sinks are named
+        self.assertTrue(r["sinksLeftUnwired"])
+
+
+class PanelLinked(Base):
+    """linked/Linked.vi (composed): two Property Nodes LINKED to the Numeric control; its panel
+    object counts them in its annex's hGrowNodeListLength. LinkedLV.vi is the same VI after
+    LabVIEW's own scripting Delete of one of them, saved by LabVIEW 2026: the count went 2 -> 1.
+    Stress sweep 2026-12-15: our delete left the count, and LabVIEW died loading the VI
+    (`fpsane.cpp: Fatal insanity`, no dump) - first on an Actor Framework Actor Core.vi."""
+
+    @staticmethod
+    def count(edit):
+        return {u: c for u, c in edit.panel_link_counts().items()}
+
+    def test_a_deleted_linked_node_is_counted_down_as_LabVIEW_does(self):
+        vi = self.copy("linked/Linked.vi", "linked")
+        e = self.edit(vi)
+        (fp_uid, (linked, counted)), = self.count(e).items()
+        self.assertEqual((2, 2), (linked, counted))
+        node = next(el.get("uid") for el, _ in e.candidates() if e.el_name(el) == "Property Node")
+        r = e.delete({"uid": node, "bypass": "auto"})
+        self.assertEqual(fp_uid, r["panelLinkCounted"])
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        lv = self.edit(self.copy("linked/LinkedLV.vi", "linked"), "lv")
+        self.assertEqual([(1, 1)], list(self.count(lv).values()))     # LabVIEW's own delete
+        self.assertEqual([(1, 1)], list(self.count(back).values()))
+
+    def test_check_names_a_count_that_does_not_match(self):
+        vi = self.copy("linked/Linked.vi", "linked")
+        e = self.edit(vi)
+        node = next(el.get("uid") for el, _ in e.candidates() if e.el_name(el) == "Property Node")
+        r = e.delete({"uid": node, "bypass": "auto"})
+        e.hgrow_annex(r["panelLinkCounted"]).text = "2"                # as the tool wrote it before
+        back = self.rebuilt(e, vi)
+        c = back.check(r)
+        self.assertFalse(c["verified"])
+        self.assertTrue(any("counts 2 linked nodes in hGrowNodeListLength, the diagram has 1" in m for m in c["missing"]), c)
+
+
+class BareDcoReference(Base):
+    """A tunnel's terminal, or a case frame's selector, written by LabVIEW names its dco by a BARE
+    reference (`<dco uid="N"/>`) whose type is held where N is defined on the diagram. term_tree
+    looked only at the terminal and at the panel: stress sweep 2026-12-15 refused 34 inserts as
+    `typeUnknown`, and this fixture had 242 such terminals."""
+
+    def test_every_wired_terminal_of_a_LabVIEW_saved_VI_has_a_type(self):
+        for rel in ("dyncall/Message/Write Value.vi", "dyncall/Core/Process Message.vi", "pcmain/PC Main.vi"):
+            vi = self.copy(rel, rel.replace("/", "_"))
+            e = self.edit(vi, os.path.basename(vi)[:4])
+            for sig in e.signals():
+                for t in e.sig_terms(sig):
+                    e.term_tree(t)        # raises Refusal("typeUnknown") on a bare reference
+
+    def test_a_primitive_goes_into_a_wire_that_ends_in_a_tunnel(self):
+        vi = self.copy("dyncall/Message/Write Value.vi", "dyncall")
+        e = self.edit(vi)
+        wire = None
+        for sig in e.signals():
+            ts = e.sig_terms(sig)
+            src = e.reader.term_owner.get(ts[0])
+            for k in ts[1:]:
+                snk = e.reader.term_owner.get(k)
+                if (isinstance(src, tuple) and isinstance(snk, tuple) and snk[0].tag == "Tunnel"
+                        and src[0].get("uid") and len(e.defs[k].find("dco")) == 0
+                        and not heap_edit.vi2aixml.aixml_type(e.term_tree(ts[0])).startswith("ref")):
+                    wire = {"from": {"uid": src[0].get("uid"), "terminal": src[1]},
+                            "to": {"uid": snk[0].get("uid"), "terminal": snk[1]}}
+                    break
+            if wire:
+                break
+        self.assertIsNotNone(wire)
+        r = e.insert({"wire": wire, "node": "Always Copy", "input": "Input", "output": "Output"})
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+
+
+class PartOfStructure(Base):
+    """Nodes a structure owns, refused by name (stress sweep 2026-12-15, each named in LabVIEW's
+    log after the load): an Event Structure lists its Event Data Nodes in dataNodeList (`Insane
+    Event Data Node ... list order`), and an In Place Element Structure's border terminals share
+    their element nodes' dcos (`Unswizzle record ... tagName "dco"`, then LabVIEW ended)."""
+
+    def refused(self, rel, folder, uid):
+        e = self.edit(self.copy(rel, folder))
+        with self.assertRaises(heap_edit.Refusal) as r:
+            e.delete({"uid": uid})
+        self.assertEqual("partOfStructure", r.exception.kind)
+        return str(r.exception)
+
+    def test_an_event_data_node_is_refused(self):
+        msg = self.refused("pcmain/PC Main.vi", "pcmain", "20941")
+        self.assertIn("dataNodeList", msg)
+
+    def test_an_in_place_border_node_is_refused_and_a_node_inside_is_not(self):
+        msg = self.refused("inplace/InPlace.vi", "inplace", "4310")
+        self.assertIn("decomposeRecomposeStructure", msg)
+        e = self.edit(self.copy("inplace/InPlace.vi", "inplace2"), "in2")
+        e.find({"uid": "4320"})        # the Increment inside the structure stays deletable
+
+
+class LocalVariable(Base):
+    """dqmh/Main.vi as LabVIEW saved it has local variables. A control's fPDCO counts them:
+    termListLength = 1 + its locals, objFlags bit 64 while there is one (41 locals in 512 VIs).
+    LabVIEW's own scripting Delete of a local counted 2 -> 1 and cleared the bit; our delete left
+    both, and LabVIEW ended loading the VI with no dump and no log line (stress sweep 2026-12-15,
+    `Handling Common User Interface Events.vi`)."""
+
+    def test_a_deleted_local_is_counted_down_on_its_control(self):
+        vi = self.copy("dqmh/Main.vi", "dqmh")
+        e = self.edit(vi)
+        before = e.local_counts()
+        r = e.delete({"uid": "5365"})
+        fp_uid = r["panelLinkCounted"]
+        locs, counted, flag = before[fp_uid]
+        self.assertEqual((locs, locs), (locs, counted))
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        self.assertEqual((locs - 1, locs - 1, locs > 1), back.local_counts()[fp_uid])
+
+    def test_check_names_a_local_count_that_does_not_match(self):
+        vi = self.copy("dqmh/Main.vi", "dqmh")
+        e = self.edit(vi)
+        r = e.delete({"uid": "5365"})
+        f = next(x for x in e.fp.iter("SL__arrayElement") if x.get("class") == "fPDCO" and x.get("uid") == r["panelLinkCounted"])
+        f.find("termListLength").text = str(int(f.findtext("termListLength")) + 1)   # as before
+        back = self.rebuilt(e, vi)
+        c = back.check(r)
+        self.assertFalse(c["verified"])
+        self.assertTrue(any("local variables" in m for m in c["missing"]), c)
+
+
+class Whitelist(Base):
+    """delete() takes only node kinds the stress sweep of 2026-12-15 deleted and LabVIEW then
+    loaded; any other kind is refused by name before anything is written."""
+
+    def test_a_kind_no_sweep_loaded_is_refused(self):
+        vi = self.copy("dqmh/Main.vi", "dqmh")
+        e = self.edit(vi)
+        el, node = e.candidates()[0]
+        node.set("class", "scanf")          # one the sweep never loaded a delete of
+        with self.assertRaises(heap_edit.Refusal) as r:
+            e.delete({"uid": el.get("uid")})
+        self.assertEqual("nodeKindNotMeasured", r.exception.kind)
+        self.assertIn("scanf", str(r.exception))
+
+    def test_every_kind_in_the_dqmh_main_is_either_taken_or_refused_by_name(self):
+        e = self.edit(self.copy("dqmh/Main.vi", "dqmh"))
+        for el, node in e.candidates():
+            try:
+                e.find({"uid": el.get("uid")})
+            except heap_edit.Refusal as x:
+                self.assertIn(x.kind, ("partOfStructure", "nodeKindNotMeasured", "structureNotSupported"))
+
 class DynamicDispatch(Base):
     """dyncall/Core/Process Message.vi as LabVIEW 2026 saved it (PCTests, 2026-12-15): it calls
     Message.lvclass:Read Command/Value/Priority.vi by dynamic dispatch - DyOM records in LIbd naming
@@ -298,6 +464,23 @@ class Insert(Base):
         self.assertTrue(back.check(r)["verified"], back.check(r))
         data = heap_edit._read(os.path.join(back.dir, back.main_raw.find("BDEx/Section").get("File")))
         self.assertEqual(records, int.from_bytes(data[:4], "big"))
+
+    def test_the_default_input_finds_its_parenthesised_pane_name(self):
+        # stress sweep 2026-12-15: every `Clear Errors.vi` insert with the default input `error in`
+        # was refused - its pane says `error in (no error)`
+        vi = self.copy("dqmh/Main.vi", "dqmh")
+        e = self.edit(vi)
+        src = e.find({"name": "Verify Account In File.vi"})[0].get("uid")
+        merge = next(el.get("uid") for el, n in e.candidates() if e.el_name(el) == "Merge Errors"
+                     and el.get("uid_parent") == e.find({"uid": src})[0].get("uid_parent"))
+        r = e.insert({"wire": {"from": {"uid": src, "terminal": "error out"},
+                               "to": {"uid": merge, "terminal": "error in"}},
+                      "call": "Clear Errors.vi"}, compose_args=self.ARGS)
+        self.assertEqual("error in (no error)", r["input"])
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        self.assertIsNone(heap_edit.closest_terminal(
+            "has no input 'x' on its pane (has: x (a), x (b))", "x", "y"))     # two candidates: no guess
 
     def test_a_VI_the_composer_wrote_takes_an_insert(self):
         """composed/Doubler.vi is lvai_generate_vi's own output (GapTests Chain.vi, 2026-12-15):
