@@ -39,7 +39,7 @@ internal static class PanelCache
     internal static void ForgetMemory() => Memory.Clear();
 
     private sealed record Entry(string Name, string Type, bool Indicator, string? InputType = null,
-                                string? Ctl = null, string? CtlHash = null);
+                                string? Ctl = null, string? CtlHash = null, string? EmbeddedType = null);
 
     private sealed record Cached(List<AixmlComposer.PanelItem> Items, Dictionary<string, string> CtlHashes);
 
@@ -89,7 +89,7 @@ internal static class PanelCache
             if (!File.Exists(file)) return null;
             var entries = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(file));
             if (entries is null) return null;
-            var items = entries.Select(e => new AixmlComposer.PanelItem(e.Name, e.Type, e.Indicator, e.InputType, e.Ctl)).ToList();
+            var items = entries.Select(e => new AixmlComposer.PanelItem(e.Name, e.Type, e.Indicator, e.InputType, e.Ctl, e.EmbeddedType)).ToList();
             var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var e in entries.Where(e => e.Ctl is not null)) hashes[e.Ctl!] = e.CtlHash ?? "";
             if (!CtlsUnchanged(hashes)) return null;
@@ -114,7 +114,7 @@ internal static class PanelCache
             var target = Path.Combine(dir, key.Name + ".json");
             var tmp = Path.Combine(dir, key.Name + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp");
             File.WriteAllText(tmp, JsonSerializer.Serialize(items.Select(i => new Entry(i.Name, i.Type, i.Indicator, i.InputType,
-                i.Ctl, i.Ctl is null ? null : hashes[i.Ctl]))));
+                i.Ctl, i.Ctl is null ? null : hashes[i.Ctl], i.EmbeddedType))));
             File.Move(tmp, target, overwrite: true);
             // what this path held before is no longer its content
             foreach (var old in Directory.GetFiles(dir, key.PathPart + "-*.json"))

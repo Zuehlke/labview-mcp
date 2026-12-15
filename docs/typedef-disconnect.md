@@ -1599,6 +1599,31 @@ the user - the file route refuses it as `alreadyBound`, the file being right - a
 item arrives. So Type Def -> Control is ONE-WAY for a user that runs before it is saved, and the tool
 answers `usersRunWhileControl` on every change to or from Control.
 
+**Reproduced in a fresh project, 2026-12-15** (`C:\Temp\LVMCP_Branch_20261215`, `Kind\KindUser.vi`
+in a 26.0 and a 20.0 project, LabVIEW restarted before the check): the 20.0 user, NOT run while its
+`Level.ctl` was a Control (Type Def -> strict -> Control -> Type Def, the user run only while it was
+strict), loads `Level.ctl` with it; the 26.0 user, RUN while it was a Control, does not - read with
+`lvai_open_file` on the user alone and `lvai_vis_in_memory`. Yesterday's F, G and H users, after a
+restart, still do not load theirs.
+
+**A run is no test of whether a user follows.** `lvai_run_vi_and_read_values` set the new third
+item (`Max`, `Three`) on the DISCONNECTED users too and read it back by name, `literal` 2: LabVIEW
+passed the number 2 through an enum it holds with two items, and the run tool names a value by the
+items the READER reports, which come from the linked `.ctl` (the reader reads a `.ctl` written after
+the VI, `newer_than`). So the run looked like "the item arrives" on every user, disconnected or not.
+Ask LabVIEW instead: open the user alone and see whether its `.ctl` is in memory. Yesterday's table
+was made that way.
+
+**The run tool now says so** (same day). The reader writes the type of the copy the VI saved beside
+each drift finding (`<?lvmcp typedef ... status="drift" embedded="uint16{One,Two}"?>`), and
+`lvai_run_vi_and_read_values` answers `typedefDrift` for every terminal of such a typedef - `ctl`,
+`typeNow`, `typeSaved`, and per enum value `valueIfDisconnected`, the name the saved copy has for
+the number (`"2 - no item of the saved copy"` where it has none) - with a note that a run cannot
+tell follower from disconnected. A batch run says it once, above the runs. Checked with the branch
+build on yesterday's disconnected `UseF.vi` (`K out` read `Three`, `literal` 2,
+`valueIfDisconnected` "2 - no item of the saved copy") and on `KindUser.vi`; a VI without drift
+answers no `typedefDrift`. `lvai_running_vi` names enum values the old way still.
+
 **What the route refuses** (nothing written): a `.ctl` LabVIEW holds in memory (`ctlInMemory`; its
 next save would undo the change), a class's private data control, a flag-patched `.ctl` whose type 1
 is still a connector pane (`needsLabviewSave`, §13), a type table holding a type pylabview keeps raw

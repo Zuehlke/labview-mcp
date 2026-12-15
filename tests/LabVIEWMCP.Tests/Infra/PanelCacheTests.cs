@@ -41,6 +41,36 @@ public sealed class PanelCacheTests : IDisposable
         Assert.Equal(Items, hit);
     }
 
+    /// <summary>
+    /// A drifted typedef's saved copy survives the disk entry (2026-12-15) - a run answered from
+    /// the cache must name a disconnected user's value as the first read did.
+    /// </summary>
+    [Fact]
+    public void The_saved_copy_of_a_drifted_typedef_survives_the_disk_entry()
+    {
+        var ctl = Path.Combine(_dir, "Mode.ctl");
+        File.WriteAllBytes(ctl, [1, 2, 3]);
+        List<AixmlComposer.PanelItem> items =
+            [new("Mode", "uint16{Off,Stop}", false, Ctl: ctl, EmbeddedType: "uint16{Off,Voltage,Current}")];
+        PanelCache.Put(_vi, "reader1", items, _dir);
+        PanelCache.ForgetMemory();
+        Assert.Equal("uint16{Off,Voltage,Current}", PanelCache.TryGet(_vi, "reader1", _dir)!.Single().EmbeddedType);
+    }
+
+    /// <summary>The reader's drift lines after the VI, keyed by the .ctl's file name.</summary>
+    [Fact]
+    public void Drifted_typedefs_are_read_from_the_lines_after_the_vi()
+    {
+        var doc = System.Xml.Linq.XDocument.Parse("""
+            <VI _name="u.vi" description=""/>
+            <?lvmcp typedef name="Lib.lvlib:Mode.ctl" status="drift" detail="x" embedded="uint16{Off,On}"?>
+            <?lvmcp typedef name="Gone.ctl" status="unresolved" detail="y"?>
+            <?lvmcp typedef name="Old.ctl" status="drift" detail="&quot;z&quot;"?>
+            """);
+        var drifted = AixmlComposer.DriftedTypedefs(doc);
+        Assert.Equal(new Dictionary<string, string> { ["Mode.ctl"] = "uint16{Off,On}" }, drifted);
+    }
+
     [Fact]
     public void A_vi_saved_again_is_a_miss()
     {

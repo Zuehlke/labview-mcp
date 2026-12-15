@@ -779,10 +779,12 @@ internal sealed class RunTools(LvaiConnection connection)
             };
             // the IN-MEMORY element, whose text is LabVIEW's - its ToString above already wrote CRLF
             if (nativeValues) LvNativeValue.Fill(entry, xml, includeXml);
+            if (panel.FirstOrDefault(i => i.Name == reading.Name) is { EmbeddedType: not null } drifted)
+                entry["typedefDrift"] = TypedefDriftEntry(drifted, reading.Value);
             values[reading.Name] = entry;
         }
 
-        return new JsonObject
+        var result = new JsonObject
         {
             ["ok"] = run.Finished || runForMs > 0,
             ["viPath"] = full,
@@ -803,7 +805,65 @@ internal sealed class RunTools(LvaiConnection connection)
                       "failed (`problem` says why) or the value's shape did not match its type."
                     : $"DID NOT FINISH within the budget and was aborted; the values are what the " +
                       "abort left. Raise timeoutSeconds, or use runForMs for a VI that never ends.",
-        }.ToJsonString(Json.Answer);
+        };
+        if (TypedefDriftSummary(panel) is { } drift) result["typedefDrift"] = drift;
+        return result.ToJsonString(Json.Answer);
+    }
+
+    /// <summary>
+    /// What a value of a DRIFTED typedef instance reads as when the VI keeps its saved copy.
+    ///
+    /// WHY (2026-12-15). The reader names an enum's items from the linked .ctl wherever the .ctl
+    /// was written after the VI, and LabVIEW does the same on load - for a VI that still FOLLOWS
+    /// the .ctl. A VI run while its .ctl was a plain Control does not (docs/typedef-disconnect.md
+    /// §15): LabVIEW keeps the copy the VI saved, and an index the .ctl added passes through it as
+    /// a bare number. The branch test read "Max" and "Three" from such disconnected users and took
+    /// them for followers. The NUMBER (`literal`) is certain; which name LabVIEW has for it the
+    /// file does not say, so both are given.
+    /// </summary>
+    internal static JsonObject TypedefDriftEntry(AixmlComposer.PanelItem item, string? literal)
+    {
+        var saved = item.EmbeddedType!;
+        var entry = new JsonObject
+        {
+            ["ctl"] = item.Ctl,
+            ["typeNow"] = item.Type,
+            ["typeSaved"] = saved,
+        };
+        if (ComValues.EnumItemName(saved, "0") is not null && literal is not null)
+            entry["valueIfDisconnected"] = ComValues.EnumItemName(saved, literal) is { } old
+                ? old
+                : $"{literal} - no item of the saved copy";
+        return entry;
+    }
+
+    /// <summary>
+    /// The answer's `typedefDrift`: every control and indicator whose linked typedef defines a type
+    /// other than the copy the VI saved, or null when there is none (<see cref="TypedefDriftEntry"/>).
+    /// </summary>
+    internal static JsonObject? TypedefDriftSummary(IReadOnlyList<AixmlComposer.PanelItem> panel)
+    {
+        var drifted = panel.Where(i => i.EmbeddedType is not null).ToList();
+        if (drifted.Count == 0) return null;
+        return new JsonObject
+        {
+            ["terminals"] = new JsonArray(drifted.Select(i => (JsonNode)new JsonObject
+            {
+                ["name"] = i.Name,
+                ["indicator"] = i.Indicator,
+                ["ctl"] = i.Ctl,
+                ["typeNow"] = i.Type,
+                ["typeSaved"] = i.EmbeddedType,
+            }).ToArray()),
+            ["note"] = "These terminals' typedefs were changed after the VI was saved. Inputs were " +
+                       "converted and values named by the .ctl as it is NOW (`typeNow`), which is " +
+                       "what LabVIEW uses for a VI that still follows its .ctl. A VI DISCONNECTED " +
+                       "from it - run while the .ctl was a plain Control - keeps `typeSaved`, and an " +
+                       "enum then reads `valueIfDisconnected`; a run cannot tell the two apart. " +
+                       "To know: open the VI alone (lvai_open_file) and see whether lvai_vis_in_memory " +
+                       "lists the .ctl. Saving the VI in LabVIEW ends the drift either way. " +
+                       "docs/typedef-disconnect.md §15.",
+        };
     }
 
     /// <summary>

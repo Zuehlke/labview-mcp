@@ -71,14 +71,15 @@ internal static class RunBatch
         if (answer["values"] is JsonObject source)
             foreach (var (name, entry) in source)
             {
-                if (entry is JsonObject e && e["problem"] is null && e["xmlKeptBecause"] is null && e["xml"] is null)
+                if (entry is JsonObject e && e["problem"] is null && e["xmlKeptBecause"] is null && e["xml"] is null
+                    && e["typedefDrift"] is null)
                     values[name] = e["value"]?.DeepClone();
                 else
                     details[name] = entry?.DeepClone();
             }
         run["values"] = values;
         if (details.Count > 0) run["valueDetails"] = details;
-        foreach (var key in new[] { "signals", "disabled", "targetEndedBeforeAbort", "lineBreaksEncoded", "elapsedMs", "runMs" })
+        foreach (var key in new[] { "signals", "disabled", "targetEndedBeforeAbort", "lineBreaksEncoded", "elapsedMs", "runMs", "typedefDrift" })
             if (answer[key] is { } kept) run[key] = kept.DeepClone();
         return run;
     }
@@ -86,6 +87,15 @@ internal static class RunBatch
     internal static JsonObject Answer(string viPath, int setCount, JsonArray runs, int? nextSet, long elapsedMs)
     {
         var failed = runs.Count(r => r?["ok"]?.GetValue<bool>() == false);
+        // the panel is the same for every set, so its typedef drift is said once, not per run
+        JsonNode? drift = null;
+        var drifts = runs.OfType<JsonObject>().Select(r => r["typedefDrift"]).ToList();
+        if (drifts.Count > 0 && drifts[0] is { } first
+            && drifts.All(d => d is not null && JsonNode.DeepEquals(d, first)))
+        {
+            drift = first.DeepClone();
+            foreach (var r in runs.OfType<JsonObject>()) r.Remove("typedefDrift");
+        }
         var answer = new JsonObject
         {
             ["ok"] = failed == 0 && nextSet is null,
@@ -96,6 +106,7 @@ internal static class RunBatch
             ["runs"] = runs,
             ["elapsedMs"] = elapsedMs,
         };
+        if (drift is not null) answer["typedefDrift"] = drift;
         if (nextSet is { } next)
         {
             answer["nextSet"] = next;

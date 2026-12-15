@@ -84,6 +84,14 @@ never reduced. In-process callers get the full answer (the compaction is in the 
 generation succeeded; the pane needs another pass. The corrected `conIdx` values come back in the
 `connectorPane` step, ready to paste into the AIXML.
 
+**In `lvai_generate_vis` such an entry is `written`, not `ok`** (2026-12-15). It counts under
+`generated` and `paneFailed`, its entry reads `ok: false` with `written: true`, its AIXML is kept,
+and the batch is `ok: false`. Until that day the entry read `ok: true` over its own answer's
+`ok: false`, and the batch `ok: true` with it - although `measurePane` says it gates `ok`. Found
+in the branch test (`C:\Temp\LVMCP_Branch_20261215`, a ring indicator at a pane violation) and
+checked there with the branch build: `ok: false`, `generated: 1`, `paneFailed: 1`; a clean entry
+alone `ok: true`.
+
 Verified against LabVIEW 2026 on 2026-08-25, driving the built exe over raw stdio:
 
 | case | result |

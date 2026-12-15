@@ -1722,8 +1722,9 @@ internal sealed class BulkTools(LvaiConnection connection)
            {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi"}]
         `panePattern` is optional and per VI. Runs sequentially (LabVIEW serialises the work).
         It does NOT stop at the first failure: each entry has its own answer, and `ok` is true only
-        when every entry generated. The AIXML is deleted on success and kept on failure, unless
-        keepAixml. An entry that generated keeps only its decision fields (execState, diagramSize,
+        when every entry's own answer is ok - a VI written with a pane that failed its check
+        counts under `generated` and `paneFailed`, not as ok. The AIXML is deleted on success and
+        kept otherwise, unless keepAixml. An entry that generated keeps only its decision fields (execState, diagramSize,
         pane, warnings) with notes shared by all said once under `common`; a failed one keeps all.
         """)]
     public async Task<string> GenerateVisToolAsync(
@@ -1790,7 +1791,7 @@ internal sealed class BulkTools(LvaiConnection connection)
 
             var total = Stopwatch.StartNew();
             var answers = new JsonNode?[requests.Count];
-            int generated = 0, failed = 0, removed = 0;
+            int generated = 0, failed = 0, paneFailed = 0, removed = 0;
 
             // A PANE REPAIR CLOSES THE PROJECT, AND EVERY ENTRY AFTER IT LOSES ITS LOADED CALLEES.
             // `panePattern` is a pylabview rebuild, which closes the active project first - and a
@@ -1842,10 +1843,14 @@ internal sealed class BulkTools(LvaiConnection connection)
                 // those words. It counts as generated here and keeps its own answer.
                 var wrote = CountsAsGenerated(parsed as JsonObject);
                 if (wrote) generated++; else failed++;
+                // WRITTEN IS NOT OK (2026-12-15): such an entry read `ok: true` over its own answer's
+                // `ok: false`, and so did the batch - measurePane says it gates `ok`, and it did not
+                var entryOk = EntryOk(parsed as JsonObject);
+                if (wrote && !entryOk) paneFailed++;
 
-                // Deleted only when the .vi is actually there. A kept AIXML after a failure is the
+                // Deleted only when the VI came out ok. A kept AIXML after a failure is the
                 // only thing that says WHY - the answer names the node, the file is what you fix.
-                if (wrote && !keepAixml)
+                if (entryOk && !keepAixml)
                 {
                     try { File.Delete(request.Aixml); removed++; }
                     catch (Exception failure) when (failure is IOException
@@ -1855,8 +1860,9 @@ internal sealed class BulkTools(LvaiConnection connection)
                 answers[index] = new JsonObject
                 {
                     ["vi"] = request.Vi,
-                    ["aixml"] = wrote && !keepAixml ? null : request.Aixml,
-                    ["ok"] = wrote,
+                    ["aixml"] = entryOk && !keepAixml ? null : request.Aixml,
+                    ["ok"] = entryOk,
+                    ["written"] = wrote,
                     ["answer"] = parsed,
                 };
             }
@@ -1870,15 +1876,20 @@ internal sealed class BulkTools(LvaiConnection connection)
 
             return Json.Document(new JsonObject
             {
-                ["ok"] = failed == 0 && requests.Count > 0,
+                ["ok"] = failed == 0 && paneFailed == 0 && requests.Count > 0,
                 ["requested"] = requests.Count,
                 ["generated"] = generated,
                 ["failed"] = failed,
+                ["paneFailed"] = paneFailed > 0 ? paneFailed : null,
                 ["aixmlDeleted"] = removed,
                 ["ranLast"] = movedLast.Length > 0 ? new JsonArray(movedLast) : null,
                 ["results"] = new JsonArray(answers),
                 ["totalElapsedMs"] = total.ElapsedMilliseconds,
-                ["note"] = failed == 0
+                ["note"] = failed == 0 && paneFailed > 0
+                    ? $"{generated} VI(s) written, {paneFailed} of them with a connector pane that failed " +
+                      "its check (`failedAtStep: connectorPane` in the entry's answer, which names the " +
+                      "terminals); their AIXML was kept." + reordered
+                    : failed == 0
                     ? $"{generated} VI(s) generated{(movedLast.Length == 0 ? " in order" : "")}. " + (keepAixml
                         ? "The AIXML sources were kept."
                         : $"{removed} AIXML source(s) deleted - the .vi is the artefact.") +
@@ -1907,6 +1918,14 @@ internal sealed class BulkTools(LvaiConnection connection)
         answer?["ok"]?.GetValue<bool>() is true
         || (answer?["failedAtStep"]?.GetValue<string>() == "connectorPane"
             && answer["viExistsNow"]?.GetValue<bool>() is true);
+
+    /// <summary>
+    /// An entry's `ok`: written AND its own answer ok. A VI written with a pane that failed its
+    /// check counts as generated (<see cref="CountsAsGenerated"/>) but is not ok - until
+    /// 2026-12-15 it was, and the batch read `ok: true` over an entry whose answer said false.
+    /// </summary>
+    internal static bool EntryOk(JsonObject? answer) =>
+        CountsAsGenerated(answer) && answer?["ok"]?.GetValue<bool>() is true;
 
     /// <summary>One entry of <see cref="GenerateVisAsync"/>'s <c>pairsJson</c>.</summary>
     internal sealed record GenerationRequest(string Aixml, string Vi, int? PanePattern)

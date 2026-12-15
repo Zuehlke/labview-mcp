@@ -1149,6 +1149,10 @@ class TypedefLinks:
             self.by_qual.setdefault(tuple(qualify_link(qual, rec.get("LinkSaveFlag"), caller_libs)), path)
             self.by_name.setdefault(qual[-1], []).append(path)
         self.findings = {}
+        # {qualified name: the AIXML type of the copy this file embeds} for each drift finding -
+        # what LabVIEW keeps for an instance that no longer follows its .ctl (2026-12-15: a
+        # user run while its .ctl was a Control), so a reader of VALUES can name both
+        self.embedded = {}
         self._files = {}
         self._prefetch(bundle)
 
@@ -1233,6 +1237,8 @@ class TypedefLinks:
         self.findings.setdefault(name, ("drift", "the copy this file embeds differs from what %s "
                                         "defines now, its own linked typedefs included; that "
                                         "definition is used, as LabVIEW does on load" % f))
+        if own is not None and name not in self.embedded:
+            self.embedded[name] = aixml_type(own)
         out = ET.Element("TypeDesc", dict(snap.attrib))
         fresh = copy.deepcopy(inner)
         for k in ("Label", "HasLabel"):
@@ -5250,11 +5256,14 @@ def main(argv):
         text += '\n<?lvmcp booleans latched="%s" switch="%s"?>' % (
             html.escape("|".join(n for n, latched in acts if latched), quote=True),
             html.escape("|".join(n for n, latched in acts if not latched), quote=True))
+    embedded = reader.typedef_links.embedded if getattr(reader, "typedef_links", None) is not None else {}
     for name, (status, detail) in sorted(reader.typedef_findings().items()):
         # a linked typedef whose embedded copy is stale (drift: the .ctl's definition was used) or
-        # could not be checked against its .ctl (unresolved: the copy was used) - issue #136
-        text += '\n<?lvmcp typedef name="%s" status="%s" detail="%s"?>' % (
-            html.escape(name, quote=True), status, html.escape(detail, quote=True))
+        # could not be checked against its .ctl (unresolved: the copy was used) - issue #136;
+        # `embedded` is the stale copy's type, which a DISCONNECTED instance keeps (2026-12-15)
+        text += '\n<?lvmcp typedef name="%s" status="%s" detail="%s"%s?>' % (
+            html.escape(name, quote=True), status, html.escape(detail, quote=True),
+            ' embedded="%s"' % html.escape(embedded[name], quote=True) if embedded.get(name) else "")
     if LINK_STATS["read"] or LINK_STATS["skippedByDate"]:
         # how the linked files were checked: a skipped one was written BEFORE this file, so its
         # copy here is taken as current (newer_than) - `--full-link-check` reads them all
