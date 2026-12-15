@@ -671,6 +671,16 @@ public class BulkGenerateVisVerdictTests
     }
 
     [Fact]
+    public void A_pane_violation_is_written_but_not_ok()
+    {
+        // the branch test of 2026-12-15: the batch answered ok true over this entry's ok false
+        var pane = Answer("""{"ok":false,"failedAtStep":"connectorPane","viExistsNow":true,"paneViolations":1}""");
+        Assert.True(BulkTools.CountsAsGenerated(pane));
+        Assert.False(BulkTools.EntryOk(pane));
+        Assert.True(BulkTools.EntryOk(Answer("""{"ok":true,"failedAtStep":null,"viExistsNow":true}""")));
+    }
+
+    [Fact]
     public void A_pane_step_that_wrote_nothing_does_not_count()
     {
         Assert.False(BulkTools.CountsAsGenerated(Answer("""

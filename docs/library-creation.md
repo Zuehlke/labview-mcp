@@ -7,6 +7,10 @@ hand too. Both are tools now. The colleague's fork had neither.
 
 ## 1. `lvai_create_library`
 
+**Since 2026-12-14 the default is the FILE route (§11)**: the library and its project entry are
+written with no LabVIEW, in the project's pinned save version. What follows is LabVIEW's route,
+taken with `route: "labview"` or where LabVIEW holds the project (`fileRouteSkipped`).
+
 NI's route is two VI Server methods, the pair NI's own AddActor provider uses and
 `scripts/lvai_create_actor_library.xml` already drove: `{LV.Application}` `Library.Create` in the
 ACTIVE project's application instance, then `{LV.Library}` `Save` with the path. The helper is
@@ -64,6 +68,12 @@ The same call list on pylabview and grpc, each in a fresh project with two gener
 
 The loose VI entries were already gone after the members were added: LabVIEW's own save dropped
 them once they belonged through the library, so `looseEntriesRemoved` was empty both times.
+
+On the FILE route (2026-12-14) the members step drops the members' own entries itself, from any
+project folder (`projectEntriesDropped`), and `lvai_create_library` answered
+`looseEntriesRemoved: []` although six VIs had left the folder "Order" (branch test, 2026-12-15).
+Those entries now count as removed: a 20.0 project with A.vi and B.vi in folder "Grp" answered
+`looseEntriesRemoved: ["A.vi", "B.vi"]`, and the project lists only the library.
 
 **A fixture difference found on the way, not a defect of these tools**: a `<FreeLabel _name="c">`
 composed without complaint on pylabview and was refused by NI's schema on grpc (`attribute '_name'
@@ -362,10 +372,36 @@ LabVIEW enforces the scope only when that link is there.
 
 **What the route writes now.** `scripts/pylv-add-to-class.py` writes the record as LabVIEW saved it
 in the fixtures: `VILB`, `LinkSaveFlag` 2, an empty `LinkSaveQualName`, a `LinkSavePathRef` with the
-owner's path relative to the file (`["", "Lib", "Lib.lvlib"]`), as the LAST record of the file's
+owner's path relative to the file (`["", "Lib", "Lib.lvlib"]`), as the FIRST record of the file's
 own list (`LVIN` for a VI, `LVCC` for a `.ctl`). It is equal to LabVIEW's for `Helper.vi` and
 `Mode.ctl` in both fixtures, library and class, and the file-route tests now compare it. The script
 answers `vilb` per file.
+
+**First, not last** (2026-12-14). Until that day the record went LAST. The fixtures could not tell
+the two apart: their lists hold the `VILB` alone. Counted over 600 randomly drawn VIs of LabVIEW
+2026's `vi.lib` (a pylabview extract of each), a list that holds the `VILB` beside other records
+has it first in 399 of 425, last in 20 (after `VIVI`s, e.g. `PID Gain Schedule.vi`:
+`VIVI VIVI VILB`) and in the middle in 6. An outside report on LabVIEW 2025 saw *Add > File...* write `VIPI VILB VICC` and the
+next save `VILB VIPI VICC`, and a list in its order load unbroken; whether LabVIEW cares where the
+record sits was not measured there or here. The route now writes LabVIEW's most frequent form.
+Checked that day with the branch build (`scripts/mcp_drive.py`, probe
+`C:\Temp\LVMCP_VilbFirst2_20261214`, a copy of §8b's): `HelperD.vi`, which calls `Inner.vi` and so
+holds a `VIVI`, added to `FA.lvlib` with `scope: "private"` on the file route, came out with
+`VILB` then `VIVI` in its list and stayed executable, and `CallerD.vi` outside the library was
+broken with "This VI cannot access the referenced item in private scope" - the scope is enforced
+with the record first.
+
+**LabVIEW's own ADD writes it after the existing records** (2026-12-15, `lvai_add_to_class
+route: "labview"` on `CounterLV.lvclass`, `C:\Temp\LVMCP_Branch_20261215\P26LV\ClassLV`): the
+member `Use Helper.vi`, which calls `Helper.vi`, came out of NI's `AddItem` and `Save All This
+Library.vi` as `VIVI VILB VICC` - the `VILB` behind the `VIVI` it had, and a `VICC` to the class's
+private data control that the file route does not write (LabVIEW's next save of the member adds it,
+as the route's note says). The same member on the file route (`Counter.lvclass`, same folder layout)
+reads `VILB VIVI`. That matches the outside report above: the add appends, a later save puts the
+`VILB` first, which is what `vi.lib`'s saved files show. Both members, and `Outside.vi` calling them
+from outside the class (its link list identical on both routes), are executable and compute 5 + 1 = 6,
+in 26.0 and in a project pinned to 20.0. So the file route writes the state after LabVIEW's NEXT
+save, not after its add; no load or run told the two apart.
 
 | probe `C:\Temp\LVMCP_Issue184_20261207`, LabVIEW 2026 | caller outside the library |
 |---|---|
@@ -374,6 +410,39 @@ answers `vilb` per file.
 
 Both members stayed executable. Not measured: a private CLASS member on the file route
 (`lvai_add_to_class` runs the same script, so it gets the record too).
+
+### 8c. LabVIEW's order of items: folders before files, digits as numbers (2026-12-14)
+
+The file routes (`lvai_add_to_library`, `lvai_add_to_class`, `lvai_move_to_folder`;
+`OwnerXmlEdit.InsertSorted`) put a new item where LabVIEW's save puts it. Until that day they
+compared names case-insensitively and ordinally, which upper-cases, and ignored the kind of item.
+
+**Measured** on the `.lvlib` and `.lvclass` files LabVIEW 2026 ships in `vi.lib` (1 382 containers
+of two or more items and no `NI.SortType` 3; census script in that day's session, not shipped):
+- a folder (an item with no `URL`) comes before every file in all 1 382;
+- in 6 containers a case-insensitive ordinal order and "a run of digits as one number" disagree,
+  and LabVIEW's file follows the second in all 6: `Assert 8-bit.vim` before `Assert 16-bit.vim`
+  (`NI_Bit Manipulation.lvlib`), `Get I8.vi` before `Get I16.vi` (`JSONtext.lvlib`),
+  `Async Write Ref I32.vi` before `Async Write Ref I64.vi` (`High Speed File Handle.lvclass`).
+  The ordinal compare filed `Get I16.vi` first, and the item's place differed from LabVIEW's.
+
+The rule (`LabViewNameOrder`): a `Friends List` first, then folders, then files; within each run,
+character by character, LOWERCASED, so `_` comes before every letter, and a run of digits
+compared as one number. Under `NI.SortType` 3 the author's order stands, and a new item goes
+last. The rule came from an outside report made on LabVIEW 2025 (1 294 of 1 296 containers there);
+the 2026 numbers above are our own. 443 of the 1 382 follow neither order; why was not read, so
+neither rule is a check for a whole existing file.
+
+**Checked against LabVIEW's own save, 2026-12-15** (`C:\Temp\LVMCP_Branch_20261215`): the same
+seven VIs (`Zeta`, `Step 10`, `alpha`, `Step 2`, `Beta 3`, `Step 1`, then `Aaa`) put into a new
+library, two into a folder `Internal`, once by the file routes of `lvai_create_library`,
+`lvai_move_to_folder` and `lvai_add_to_library`, once with the folder and the last add through
+LabVIEW (`route: "labview"`, LabVIEW saving the whole `.lvlib`). The two files are identical but for
+`NI.Lib.Icon`: the folder first, then `Aaa`, `alpha`, `Beta 3`, `Step 2`, `Step 10`. The icon
+differs only in the banner's fill colour, which LabVIEW picks with no rule read (§10).
+`lvai_create_library route: "labview"` creates the library through LabVIEW but adds its members by
+`lvai_add_to_library`'s default, the FILE route, once the project is closed - so that route alone
+is no comparison of the member order.
 
 ## 9. `lvai_remove_from_library` in the FILE (2026-12-06)
 
@@ -456,3 +525,63 @@ was LabVIEW's route only.
 **A class that joined a library is "moved", not "missing".** The close's `projectRewrite` read only
 `Type="VI"` members of the project's libraries (`LvClass.OwnedMemberPaths`), so two classes added
 to `ATM.lvlib` were reported as "went missing". `LVClass` items count now.
+
+## 11. `lvai_create_library` in the FILE (2026-12-14)
+
+**The lead.** An outside hand-over (LabVIEW 2025, files of format 25.0) said a new library is
+`<Library LVVersion>` with four properties and no item - `NI.Lib.Icon` (the default banner),
+`NI.Lib.SourceVersion` (the `LVVersion` in decimal), `NI.Lib.Version` `1.0.0.0`,
+`NI.LV.All.SourceOnly` `true` - and that a library written from these values is LabVIEW's byte for
+byte. Taken as a hypothesis and measured again on LabVIEW 2026.
+
+**Measured.** Five libraries made by LabVIEW 2026's own route (`Library.Create` + `Save`, this
+tool with `route: "labview"`), one per project kind: unpinned (26.0), pinned to 25.0 and to 20.0,
+and two with a two-line description (26.0 and 20.0). They are the fixtures in
+`tests/LabVIEWMCP.Tests/Fixtures/new-library`. All five: UTF-8 with a BOM, CRLF, one tab per level,
+no item, the properties in name order - `NI.Lib.Description` (only with a description, its line
+break written CRLF), `NI.Lib.Icon`, `NI.Lib.SourceVersion`, `NI.Lib.Version` `1.0.0.0`,
+`NI.LV.All.SourceOnly` `true`. The `LVVersion` is the project's pin (`20008000`, `25008000`) or the
+running version (`26008000`).
+
+**One claim did not hold: `NI.Lib.SourceVersion` is written only in the saving LabVIEW's OWN
+version.** The two 26.0 libraries carry `637566976` (`0x26008000`); the three saved for 25.0 and
+20.0 have no `NI.Lib.SourceVersion` at all. The hand-over's 25.0 files were LabVIEW 2025 saving
+in its own version, where it is there. The route writes it when the version it writes is the
+running LabVIEW's, and leaves it out otherwise.
+
+**The icon held.** Each decodes (`OwnerIconProperty.Decode`) to a 12-row banner: palette index 255
+on rows 0 and 11 and columns 0 and 31, one fill inside, index 0 below, the mask opaque on the 12
+rows, the 1-bit image the frame alone, the 8-bit colours LabVIEW's table; the blob's version is the
+file's `LVVersion`, its zlib stream level 6 (`789c`). The five fills were 5, 61, 11, 120 and 185 -
+a different one for each library of one session; the hand-over's count adds 21. Which LabVIEW
+picks was not read, so the route picks one of the six from the library's file name (FNV-1a,
+`NewLibraryFile.FillFor`) - ours, stable for a name. The 2 496 inflated bytes depend on the fill
+alone (the version sits outside the stream), and LabVIEW's stream is standard zlib at level 6
+(`zlib.compress(data, 6)` reproduced it in every file tried); .NET's `ZLibStream` writes another
+valid stream. So the six level-6 streams are stored (`NewLibraryFile.BannerStreams`, each
+inflated to the banner by a test) and `NewLibraryFile.IconText` wraps one in the version.
+
+**Byte for byte.** For LabVIEW's fill, `NewLibraryFile.Compose` with our icon text (+
+`OwnerXmlEdit.SetDescription` for the two described ones) gives each of the five files exactly
+(`NewLibraryFileTests`).
+
+**The route** (`LibraryCreateTools.CreateInFileAsync`): refused before anything is written where
+LabVIEW holds the project - a Project Explorer of its file name, or the active project
+(`projectInMemory`) - and then LabVIEW's route runs (`fileRouteSkipped`), or with `route: "file"`
+nothing does (`fileRouteRefused`). Otherwise: the version (pin, else the running LabVIEW; neither
+is `versionUnknown`), the library written with `FileMode.CreateNew`, the `<Item Type="Library">`
+line before `Dependencies` (`LvClass.AddLibraryToProject`, as LabVIEW's route did; the library is
+taken away again if the project cannot be edited), members through `lvai_add_to_library` - its file
+route for `.vi`/`.ctl`, LabVIEW's for a class, after which the project is closed - and the same
+read-back as LabVIEW's route plus `iconDecodes`. No LabVIEW is needed with a pinned project.
+
+**In LabVIEW 2026** (2026-12-14, the branch build driven by `scripts/mcp_drive.py`): two libraries
+written by this route, one in a project pinned to 20.0 and one unpinned, each given a member
+(`Double.vi`, generated beside it) through `lvai_add_to_library`'s file route - LabVIEW 2026 was
+not called for either. `lvai_exec_state` read both members executable, and both ran: `Value` 21
+gave 42, -1 gave error 5000 with the source `Filed F.lvlib:Double.vi`, the member's qualified name,
+so LabVIEW loaded it as the library's member. LabVIEW then saved the 20.0 library itself (the
+description, unchanged, through `lvai_set_class_description route=labview`): every line came back
+byte for byte, `LVVersion="20008000"` and no `NI.Lib.SourceVersion` kept - all but the icon, whose
+image LabVIEW re-encoded to the same 2 496 bytes in its own zlib stream (that build still
+compressed with .NET; the stored streams above came from this finding).

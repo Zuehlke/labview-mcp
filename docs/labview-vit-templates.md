@@ -543,7 +543,12 @@ TODO: the row's pointer is a heap `TypeID(n)`, and **that numbering is not the V
 and not its `Index` either** - measured, all three disagree on this file (`FlatTypeID` runs 0..43,
 the `Index` table reaches 89, the heap cites 76 and 84). Repointing the type means knowing which of
 those the heap indexes, and writing a repair against a guessed numbering is exactly the
-"plausible fixture" failure this repository has shipped three times. The next measurement is a
+"plausible fixture" failure this repository has shipped three times. **The numbering is known
+since** (stated here 2026-12-14; the reader and the composer have used it since 2026-10): a heap
+`TypeID(n)` is the consolidated (`TopLevel`) index `IndexShift + n - 1`, `IndexShift` from `DTHP`'s
+`TypeDescSlice`, and `TopLevel` names the flat type - `lvheap.Bundle.flat_of_heap`,
+`docs/typedef-disconnect.md` §10a. So the numbering no longer blocks the repair; the repair itself
+is still not written. The next measurement is a
 controlled pair: generate one VI whose payload type DIFFERS from the placeholder's, fix it by hand
 as above, and diff - two examples pin the mapping where one cannot.
 
@@ -942,6 +947,16 @@ an input. A helper script that wrote it existed for about an hour and was
 deleted: it changed nothing the wire does not do, and its only durable effect
 would have been to look like progress. `regFlags` moves too (`1` ->
 `-2147483647`), also LabVIEW's.
+
+**What `regFlags`' bits are** (2026-12-14, partly). An outside report on LabVIEW 2025 read bit
+`0x1` as the event case's "Lock panel (defer processing of user action) until this event case
+completes" - set by default, cleared on one Value Change case by unticking it in Edit Events, `0`
+on a Timeout case - and the top bit `0x80000000` as set on at most one case of a structure,
+meaning unread. `-2147483647` above is `0x80000001`: the lock bit plus that top bit. Not measured
+here; what agrees with it is the composer's harvest from LabVIEW's own files
+(`parts/static-events.json` `regFlagsSeen`): `0x1` on 208 events, `0x80000001` on 38, `0` on 10,
+`0x80000000` on 4, `0x104` on 1 - the low bit on 246 of 261. The composer writes the harvested
+value per event, so a composed case locks the panel as LabVIEW's default does.
 
 **Bit 15 on the dynamic terminal is the readable tell** - `0x008040` wired
 against `0x000040` shown-but-not - so whether the gesture has been done is a

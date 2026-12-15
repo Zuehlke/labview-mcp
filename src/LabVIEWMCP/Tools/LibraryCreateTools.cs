@@ -35,13 +35,16 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
     [McpServerTool(Name = "lvai_create_library", Destructive = true, OpenWorld = true,
                    Title = "Create a LabVIEW library (.lvlib)")]
     [Description("""
-        Library: creates a NEW .lvlib through NI's VI Server, lists it in the project at target
-        level, and optionally sets its description and adds existing VIs, classes or controls (via
-        lvai_add_to_library; their loose project entries are removed, `looseEntriesRemoved`). An
-        existing library is refused (fill it with lvai_add_to_library). projectPath is required:
-        opened and made active, then CLOSED before the .lvproj entry is written. A description
-        outside Windows-1252 is refused before anything is created. Verified from the saved files.
-        The icon is a separate call: lvai_set_owner_icon, project closed.
+        Library: creates a NEW .lvlib, lists it in the project at target level, and optionally
+        sets its description and adds existing VIs, classes or controls (via lvai_add_to_library;
+        their loose project entries are removed, `looseEntriesRemoved`). By default the FILE route:
+        the library and the project entry written with no LabVIEW, as LabVIEW 2026 writes them, in
+        the project's pinned save version (`route: "file"`, docs/library-creation.md §10).
+        LabVIEW's route (NI's Library.Create, project opened and made active, then CLOSED before
+        the .lvproj entry is written) where LabVIEW holds the project (`fileRouteSkipped`). An
+        existing library is refused (fill it with lvai_add_to_library). A description outside
+        Windows-1252 is refused before anything is created. Verified from the saved files. The
+        icon is LabVIEW's default banner; another is lvai_set_owner_icon.
         """)]
     public async Task<string> CreateLibraryAsync(
         [Description("Absolute path of the new .lvlib, e.g. C:\\p\\Utils\\Utils.lvlib. Its folder is created if missing")]
@@ -57,10 +60,12 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         string? itemsJson = null,
         [Description("Local budget in seconds, per LabVIEW step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default,
+        [Description(CreateRouteDescription)] string? route = null) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_create_library", async () =>
         {
             // ---- everything that needs no LabVIEW, first ----
+            if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (string.IsNullOrWhiteSpace(libraryPath) || !Path.IsPathRooted(libraryPath))
                 return Json.Error("badArguments", "libraryPath must be an absolute path to a .lvlib.",
                     new { libraryPath });
@@ -83,6 +88,19 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
                 {
                     return Json.Error("badArguments", $"itemsJson is not a JSON array: {e.Message}", new { itemsJson });
                 }
+            }
+
+            JsonObject? skipped = null;
+            if (!InPlaceEditTools.LabViewOnly(route))
+            {
+                var (inFile, why, detail) = await CreateInFileAsync(library, project, description, itemsJson,
+                                                                    timeoutSeconds, ct);
+                if (inFile is not null) return inFile;
+                if (fileOnly)
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not take this library ({why}): {detail}. Nothing was written. " +
+                        "Omit route to let LabVIEW do it.", new { libraryPath = library, reason = why });
+                skipped = new JsonObject { ["reason"] = why, ["detail"] = detail };
             }
 
             // Another open project holding a library of this name: AddItem of a class answers
@@ -201,7 +219,9 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             {
                 ["ok"] = ok,
                 ["libraryPath"] = library,
+                ["route"] = OwnerDescriptionTools.LabViewRoute,
             };
+            if (skipped is not null) answer["fileRouteSkipped"] = skipped;
             // The ATM build of 2026-12-11 read only this top level: the inner step named the eight
             // test VIs it left broken, and `ok: true` hid them (LibraryTools.ClassCallersLeftBroken).
             LibraryTools.AddCallersLeftBroken(answer,
@@ -232,6 +252,186 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
                 answer[key] = value?.DeepClone();
             return answer.ToJsonString(Indented);
         }));
+
+    internal const string CreateRouteDescription = """
+        Omit it: the FILE route - the .lvlib and the project entry written with no LabVIEW, in the
+        project's pinned save version; LabVIEW's route where LabVIEW holds the project, and the
+        answer says why (`fileRouteSkipped`). "file": that route only, refused where it does not
+        fit. "labview": NI's Library.Create and Save, as before 2026-12-14
+        """;
+
+    /// <summary>For tests: whether LabVIEW holds the project (a reason) in place of the live reading.</summary>
+    internal static Func<string, Task<string?>>? ProjectHeldOverride { get; set; }
+
+    /// <summary>
+    /// Whether LabVIEW holds <paramref name="project"/>: a Project Explorer of its name, or the
+    /// active project. A held project's next save writes LabVIEW's copy over our entry.
+    /// </summary>
+    private async Task<string?> ProjectHeldAsync(string project, int timeoutSeconds, CancellationToken ct)
+    {
+        if (ProjectHeldOverride is not null) return await ProjectHeldOverride(project);
+        if (LabViewCom.NotReady() is not null) return null;
+        if (OpenProjects.WindowOpen(project))
+            return $"LabVIEW shows a Project Explorer of '{Path.GetFileName(project)}'";
+        var (active, _, path) = await new ActionTools(connection).ProjectIsActiveAsync(Math.Min(timeoutSeconds, 60), ct);
+        return active is true && path is { Length: > 0 } &&
+               string.Equals(Path.GetFullPath(path), project, StringComparison.OrdinalIgnoreCase)
+            ? $"'{project}' is LabVIEW's active project"
+            : null;
+    }
+
+    /// <summary>
+    /// THE FILE ROUTE (2026-12-14, docs/library-creation.md §10): the library LabVIEW 2026's
+    /// Library.Create and Save write (<see cref="NewLibraryFile"/>), in the project's pinned save
+    /// version, and the project's entry, with no LabVIEW; members through lvai_add_to_library,
+    /// whose own route decides. Answers (null, kind, detail) where it does not fit, nothing written.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> CreateInFileAsync(
+        string library, string project, string? description, string? itemsJson, int timeoutSeconds,
+        CancellationToken ct)
+    {
+        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
+        if (await ProjectHeldAsync(project, timeoutSeconds, ct) is { } held)
+            return (null, "projectInMemory", held);
+
+        // THE VERSION: the project's pin, else the running LabVIEW's. SourceVersion only in the
+        // running version - LabVIEW 2026 left it out of every library it saved for 25.0 or 20.0.
+        var pin = SaveVersions.Pinned(project);
+        LabViewVersionStamp.Resolution? running = null;
+        try { running = LabViewVersionStamp.Resolve(PortOf(connection)); }
+        catch (LabViewVersionStamp.UnknownVersionException) { }
+        string? stamp = pin is not null ? NewLibraryFile.StampFor(pin) : running?.Stamp;
+        if (stamp is null)
+            return (null, "versionUnknown", pin is not null
+                ? $"the project pins '{pin}', which is no version this route can stamp"
+                : "the project pins no save version and no running LabVIEW names one");
+        var sourceVersion = running is not null && string.Equals(running.Stamp, stamp, StringComparison.Ordinal);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(library)!);
+        var bytes = NewLibraryFile.Bytes(Path.GetFileName(library), stamp, sourceVersion, description);
+        try
+        {
+            await using var file = new FileStream(library, FileMode.CreateNew, FileAccess.Write);
+            await file.WriteAsync(bytes, ct);
+        }
+        catch (IOException e) when (File.Exists(library))
+        {
+            return (null, "libraryExists", e.Message);
+        }
+
+        bool entryAdded;
+        try
+        {
+            entryAdded = LvClass.AddLibraryToProject(project, Path.GetFileName(library),
+                                                     LvClass.RelativeUrl(project, library));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Xml.XmlException)
+        {
+            File.Delete(library);
+            return (null, "projectEntryNotWritten", $"the project could not be edited ({e.Message}); the library was taken away again");
+        }
+
+        var steps = new JsonArray
+        {
+            new JsonObject
+            {
+                ["step"] = "createLibrary",
+                ["lvVersion"] = stamp,
+                ["saveVersion"] = pin,
+                ["sourceVersionWritten"] = sourceVersion,
+                ["runningLabVIEW"] = running?.Stamp,
+                ["iconFill"] = NewLibraryFile.FillFor(Path.GetFileName(library)),
+            },
+            new JsonObject { ["step"] = "projectEntry", ["added"] = entryAdded },
+        };
+
+        // ---- members, through lvai_add_to_library: its file route for .vi/.ctl, LabVIEW's for a class
+        JsonObject? filled = null;
+        var looseRemoved = new JsonArray();
+        var looseLeft = new JsonArray();
+        if (itemsJson is { Length: > 0 })
+        {
+            var add = await new LibraryTools(connection).AddToLibraryAsync(
+                library, itemsJson, folder: null, projectPath: project, timeoutSeconds: timeoutSeconds,
+                backend: BackendRoute.Current, ct: ct);
+            filled = Read(add) as JsonObject;
+            steps.Add(new JsonObject { ["step"] = "addMembers", ["answer"] = filled?.DeepClone() });
+            if ((string?)filled?["route"] == OwnerDescriptionTools.LabViewRoute)
+            {
+                // LabVIEW's route opened the project: close it before the .lvproj is edited again
+                var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+                    projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+                steps.Add(new JsonObject { ["step"] = "closeProjectAfterMembers", ["answer"] = Read(closed) });
+            }
+            // The members step's file route drops the members' own entries itself, from any folder
+            // (`projectEntriesDropped`, full paths). The branch test of 2026-12-15 read
+            // `looseEntriesRemoved: []` here although six entries had left the folder "Order".
+            foreach (var name in EntriesDroppedByMembers(filled)) looseRemoved.Add(name);
+            var loose = (filled?["projectEntriesToRemove"] as JsonArray)?
+                .Select(n => n?.GetValue<string>()).OfType<string>().ToList() ?? [];
+            foreach (var name in RemoveLooseEntries(project, LooseAtTarget(project, loose))) looseRemoved.Add(name);
+            foreach (var name in LooseAtTarget(project, loose)) looseLeft.Add(name);
+        }
+
+        var verify = Verify(library, project, description, filled);
+        try
+        {
+            var text = System.Xml.Linq.XDocument.Load(library).Root?.Elements("Property")
+                .FirstOrDefault(p => (string?)p.Attribute("Name") == OwnerXmlEdit.IconProperty)?.Value;
+            verify["iconDecodes"] = text is not null && OwnerIconProperty.Decode(text).Version == OwnerIconProperty.Version(stamp);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Xml.XmlException)
+        {
+            verify["iconDecodes"] = false;
+        }
+        var ok = verify["libraryOnDisk"]!.GetValue<bool>() && verify["listedInProject"]!.GetValue<bool>()
+                 && verify["descriptionMatches"]?.GetValue<bool>() is not false
+                 && verify["iconDecodes"]!.GetValue<bool>()
+                 && (filled is null || filled["ok"]?.GetValue<bool>() is true);
+        var answer = new JsonObject
+        {
+            ["ok"] = ok,
+            ["libraryPath"] = library,
+            ["route"] = OwnerDescriptionTools.FileRoute,
+        };
+        LibraryTools.AddCallersLeftBroken(answer,
+            (filled?["callersLeftBroken"] as JsonArray)?.Select(n => n?.GetValue<string>())
+                .OfType<string>().ToList() ?? []);
+        LibraryTools.AddCallersLeftUnrelinked(answer,
+            (filled?["callersLeftUnrelinked"] as JsonArray)?.Select(n => n?.GetValue<string>())
+                .OfType<string>().ToList() ?? []);
+        foreach (var (key, value) in new JsonObject
+        {
+            ["projectPath"] = project,
+            ["projectEntryAdded"] = entryAdded,
+            ["lvVersion"] = stamp,
+            ["saveVersion"] = pin,
+            ["looseEntriesRemoved"] = looseRemoved,
+            ["looseEntriesLeft"] = looseLeft,
+            ["projectLeftOpen"] = false,
+            ["verify"] = verify,
+            ["steps"] = Json.SlimSteps(steps, keep: !ok),
+            ["note"] = ok
+                ? "Written with no LabVIEW, as LabVIEW 2026's Library.Create and Save write it" +
+                  (pin is not null ? $", in the project's pinned save version {pin}" : "") +
+                  ", listed in the project, read back from the files. Its icon is LabVIEW's default " +
+                  "banner; another is lvai_set_owner_icon. Check members with lvai_exec_state."
+                : "Something did not read back - `verify` names it, `steps` has every sub-answer.",
+        })
+            answer[key] = value?.DeepClone();
+        return (answer.ToJsonString(Indented), null, null);
+    }
+
+    /// <summary>The connection's port, or null where there is none (a test's null connection).</summary>
+    private static int? PortOf(LvaiConnection? connection) => connection?.Port;
+
+    /// <summary>
+    /// The file names of the project entries the members step's FILE route dropped itself
+    /// (`projectEntriesDropped`, full paths) - entries in a folder included.
+    /// </summary>
+    internal static IEnumerable<string> EntriesDroppedByMembers(JsonObject? filled) =>
+        (filled?["projectEntriesDropped"] as JsonArray)?
+            .Select(n => n?.GetValue<string>()).OfType<string>().Select(Path.GetFileName).OfType<string>() ?? [];
 
     /// <summary>The names of <paramref name="names"/> listed DIRECTLY under My Computer, any item kind.</summary>
     internal static HashSet<string> LooseAtTarget(string project, IReadOnlyCollection<string> names)

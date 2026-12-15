@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tools;
 using LabVIEWMcp.Tests.Support;
 using Xunit;
 
@@ -197,6 +198,46 @@ public sealed class ReaderTypedefDriftTests
             Assert.Equal("uint16{Off,Stop}", (string?)mode.Attribute("type"));
             Assert.EndsWith(@"F\5CMode.ctl", (string?)mode.Attribute("ctl"));
             Assert.Equal("drift", Findings(text)["Mode.ctl"]);
+            // the copy the VI saved, which LabVIEW keeps for a VI disconnected from the .ctl
+            Assert.Contains("name=\"Mode.ctl\" status=\"drift\"", text);
+            Assert.Matches("<\\?lvmcp typedef name=\"Mode.ctl\"[^?]* embedded=\"uint16\\{Off,Voltage,Current\\}\"", text);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// The run route's panel carries the saved copy beside the .ctl's type (2026-12-15): the branch
+    /// test named a disconnected user's value by the .ctl's items alone and took it for a follower.
+    /// </summary>
+    [Fact]
+    public async Task The_panel_of_a_drifted_enum_carries_the_saved_copy_beside_the_ctl_type()
+    {
+        if (AixmlComposer.Locate(out _) is not { } setup) return;
+        var folder = Path.Combine(Path.GetTempPath(), "typedef-panel-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(Path.Combine(folder, "F"));
+        try
+        {
+            var fixtures = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures");
+            var vi = Path.Combine(folder, "F", "Mode Name.vi");
+            var ctl = Path.Combine(folder, "F", "Mode.ctl");
+            File.Copy(Path.Combine(fixtures, "bind-typedef", "composed", "F", "Mode Name.vi"), vi);
+            File.Copy(Path.Combine(fixtures, "reader", "issue136-enum", "Mode.ctl"), ctl);
+            // the .ctl changed after the VI was saved: the by-date check reads it
+            File.SetLastWriteTimeUtc(vi, Built);
+            File.SetLastWriteTimeUtc(ctl, Built.AddMinutes(10));
+
+            var (panel, problem) = await AixmlComposer.ReadPanelAsync(setup, vi, 300, default);
+            Assert.True(panel is not null, problem);
+            var mode = panel!.Single(i => i.Name == "Mode");
+            Assert.Equal("uint16{Off,Stop}", mode.Type);
+            Assert.Equal("uint16{Off,Voltage,Current}", mode.EmbeddedType);
+
+            var entry = RunTools.TypedefDriftEntry(mode, "2");
+            Assert.Equal("Current", (string?)entry["valueIfDisconnected"]);
+            Assert.Equal("uint16{Off,Voltage,Current}", (string?)entry["typeSaved"]);
         }
         finally
         {

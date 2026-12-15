@@ -242,6 +242,17 @@ things went wrong, each handled now:
   (LabVIEW's own 2025 save of the crashing VI, the control), both linking `..\Sensor\Sensor.lvclass`.
   If the control aborts too, the composer's file is not what LabVIEW 2025 fails on.
 
+  **The run in a class link record narrows with the format** (an outside report on LabVIEW 2025,
+  2026-12-14): after the cache string's padding, before the id count, 8 bytes in 20.0 to 25.0, 4 in
+  16.0 to 19.0, none in 9.0 to 15.0. pylabview writes that run from the file's version, not the
+  composer: `LVlinkinfo.py` (`parseUDClassAPILinkTail`/`prepareUDClassAPILinkTail`) reads and writes
+  the ancestor list and the tail byte from 16 on, and the hierarchy list from 20 on - the same two
+  boundaries. Checked that day with the branch build in LabVIEW 2026: `Caller.vi`, a dynamic dispatch
+  call of `Motor.lvclass:Read Speed.vi` on a class constant (`DyOM`, `FPPI`, `DDPI`), composed into
+  projects pinned to 19.0 and to 15.0, came out as 19.0 and 15.0 files, executable, and ran
+  (`C:\Temp\LVMCP_ClassVer_20261214\pin19`, `pin15`). Not checked: loading them in LabVIEW 2019
+  or 2015 itself - only 2026 is installed here.
+
   **A class on the FRONT PANEL was left out of that layout until 2026-11-30 (issue #169).** The
   older-layout branch of `write_class_links` returned after the `DyOM`s and the class constants'
   `FPPI`s, before the front-panel links, so every class-typed control and indicator of a file for a
@@ -253,8 +264,14 @@ things went wrong, each handled now:
   same as in the 2026 file), and **no `DDPI`** - the 2026 file has both. That is what the branch
   writes since; the pinned VI then composed as a 25.0 file with execState 1 in LabVIEW 2026
   (`ComposerFrontPanelClassOlderTests`). LabVIEW's save also wrote `APILinkLibVersion` 1.0.0.0
-  where the class is 1.0.0.1; the composer keeps the class's version, as for the `DyOM`s, which
-  loaded that way before. Not measured: a `TCPI` (a class flowing into a STATIC call declared with
+  where the class is 1.0.0.1; the composer kept the class's version, as for the `DyOM`s, which
+  loaded that way before. **1.0.0.0 was the class's `NI.LVClass.LowestCompatibleVersion`, and that
+  is what every class link record holds** (2026-12-14): over LabVIEW 2026's `vi.lib`, the `DyOM`,
+  `FPPI`, `DDPI` and `TCPI` records naming a class whose two versions differ (AppBuilder's
+  `AB_Build.lvclass` 1.0.0.60 / 1.0.0.45 and kin) hold the lowest compatible version in 93 of 93.
+  The composer writes it since (`_class_version`, `NI.Lib.Version` where the class has none). A
+  caller of `Motor.lvclass:Read Speed.vi` (class 1.0.0.1, lowest compatible 1.0.0.0) composed with
+  `1.0.0.0` in all five records and ran (`C:\Temp\LVMCP_ClassVer_20261214`). Not measured: a `TCPI` (a class flowing into a STATIC call declared with
   an ancestor), which the older branch still does not write, and a load in LabVIEW 2025 itself.
 
   **The user's third test answered that, and moved the question from the FILE to the RENDER.**
@@ -2013,8 +2030,9 @@ are. Re-run over the same 865 VIs, the cache still untouched:
   current files a cluster's REFNUM (4 bytes, written empty), an EMPTY variant (20 fixed bytes after
   the version word, written empty; a variant holding data stays undecoded), a PICTURE
   (length-prefixed) and a numeric with a UNIT now decode - `double{m}`, `double{m^-3 kg}`, the unit
-  as `PhysUnit Val1` = base (2 s, 3 m, 4 kg; others unmeasured and left undecoded) and `Val2` = a
-  signed 16-bit exponent.
+  as `PhysUnit Val1` = base (2 s, 3 m, 4 kg; others unmeasured and left undecoded until
+  2026-12-14, now all nine - see "A numeric WITH A PHYSICAL UNIT") and `Val2` = a signed 16-bit
+  exponent.
 - **String bytes are Windows-1252**, the station's code page, not MacRoman: NI writes byte 0xD1 as
   `Ñ` and 0xFF as `ÿ`, cp1252's own characters occur, and the five undefined bytes appear as
   U+0081/8D/8F/90/9D. `lvheap.value_text`/`value_bytes` hold the rule, and the COMPOSER uses
@@ -2067,7 +2085,12 @@ parts), and an unsigned value at 2^31 or more as its 32-bit two's complement: La
 of `4294967295` on a uint32 ring is `FF` (the fixture below). Written as 8 bytes it left the VI
 broken, `Error 47 Unknown heap` in NI's export. A value beyond 32 bits, or a non-integer one, is
 refused by name. The reader read `FF` on a uint32 ring as 255 and on an int16 ring as 255; it
-reads the integer by its own width now and then in the type's.
+reads the integer by its own width now and then in the type's. **Still refused, and what LabVIEW
+writes for them** (an outside report on LabVIEW 2025, 2026-12-14, not measured here): a SGL or DBL
+ring's item values are the whole IEEE bytes (`3e4481d5e4f53e6c` is 9.5493951901e-09), and an
+unsigned ring's value is its bit pattern at the ring's width; no U64 ring was in its sample. Before
+format 10.0 there is no `ringSparseValues` - the composer writes 15.0 at the oldest, so that form
+never arises.
 
 `PylabviewRingTextTests` pins the reader to `Fixtures/reader/ring-cp1252/Ring CP1252.vi`, generated
 by NI's converter and SAVED BY LABVIEW, and checks the composer by a round trip through that
@@ -2147,6 +2170,12 @@ reader took 0.73 s and 1.30 s per run, against 0.09 s and 0.10 s inside LabVIEW 
   path held before, so a VI saved a hundred times leaves one file.
 - A changed VI is a miss, and so is every entry once the reader or pylabview changes. What is cached
   is only what the reader reads from those bytes, so it is as current as reading it again.
+- **A bound typedef's `.ctl` is read too**, and its change leaves the VI's bytes as they were. Each
+  item with a `ctl=` keeps that file's hash; a hit whose `.ctl` changed since, or went away, is a
+  miss (since 2026-12-15). Until then the list said "the bytes are all the reader reads", and
+  `lvai_run_vi_and_read_values` refused an enum item the typedef had GAINED as
+  `inputNotConvertible`, from the entry made before the `.ctl` changed - the reader itself reads a
+  `.ctl` newer than the VI.
 - Deleting `<cache root>\panels` is always safe: it refills on the next run.
 
 **A composed helper is rebuilt by CONTENT as well as by timestamp.** Its `.parts` stamp carries a
@@ -3696,7 +3725,23 @@ event functions, Cast Unit Bases) carried the unit into the palette sweep's wire
 `type_tree` writes `double{...}` (and `single`, `int32`, `int16`) as the `Unit` type with one
 `PhysUnit` per base - `Val1` the base (2 s, 3 m, 4 kg, 6 temperature, as the reader reads them),
 `Val2` the exponent as a u16 - and only for bases the reader has measured; anything else stays
-refused. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
+refused. **All nine SI base units since 2026-12-14**: 0 `rad`, 1 `sr`, 2 `s`, 3 `m`, 4 `kg`, 5 `A`,
+6 temperature, 7 `mol`, 8 `cd`. Until that day only 2, 3, 4 and 6 were known, and a unit on any
+other base was refused by the composer and read as unknown. The order is LabVIEW 2026's own: its
+string table `resource\lvstring.rsc` lists radian, steradian, second, meter, kilogram, ampere,
+kelvin, mole, candela, which agrees with the four bases measured before, and an outside report on
+LabVIEW 2025 gives the same nine. Checked through the branch build (`C:\Temp\LVMCP_Units_20261214`):
+controls of `double{A}`, `{mol}`, `{cd}`, `{rad}`, `{sr}` and `{s}`, Multiply into `double{s A}`
+and Divide into `double{s^-1 mol}` composed executable, ran (2 A x 7 s = 14, 3 mol / 7 s =
+0.4286), and read back as written. Until 2026-12-15 this said "that LabVIEW draws the label for
+these five as the composer writes it (`UNIT_SYMBOL`) was not looked at". **LabVIEW itself confirms
+the base of each** (`C:\Temp\LVMCP_Branch_20261215\P26\Units`, in 26.0 and 20.0): its
+`Unit Label.Text` reads `A`, `s`, `mol`, `cd`, `rad`, `sr`; and a running VI that WRITES a unit
+label onto each control was let through for the matching prefixed unit (`mA` on `double{A}`,
+`msr` on `double{sr}`, ...) and refused with error 1128 both for `kg` and for the NEIGHBOUR's unit
+(`ms` on `double{A}`, `msr` on `double{rad}`, `mA` on `double{sr}`, ...). LabVIEW checks such a
+write against the type's base, so the base ids are LabVIEW's own, not only consistent between our
+composer and reader. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
 `double{m^2}`, `double{m^-3 kg}`, `double{Cdeg}`, `double{s}`, `double{m s^-1}` through Multiply and
 Divide, executable, `area` 6 for 2 m x 3 m and `speed` 1.333 for 2 m / 1.5 s; NI's `Numeric with
 Units.vi` read and composed again loads executable.

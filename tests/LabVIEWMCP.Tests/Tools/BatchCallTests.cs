@@ -70,6 +70,37 @@ public sealed class BatchCallTests
         Assert.Equal("opaque", run["valueDetails"]!["wave"]!["problem"]!.GetValue<string>());
     }
 
+    /// <summary>A value of a drifted typedef keeps its note in a batch run (2026-12-15).</summary>
+    [Fact]
+    public void AValueOfADriftedTypedefKeepsItsNote()
+    {
+        var run = RunBatch.CompactRun(0, Obj("{}"), Obj("""
+            {"errorCode":0,"typedefDrift":{"note":"n"},"values":{
+              "Mode out":{"type":"EW","value":"Max","typedefDrift":{"valueIfDisconnected":"2 - no item of the saved copy"}}}}
+            """));
+
+        Assert.Null(run["values"]!["Mode out"]);
+        Assert.Equal("Max", run["valueDetails"]!["Mode out"]!["value"]!.GetValue<string>());
+        Assert.Equal("n", run["typedefDrift"]!["note"]!.GetValue<string>());
+
+        // the same drift in every run is said once, above the runs
+        var second = RunBatch.CompactRun(1, Obj("{}"), Obj("""{"errorCode":0,"typedefDrift":{"note":"n"},"values":{}}"""));
+        var answer = RunBatch.Answer(@"C:\x\u.vi", 2, [run, second], null, 5);
+        Assert.Equal("n", answer["typedefDrift"]!["note"]!.GetValue<string>());
+        Assert.All(answer["runs"]!.AsArray(), r => Assert.Null(r!["typedefDrift"]));
+    }
+
+    [Fact]
+    public void AValueWithAUnitKeepsItsUnit()
+    {
+        var run = RunBatch.CompactRun(0, Obj("{}"), Obj("""
+            {"errorCode":0,"values":{"charge":{"type":"DBL","value":14,"unit":"s A"},"n":{"type":"I32","value":3}}}
+            """));
+        Assert.Equal(3, run["values"]!["n"]!.GetValue<int>());
+        Assert.Equal(14, run["valueDetails"]!["charge"]!["value"]!.GetValue<int>());
+        Assert.Equal("s A", run["valueDetails"]!["charge"]!["unit"]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("""{"ok":false,"errorKind":"inputNotSet","error":"refused"}""")]
     [InlineData("""{"errorCode":0,"helperFailed":true,"helperErrorCode":1055,"values":{}}""")]

@@ -122,6 +122,26 @@ internal static class OpenProjects
     }
 
     /// <summary>
+    /// Whether the IDE shows a Project Explorer of <paramref name="targetProject"/>'s file name -
+    /// read from the window titles, no LabVIEW call. A same-named project elsewhere counts too:
+    /// the titles cannot tell the two apart, and a file route must not edit a project LabVIEW may hold.
+    /// </summary>
+    internal static bool WindowOpen(string targetProject)
+    {
+        try
+        {
+            var name = System.IO.Path.GetFileName(targetProject);
+            return FromTitles(LabViewState.Take(Win32LabViewMachine.Instance).Windows.Select(w => w.Window.Title))
+                .Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// The refusal for a library call whose library name another open project holds, or null.
     /// Read from outside: no LabVIEW call, nothing changed.
     /// </summary>

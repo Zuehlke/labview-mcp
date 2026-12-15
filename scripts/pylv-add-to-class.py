@@ -82,8 +82,10 @@ def link_target(ref, own_path):
 
 def add_vilb(main, own_path, owner_path):
     """The added file's link to its owner FILE, as LabVIEW's save writes it: VILB, LinkSaveFlag 2,
-    an empty qualified name, the owner's path relative to the file ("" leaves the file), the LAST
-    record of the file's own link list (LVIN for a VI, LVCC for a .ctl). Without it LabVIEW does
+    an empty qualified name, the owner's path relative to the file ("" leaves the file), the FIRST
+    record of the file's own link list (LVIN for a VI, LVCC for a .ctl): in LabVIEW 2026's vi.lib
+    it is first in 399 of 425 lists that hold other records too, last in 20 (2026-12-14; this
+    wrote it last until then, which equals first in a list holding nothing else). Without it LabVIEW does
     not enforce the owner's access scope: a caller outside the library called a PRIVATE member and
     stayed executable, where LabVIEW's route gave "This VI cannot access the referenced item in
     private scope" (issue #184, 2026-12-07). Returns whether the record was written."""
@@ -92,7 +94,8 @@ def add_vilb(main, own_path, owner_path):
     if lst is None or any(rec.tag == "VILB" for rec in lst):
         return False
     kind, comps = resolve.link_ref(own_path, owner_path)
-    rec = ET.SubElement(lst, "VILB", {"LinkSaveFlag": "2"})
+    rec = ET.Element("VILB", {"LinkSaveFlag": "2"})
+    lst.insert(0, rec)
     ET.SubElement(rec, "LinkSaveQualName")
     ref = ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": kind})
     for c in comps:

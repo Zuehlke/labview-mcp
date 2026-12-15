@@ -421,7 +421,14 @@ internal static class AixmlComposer
     /// <paramref name="InputType"/> is the type a value written INTO it converts by, where that
     /// differs (<see cref="RingInputType"/>); <see cref="SetType"/> picks it.
     /// </summary>
-    internal sealed record PanelItem(string Name, string Type, bool Indicator, string? InputType = null)
+    /// <param name="Ctl">The typedef .ctl a bound instance names (the reader's `ctl=`), whose current
+    /// type the reader read: a change of that file changes this item (PanelCache checks it).</param>
+    /// <param name="EmbeddedType">Where <paramref name="Ctl"/> defines a type other than the copy the VI
+    /// saved (the reader's `typedef ... status="drift"`): that saved copy's type. LabVIEW uses the
+    /// .ctl's type for a VI that still follows it and keeps this one for a VI DISCONNECTED from it -
+    /// run while the .ctl was a Control (2026-12-15). The file does not say which.</param>
+    internal sealed record PanelItem(string Name, string Type, bool Indicator, string? InputType = null, string? Ctl = null,
+                                     string? EmbeddedType = null)
     {
         internal string SetType => InputType ?? Type;
     }
@@ -471,8 +478,10 @@ internal static class AixmlComposer
         // the panel's types come from the reader, which resolves typedef links in the LabVIEW in
         // use - so that LabVIEW is part of the entry (since 2026-12-07, after issue #178)
         // `|ring` since 2026-12-08: entries made before that day carry a ring's bare integer type
+        // `|ctl` since 2026-12-15: entries made before that day did not watch the typedefs they read
+        // `|drift` the same day: entries before it carry no EmbeddedType
         var stamp = AixmlExportStore.ReaderStamp() is { } reader
-            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring"
+            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring|ctl|drift"
             : null;
         if (PanelCache.TryGet(viPath, stamp) is { } cached) return (cached, null);
         var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panel-read",
@@ -481,12 +490,18 @@ internal static class AixmlComposer
         {
             var read = await ReadAsync(setup, viPath, scratch, timeoutSeconds, ct);
             if (!read.Written) return (null, read.Message);
-            var root = System.Xml.Linq.XDocument.Load(scratch).Root;
+            var document = System.Xml.Linq.XDocument.Load(scratch);
+            var root = document.Root;
+            var drifted = DriftedTypedefs(document);
             var items = root?.Descendants()
                 .Where(e => e.Name.LocalName is "Control" or "Indicator")
                 .Select(e => new PanelItem(LabelOf((string?)e.Attribute("_name") ?? ""),
                                            (string?)e.Attribute("type") ?? "",
-                                           e.Name.LocalName == "Indicator", RingInputType(e)))
+                                           e.Name.LocalName == "Indicator", RingInputType(e),
+                                           e.Attribute("ctl") is { } ctl ? LabelOf(ctl.Value) : null,
+                                           e.Attribute("ctl") is { } bound
+                                               && drifted.TryGetValue(Path.GetFileName(LabelOf(bound.Value)), out var old)
+                                               ? old : null))
                 .Where(i => i.Name.Length > 0)
                 .ToList() ?? [];
             PanelCache.Put(viPath, stamp, items);
@@ -497,6 +512,30 @@ internal static class AixmlComposer
             try { File.Delete(scratch); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>
+    /// {.ctl file name: the type of the copy the VI saved} for every linked typedef the reader found
+    /// DRIFTED - `&lt;?lvmcp typedef name="Lib.lvlib:Mode.ctl" status="drift" embedded="uint16{A,B}"?&gt;`
+    /// after the VI. Keyed by file name, as an instance's `ctl=` names a path; a name two drifted
+    /// typedefs share is left out rather than guessed.
+    /// </summary>
+    internal static Dictionary<string, string> DriftedTypedefs(System.Xml.Linq.XDocument document)
+    {
+        var found = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pi in document.Nodes().OfType<System.Xml.Linq.XProcessingInstruction>())
+        {
+            if (pi.Target != "lvmcp" || !pi.Data.StartsWith("typedef ", StringComparison.Ordinal)) continue;
+            var attrs = System.Text.RegularExpressions.Regex.Matches(pi.Data, "(\\w+)=\"([^\"]*)\"")
+                .ToDictionary(m => m.Groups[1].Value, m => System.Net.WebUtility.HtmlDecode(m.Groups[2].Value));
+            if (attrs.GetValueOrDefault("status") != "drift"
+                || attrs.GetValueOrDefault("embedded") is not { Length: > 0 } embedded
+                || attrs.GetValueOrDefault("name") is not { Length: > 0 } name) continue;
+            var file = name[(name.LastIndexOf(':') + 1)..];
+            found[file] = found.ContainsKey(file) ? null : embedded;
+        }
+        return found.Where(kv => kv.Value is not null)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The installation's project\ folder, looked up once; null when there is none.</summary>

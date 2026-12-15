@@ -73,3 +73,105 @@ colours that the VI did not have before, counted in the saved panel
 
 **Not measured:** the graph, chart, listbox, table and IO controls of the palette; LabVIEW
 2020-2025's NXG folders.
+
+## Palette looks in the file: a Boolean made another Boolean (2026-12-14)
+
+**The request.** An outside hand-over (`replace-panel-controls.md`, measured on LabVIEW 2025 files)
+proposed writing LabVIEW's *Replace* of a panel control by a palette item into the file, with no
+LabVIEW. Its claims were re-measured on LabVIEW 2026 (26.3.3f3, 32-bit) before anything was built.
+
+**How it was measured.** A throwaway helper ran `{LV.Control} Replace` with the `Style` input (the
+palette object's style id, `ControlLooks.Names`) on copies of two composed fixture VIs that LabVIEW
+had saved once already, so the comparison is LabVIEW save against LabVIEW save. Twelve Boolean
+Replaces - Push Button to Vertical Slide Switch, Slide Switch, Round LED, Stop Button; Vertical Slide
+Switch to Push Button; Round LED to Square LED and to Rocker; OK Button to Stop Button; Stop Button to
+Push Button; a Boolean with a caption to Vertical Slide Switch - and two ring Replaces (Text Ring to
+Menu Ring, control and indicator). The pylabview bundles before and after were compared element for
+element. The fixtures are `tests/LabVIEWMCP.Tests/Fixtures/replace-look`.
+
+**What LabVIEW 2026 writes** (`scripts/pylv-replace-control.py` writes the same):
+
+- the BLOCK DIAGRAM heap and the TYPE TABLE (`VCTP`) are byte-identical before and after: a Boolean
+  stays a Boolean (one object class, `stdBool`), so the terminal, its wires, the pane slot and the
+  default value are untouched, and the wrapper (`fPDCO`) keeps its uid, flags and `conNum`. Only the
+  `ddo` inside the wrapper is rebuilt; LabVIEW gives it and its new parts fresh uids;
+- the BODY (part 21, the one the label's `masterPart` names) keeps the old body's **top-left corner**
+  on the panel, in all twelve Boolean and both ring Replaces. **The hand-over's centring rule
+  (`old + old//2 - new//2` per axis) did NOT hold on 2026** - e.g. a 21 x 50 Push Button made a
+  44 x 14 Vertical Slide Switch stayed at (48, 36). Every other new part keeps its offset from the
+  body as the style draws it;
+- the LABEL and the CAPTION are the old parts at their old place on the panel, in front, in their old
+  order (caption first where it was), with `masterPart` the new body's. LabVIEW re-measures the
+  label's WIDTH on Replace: one pixel less on every composed label of the fixtures (the composer's
+  labels come out one pixel wide). This is the one difference left between the file route and
+  LabVIEW, and it moves the ddo's right edge where the label is the widest part;
+- a Boolean TEXT part (`multiLabel`, part 22) in both is the OLD one (OK Button to Stop Button kept
+  "OK" - the two styles differ only in the style id); one only the new style has comes from the style;
+  one only the old had is dropped (Stop Button to Push Button);
+- COLOURS (the hand-over's rule, confirmed): every part of the same part id in both, except the body
+  21, takes the old part's `fgColor`/`bgColor` and its states' `FGColor`/`BGColor` in order, as many
+  as both have - a Push Button's green light (part 86) became a Vertical Slide Switch's handle in
+  `001E4B00`/`0064FF00`, and a one-state frame (88) gave its one colour to the first of the new
+  frame's four states. The body and the parts only the new style has keep the style's;
+- `index`: on a Boolean whose default is TRUE, every part with more than one state gets
+  `<index>1</index>` after `bgColor`, and its own fg/bg is that state's;
+- the ANNEX keeps its element (uid, `refListLength`, ...) and takes the new `rsrcID` (the style id).
+  The hand-over's line agrees;
+- the ddo gets `howGrow` 240, the style's `MinButSize`, an empty `description` where it had none, and
+  its bounds are the union of its visible parts.
+
+The file route keeps the ddo's uid (nothing in the files names it - the diagram terminal and the
+pane name the wrapper) and its kept parts' uids; new parts get the next free ones.
+
+**Checked by loading.** The twelve results written by the script were rebuilt and opened in LabVIEW
+2026: all executable, two run with the replaced controls feeding their outputs. Three were then saved
+by LabVIEW (a Replace of ANOTHER control forces the save): LabVIEW wrote our ddo back unchanged. The
+tool itself was driven end to end with `scripts/mcp_drive.py`, including a VI pinned to 20.0 that
+stayed 20.0 and loaded executable in 2026 (LabVIEW 2020 itself is not installed: not measured there).
+
+**Re-measured 2026-12-15 on six more pairs, both routes on copies of one VI**
+(`C:\Temp\LVMCP_NewRoutes_20261215\P26\Part89`): Push Button to Vertical Toggle Switch, Horizontal
+Toggle Switch, Vert Rocker and Rocker (twice, default FALSE and TRUE), and Rocker to Push Button.
+Every part agreed - colours, states, the body corner - but two things:
+
+- **Push Button to Rocker, the part 89 (the body's shadow).** LabVIEW wrote it 55 wide (the old
+  Push Button's width), the file route 61 (the Rocker's own, as LabVIEW draws a NEW Rocker and as
+  LabVIEW's Replace of a Round LED - which has no part 89 - wrote it on 2026-12-14). LabVIEW's ddo
+  bounds still reach the 61 (right edge 97 in both files), so LabVIEW's own save is not consistent
+  with itself here. Every other pair with a part 89 on both sides (Push Button to the toggles and the
+  Vert Rocker, Rocker to Push Button) matched. Two samples give no rule: a 6-pixel cosmetic
+  difference, KNOWN and left as it is;
+- the ddo's bounds of a Horizontal Toggle Switch: LabVIEW 4 pixels lower than the union of its
+  visible parts, which the file route writes (LabVIEW recomputes them on load).
+
+A control that HAS the look asked for is no Replace: the file route answers `unchanged` and writes
+nothing (until that day it rebuilt the ddo, added `howGrow`, and answered `replaced`).
+
+**Rings are NOT on the file route.** The two ring Replaces showed the same corner rule and kept the
+items (`multiLabel` `buf`), but the Menu Ring's body came out 67 wide from a 61-wide Text Ring, and
+the numeric and text parts took positions of the new style's own - one sample, no rule. A ring look
+goes through LabVIEW (`fileRouteSkipped` kind `ring`).
+
+**Not measured:** a Boolean with non-default colours set by the user (the colour rule rests on the
+styles' different defaults); a Boolean typedef instance (refused by the file route as `notBoolean`
+and sent to LabVIEW); a cluster's member (not a top-level control: `noSuchControl`); the hand-over's
+claims for numerics, strings and paths replaced across classes (a type change - the tool only offers
+looks of the control's own class).
+
+### The route
+
+`lvai_replace_controls` takes `{"control": "<label>", "look": "<palette look>"}` in
+`replacementsJson` beside the `.ctl` entries, and a `route` parameter for those entries:
+
+- omitted: a Boolean goes to the FILE route (`pylv-replace-control.py`, then compiled code stripped,
+  the VI rebuilt, the REBUILT file checked - the style asked for, block diagram and type table
+  byte-identical - and only then copied over the VI, a backup first). A ring, a control that is not a
+  plain Boolean, or a VI LabVIEW holds goes to LabVIEW's Replace (`lvai_replace_style.xml`) and
+  `fileRouteSkipped` says why per control; the style is read back from the saved file (`verified`);
+- `"file"`: that route only - what it does not take is refused by name, the file untouched;
+- `"labview"`: LabVIEW's Replace for every look entry, as a VI saved by LabVIEW (its own version).
+
+The answer lists each control under `looks` with `route`, `lookBefore`/`styleBefore`, `typeKept`
+and `diagramUnchanged`; a call that also replaces `.ctl` controls carries the looks under
+`paletteLooks`. Tests: `ReplaceLookFileRouteTests` (the file route against LabVIEW's six saved
+results, a 20.0 file, the refusals, the argument checks).

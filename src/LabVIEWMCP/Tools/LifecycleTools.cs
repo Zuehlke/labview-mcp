@@ -337,6 +337,15 @@ internal sealed class LifecycleTools(LvaiConnection connection)
                     ? "No LabVIEW process is running any more - it was started and did not stay up. " +
                       "Start LabVIEW by hand and call this tool again; the README's Troubleshooting " +
                       "table has the measurement behind this."
+                    // On pylabview readiness is ActiveX, and NI's service is never asked: the branch
+                    // test of 2026-12-15 read a gRPC "call again" text after a restart there.
+                    : overCom
+                    ? "LabVIEW is up but does not answer over ActiveX yet - it is still loading " +
+                      "(after a restart the quit took part of this call's budget). CALL THIS TOOL " +
+                      "AGAIN: measured 2026-12-15, the second call answered `ready` at once. NI's " +
+                      "gRPC service plays no part on the pylabview backend. Only if a second call " +
+                      "also answers `starting` is something wrong - lvai_labview_state shows a " +
+                      "dialog that may hold LabVIEW."
                     : "LabVIEW is up but its AI gRPC service is not answering yet. THIS IS THE " +
                       "NORMAL COLD-START ANSWER, not a fault - CALL THIS TOOL AGAIN and it will " +
                       "almost certainly answer `ready` at once. Measured four times on 2026-09-01: " +

@@ -77,12 +77,21 @@ by hand. **Since 2026-11-01 a SUCCESS is compact**: each step keeps its name, `s
 `errorCode`, its answer is slimmed (`Json.Slim`), and `execState`, `executable`, `preCheck` and
 `repairs` are lifted to the top; `verbose: true` returns every step whole. `lvai_generate_vis`
 drops a successful entry's `steps` entirely and states a note shared by every entry once under
-`common`; multi-VI `lvai_exec_state` does the same for executable VIs. A broken or failed entry is
+`common` - since 2026-12-15 also a `versionWarning` (or `warning`) every entry shares, which a
+pinned project's batch repeated in each of its 17 entries until then; multi-VI `lvai_exec_state` does the same for executable VIs. A broken or failed entry is
 never reduced. In-process callers get the full answer (the compaction is in the MCP wrappers).
 
 **`ok: false` with `failedAtStep: "connectorPane"` still means the `.vi` was written.** The
 generation succeeded; the pane needs another pass. The corrected `conIdx` values come back in the
 `connectorPane` step, ready to paste into the AIXML.
+
+**In `lvai_generate_vis` such an entry is `written`, not `ok`** (2026-12-15). It counts under
+`generated` and `paneFailed`, its entry reads `ok: false` with `written: true`, its AIXML is kept,
+and the batch is `ok: false`. Until that day the entry read `ok: true` over its own answer's
+`ok: false`, and the batch `ok: true` with it - although `measurePane` says it gates `ok`. Found
+in the branch test (`C:\Temp\LVMCP_Branch_20261215`, a ring indicator at a pane violation) and
+checked there with the branch build: `ok: false`, `generated: 1`, `paneFailed: 1`; a clean entry
+alone `ok: true`.
 
 Verified against LabVIEW 2026 on 2026-08-25, driving the built exe over raw stdio:
 

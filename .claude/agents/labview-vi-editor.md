@@ -2,7 +2,7 @@
 name: labview-vi-editor
 description: >-
   MUST BE USED for every change to an EXISTING LabVIEW VI - delegate to this agent instead of editing the VI directly in the main session. Changes an EXISTING LabVIEW VI — settles what must change, checks up front whether the VI can survive the round trip at all, searches the palette and then NI's shipping examples for the new functionality, backs up the icon, regenerates the VI from edited AIXML, updates its documentation, and puts the icon back. Use when the user asks to modify, extend or fix a VI that already exists, e.g. "erweitere dieses VI um …", "ändere das VI so, dass …", "füg dem VI eine Fehlerbehandlung hinzu", "add X to this VI", "change this VI so that …", "refactor this VI". Also for a request only to lay out or tidy up an existing VI's block diagram ("räume das Diagramm auf", "clean up this diagram") - that runs lvai_layout_diagram and regenerates nothing. For a VI that does not exist yet, use labview-vi-generator instead; for documenting without changing, labview-doc-generator. MUTATING AND LOSSY — `ApplyAIXMLToVI` does not work from a third-party client, so an edit is a full regeneration that discards diagram layout, decorations and the icon; the agent backs up what it can and reports the rest. IMPORTANT for the orchestrator: pass in the task prompt (a) the .vi path (required — this agent does not go looking for which VI was meant), (b) what should change, in the user's own words. A supplied VI with an EMPTY diagram whose panel must be kept (an exam template to implement) is handled by grafting a scaffold into it, not by regenerating it. It NEVER guesses an ambiguous change and NEVER regenerates a VI it could not first back up: it returns a `NEEDS CLARIFICATION` or `CANNOT PROCEED` block instead. Put those to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_filter_example_search_candidates, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_generate_vi_with_events, mcp__labview__lvai_wire_dynamic_events, mcp__labview__lvai_set_event_data_fields, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_add_vis_to_project, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_graft_diagram, mcp__labview__lvai_bind_control_references, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_layout_diagrams, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_bind_typedef_constants, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_set_vi_execution, mcp__labview__lvai_replace_controls, mcp__labview__lvai_running_vi, mcp__labview__lvai_check_links, mcp__labview__lvai_set_representation, mcp__labview__lvai_replace_primitive, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_filter_example_search_candidates, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_generate_vis, mcp__labview__lvai_generate_vi_with_events, mcp__labview__lvai_wire_dynamic_events, mcp__labview__lvai_set_event_data_fields, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_run_vi_as_top_level, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_render_diagrams, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_add_vis_to_project, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_graft_diagram, mcp__labview__lvai_bind_control_references, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_layout_diagrams, mcp__labview__lvai_set_vi_descriptions, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_bind_typedef_constants, mcp__labview__lvai_bind_pane_typedef, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_describe_ctl, mcp__labview__lvai_set_ctl_kind, mcp__labview__lvai_set_vi_execution, mcp__labview__lvai_replace_controls, mcp__labview__lvai_running_vi, mcp__labview__lvai_check_links, mcp__labview__lvai_set_representation, mcp__labview__lvai_replace_primitive, mcp__labview__lvai_save_for_previous, mcp__labview__lvai_job_status
 ---
 
 <!-- Keep `description:` a folded block scalar (>-). An unquoted YAML scalar cannot contain ": " and every description here has one, so the frontmatter then fails to parse and this agent goes silently missing from the Agent tool roster. See CLAUDE.md, "The agent definitions". -->
@@ -357,6 +357,14 @@ never bind them with `lvai_bind_pane_typedef` - it looks for a typedef link and 
 `skipped` (arrays, clusters and styled controls keep LabVIEW's look), then `lvai_exec_state`.
 Close any project holding the VI first. docs/custom-controls.md.
 
+A Boolean or ring that should be ANOTHER PALETTE OBJECT of its kind ("make Power a slide switch",
+"Square LED instead of Round LED", "a Stop Button") is a `look` entry in the same call:
+`replacementsJson` `[{"control":"<label>","look":"Vertical Slide Switch"}]`. A Boolean is written
+INTO THE FILE with no LabVIEW (`route: "file"`): label, type, pane slot, wires and default kept,
+block diagram and type table byte-identical, the save version kept. A ring, or a VI LabVIEW holds,
+goes through LabVIEW (`fileRouteSkipped`, then `saveVersionCheck`). A control that has the look
+already answers `unchanged` and nothing is written. Leave `route` out.
+
 ### Phase 0d — Only a numeric TYPE or a PRIMITIVE changes? Then nothing is regenerated
 
 A request to widen or change the type of numerics that already exist ("make this U16 an I32",
@@ -415,6 +423,20 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
 What is not measured is listed in the document (a map constant of the typedef is EMPTIED,
 growable nodes, a class's private data): say so in the report when the request touches one, and
 show what LabVIEW answered.
+
+### Phase 0d2 — Only a `.ctl`'s KIND changes (Control / Type Def / Strict Type Def)? In the file
+
+A request to make an existing `.ctl` a type def, a strict type def or a plain control again
+regenerates nothing: `lvai_set_ctl_kind ctlPath=<abs .ctl> kind="control"|"typedef"|"strict"`
+writes it into the file with no LabVIEW, as LabVIEW 2026's own kind change does, the save version
+kept. The `.ctl` must not be in memory (`ctlInMemory`: close the project). The same kind writes
+nothing (`written: false`). Its users update on their NEXT load and change on disk only when saved.
+**Type def -> Control disconnects every instance, and for a user that RUNS before it is saved that is
+ONE-WAY** (measured 2026-12-15): made a type def again, the `.ctl` no longer reaches it, after a
+LabVIEW restart too. Read `usersRunWhileControl` in the answer and put it in the report; never
+change a typedef to Control and back as a trick. A user that ran meanwhile is rebound with
+`lvai_bind_pane_typedef route: "labview"` and `projectPath` (the VI listed in the project).
+docs/typedef-disconnect.md §15.
 
 ### Phase 0e — Only a terminal's REQUIRED / RECOMMENDED / OPTIONAL changes? In place
 

@@ -414,8 +414,9 @@ Three classes — a base plus two derived — went from nothing to `errorCode 0`
        <Property Name="NI.Lib.SourceVersion" Type="Int">637566976</Property>
        <Property Name="NI.Lib.Version" Type="Str">1.0.0.0</Property>
        <Property Name="NI.LV.All.SourceOnly" Type="Bool">true</Property>
-       <Property Name="NI.LVClass.ClassNameVisibleInProbe" Type="Bool">false</Property>
+       <Property Name="NI.LVClass.ClassNameVisibleInProbe" Type="Bool">true</Property>
        <Property Name="NI.LVClass.FlattenedPrivateDataCTL" Type="Bin">…</Property>
+       <Property Name="NI.LVClass.IsTransferClass" Type="Bool">false</Property>
        <Property Name="NI.LVClass.LowestCompatibleVersion" Type="Str">1.0.0.0</Property>
        <Item Name="Parent Libraries" Type="Parent Libraries">
            <Item Name="Auto.lvclass" Type="Parent" URL="../Auto/Auto.lvclass"/>
@@ -428,6 +429,14 @@ Three classes — a base plus two derived — went from nothing to `errorCode 0`
 
    No `NI.Lib.Icon` and no `NI.LVClass.Geneology` are needed; LabVIEW does not add them on save
    either, and it did not rewrite one byte of the three files it had just loaded.
+
+   **Loads is not what LabVIEW writes** (2026-12-14). Until that day this block had
+   `ClassNameVisibleInProbe` `false` and no `IsTransferClass`. It loaded, but it is not LabVIEW's
+   form: in LabVIEW 2026's `vi.lib` all 522 classes hold `ClassNameVisibleInProbe` `true` (with
+   `false` a probe hides the class name), 508 hold `IsTransferClass` (`false` on 506, `true` on the
+   2 transfer classes), and every one holds an `NI.Lib.Icon`. The icon stays out of the minimum.
+   `LvClass.Document` writes this block and has no caller: `lvai_create_class` lets NI's
+   provider write the class.
 6. **The `.ctl` named in that `URL` must NOT exist on disk.** LabVIEW keeps the private data control
    inside the class file and materialises the path only in memory — `Circle Message.lvclass` ships
    with no `.ctl` beside it, and `describe_project` reports the item at the synthetic path
@@ -2193,7 +2202,7 @@ build), both kept for 20.0, saved by LabVIEW 2026 (`C:\Temp\LVMCP_Owner_20261205
   the properties (before `NI.Lib.Icon`). The file is UTF-8, as is everything else in it: `ö` is
   `C3 B6` on disk. The text is XML-escaped (`&amp; &lt; &gt;`) and a line break is CRLF. The
   CP1252 limit of §10a is LabVIEW's memory, not the file.
-- **A moved member** lands in its folder in name order, ignoring case: `High Flow.vi` before
+- **A moved member** lands in its folder in LabVIEW's name order (`docs/library-creation.md` §8c - case ignored, digits as numbers; "ignoring case" alone until 2026-12-14): `High Flow.vi` before
   `Scale Flow.vi`. A NEW folder lands in the root the same way: `Alpha` before `API`, `Format`
   before `Helpers`. The private data control stays first.
 - **A folder left empty** is written self-closed, `<Item Name="UI" Type="Folder"/>`.
@@ -2486,3 +2495,17 @@ again as `Read Baujahr 2.vi`. A slice now starts after the fields the one before
 advanced, and `fromField` -1 still resumes from it. Measured after the fix: `fromField` 3,
 `fieldCount` 1 on Gain/Mode/Rate/Hersteller/Baujahr with accessors for Gain and Mode built two
 slices, `Read Hersteller.vi` and `Read Baujahr.vi`, no numbered copy.
+
+**A default record that holds only the types' own values** (2026-12-14). A report from outside,
+made on LabVIEW 2025, says a private data control whose default record (`DefaultData`, heap tag
+`0x25A`) holds every field at its type's own value loads BROKEN, every member broken, and LabVIEW
+refuses to resave it (1012). It was one sample: a class whose only defaulted field had been taken
+out, leaving a record of zero bytes. The composer never writes such a record. `_set_default` drops
+a default whose flattened bytes are all zero (numbers, Booleans, empty strings). An EMPTY PATH is
+the one type the file route takes whose own value is not zero bytes (`PTH0` and a length).
+Measured here on LabVIEW 2026: the `Motor` fixture (`classprop/`, no default record) given
+`path.Log File` on the file route came out WITH a default record (`lvai_describe_class` read
+defaults 0 and "" where it had read none before), and its members `Read Speed.vi` and
+`Write Name.vi` were executable (state 1). So this record does not break a class in 2026, and
+nothing was changed. The zero-byte case of the report was not reproduced; the composer does not
+write it.
