@@ -231,6 +231,13 @@ public class LibraryToolsTests
         Assert.Equal("itemAlreadyInLibrary", Kind(Add(lib, Items(deposit), folder: "/Requests")));
         Assert.Equal("folderNotInLibrary", Kind(Add(lib, Items(deposit), folder: "Public API/Nope")));
         Assert.Equal("badArguments", Kind(Add(lib, Items(deposit), folder: "Public API//Requests")));
+
+        // a CLASS always goes through LabVIEW: closing the project cannot help it, so the refusal
+        // names the route that does (2026-12-15, PCTests2's Jobs/Types beside Core/Types)
+        var shared = Add(lib, Items(tree.SpareClass), folder: "Public API/Requests");
+        Assert.Equal("folderPathNeedsFileRoute", Kind(shared));
+        Assert.Contains("lvai_move_to_folder", shared["error"]!.GetValue<string>());
+        Assert.DoesNotContain("call again", shared["error"]!.GetValue<string>());
     }
 
     [Fact]

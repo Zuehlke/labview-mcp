@@ -1641,7 +1641,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Close Reference` | `reference`, `error in (no error)` | `error out` |
 | `Build Path` | `base path`, `name or relative path` | `appended path` |
 | `Random Number (0-1)` | — | `number\3A 0 to 1` |
-| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — the arity does NOT expand from AIXML; use `Concatenate Strings` plus one converter per value | `resulting string`, `error out` |
+| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — on grpc the arity does NOT expand from AIXML (use `Concatenate Strings` plus one converter per value); on pylabview `input 2`, `input 3`, ... are composed (`%s (P%d)` with two inputs, run 2026-12-15) | `resulting string`, `error out` |
 | `Increment` | `x` | `x+1` |
 | `Unbundle / Bundle Elements` | `input cluster` (72/144) | `output cluster` (72/144) |
 | `Unbundle` | `cluster` | varies per instance (58 shapes) |
@@ -4061,8 +4061,9 @@ constant's label - and hides every other one; the report line counts it last (`L
 `lvai_check_aixml` (`labelVisibleUnknown`); `label=` on a Constant is no attribute and only warned
 (`labelOnConstant`) - the gap report of 2026-12-14 wrote `label="visible"`, which the composer
 dropped in silence, and until this attribute the only switch was the server-wide
-`AIXML2VI_NO_TIDY`. Stripped on grpc and named in `frontPanelStateIgnored`. The READER does not
-write it back yet: an AIXML edit of a VI with a shown constant label hides it again.
+`AIXML2VI_NO_TIDY`. Stripped on grpc and named in `frontPanelStateIgnored`. The reader
+writes it back for every constant whose label is shown (later the same day; until then an AIXML
+edit of such a VI hid the label again, found on PCTests2's queue-name constant).
 What LabVIEW's helper changes, measured file for file on 12 constant kinds and 7 arrays, and
 what the composer now writes:
 

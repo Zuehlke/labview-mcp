@@ -712,6 +712,13 @@ until the delete counted it down:
 Both answer `panelLinkCounted`. The check after the rebuild compares all three counts. Tests:
 `LocalVariable`, `PanelLinked`.
 
+**A VI the composer wrote counts its locals without the flag** (measured later the same day,
+PCTests2 `Pipeline Main.vi`): `termListLength` 2, objFlags bit 64 not set. LabVIEW loads and runs
+it, but the check after the rebuild demanded the flag and refused EVERY edit of such a VI as
+`notVerified`, the edited node nowhere near the local. The composer writes the flag now, and the
+check refuses only a wrong count or a flag with no local left. Deleted afterwards and loaded and
+run: the local, the linked Property Node, the reference constant.
+
 ### 14b. Only measured node kinds are deleted (2026-12-15)
 
 `delete` takes a node only if its heap class is in `DELETABLE`. A class gets on that list after
@@ -815,6 +822,12 @@ numeric wire):
 - **A wire inside an XNode is the XNode's generated code.** No export shows it, and an Increment
   inserted there was a node no reader saw (`no node ... on the diagram`). Both delete and insert
   now refuse it (`insideXNode`).
+
+**A wire of OBJECTS names its class to the composer** (same day, PCTests2): the scratch VI the
+node is composed in gets a Control and an Indicator of the wire's type, and `ref{UDClassInst}`
+needs a class named. Until then every insert into a class wire was `composerRefused`; now
+`Job.lvclass:Read Name.vi` goes between `Dequeue Element` and the dispatched `Execute.vi`, runs,
+and comes out again.
 
 ### 15a. A DYNAMIC DISPATCH call: `DyOM` and `VIPI` (measured 2026-12-15)
 

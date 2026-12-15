@@ -7384,6 +7384,12 @@ class Composer:
         tll = fpdco.find("termListLength")
         if tll is not None:
             tll.text = str(int(tll.text or 1) + 1)
+        # and flags that it has one: objFlags bit 64 (41 locals in 512 VIs LabVIEW saved)
+        fl = fpdco.find("objFlags")
+        if fl is None:
+            fl = ET.Element("objFlags")
+            fpdco.insert(0, fl)
+        fl.text = str(int(fl.text or 0) | 64)
         ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
         write = bool(ins)
         diag = self.diag_of(el)

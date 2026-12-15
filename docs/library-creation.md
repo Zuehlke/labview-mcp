@@ -103,7 +103,13 @@ PRIVATE. Existing code is not moved into or out of a library unasked.
   `Public API/Requests` in silence - NI's helper finds a folder by name, and the read-back compared
   the parent's NAME only - while `lvai_move_to_folder` refused the same call. The read-back now
   compares the item's whole folder path. LabVIEW's route takes a path only when its folder's name
-  is unique (`folderPathNeedsFileRoute`).
+  is unique (`folderPathNeedsFileRoute`). A CLASS always goes through LabVIEW, so for a shared
+  folder name add it without `folder`, close the project, then `lvai_move_to_folder` with the path
+  (measured 2026-12-15 on PCTests2: `Jobs/Types` beside `Core/Types`); until that day the refusal
+  advised closing the project and calling again, which no class item can profit from.
+- **Joining a library resets a class's version and history** (measured the same day): four classes
+  at 1.0.0.1/1.0.0.2 came out of LabVIEW's add at 1.0.0.0. The first field change after it answers
+  `geneologyUnread` and goes through LabVIEW, correctly; from the second on the file route takes it.
 - After both, `lvai_exec_state` over the members: membership changes every member's qualified name.
 
 ## 5. Regenerating a library member keeps it a member (2026-11-21)

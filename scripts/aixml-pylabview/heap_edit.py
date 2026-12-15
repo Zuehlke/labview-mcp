@@ -785,6 +785,12 @@ class DiagramEdit:
                '</VI>\n') % (aixml2vi_attr(t_in), aixml2vi_attr(vi2aixml.empty_value(src_tree)), tag,
                              aixml2vi_attr(esc(i_name)), aixml2vi_attr(esc(o_name)), aixml2vi_attr(esc(o_name)),
                              aixml2vi_attr(esc(o_name)), aixml2vi_attr(t_out), aixml2vi_attr(vi2aixml.empty_value(snk_tree)))
+        # a wire of objects: the composer needs each ref{UDClassInst}'s class named, as an export
+        # names it (measured 2026-12-15: an accessor into a Dequeue's object wire was refused)
+        for uid, tree in (("4200", src_tree), ("4202", snk_tree)):
+            names = vi2aixml.class_names(tree)
+            if any(names):
+                doc += '<?lvmcp classes uid="%s" names="%s"?>\n' % (uid, aixml2vi_attr("|".join(names)))
         folder = os.path.dirname(os.path.abspath(self.vi_path)) if self.vi_path else self.dir
         scratch = tempfile.mkdtemp(prefix="lvmcp_insert_")
         donor_vi = os.path.join(folder, "lvmcp insert donor %d.vi" % os.getpid())
@@ -1000,7 +1006,9 @@ class DiagramEdit:
                     missing.append("panel object %s counts %s linked nodes in %s, the diagram has %d"
                                    % (fp_uid, counted, field, linked))
         for fp_uid, (locs, counted, flag) in sorted(self.local_counts().items()):
-            if locs != counted or bool(locs) != flag:
+            # a VI our composer wrote before 2026-12-15 counts its locals and leaves the flag out,
+            # and LabVIEW loads it - only a flag with no local left is the delete's fault
+            if locs != counted or (flag and not locs):
                 missing.append("control %s counts %d local variables (flag %s), the diagram has %d"
                                % (fp_uid, counted, flag, locs))
         # every diagram link record names objects that exist

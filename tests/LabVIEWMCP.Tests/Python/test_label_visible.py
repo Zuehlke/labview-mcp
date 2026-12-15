@@ -76,6 +76,21 @@ class LabelVisible(unittest.TestCase):
         self.assertEqual(8, flags["Scale"] & 8, "labelVisible=false is the default")
         self.assertIn("1 labels shown (labelVisible)", log)
 
+    def test_the_reader_writes_it_back(self):
+        import vi2aixml
+        work = tempfile.mkdtemp(prefix="labelvis_")
+        try:
+            src, vi, back = (os.path.join(work, n) for n in ("probe.xml", "LabelProbe.vi", "back.xml"))
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(PROBE)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(0, aixml2vi.main([src, vi]))
+                vi2aixml.main([vi, back])
+            shown = {e.get("_name"): e.get("labelVisible") for e in ET.parse(back).getroot().iter("Constant")}
+            self.assertEqual({"Gain": "true", "Offset": None, "Scale": None}, shown)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
     def test_a_value_other_than_true_or_false_is_refused_by_name(self):
         code, log, _ = compose(PROBE.replace('labelVisible="true"', 'labelVisible="visible"'))
         self.assertEqual(2, code)

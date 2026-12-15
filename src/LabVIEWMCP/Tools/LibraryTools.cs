@@ -278,7 +278,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     $"'{folder}' ends in a folder name another folder of the library shares, and LabVIEW's " +
                     "route finds a folder by NAME - so it cannot put the item there. Nothing was added." +
                     (skipped is not null ? $" The file route did not take this add: {skipped["detail"]}." : "") +
-                    " Close the project (LabVIEW must not hold the library) and call again without route=\"labview\".",
+                    // a class never takes the file route, so closing the project cannot help it (2026-12-15)
+                    ((string?)skipped?["reason"] == "itemType"
+                        ? " Add it without `folder`, close the project, then move it there with lvai_move_to_folder."
+                        : " Close the project (LabVIEW must not hold the library) and call again without route=\"labview\"."),
                     new JsonObject { ["libraryPath"] = library, ["folder"] = folder, ["fileRouteSkipped"] = skipped?.DeepClone() });
             // Another open project holding a library of this name makes AddItem answer 56003
             // (measured 2026-12-11): refused before LabVIEW is touched.

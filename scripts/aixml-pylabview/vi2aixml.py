@@ -2414,6 +2414,12 @@ class Reader:
             self._note_classes(el, tree)
         el.set("uid", ddo.get("uid"))
         el.set("uid_parent", parent_uid)
+        # a label the diagram SHOWS: the composer hides every other one, so an export that kept
+        # silent lost it on the next generate (2026-12-15, a queue-name constant of PCTests2)
+        shown = next((p for p in ddo.find("partsList") if p.get("class") == "label"
+                      and p.findtext("partID") == "16"), None) if ddo.find("partsList") is not None else None
+        if name and shown is not None and not int(shown.findtext("objFlags") or 0) & 8:
+            el.set("labelVisible", "true")
         # a plain ring constant only: a TYPEDEF'd one is written as its number in NI's export (59
         # of 59 over the shipping examples), unlike a typedef'd ring CONTROL
         if ddo.get("class") == "stdRing" and t is not None and "{" not in t:

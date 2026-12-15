@@ -319,6 +319,35 @@ class LocalVariable(Base):
         self.assertFalse(c["verified"])
         self.assertTrue(any("local variables" in m for m in c["missing"]), c)
 
+    def test_a_VI_the_composer_wrote_without_the_flag_takes_an_edit(self):
+        """composed/Pipeline Main.vi is lvai_generate_vi's output of 2026-12-15 (PCTests2): the
+        composer counted its local and left objFlags bit 64 out. LabVIEW loads it, and check()
+        refused EVERY edit of the VI as notVerified, the deleted node nowhere near the local."""
+        vi = self.copy("composed/Pipeline Main.vi", "pipeline")
+        e = self.edit(vi)
+        local = [v for v in e.local_counts().values() if v[0]]
+        self.assertEqual([(1, 1, False)], local)
+        r = e.delete({"uid": "4205", "bypass": "auto"})
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        r = back.delete({"uid": "20829"})                       # and the local itself
+        again = self.rebuilt(back, vi)
+        self.assertTrue(again.check(r)["verified"], again.check(r))
+        self.assertEqual([], [v for v in again.local_counts().values() if v != (0, 0, False)])
+
+    def test_the_composer_flags_a_control_that_has_a_local(self):
+        import aixml2vi
+        src, vi = os.path.join(self.tmp, "l.xml"), os.path.join(self.tmp, "Local.vi")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write('<VI _name="Local.vi" description="local">\n'
+                    '<Constant _name="c" type="string" value="Done" uid="4200" uid_parent="root" outputs="value:4200.value"/>\n'
+                    '<Indicator _name="Status" type="string" value="" uid="4201" uid_parent="root" inputs="value:"/>\n'
+                    '<Node _name="Local Variable" element="Status" uid="4202" uid_parent="root" inputs="Status:4200.value"/>\n'
+                    '</VI>\n')
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, aixml2vi.main(["--parts", PARTS, src, vi]))
+        self.assertEqual([(1, 1, True)], list(self.edit(vi).local_counts().values()))
+
 
 class Whitelist(Base):
     """delete() takes only node kinds the stress sweep of 2026-12-15 deleted and LabVIEW then
@@ -390,6 +419,24 @@ class DynamicDispatch(Base):
         self.assertEqual(3, len(self.records(again, "DyOM")))
         # one class VIPI, never two
         self.assertEqual(1, sum(q.endswith(heap_edit.CLASS_SUFFIX) for q in self.records(again, "VIPI")))
+
+    def test_a_dynamic_dispatch_call_goes_into_an_OBJECT_wire(self):
+        """The donor's Control and Indicator carry the wire's class: without a class named the
+        composer refused every insert into a wire of objects (2026-12-15, PCTests2: Read Name.vi
+        between Dequeue Element and the dispatched Execute.vi)."""
+        vi = self.copy("dyncall/Core/Process Message.vi", "dyncall")
+        shutil.copytree(os.path.join(FIX, "dyncall", "Message"), os.path.join(self.tmp, "Message"))
+        e = self.edit(vi)
+        first = next(s for s in e.signals() if "Message" in e._end_text(e.sig_terms(s)[0])
+                     and "Read" in e._end_text(e.sig_terms(s)[1]))
+        src, snk = (e._end_text(t) for t in e.sig_terms(first)[:2])
+        uid = lambda t: t.split(" ", 1)[1].split(":", 1)[0]
+        r = e.insert({"wire": {"from": {"uid": uid(src)}, "to": {"uid": uid(snk)}},
+                      "call": "Message.lvclass:Read Priority.vi", "input": "Message in", "output": "Message out"},
+                     compose_args=self.ARGS + ["--search", os.path.join(self.tmp, "Message")])
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        self.assertEqual(4, len(self.records(back, "DyOM")))
 
     def test_check_names_a_call_without_its_link(self):
         """What the old edit wrote: the call on the diagram, no DyOM - check() must not pass it."""
