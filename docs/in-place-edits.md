@@ -648,7 +648,13 @@ its link records are relative to the same folder; in the edited file's own LabVI
 - the node is copied over and every uid in it renumbered past `MUID` (which is raised);
 - every `TypeID(n)` in it - terminals, `connectorTM` - names the donor's type; each is appended to
   `VCTP` (flat list and `TopLevel`) and the heap slice grows (`DTHP Count`), so the new heap ids are
-  the next ones. A file whose heap slice does not end the list is refused (`typeTableLayout`);
+  the next ones. In a file LabVIEW saved the slice ends the list. In one the COMPOSER wrote it
+  does not: a callee's pane type (its `VIVI`) follows the slice. The new types then go in right
+  after the slice, and the trailing types move up together with every reference to them outside
+  `VCTP`. CORRECTED 2026-12-15: until then such a file was refused (`typeTableLayout`), which meant
+  every insert into a VI that `lvai_generate_vi` wrote (GapTests `Chain.vi`: 31 types, slice 3..30,
+  `Clear Errors.vi`'s `VIVI` on 31). Two inserts into that file loaded and ran in LabVIEW 2026
+  ((4+1)×2 = 10, the error cleared). Only a slice that reaches past the list is still refused;
 - its `IUVI` record is copied with its offset set to the new uid; a `VIVI` too when the VI calls
   that subVI nowhere else, its `TypeDesc` pointing at the node's pane type; `BDEx` grows by one
   zero entry per record (where its count matched the records; the composer's empty form stays);

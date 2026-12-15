@@ -97,6 +97,51 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(lvclass));
     }
 
+    /// <summary>A copy of the dynamic-dispatch caller fixture: Motor.lvclass, its accessors and
+    /// ModeCaller.vi outside the class calling Read Mode.vi (README there).</summary>
+    private (string Class, string Project) CopyDynCaller()
+    {
+        var source = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "remove-class-field-dyncaller");
+        foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(_dir, Path.GetRelativePath(source, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(f, to);
+        }
+        return (Path.Combine(_dir, "Motor", "Motor.lvclass"), Path.Combine(_dir, "DynCaller.lvproj"));
+    }
+
+    [Fact]
+    public void A_dynamic_dispatch_call_of_an_accessor_is_found_through_its_class_link()
+    {
+        var (lvclass, project) = CopyDynCaller();
+        var accessors = new[] { "Read Mode.vi", "Write Mode.vi" }.Select(n => Path.Combine(_dir, "Motor", n)).ToList();
+
+        // the failure as measured: by path alone the caller is invisible
+        Assert.Empty(ClassFieldEditTools.AccessorCallers(project, accessors));
+
+        var blocking = ClassFieldEditTools.AccessorCallers(project, accessors, lvclass);
+        var callers = blocking[accessors[0]]!.AsArray().Select(c => Path.GetFileName(c!.GetValue<string>())).ToList();
+        Assert.Equal(["ModeCaller.vi"], callers);
+        Assert.Null(blocking[accessors[1]]);                 // nothing calls Write Mode.vi
+    }
+
+    [Fact]
+    public async Task A_field_whose_accessor_a_VI_calls_by_dynamic_dispatch_is_not_removed()
+    {
+        if (!Ready()) return;
+        var (lvclass, project) = CopyDynCaller();
+        var before = File.ReadAllBytes(lvclass);
+
+        var answer = JsonNode.Parse(await new ClassFieldEditTools(null!).RemoveClassFieldAsync(
+            lvclass, fields: "Mode", projectPath: project))!;
+
+        Assert.Equal("hasCallers", answer["errorKind"]?.GetValue<string>());
+        Assert.Contains("ModeCaller.vi", answer.ToJsonString());
+        Assert.Equal(before, File.ReadAllBytes(lvclass));
+        Assert.True(File.Exists(Path.Combine(_dir, "Motor", "Read Mode.vi")));
+    }
+
     [Fact]
     public async Task Unknown_and_taken_names_are_refused_by_the_rename()
     {

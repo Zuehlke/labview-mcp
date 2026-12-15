@@ -1677,6 +1677,16 @@ RAN: Count's payload 7 and report's `"hi"` arrived, Stop ended it
 (`tests/LabVIEWMCP.Tests/Python/test_event_cluster_sources.py`, which fails on the old composer with
 the original refusal).
 
+**A cluster BUILT by `Bundle By Name` takes the name of the cluster wired into it** (measured
+2026-12-15, GapTests `Handler.vi`). The test built three user events, bundled them into a
+constant `Module Events` and registered the result, and LabVIEW draws the frames
+`<Module Events.Count>`. Until that day the composer named the node's output by its own empty label,
+so the events were `#1.Count`, `#1.Stop`. It refused the right selector, and `lvai_add_event_frame`
+planned `#1.Reset` against LabVIEW's `Module Events.Reset` (`structureNotFound`, nothing edited).
+`_source_label` now follows a `Bundle By Name` back to its `input cluster`. The fixed VI ran (Count
+7, ended by Stop) and took a `Module Events.Reset` frame with no LabVIEW save in between. A plain
+`Bundle` with a cluster wired in is not measured and still names its output `#n`.
+
 **`lvai_add_event_frame` adds a frame to an EXISTING Event Structure** for events named
 `"<Cluster>.<Event>"` (a unique last segment is enough), resolved against the registration's types
 by `scripts/pylv-event-frame.py plan` with no LabVIEW. LabVIEW does the edit through VI Server, the

@@ -2549,9 +2549,18 @@ first, closes the project, then does the same accessor edit.
 OTHER than the removed fields' accessors that bundles or unbundles a removed field
 (`fieldInUse` - read from each member's reader export, `Bundle By Name`/`Unbundle By Name`
 `fields`; measured: such a member loads with a bad terminal); `removeAccessors: false` while the
-accessors still use the field (they are such members); an accessor another VI links by path
+accessors still use the field (they are such members); an accessor another VI calls
 (`hasCallers`, `CallerScan`). Measured with the tool on a copy of the fixture: `Gain` removed by
 the file route in 4.6 s, the four remaining accessors executable in LabVIEW.
+
+**A DYNAMIC DISPATCH call of an accessor is not a link to its file** (measured 2026-12-15, GapTests).
+Our accessors are dynamic by default, and a caller's `DyOM` record points its `PTH0` at the CLASS and
+names the method only in its qualified name (`Motor.lvclass`, `Read Mode.vi`). The check said "an
+accessor another VI links by path" until that day, so it saw no caller: `Mode` was removed with
+its accessors, and `ModeCaller.vi` outside the class loaded eBad ("The wired class does not support
+a method of this VI's name"). A VI that links the class AND names the accessor's file name in its
+link records now counts as a caller too, for the rename as well
+(`Fixtures/remove-class-field-dyncaller`).
 
 ### 10k. `lvai_rename_class_field` - LabVIEW's route only (2026-12-15)
 

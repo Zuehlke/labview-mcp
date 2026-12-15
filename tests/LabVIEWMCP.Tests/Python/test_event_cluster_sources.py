@@ -133,6 +133,33 @@ class ClusterSources(unittest.TestCase):
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def test_a_cluster_from_Bundle_By_Name_is_named_after_the_cluster_wired_in(self):
+        """GapTests Handler.vi (2026-12-15): user events bundled into a constant `Module Events`
+        and registered. LabVIEW draws the frame <Module Events.Count>; the composer named it
+        #1.Count and refused the right selector."""
+        bundled = PROBE.replace(
+            '<Control _name="Module Events" outputs="value:4201.value" type="%s" uid="4201" uid_parent="root" value=""/>',
+            '<Constant _name="Module Events" outputs="value:4290.value" type="%s" uid="4290" uid_parent="root" value=""/>\n'
+            '  <Constant _name="Stop" outputs="value:4291.value" type="cluster{bool.Stop?}" uid="4291" uid_parent="root" value="[false]"/>\n'
+            '  <Constant _name="Count" outputs="value:4292.value" type="cluster{int32.N}" uid="4292" uid_parent="root" value="[0]"/>\n'
+            '  <Node _name="Create User Event" inputs="user event datatype:4291.value,error in:" outputs="user event:4293.user event,error out:" uid="4293" uid_parent="root"/>\n'
+            '  <Node _name="Create User Event" inputs="user event datatype:4292.value,error in:" outputs="user event:4294.user event,error out:" uid="4294" uid_parent="root"/>\n'
+            '  <Node _name="Bundle By Name" fields="Stop,Count" inputs="Stop:4293.user event,Count:4294.user event,input cluster:4290.value" outputs="output cluster:4201.value" uid="4295" uid_parent="root"/>')
+        self.assertNotEqual(bundled, PROBE)
+        code, log, work, vi = compose(bundled % "cluster{ref{UserEvent}{cluster{bool.Stop?}.Stop}.Stop,ref{UserEvent}{cluster{int32.N}.Count}.Count}")
+        try:
+            self.assertEqual(0, code, log)
+            reader, tmp = read_vi(vi)
+            try:
+                specs, items = specs_by_selector(reader)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            self.assertEqual("Module Events", items[0].get("Label"))
+            self.assertIn("<Module Events.Count>: User Event", specs, log)
+            self.assertIn("<Module Events.Stop>: User Event", specs, log)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
     def test_a_cluster_holding_something_else_is_refused_by_name(self):
         code, log, work, _ = compose(PROBE % "cluster{ref{UserEvent}{cluster{bool.Stop?}}.Stop,int32.Count}")
         shutil.rmtree(work, ignore_errors=True)

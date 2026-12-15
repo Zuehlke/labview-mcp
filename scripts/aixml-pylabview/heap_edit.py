@@ -595,8 +595,14 @@ class DiagramEdit:
         return {"top": top, "left": left, "width": w, "height": h, "room": gap >= w + 16}
 
     class TypeAppender:
-        """Appends types to VCTP and the heap's slice of it (DTHP) - the heap slice must END the
-        consolidated list, as in every file measured, so a new heap id is the next one."""
+        """Appends types to VCTP and the heap's slice of it (DTHP), a new heap id being the next one.
+
+        In a file LabVIEW saved the heap slice ENDS the consolidated list. In one the composer
+        wrote it does not: the link types (a callee's pane in its VIVI) follow it (measured
+        2026-12-15, GapTests Chain.vi: 31 consolidated types, the slice 3..30, the VIVI of
+        Clear Errors.vi on 31) - and every insert into a VI we generated was refused. The new
+        types go in right after the slice; the trailing ones move up by as many, and every
+        reference to them outside VCTP with them (read here, before anything is added)."""
 
         def __init__(self, edit):
             self.e = edit
@@ -605,8 +611,13 @@ class DiagramEdit:
             self.top = self.sec.find("TopLevel")
             self.slice = raw.find("DTHP/Section/TypeDescSlice")
             self.shift, self.count = int(self.slice.get("IndexShift")), int(self.slice.get("Count"))
-            if self.shift + self.count - 1 != len(self.top):
-                raise Refusal("typeTableLayout", "the heap's types do not end the type list")
+            self.end = self.shift + self.count - 1
+            if self.end > len(self.top) or self.count < 0:
+                raise Refusal("typeTableLayout", "the heap's types lie outside the type list")
+            # references to the types after the slice, outside VCTP - each moves up on write()
+            self.trailing_refs = [] if self.end == len(self.top) else [
+                td for blk in raw if blk.tag != "VCTP" for td in blk.iter("TypeDesc")
+                if (td.get("TypeID") or "").isdigit() and int(td.get("TypeID")) > self.end]
             self.table = lvheap.TypeTable.__new__(lvheap.TypeTable)
             self.table.flat = [td for td in self.sec if td.tag == "TypeDesc"]
             self.table.canon = {ET.tostring(td, encoding="unicode"): i for i, td in enumerate(self.table.flat)}
@@ -645,11 +656,20 @@ class DiagramEdit:
                         if x.tag == "EnumLabel" and x.text:
                             x.text = lvheap.lv_text(x.text)
                 self.sec.insert(idx + i, el)
-            n = len(self.top)
-            for j, fid in enumerate(self.new_top, 1):
-                ET.SubElement(self.top, "TypeDesc", {"Index": str(n + j), "FlatTypeID": str(fid)})
-            self.slice.set("Count", str(self.count + len(self.new_top)))
-            self.added = len(self.new_top)
+            entries = list(self.top)
+            for el in entries[self.end:]:
+                self.top.remove(el)
+            for fid in self.new_top:
+                ET.SubElement(self.top, "TypeDesc", {"Index": "0", "FlatTypeID": str(fid)})
+            for el in entries[self.end:]:
+                self.top.append(el)
+            for i, el in enumerate(self.top, 1):
+                el.set("Index", str(i))
+            n = len(self.new_top)
+            for td in self.trailing_refs:
+                td.set("TypeID", str(int(td.get("TypeID")) + n))
+            self.slice.set("Count", str(self.count + n))
+            self.added = n
 
     # ---- the verdict, read back from a rebuilt file ------------------------------------------
     def wired_pairs(self):

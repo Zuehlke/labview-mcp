@@ -113,7 +113,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
                             Strings(u.Value.Intersect(names, StringComparer.OrdinalIgnoreCase))))]),
                     });
 
-            if (AccessorCallers(project, accessors) is { Count: > 0 } blocking)
+            if (AccessorCallers(project, accessors, classPath) is { Count: > 0 } blocking)
                 return Json.Error("hasCallers",
                     "VIs call an accessor this call would delete - `callers` names them per accessor (class members " +
                     "included). They would load broken. Nothing was changed. Remove the calls first, or pass " +
@@ -306,10 +306,10 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
             if (renames.FirstOrDefault(r => File.Exists(r.To)) is { To.Length: > 0 } taken)
                 return Json.Error("accessorNameTaken", $"'{taken.To}' exists already, so '{Path.GetFileName(taken.From)}' cannot take its name.",
                     new { taken.From, taken.To });
-            if (AccessorCallers(project, [.. renames.Select(r => r.From)]) is { Count: > 0 } blocking)
+            if (AccessorCallers(project, [.. renames.Select(r => r.From)], classPath) is { Count: > 0 } blocking)
                 return Json.Error("hasCallers",
-                    "VIs call an accessor this call would rename - `callers` names them. They link the accessor by its " +
-                    "path and would lose it. Nothing was changed. Pass renameAccessors false to rename only the field.",
+                    "VIs call an accessor this call would rename - `callers` names them, by path or by dynamic dispatch " +
+                    "through the class. They would lose it. Nothing was changed. Pass renameAccessors false to rename only the field.",
                     new JsonObject { ["callers"] = blocking });
 
             var usage = await FieldUsageAsync(members, timeoutSeconds, ct);
@@ -472,18 +472,30 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
                 i.Name[..^(field.Length + 3)] + newName + ".vi")))];
 
     /// <summary>
-    /// VIs under the project's folder (and listed by it) that link one of the accessors BY PATH,
-    /// the accessors themselves left out - class members included, since one calling an accessor
-    /// loses it as well (<see cref="CallerScan"/>).
+    /// VIs under the project's folder (and listed by it) that call one of the accessors, the
+    /// accessors themselves left out - class members included, since one calling an accessor
+    /// loses it as well (<see cref="CallerScan"/>). A STATIC call links the accessor BY PATH. A
+    /// DYNAMIC DISPATCH call - our accessors' default - does not: its link record (DyOM) points at
+    /// the CLASS and names the method only in its qualified name (measured 2026-12-15 on
+    /// GapTests ModeCaller.vi: PTH0 to Motor.lvclass, qualified name Motor.lvclass + Read Mode.vi).
+    /// A path-only scan passed such a caller, and the removal left it broken. So a VI that links
+    /// the class AND names the accessor's file name in its link records counts too.
     /// </summary>
-    internal static JsonObject AccessorCallers(string projectPath, IReadOnlyCollection<string> accessors)
+    internal static JsonObject AccessorCallers(string projectPath, IReadOnlyCollection<string> accessors,
+                                               string? classPath = null)
     {
         var blocking = new JsonObject();
+        var throughClass = classPath is null
+            ? null
+            : CallerScan.Find(projectPath, [classPath], accessors, [], [".vi", ".vim"]);
         foreach (var accessor in accessors)
         {
             var scan = CallerScan.Find(projectPath, [accessor], accessors, [], [".vi", ".vim"]);
-            var callers = scan.InProject.Concat(scan.NotInProject).Concat(scan.Protected)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var callers = scan.InProject.Concat(scan.NotInProject).Concat(scan.Protected).ToList();
+            if (throughClass is not null && Path.GetFileName(accessor) is { Length: > 0 } name)
+                callers.AddRange(throughClass.InProject.Concat(throughClass.NotInProject).Concat(throughClass.Protected)
+                    .Where(f => ViFile.Links(f, name)));
+            callers = [.. callers.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)];
             if (callers.Count > 0) blocking[accessor] = Strings(callers);
         }
         return blocking;

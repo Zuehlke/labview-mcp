@@ -209,6 +209,42 @@ class Insert(Base):
         data = heap_edit._read(os.path.join(back.dir, back.main_raw.find("BDEx/Section").get("File")))
         self.assertEqual(records, int.from_bytes(data[:4], "big"))
 
+    def test_a_VI_the_composer_wrote_takes_an_insert(self):
+        """composed/Doubler.vi is lvai_generate_vi's own output (GapTests Chain.vi, 2026-12-15):
+        Value x 2, error in -> Clear Errors.vi -> error out. Its heap slice does NOT end the type
+        list - Clear Errors.vi's VIVI type follows it - and every insert was refused as
+        typeTableLayout."""
+        vi = self.copy("composed/Doubler.vi", "composed")
+        e = self.edit(vi)
+        sl = e.main_raw.find("DTHP/Section/TypeDescSlice")
+        top = e.main_raw.find("VCTP/Section/TopLevel")
+        end = int(sl.get("IndexShift")) + int(sl.get("Count")) - 1
+        self.assertLess(end, len(top))                       # the layout that was refused
+
+        def vivi_flat(edit):
+            td = edit.main_raw.find("LIvi/Section/LVIN/VIVI/TypeDesc")
+            tl = {t.get("Index"): t.get("FlatTypeID") for t in edit.main_raw.find("VCTP/Section/TopLevel")}
+            return tl[td.get("TypeID")]
+        flat_before = vivi_flat(e)
+        value = next(el.get("uid") for el in e.aixml.iter() if el.tag == "Control" and el.get("_name") == "Value")
+        mult = e.find({"name": "Multiply"})[0].get("uid")
+        r = e.insert({"wire": {"from": {"uid": value}, "to": {"uid": mult, "terminal": "x"}}, "node": "Increment",
+                      "input": "x", "output": "x+1"}, compose_args=self.ARGS)
+        self.assertGreater(r["typesAdded"], 0)
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        # the callee's link still names the same type, moved up past the grown slice
+        self.assertEqual(flat_before, vivi_flat(back))
+        top = back.main_raw.find("VCTP/Section/TopLevel")
+        self.assertEqual([str(i) for i in range(1, len(top) + 1)], [t.get("Index") for t in top])
+        # and a second insert into the rebuilt file, a subVI this time
+        clear = back.find({"name": "Clear Errors.vi"})[0].get("uid")
+        out = next(el.get("uid") for el in back.aixml.iter() if el.tag == "Indicator" and el.get("_name") == "error out")
+        r2 = back.insert({"wire": {"from": {"uid": clear, "terminal": "error out"}, "to": {"uid": out}},
+                          "call": "Clear Errors.vi", "input": "error in (no error)"}, compose_args=self.ARGS)
+        again = self.rebuilt(back, vi)
+        self.assertTrue(again.check(r2)["verified"], again.check(r2))
+
     def test_refusals(self):
         e = self.edit(self.copy("Chain.vi"))
         a = e.find({"name": "A.vi"})[0].get("uid")

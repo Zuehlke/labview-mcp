@@ -6050,6 +6050,14 @@ class Composer:
                 if e.tag in ("Control", "Constant"):
                     # (a constant's label names a user event: `<Constant _name="Tick">`)
                     return unescape(e.get("_name") or "") or None
+                if e.tag == "Node" and unescape(e.get("_name") or "") == "Bundle By Name":
+                    # its output wire carries the name of the cluster wired in: LabVIEW draws a
+                    # registration of it as <Module Events.Count> (measured 2026-12-15, GapTests
+                    # HandlerHash.vi); it was `#1.Count` here, and the right selector was refused
+                    _, ins = self.endpoints(e)
+                    cin = next((n for n, k in ins if k[1] == "input cluster"), None)
+                    if cin is not None:
+                        return self._source_label(cin)
                 end = self.ends.get(key)
                 if end is None:
                     return None
