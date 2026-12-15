@@ -38,7 +38,10 @@ internal sealed class CtlKindTools(LvaiConnection connection)
         typedef or strict. A Strict Type Def is stamped with the time of the change, as LabVIEW does.
         Every VI that uses the .ctl is updated by LabVIEW when it next LOADS it (measured: controls,
         indicators, constants of a DBL, an enum, a cluster); the users' files change only when
-        LabVIEW saves them. Typedef to control disconnects every instance on that load.
+        LabVIEW saves them. Typedef to control disconnects every instance on that load, and for a
+        user that RUNS before it is saved that is ONE-WAY: made a type def again, the .ctl no longer
+        reaches it, after a restart too (`usersRunWhileControl`; rebind with lvai_bind_pane_typedef
+        route "labview").
         Refused, nothing written: a .ctl LabVIEW holds in memory (`ctlInMemory` - close it first),
         a class's private data control, a flag-patched .ctl LabVIEW never saved
         (`needsLabviewSave`: lvai_resave_ctl), and shapes not measured (`kindRefused` names them).
@@ -102,7 +105,7 @@ internal sealed class CtlKindTools(LvaiConnection connection)
                 var from = Kinds[fromIndex];
                 if (from == target)
                     return Json.Document(Answer(true, path, from, target, null, false, steps, total,
-                        $"'{Path.GetFileName(path)}' is a {Name(target)} already; nothing was written."));
+                        $"'{Path.GetFileName(path)}' is {Name(target)} already; nothing was written."));
 
                 var ran = await BulkTools.RunScriptAsync(bundle, scripts, ScriptFileName,
                     [mainXml, target, Path.GetFileName(path)], "setKind", timeoutSeconds, ct);
@@ -194,6 +197,19 @@ internal sealed class CtlKindTools(LvaiConnection connection)
                 : "") +
               "An outside report says a user copy with Auto-Update from Type Def. turned off breaks under type def " +
               "to control - not measured here."
+            : null,
+        // Measured 2026-12-15: a user RUN while its .ctl was a plain control keeps the disconnected type
+        // in LabVIEW, although its file still links the .ctl - a later type def no longer reaches it.
+        ["usersRunWhileControl"] = written && (to == "control" || from == "control")
+            ? (to == "control"
+                ? "One-way for a user that RUNS before it is saved: made a type def again later, this .ctl no " +
+                  "longer reaches it - LabVIEW does not even load the .ctl for it, after a restart too, while " +
+                  "the user's file still links it. Save the users now (the disconnect is meant), or change the " +
+                  "kind back before any of them runs."
+                : "A user that RAN while this .ctl was a plain control does not follow it again: LabVIEW keeps " +
+                  "the disconnected type for it although its file links the .ctl. Rebind such a user with " +
+                  "lvai_bind_pane_typedef route \"labview\" and projectPath (measured: it then follows the .ctl), " +
+                  "or regenerate it.")
             : null,
         ["steps"] = steps,
         ["elapsedMs"] = total.ElapsedMilliseconds,

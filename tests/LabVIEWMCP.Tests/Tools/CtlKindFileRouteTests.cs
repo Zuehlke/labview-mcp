@@ -143,6 +143,26 @@ public sealed class CtlKindFileRouteTests : IDisposable
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.False(answer["written"]!.GetValue<bool>());
         Assert.Equal(bytes, await File.ReadAllBytesAsync(ctl));
+        Assert.Equal("'Gain.ctl' is a strict type def already; nothing was written.", answer["note"]!.GetValue<string>());
+    }
+
+    /// <summary>Measured 2026-12-15: a user RUN while its .ctl was a Control no longer follows the .ctl
+    /// once it is a type def again - every change to or from Control says so, the rest do not.</summary>
+    [Theory]
+    [InlineData("typedef", "control", "One-way")]
+    [InlineData("strict", "control", "One-way")]
+    [InlineData("control", "typedef", "lvai_bind_pane_typedef")]
+    [InlineData("control", "strict", "lvai_bind_pane_typedef")]
+    [InlineData("typedef", "strict", null)]
+    [InlineData("strict", "typedef", null)]
+    public async Task A_change_to_or_from_Control_warns_about_users_that_ran(string from, string to, string? fragment)
+    {
+        if (!Ready()) return;
+        var ctl = Copy(Saved(from, "Gain.ctl"));
+        var answer = await SetKind(ctl, to);
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        if (fragment is null) Assert.Null(answer["usersRunWhileControl"]);
+        else Assert.Contains(fragment, answer["usersRunWhileControl"]!.GetValue<string>());
     }
 
     [Fact]

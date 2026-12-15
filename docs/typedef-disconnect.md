@@ -1576,6 +1576,29 @@ user writes after a change (the hand-over says Type Def to Control disconnects e
 user with Auto-Update from Type Def. turned off, which the hand-over reports BROKEN under Type Def
 to Control and unbroken again when changed back.
 
+**A user RUN while its `.ctl` is a Control stays disconnected - measured 2026-12-15.** The
+paragraph above made each change and ran the user; it never asked whether the user still FOLLOWS
+the `.ctl` afterwards. Eleven single-typedef users (`C:\Temp\LVMCP_NewRoutes_20261215\P26\Repro`),
+each `.ctl` taken back to Type Def and then given a third enum item (`lvai_create_typedef
+overwrite`), then run with the enum's choices read back:
+
+| sequence before the new item | the item reaches the user |
+|---|---|
+| Type Def -> strict -> Type Def, user loaded or not, opened through its project or not | yes |
+| Type Def -> Control -> Type Def, user only LOADED (exec state) or not loaded | yes |
+| Type Def -> Control, user RUN, -> Type Def (also via strict, also with the `.ctl` loaded) | **no** |
+
+Run against load-only on otherwise identical users decided it (J no, K yes). The failing user still
+links the `.ctl` in its file (TDCC unchanged, byte for byte as generated), yet LabVIEW does not even
+load the `.ctl` with it (`lvai_vis_in_memory`: its other typedef loaded, this one not), after a
+LabVIEW restart too, and a byte-identical COPY of the user under another name behaves the same. A
+freshly generated user of the same `.ctl` follows it. The likely holder is LabVIEW's compiled object
+cache (`VIObjCache`, keyed by the VI's signature, which the copy shares) - not proven: the cache was
+not touched. Repair, measured: `lvai_bind_pane_typedef route: "labview"` with the project listing
+the user - the file route refuses it as `alreadyBound`, the file being right - after which the new
+item arrives. So Type Def -> Control is ONE-WAY for a user that runs before it is saved, and the tool
+answers `usersRunWhileControl` on every change to or from Control.
+
 **What the route refuses** (nothing written): a `.ctl` LabVIEW holds in memory (`ctlInMemory`; its
 next save would undo the change), a class's private data control, a flag-patched `.ctl` whose type 1
 is still a connector pane (`needsLabviewSave`, §13), a type table holding a type pylabview keeps raw
