@@ -385,6 +385,18 @@ holds a `VIVI`, added to `FA.lvlib` with `scope: "private"` on the file route, c
 broken with "This VI cannot access the referenced item in private scope" - the scope is enforced
 with the record first.
 
+**LabVIEW's own ADD writes it after the existing records** (2026-12-15, `lvai_add_to_class
+route: "labview"` on `CounterLV.lvclass`, `C:\Temp\LVMCP_Branch_20261215\P26LV\ClassLV`): the
+member `Use Helper.vi`, which calls `Helper.vi`, came out of NI's `AddItem` and `Save All This
+Library.vi` as `VIVI VILB VICC` - the `VILB` behind the `VIVI` it had, and a `VICC` to the class's
+private data control that the file route does not write (LabVIEW's next save of the member adds it,
+as the route's note says). The same member on the file route (`Counter.lvclass`, same folder layout)
+reads `VILB VIVI`. That matches the outside report above: the add appends, a later save puts the
+`VILB` first, which is what `vi.lib`'s saved files show. Both members, and `Outside.vi` calling them
+from outside the class (its link list identical on both routes), are executable and compute 5 + 1 = 6,
+in 26.0 and in a project pinned to 20.0. So the file route writes the state after LabVIEW's NEXT
+save, not after its add; no load or run told the two apart.
+
 | probe `C:\Temp\LVMCP_Issue184_20261207`, LabVIEW 2026 | caller outside the library |
 |---|---|
 | `HelperA.vi` private on the file route as it was, no `VILB` | executable (`execState 1`) - the bug |
@@ -414,6 +426,17 @@ compared as one number. Under `NI.SortType` 3 the author's order stands, and a n
 last. The rule came from an outside report made on LabVIEW 2025 (1 294 of 1 296 containers there);
 the 2026 numbers above are our own. 443 of the 1 382 follow neither order; why was not read, so
 neither rule is a check for a whole existing file.
+
+**Checked against LabVIEW's own save, 2026-12-15** (`C:\Temp\LVMCP_Branch_20261215`): the same
+seven VIs (`Zeta`, `Step 10`, `alpha`, `Step 2`, `Beta 3`, `Step 1`, then `Aaa`) put into a new
+library, two into a folder `Internal`, once by the file routes of `lvai_create_library`,
+`lvai_move_to_folder` and `lvai_add_to_library`, once with the folder and the last add through
+LabVIEW (`route: "labview"`, LabVIEW saving the whole `.lvlib`). The two files are identical but for
+`NI.Lib.Icon`: the folder first, then `Aaa`, `alpha`, `Beta 3`, `Step 2`, `Step 10`. The icon
+differs only in the banner's fill colour, which LabVIEW picks with no rule read (§10).
+`lvai_create_library route: "labview"` creates the library through LabVIEW but adds its members by
+`lvai_add_to_library`'s default, the FILE route, once the project is closed - so that route alone
+is no comparison of the member order.
 
 ## 9. `lvai_remove_from_library` in the FILE (2026-12-06)
 

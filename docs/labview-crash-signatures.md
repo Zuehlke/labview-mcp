@@ -1864,3 +1864,16 @@ hangs LabVIEW the same way.
 
 **What to do.** Leave the VI and its callers out of load checks on this LabVIEW; end the hung
 LabVIEW (`Stop-Process`) - the log is already written - and restart it with `lvai_ensure_labview`.
+
+## `0xC0000409`, `__fastfail(7)` in `ucrtbase.dll+0x2DA71` on a project close (2026-12-15)
+
+`lastCrash`: `LabVIEW.exe.47020.dmp`, exception `0xC0000409`, faulting module `ucrtbase.dll`, offset
+`0x2DA71`, parameter `0x7` (`FAST_FAIL_FATAL_APP_EXIT`, what the C runtime's `abort()` raises). No
+DWarn in NI's log for it. It came about 14 s after `lvai_add_to_library route: "labview"` had saved
+`Order.lvlib` and answered ok, while `lvai_close_active_project` closed (and so saved) the project
+`C:\Temp\LVMCP_Branch_20261215\P26LV\BranchLV.lvproj`; the close answered `labviewNotAnswering`.
+What the project had been through in that LabVIEW: `lvai_create_library route: "labview"` (library
+created by LabVIEW, project closed, members added by the FILE route), then `lvai_move_to_folder
+route: "labview"` and the add, each opening the project again. The same close, after a LabVIEW
+restart and `lvai_add_to_class route: "labview"` on that project, did not crash. Cause not
+established; one occurrence. The files LabVIEW had saved before were intact and as expected.

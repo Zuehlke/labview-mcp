@@ -3733,8 +3733,15 @@ kelvin, mole, candela, which agrees with the four bases measured before, and an 
 LabVIEW 2025 gives the same nine. Checked through the branch build (`C:\Temp\LVMCP_Units_20261214`):
 controls of `double{A}`, `{mol}`, `{cd}`, `{rad}`, `{sr}` and `{s}`, Multiply into `double{s A}`
 and Divide into `double{s^-1 mol}` composed executable, ran (2 A x 7 s = 14, 3 mol / 7 s =
-0.4286), and read back as written. That LabVIEW draws the label for these five as the composer
-writes it (`UNIT_SYMBOL`) was not looked at. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
+0.4286), and read back as written. Until 2026-12-15 this said "that LabVIEW draws the label for
+these five as the composer writes it (`UNIT_SYMBOL`) was not looked at". **LabVIEW itself confirms
+the base of each** (`C:\Temp\LVMCP_Branch_20261215\P26\Units`, in 26.0 and 20.0): its
+`Unit Label.Text` reads `A`, `s`, `mol`, `cd`, `rad`, `sr`; and a running VI that WRITES a unit
+label onto each control was let through for the matching prefixed unit (`mA` on `double{A}`,
+`msr` on `double{sr}`, ...) and refused with error 1128 both for `kg` and for the NEIGHBOUR's unit
+(`ms` on `double{A}`, `msr` on `double{rad}`, `mA` on `double{sr}`, ...). LabVIEW checks such a
+write against the type's base, so the base ids are LabVIEW's own, not only consistent between our
+composer and reader. Measured in LabVIEW 2026 (suite t259): controls, a constant and indicators of `double{m}`,
 `double{m^2}`, `double{m^-3 kg}`, `double{Cdeg}`, `double{s}`, `double{m s^-1}` through Multiply and
 Divide, executable, `area` 6 for 2 m x 3 m and `speed` 1.333 for 2 m / 1.5 s; NI's `Numeric with
 Units.vi` read and composed again loads executable.
