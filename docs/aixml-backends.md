@@ -2170,6 +2170,12 @@ reader took 0.73 s and 1.30 s per run, against 0.09 s and 0.10 s inside LabVIEW 
   path held before, so a VI saved a hundred times leaves one file.
 - A changed VI is a miss, and so is every entry once the reader or pylabview changes. What is cached
   is only what the reader reads from those bytes, so it is as current as reading it again.
+- **A bound typedef's `.ctl` is read too**, and its change leaves the VI's bytes as they were. Each
+  item with a `ctl=` keeps that file's hash; a hit whose `.ctl` changed since, or went away, is a
+  miss (since 2026-12-15). Until then the list said "the bytes are all the reader reads", and
+  `lvai_run_vi_and_read_values` refused an enum item the typedef had GAINED as
+  `inputNotConvertible`, from the entry made before the `.ctl` changed - the reader itself reads a
+  `.ctl` newer than the VI.
 - Deleting `<cache root>\panels` is always safe: it refills on the next run.
 
 **A composed helper is rebuilt by CONTENT as well as by timestamp.** Its `.parts` stamp carries a

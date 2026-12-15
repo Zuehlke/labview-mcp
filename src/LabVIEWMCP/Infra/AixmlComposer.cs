@@ -421,7 +421,9 @@ internal static class AixmlComposer
     /// <paramref name="InputType"/> is the type a value written INTO it converts by, where that
     /// differs (<see cref="RingInputType"/>); <see cref="SetType"/> picks it.
     /// </summary>
-    internal sealed record PanelItem(string Name, string Type, bool Indicator, string? InputType = null)
+    /// <param name="Ctl">The typedef .ctl a bound instance names (the reader's `ctl=`), whose current
+    /// type the reader read: a change of that file changes this item (PanelCache checks it).</param>
+    internal sealed record PanelItem(string Name, string Type, bool Indicator, string? InputType = null, string? Ctl = null)
     {
         internal string SetType => InputType ?? Type;
     }
@@ -471,8 +473,9 @@ internal static class AixmlComposer
         // the panel's types come from the reader, which resolves typedef links in the LabVIEW in
         // use - so that LabVIEW is part of the entry (since 2026-12-07, after issue #178)
         // `|ring` since 2026-12-08: entries made before that day carry a ring's bare integer type
+        // `|ctl` since 2026-12-15: entries made before that day did not watch the typedefs they read
         var stamp = AixmlExportStore.ReaderStamp() is { } reader
-            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring"
+            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring|ctl"
             : null;
         if (PanelCache.TryGet(viPath, stamp) is { } cached) return (cached, null);
         var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panel-read",
@@ -486,7 +489,8 @@ internal static class AixmlComposer
                 .Where(e => e.Name.LocalName is "Control" or "Indicator")
                 .Select(e => new PanelItem(LabelOf((string?)e.Attribute("_name") ?? ""),
                                            (string?)e.Attribute("type") ?? "",
-                                           e.Name.LocalName == "Indicator", RingInputType(e)))
+                                           e.Name.LocalName == "Indicator", RingInputType(e),
+                                           e.Attribute("ctl") is { } ctl ? LabelOf(ctl.Value) : null))
                 .Where(i => i.Name.Length > 0)
                 .ToList() ?? [];
             PanelCache.Put(viPath, stamp, items);

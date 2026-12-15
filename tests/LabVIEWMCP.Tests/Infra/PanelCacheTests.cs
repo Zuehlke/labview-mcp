@@ -81,6 +81,27 @@ public sealed class PanelCacheTests : IDisposable
         Assert.NotNull(PanelCache.TryGet(second, "reader1", _dir));
     }
 
+    /// <summary>Measured 2026-12-15: an enum item added to a bound typedef left the VI's bytes as they
+    /// were, and the run refused the new item from the entry made before.</summary>
+    [Fact]
+    public void A_bound_typedef_changed_since_is_a_miss_in_memory_and_on_disk()
+    {
+        var ctl = Path.Combine(_dir, "Mode.ctl");
+        File.WriteAllText(ctl, "one");
+        List<AixmlComposer.PanelItem> items = [new("Mode", "uint16{One,Two}", false, null, ctl), .. Items];
+        PanelCache.Put(_vi, "reader1", items, _dir);
+        Assert.Equal(items, PanelCache.TryGet(_vi, "reader1", _dir));
+        PanelCache.ForgetMemory();
+        Assert.Equal(items, PanelCache.TryGet(_vi, "reader1", _dir));
+
+        File.WriteAllText(ctl, "one, two and three");
+        Assert.Null(PanelCache.TryGet(_vi, "reader1", _dir));
+        PanelCache.ForgetMemory();
+        Assert.Null(PanelCache.TryGet(_vi, "reader1", _dir));
+        File.Delete(ctl);
+        Assert.Null(PanelCache.TryGet(_vi, "reader1", _dir));
+    }
+
     [Fact]
     public void A_changed_reader_is_a_miss()
     {
