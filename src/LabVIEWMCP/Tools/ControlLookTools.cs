@@ -169,8 +169,14 @@ internal sealed class ControlLookTools(LvaiConnection connection)
     }
 
     /// <summary>The answer's note for a call that only replaced palette looks.</summary>
-    internal static string LookNote(JsonObject step) =>
-        (step["ok"]?.GetValue<bool>() == true ? "Replaced. " : "NOT every look was replaced - read `looks`. ") +
+    internal static string LookNote(JsonObject step)
+    {
+        var entries = (step["looks"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        if (!entries.Any(e => e["replaced"]?.GetValue<bool>() == true))
+            return entries.Count > 0 && entries.All(e => e["unchanged"]?.GetValue<bool>() == true)
+                ? "Nothing was written: every control named has that look already."
+                : "NOTHING was replaced and nothing was written - read `looks`.";
+        return (step["ok"]?.GetValue<bool>() == true ? "Replaced. " : "NOT every look was replaced - read `looks`. ") +
         (step["route"]?.GetValue<string>() switch
         {
             "file" => "Written into the file with no LabVIEW, as LabVIEW's Replace saves it: the control keeps its label, " +
@@ -181,4 +187,5 @@ internal sealed class ControlLookTools(LvaiConnection connection)
                          "its own version - a project pinned to an older one needs lvai_save_for_previous.",
             _ => "Some looks were written into the file, others through LabVIEW (`fileRouteSkipped` says why).",
         });
+    }
 }

@@ -99,7 +99,8 @@ internal static class PaletteLookReplace
             foreach (var r in await ByLabviewAsync(connection, bundle, scripts, vi, byLabview, backend, timeoutSeconds, ct))
                 results.Add(r);
 
-        var failed = results.OfType<JsonObject>().Count(r => r["replaced"]?.GetValue<bool>() != true);
+        var failed = results.OfType<JsonObject>().Count(r => r["replaced"]?.GetValue<bool>() != true
+                                                             && r["unchanged"]?.GetValue<bool>() != true);
         step["ok"] = failed == 0;
         step["looks"] = results;
         if (skipped.Count > 0) step["fileRouteSkipped"] = skipped;
@@ -142,6 +143,8 @@ internal static class PaletteLookReplace
                 else if (hits.Count > 1) results.Add(Failed(l, "ambiguousLabel", $"{hits.Count} front-panel controls are labelled '{l.Label}'"));
                 else if (hits[0].Class != "stdBool")
                     toLabview.Add((l, "notBoolean", $"'{l.Label}' is a {hits[0].Class}, not a plain Boolean"));
+                else if (hits[0].StyleId == l.StyleId)
+                    results.Add(Unchanged(l));          // a Replace with its own look rewrote the ddo for nothing
                 else take.Add(l);
             }
             if (take.Count == 0) return new(results, toLabview, null);
@@ -266,6 +269,14 @@ internal static class PaletteLookReplace
         }
         return results;
     }
+
+    /// <summary>A control that has the asked look already: nothing to write (measured 2026-12-15: the
+    /// file route rewrote such a ddo anyway, adding howGrow, and answered `replaced`).</summary>
+    internal static JsonObject Unchanged(Look l) => new()
+    {
+        ["control"] = l.Label, ["look"] = l.Name, ["styleId"] = l.StyleId, ["replaced"] = false, ["unchanged"] = true,
+        ["route"] = "file", ["detail"] = "the control has this look already; nothing was written",
+    };
 
     internal sealed record Listed(string Label, string? Class, int? StyleId);
 

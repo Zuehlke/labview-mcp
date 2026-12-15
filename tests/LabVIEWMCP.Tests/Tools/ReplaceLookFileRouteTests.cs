@@ -130,6 +130,42 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
         Assert.Equal(before, await File.ReadAllBytesAsync(vi));
     }
 
+    /// <summary>Measured 2026-12-15: the look a control has already rewrote its ddo (howGrow added) and
+    /// answered `replaced`. Now `unchanged`, the call ok, the file byte for byte as it was.</summary>
+    [Fact]
+    public async Task The_look_a_control_has_already_writes_nothing()
+    {
+        if (!Ready()) return;
+        var vi = Copy("replace-look", "Base Bool.vi");
+        var before = await File.ReadAllBytesAsync(vi);
+        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
+            vi, replacementsJson: """[{"control":"Lamp","look":"Round LED"}]"""))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        var entry = answer["looks"]!.AsArray().Single()!;
+        Assert.True(entry["unchanged"]!.GetValue<bool>());
+        Assert.False(entry["replaced"]!.GetValue<bool>());
+        Assert.Contains("Nothing was written", answer["note"]!.GetValue<string>());
+        Assert.Equal(before, await File.ReadAllBytesAsync(vi));
+    }
+
+    [Fact]
+    public void A_note_never_claims_a_write_that_did_not_happen()
+    {
+        var refused = new JsonObject
+        {
+            ["ok"] = false, ["route"] = "file",
+            ["looks"] = new JsonArray(new JsonObject { ["control"] = "a", ["replaced"] = false, ["refused"] = "ring" }),
+        };
+        Assert.StartsWith("NOTHING was replaced", ControlLookTools.LookNote(refused));
+        var mixed = new JsonObject
+        {
+            ["ok"] = true, ["route"] = "file",
+            ["looks"] = new JsonArray(new JsonObject { ["control"] = "a", ["replaced"] = true },
+                                      new JsonObject { ["control"] = "b", ["replaced"] = false, ["unchanged"] = true }),
+        };
+        Assert.StartsWith("Replaced. Written into the file", ControlLookTools.LookNote(mixed));
+    }
+
     [Theory]
     [InlineData("""[{"control":"a","look":"Push Button","ctl":"x.ctl"}]""", "EITHER ctl OR look")]
     [InlineData("""[{"control":"a"}]""", "EITHER ctl OR look")]

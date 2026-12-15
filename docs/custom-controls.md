@@ -129,6 +129,24 @@ by LabVIEW (a Replace of ANOTHER control forces the save): LabVIEW wrote our ddo
 tool itself was driven end to end with `scripts/mcp_drive.py`, including a VI pinned to 20.0 that
 stayed 20.0 and loaded executable in 2026 (LabVIEW 2020 itself is not installed: not measured there).
 
+**Re-measured 2026-12-15 on six more pairs, both routes on copies of one VI**
+(`C:\Temp\LVMCP_NewRoutes_20261215\P26\Part89`): Push Button to Vertical Toggle Switch, Horizontal
+Toggle Switch, Vert Rocker and Rocker (twice, default FALSE and TRUE), and Rocker to Push Button.
+Every part agreed - colours, states, the body corner - but two things:
+
+- **Push Button to Rocker, the part 89 (the body's shadow).** LabVIEW wrote it 55 wide (the old
+  Push Button's width), the file route 61 (the Rocker's own, as LabVIEW draws a NEW Rocker and as
+  LabVIEW's Replace of a Round LED - which has no part 89 - wrote it on 2026-12-14). LabVIEW's ddo
+  bounds still reach the 61 (right edge 97 in both files), so LabVIEW's own save is not consistent
+  with itself here. Every other pair with a part 89 on both sides (Push Button to the toggles and the
+  Vert Rocker, Rocker to Push Button) matched. Two samples give no rule: a 6-pixel cosmetic
+  difference, KNOWN and left as it is;
+- the ddo's bounds of a Horizontal Toggle Switch: LabVIEW 4 pixels lower than the union of its
+  visible parts, which the file route writes (LabVIEW recomputes them on load).
+
+A control that HAS the look asked for is no Replace: the file route answers `unchanged` and writes
+nothing (until that day it rebuilt the ddo, added `howGrow`, and answered `replaced`).
+
 **Rings are NOT on the file route.** The two ring Replaces showed the same corner rule and kept the
 items (`multiLabel` `buf`), but the Menu Ring's body came out 67 wide from a 61-wide Text Ring, and
 the numeric and text parts took positions of the new style's own - one sample, no rule. A ring look
