@@ -1,0 +1,28 @@
+<VI _name="lvai_class_leaves_library.vi" description="Takes ONE class out of its owning library\3A opens the class in the ACTIVE project's application instance (LVClass.Open)\2C removes it from its owner with {LV.LVClassLibrary} Delete (the project-tree removal NI's LMock uses - the file stays)\2C lists it again directly under the project's My Computer with {LV.ProjectItem} AddItem\2C and saves the class and the library it left. Used by lvai_remove_from_library for a .lvclass item.">
+  <Control _name="class path" type="path" uid="4201" uid_parent="root" value="" outputs="value:4201.value"/>
+  <Control _name="library path" type="path" uid="4202" uid_parent="root" value="" outputs="value:4202.value"/>
+  <Control _name="class name" type="string" uid="4203" uid_parent="root" value="" outputs="value:4203.value"/>
+  <Control _name="error in" conIdx="11" connection="recommended" type="cluster{bool.status,int32.code,string.source}" uid="4206" uid_parent="root" value="[false,0,]" outputs="value:4206.value"/>
+  <Constant _name="type" type="string" uid="4207" uid_parent="root" value="LVClass" outputs="value:4207.value"/>
+  <Node _name="Property Node" fields="read+Project\3AActive Project" type="{LV.Application}" inputs="error in (no error):4206.value" outputs="Project\3AActive Project:4210.proj,reference out:,error out:4210.err" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Application,read+My Computer" type="{LV.Project}" inputs="reference:4210.proj,error in (no error):4210.err" outputs="Application:4215.app,My Computer:4215.mc,reference out:,error out:4215.err" uid="4215" uid_parent="root"/>
+  <Node _name="Invoke Node" target="LVClass.Open" type="{LV.Application}" inputs="reference:4215.app,Path:4201.value,error in (no error):4215.err" outputs="reference out:,error out:4220.err,LVClass.Open:4220.cls" uid="4220" uid_parent="root"/>
+  <Indicator _name="open error" inputs="value:4220.err" type="cluster{bool.status,int32.code,string.source}" uid="4221" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Invoke Node" target="Delete" type="{LV.LVClassLibrary}" inputs="reference:4220.cls,error in (no error):4220.err" outputs="reference out:,error out:4230.err" uid="4230" uid_parent="root"/>
+  <Indicator _name="remove error" inputs="value:4230.err" type="cluster{bool.status,int32.code,string.source}" uid="4231" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Invoke Node" target="AddItem" type="{LV.ProjectItem}" inputs="reference:4215.mc,error in (no error):4230.err,Name:4203.value,Path:4201.value,Type:4207.value" outputs="reference out:,error out:4235.err,AddItem:4235.item" uid="4235" uid_parent="root"/>
+  <Indicator _name="add error" inputs="value:4235.err" type="cluster{bool.status,int32.code,string.source}" uid="4236" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Invoke Node" target="LVClass.Open" type="{LV.Application}" inputs="reference:4215.app,Path:4201.value,error in (no error):4235.err" outputs="reference out:,error out:4238.err,LVClass.Open:4238.cls" uid="4238" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Qualified Name" type="{LV.Library}" inputs="reference:4238.cls,error in (no error):4238.err" outputs="Qualified Name:4239.qn,reference out:,error out:4239.err" uid="4239" uid_parent="root"/>
+  <Indicator _name="qualified name" inputs="value:4239.qn" type="string" uid="4237" uid_parent="root" value=""/>
+  <Node _name="Invoke Node" target="Save" type="{LV.LVClassLibrary}" inputs="reference:4238.cls,error in (no error):4239.err" outputs="reference out:,error out:4240.err" uid="4240" uid_parent="root"/>
+  <Indicator _name="class save error" inputs="value:4240.err" type="cluster{bool.status,int32.code,string.source}" uid="4241" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Invoke Node" target="Library.Open" type="{LV.Application}" inputs="reference:4215.app,error in (no error):4240.err,Path:4202.value" outputs="Library.Open:4250.lib,reference out:,error out:4250.err" uid="4250" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Save" type="{LV.Library}" inputs="reference:4250.lib,error in (no error):4250.err,Path:" outputs="reference out:,error out:4255.err" uid="4255" uid_parent="root"/>
+  <Indicator _name="library save error" inputs="value:4255.err" type="cluster{bool.status,int32.code,string.source}" uid="4256" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Close Reference" inputs="reference:4250.lib,error in (no error):4255.err" outputs="error out:4260.err" uid="4260" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4238.cls,error in (no error):4260.err" outputs="error out:4262.err" uid="4262" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4220.cls,error in (no error):4262.err" outputs="error out:4265.err" uid="4265" uid_parent="root"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" inputs="value:4265.err" type="cluster{bool.status,int32.code,string.source}" uid="4299" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="One class leaves its library" uid="4300" uid_parent="root"/>
+</VI>
