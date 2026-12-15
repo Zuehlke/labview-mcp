@@ -11,7 +11,11 @@ docs/in-place-edits.md section 14):
 - a node's terminals are `term` objects in its termList; a WIRE is a `signal` whose termList names
   term uids, the SOURCE first, and whose compressedWireTable is its route (wire_route.py).
 - a subVI node is named by uid in a link record's LinkOffsetList (IUVI in LIbd) - the record IS
-  the call's target; LIvi holds one VIVI per callee VI.
+  the call's target; LIvi holds one VIVI per callee VI. A DYNAMIC DISPATCH call of a class method
+  is a DyOM record in LIbd that names its node in APILinkCacheList instead, and LIvi holds a VIPI
+  per method and one for the class (qualified name ending in \x07\x00) - measured 2026-12-15 on
+  PCTests Process Message.vi as LabVIEW saved it; a call written without its DyOM made LabVIEW
+  vanish on load, with no dump and no log line.
 - every terminal names its own heap type (`typeDesc TypeID(n)`), numbered in serialisation order.
 """
 import os
@@ -313,32 +317,49 @@ class DiagramEdit:
         uids = {int(u) for u in uids}
         self.bdex_drop = getattr(self, "bdex_drop", [])
         removed = []
-        for sec in self.main_raw.iter():
+        lbd = self.main_raw.find("LIbd")
+        # only the DIAGRAM's records: a front-panel record (LIfp) counts the panel heap's uids
+        for sec in (lbd.iter() if lbd is not None else []):
             for rec in list(sec):
-                ol = rec.find("LinkOffsetList")
-                if ol is None:
+                lists = _offset_lists(rec)
+                if not lists:
                     continue
-                offs = [o for o in ol if _hex(o.text) in uids]
-                if not offs:
+                hit = False
+                for ol in lists:
+                    for o in [o for o in ol if _hex(o.text) in uids]:
+                        ol.remove(o)
+                        hit = True
+                if not hit:
                     continue
-                for o in offs:
-                    ol.remove(o)
-                if len(ol) == 0:
+                if all(len(ol) == 0 for ol in lists):
                     if sec.tag == "BDHP":
                         self.bdex_drop.append([r for r in sec if isinstance(r.tag, str)].index(rec))
                     sec.remove(rec)
                     removed.append({"record": rec.tag, "name": self._qual(rec)})
-        still = {self._qual(r) for r in self.main_raw.iter() if r.find("LinkOffsetList") is not None}
+        linked = [r for r in self.main_raw.iter() if _offset_lists(r)]
+        still = {self._qual(r) for r in linked}
+        lvi = self.main_raw.find("LIvi/Section")
         for rec_info in list(removed):
             q = rec_info["name"]
             if q in still:
                 continue
-            lvi = self.main_raw.find("LIvi/Section")
             for holder in (lvi.iter() if lvi is not None else []):
                 for r in list(holder):
-                    if r.tag in ("VIVI", "PUPV") and self._qual(r) == q:
+                    if r.tag in ("VIVI", "PUPV", "VIPI") and self._qual(r) == q:
                         holder.remove(r)
                         removed.append({"record": r.tag, "name": q})
+        # a class's own VIPI goes with the last method of it the VI names
+        for holder in (lvi.iter() if lvi is not None else []):
+            for r in list(holder):
+                q = self._qual(r)
+                if r.tag != "VIPI" or not q.endswith(CLASS_SUFFIX):
+                    continue
+                prefix = q[:-len(CLASS_SUFFIX)]
+                if any(rec_info["name"].startswith(prefix) for rec_info in removed) and not any(
+                        self._qual(x).startswith(prefix) for x in linked) and not any(
+                        x is not r and x.tag == "VIPI" and self._qual(x).startswith(prefix) for x in holder):
+                    holder.remove(r)
+                    removed.append({"record": r.tag, "name": q})
         return removed
 
     @staticmethod
@@ -402,7 +423,7 @@ class DiagramEdit:
         if dry_run:
             return plan
         donor = self.compose_donor(what, i_name, o_name, self.term_tree(src), self.term_tree(snk), compose_args)
-        node, links, vivi = donor
+        node, links, vivis = donor
         # --- types: every TypeID(n) inside the node, the donor's heap ids -> new heap ids here
         types = self.TypeAppender(self)
         for e in node.iter():
@@ -452,19 +473,22 @@ class DiagramEdit:
         # --- links
         added = []
         for rec in links:
-            for o in rec.findall("LinkOffsetList/Offset"):
+            for o in _offsets(rec):
                 o.text = "0x%04X" % mapping.get(_hex(o.text), _hex(o.text))
             self.append_link("LIbd", "BDHP", rec)
             added.append({"record": rec.tag, "name": self._qual(rec)})
-        if vivi is not None and not any(self._qual(r) == self._qual(vivi) and r.tag == vivi.tag
-                                        for r in self.main_raw.iter() if r.find("LinkSaveQualName") is not None
-                                        and r.find("LinkOffsetList") is None):
+        have = {(r.tag, self._qual(r)) for r in self.main_raw.iter()
+                if r.find("LinkSaveQualName") is not None and not _offset_lists(r)}
+        for vivi in vivis:
+            if (vivi.tag, self._qual(vivi)) in have:
+                continue
             td = vivi.find("TypeDesc")
             if td is not None:
                 ctm = node.findtext("connectorTM")
                 m = lvheap.TYPEID_RE.fullmatch((ctm or "").strip())
                 td.set("TypeID", str(types.consolidated(int(m.group(1))) if m else td.get("TypeID")))
             self.append_link("LIvi", "LVIN", vivi)
+            have.add((vivi.tag, self._qual(vivi)))
             added.append({"record": vivi.tag, "name": self._qual(vivi)})
         types.write()
         if muid is not None:
@@ -551,13 +575,16 @@ class DiagramEdit:
                 raise Refusal("composerRefused", "the donor's node is not wired at %r and %r" % (i_name, o_name))
             node = copy_el(node)
             mine_uids = set(all_uids(node))
-            links = [copy_el(r) for r in dmain.iter() if r.find("LinkOffsetList") is not None and
-                     any(_hex(o.text) in mine_uids for o in r.findall("LinkOffsetList/Offset"))]
+            dbd_links = dmain.find("LIbd")
+            links = [copy_el(r) for r in (dbd_links.iter() if dbd_links is not None else [])
+                     if any(_hex(o.text) in mine_uids for o in _offsets(r))]
             names = {self._qual(r) for r in links}
-            vivi = next((copy_el(r) for r in dmain.findall("LIvi/Section/*/*") if r.find("LinkOffsetList") is None
-                         and self._qual(r) in names), None)
+            classes = {n.rsplit(":", 1)[0] + ":" for n in names if ":" in n}
+            vivis = [copy_el(r) for r in dmain.findall("LIvi/Section/*/*") if not _offset_lists(r)
+                     and (self._qual(r) in names or (r.tag == "VIPI" and self._qual(r).endswith(CLASS_SUFFIX)
+                                                       and self._qual(r)[:-len(CLASS_SUFFIX)] in classes))]
             self.compose_report = [l for l in out.getvalue().splitlines() if l.strip()]
-            return node, links, vivi
+            return node, links, vivis
         finally:
             for p in (donor_vi,):
                 if os.path.exists(p):
@@ -708,7 +735,24 @@ class DiagramEdit:
                         missing.append("no wire %s -> %s" % w)
                 if (result["wire"]["from"], result["wire"]["to"]) in pairs:
                     missing.append("the old wire %s -> %s is still there" % (result["wire"]["from"], result["wire"]["to"]))
+                if el.tag == "Call":
+                    # a call with no link record loads as nothing LabVIEW survives (a DyOM left
+                    # out made it vanish, 2026-12-15)
+                    heap = self.defs.get(new)
+                    mine = set(all_uids(heap)) if heap is not None else {int(new)}
+                    if not any(_hex(o.text) in mine for r in self._bd_link_records() for o in _offsets(r)):
+                        missing.append("no link record names the call %s" % new)
+        # every diagram link record names objects that exist
+        present = set(all_uids(self.bd))
+        for r in self._bd_link_records():
+            for o in _offsets(r):
+                if _hex(o.text) not in present:
+                    missing.append("%s %s names uid %s, which is on no diagram" % (r.tag, self._qual(r), o.text))
         return {"verified": not missing, "missing": missing}
+
+    def _bd_link_records(self):
+        lbd = self.main_raw.find("LIbd")
+        return [r for r in (lbd.iter() if lbd is not None else []) if _offset_lists(r)]
 
     # ---- wires ---------------------------------------------------------------------------------
     def route(self, sig_uids):
@@ -778,6 +822,20 @@ def aixml2vi_attr(s):
 def copy_el(e):
     import copy
     return copy.deepcopy(e)
+
+
+CLASS_SUFFIX = "&#x07;&#x00;"   # a class's own VIPI, as the qualified name's last String reads
+LINK_LISTS = ("LinkOffsetList", "APILinkCacheList")
+
+
+def _offset_lists(rec):
+    """The lists in which a link record names diagram objects by uid: LinkOffsetList (a static
+    subVI, a typedef) or APILinkCacheList (a dynamic dispatch call, DyOM)."""
+    return [x for x in (rec.find(t) for t in LINK_LISTS) if x is not None]
+
+
+def _offsets(rec):
+    return [o for x in _offset_lists(rec) for o in x.findall("Offset")]
 
 
 def all_uids(el):

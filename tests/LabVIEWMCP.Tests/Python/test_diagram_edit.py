@@ -150,6 +150,70 @@ class Delete(Base):
         self.assertEqual("nodeNotFound", c.exception.kind)
 
 
+class DynamicDispatch(Base):
+    """dyncall/Core/Process Message.vi as LabVIEW 2026 saved it (PCTests, 2026-12-15): it calls
+    Message.lvclass:Read Command/Value/Priority.vi by dynamic dispatch - DyOM records in LIbd naming
+    their nodes in APILinkCacheList, a VIPI per method and one for the class in LIvi. The edit knew
+    LinkOffsetList only: an inserted call went in with NO DyOM (LabVIEW vanished on load) and a
+    deleted one left its DyOM naming a uid on no diagram."""
+    ARGS = ["--parts", PARTS]
+
+    def records(self, edit, tag):
+        return sorted(edit._qual(r) for r in edit.main_raw.iter() if r.tag == tag)
+
+    def test_a_deleted_dynamic_dispatch_call_takes_its_DyOM_and_VIPI(self):
+        vi = self.copy("dyncall/Core/Process Message.vi", "dyncall")
+        shutil.copytree(os.path.join(FIX, "dyncall", "Message"), os.path.join(self.tmp, "Message"))
+        e = self.edit(vi)
+        self.assertEqual(3, len(self.records(e, "DyOM")))
+        pri = e.find({"name": "Read Priority.vi"})[0].get("uid")
+        r = e.delete({"uid": pri, "bypass": "auto"})
+        self.assertEqual({"DyOM", "VIPI"}, {x["record"] for x in r["linksRemoved"]}, r["linksRemoved"])
+        back = self.rebuilt(e, vi)
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        self.assertEqual(2, len(self.records(back, "DyOM")))
+        vipi = self.records(back, "VIPI")
+        self.assertFalse(any("Read Priority.vi" in q for q in vipi), vipi)
+        # the class keeps its VIPI: two methods and the panel's Message control still name it
+        self.assertTrue(any(q.endswith(heap_edit.CLASS_SUFFIX) for q in vipi), vipi)
+
+    def test_an_inserted_dynamic_dispatch_call_gets_its_DyOM_and_VIPI(self):
+        vi = self.copy("dyncall/Core/Process Message.vi", "dyncall")
+        shutil.copytree(os.path.join(FIX, "dyncall", "Message"), os.path.join(self.tmp, "Message"))
+        e = self.edit(vi)
+        pri = e.find({"name": "Read Priority.vi"})[0].get("uid")
+        e.delete({"uid": pri, "bypass": "auto"})
+        back = self.rebuilt(e, vi)
+        out = next(el.get("uid") for el in back.aixml.iter() if el.tag == "Indicator" and el.get("_name") == "error out")
+        last = next(el for el in back.aixml.iter() if el.get("uid") == out)
+        src = last.get("inputs").split(":", 1)[1].split(".", 1)[0]
+        args = self.ARGS + ["--search", os.path.join(self.tmp, "Message")]
+        r = back.insert({"wire": {"from": {"uid": src, "terminal": "error out"}, "to": {"uid": out}},
+                         "call": "Message.lvclass:Read Priority.vi", "input": "error in (no error)"},
+                        compose_args=args)
+        self.assertIn("DyOM", {x["record"] for x in r["linksAdded"]}, r["linksAdded"])
+        self.assertIn("VIPI", {x["record"] for x in r["linksAdded"]}, r["linksAdded"])
+        again = self.rebuilt(back, vi)
+        self.assertTrue(again.check(r)["verified"], again.check(r))
+        self.assertEqual(3, len(self.records(again, "DyOM")))
+        # one class VIPI, never two
+        self.assertEqual(1, sum(q.endswith(heap_edit.CLASS_SUFFIX) for q in self.records(again, "VIPI")))
+
+    def test_check_names_a_call_without_its_link(self):
+        """What the old edit wrote: the call on the diagram, no DyOM - check() must not pass it."""
+        vi = self.copy("dyncall/Core/Process Message.vi", "dyncall")
+        e = self.edit(vi)
+        val = e.find({"name": "Read Value.vi"})[0].get("uid")
+        lbd = e.main_raw.find("LIbd")
+        for sec in lbd.iter():
+            for rec in list(sec):
+                if rec.tag == "DyOM" and "Read Value.vi" in e._qual(rec):
+                    rec.find("APILinkCacheList").find("Offset").text = "0x7FFF"
+        res = e.check({"node": {"uid": val}, "wire": {"from": "x", "to": "y"}, "input": "a", "output": "b"})
+        self.assertFalse(res["verified"])
+        self.assertTrue(any("0x7FFF" in m for m in res["missing"]), res["missing"])
+
+
 class Insert(Base):
     ARGS = ["--parts", PARTS]
 

@@ -681,3 +681,51 @@ refused (`viInMemory`): its next save would undo the edit.
 Fixtures and tests: `tests/LabVIEWMCP.Tests/Fixtures/diagram-edit/` (`A.vi`, `B.vi`, `C.vi`,
 `Chain.vi`, `ChainC.vi`, `Num.vi` as LabVIEW 2026 saved them, `dqmh/Main.vi` of the ATM cold build),
 `Python/test_diagram_edit.py`, `Tools/DiagramEditToolsTests.cs`.
+
+### 15a. A DYNAMIC DISPATCH call: `DyOM` and `VIPI` (measured 2026-12-15)
+
+A class method called by dynamic dispatch (our accessors' default) has no `IUVI`. Measured on
+PCTests `Process Message.vi` as LabVIEW 2026 saved it, which calls `Message.lvclass:Read
+Command/Value/Priority.vi`:
+
+- `LIbd` holds one **`DyOM`** per call. It names its node in **`APILinkCacheList`**, not in
+  `LinkOffsetList`. Its `LinkSavePathRef` is the CLASS, and the method appears only in the
+  qualified name (`Message.lvclass`, `\x01\x0FRead Command.vi`).
+- `LIvi` holds a **`VIPI`** per method, plus one for the class itself, whose last name part is
+  `\x07\x00`. A class control on the panel adds `FPPI` and `DDPI` records in `LIfp`, under the class's
+  qualified name.
+
+**Until that day both tools knew only `LinkOffsetList`, and both got this wrong.**
+- `lvai_insert_node` of `Read Note.vi` wrote the call with NO `DyOM`, and answered `linksAdded: []`
+  and `ok: true` with `execState: null`. Loading the VI to check it made LabVIEW VANISH: no crash
+  dump, no line in NI's log, nothing in Windows' Application log.
+- `lvai_delete_node` of `Read Priority.vi` left its `DyOM` naming a uid that was on no diagram
+  (`linksRemoved: []`).
+
+Now:
+
+- both tools read either list;
+- an insert copies the donor's `DyOM`, plus its `VIPI` and the class `VIPI` where the VI has none of
+  either yet;
+- a delete removes the `DyOM`, then the method's `VIPI` when no call of that method remains, then the
+  class `VIPI` when nothing names the class any more. The panel's `FPPI` keeps it;
+- a delete looks at `LIbd` only. A panel record counts the panel heap's uids, which are another
+  numbering, so `LIfp` is not searched.
+
+The check made after the rebuild now refuses the edit in two cases: a link record in `LIbd` that names a uid on no
+diagram, and an inserted `Call` that no link record names. If LabVIEW was running when the
+executability check began and is gone after it, the answer is `ok: false` with
+`errorKind: labviewVanished`, `labviewPidsGone`, and a note to put `backupPath` back.
+
+Live in PCTests on 2026-12-15, with LabVIEW 2026:
+
+| Edit | Answer | LabVIEW's verdict |
+|---|---|---|
+| Second `Read Command.vi` call inserted | `DyOM` added, no `VIPI` (the method was called already) | VI loaded; eBad, naming its unwired `Message in`, as expected |
+| That call deleted again | the `DyOM` it had added removed | `execState` 1 |
+| `Write Priority.vi` inserted, a method the VI did not call | `DyOM` and `VIPI` added | VI loaded |
+| `Write Priority.vi` deleted again | both removed | `execState` 1 |
+
+After those edits the Caraya suite still passed 10 of 10, and `PC Main.vi` still gave 6.5.
+Tests: `Fixtures/diagram-edit/dyncall/`, the real `Process Message.vi` with its `Message` class,
+`test_diagram_edit.py` `DynamicDispatch`. All three of its tests fail on the old `heap_edit.py`.

@@ -25,6 +25,13 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
     /// <summary>For tests: reads executability in place of LabVIEW (null: not measured).</summary>
     internal static Func<string, Task<ExecStateReading?>>? ReadExecState { get; set; }
 
+    /// <summary>For tests: the LabVIEW processes running now, by pid.</summary>
+    internal static Func<int[]>? LabViewPids { get; set; }
+
+    private static int[] RunningLabViews() => LabViewPids is { } f
+        ? f()
+        : System.Diagnostics.Process.GetProcessesByName("LabVIEW").Select(p => p.Id).ToArray();
+
     // ================================================================== lvai_delete_node
 
     [McpServerTool(Name = "lvai_delete_node", Destructive = true, OpenWorld = true,
@@ -264,9 +271,21 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
             var ok = true;
             if (verify)
             {
+                var before = RunningLabViews();
                 var reading = ReadExecState is { } read
                     ? await read(vi)
                     : await new ExecStateTools(connection).ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+                var gone = reading is null ? before.Except(RunningLabViews()).ToArray() : [];
+                if (gone.Length > 0)
+                {
+                    // LabVIEW ran when the check began and is gone after it: loading the edited VI
+                    // ended it. Measured 2026-12-15 - a dynamic dispatch call inserted without its
+                    // DyOM record made LabVIEW vanish with no dump and no log line, and this answer
+                    // said ok with execState null.
+                    ok = false;
+                    done["errorKind"] = "labviewVanished";
+                    done["labviewPidsGone"] = new JsonArray(gone.Select(p => (JsonNode?)p).ToArray());
+                }
                 done["execState"] = reading?.State;
                 done["executable"] = reading is null ? null : !reading.Broken;
                 if (reading is { Broken: true })
@@ -275,14 +294,18 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
                     done["linkerErrors"] = reading.LinkerErrors;
                     done["errors"] = ExecStateTools.ErrorsNode(reading);
                 }
-                if (reading is null) done["execStateNote"] = "Executability could not be read (is LabVIEW running?).";
+                if (reading is null && gone.Length == 0)
+                    done["execStateNote"] = "Executability could not be read (is LabVIEW running?).";
             }
             done["ok"] = ok;
             done["note"] = ok
                 ? "Written into the file with no LabVIEW: every other object kept its uid, place and wires; the " +
                   "save version is kept. LabVIEW's next save renumbers the heap types and may redraw the new wires."
-                : "Written, but LabVIEW reads the VI as NOT executable - `errors` says why (an input left unwired?). " +
-                  "`backupPath` is the file as it was.";
+                : done["errorKind"] is not null
+                    ? "Written, and LabVIEW ENDED while it loaded the edited VI to check it - put `backupPath` back " +
+                      "over the VI before LabVIEW opens it again, and read pylv_status labviewHealth."
+                    : "Written, but LabVIEW reads the VI as NOT executable - `errors` says why (an input left unwired?). " +
+                      "`backupPath` is the file as it was.";
             return Json.Document(done);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

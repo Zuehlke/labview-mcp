@@ -24,12 +24,14 @@ public sealed class DiagramEditToolsTests : IDisposable
         Directory.CreateDirectory(_dir);
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(_held);
         DiagramEditTools.ReadExecState = _ => Task.FromResult<ExecStateReading?>(null);
+        DiagramEditTools.LabViewPids = () => [];
     }
 
     public void Dispose()
     {
         StaleInMemoryGuard.Override = null;
         DiagramEditTools.ReadExecState = null;
+        DiagramEditTools.LabViewPids = null;
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
@@ -126,6 +128,43 @@ public sealed class DiagramEditToolsTests : IDisposable
         Assert.True(answer["saved"]!.GetValue<bool>());
         Assert.Equal(0, answer["execState"]!.GetValue<int>());
         Assert.True(File.Exists(answer["backupPath"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task LabVIEW_ending_during_the_check_is_ok_false_never_a_silent_null()
+    {
+        // PCTests, 2026-12-15: LabVIEW vanished while loading the edited VI, and the answer was
+        // ok true with execState null
+        if (!Ready()) return;
+        var vi = Copy("ChainC.vi");
+        var pids = new[] { 4711 };
+        DiagramEditTools.LabViewPids = () => pids;
+        DiagramEditTools.ReadExecState = _ => { pids = []; return Task.FromResult<ExecStateReading?>(null); };
+        try
+        {
+            var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi"))!;
+            Assert.False(answer["ok"]!.GetValue<bool>());
+            Assert.Equal("labviewVanished", answer["errorKind"]!.GetValue<string>());
+            Assert.Equal(4711, answer["labviewPidsGone"]![0]!.GetValue<int>());
+            Assert.True(File.Exists(answer["backupPath"]!.GetValue<string>()));
+        }
+        finally { DiagramEditTools.LabViewPids = () => []; }
+    }
+
+    [Fact]
+    public async Task No_LabVIEW_before_the_check_stays_ok_with_execState_unread()
+    {
+        if (!Ready()) return;
+        var vi = Copy("ChainC.vi");
+        DiagramEditTools.LabViewPids = () => [];
+        try
+        {
+            var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi"))!;
+            Assert.True(answer["ok"]!.GetValue<bool>());
+            Assert.Null(answer["errorKind"]);
+            Assert.NotNull(answer["execStateNote"]);
+        }
+        finally { DiagramEditTools.LabViewPids = () => []; }
     }
 
     [Theory]
