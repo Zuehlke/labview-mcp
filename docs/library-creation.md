@@ -94,7 +94,16 @@ PRIVATE. Existing code is not moved into or out of a library unasked.
   (`verify.scopeWrong`). Measured on `experiments\library-2026-11-11`: `Internal Helper.vi` came out
   with the property, `Public Api.vi` (no scope asked) without.
 - **Folders** come from `lvai_move_to_folder`, which handles a plain `.lvlib` and creates the folder
-  at the root - `lvai_add_to_library`'s `folder` refuses one that does not exist yet.
+  - `lvai_add_to_library`'s `folder` refuses one that does not exist yet.
+- **A folder is named by a unique NAME or by its PATH** (since 2026-12-15, docs/lvclass-creation.md
+  §10b): `"Public API/Requests"`, `"/Requests"` for the root's own. A bare name two folders share is
+  refused by both tools as `folderAmbiguous`. Until then `lvai_add_to_library` checked only that
+  SOME folder of that name existed: on a DQMH library (`Requests` at the root and under
+  `Public API`) the gap report of 2026-12-14 measured `folder: "Requests"` landing under
+  `Public API/Requests` in silence - NI's helper finds a folder by name, and the read-back compared
+  the parent's NAME only - while `lvai_move_to_folder` refused the same call. The read-back now
+  compares the item's whole folder path. LabVIEW's route takes a path only when its folder's name
+  is unique (`folderPathNeedsFileRoute`).
 - After both, `lvai_exec_state` over the members: membership changes every member's qualified name.
 
 ## 5. Regenerating a library member keeps it a member (2026-11-21)

@@ -54,12 +54,64 @@ public class FolderToolsTests
     }
 
     [Fact]
-    public void ANestedFolderPathIsRefusedAndSaysWhy()
+    public void ANestedFolderPathIsCreatedLevelByLevelInTheFile()
     {
         using var copy = new Copy();
         var plan = FolderTools.Plan(copy.Owner, "Accessors/Inner", Json("Submit Order.vi"), true);
 
-        Assert.Equal("folderPathNotSupported", Kind(plan));
+        Assert.Null(plan.Refusal);
+        Assert.Equal("Accessors/Inner", plan.Folder);
+        Assert.False(plan.FolderExists);
+
+        var answer = (JsonObject)JsonNode.Parse(FolderTools.WriteFile(plan.Owner!, plan, "test"))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        var saved = OwnerFile.Read(copy.Owner);
+        Assert.Equal(["Accessors", "Inner"], saved.Item("Submit Order.vi")!.Folders);
+        // the new folder inside Accessors, one tab deeper than its parent
+        Assert.Contains("\n\t\t<Item Name=\"Inner\" Type=\"Folder\">", File.ReadAllText(copy.Owner));
+        Assert.Single(saved.Folders, f => f.Path == "Accessors/Inner");
+    }
+
+    /// <summary>
+    /// The gap report of 2026-12-14: a DQMH library holds `Requests` at its root and under
+    /// `Public API`. A bare name is refused with both paths; a path picks one, on both routes'
+    /// terms. The fixture is a DQMH module's own .lvlib (ATM_DQMH_Cold_10).
+    /// </summary>
+    [Fact]
+    public void ADqmhLibrarysTwoRequestsFoldersAreToldApartByPath()
+    {
+        using var copy = new Copy("DQMH Account Manager.lvlib");
+
+        var bare = FolderTools.Plan(copy.Owner, "Requests", Json("Main.vi"), true);
+        Assert.Equal("folderAmbiguous", Kind(bare));
+        Assert.Contains("Public API/Requests", Refusal(bare)["error"]!.GetValue<string>());
+
+        var nested = FolderTools.Plan(copy.Owner, "public api/requests", Json("Main.vi"), false);
+        Assert.Null(nested.Refusal);
+        Assert.Equal("Public API/Requests", nested.Folder);
+        Assert.True(nested.FolderExists);
+        // NI's helper finds a folder by name, and this name is shared: the file route's alone
+        Assert.Null(OwnerFolderSpec.HelperName(nested.Owner!, nested.Folder!));
+        Assert.Equal("Typedefs", OwnerFolderSpec.HelperName(nested.Owner!, "Private/Typedefs"));
+
+        var answer = (JsonObject)JsonNode.Parse(FolderTools.WriteFile(nested.Owner!, nested, "test"))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        var saved = OwnerFile.Read(copy.Owner);
+        Assert.Equal(["Public API", "Requests"], saved.Item("Main.vi")!.Folders);
+        Assert.Equal(3, saved.Items.Count(i => i.Folders.SequenceEqual(["Requests"])));   // the root's untouched
+
+        var root = FolderTools.Plan(copy.Owner, "/Requests", Json("Get Sync Refnums.vi"), false);
+        Assert.Null(root.Refusal);
+        Assert.Equal("/Requests", root.Folder);   // stays a path: a bare "Requests" is ambiguous
+        Assert.True(OwnerFolderSpec.IsPath("/Requests"));
+    }
+
+    [Fact]
+    public void AFolderPathWithAnEmptySegmentIsRefused()
+    {
+        using var copy = new Copy();
+        Assert.Equal("badArguments", Kind(FolderTools.Plan(copy.Owner, "Accessors//Inner", Json("Submit Order.vi"), true)));
+        Assert.Equal("badArguments", Kind(FolderTools.Plan(copy.Owner, "Accessors/ Inner", Json("Submit Order.vi"), true)));
     }
 
     [Fact]

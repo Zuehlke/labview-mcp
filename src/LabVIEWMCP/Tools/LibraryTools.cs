@@ -184,18 +184,37 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     $"'{library}' could not be read as XML: {e.Message}", new { libraryPath = library });
             }
 
-            if (folder is { Length: > 0 } && !existing.HasFolder(folder))
-                return Json.Error("folderNotInLibrary",
-                    $"'{library}' has no virtual folder called '{folder}'. NI's AddItem would " +
-                    "silently put the item at the library ROOT instead, which is the one outcome " +
-                    "nobody would notice, so this is refused here.",
-                    new JsonObject
-                    {
-                        ["libraryPath"] = library,
-                        ["folder"] = folder,
-                        ["foldersInLibrary"] =
-                            new JsonArray([.. existing.Folders.Select(f => (JsonNode)f)]),
-                    });
+            // THE FOLDER, by name or by path (OwnerFolderSpec). A bare name two folders share is
+            // refused as lvai_move_to_folder refuses it: a DQMH library has `Requests` at its root
+            // and under `Public API`, and NI's helper put the item into one of them in silence
+            // (gap report 2026-12-14). `libraryFolderForHelper` is the name the LabVIEW route can use.
+            string? libraryFolderForHelper = null;
+            if (folder is { Length: > 0 })
+            {
+                if (OwnerFolderSpec.Segments(folder) is null)
+                    return Json.Error("badArguments",
+                        "folder carries a line break, leading/trailing blanks or an empty path segment.",
+                        new { folder });
+                var owner = OwnerFile.Read(library);
+                var named = OwnerFolderSpec.Matches(owner, folder);
+                var folderPaths = new JsonArray([.. OwnerFolderSpec.Paths(owner).Select(f => (JsonNode)f)]);
+                if (named.Count > 1)
+                    return FolderTools.FolderAmbiguous(library, folder, named, folderPaths);
+                if (named.Count == 0)
+                    return Json.Error("folderNotInLibrary",
+                        $"'{library}' has no virtual folder '{folder}'. NI's AddItem would silently put " +
+                        "the item at the library ROOT instead, which is the one outcome nobody would " +
+                        "notice, so this is refused here. Create it with lvai_move_to_folder, or name an " +
+                        "existing one - a nested folder by its path from the root.",
+                        new JsonObject
+                        {
+                            ["libraryPath"] = library,
+                            ["folder"] = folder,
+                            ["foldersInLibrary"] = folderPaths,
+                        });
+                folder = OwnerFolderSpec.IsPath(folder) ? OwnerFolderSpec.Canonical(named[0]) : named[0].Name;
+                libraryFolderForHelper = OwnerFolderSpec.IsPath(folder) ? OwnerFolderSpec.HelperName(owner, folder) : folder;
+            }
 
             foreach (var item in items)
                 if (existing.Holds(item))
@@ -252,6 +271,15 @@ internal sealed class LibraryTools(LvaiConnection connection)
 
             async Task<string> AddThroughLabViewAsync()
             {
+            // NI's helper finds a folder by NAME: a path whose leaf another folder shares is the
+            // file route's alone
+            if (folder is { Length: > 0 } && libraryFolderForHelper is null)
+                return Json.Error("folderPathNeedsFileRoute",
+                    $"'{folder}' ends in a folder name another folder of the library shares, and LabVIEW's " +
+                    "route finds a folder by NAME - so it cannot put the item there. Nothing was added." +
+                    (skipped is not null ? $" The file route did not take this add: {skipped["detail"]}." : "") +
+                    " Close the project (LabVIEW must not hold the library) and call again without route=\"labview\".",
+                    new JsonObject { ["libraryPath"] = library, ["folder"] = folder, ["fileRouteSkipped"] = skipped?.DeepClone() });
             // Another open project holding a library of this name makes AddItem answer 56003
             // (measured 2026-12-11): refused before LabVIEW is touched.
             if (projectPath is { Length: > 0 } && OpenProjects.Refusal(projectPath, library) is { } clash)
@@ -356,7 +384,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             foreach (var item in items)
             {
                 CallProgress.Item("add item", added.Count, items.Count, item.Name);
-                var inputs = HelperInputs(library, item.Name, item.Path, item.Type, folder, scopeCode);
+                var inputs = HelperInputs(library, item.Name, item.Path, item.Type, libraryFolderForHelper, scopeCode);
 
                 var answer = await new RunTools(connection).RunViAndReadValuesAsync(
                     helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
@@ -485,9 +513,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 // WHERE IT LANDED, not just that it is in there. NI's AddItem falls back to the
                 // root without saying so, and the up-front guard cannot see a folder that exists
                 // but does not take the item.
-                var elsewhere = folder is { Length: > 0 }
-                    ? items.Where(i => !string.Equals(
-                            after.PlacedIn(i.Name), folder, StringComparison.OrdinalIgnoreCase))
+                var placedOwner = folder is { Length: > 0 } ? OwnerFile.Read(library) : null;
+                var elsewhere = placedOwner is not null
+                    ? items.Where(i => placedOwner.ItemAt(i.Path) is not { } listed
+                                       || !OwnerFolderSpec.Holds(listed, folder!))
                         .Select(i => i.Name).ToArray()
                     : [];
 

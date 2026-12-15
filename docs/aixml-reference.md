@@ -4050,9 +4050,19 @@ on some runs from the first constant on.
 
 On the pylabview backend the `tidyConstants` step no longer runs `lvbd_tidy_constants.xml`: the
 composer tidies every diagram constant while it writes the VI, and the step reports its line
-`constants tidied: H of N labels hidden, S strings as codes, A arrays sized` (`composed: true`).
+`constants tidied: H of N labels hidden, S strings as codes, A arrays sized, ...` (`composed: true`).
 No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `savingStepsSkipped`
 until that day). gRPC keeps the helper. `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
+
+**`labelVisible="true"` on a `<Constant>` keeps THAT constant's label shown** (2026-12-15): the
+tidy leaves its label as composed - inline, left of the value, LabVIEW's default place for a
+constant's label - and hides every other one; the report line counts it last (`L labels shown (labelVisible)`).
+`"false"` or no attribute is the default. Any other value is refused by the composer and named by
+`lvai_check_aixml` (`labelVisibleUnknown`); `label=` on a Constant is no attribute and only warned
+(`labelOnConstant`) - the gap report of 2026-12-14 wrote `label="visible"`, which the composer
+dropped in silence, and until this attribute the only switch was the server-wide
+`AIXML2VI_NO_TIDY`. Stripped on grpc and named in `frontPanelStateIgnored`. The READER does not
+write it back yet: an AIXML edit of a VI with a shown constant label hides it again.
 What LabVIEW's helper changes, measured file for file on 12 constant kinds and 7 arrays, and
 what the composer now writes:
 

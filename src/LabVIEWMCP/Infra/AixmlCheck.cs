@@ -1616,6 +1616,7 @@ internal static class AixmlCheck
             var caption = (string?)el.Attribute(FrontPanelState.CaptionAttribute);
             if (el.Name.LocalName == "Constant")
             {
+                CheckConstantLabel(el, name, uid, findings);
                 if (caption is not null)
                     findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
                         $"Constant '{name}' carries caption=\"{caption}\": a diagram constant has no caption, and "
@@ -1637,6 +1638,26 @@ internal static class AixmlCheck
                     + "whole document. caption=\"text\" is a shown caption (label hidden); add "
                     + "captionVisible=\"false\" for a hidden caption with its own text.", uid));
         }
+    }
+
+    /// <summary>
+    /// A constant's LABEL (<see cref="FrontPanelState.LabelVisibleAttribute"/>, 2026-12-15): the
+    /// composer hides every constant's label (tidyConstants) unless it carries labelVisible="true",
+    /// and refuses any other value than "true" or "false". <c>label=</c> on a Constant is no
+    /// attribute at all - the gap report of 2026-12-14 wrote label="visible", and the composer
+    /// dropped it in silence. Kept equal to aixml_lint.check_front_panel_state.
+    /// </summary>
+    private static void CheckConstantLabel(XElement el, string name, string? uid, List<Finding> findings)
+    {
+        if ((string?)el.Attribute(FrontPanelState.LabelVisibleAttribute) is { } shown && shown is not ("true" or "false"))
+            findings.Add(new Finding(Severity.Error, "labelVisibleUnknown",
+                $"Constant '{name}': labelVisible=\"{shown}\" is not \"true\" or \"false\" - the composer refuses "
+                + "the whole document. labelVisible=\"true\" keeps the label shown; omit it for the default (hidden).",
+                uid));
+        if ((string?)el.Attribute("label") is { } label)
+            findings.Add(new Finding(Severity.Warning, "labelOnConstant",
+                $"Constant '{name}' carries label=\"{label}\", which is no attribute of a Constant: the composer "
+                + "ignores it. The label's TEXT is _name; labelVisible=\"true\" keeps it shown.", uid));
     }
 
     /// <summary>

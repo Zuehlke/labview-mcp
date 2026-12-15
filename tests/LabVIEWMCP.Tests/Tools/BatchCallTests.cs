@@ -194,6 +194,27 @@ public sealed class BatchCallTests
             "", "", "Public Request", ""));
     }
 
+    /// <summary>
+    /// The gap report of 2026-12-14: `"ctl"` on an argument was dropped in silence and the field
+    /// came out a plain cluster. Any key but name and type is refused now, in the reply too.
+    /// </summary>
+    [Fact]
+    public void AnArgumentKeyTheToolDoesNotReadIsRefusedByName()
+    {
+        var ctl = DqmhTools.EventArgumentProblem("A",
+            """[{"name":"Gain","type":"double"},{"name":"Cfg","type":"cluster{double.x}","ctl":"C:\\x\\Cfg.ctl"}]""",
+            "Request", "", "", "Public Request", "");
+        Assert.NotNull(ctl);
+        var error = JsonNode.Parse(ctl!)!["error"]!.GetValue<string>();
+        Assert.Contains("argumentsJson[1]", error);
+        Assert.Contains("\"ctl\"", error);
+        Assert.Contains("TYPEDEF", error);
+
+        var reply = DqmhTools.EventArgumentProblem("A", "[]", "Request and Wait for Reply",
+            """[{"name":"State","type":"string","default":"x"}]""", "", "Public Request", "");
+        Assert.Contains("replyArgumentsJson[0]", JsonNode.Parse(reply!)!["error"]!.GetValue<string>());
+    }
+
     [Fact]
     public void ACreatedEventIsCompactAndABrokenCreatedViStaysVisible()
     {

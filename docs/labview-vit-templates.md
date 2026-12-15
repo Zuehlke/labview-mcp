@@ -1285,6 +1285,18 @@ COUNT will not do it, because the two routes give different counts - three for a
 existing net, two for the fresh wire the fallback produces. `alreadyWired` covers the terminal that
 was wired already, which makes a re-run a no-op rather than a second wire.
 
+**CORRECTED 2026-12-15: until then `alreadyWired` was only REPORTED, not obeyed.** The paragraph
+above claimed a re-run was a no-op; the helper read `wired before` and ran `Connect Wire` anyway,
+then saved unconditionally. The gap report of 2026-12-14 measured what that does on a DQMH Main.vi
+whose dynamic terminal was wired already: the call answered `alreadyWired`, and the file had one
+more signal (182 -> 183) and one more loop tunnel (6 -> 7) and read execState 0 with 7
+"undirected tunnel" errors - a second source on the terminal's net. Now the left `Connect Wire`
+sits in the FALSE frame of a Case on `wired before`, and `Save.Instrument` in the TRUE frame of a
+Case on (left attempted OR right attempted); the answer says `saved`, and a call that connected
+nothing skips the layout and the size step too, so the VI is left byte for byte as it was.
+Verified from the helper AIXML (`WireEventToolsTests`) and by composing it; not yet re-run against
+the report's DQMH Main.vi, whose fixture was not in this repository.
+
 **It still tells you to render**, and to render a COPY at a path LabVIEW has never loaded - both
 halves measured, both halves having cost a wrong report already.
 

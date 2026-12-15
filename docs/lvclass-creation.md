@@ -1953,12 +1953,20 @@ the twin is unmeasured.
 members), the private data control, a `Property Definition`, an accessor INSIDE a property
 definition (taking it out of the definition is not measured, so it is not offered), items of more
 than one type in one call (the helper lists members with ONE `Get All Descendents` type), a folder
-name that occurs twice in the owner, a missing folder with `createFolder: false`, and a folder
-PATH such as `A/B`. The path is refused rather than half-honoured: the helper finds a folder by
-NAME and creates a missing one at the ROOT, so `A/B` would become a root folder called `B` - or
-land in a different `B`. An existing nested folder is reached by its own name when that name is
-unique. An item already in the folder is skipped (`alreadyThere`); a call where every item is
-already there answers `ok` without reaching LabVIEW.
+name that occurs twice in the owner (`folderAmbiguous`, naming each PATH), and a missing folder
+with `createFolder: false`. An item already in the folder is skipped (`alreadyThere`); a call where
+every item is already there answers `ok` without reaching LabVIEW.
+
+**A folder PATH since 2026-12-15** (`OwnerFolderSpec`; refused as `folderPathNotSupported` until
+then). `"Public API/Requests"` is walked from the owner's root, ignoring case, and a leading `/`
+names the root's own folder (`"/Requests"`) where a nested one shares its name - the DQMH default
+(`Requests` at the root and under `Public API`), which a bare name cannot single out. The FILE
+route walks the path and creates each missing level in its parent, in name order, one tab deeper
+(§10f). The helper still finds a folder only by NAME and creates a missing one at the ROOT, so
+`A/B` would have become a root folder `B` - which is why the path was refused before: LabVIEW's
+route now takes a path only when it names an EXISTING folder whose name is unique in the owner,
+and answers `folderPathNeedsFileRoute` otherwise. `lvai_add_to_library` resolves `folder` by the
+same rule (docs/library-creation.md §4); `lvai_add_to_class` still takes a bare name only.
 
 **All or nothing, new in the port and unmeasured.** The helper looks every requested name up
 first; if `Get All Descendents` did not list one (`itemsNotFoundByLabview`, e.g. if a `.ctl` member

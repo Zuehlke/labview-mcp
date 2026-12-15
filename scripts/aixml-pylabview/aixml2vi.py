@@ -2274,6 +2274,19 @@ def vi_label(ddo):
     return ""
 
 
+def label_shown(el):
+    """labelVisible= on a <Constant>: "true" keeps its label SHOWN when tidy_constants hides every
+    other constant's (the house rule) - a constant whose name documents the diagram (Gain, Offset).
+    "false" or absent is the default. Any other value is refused: until 2026-12-15 an attribute the
+    composer did not know - label="visible" in the gap report of 2026-12-14 - was dropped in silence."""
+    v = el.get("labelVisible")
+    if v is None or v == "false":
+        return False
+    if v == "true":
+        return True
+    raise Unsupported("Constant %r: labelVisible=%r is not \"true\" or \"false\"" % (el.get("_name"), v))
+
+
 def unescape(s):
     """AIXML escapes a few characters in names as \\XX hex - and a BACKSLASH in a terminal name
     as a doubled backslash: NI writes the label `delimiter (\\t)` as `delimiter (\\\\t)`,
@@ -3147,7 +3160,7 @@ class Composer:
         self.links = {}              # callee path -> {"name", "flat", "cons", "offsets": [uid]}
         self.dyn_links = {}          # dynamic-dispatch callee path -> resolver result + dynLink uids
         self.class_consts = {}       # .lvclass path -> {"qual", "lib_ref", "uids": [ddo uid]}
-        self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None)
+        self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None, label shown)
         self.tidy_codes = 0          # white-space string constants switched to '\' codes
         self.tidy_icons = 0          # cluster constants viewed as an icon
         self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
@@ -4731,7 +4744,7 @@ class Composer:
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
         diag.placed.append((ddo, el))
-        self.tidy_consts.append((ddo, None))
+        self.tidy_consts.append((ddo, None, label_shown(el)))
         for net in nets:
             self.net_type[net] = lvheap.strip_label(cls_tree)
         c = self.class_consts.setdefault(res["owner"], {"qual": qual, "lib_ref": res["lib_ref"], "uids": []})
@@ -4778,7 +4791,7 @@ class Composer:
         if ddo.get("class") == "indArr" and (aixml_type or "").replace(" ", "").startswith("array{"):
             vals = parse_literal(el.get("value") or "[]")
             count = len(vals) if isinstance(vals, list) else 0
-        self.tidy_consts.append((ddo, count))
+        self.tidy_consts.append((ddo, count, label_shown(el)))
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = type_tree(aixml_type, constant=True)
@@ -5056,15 +5069,18 @@ class Composer:
         if os.environ.get("AIXML2VI_NO_TIDY") == "1":
             self.report.append("constants tidied: skipped (AIXML2VI_NO_TIDY)")
             return
-        hidden = sized = 0
-        for ddo, count in self.tidy_consts:
-            if self._tidy_label(ddo):
+        hidden = sized = shown = 0
+        for ddo, count, keep_label in self.tidy_consts:
+            if keep_label:
+                shown += 1          # labelVisible="true": the label stays as composed, inline left
+            elif self._tidy_label(ddo):
                 hidden += 1
             if count is not None and self._size_array(ddo, count):
                 sized += 1
+        # the order the server reads (BulkTools.ComposedTidyStep); the shown labels LAST
         self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
-                           ", %d clusters as icons"
-                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons))
+                           ", %d clusters as icons, %d labels shown (labelVisible)"
+                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons, shown))
 
     @staticmethod
     def _tidy_label(ddo):

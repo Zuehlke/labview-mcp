@@ -458,13 +458,56 @@ public sealed class WireEventToolsTests
         // the conditional wire, and the save fed by the LEFT error passed through the case - the
         // right side's own error must not reach Save.Instrument
         Assert.Contains("<Structure _name=\"Case Structure\" selectin=\"4750.go\"", text);
-        Assert.Contains("error in (no error):4850.err", text);
+        Assert.Contains("<Tunnel _id=\"In2\" inputs=\"value:4850.err\"", text);
         Assert.DoesNotContain("error in (no error):4851.rightErr", text);
+        Assert.DoesNotContain("inputs=\"value:4851.rightErr\"", text);
 
         foreach (var name in new[] { "unregister nodes", "right attempted", "right code",
                                      "right wire ends", "right wired before" })
             Assert.Contains($"_name=\"{name}\"", text);
     }
+
+    /// <summary>
+    /// The gap report of 2026-12-14: on a DQMH Main.vi whose dynamic terminal was wired already the
+    /// helper still ran Connect Wire - a second source and a new loop tunnel - and saved a VI with
+    /// 7 undirected tunnels. Both steps are now inside a Case Structure of their own.
+    /// </summary>
+    [Fact]
+    public void TheShippedHelperConnectsOnlyAnUnwiredTerminalAndSavesOnlyANewWire()
+    {
+        var aixml = Path.Combine(RepoRoot(), "scripts", WireEventTools.HelperAixmlFileName);
+        if (!File.Exists(aixml)) return;   // binary-only checkout
+        var doc = System.Xml.Linq.XDocument.Load(aixml);
+
+        System.Xml.Linq.XElement FrameAround(string uid)
+        {
+            var node = doc.Descendants().Single(e => (string?)e.Attribute("uid") == uid);
+            return node.Ancestors("CaseFrame").First();
+        }
+
+        // the LEFT Connect Wire in the FALSE frame of a case on `wired before`
+        var connect = FrameAround("4590");
+        Assert.Equal("False", (string?)connect.Attribute("selector"));
+        Assert.Equal("4502.wiredBefore", (string?)connect.Parent!.Attribute("selectin"));
+
+        // the save in the TRUE frame of a case on (not wired before) or (right side attempted)
+        var save = FrameAround("4610");
+        Assert.Equal("True", (string?)save.Attribute("selector"));
+        Assert.Equal("4986.changed", (string?)save.Parent!.Attribute("selectin"));
+        var or = doc.Descendants("Node").Single(e => (string?)e.Attribute("uid") == "4986");
+        Assert.Contains("4985.leftAttempted", (string?)or.Attribute("inputs"));
+        Assert.Contains("4750.go", (string?)or.Attribute("inputs"));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]    // the left wire went in
+    [InlineData(false, null, true)]
+    [InlineData(true, true, true)]      // only the right side
+    [InlineData(true, false, false)]    // nothing attempted: not saved
+    [InlineData(null, false, null)]     // indicators missing: unknown
+    [InlineData(null, null, null)]
+    public void TheHelperSavesExactlyWhenItAttemptedAWire(bool? wiredBefore, bool? rightAttempted, bool? saved) =>
+        Assert.Equal(saved, WireEventTools.HelperSaved(wiredBefore, rightAttempted));
 
     // This walk was already worktree-correct; it now shares one implementation with the rest,
     // so there is a single place to fix and a single place tested. See RepoTree.

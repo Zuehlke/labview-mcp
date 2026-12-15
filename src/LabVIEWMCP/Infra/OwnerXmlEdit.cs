@@ -334,24 +334,7 @@ internal static class OwnerXmlEdit
     {
         var doc = Parse(xml);
         var root = doc.Root;
-        var folders = Walk(root).Where(n => n.Type == "Folder" && n.Name == folder).ToList();
-        if (folders.Count > 1) throw new FormatException($"{folders.Count} folders are named '{folder}'.");
-        var target = folders.FirstOrDefault();
-        if (target is null)
-        {
-            target = new Node
-            {
-                Open = $"\t<Item Name=\"{Escape(folder).Replace("\"", "&quot;")}\" Type=\"Folder\">{doc.Nl}",
-                Close = $"\t</Item>{doc.Nl}", Name = folder, Type = "Folder", Depth = 1,
-            };
-            InsertSorted(root, target);
-        }
-        else if (target.SelfClosing)
-        {
-            var open = Content(target.Open);
-            target.Open = open[..^2].TrimEnd() + ">" + doc.Nl;
-            target.Close = new string('\t', target.Depth) + "</Item>" + doc.Nl;
-        }
+        var target = FolderNode(doc, folder);
 
         foreach (var name in items)
         {
@@ -370,5 +353,56 @@ internal static class OwnerXmlEdit
             InsertSorted(target, item);
         }
         return Render(doc);
+    }
+
+    /// <summary>
+    /// The folder <paramref name="folder"/> names (<see cref="OwnerFolderSpec"/>), opened for
+    /// children. A bare NAME is searched anywhere, must be unique and is created in the root when
+    /// missing; a PATH is walked from the root, ignoring case, and each missing level is created
+    /// in its parent in name order, one tab deeper - LabVIEW's layout of a nested folder.
+    /// </summary>
+    private static Node FolderNode(Doc doc, string folder)
+    {
+        if (!OwnerFolderSpec.IsPath(folder))
+        {
+            var named = Walk(doc.Root).Where(n => n.Type == "Folder" && n.Name == folder).ToList();
+            if (named.Count > 1) throw new FormatException($"{named.Count} folders are named '{folder}'.");
+            return Opened(doc, named.FirstOrDefault() ?? NewFolder(doc, doc.Root, folder));
+        }
+
+        var segments = OwnerFolderSpec.Segments(folder)
+                       ?? throw new FormatException($"'{folder}' is not a folder path.");
+        var at = doc.Root;
+        foreach (var name in segments)
+        {
+            var hits = at.Parts.OfType<Node>()
+                .Where(n => n.Type == "Folder" && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (hits.Count > 1) throw new FormatException($"{hits.Count} folders are named '{name}' in one parent.");
+            at = Opened(doc, hits.FirstOrDefault() ?? NewFolder(doc, at, name));
+        }
+        return at;
+    }
+
+    private static Node NewFolder(Doc doc, Node parent, string name)
+    {
+        var depth = parent.Depth + 1;
+        var tabs = new string('\t', depth);
+        var node = new Node
+        {
+            Open = $"{tabs}<Item Name=\"{Escape(name).Replace("\"", "&quot;")}\" Type=\"Folder\">{doc.Nl}",
+            Close = $"{tabs}</Item>{doc.Nl}", Name = name, Type = "Folder", Depth = depth,
+        };
+        InsertSorted(parent, node);
+        return node;
+    }
+
+    /// <summary>A self-closed (empty) folder rewritten with an open and a close line.</summary>
+    private static Node Opened(Doc doc, Node folder)
+    {
+        if (!folder.SelfClosing) return folder;
+        folder.Open = Content(folder.Open)[..^2].TrimEnd() + ">" + doc.Nl;
+        folder.Close = new string('\t', folder.Depth) + "</Item>" + doc.Nl;
+        return folder;
     }
 }

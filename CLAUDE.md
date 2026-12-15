@@ -205,7 +205,8 @@ to be written.
 `Less Than 0?` and kin, +1/-1 is `Increment`/`Decrement` (`primitiveForConstant`); an error cluster
 goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle By Name status`
 (`errorStatusUnbundled`). `lvai_generate_vi` hides every constant's LABEL (`tidyConstants`; the
-text stays, so binding by label works), shows white-space strings as codes and array constants at
+text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview since
+2026-12-15, `label=` on a Constant is no attribute and was dropped in silence), shows white-space strings as codes and array constants at
 full size, and since 2026-12-08 EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
 LabVIEW 2026 saves View Cluster as Icon, frame colour kept; arrays not - the flag did nothing on
 them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
