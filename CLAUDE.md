@@ -535,6 +535,14 @@ LabVIEW and no project (2026-12-06): control, `NI.Lib.Version` and a `Geneology`
 writes them, and the TypeDef's `Flag1` - the type's MODIFICATION TIME, kept unchanged LabVIEW took the
 grown type for the old one and built a new string field's accessor on the first field. Object fields
 and the rest go to the provider (`fileRouteSkipped`). `docs/lvclass-creation.md` §10i.
+A field LEAVES with `lvai_remove_class_field` (2026-12-15: the file route writes LabVIEW's delete -
+version up, a history entry mapping kept fields to their old indices - and takes the field's
+accessors and Property Definition with it; a member still using the field is `fieldInUse`) and is
+RENAMED with `lvai_rename_class_field` - LabVIEW's route only: LabVIEW renames the members'
+Bundle/Unbundle By Name IN MEMORY, so the tool loads and SAVES them, or they load broken. A CLASS
+leaves a library with `lvai_remove_from_library` (`.lvclass` items alone, through LabVIEW, members
+and listed callers saved). Callers of a changed typedef keep the old type on disk (`drift`) until
+`lvai_resave_callers`. `docs/lvclass-creation.md` §10j/§10k, `docs/library-creation.md` §12.
 
 ## Which interface to reach for
 

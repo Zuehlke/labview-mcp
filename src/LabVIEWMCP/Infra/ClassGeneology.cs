@@ -333,6 +333,72 @@ internal static class ClassGeneology
         return result;
     }
 
+    /// <summary>
+    /// The history with the entry LabVIEW appends when fields are DELETED (lvai_remove_class_field's
+    /// file route, docs/lvclass-creation.md §10j). Measured 2026-12-15 on LabVIEW 2026: Gain deleted
+    /// from Pump.lvclass (Gain, Speed, Rate at 1.0.0.1) gave 1.0.0.2 with one entry - the kept fields'
+    /// descriptors and the new TypeDef, the index map [1, 2] (each kept field's index in the OLD
+    /// entry) and the kept fields' default data, cut out of the old entry's
+    /// (Fixtures/remove-class-field). <paramref name="kept"/> names the old index of each field of
+    /// <paramref name="newCtl"/>, in order.
+    /// </summary>
+    public static byte[] AppendRemoved(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
+                                       string oldVersion, string newVersion, IReadOnlyList<int> kept)
+    {
+        try
+        {
+            var (countAt, count, last, needleLength, oldTypes, oldLabels) = LastEntry(old, oldCtl, classFile, oldVersion);
+            const int flagAt = 8;
+            var (p, parentAt) = EntryEnd(old, last + needleLength, oldTypes, oldLabels.Count);
+            var parent = old[parentAt..];
+
+            // each old field's default data, sliced by its type
+            var slices = new List<byte[]>(oldLabels.Count);
+            var at = last + needleLength + 4 * oldLabels.Count;
+            foreach (var td in oldTypes.Take(oldLabels.Count))
+            {
+                var length = DataLength(td[3], old, at);
+                slices.Add(old[at..(at + length)]);
+                at += length;
+            }
+            if (at != p) throw new Refused("geneologyUnread", "the last entry's default data does not split into its fields");
+
+            var (newTypes, newLabels) = EntryTypes(newCtl, classFile);
+            if (newLabels.Count != kept.Count)
+                throw new Refused("composedFieldsDiffer", $"the new control has {newLabels.Count} fields, {kept.Count} were to be kept");
+            for (var i = 0; i < kept.Count; i++)
+            {
+                if (kept[i] < 0 || kept[i] >= oldLabels.Count)
+                    throw new Refused("composedFieldsDiffer", $"kept field {i} names no old field");
+                if (!newTypes[i].AsSpan().SequenceEqual(oldTypes[kept[i]]))
+                    throw new Refused("oldFieldsChanged", $"field '{newLabels[i]}' is not the same in the new control");
+            }
+
+            var start = Align(old.Length, 2);
+            var entry = new MemoryStream();
+            entry.Write(VersionBytes(newVersion));
+            entry.WriteByte(old[last + flagAt]);
+            WriteTypes(entry, newTypes);
+            var map = new byte[4 * kept.Count];
+            for (var i = 0; i < kept.Count; i++)
+                BinaryPrimitives.WriteInt32BigEndian(map.AsSpan(4 * i), kept[i]);
+            entry.Write(map);
+            foreach (var k in kept) entry.Write(slices[k]);
+            while ((start + entry.Length) % 4 != 0) entry.WriteByte(0);
+            entry.Write(parent);
+
+            var result = new byte[start + entry.Length];
+            old.CopyTo(result, 0);
+            entry.ToArray().CopyTo(result, start);
+            BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(countAt, 4), (uint)(count + 1));
+            return result;
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new Refused("geneologyUnread", "the class's history does not parse: " + e.Message);
+        }
+    }
+
     /// <summary>u32 count, the descriptors, u16 1, u16 the TypeDef's (last) index, u32 field count.</summary>
     private static void WriteTypes(Stream s, List<byte[]> types)
     {

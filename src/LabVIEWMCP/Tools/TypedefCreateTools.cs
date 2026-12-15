@@ -103,7 +103,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             """)]
         string? projectPath = null,
         [Description("Project folder to list the .ctl under")] string folderName = "Typedefs",
-        [Description("Replace an existing .ctl at ctlPath. Off by default")] bool overwrite = false,
+        [Description("Replace an existing .ctl at ctlPath. Off by default. Callers keep the old type on disk (the reader reports drift) until lvai_resave_callers saves them")] bool overwrite = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(TypedefRouteDescription)] string? route = null,
