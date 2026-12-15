@@ -1163,6 +1163,8 @@ re-run `ok: true` with `alreadyWired`, and no project active answering `noActive
 `code: 1055` with the class list empty. `scripts/lvai_wire_dyn_events.xml` must not grow a non-string
 indicator again; a unit test holds it to that.
 
+**CORRECTED 2026-12-15 - `dynIndex` is the PREORDER position over the registration type, measured on three saved VIs: see "A CLUSTER of user events as the source" in §5.** The paragraph below said only `1` was measured.
+
 **`dynIndex` is the registration item's position and only `1` is measured** - a structure fed
 several user events needs the real one. Which of `regFlags`, `type` and `dynIndex` is decisive is
 also not isolated; they were changed together from `0 / 0 / 2`. `type 1000` is `0x03E8` and equals
@@ -1648,6 +1650,58 @@ either, because it reads whatever the panel holds at that instant rather than wh
 carried. Until this is solved the two IDE gestures - grow the node, drag two wires - stay with the
 person, and a generated frame should say so rather than quietly shipping a local-variable read that
 looks equivalent and is not.
+
+### A CLUSTER of user events as the source, and a frame added to an EXISTING structure - measured 2026-12-15
+
+A DQMH Main.vi, an AF actor core and Caraya's report VIs register a CLUSTER of user events (a
+module's `Request Events`, `Test Suite Public Events`) on one `Register For Events` input. The
+composer refused that until 2026-12-15 ("neither a user event nor a VI Server reference"), and
+`_user_event_position` counted top-level items only.
+
+**`dynIndex` IS PREORDER over the registration type** - root 0, each top-level item the next
+number, a cluster followed at once by its elements. Measured on saved files, not inferred:
+
+| VI | registration | dynIndex |
+|---|---|---|
+| ATM `Account Manager\Main.vi` (DQMH) | `Account Manager Request Events` (9 events) | cluster 1, events 2..10 |
+| AF `Customer Actor Core.vi` | `Person Events{Show Panel}`, `Customer Events{Item, Order #, Stop}` | frames use 2, 4, 5, 6 |
+| Caraya `Test Properties Report (Events).vi` | a 5-event cluster, then `report` | suite destroyed 3, Assertion Event 5, report 7 |
+
+The cluster's item in the `EventReg` type is a TypeDef holder WITHOUT a label carrying
+`ref.CField0=0x0001, CField2=0x0000, CField4=0x03E8`; the label sits on the inner cluster, and its
+user-event refnums carry no CFields. The composer writes exactly that, numbers its events in
+preorder and names them `<Cluster.Event>`, as the reader already did. An Event Data Node of such a
+frame flattens a typedef'd cluster payload behind `Source, Type, Time, UsrEvtRef`. A probe with a
+two-event cluster plus a `report` event got Stop 2, Count 3, report 4, loaded at `execState 1` and
+RAN: Count's payload 7 and report's `"hi"` arrived, Stop ended it
+(`tests/LabVIEWMCP.Tests/Python/test_event_cluster_sources.py`, which fails on the old composer with
+the original refusal).
+
+**`lvai_add_event_frame` adds a frame to an EXISTING Event Structure** for events named
+`"<Cluster>.<Event>"` (a unique last segment is enough), resolved against the registration's types
+by `scripts/pylv-event-frame.py plan` with no LabVIEW. LabVIEW does the edit through VI Server, the
+route Delacor's `Script Main VI.vi` takes: `{LV.EventStructure}` `Add Frame`, then
+`SetHandledEvents(frame, [], [], [{Event Type: User Event (66), Event Registration Index}])` - and
+that index IS `dynIndex` (`GetHandledEvents` answered 3 for Main's Show Panel frame, whose heap
+`dynIndex` is 3). Measured beside it:
+
+- **An output tunnel the new frame leaves unwired breaks the VI** ("Tunnel: Missing assignment to
+  tunnel", twice on Caraya's report VI). A tunnel the other frames pass through (out net = an in
+  tunnel's net) is wired in the new frame too, through `Tunnels[]` -> `Inside Terminals[]` ->
+  `Connect Wire` with `Auto Route` TRUE (`passThrough`); `Tunnels[]` comes in the heap's order.
+- **The rest get `Use Default if Unwired`**, which is no VI Server property: it is objFlags
+  `0x200000` on the `selTun` dco (issue #237), set IN THE FILE after LabVIEW's save
+  (`pylv-event-frame.py usedefault`, `useDefaultSet`), so a VI LabVIEW holds is refused
+  (`viInMemory`).
+- Refused with no edit: an event handled already (`alreadyHandled`, naming the frame - LabVIEW lets
+  one event have one frame), one no registration carries (`eventNotRegistered`, listing those that
+  are), a frame index out of range (`badAfter`), several structures with no `structure` uid.
+
+End to end on 2026-12-15: Caraya's report VI got frame 5 with two pass-throughs, a composed probe
+frame 2 with one `Use Default` tunnel, both `execState 1`. The VI is laid out when a pass-through
+was wired (scripted wires always are), except a DQMH Main.vi, which the automatic clean-up never
+touches (`notLaidOut.reason: dqmhMain`); its Event Data Node is left as LabVIEW made it - wiring the payload is
+the editor's job, or `lvai_dqmh_place_handler` for a DQMH message.
 
 ## 6. What is still genuinely out of reach
 

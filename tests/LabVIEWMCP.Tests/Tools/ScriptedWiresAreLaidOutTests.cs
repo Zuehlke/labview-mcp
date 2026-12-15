@@ -19,6 +19,7 @@ public class ScriptedWiresAreLaidOutTests
         "GraftTools.cs",          // lvbd_graft_rewire
         "BindReferenceTools.cs",  // lvbd_bind_control_refs
         "WireEventTools.cs",      // lvai_wire_dyn_events
+        "EventFrameTools.cs",     // lvai_add_event_frame (pass-through wires)
     ];
 
     [Theory]
@@ -61,7 +62,7 @@ public class ScriptedWiresAreLaidOutTests
             .Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(
         [
-            "lvai_af_add_hook.xml", "lvai_af_remove_hook.xml", "lvai_wire_dyn_events.xml",
+            "lvai_add_event_frame.xml", "lvai_af_add_hook.xml", "lvai_af_remove_hook.xml", "lvai_wire_dyn_events.xml",
             "lvbd_bind_control_refs.xml", "lvbd_connect_by_names.xml", "lvbd_graft_rewire.xml",
             "lvbd_splice_by_names.xml", "lvdqmh_wire_module_data.xml",
         ], wiring);

@@ -12236,21 +12236,53 @@ class Composer:
             return n, tree
         return None, None
 
+    @staticmethod
+    def _event_sources(reg):
+        """[(path, dynIndex, item, inner)] of an EventReg type in PREORDER, the numbering LabVIEW
+        gives an EventSpec's dynIndex: each item takes the next index, and an item that is a CLUSTER
+        of event refnums is followed by its elements, named `Cluster.Element`. Measured 2026-12-15:
+        DQMH's Main.vi registers `Account Manager Request Events` (1) and handles its nine events as
+        2..10; NI's AF Customer Actor Core.vi registers Person Events {Show Panel} and Customer
+        Events {Item, Order #, Stop} and handles 2, 4, 5, 6; Caraya's Test Properties Report
+        (Events).vi registers a five-event cluster and then `report`, which is 7. `item` is the
+        child as the registration carries it (a TypeDef holds the CFields), `inner` its type with
+        typedefs unwrapped. A user event is named by its refnum's label, else its payload's; an
+        unlabelled source by `#<dynIndex>`, as vi2aixml.event_selectors writes both."""
+        out = []
+
+        def walk(children, prefix):
+            for c in children:
+                inner = c
+                while inner.get("Type") == "TypeDef" and inner.find("TypeDesc") is not None:
+                    inner = inner.find("TypeDesc")
+                label = c.get("Label") or inner.get("Label") or ""
+                if not label and inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent" and fields(inner):
+                    label = fields(inner)[0].get("Label") or ""
+                path = prefix + (label or "#%d" % (len(out) + 1))
+                out.append((path, len(out) + 1, c, inner))
+                if inner.get("Type") == "Cluster":
+                    walk(fields(inner), path + ".")
+        walk(fields(reg) if reg is not None else [], "")
+        return out
+
     def _user_event_position(self, struct_el, name):
-        """1-based position of the user event among ALL the registration's items - a control
-        reference before it counts (Dynamic Event Generation.vi numbers VI, Picture, Picture as
-        dynIndex 1, 2, 3)."""
+        """dynIndex of the user event `name` - its PREORDER position among ALL the registration's
+        sources (_event_sources): a control reference before it counts (Dynamic Event
+        Generation.vi numbers VI, Picture, Picture as dynIndex 1, 2, 3), and so does a cluster of
+        user events, then each of its elements (`<Module Events.Stop>`)."""
         _, reg = self._registration_of(struct_el)
-        order = [(c.get("Label") or (fields(c)[0].get("Label") if fields(c) else ""))
-                 if c.get("Type") == "Refnum" and c.get("RefType") == "UserEvent" else None
-                 for c in fields(reg)]
-        if name not in order:
-            # the selector names the event by the SOURCE's label (`<quit>`), the item may carry the
-            # payload's (`Quit`) - prop_cursor_main.vi of the 3D Graph's properties dialog
-            low = [o.lower() if o else o for o in order]
-            if name.lower() in low:
-                return low.index(name.lower()) + 1
-        return order.index(name) + 1
+        order = [(p, i) for p, i, _, inner in self._event_sources(reg)
+                 if inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent"]
+        for p, i in order:
+            if p == name:
+                return i
+        # the selector names the event by the SOURCE's label (`<quit>`), the item may carry the
+        # payload's (`Quit`) - prop_cursor_main.vi of the 3D Graph's properties dialog
+        for p, i in order:
+            if p.lower() == (name or "").lower():
+                return i
+        raise Unsupported("Event Structure %s: no user event %r in the registration (it has %s)"
+                          % (struct_el.get("uid"), name, ", ".join(p for p, _ in order) or "none"))
 
     @staticmethod
     def _dyn_source(selector):
@@ -12399,9 +12431,10 @@ class Composer:
 
     def _dyn_position(self, struct_uid, reg, name, event):
         """(dynIndex, measured row) of the registration item that registers `event` on the source
-        `name` - its label, or #<position> when it has none."""
-        for i, c in enumerate(fields(reg) if reg is not None else [], 1):
-            if c.get("RefType") != "LVObjCtl" or (c.get("Label") or "#%d" % i) != name:
+        `name` - its label, or #<position> when it has none. The position is the PREORDER one
+        (_event_sources): a cluster of user events before the reference counts with its elements."""
+        for path, i, c, _ in self._event_sources(reg):
+            if c.get("RefType") != "LVObjCtl" or path != name:
                 continue
             row = self._dyn_row(c, event)
             if row is not None:
@@ -12433,11 +12466,29 @@ class Composer:
                         todo.append(x)
         return found
 
+    @classmethod
+    def _user_events_of(cls, reg):
+        """The UserEvent refnums a registration type carries, by name - an element of a cluster
+        of user events by its path, `Module Events.Stop` (_event_sources)."""
+        return {p: inner for p, _, _, inner in cls._event_sources(reg)
+                if inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent"}
+
     @staticmethod
-    def _user_events_of(reg):
-        """The UserEvent refnums a registration type carries, by name."""
-        return {(c.get("Label") or (fields(c)[0].get("Label") if fields(c) else "")): c
-                for c in fields(reg) if c.get("Type") == "Refnum" and c.get("RefType") == "UserEvent"}
+    def _is_event_cluster(tree):
+        """A cluster (a typedef too) whose every element is a user event refnum or such a cluster
+        again - DQMH's `<Module> Request Events`, an AF actor's `Customer Events`."""
+        while tree is not None and tree.get("Type") == "TypeDef" and tree.find("TypeDesc") is not None:
+            tree = tree.find("TypeDesc")
+        if tree is None or tree.get("Type") != "Cluster" or not fields(tree):
+            return False
+        for c in fields(tree):
+            inner = c
+            while inner.get("Type") == "TypeDef" and inner.find("TypeDesc") is not None:
+                inner = inner.find("TypeDesc")
+            if not (inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent") and \
+                    not Composer._is_event_cluster(inner):
+                return False
+        return True
 
     def finish_events(self):
         for node, el, frames_el in getattr(self, "events", []):
@@ -12607,6 +12658,23 @@ class Composer:
                     uev = copy.deepcopy(u)
                     uev.set("Label", nm)
                     entries.append((k, n, uev, ("0x0001", "0x0000", "0x03E8"), "0", nm))
+                elif u is not None and self._is_event_cluster(u):
+                    # a CLUSTER of user events is ONE item, code 03E8, carrying the cluster type -
+                    # a typedef's holder unlabelled, the label on the cluster inside, the CFields on
+                    # the holder (DQMH's Main.vi as LabVIEW saved it, 2026-12-15); its elements are
+                    # numbered after it in preorder (_event_sources)
+                    it = copy.deepcopy(u)
+                    for a in [a for a in it.attrib if a.startswith("ref.")]:
+                        del it.attrib[a]
+                    inner = it
+                    while inner.get("Type") == "TypeDef" and inner.find("TypeDesc") is not None:
+                        inner = inner.find("TypeDesc")
+                    nm = inner.get("Label") or it.get("Label") or self._source_label(n) or ""
+                    if inner is not it:
+                        it.attrib.pop("Label", None)
+                    if nm:
+                        inner.set("Label", nm)
+                    entries.append((k, n, it, ("0x0001", "0x0000", "0x03E8"), "0", nm))
                 elif u is not None and u.get("Type") == "Refnum" and u.get("RefType") == "LVObjCtl":
                     label = self._source_label(n)
                     it = lvheap.strip_label(copy.deepcopy(u))
@@ -12615,8 +12683,8 @@ class Composer:
                     entries.append([k, n, it, None, "0", label or "#%d" % pos])
                     ctl.append(len(entries) - 1)
                 else:
-                    raise Unsupported("Register For Events %s: event source %r is neither a user event nor a "
-                                      "VI Server reference" % (uid, k))
+                    raise Unsupported("Register For Events %s: event source %r is neither a user event, a "
+                                      "cluster of user events nor a VI Server reference" % (uid, k))
             if ctl:
                 out_net = next((n for k, n in pairs(el.get("outputs")) if k == "event registration refnum" and n), None)
                 structs = self._structures_fed_by(out_net) if out_net else []
@@ -12661,8 +12729,11 @@ class Composer:
                     child.set(k_, v)
                 reg.append(child)
         names = [e[5] for e in entries]
-        if len(set(n for n, e in zip(names, entries) if e[2].get("RefType") == "UserEvent")) != \
-                len([e for e in entries if e[2].get("RefType") == "UserEvent"]):
+        # a frame names a user event by its path (`<Module Events.Stop>`), so two alike leave a
+        # frame no way to tell them apart
+        paths = list(self._user_events_of(reg)) if reg is not None else []
+        if len(paths) != len([p for p, _, _, inner in self._event_sources(reg)
+                              if inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent"]):
             raise Unsupported("Register For Events %s: two user events named alike (%s)" % (uid, ", ".join(names)))
         got = self.instantiate("node/eventReg", own_uid=uid)
         if got is None:
@@ -12881,12 +12952,19 @@ class Composer:
             evs = self._user_events_of(reg) if reg is not None else {}
             u = evs.get(ctl) or next((v for k, v in evs.items() if k and ctl and k.lower() == ctl.lower()), None)
             if u is None:
-                raise Unsupported("Event Data Node %s: no registration carries the user event %r" % (el.get("uid"), ctl))
+                raise Unsupported("Event Data Node %s: no registration carries the user event %r (it has %s)"
+                                  % (el.get("uid"), ctl, ", ".join(sorted(evs)) or "none"))
             payload = copy.deepcopy(fields(u)[0])
             # a CLUSTER payload is FLATTENED: its elements are fields 4, 5, ... - LabVIEW's save of
             # a two-element one (Last, N) wrote Source, Type, Time, UsrEvtRef, Last, N, and NI's
             # export names `Last` in `fields=` directly (2026-10-10)
-            payload = [copy.deepcopy(f) for f in fields(payload)] if payload.get("Type") == "Cluster" else [payload]
+            # A TYPEDEF'd cluster too: DQMH's `Stop Argument--cluster.ctl` gives Origin, Exit via
+            # Stop Module Req?, Wait for Module to stop? as plain fields, the typedef gone (Account
+            # Manager Main.vi, 2026-12-15)
+            flat = payload
+            while flat.get("Type") == "TypeDef" and flat.find("TypeDesc") is not None:
+                flat = flat.find("TypeDesc")
+            payload = [copy.deepcopy(f) for f in fields(flat)] if flat.get("Type") == "Cluster" else [payload]
             uref = copy.deepcopy(u)
             for k in [k for k in uref.attrib if k.startswith("ref.")]:
                 del uref.attrib[k]

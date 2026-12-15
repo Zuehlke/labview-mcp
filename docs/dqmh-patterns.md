@@ -396,6 +396,13 @@ The caller's event structure mixes the three selector forms — for a nine-frame
 Panel Close?
 ```
 
+**Subscribing an EXISTING consumer to one more broadcast** is `lvai_add_event_frame` with
+`events: ["<Module> Broadcast Events.<Broadcast>"]` (2026-12-15): it adds the frame to the Event
+Structure that is already there, numbers the event in PREORDER over the registered cluster (the
+cluster itself takes one index), passes through every tunnel the other frames pass through and sets
+`Use Default if Unwired` on the rest. It wires no payload, and it does not lay out a Main.vi (its layout is Delacor's).
+`docs/labview-vit-templates.md` §5, "A CLUSTER of user events as the source".
+
 So a broadcast is consumed by name through the registration refnum, and the framework's
 `Module Did Init` / `Module Did Stop` / `Error Reported` appear as ordinary frames next to
 application-specific broadcasts. One `Event Data Node` per frame extracts the payload; the

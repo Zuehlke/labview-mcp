@@ -1,0 +1,117 @@
+<VI _name="lvai_add_event_frame.vi" description="Add an event frame to an EXISTING Event Structure, make it handle registered user events, wire its pass-through tunnels and save the VI - lvai_add_event_frame's LabVIEW step, the route DQMH's own scripting takes (Add Frame, then SetHandledEvents).\0A\0AThe structure is the one whose EventSelectors equal Selectors exactly (none or several: nothing is edited, `matches` says how many). Registration Indexes are the EventSpec dynIndex of each event - the PREORDER position in the registration, which SetHandledEvents takes as Event Registration Index (measured 2026-12-15). Pass From / Pass To name, by position in Tunnels[], an input and an output tunnel to join inside the new frame. Opened through the active project's application when a project is active, else in the main application instance. Saved only when every step before it succeeded.">
+  <FreeLabel comment="Add a frame, register events, pass through." uid="4200" uid_parent="root"/>
+
+  <Control _name="VI Path" outputs="value:4210.value" type="string" uid="4210" uid_parent="root" value="" description="Absolute path of the VI to edit. It is SAVED in place on success."/>
+  <Control _name="Selectors" outputs="value:4211.value" type="array{string}" uid="4211" uid_parent="root" value="[]" description="The structure's EventSelectors before the edit, as the file says - how the structure is found."/>
+  <Control _name="After Frame" outputs="value:4212.value" type="int32" uid="4212" uid_parent="root" value="0" description="The frame the new one is added after."/>
+  <Control _name="Registration Indexes" outputs="value:4213.value" type="array{int32}" uid="4213" uid_parent="root" value="[]" description="Event Registration Index (EventSpec dynIndex) of each user event the new frame handles."/>
+  <Control _name="Pass From" outputs="value:4214.value" type="array{int32}" uid="4214" uid_parent="root" value="[]" description="Input tunnels, by position in Tunnels[], wired straight to the output of the same row of Pass To."/>
+  <Control _name="Pass To" outputs="value:4215.value" type="array{int32}" uid="4215" uid_parent="root" value="[]" description="Output tunnels, by position in Tunnels[]."/>
+
+  <Node _name="String To Path" inputs="string:4210.value" outputs="path:4220.path" uid="4220" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Project\3AActive Project" type="{LV.Application}" inputs="reference:,error in (no error):" outputs="Project\3AActive Project:4221.proj,reference out:,error out:" uid="4221" uid_parent="root"/>
+  <Node _name="Not A Number/Path/Refnum?" inputs="number/path/refnum:4221.proj" outputs="NaN/Path/Refnum?:4222.noProject" uid="4222" uid_parent="root"/>
+
+  <Structure _name="Case Structure" selectin="4222.noProject" uid="4230" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4220.path" uid="4231" uid_parent="4230"/>
+    <Tunnel _id="In2" inputs="value:4221.proj" uid="4232" uid_parent="4230"/>
+    <CaseFrame label="No project: the main instance" selector="True" selectout="" uid="4233" uid_parent="4230">
+      <Tunnel _id="In1" outputs="value:4234.path" uid="4234" uid_parent="4233"/>
+      <Tunnel _id="In2" outputs="value:" uid="4235" uid_parent="4233"/>
+      <Node _name="Open VI Reference" inputs="vi path:4234.path,error in (no error):" outputs="vi reference:4236.vi reference,error out:4236.error out" uid="4236" uid_parent="4233"/>
+      <Tunnel _id="Out1" inputs="value:4236.vi reference" uid="4237" uid_parent="4233"/>
+      <Tunnel _id="Out2" inputs="value:4236.error out" uid="4238" uid_parent="4233"/>
+    </CaseFrame>
+    <CaseFrame label="The active project's instance" selector="False" selectout="" uid="4240" uid_parent="4230">
+      <Tunnel _id="In1" outputs="value:4241.path" uid="4241" uid_parent="4240"/>
+      <Tunnel _id="In2" outputs="value:4242.proj" uid="4242" uid_parent="4240"/>
+      <Node _name="Property Node" fields="read+Application" type="{LV.Project}" inputs="reference:4242.proj,error in (no error):" outputs="Application:4243.app,reference out:,error out:4243.error out" uid="4243" uid_parent="4240"/>
+      <Node _name="Open VI Reference" inputs="application reference (local):4243.app,vi path:4241.path,error in (no error):4243.error out" outputs="vi reference:4244.vi reference,error out:4244.error out" uid="4244" uid_parent="4240"/>
+      <Tunnel _id="Out1" inputs="value:4244.vi reference" uid="4245" uid_parent="4240"/>
+      <Tunnel _id="Out2" inputs="value:4244.error out" uid="4246" uid_parent="4240"/>
+    </CaseFrame>
+    <Tunnel _id="Out1" outputs="value:4247.vi" uid="4247" uid_parent="4230"/>
+    <Tunnel _id="Out2" outputs="value:4248.err" uid="4248" uid_parent="4230"/>
+  </Structure>
+
+  <Constant _name="EventStructure Class Name" outputs="value:4250.value" type="string" uid="4250" uid_parent="root" value="EventStructure"/>
+  <Constant _name="Block Diagram" outputs="value:4251.value" type="uint16{FP,BD,Other}" uid="4251" uid_parent="root" value="1"/>
+  <Call target="VI Scripting - Traverse.lvlib\3ATraverse for GObjects.vi" inputs="VI Refnum:4247.vi,Class Name:4250.value,error in (no error):4248.err,Traverse Target:4251.value,Other Refnum:,Traverse Generated Code (F):" outputs="dup VI Refnum:,References:4252.refs,# of Refs:4252.count,error out:4252.error out" uid="4252" uid_parent="root"/>
+  <Constant _name="event structure class" outputs="value:4253.value" type="ref{LV.EventStructure}" uid="4253" uid_parent="root" value=""/>
+  <Constant _name="no match" outputs="value:4254.value" type="int32" uid="4254" uid_parent="root" value="0"/>
+
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="Find the structure by its selectors" uid="4260" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4252.refs" mode="index" outputs="value:4261.value" uid="4261" uid_parent="4260"/>
+    <Tunnel _id="In2" inputs="value:4253.value" outputs="value:4262.value" uid="4262" uid_parent="4260"/>
+    <Tunnel _id="In3" inputs="value:4211.value" outputs="value:4263.value" uid="4263" uid_parent="4260"/>
+    <ShiftReg uid="4264" uid_parent="4260">
+      <Left inputs="value:4253.value" outputs="value:4265.value" uid="4265" uid_parent="4264"/>
+      <Right inputs="value:4271.found" outputs="value:4266.value" uid="4266" uid_parent="4264"/>
+    </ShiftReg>
+    <ShiftReg uid="4267" uid_parent="4260">
+      <Left inputs="value:4254.value" outputs="value:4268.value" uid="4268" uid_parent="4267"/>
+      <Right inputs="value:4274.count" outputs="value:4269.value" uid="4269" uid_parent="4267"/>
+    </ShiftReg>
+    <ShiftReg uid="4280" uid_parent="4260">
+      <Left inputs="value:4252.error out" outputs="value:4281.value" uid="4281" uid_parent="4280"/>
+      <Right inputs="value:4276.error out" outputs="value:4282.value" uid="4282" uid_parent="4280"/>
+    </ShiftReg>
+    <Node _name="To More Specific Class" inputs="reference:4261.value,error in:4281.value,target class:4262.value" outputs="specific class reference:4275.es,error out:4275.error out" uid="4275" uid_parent="4260"/>
+    <Node _name="Property Node" fields="read+Event Selectors" type="{LV.EventStructure}" inputs="reference:4275.es,error in (no error):4275.error out" outputs="Event Selectors:4276.sel,reference out:,error out:4276.error out" uid="4276" uid_parent="4260"/>
+    <Node _name="Equal?" aggregate="true" inputs="x:4276.sel,y:4263.value" outputs="x = y?:4270.same" uid="4270" uid_parent="4260"/>
+    <Node _name="Select" inputs="t:4275.es,s:4270.same,f:4265.value" outputs="s? t\3Af:4271.found" uid="4271" uid_parent="4260"/>
+    <Node _name="Boolean To (0,1)" inputs="Boolean:4270.same" outputs="0\2C 1:4273.one" uid="4273" uid_parent="4260"/>
+    <Node _name="Add" inputs="x:4268.value,y:4273.one" outputs="x+y:4274.count" uid="4274" uid_parent="4260"/>
+  </Structure>
+
+  <Constant _name="one" outputs="value:4290.value" type="int32" uid="4290" uid_parent="root" value="1"/>
+  <Node _name="Equal?" inputs="x:4269.value,y:4290.value" outputs="x = y?:4291.unique" uid="4291" uid_parent="root"/>
+  <Node _name="Select" inputs="t:4266.value,s:4291.unique,f:4253.value" outputs="s? t\3Af:4292.es" uid="4292" uid_parent="root"/>
+
+  <Constant _name="After? (T)" outputs="value:4300.value" type="bool" uid="4300" uid_parent="root" value="true"/>
+  <Node _name="Invoke Node" target="Add Frame" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4282.value,Reference Frame Index:4212.value,After? (T):4300.value" outputs="reference out:,error out:4301.error out,Add Frame:4301.frame" uid="4301" uid_parent="root"/>
+  <Node _name="Increment" inputs="x:4212.value" outputs="x+1:4302.x+1" uid="4302" uid_parent="root"/>
+
+  <Constant _name="Dynamic Events" outputs="value:4310.value" type="cluster{uint32{Null,Timeout,Annotation Menu Selection,Annotation Menu Selection?,App Instance Close,App Instance Close?,Autoscale Range Change,Bookmark Info Change,Cell Edit,Cell Edit?,Cursor Grab,Cursor Grab?,Cursor Menu Selection,Cursor Menu Selection?,Cursor Move,Cursor Release,Data Change,Direction Change,Display State Change,Drag Ended,Drag Enter,Drag Leave,Drag Over,Drag Source Update,Drag Starting,Drag Starting?,Drop,Exec State Change,Key Down,Key Down?,Key Repeat,Key Repeat?,Key Up,Listbox Double Click,Menu Activation?,Menu Selection (App),Menu Selection? (App),Menu Selection (User),Mouse Down,Mouse Down?,Mouse Enter,Mouse Leave,Mouse Move,Mouse Up,Mouse Wheel,NI Security User Change (App),Pane Size,Panel Close,Panel Close?,Panel Resize,Plot Attribute Change,Scale Range Change,Shortcut Menu Activation?,Shortcut Menu Selection (App),Shortcut Menu Selection? (App),Shortcut Menu Selection (User),Tree Double Click,Tree Drag,Tree Drag?,Tree Drop,Tree Drop?,Tree Item Close,Tree Item Close?,Tree Item Open,Tree Item Open?,URL Change?,User Event,Value Change}.Event Type,int32.Event Registration Index}" uid="4310" uid_parent="root" value="[66,0]"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="One User Event entry per index" uid="4311" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4213.value" mode="index" outputs="value:4312.value" uid="4312" uid_parent="4311"/>
+    <Tunnel _id="In2" inputs="value:4310.value" outputs="value:4313.value" uid="4313" uid_parent="4311"/>
+    <Node _name="Bundle By Name" fields="Event Registration Index" inputs="Event Registration Index:4312.value,input cluster:4313.value" outputs="output cluster:4314.output cluster" uid="4314" uid_parent="4311"/>
+    <Tunnel _id="Out1" inputs="value:4314.output cluster" mode="index" outputs="value:4315.value" uid="4315" uid_parent="4311"/>
+  </Structure>
+  <Node _name="Invoke Node" target="SetHandledEvents" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4301.error out,FrameIndex:4302.x+1,StaticAppVIEvents:,StaticControlEvents:,DynamicEvents:4315.value" outputs="reference out:,error out:4320.error out" uid="4320" uid_parent="root"/>
+
+  <Node _name="Property Node" fields="read+Tunnels[]" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4320.error out" outputs="Tunnels[]:4330.tunnels,reference out:,error out:4330.error out" uid="4330" uid_parent="root"/>
+  <Structure _name="For Loop" count="4340.value" maxin="" maxout="" label="One pass-through wire per row" uid="4340" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4214.value" mode="index" outputs="value:4341.value" uid="4341" uid_parent="4340"/>
+    <Tunnel _id="In2" inputs="value:4215.value" mode="index" outputs="value:4342.value" uid="4342" uid_parent="4340"/>
+    <Tunnel _id="In3" inputs="value:4330.tunnels" outputs="value:4343.value" uid="4343" uid_parent="4340"/>
+    <Tunnel _id="In4" inputs="value:4302.x+1" outputs="value:4344.value" uid="4344" uid_parent="4340"/>
+    <ShiftReg uid="4345" uid_parent="4340">
+      <Left inputs="value:4330.error out" outputs="value:4346.value" uid="4346" uid_parent="4345"/>
+      <Right inputs="value:4356.error out" outputs="value:4347.value" uid="4347" uid_parent="4345"/>
+    </ShiftReg>
+    <Node _name="Index Array" inputs="array:4343.value,index:4341.value" outputs="element:4350.from" uid="4350" uid_parent="4340"/>
+    <Node _name="Index Array" inputs="array:4343.value,index:4342.value" outputs="element:4351.to" uid="4351" uid_parent="4340"/>
+    <Node _name="Property Node" fields="read+Inside Terminals[]" type="{LV.Tunnel}" inputs="reference:4350.from,error in (no error):4346.value" outputs="Inside Terminals[]:4352.inside,reference out:,error out:4352.error out" uid="4352" uid_parent="4340"/>
+    <Node _name="Property Node" fields="read+Inside Terminals[]" type="{LV.Tunnel}" inputs="reference:4351.to,error in (no error):4352.error out" outputs="Inside Terminals[]:4353.inside,reference out:,error out:4353.error out" uid="4353" uid_parent="4340"/>
+    <Node _name="Index Array" inputs="array:4352.inside,index:4344.value" outputs="element:4354.source" uid="4354" uid_parent="4340"/>
+    <Node _name="Index Array" inputs="array:4353.inside,index:4344.value" outputs="element:4355.dest" uid="4355" uid_parent="4340"/>
+    <Constant _name="auto wire" outputs="value:4357.value" type="bool" uid="4357" uid_parent="4340" value="true"/>
+    <Constant _name="auto route" outputs="value:4358.value" type="bool" uid="4358" uid_parent="4340" value="true"/>
+    <Node _name="Invoke Node" target="Connect Wire" type="{LV.Terminal}" inputs="reference:4355.dest,error in (no error):4353.error out,Wire Source:4354.source,Auto Wire? (T):4357.value,Auto Route? (F):4358.value" outputs="reference out:,error out:4356.error out" uid="4356" uid_parent="4340"/>
+  </Structure>
+
+  <Node _name="Property Node" fields="read+Event Selectors" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4347.value" outputs="Event Selectors:4360.sel,reference out:,error out:4360.error out" uid="4360" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Save.Instrument" type="{LV.VI}" inputs="reference:4247.vi,error in (no error):4360.error out" outputs="reference out:,error out:4361.error out" uid="4361" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4247.vi,error in (no error):4361.error out" outputs="error out:4362.error out" uid="4362" uid_parent="root"/>
+
+  <Indicator _name="matches" inputs="value:4269.value" type="int32" uid="4370" uid_parent="root" value="0" description="How many Event Structures carried exactly the Selectors given. Anything but 1 edits nothing."/>
+  <Indicator _name="structures" inputs="value:4252.count" type="int32" uid="4371" uid_parent="root" value="0" description="How many Event Structures the VI holds, at any depth."/>
+  <Indicator _name="new frame" inputs="value:4302.x+1" type="int32" uid="4372" uid_parent="root" value="0"/>
+  <Indicator _name="selectors after" inputs="value:4360.sel" type="array{string}" uid="4373" uid_parent="root" value="[]"/>
+  <Indicator _name="set error" inputs="value:4320.error out" type="cluster{bool.status,int32.code,string.source}" uid="4374" uid_parent="root" value="[false,0,]" description="The chain after Add Frame and SetHandledEvents."/>
+  <Indicator _name="wire error" inputs="value:4347.value" type="cluster{bool.status,int32.code,string.source}" uid="4375" uid_parent="root" value="[false,0,]" description="The chain after the pass-through wires."/>
+  <Indicator _name="save error" inputs="value:4361.error out" type="cluster{bool.status,int32.code,string.source}" uid="4376" uid_parent="root" value="[false,0,]" description="The chain after Save - an error here means the VI was NOT saved."/>
+  <Indicator _name="error out" inputs="value:4362.error out" type="cluster{bool.status,int32.code,string.source}" uid="4377" uid_parent="root" value="[false,0,]"/>
+</VI>
