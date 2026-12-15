@@ -30,6 +30,10 @@ import wire_route
 PARTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parts")
 
 
+# AIXML elements that hold subdiagrams (`<Structure _name="While Loop">`, its frames): never one node
+STRUCTURES = ("Structure", "CaseFrame", "Frame")
+
+
 class Refusal(Exception):
     def __init__(self, kind, message):
         super().__init__(message)
@@ -45,6 +49,9 @@ def stem_partner(name):
     """The output an input passes on, by LabVIEW's naming: `error in (no error)` and `error in`
     -> `error out`; `X in` -> `X out`."""
     n = re.sub(r"\s*\(.*\)$", "", name).strip()
+    # a numbered input - Merge Errors' `error in 1 (no error)`, `error in 2` - passes on to the
+    # one `error out` (PCTests, 2026-12-15: auto found no pair on a Merge Errors)
+    n = re.sub(r" in \d+$", " in", n)
     if n.endswith(" in"):
         return n[:-3] + " out"
     return None
@@ -126,6 +133,16 @@ class DiagramEdit:
         if spec.get("uid") is not None:
             hits = [c for c in cands if c[0].get("uid") == str(spec["uid"])]
             if not hits:
+                other = next((el for el in self.aixml.iter() if el.get("uid") == str(spec["uid"])), None)
+                if other is not None and other.tag in STRUCTURES:
+                    # PCTests, 2026-12-15: a loop's uid answered nodeNotFound, which reads as a
+                    # wrong uid; the uid was right and a structure is simply not this tool's
+                    raise Refusal("structureNotSupported",
+                                  "uid %s is a %s: only one Call or Node is deleted or inserted, never a "
+                                  "structure with its subdiagrams - regenerate the VI for that"
+                                  % (spec["uid"], other.get("_name") or other.tag))
+                if other is not None:
+                    raise Refusal("notANode", "uid %s is a %s, not a Call or Node" % (spec["uid"], other.tag))
                 raise Refusal("nodeNotFound", "no Call or Node has uid %s" % spec["uid"])
         elif spec.get("name"):
             want = spec["name"]
@@ -258,6 +275,12 @@ class DiagramEdit:
                 partner = stem_partner(n) if sink else None
                 if partner and partner in named and not named[partner][1]:
                     pairs.append((n, partner))
+            outs = [o for _, o in pairs]
+            twice = sorted({o for o in outs if outs.count(o) > 1})
+            if twice:
+                # two wired inputs onto one output: a bypass would give its sinks two sources
+                raise Refusal("bypassAmbiguous", "%s would take more than one input (%s); name the pair "
+                              "with bypass [[input, output]]" % (twice, sorted(i for i, o in pairs if o in twice)))
             if not pairs:
                 raise Refusal("bypassNotFound", "no wired `X in`/`X out` pair on the node; its wired "
                               "terminals are %s" % sorted(named))

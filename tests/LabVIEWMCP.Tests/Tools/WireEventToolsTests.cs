@@ -509,6 +509,14 @@ public sealed class WireEventToolsTests
     public void TheHelperSavesExactlyWhenItAttemptedAWire(bool? wiredBefore, bool? rightAttempted, bool? saved) =>
         Assert.Equal(saved, WireEventTools.HelperSaved(wiredBefore, rightAttempted));
 
+    [Theory]
+    [InlineData(false, false, false)]   // noActiveProject: the 1055 left "wired before" FALSE unread
+    [InlineData(false, null, false)]
+    [InlineData(false, true, true)]     // the right side was wired after all
+    [InlineData(true, false, true)]
+    public void NoEventStructureReachedIsNeverSaved(bool? found, bool? rightAttempted, bool? saved) =>
+        Assert.Equal(saved, WireEventTools.HelperSaved(wiredBefore: false, rightAttempted, structureFound: found));
+
     // This walk was already worktree-correct; it now shares one implementation with the rest,
     // so there is a single place to fix and a single place tested. See RepoTree.
     private static string RepoRoot() => RepoTree.Root;

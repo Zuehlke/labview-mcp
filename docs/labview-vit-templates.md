@@ -1299,6 +1299,12 @@ nothing skips the layout and the size step too, so the VI is left byte for byte 
 Verified from the helper AIXML (`WireEventToolsTests`) and by composing it; not yet re-run against
 the report's DQMH Main.vi, whose fixture was not in this repository.
 
+**And a call that reached no Event Structure saved nothing** (PCTests, 2026-12-15). With no
+project active, the helper stops on Error 1055 at its first node, before it reads `wired before`.
+That indicator then reads FALSE as its default value. So the answer said `saved: true` beside
+`noActiveProject`, although the VI's bytes were unchanged (19267 -> 19267). `saved` is now false
+whenever `eventStructureFound` is false and no right-side wire was attempted.
+
 **It still tells you to render**, and to render a COPY at a path LabVIEW has never loaded - both
 halves measured, both halves having cost a wrong report already.
 

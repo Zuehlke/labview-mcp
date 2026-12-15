@@ -616,12 +616,25 @@ node's sinks from the wires that fed it (a wire left with one end goes); its lin
 `VIVI` of a callee no other call names; the removed records' `BDEx` entries. A comment anchored to
 the node is detached (`commentsDetached`). Its heap types are LEFT as orphans.
 
-`bypass` keeps a chain closed: for a pair (input, output) - "auto" pairs `X in` with `X out` and
-`error in (no error)` with `error out` - the wire into the input keeps its source and other sinks
-and gains every sink of the output's wire, which goes. Both terminals must carry one type
-(`bypassTypesDiffer`). `deleteConstants` also removes a constant whose only wire fed the node.
-Refused: a structure, a node in no `nodeList` (an Event Data Node, a case selector), a terminal
-not wired, the wrong direction, an ambiguous name.
+`bypass` keeps a chain closed. For each pair (input, output), the wire into the input keeps its
+source and its other sinks, and gains every sink of the output's wire, which goes. Both terminals
+must carry one type (`bypassTypesDiffer`). With "auto" the tool finds the pairs itself:
+
+- `X in` pairs with `X out`, and `error in (no error)` with `error out`.
+- A NUMBERED input pairs too: Merge Errors' `error in 1 (no error)` with `error out` (2026-12-15).
+  Until then "auto" found no pair on a Merge Errors (PCTests, GapTests2).
+- Two wired inputs onto one output are refused (`bypassAmbiguous`): the output's sinks would get
+  two sources. Name the pair with `bypass: [[input, output]]`.
+
+`deleteConstants` also removes a constant whose only wire fed the node.
+
+Refused:
+- A structure (`structureNotSupported`, naming its kind). Until 2026-12-15 a structure's uid
+  answered `nodeNotFound`, which reads as a wrong uid.
+- Any other element that is not a node: a control, indicator, constant or tunnel (`notANode`).
+- A node in no `nodeList` (an Event Data Node, a case selector).
+- A terminal not wired, or named in the wrong direction.
+- An ambiguous name.
 
 **Measured** (LabVIEW 2026, 2026-12-15; probe VIs composed, then saved by LabVIEW over ActiveX):
 

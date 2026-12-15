@@ -274,7 +274,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
             // or right. Until the gap report of 2026-12-14 it connected and saved unconditionally,
             // and on a DQMH Main.vi whose terminal was wired already that added a second source and
             // a loop tunnel and saved a VI with 7 undirected tunnels while answering alreadyWired.
-            var saved = HelperSaved(wiredBefore, Flag(outputs, "right attempted"));
+            var saved = HelperSaved(wiredBefore, Flag(outputs, "right attempted"), found);
             payload["saved"] = saved is null ? null : JsonValue.Create(saved);
 
             payload["rightSide"] = right.ToJson(
@@ -710,8 +710,12 @@ internal sealed class WireEventTools(LvaiConnection connection)
     /// Whether the helper saved the VI: it does exactly when it attempted a wire - the left one,
     /// on a terminal that was unwired, or the right one. Null when neither indicator came back.
     /// </summary>
-    internal static bool? HelperSaved(bool? wiredBefore, bool? rightAttempted)
+    internal static bool? HelperSaved(bool? wiredBefore, bool? rightAttempted, bool? structureFound = null)
     {
+        // no Event Structure reached - no project active (1055 on the first node), or none on the
+        // diagram - means nothing was wired, whatever the unread "wired before" says: PCTests,
+        // 2026-12-15, answered noActiveProject with saved true and the file's bytes unchanged
+        if (structureFound == false && rightAttempted != true) return false;
         if (wiredBefore == false || rightAttempted == true) return true;
         if (wiredBefore == true && rightAttempted == false) return false;
         return null;

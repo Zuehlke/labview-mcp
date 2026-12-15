@@ -147,8 +147,34 @@ class Delete(Base):
         loop = next(el.get("uid") for el in e.aixml.iter() if el.tag == "Structure")
         with self.assertRaises(heap_edit.Refusal) as c:
             e.delete({"uid": loop}, dry_run=True)
-        self.assertEqual("nodeNotFound", c.exception.kind)
+        # nodeNotFound until 2026-12-15, which read as a wrong uid (PCTests)
+        self.assertEqual("structureNotSupported", c.exception.kind)
+        self.assertIn(loop, str(c.exception))
+        term = next(el.get("uid") for el in e.aixml.iter() if el.tag == "Control")
+        with self.assertRaises(heap_edit.Refusal) as c:
+            e.delete({"uid": term}, dry_run=True)
+        self.assertEqual("notANode", c.exception.kind)
 
+
+    def test_auto_pairs_a_numbered_input_and_refuses_two_onto_one_output(self):
+        # PCTests, 2026-12-15: auto found no pair on Merge Errors' `error in 1 (no error)`
+        self.assertEqual("error out", heap_edit.stem_partner("error in 1 (no error)"))
+        self.assertEqual("error out", heap_edit.stem_partner("error in 3"))
+        self.assertEqual("error out", heap_edit.stem_partner("error in (no error)"))
+        self.assertIsNone(heap_edit.stem_partner("x"))
+        e = self.edit(self.copy("dqmh/Main.vi", "dqmh"))
+        merges = [el.get("uid") for el, _ in e.candidates() if e.el_name(el) == "Merge Errors"]
+        self.assertTrue(merges)
+        kinds = set()
+        for uid in merges:
+            try:
+                r = e.delete({"uid": uid, "bypass": "auto"}, dry_run=True)
+                self.assertEqual("error out", r["bypassed"][0]["output"])
+                kinds.add("paired")
+            except heap_edit.Refusal as x:
+                self.assertIn(x.kind, ("bypassAmbiguous", "bypassNotFound"), str(x))
+                kinds.add(x.kind)
+        self.assertIn("paired", kinds)
 
 class DynamicDispatch(Base):
     """dyncall/Core/Process Message.vi as LabVIEW 2026 saved it (PCTests, 2026-12-15): it calls

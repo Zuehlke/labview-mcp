@@ -2562,6 +2562,16 @@ a method of this VI's name"). A VI that links the class AND names the accessor's
 link records now counts as a caller too, for the rename as well
 (`Fixtures/remove-class-field-dyncaller`).
 
+**A class inside a library takes the file route too** (since 2026-12-15).
+- The TypeDef in its private data control names the library before the class and the control. The
+  library here is `PC Framework.lvlib`, and the file is `Message.lvclass`.
+- Until that day `ClassGeneology.EntryTypes` read only a TypeDef with exactly two names.
+- So the remove (and the add, §10i) refused such a class as `notPrivateData` and went to LabVIEW's
+  route.
+- Now the class is matched as the second-last name.
+- Fixture: `Fixtures/remove-class-field-inlib`, PCTests' `Message.lvclass` as LabVIEW saved it in
+  the library.
+
 ### 10k. `lvai_rename_class_field` - LabVIEW's route only (2026-12-15)
 
 **What LabVIEW does**: relabelling the cluster element (`Label.Text`) and saving the class

@@ -104,7 +104,10 @@ internal static class ClassGeneology
                 names.Add(Encoding.Latin1.GetString(td, at + 1, td[at]));
                 at += 1 + td[at];
             }
-            if (names.Count != 2 || !string.Equals(names[0], classFile, StringComparison.OrdinalIgnoreCase))
+            // the class, then its control; a class inside a library has the library before both
+            // (PCTests, 2026-12-15: `PC Framework.lvlib`, `Message.lvclass`, ...). Until then only
+            // a two-name TypeDef was read, and a library's class was refused as notPrivateData
+            if (names.Count < 2 || !string.Equals(names[^2], classFile, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (td[at + 3] != ClusterCode)
                 throw new Refused("notPrivateData", "the class's TypeDef holds no cluster");

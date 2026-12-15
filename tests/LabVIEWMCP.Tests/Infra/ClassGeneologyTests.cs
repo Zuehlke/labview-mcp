@@ -90,4 +90,15 @@ public sealed class ClassGeneologyTests
     [InlineData("int8", "300")]
     public void Defaults_the_file_route_does_not_write_are_refused(string type, string literal) =>
         Assert.Equal("fieldDefault", Assert.Throws<ClassGeneology.Refused>(() => ClassGeneology.FlattenDefault(type, literal)).Kind);
+
+    [Fact]
+    public void A_class_in_a_library_has_its_private_data_read()
+    {
+        // PCTests, 2026-12-15: Message.lvclass in PC Framework.lvlib - the TypeDef names the
+        // library too, and the file route refused it as notPrivateData
+        var text = File.ReadAllText(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures",
+            "remove-class-field-inlib", "Message", "Message.lvclass"));
+        var (_, labels) = ClassGeneology.EntryTypes(Control(text), "Message.lvclass");
+        Assert.Equal(["Command", "Value", "Priority"], labels);
+    }
 }
