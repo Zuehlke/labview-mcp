@@ -807,9 +807,17 @@ internal static class LabViewCom
         target.GetType().InvokeMember(name, BindingFlags.SetProperty, null, target, [value],
                                       CultureInfo.InvariantCulture);
 
-    private static object? Call(object target, string name, params object?[] args) =>
-        target.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, target, args,
-                                      CultureInfo.InvariantCulture);
+    private static object? Call(object target, string name, params object?[] args)
+    {
+        // every VI LabVIEW opens for us passes here: by reference, or as a path a helper VI opens
+        if (name == "GetVIReference") StaleLoads.SettleAll();
+        if (name is "GetVIReference" or "SetControlValue")
+            foreach (var arg in args)
+                if (arg is string text)
+                    foreach (var line in text.Split('\n')) StaleLoads.Note(line.Trim());
+        return target.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, target, args,
+                                             CultureInfo.InvariantCulture);
+    }
 
     // ------------------------------------------------------------ which LabVIEW COM reaches
 

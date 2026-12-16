@@ -3665,3 +3665,10 @@ the template's place (left 171 in a 543 px structure), so ended RIGHT of the nar
 
 Tests: `LayoutSelectorLabelTests` (fixtures `case-selector-labels-composed.txt`,
 `bare-event-structure-composed.txt`), `ComposerCaseSelectorLabelTests`.
+
+### 8v. A laid-out VI measured and drawn as it was before the layout, 2026-12-15
+
+`lvai_generate_vi` answered `planned` 873 x 579 and `diagramSize` 1030 x 799 for one test VI of
+PCTests3. The file was laid out; LabVIEW went on serving the copy it had loaded for the executability
+check, because the laid-out file had the same size (12410 bytes) and a write time seconds later. The
+rule, the measurements and the fix (`StaleLoads`) are in `docs/labview-state.md` §6.

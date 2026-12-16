@@ -100,7 +100,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
 
             // A MEMBER THAT USES A REMOVED FIELD AND STAYS would load broken - asked from the files
             var usage = await FieldUsageAsync(staying, timeoutSeconds, ct);
-            var inUse = usage.Where(u => u.Value.Overlaps(names)).ToDictionary(u => u.Key, u => u.Value);
+            var inUse = usage.Where(u => UsesAny(u.Value, names)).ToDictionary(u => u.Key, u => u.Value);
             if (inUse.Count > 0)
                 return Json.Error("fieldInUse",
                     "Members of the class other than the removed fields' own accessors bundle or unbundle a field to " +
@@ -313,7 +313,8 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
                     new JsonObject { ["callers"] = blocking });
 
             var usage = await FieldUsageAsync(members, timeoutSeconds, ct);
-            var users = usage.Where(u => u.Value.Contains(field)).Select(u => u.Key)
+            // a member the reader cannot read (`*`) counts as a user: loaded and saved it is right either way
+            var users = usage.Where(u => UsesAny(u.Value, [field])).Select(u => u.Key)
                 .Where(m => !renames.Any(r => string.Equals(r.From, m, StringComparison.OrdinalIgnoreCase))).ToList();
 
             var steps = new JsonArray();
@@ -535,6 +536,11 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
         }
         return usage;
     }
+
+    /// <summary>Whether a member uses one of the fields - or could not be read (`*`), which counts as
+    /// using each of them: a removal is then refused and a rename loads and saves the member.</summary>
+    internal static bool UsesAny(HashSet<string> used, IReadOnlyCollection<string> fields) =>
+        used.Contains("*") || used.Overlaps(fields);
 
     /// <summary>The fields an export's Bundle By Name and Unbundle By Name nodes name.</summary>
     internal static HashSet<string> FieldsNamed(XDocument export)

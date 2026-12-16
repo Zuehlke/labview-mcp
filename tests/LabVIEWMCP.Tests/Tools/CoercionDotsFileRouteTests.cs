@@ -256,6 +256,68 @@ public sealed class CoercionDotsFileRouteTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    /// <summary>
+    /// A bound constant stays bound through what passes it on: a shift register, a case tunnel and
+    /// the cluster through Bundle By Name. The composer kept the binding on the first wire only and
+    /// wrote a dot LabVIEW does not draw (two producer/consumer builds, 2026-12-15). Unbound, the
+    /// same diagram keeps its dot.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_binding_survives_a_shift_register_a_case_tunnel_and_a_bundle(bool bound)
+    {
+        var setup = AixmlComposer.Locate(out _);
+        if (setup is null) return;
+        var dir = Directory.CreateTempSubdirectory("dotspass").FullName;
+        try
+        {
+            var ctl = Path.Combine(dir, "Message.ctl");
+            File.Copy(RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "coercion-typedefs", "Message.ctl"), ctl);
+            const string err = "cluster{bool.status,int32.code,string.source}";
+            const string msg = "cluster{string.Command,string.Data}";
+            await Compose(setup, dir, "Use", $"""
+                <VI _name="Use.vi" description="Probe callee.">
+                  <Control _name="Msg" type="{msg}" ctl="{Ctl(ctl)}" uid="4201" uid_parent="root" value="[,]" conIdx="9" connection="recommended" outputs="value:4201.value" />
+                  <Control _name="error in" type="{err}" uid="4203" uid_parent="root" value="[false,0,]" conIdx="8" connection="required" outputs="value:4203.value" />
+                  <Indicator _name="error out" type="{err}" uid="4205" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4203.value" />
+                </VI>
+                """);
+            await Compose(setup, dir, "Pass", $"""
+                <VI _name="Pass.vi" description="Probe caller.">
+                  <Constant _name="Msg" type="{msg}"{(bound ? $" ctl=\"{Ctl(ctl)}\"" : "")} uid="4201" uid_parent="root" value="[a,b]" outputs="value:4201.value" />
+                  <Constant _name="N" type="int32" uid="4202" uid_parent="root" value="1" outputs="value:4202.value" />
+                  <Control _name="error in" type="{err}" uid="4203" uid_parent="root" value="[false,0,]" conIdx="8" connection="required" outputs="value:4203.value" />
+                  <Structure _name="For Loop" uid="4210" uid_parent="root" maxin="4202.value" maxout="" iter="">
+                    <ShiftReg uid="4211" uid_parent="4210"><Left inputs="value:4201.value" outputs="value:4212.value" uid="4212" uid_parent="4211"/><Right inputs="value:4212.value" outputs="value:" uid="4213" uid_parent="4211"/></ShiftReg>
+                    <ShiftReg uid="4214" uid_parent="4210"><Left inputs="value:4203.value" outputs="value:4215.value" uid="4215" uid_parent="4214"/><Right inputs="value:4236.value" outputs="value:4216.value" uid="4216" uid_parent="4214"/></ShiftReg>
+                    <Structure _name="Case Structure" selectin="4215.value" uid="4220" uid_parent="4210">
+                      <Tunnel _id="In1" inputs="value:4215.value" uid="4221" uid_parent="4220"/>
+                      <Tunnel _id="In2" inputs="value:4212.value" uid="4222" uid_parent="4220"/>
+                      <CaseFrame selector="No Error" selectout="" uid="4230" uid_parent="4220">
+                        <Tunnel _id="In1" outputs="value:4231.value" uid="4231" uid_parent="4230"/>
+                        <Tunnel _id="In2" outputs="value:4232.value" uid="4232" uid_parent="4230"/>
+                        <Constant _name="Data" type="string" uid="4233" uid_parent="4230" value="c" outputs="value:4233.value"/>
+                        <Node _name="Bundle By Name" fields="Data" inputs="input cluster:4232.value,Data:4233.value" outputs="output cluster:4234.out" uid="4234" uid_parent="4230"/>
+                        <Call target="Use.vi" inputs="Msg:4234.out,error in:4231.value" outputs="error out:4235.err" uid="4235" uid_parent="4230"/>
+                        <Tunnel _id="Out1" inputs="value:4235.err" uid="4237" uid_parent="4230"/>
+                      </CaseFrame>
+                      <CaseFrame selector="Error" selectout="" uid="4240" uid_parent="4220">
+                        <Tunnel _id="In1" outputs="value:4241.value" uid="4241" uid_parent="4240"/>
+                        <Tunnel _id="In2" outputs="value:" uid="4242" uid_parent="4240"/>
+                        <Tunnel _id="Out1" inputs="value:4241.value" uid="4243" uid_parent="4240"/>
+                      </CaseFrame>
+                      <Tunnel _id="Out1" outputs="value:4236.value" uid="4236" uid_parent="4220"/>
+                    </Structure>
+                  </Structure>
+                  <Indicator _name="error out" type="{err}" uid="4207" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4216.value" />
+                </VI>
+                """);
+            Assert.Equal(bound ? [] : [9], await DotSlots(setup, Path.Combine(dir, "Pass.vi"), dir));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     [Fact]
     public void A_control_source_names_the_pane_repair_and_a_filter_matches_bare_names()
     {

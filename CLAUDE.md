@@ -611,6 +611,9 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
   LabVIEW compiles it.
 - `pylv_apply` strips compiled code, because stale `VICD` returns wrong results or crashes 64-bit
   LabVIEW.
+- LabVIEW takes a rewritten VI of the SAME SIZE, written within about 15 s of the version it loaded,
+  for that version - not in memory, no error, the OLD code runs (2026-12-15). The server moves the
+  file's time on (`StaleLoads`); a script of your own must do it too. `docs/labview-state.md` §6.
 - `pylv_rebuild` succeeding is not verification: read the value back after LabVIEW loaded AND
   saved the VI.
 - Heap text keeps LF line endings; `DefaultData` is MacRoman.

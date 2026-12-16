@@ -2585,6 +2585,15 @@ link records now counts as a caller too, for the rename as well
 - Fixture: `Fixtures/remove-class-field-inlib`, PCTests' `Message.lvclass` with `Tag` added by
   LabVIEW in the library.
 
+**After a rename the check for users found none, and a used field went (PCTests3, 2026-12-15).**
+`Note` renamed to `Remark` (`renameAccessors` false), then `Remark` removed: `ok: true`, and
+`Read Note.vi` and `Write Note.vi` at execState 0. The field names of a Bundle By Name on a class wire
+come from the class file, and `aixml2vi.class_private_data` kept them by the class's PATH for as long
+as the server's resident Python worker lived - so every reader and compose after a field change saw
+the old fields. The key holds size and write time now, as the neighbouring caches' keys did already.
+A member the reader cannot read (`*`) also passed the check, against what this code said of it; it now
+blocks the removal, and a rename loads and saves it.
+
 ### 10k. `lvai_rename_class_field` - LabVIEW's route only (2026-12-15)
 
 **What LabVIEW does**: relabelling the cluster element (`Label.Text`) and saving the class

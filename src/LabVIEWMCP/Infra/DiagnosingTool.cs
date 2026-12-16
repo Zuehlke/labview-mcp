@@ -126,6 +126,9 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
 
         // The versions of the LabVIEW files the call names, read BEFORE it runs, so the answer can
         // say when a file came out saved newer than it was (SaveVersions has the measurements).
+        // (the files as LabVIEW may hold them are noted first: StaleLoads)
+        foreach (var path in SaveVersions.PathsIn(request.Params?.Arguments?.Select(a => a.Value) ?? []))
+            StaleLoads.Note(path);
         var versionsBefore = SaveVersions.Capture(request.Params?.Arguments);
 
         var startUtc = DateTime.UtcNow;
@@ -133,10 +136,18 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         {
             // Answers before the client's 60 s ceiling, whatever the tool (LateCalls has why).
             return await LateCalls.RunAsync(name, lateKey,
-                async token => WithAudit(name,
-                    WithSaveVersionCheck(await base.InvokeAsync(request, token),
-                                         versionsBefore, request.Params?.Arguments),
-                    startUtc),
+                async token =>
+                {
+                    try
+                    {
+                        return WithAudit(name,
+                            WithSaveVersionCheck(await base.InvokeAsync(request, token),
+                                                 versionsBefore, request.Params?.Arguments),
+                            startUtc);
+                    }
+                    // in the call that wrote the file, not in the next one that reads it
+                    finally { StaleLoads.SettleAll(); }
+                },
                 counted, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)

@@ -529,6 +529,22 @@ class Insert(Base):
         self.assertIsNone(heap_edit.closest_terminal(
             "has no input 'x' on its pane (has: x (a), x (b))", "x", "y"))     # two candidates: no guess
 
+    def test_an_inserted_node_stands_beside_what_is_in_the_way(self):
+        """composed/Monitor Main.vi (PCTests3): Clear Errors.vi between Parse Sample.vi and the
+        case tunnel was put on the constant `go on`, and the answer said `room: true`."""
+        vi = self.copy("composed/Monitor Main.vi", "composed")
+        e = self.edit(vi)
+        diag = e.diag_of("4340")
+        before = e.object_rects(diag)
+        self.assertGreater(len(before), 2)
+        r = e.insert({"wire": {"from": {"uid": "4340", "terminal": "error out"}}, "call": "Clear Errors.vi",
+                      "input": "error in (no error)"}, compose_args=self.ARGS)
+        p = r["placed"]
+        self.assertTrue(p["room"], p)
+        for t, l, b, rr in before:
+            self.assertFalse(p["left"] < rr and l < p["left"] + p["width"] and p["top"] < b
+                             and t < p["top"] + p["height"], (p, (t, l, b, rr)))
+
     def test_a_VI_the_composer_wrote_takes_an_insert(self):
         """composed/Doubler.vi is lvai_generate_vi's own output (GapTests Chain.vi, 2026-12-15):
         Value x 2, error in -> Clear Errors.vi -> error out. Its heap slice does NOT end the type
@@ -577,5 +593,8 @@ class Insert(Base):
 
 
 if __name__ == "__main__":
-    result = unittest.main(exit=False, verbosity=2).result
-    sys.exit(0 if result.wasSuccessful() else 1)
+    # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
+    # script through exec, where `__main__` is the worker - it found no test and passed
+    suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromTestCase(c) for c in (Delete, PanelLinked, BareDcoReference, PartOfStructure, LocalVariable, Whitelist, DynamicDispatch, Insert,))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

@@ -4297,6 +4297,24 @@ class Reader:
                     el.set("_name", "Scan From File")
                     names = fixed + [("default value %d" if i % 2 == 0 else "output %d") % (i // 2 + 1) for i in range(rest)]
                     dirs = fdirs + [i % 2 == 0 for i in range(rest)]
+            elif src is not None:
+                # the STRING variants by their own layout, never by a template that merely has as
+                # many terminals: Format Into String with ONE input has the six of the Format Into
+                # File template, Scan From String with four values its fifteen - both came out with
+                # `input file`, and the composer refused its own reader's export (2026-12-15)
+                if cls == "printf":
+                    fixed = ["format string", "initial string", "resulting string", "error in", "error out"]
+                    fdirs = [True, True, False, True, False]
+                    rest = len(terms) - len(fixed)
+                    names = fixed + ["input %d" % (i + 1) for i in range(rest)]
+                    dirs = fdirs + [True] * rest
+                elif len(terms) >= 7:
+                    fixed = ["format string", "input string", "remaining string", "initial scan location",
+                             "offset past scan", "error in", "error out"]
+                    fdirs = [True, True, False, True, False, True, False]
+                    rest = len(terms) - len(fixed)
+                    names = fixed + [("default value %d" if i % 2 == 0 else "output %d") % (i // 2 + 1) for i in range(rest)]
+                    dirs = fdirs + [i % 2 == 0 for i in range(rest)]
         if names is None:
             self.notes.append("node %s: no template names its terminals" % TEMPLATE_CLASSES[cls])
             names = ["?"] * len(terms)

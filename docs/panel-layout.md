@@ -122,3 +122,23 @@ affected: it writes the whole type table anew through `TypeTable.vctp_section`. 
 `PanelArrangeFileRouteTests.Arranging_keeps_a_raw_refnum_type_as_pylabview_wrote_it`, on the
 composed t243 VI, fails on the old script.
 
+## 6. A typedef cluster came out empty (fixed 2026-12-15)
+
+Third producer/consumer round, `C:\Temp\PCTests3`. After the clean-up the typedef cluster `State` of
+`Monitor Main.vi` was a grey box with nothing in it, and in `Core\Update State.vi`, a plain generated
+subVI, `State out` was as good as empty and `State in` displaced. The values were right, so no run and
+no test showed it; only a render of the PANEL did.
+
+A typedef instance is a HOLDER (ddo class `typeDef`) whose body is the cluster. A cluster's fields and
+`docBounds` live in a frame tied to where the cluster sits, and `aixml2vi.internal_shift` moved that
+frame for a `stdClust` and an array, not for a holder. The four probes of section 3 hold no typedef
+cluster. **Every VI with a bound typedef cluster on its panel that `lvai_generate_vi` arranged before
+this fix carries the fault; generating it again repairs it.**
+
+In the same render the button `Send` lay on top of `error in`. Booleans are composed from a part cut
+from a control that was ON a pane, and its fPDCO flag 0x10000 came along with `conNum` -1. The
+clean-up took such a button for a pane control, found no slot for it and left it where it was. The
+composer now clears the flag off the pane, and the clean-up reads a negative `conNum` as "off the
+pane", for files composed before.
+
+Tests: `test_panel_typedef.py` on `Fixtures/panel-layout/Composed Monitor.vi`.

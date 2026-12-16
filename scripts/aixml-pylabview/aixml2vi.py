@@ -2074,6 +2074,11 @@ def internal_shift(o, dy, dx):
             move_obj(f, dy, dx, scales=False)
     elif cls == "indArr" and o.find("ddo") is not None:
         internal_shift(o.find("ddo"), dy, dx)   # the element itself sits relative to the array
+    elif cls == "typeDef" and typedef_body(o) is not None:
+        # a typedef HOLDER: the cluster is its body. Moved without it, a bound cluster kept its
+        # fields where the holder had been - on every subVI the panel clean-up arranged, the
+        # output cluster came out empty (2026-12-15); the values were right, so no run showed it
+        internal_shift(typedef_body(o), dy, dx)
 
 
 def _position_pair(o):
@@ -3060,7 +3065,15 @@ def class_private_data(tree, search_dirs, resolver=None):
     owners = resolver._owner_files(qual[-1], search_dirs)
     if not owners:
         raise Unsupported("class %s: no such .lvclass near the VI or in the installation" % ":".join(qual))
+    # size and write time too: this module lives as long as the server's resident worker, and by the
+    # path alone a class kept its OLD fields there after a rename - lvai_remove_class_field then
+    # found no member using the field, removed it and left two accessors broken (2026-12-15)
     key = os.path.normcase(owners[0])
+    try:
+        st = os.stat(resolve.materialize(owners[0]) or owners[0])
+        key = (key, st.st_size, st.st_mtime_ns)
+    except OSError:
+        pass
     if key not in _CLASS_DATA:
         import importlib.util
         spec = importlib.util.spec_from_file_location(
@@ -3170,6 +3183,17 @@ class Composer:
         self.bound_type_ids = set()  # flat ids of typedefs bound in the file (retarget_version)
 
     # ---- uids and types ------------------------------------------------------------------
+    def carry_bound(self, src, outs):
+        """What passes a value on UNCHANGED - a tunnel, a shift register, a Feedback Node, the
+        cluster through a Bundle By Name - passes its typedef binding on with it. Kept on the
+        first wire only, a State constant behind a shift register and a case tunnel drew a
+        coercion dot LabVIEW does not (two producer/consumer builds, 2026-12-15)."""
+        bound = self.net_bound.get(src)
+        if bound is not None:
+            for net in outs:
+                if net:
+                    self.net_bound[net] = bound
+
     def alloc(self):
         while self.next_uid in self.used_uids:
             self.next_uid += 1
@@ -4491,6 +4515,12 @@ class Composer:
             dyn = 0x200 if el.tag == "Indicator" else 0x80
             f.text = str((int(f.text or 0) & ~0x280) | 0x10000
                          | {"recommended": 0x200, "required": 0x80, "dynamic": dyn}.get(need, 0))
+        elif fpdco.find("objFlags") is not None:
+            # OFF the pane: a part cut from a control that was on one (every Boolean's) brings the
+            # flag along, and the panel clean-up then took a button for a pane control with no
+            # slot and left it where it was, on top of error in (2026-12-15)
+            f = fpdco.find("objFlags")
+            f.text = str(int(f.text or 0) & ~0x10280)
         fo = fpdco.find("objFlags")
         if fo is not None and "UDClassInst" in (el.get("type") or ""):
             # 0x1000 marks a DYNAMIC DISPATCH terminal - an input or the class output that
@@ -7227,6 +7257,8 @@ class Composer:
             for _, net in outs:
                 if net:
                     self.net_type[net] = unlabel(ctype)
+            self.carry_bound(dict(ins).get("input cluster" if name == "Bundle By Name" else "cluster"),
+                             [net for _, net in outs])
         elif name == "Index Array":
             # Measured on an AIXML-generated VI with four shapes: the terminals run
             # [array, out, its indices..., out, its indices...]; an index DCO carries 0x200000
@@ -7550,6 +7582,7 @@ class Composer:
         for net in outs.values():
             if net:
                 self.net_type[net] = tree
+        self.carry_bound(ins.get("initializer"), outs.values())
         # LabVIEW's own order: hidden then slave in nodeList, so slave above hidden in the z list
         for n in (hidden, slave):
             diag.nodes.append(n)
@@ -11948,6 +11981,9 @@ class Composer:
         for _, n in pairs(outer_el.get("outputs")):
             if n:
                 self.net_type[n] = tree
+        typed = next(n for n in nets if n in self.net_type)
+        for half in [outer_el] + list(halves.values()):
+            self.carry_bound(typed, [n for _, n in pairs(half.get("outputs"))])
         self.report.append("Case tunnel %s (%s)" % (outer_el.get("_id"), d))
 
     # EventSpec rows by event kind, read off NI's own VIs (event_specs.py over 40 of them):
@@ -13491,6 +13527,8 @@ class Composer:
                 for _, n in pairs(h.get("outputs")):
                     if n:
                         self.net_type[n] = tree
+        for h in halves.values():
+            self.carry_bound(nets[0], [n for _, n in pairs(h.get("outputs"))])
         tl.set("elements", str(len(tl)))
         node.find("seqLocDCOList").append(loc)
         self.report.append("Sequence local %s" % syn.get("_id"))
@@ -13615,6 +13653,7 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = tree
+        self.carry_bound(src_net, [n for _, n in pairs(el.get("outputs"))])
         outer_end, inner_end = (str(out_uid), parent), (str(in_uid), inner)
         self.ends[(el.get("uid"), "in")] = outer_end if d == "in" else inner_end
         self.ends[(el.get("uid"), "out")] = inner_end if d == "in" else outer_end
@@ -14288,6 +14327,7 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = tree
+        self.carry_bound(src_net, [n for _, n in pairs(el.get("outputs"))])
         outer_end, inner_end = (outer.get("uid"), parent), (inner.get("uid"), fd)
         self.ends[(el.get("uid"), "in")] = outer_end if d == "in" else inner_end
         self.ends[(el.get("uid"), "out")] = inner_end if d == "in" else outer_end
@@ -14529,6 +14569,8 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = out_tree
+        if out_tree is tree and pairs(el.get("inputs")):     # an indexing tunnel changes the type
+            self.carry_bound(pairs(el.get("inputs"))[0][1], [n for _, n in pairs(el.get("outputs"))])
         n = len(loop.find("tunnelList"))
         tb = dco.find("termBounds")
         if tb is not None:
@@ -14665,6 +14707,8 @@ class Composer:
             for _, net in pairs(side.get("outputs")):
                 if net:
                     self.net_type[net] = tree
+            if init and init[0]:
+                self.carry_bound(init[0], [n for _, n in pairs(side.get("outputs"))])
         self.report.append("ShiftReg %s <- %s" % (el.get("uid"), src))
 
     def pick(self, prefix, want, other, t):

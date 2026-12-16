@@ -153,7 +153,30 @@ The second ATM P/C OO build ran beside the first build's open project and its li
 the frame by window class, neither of which depends on bitness, but that a 64-bit LabVIEW's frame
 is also `LVFrame` is assumed, not measured.
 
-## 6. Not measured yet
+## 6. LabVIEW serves the copy it loaded before: same size, nearly the same time (2026-12-15)
+
+`lvai_set_constant` set a constant to 2, then 3, then 5, each `ok: true` and each in the file; the run
+after every one returned 1. A generated VI was measured and drawn as it was before its layout. In both
+the VI was NOT in memory (`lvai_vis_in_memory` listed none). Measured on LabVIEW 2026 with two versions
+of one VI, both 12410 bytes: the first rendered, the second written over it, rendered again, twice with
+different base times and with the same result:
+
+| write time against the version loaded | LabVIEW loads |
+|---|---|
+| 0, +1, +3, +6, +10, +14, -3 s | the OLD version |
+| +17, +20, +30, +60, -20, -3600 s | the new one |
+
+A version of another size was loaded at every distance, 0 s included. So the rule as measured: same
+size and within about 15 s is the same file. The exact limit, between 14 and 17 s, was not narrowed.
+
+`StaleLoads` notes each state LabVIEW may have loaded through this server - files a call names, VIs
+opened over ActiveX, paths handed to a helper VI - and moves the WRITE TIME of a rewritten file of a
+noted size 21 s past the noted one, at the end of the call that wrote it and again before LabVIEW opens
+anything. The content is not touched. A burst of edits therefore dates a file some minutes ahead.
+With it: 1, 2, 3, 5, the same through a caller whose subVI was edited, and the layout at its planned
+size. Not covered: a file edited outside this server, by a script or another server process.
+
+## 7. Not measured yet
 
 - `possible-dialog` and its screenshot on this station: no dialog was up.
 - Which instance a VI opened with `lvai_open_file` WITHOUT a project lands in.

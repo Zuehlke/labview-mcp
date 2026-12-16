@@ -698,7 +698,7 @@ class DiagramEdit:
         in_term, out_term = str(mapping[int(in_term)]), str(mapping[int(out_term)])
         new_uid = node.get("uid")
         # --- place: on the wire, its input terminal level with the source
-        place = self.place(node, src, snk, in_term, out_term)
+        place = self.place(node, src, snk, in_term, out_term, diag)
         # --- diagram lists
         diag.find("nodeList").append(node)
         _set_count(diag.find("nodeList"))
@@ -855,9 +855,22 @@ class DiagramEdit:
         except (TypeError, ValueError):
             return None
 
-    def place(self, node, src, snk, in_term, out_term):
-        """Put the node on the wire: its input terminal's hotpoint level with the source's, halfway
-        between source and sink - or, with no room, right of the source. Nothing else moves."""
+    def object_rects(self, diag):
+        """The boxes of what sits on this diagram - nodes, structures, constants, comments."""
+        out = []
+        for c in diag.find("zPlaneList") if diag.find("zPlaneList") is not None else []:
+            e = self.defs.get(c.get("uid"))
+            if e is None:
+                continue
+            b = e.find("bounds") if e.find("bounds") is not None else e.find("ddo/bounds")
+            if b is not None and b.text:
+                out.append(lvheap.parse_bounds(b.text))
+        return out
+
+    def place(self, node, src, snk, in_term, out_term, diag):
+        """Put the node on the wire: its input terminal's hotpoint level with the source's, as near
+        the middle between source and sink as nothing else is in the way - or, with no room, right
+        of the source. Nothing else moves. `room` says whether it stands free."""
         g = wire_route.Geometry(self.bd)
         hot = wire_route.Hotpoints(PARTS)
         s_rect, k_rect = g.rect(src), g.rect(snk)
@@ -875,8 +888,21 @@ class DiagramEdit:
         gap = kx - sx
         left = sx + (gap - w) // 2 if gap >= w + 16 else sx + 16
         top = sy - dy
+        others = self.object_rects(diag)
+
+        def free(x):
+            return not any(x < r and l < x + w and top < b and t < top + h for t, l, b, r in others)
+        room = gap >= w + 16
+        if room and not free(left):
+            # beside what stands there: Clear Errors.vi covered a constant and the answer said
+            # `room: true`, the gap between the ends being all it had measured (2026-12-15)
+            spots = [x for x in range(sx + 8, kx - w - 7) if free(x)]
+            if spots:
+                left = min(spots, key=lambda x: abs(x - left))
+            else:
+                room = False
         lvheap.move_to(node, top, left)
-        return {"top": top, "left": left, "width": w, "height": h, "room": gap >= w + 16}
+        return {"top": top, "left": left, "width": w, "height": h, "room": room}
 
     class TypeAppender:
         """Appends types to VCTP and the heap's slice of it (DTHP), a new heap id being the next one.

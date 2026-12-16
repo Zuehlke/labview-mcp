@@ -125,6 +125,9 @@ class FramePlan(unittest.TestCase):
         p = plan(self.probe, ["Module Events.Nope"])
         self.assertEqual("eventNotRegistered", p["error"])
         self.assertIn("Module Events.Reset", p["structures"][0]["userEvents"])
+        # a front-panel event was told to register its source (2026-12-15)
+        p = plan(self.probe, ['"Sample": Value Change'])
+        self.assertEqual("frontPanelEvent", p["error"])
         self.assertEqual("badAfter", plan(self.probe, ["Reset"], "--after", "7")["error"])
 
     def test_dqmh_main_every_request_is_handled_and_the_outputs_keep_their_flag(self):

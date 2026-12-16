@@ -1641,7 +1641,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Close Reference` | `reference`, `error in (no error)` | `error out` |
 | `Build Path` | `base path`, `name or relative path` | `appended path` |
 | `Random Number (0-1)` | — | `number\3A 0 to 1` |
-| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — on grpc the arity does NOT expand from AIXML (use `Concatenate Strings` plus one converter per value); on pylabview `input 2`, `input 3`, ... are composed (`%s (P%d)` with two inputs, run 2026-12-15) | `resulting string`, `error out` |
+| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — on grpc the arity does NOT expand from AIXML (use `Concatenate Strings` plus one converter per value); on pylabview `input 2`, `input 3`, ... are composed (`%s (P%d)` with two inputs, run 2026-12-15); the reader exported the ONE-input form with Format Into File's terminal names until 2026-12-15, and the composer refused that export | `resulting string`, `error out` |
 | `Increment` | `x` | `x+1` |
 | `Unbundle / Bundle Elements` | `input cluster` (72/144) | `output cluster` (72/144) |
 | `Unbundle` | `cluster` | varies per instance (58 shapes) |

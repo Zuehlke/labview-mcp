@@ -129,6 +129,12 @@ def plan(vi, events, after, structure_uid):
             if len(pick) > 1:
                 fail("ambiguousStructure", "%d Event Structures register every event named: pass `structure` "
                      "(a uid from `structures`)." % len(pick), structures=summary)
+            if not pick and any(re.search(r'^\s*"|:\s*[A-Z][\w ]+\??\s*$', n) for n in names):
+                # `"Sample": Value Change` got the advice to register its source (2026-12-15)
+                fail("frontPanelEvent", "This tool adds frames for USER EVENTS only, and %s reads as a "
+                     "front-panel event. Those need no registration: author the frame in the VI's AIXML "
+                     "(selector `\"<control>\"\\3A Value Change`) and regenerate with lvai_generate_vi, or add "
+                     "it by hand in the IDE, which keeps the layout." % ", ".join(names), structures=summary)
             if not pick:
                 fail("eventNotRegistered", "No Event Structure's registration carries every event named "
                      "(%s). Register the source first - its user events are named `Cluster.Event` by the "

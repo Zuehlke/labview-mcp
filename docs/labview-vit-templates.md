@@ -1712,6 +1712,9 @@ that index IS `dynIndex` (`GetHandledEvents` answered 3 for Main's Show Panel fr
 - Refused with no edit: an event handled already (`alreadyHandled`, naming the frame - LabVIEW lets
   one event have one frame), one no registration carries (`eventNotRegistered`, listing those that
   are), a frame index out of range (`badAfter`), several structures with no `structure` uid.
+  A FRONT-PANEL event (`"Sample": Value Change`) answers `frontPanelEvent`: it needs no
+  registration, and the tool adds user-event frames only (until 2026-12-15 the answer advised
+  registering its source).
 
 End to end on 2026-12-15: Caraya's report VI got frame 5 with two pass-throughs, a composed probe
 frame 2 with one `Use Default` tunnel, both `execState 1`. The VI is laid out when a pass-through

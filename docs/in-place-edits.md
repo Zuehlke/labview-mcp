@@ -876,3 +876,20 @@ Live in PCTests on 2026-12-15, with LabVIEW 2026:
 After those edits the Caraya suite still passed 10 of 10, and `PC Main.vi` still gave 6.5.
 Tests: `Fixtures/diagram-edit/dyncall/`, the real `Process Message.vi` with its `Message` class,
 `test_diagram_edit.py` `DynamicDispatch`. All three of its tests fail on the old `heap_edit.py`.
+
+### 15b. In Place structures, XNodes and free space (PCTests3, 2026-12-15)
+
+Measured on the project's own VIs, every edited copy run afterwards:
+
+| Edit | Answer |
+|---|---|
+| delete an In Place border node (`Unbundle / Bundle Elements`, either half) | `partOfStructure`, nothing written |
+| delete `Increment`, insert `Decrement` and `Negate` INSIDE the structure | `execState` 1; `[1,4,10]` with 6 gives Count 9, Peak -6 |
+| delete the XNode `Match Regular Expression.xnode` | `structureNotSupported` |
+| insert that XNode | `composerRefused` |
+| delete a `Select` with its constant in front of the XNode, insert `Trim Whitespace (string).vi` into the XNode's input wire | `execState` 1, the XNode still matches |
+| delete an Event Data Node | `partOfStructure` |
+
+**`placed.room` was only the gap between the wire's ends.** `Clear Errors.vi` went on top of a constant
+and the answer said `room: true`. The node now takes the free spot nearest the middle of the wire, at
+the source's height, and `room` is false when there is none.
