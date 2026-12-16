@@ -30,7 +30,7 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-38 entries; the paragraphs below group them by the defect each fixes.
+41 entries; the paragraphs below group them by the defect each fixes.
 
 `salt-counts-collections` (`LVdatatype.py`, 2026-12-10): the password salt counts the pane's
 number, string and path terminals, and upstream does not descend into a Set or Map, whose element
@@ -112,6 +112,15 @@ of the 7.5 profiled seconds of a rebuild of a DQMH `Main.vi`. A text with no con
 tests are one regular expression each. Rebuild 2.0 -> 0.7 s, extract 1.0 -> 0.5 s; the extracted
 XML and the rebuilt files are byte-identical with and without the patch over the 82 VIs of the ATM
 test project (`docs/diagram-layout.md` 8e).
+
+`member-name-backslash-block`, `member-name-backslash-llb`, `member-ext-backslash-llb`
+(`LVblock.py`, 2026-12-16): the character class that makes a section name a file name is written
+`'[\\/*?...]'`, which the regex engine reads as an escaped slash - the backslash passes. With
+`--keep-names`, which `resolve.py` runs on every `.llb` a project brings, a member named
+`..\..\x.bat` was therefore written two folders above the output folder: reading a foreign
+container could create a file anywhere the user can write. Reproduced with a crafted container
+(`PylabviewMemberNameTests`; unpatched, the member and the block's `.bin` both land outside).
+Patched, NI's `task.llb` extracts to the same 114 files, byte-identical.
 
 **The failure mode the mechanism is built against is silence.** A Find/Replace against a line of
 upstream source stops matching when upstream edits that line - and then the bundle assembles
