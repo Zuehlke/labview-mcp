@@ -18,6 +18,15 @@ public sealed class LabViewPresenceTests
         Assert.Empty(direct);
     }
 
+    /// <summary>Found by running the server hidden (2026-12-16): the LabVIEW last seen running was
+    /// still chosen, as "remembered", and its vi.lib with it.</summary>
+    [Fact]
+    public void The_LabVIEW_last_seen_running_is_hidden_too()
+    {
+        var context = File.ReadAllText(RepoTree.Path("src", "LabVIEWMCP", "Infra", "LabViewContext.cs"));
+        Assert.Contains("!LabViewPresence.Hidden && Remembered()", context);
+    }
+
     [Fact]
     public void Server_and_resolver_read_the_same_variable()
     {

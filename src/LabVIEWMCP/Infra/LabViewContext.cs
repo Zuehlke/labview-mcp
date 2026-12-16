@@ -222,7 +222,8 @@ internal sealed record LabViewContext(
             return Build(pick.Exe, pick.Pref, pick.Pid, "running", notes);
         }
 
-        if (Remembered() is { } last && File.Exists(last.Exe))
+        // hidden (LabViewPresence): the one remembered is installed here, and must not be found either
+        if (!LabViewPresence.Hidden && Remembered() is { } last && File.Exists(last.Exe))
         {
             var pref = last.Pref is { } lp && File.Exists(lp) ? lp : null;
             if (last.Pref is not null && pref is null) notes.Add($"the remembered -pref file {last.Pref} is gone.");
