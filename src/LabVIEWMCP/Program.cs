@@ -283,7 +283,7 @@ static async Task<int> DumpSchemaAsync(int? port, string? outputPath)
     var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
     await using var _ = connection;
 
-    var result = await new StatusTools(connection).DumpSchemaAsync("summary", outputPath);
+    var result = await new StatusTools(connection).DumpSchemaCoreAsync("summary", outputPath, FileMode.Create);
     Console.WriteLine(result);
     return result.Contains("\"ok\": false") ? 1 : 0;
 }

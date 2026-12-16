@@ -280,6 +280,12 @@ deliberately left out: they are read-only in the sense that they only wait, but 
 up to `timeoutSeconds` and their `replyJson` argument writes content back into LabVIEW's UI —
 so they are worth a prompt. Add them if you are actively developing against the monitor hooks.
 
+Two of the 18 take an output path and still never replace a file of yours:
+`lvai_convert_vi_to_aixml` writes a local `.xml` and replaces only an earlier AIXML export,
+`lvai_dump_schema` writes only a new file. The plugin does the same with a hook, which also leaves
+the decision to you when an argument names another machine (`\\server\share` or a URL). A
+permission list cannot look at arguments, so with the list above such a call is not asked about.
+
 Do **not** allow-list the whole server (`mcp__labview`) — that would wave through
 `lvai_run_vi_as_top_level` and `lvai_apply_aixml_to_vi` too.
 

@@ -38,7 +38,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         """)]
     public async Task<string> ConvertViToAixmlAsync(
         [Description(@"Absolute path to the source .vi")] string viPath,
-        [Description(@"Absolute path of the .xml file to write. A file already there is removed first, so `xmlWritten` true means THIS call wrote it")] string aiXmlFilePath,
+        [Description(@"Absolute local path of the .xml file to write. An earlier AIXML export there is replaced, so `xmlWritten` true means THIS call wrote it; any other file is refused and kept")] string aiXmlFilePath,
         [Description("Also return the written XML inline")] bool returnContent = true,
         [Description("Truncate inline content to this many characters (0 = unlimited)")]
         int maxContentChars = 60000,
@@ -1241,10 +1241,13 @@ internal sealed class AixmlTools(LvaiConnection connection)
     /// afterwards, so a failed read - the reader's or NI's - over a file an earlier call left there
     /// answered that earlier VI's content as this one's: `pylv_apply` verified call targets and
     /// `lvai_swap_subvis` counted sockets on the wrong export. Null when the target is free; a
-    /// refusal when the old file cannot be removed, because it would be read back as this export.
+    /// refusal when the old file cannot be removed, because it would be read back as this export -
+    /// and, since 2026-12-16, when it is no earlier export at all (<see cref="ExportTarget"/>): until
+    /// then any file the path named was deleted.
     /// </summary>
     internal static string? StaleTargetRefusal(string aixmlPath)
     {
+        if (ExportTarget.AixmlRefusal(aixmlPath) is { } refused) return refused;
         try
         {
             if (File.Exists(aixmlPath)) File.Delete(aixmlPath);

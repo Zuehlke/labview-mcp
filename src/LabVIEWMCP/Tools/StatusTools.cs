@@ -460,9 +460,20 @@ internal sealed class StatusTools(LvaiConnection connection)
         """)]
     public async Task<string> DumpSchemaAsync(
         [Description("'summary' (default) or 'json'")] string format = "summary",
-        [Description("Optional: also write the rendered output to this file path")]
+        [Description("Optional: also write the rendered output to this NEW local file; an existing one is refused")]
         string? outputPath = null,
         CancellationToken ct = default) =>
+        !string.IsNullOrWhiteSpace(outputPath) &&
+        ExportTarget.NewFileRefusal(outputPath, nameof(outputPath)) is { } refused
+            ? refused
+            : await DumpSchemaCoreAsync(format, outputPath, FileMode.CreateNew, ct);
+
+    /// <summary>
+    /// The dump itself. `--dump-schema` comes here directly and may write over its own earlier
+    /// dump: there a person typed the path. A tool call may not (<see cref="ExportTarget"/>).
+    /// </summary>
+    internal async Task<string> DumpSchemaCoreAsync(
+        string format, string? outputPath, FileMode mode, CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
             var descriptors = new List<Pbr.FileDescriptorProto>();
@@ -483,7 +494,9 @@ internal sealed class StatusTools(LvaiConnection connection)
             string? written = null;
             if (!string.IsNullOrWhiteSpace(outputPath))
             {
-                await File.WriteAllTextAsync(outputPath, rendered, ct);
+                await using (var stream = new FileStream(outputPath, mode, FileAccess.Write))
+                await using (var writer = new StreamWriter(stream))
+                    await writer.WriteAsync(rendered.AsMemory(), ct);
                 written = Path.GetFullPath(outputPath);
             }
 

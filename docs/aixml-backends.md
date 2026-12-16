@@ -5064,6 +5064,16 @@ left no scratch file; a swap with `verify` answered `socketsLeft: 0`; a Caraya r
 untouched (its time stamped ahead) answered `reportFresh: false`. The failing export itself was not
 provoked in LabVIEW; the unit tests drive it through the fake service.
 
+**What it replaces was narrowed on 2026-12-16** (`ExportTarget`). The removal took ANY file the
+path named, before the VI was read - and the tool is declared read-only and runs without a prompt
+(the plugin's hook, `.claude/settings.json`), so text inside a VI could steer a call that deleted a
+file. Now an existing file is replaced only when it opens as an AIXML document (first characters,
+so a truncated export still counts; an empty file too). Refused with nothing touched:
+`exportTargetNotAnExport`, `exportTargetNotXml` (the path does not end in `.xml`) and
+`exportTargetNotLocal` (`\\server\share`, the device namespace). `lvai_dump_schema` writes
+`outputPath` only as a NEW local file (`outputExists`); `--dump-schema <file>` still writes over its
+earlier dump, because a person typed that path.
+
 ## Where NI's gRPC interface comes from
 
 `labview_grpc_server.dll`, shipped in the `lvai` LVAddon, is NI's open-source
