@@ -7,7 +7,7 @@
   <a href="https://github.com/Zuehlke/labview-mcp/releases"><img src="https://img.shields.io/github/downloads/Zuehlke/labview-mcp/total" alt="Downloads"></a>
   <a href="docs/README.md"><img src="https://img.shields.io/badge/docs-read-blue" alt="Documentation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Zuehlke/labview-mcp" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/LabVIEW-2020%2B-FFDB00" alt="LabVIEW 2020 or newer">
+  <img src="https://img.shields.io/badge/LabVIEW-2019%2B-FFDB00" alt="LabVIEW 2019 or newer">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D6" alt="Windows x64">
   <a href="https://discord.gg/labview"><img src="https://img.shields.io/badge/Discord-%23zuehlke--labview--mcp-5865F2?logo=discord&logoColor=white" alt="Discord: #zuehlke-labview-mcp on the LabVIEW server"></a>
 </p>
@@ -70,7 +70,7 @@ A `.vi` is a binary file. You cannot grep it. A diff of two versions tells you o
 differ. No amount of clever prompting will get a language model to emit one. So the last few years
 of assistants writing everybody else's code politely skipped LabVIEW.
 
-LabVIEW MCP borrows the IDE's own hands. It drives a running LabVIEW, any version from 2020 (older  not tested) on, and exposes it over
+LabVIEW MCP borrows the IDE's own hands. It drives a running LabVIEW, any version from 2019 on, and exposes it over
 [MCP](https://modelcontextprotocol.io), so a VI becomes something an assistant can read as text and
 produce as text. Once it is connected:
 
@@ -228,12 +228,17 @@ load. Worth ten minutes before the first write.
 
 ## Quickstart
 
-**You need:** Windows x64, an MCP-capable AI client, and **LabVIEW 2020 or newer** (tested back
-to LabVIEW 2020). On LabVIEW 2026 Q3 the server can also use NI's own gRPC service; on older versions it works
-through the bundled pylabview engine and LabVIEW's ActiveX server instead, and picks that by itself.
-**LabVIEW 2019** works too (measured on 2019 19.0f2 32-bit for VIs that call no LabVIEW class;
-class-using VIs composed for 2019 were verified in LabVIEW 2026 only - see
-[docs/aixml-backends.md](docs/aixml-backends.md)).
+**You need:** Windows x64, an MCP-capable AI client, and **LabVIEW 2019 or newer**. On every
+version the server works through the bundled pylabview engine and LabVIEW's ActiveX server; NI's own
+gRPC service, which needs LabVIEW 2026 Q3, is optional and off by default.
+
+| LabVIEW | Generated VIs |
+|---|---|
+| 2019 and newer | Supported. 2019 is the oldest version that has loaded and run them (19.0f2, 32-bit); 2019 files that use LabVIEW classes were checked in 2026 only. |
+| 2015 to 2018 | Experimental. The files are written for that version, but no LabVIEW that old has loaded one yet. |
+| before 2015 | Not supported. |
+
+What was measured is in [docs/aixml-backends.md](docs/aixml-backends.md).
 
 ### Installation, with any LLM
 

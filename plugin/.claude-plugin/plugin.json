@@ -3,7 +3,7 @@
   "name": "labview-mcp",
   "displayName": "LabVIEW MCP",
   "version": "0.0.0",
-  "description": "Read, write and run LabVIEW 2026 code from an AI assistant - VIs as text via AIXML, classes and interfaces through NI's own project providers, palette and shipping-example search, Caraya unit tests, DQMH modules and events driven through Delacor's own scripting, and eight bundled LabVIEW agents. Windows x64 only.",
+  "description": "Read, write and run LabVIEW code (2019 or newer) from an AI assistant - VIs as text via AIXML, classes and interfaces through NI's own project providers, palette and shipping-example search, Caraya unit tests, DQMH modules and events driven through Delacor's own scripting, and eight bundled LabVIEW agents. Windows x64 only.",
   "author": {
     "name": "Zühlke Engineering AG"
   },
