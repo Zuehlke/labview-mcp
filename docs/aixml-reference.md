@@ -2936,6 +2936,24 @@ pointer in a 64-bit LabVIEW, the wizard's minimum-size and error-checking option
 node is refused, as before. An EXISTING node keeps travelling as the reader's `<?lvmcp clfn?>`
 after `</VI>` (`aixml-backends.md`).
 
+### Python Node: marshalling options (pylabview, 2026-12-16)
+
+The options of a Python Node's shortcut menu are attributes of the Node, each a list of arguments -
+an `input parameter` by its number, counted from 1 in the order of `inputs`, or `return`:
+
+```xml
+<Node _name="Python Node" marshalNumPy="1,2" inputs="...,return type:5.v,input parameter:1.v,input parameter:2.v" .../>
+<Node _name="Python Node" marshalNamedTuple="return,1" inputs="..." .../>
+```
+
+| Attribute | LabVIEW's option |
+|---|---|
+| `marshalNumPy` | Marshal to NumPy Array: a wired array arrives as an ndarray, not a `list`. NumPy must be installed in that Python, else error 1671 |
+| `marshalNamedTuple` | on a parameter Marshal to Named Tuple: a wired cluster arrives with its fields as attributes (`v.i`), not as a `tuple`; on `return` Marshal from Named Tuple |
+
+The reader writes them; until that day an export dropped them in silence (issue #245). A number
+past the last parameter is refused. NI's converter knows neither attribute. `docs/aixml-backends.md`.
+
 ### Any custom control, and the Fuse Design System: `ctl="..."` and `controlStyle`
 
 A Control or Indicator may name a CUSTOM CONTROL file - also one that is NOT a typedef, such as

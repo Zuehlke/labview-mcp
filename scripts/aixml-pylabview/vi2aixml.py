@@ -2682,6 +2682,11 @@ class Reader:
                  131072: ("error in (no error)", True), 524289: ("error out", False)}
         arg = 0
         last = None
+        marshal = {}
+        # the rows between session and error, in the node's order. NI's files label their types; the
+        # composer's carry NO label, and module path and function name were dropped from the export
+        # of every VI we had composed - its regeneration came out broken (2026-12-16, issue #245)
+        rows = list(labelled)
         for t in node.find("termList"):
             d = t.find("dco")
             if d is None or d.get("class") is None:
@@ -2697,7 +2702,11 @@ class Reader:
                 if role is None:
                     tree = self.tid_tree(t)
                     label = tree.get("Label") if tree is not None else None
-                    role = (label, True) if label in labelled else None
+                    if label in rows:
+                        rows = rows[rows.index(label) + 1:]
+                        role = (label, True)
+                    elif rows and not self._is_out(t):
+                        role = (rows.pop(0), True)
                 if role:
                     self.term_owner[t.get("uid")] = (el, role[0], role[1])
                 else:
@@ -2706,6 +2715,18 @@ class Reader:
             arg += 1
             last = arg
             self.term_owner[t.get("uid")] = (el, "return type" if arg == 1 else "input parameter", True)
+            # the argument's shortcut-menu options (issue #245), not in NI's export: the composer
+            # takes them back, or a round trip hands the Python function a list for an ndarray
+            for tag in ("Tag027A", "Tag027B", "Tag027C"):
+                if d.findtext(tag) == "True":
+                    attr = aixml2vi.Composer.python_marshal_attr(tag, arg == 1)
+                    if attr is None:
+                        self.notes.append("%s %s: %s is set on argument %d, which no file has shown yet - not read"
+                                          % (name, node.get("uid"), tag, arg - 1))
+                    else:
+                        marshal.setdefault(attr, []).append("return" if arg == 1 else str(arg - 1))
+        for attr, which in marshal.items():
+            el.set(attr, ",".join(which))
         return el
 
     def extfunc(self, node, parent_uid):

@@ -186,8 +186,8 @@ public sealed class ExecStateInterfaceOverrideTests : IDisposable
     [Fact]
     public void The_fixture_is_NIs_file_unmodified_where_the_install_is_present()
     {
-        const string install =
-            @"C:\Program Files (x86)\National Instruments\LabVIEW 2026\examples\Object-Oriented Programming\Basic Interfaces";
+        var install = Path.Combine(InstalledLabView.Ni,
+            @"LabVIEW 2026\examples\Object-Oriented Programming\Basic Interfaces");
         if (!Directory.Exists(install)) return;
 
         foreach (var file in Directory.EnumerateFiles(Fixture, "*", SearchOption.AllDirectories))

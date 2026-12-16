@@ -60,7 +60,15 @@ OWNER_EXT = (".lvlib", ".lvclass", ".xctl")
 XCTL_VI_TYPES = ("VI", "Method VI", "Property VI", "Ability VI")
 
 
+def labview_hidden():
+    """LABVIEWMCP_HIDE_LABVIEW=1: a machine without LabVIEW, for run-tests.ps1 -AsOnGitHub
+    (LabViewPresence.cs on the server side)."""
+    return os.environ.get("LABVIEWMCP_HIDE_LABVIEW") == "1"
+
+
 def labview_root():
+    if labview_hidden():
+        return None
     env = os.environ.get("LABVIEW_ROOT")
     if env and os.path.isdir(env):
         return env
@@ -74,6 +82,8 @@ def labview_root():
 def default_addons_root():
     """%ProgramFiles%\\NI\\LVAddons - the 64-bit Program Files even for a 32-bit LabVIEW, as
     AddonTree.DefaultRoot on the server side. None when absent."""
+    if labview_hidden():
+        return None
     for var in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
         base = os.environ.get(var)
         if base and os.path.isdir(os.path.join(base, "NI", "LVAddons")):

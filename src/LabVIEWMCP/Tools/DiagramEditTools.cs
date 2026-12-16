@@ -30,7 +30,7 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
 
     private static int[] RunningLabViews() => LabViewPids is { } f
         ? f()
-        : System.Diagnostics.Process.GetProcessesByName("LabVIEW").Select(p => p.Id).ToArray();
+        : LabVIEWMcp.Infra.LabViewPresence.Processes().Select(p => p.Id).ToArray();
 
     // ================================================================== lvai_delete_node
 

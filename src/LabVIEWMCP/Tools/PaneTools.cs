@@ -228,6 +228,10 @@ internal sealed class PaneTools(LvaiConnection connection)
                                    lines.Count(l => l.StartsWith("[violation]", StringComparison.Ordinal)),
                                    lines.Count(l => l.StartsWith("[warning]", StringComparison.Ordinal)));
         }
+        catch (TimeoutException e) when (!ct.IsCancellationRequested)
+        {
+            return NotMeasured(e.Message, viPath);     // the VI is written; only its pane is unread
+        }
         finally
         {
             try { Directory.Delete(scratch, recursive: true); }

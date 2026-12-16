@@ -130,7 +130,7 @@ public sealed class PylabviewSweepGapTests
 
     private static string VilibVi(params string[] parts)
     {
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+        var root = Path.Combine(InstalledLabView.ProgramFiles(Environment.SpecialFolder.ProgramFilesX86),
             "National Instruments", "LabVIEW 2026", "vi.lib");
         return Path.Combine(new[] { root }.Concat(parts).ToArray());
     }

@@ -67,7 +67,7 @@ public sealed class ComposerLv2019ReferenceTests : IDisposable
     // error.llb is a FOLDER in LabVIEW 2026 and a container file in older releases, so either counts.
     private static bool ErrorLlbInstalled() =>
         new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles }
-            .Select(f => Path.Combine(Environment.GetFolderPath(f), "National Instruments"))
+            .Select(f => Path.Combine(InstalledLabView.ProgramFiles(f), "National Instruments"))
             .Where(Directory.Exists)
             .SelectMany(ni => Directory.EnumerateDirectories(ni, "LabVIEW 20*"))
             .Select(lv => Path.Combine(lv, "vi.lib", "Utility", "error.llb"))

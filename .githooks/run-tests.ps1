@@ -79,7 +79,14 @@ param(
     # panel and need the keyboard focus, so whatever the user does meanwhile can fail them
     # (SignalLatchedTests failed two pushes on 2026-11-24 while a demo project was open). The
     # gate leaves them out; run them by hand with this switch, hands off the keyboard.
-    [switch]$IncludeInteractive
+    [switch]$IncludeInteractive,
+
+    # Run the suite the way the RELEASE WORKFLOW runs it (.github/workflows/release.yml, the only
+    # workflow that tests): a fresh one-commit clone of HEAD, no LabVIEW, an empty export cache, no
+    # settings file, culture en-US. Four tests that needed vi.lib passed here and stopped the release
+    # v3.8.6 there (2026-12-16). Only what is COMMITTED is tested. The clone has a build output of
+    # its own, so no MCP server of this tree is stopped.
+    [switch]$AsOnGitHub
 )
 
 # Let $LASTEXITCODE — not an exception — carry dotnet's result, even under
@@ -183,6 +190,53 @@ if ($ResolveOnly) {
     Write-Host ''
     Write-Host '  -ResolveOnly: stopping here without building or testing.' -ForegroundColor DarkGray
     exit 0
+}
+
+# -- 0b) as on GitHub: this script again, inside a fresh clone ---------------
+if ($AsOnGitHub) {
+    if (-not $treeFromGit) {
+        Write-Host '  ERROR: -AsOnGitHub clones HEAD and needs a git work tree.' -ForegroundColor Red
+        exit 1
+    }
+    # a hook's GIT_DIR would aim every git call below at the outer repository
+    Get-ChildItem env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { Remove-Item "env:$($_.Name)" }
+    $pending = @(& git -C $repoRoot status --porcelain)
+    if ($pending.Count -gt 0) {
+        Write-Host ("  WARNING: {0} uncommitted change(s) are NOT tested - GitHub sees commits only." -f $pending.Count) -ForegroundColor Yellow
+    }
+    $runRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'lvmcp-as-on-github'
+    if (Test-Path $runRoot) { Remove-Item -Recurse -Force $runRoot }
+    New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
+    $clone = Join-Path $runRoot 'labview-mcp'
+    & git clone --quiet --depth 1 --no-tags ('file:///' + $repoRoot.Replace('\', '/')) $clone
+    if ($LASTEXITCODE -ne 0) { Write-Host '  ERROR: the clone failed.' -ForegroundColor Red; exit 1 }
+    & git -C $clone checkout --quiet --detach
+    Write-Host ("  as on GitHub    : fresh clone of {0}, no LabVIEW, empty cache, en-US" -f (& git -C $clone rev-parse --short HEAD)) -ForegroundColor Cyan
+
+    $hidden = @{
+        LABVIEWMCP_HIDE_LABVIEW  = '1'
+        LABVIEWMCP_CACHE_DIR     = (Join-Path $runRoot 'cache')
+        LABVIEWMCP_SETTINGS      = (Join-Path $runRoot 'no-settings.json')
+        LABVIEWMCP_TEST_CULTURE  = 'en-US'
+        CI                       = 'true'
+        GITHUB_ACTIONS           = 'true'
+    }
+    $before = @{}
+    foreach ($name in $hidden.Keys) {
+        $before[$name] = [Environment]::GetEnvironmentVariable($name)
+        [Environment]::SetEnvironmentVariable($name, $hidden[$name])
+    }
+    Push-Location $clone
+    try {
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $clone '.githooks\run-tests.ps1')
+        $code = $LASTEXITCODE
+    } finally {
+        Pop-Location
+        foreach ($name in $hidden.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
+    }
+    if ($code -eq 0) { Remove-Item -Recurse -Force $runRoot -ErrorAction SilentlyContinue }
+    else { Write-Host ("  The clone is kept: {0}" -f $clone) -ForegroundColor DarkGray }
+    exit $code
 }
 
 # -- 1) make sure `dotnet` has an SDK ---------------------------------------

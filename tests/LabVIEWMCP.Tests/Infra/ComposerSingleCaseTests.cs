@@ -1,3 +1,4 @@
+using LabVIEWMcp.Tests.Support;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
@@ -188,8 +189,8 @@ public sealed class ComposerSingleCaseTests : IDisposable
     public async Task A_bundle_on_a_class_wire_works_on_its_private_data(string folder, string member)
     {
         var setup = AixmlComposer.Locate(out _);
-        var source = Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        var source = Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "examples", folder))
                 .FirstOrDefault(Directory.Exists)
             : null;
@@ -226,8 +227,8 @@ public sealed class ComposerSingleCaseTests : IDisposable
     public async Task An_override_marks_its_pane_controls_as_its_parent_does(string member, int slot, int bits)
     {
         var setup = AixmlComposer.Locate(out _);
-        var source = Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        var source = Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "examples", @"Design Patterns\Actor Framework\Classes"))
                 .FirstOrDefault(Directory.Exists)
             : null;
@@ -267,8 +268,8 @@ public sealed class ComposerSingleCaseTests : IDisposable
     public async Task An_override_in_a_class_with_no_Parent_item_calls_its_parent()
     {
         var setup = AixmlComposer.Locate(out _);
-        var source = Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        var source = Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, @"resource\dialog\QuickDrop\plugins\_PaneReliefSupport"))
                 .FirstOrDefault(Directory.Exists)
             : null;
@@ -399,8 +400,8 @@ public sealed class ComposerSingleCaseTests : IDisposable
     }
 
     private static string? ExampleVi(string relative) =>
-        Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "examples", relative))
                 .FirstOrDefault(File.Exists)
             : null;
@@ -445,8 +446,8 @@ public sealed class ComposerSingleCaseTests : IDisposable
     public async Task The_reader_lists_a_replace_array_subsets_disabled_index()
     {
         var setup = AixmlComposer.Locate(out _);
-        var vi = Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        var vi = Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "examples", "Mathematics", "Linear Algebra", "QR decomposition update by Givens rotation.vi"))
                 .FirstOrDefault(File.Exists)
             : null;

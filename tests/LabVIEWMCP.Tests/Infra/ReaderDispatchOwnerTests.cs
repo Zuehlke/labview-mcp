@@ -57,7 +57,7 @@ public sealed class ReaderDispatchOwnerTests
     public async Task The_walk_follows_a_parent_named_only_in_ParentClassLinkInfo()
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
-        const string lv = @"C:\Program Files (x86)\National Instruments\LabVIEW 2026";
+        var lv = Path.Combine(InstalledLabView.Ni, "LabVIEW 2026");
         var pane = Path.Combine(lv, @"resource\dialog\QuickDrop\plugins\_PaneReliefSupport\Classes\Pane Relief Main UI\Pane Relief Main UI\Pane Relief Main UI.lvclass");
         var monitor = Path.Combine(lv, @"examples\MGI\MGI Monitored Actor\Example\Special Monitor\Special Monitor.lvclass");
         if (!File.Exists(pane) || !File.Exists(monitor)) return;

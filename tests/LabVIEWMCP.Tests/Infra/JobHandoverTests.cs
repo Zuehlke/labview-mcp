@@ -37,7 +37,14 @@ public sealed class JobHandoverTests : IDisposable
         JobStore.Self = _self;
         JobStore.IsAlive = _alive;
         LateCalls.AnswerWithin = _within;
-        Directory.Delete(_folder, recursive: true);
+        // a job released at the end of a test still writes its result in the background: the delete
+        // met its .tmp file and failed the test (2026-12-16), so it is tried again for a second
+        for (var attempt = 1; ; attempt++)
+        {
+            try { Directory.Delete(_folder, recursive: true); return; }
+            catch (DirectoryNotFoundException) { return; }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(50); }
+        }
     }
 
     private static JsonObject Parse(string s) => (JsonObject)JsonNode.Parse(s)!;

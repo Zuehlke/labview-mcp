@@ -50,7 +50,7 @@ internal static class LabViewCom
     /// <summary>Why COM must not be used now, or null when a running LabVIEW can be attached.</summary>
     public static string? NotReady()
     {
-        var processes = Process.GetProcessesByName("LabVIEW");
+        var processes = LabVIEWMcp.Infra.LabViewPresence.Processes();
         try
         {
             if (processes.Length == 0)
@@ -854,7 +854,7 @@ internal static class LabViewCom
     private static List<(int Release, int Bits)> RunningLabViews()
     {
         var found = new List<(int, int)>();
-        foreach (var process in Process.GetProcessesByName("LabVIEW"))
+        foreach (var process in LabVIEWMcp.Infra.LabViewPresence.Processes())
         {
             using (process)
             {
@@ -930,7 +930,7 @@ internal static class LabViewCom
     /// <summary>Titles of LabVIEW's visible top-level windows - LabVIEW draws its own dialogs.</summary>
     internal static List<string> VisibleWindowTitles()
     {
-        var pids = Process.GetProcessesByName("LabVIEW").Select(p =>
+        var pids = LabVIEWMcp.Infra.LabViewPresence.Processes().Select(p =>
         {
             using (p) return (uint)p.Id;
         }).ToHashSet();

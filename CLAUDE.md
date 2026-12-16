@@ -845,6 +845,9 @@ locks the exe), and after either command the `lvai_*` tools are gone until the c
 
 - The gate leaves out `[Trait("Category", "Interactive")]` tests - they press keys and need the
   focus, so the user's own work fails them. `-IncludeInteractive` runs them, hands off the keyboard.
+- THE PRE-PUSH HOOK TESTS AS GITHUB DOES (`run-tests.ps1 -AsOnGitHub`, the user's decision of
+  2026-12-16): a fresh clone of HEAD, LabVIEW hidden - only `release.yml` tests on GitHub, no pull
+  request does, and v3.8.6 failed there. Tests needing LabVIEW skip in it: run the command above too.
 - `dotnet` needs the per-user SDK (`%USERPROFILE%\.dotnet`) first on `PATH`; the gate finds it.
 - **Never run `dotnet msbuild -t:Compile`** and never build to a redirected output path: both
   produce a DLL without embedded resources. Recovery: delete `obj`/`bin` of both projects and

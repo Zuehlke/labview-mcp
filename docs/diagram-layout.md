@@ -3442,7 +3442,7 @@ A model with little context reads `ok` and stops. So every answer that wrote a V
 
 | reason | when |
 |---|---|
-| `layoutFailed` | the `cleanUpDiagram` step ran and did not finish (the VI is as generated) |
+| `layoutFailed` | the `cleanUpDiagram` step ran and did not finish (the VI is as generated) - since 2026-12-16 also when it THREW: a pylabview script past its 45 s ended the whole call as `TimeoutException`, `written: false`, over a written VI (issue #243) |
 | `notAsked` | `cleanUpDiagram`/`measureDiagram` false - right for a helper, wrong for a deliverable |
 | `skipped` | asked for, but no step ran (`savingStepsSkipped` on grpc for a pinned project) |
 | `openVI` | `openVI` skips the clean-ups |

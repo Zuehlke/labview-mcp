@@ -48,7 +48,7 @@ internal static class LabViewWindow
 
         try
         {
-            foreach (var process in Process.GetProcessesByName("LabVIEW"))
+            foreach (var process in LabVIEWMcp.Infra.LabViewPresence.Processes())
             {
                 using (process)
                 {

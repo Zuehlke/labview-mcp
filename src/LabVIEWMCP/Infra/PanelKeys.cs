@@ -94,7 +94,7 @@ internal static class PanelKeys
     internal static List<nint> PanelWindows(string fileName)
     {
         var pids = new HashSet<uint>();
-        foreach (var process in Process.GetProcessesByName("LabVIEW"))
+        foreach (var process in LabVIEWMcp.Infra.LabViewPresence.Processes())
             using (process) pids.Add((uint)process.Id);
         var hits = new List<nint>();
         if (pids.Count == 0) return hits;

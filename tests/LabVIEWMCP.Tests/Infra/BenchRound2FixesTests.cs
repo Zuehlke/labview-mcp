@@ -194,8 +194,8 @@ public sealed class BenchRound2FixesTests : IDisposable
     }
 
     private static bool InstalledAalBase() =>
-        Directory.Exists(@"C:\Program Files (x86)\National Instruments") &&
-        Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        Directory.Exists(InstalledLabView.Ni) &&
+        Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
             .Any(d => File.Exists(Path.Combine(d, "vi.lib", "Analysis", "NI_AALBase.lvlib")));
 
     // ------------------------------------------------------------------ R2-2 pane pattern

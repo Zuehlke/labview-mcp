@@ -177,7 +177,7 @@ public sealed class LvFileAuditTests
     [InlineData(@"vi.lib\gmath\ode.llb\Euler Global.vi", "global")]
     public void Polymorphic_and_global_vis_have_no_pane_and_no_error(string relative, string kind)
     {
-        var path = Path.Combine(@"C:\Program Files (x86)\National Instruments\LabVIEW 2026", relative);
+        var path = Path.Combine(InstalledLabView.Ni, "LabVIEW 2026", relative);
         if (!File.Exists(path)) return;
         var f = LvFileAudit.Read(path);
         Assert.Null(f.ConnectorPane);

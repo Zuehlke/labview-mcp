@@ -15,11 +15,15 @@
 hookdir=$(dirname "$0")
 script="$hookdir/run-tests.ps1"
 
+# AS ON GITHUB, always (2026-12-16): the commit being pushed in a fresh clone, with LabVIEW hidden.
+# Run beside an installed LabVIEW, the gate passed tests the release workflow then failed (v3.8.6).
+# The tests that use a real LabVIEW or vi.lib skip here - run run-tests.ps1 by hand for those.
+
 # Prefer PowerShell 7+ (pwsh); fall back to Windows PowerShell 5.1.
 if command -v pwsh >/dev/null 2>&1; then
-    pwsh -NoProfile -ExecutionPolicy Bypass -File "$script"
+    pwsh -NoProfile -ExecutionPolicy Bypass -File "$script" -AsOnGitHub
 elif command -v powershell >/dev/null 2>&1; then
-    powershell -NoProfile -ExecutionPolicy Bypass -File "$script"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$script" -AsOnGitHub
 else
     echo "pre-push: neither 'pwsh' nor 'powershell' found on PATH — cannot run tests." >&2
     exit 1

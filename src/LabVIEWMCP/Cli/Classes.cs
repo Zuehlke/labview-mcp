@@ -144,7 +144,7 @@ internal static class Classes
         foreach (var stray in strayNames) Console.Error.WriteLine($"    - {stray}");
 
         var killed = 0;
-        foreach (var lv in System.Diagnostics.Process.GetProcessesByName("LabVIEW"))
+        foreach (var lv in LabVIEWMcp.Infra.LabViewPresence.Processes())
         {
             Console.Error.WriteLine($"  closing LabVIEW pid {lv.Id} - this releases both helpers");
             try { lv.Kill(); lv.WaitForExit(30_000); killed++; } catch { }

@@ -1,3 +1,4 @@
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Infra;
 using Xunit;
 
@@ -15,8 +16,8 @@ namespace LabVIEWMcp.Tests.Infra;
 public sealed class ReaderFormulaNodeTests
 {
     private static string? Installed(params string[] parts) =>
-        Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine([d, .. parts]))
                 .FirstOrDefault(File.Exists)
             : null;

@@ -1,3 +1,4 @@
+using LabVIEWMcp.Tests.Support;
 using System.Text;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
@@ -20,11 +21,11 @@ namespace LabVIEWMcp.Tests.Infra;
 public sealed class PylabviewLlbContainerTests
 {
     private static readonly string DaqmxTaskLlb =
-        @"C:\Program Files\NI\LVAddons\nidaqmx\1\vi.lib\DAQmx\configure\task.llb";
+        Path.Combine(InstalledLabView.Addons, @"nidaqmx\1\vi.lib\DAQmx\configure\task.llb");
 
     private static string? VITesterApiLlb() =>
-        Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "vi.lib", "addons", "_JKI Toolkits", "VI Tester", "VI Tester API.llb"))
                 .FirstOrDefault(File.Exists)
             : null;
