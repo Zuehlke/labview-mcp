@@ -1953,12 +1953,20 @@ the twin is unmeasured.
 members), the private data control, a `Property Definition`, an accessor INSIDE a property
 definition (taking it out of the definition is not measured, so it is not offered), items of more
 than one type in one call (the helper lists members with ONE `Get All Descendents` type), a folder
-name that occurs twice in the owner, a missing folder with `createFolder: false`, and a folder
-PATH such as `A/B`. The path is refused rather than half-honoured: the helper finds a folder by
-NAME and creates a missing one at the ROOT, so `A/B` would become a root folder called `B` - or
-land in a different `B`. An existing nested folder is reached by its own name when that name is
-unique. An item already in the folder is skipped (`alreadyThere`); a call where every item is
-already there answers `ok` without reaching LabVIEW.
+name that occurs twice in the owner (`folderAmbiguous`, naming each PATH), and a missing folder
+with `createFolder: false`. An item already in the folder is skipped (`alreadyThere`); a call where
+every item is already there answers `ok` without reaching LabVIEW.
+
+**A folder PATH since 2026-12-15** (`OwnerFolderSpec`; refused as `folderPathNotSupported` until
+then). `"Public API/Requests"` is walked from the owner's root, ignoring case, and a leading `/`
+names the root's own folder (`"/Requests"`) where a nested one shares its name - the DQMH default
+(`Requests` at the root and under `Public API`), which a bare name cannot single out. The FILE
+route walks the path and creates each missing level in its parent, in name order, one tab deeper
+(§10f). The helper still finds a folder only by NAME and creates a missing one at the ROOT, so
+`A/B` would have become a root folder `B` - which is why the path was refused before: LabVIEW's
+route now takes a path only when it names an EXISTING folder whose name is unique in the owner,
+and answers `folderPathNeedsFileRoute` otherwise. `lvai_add_to_library` resolves `folder` by the
+same rule (docs/library-creation.md §4); `lvai_add_to_class` still takes a bare name only.
 
 **All or nothing, new in the port and unmeasured.** The helper looks every requested name up
 first; if `Get All Descendents` did not list one (`itemsNotFoundByLabview`, e.g. if a `.ctl` member
@@ -2509,3 +2517,101 @@ defaults 0 and "" where it had read none before), and its members `Read Speed.vi
 `Write Name.vi` were executable (state 1). So this record does not break a class in 2026, and
 nothing was changed. The zero-byte case of the report was not reproduced; the composer does not
 write it.
+
+### 10j. `lvai_remove_class_field` - a field and its accessors taken out (2026-12-15)
+
+Until this day a field once added stayed: `lvai_add_class_field` adds only (`fieldAlreadyPresent`),
+and `lvai_create_class overwrite` writes a class with NO members (gap report 2026-12-14, item 6).
+
+**What LabVIEW does, measured on LabVIEW 2026 (26.3)** on `Pump.lvclass` (Gain double, Mode int32,
+Rate double = 2.5, six accessors made by `lvai_create_accessors` with Property Definitions under a
+`Properties` folder): the private data control opened through VI Server, the cluster element
+`Gain` deleted (`{LV.GObject}` Delete), the control saved and the class saved
+(`scripts/lvai_delete_class_field.xml`). The class went from `1.0.0.1` to `1.0.0.2`, and the
+mutation history got ONE new entry: the kept fields' types, an index map pointing each kept field
+at its OLD index (`[1, 2]`), the kept defaults (Mode 0, Rate 2.5) and a new TypeDef `Flag1`. The
+deleted field's accessors stayed, items and files, and were BROKEN; nothing else changed.
+Reference: `tests/LabVIEWMCP.Tests/Fixtures/remove-class-field`.
+
+**The file route** (default, a class of scalar fields, no LabVIEW, no project open) writes that:
+the private data control recomposed from the kept fields (the same core as the add, §10i, in
+`ClassFieldTools.ComposePrivateDataAsync`), `NI.Lib.Version` counted up, and the history entry
+from `ClassGeneology.AppendRemoved` - byte for byte LabVIEW's but for the four `Flag1` bytes, the
+moment of the change (`ClassFieldEditToolsTests`). It then does what LabVIEW leaves undone: each
+removed field's accessors - the VIs of its Property Definition and the wizard's names
+`Read <F>.vi`/`Write <F>.vi` - leave the `.lvclass` by a text edit, an emptied Property
+Definition with them, and their files are deleted; everything is backed up first and put back
+when the class does not read back as asked. LabVIEW's route (`route: "labview"`, or where the
+file route refuses, `fileRouteSkipped`) deletes the elements through the helper, highest index
+first, closes the project, then does the same accessor edit.
+
+**Refused before anything is written:** a field the class lacks (`fieldNotFound`); a member
+OTHER than the removed fields' accessors that bundles or unbundles a removed field
+(`fieldInUse` - read from each member's reader export, `Bundle By Name`/`Unbundle By Name`
+`fields`; measured: such a member loads with a bad terminal); `removeAccessors: false` while the
+accessors still use the field (they are such members); an accessor another VI calls
+(`hasCallers`, `CallerScan`). Measured with the tool on a copy of the fixture: `Gain` removed by
+the file route in 4.6 s, the four remaining accessors executable in LabVIEW.
+
+**A DYNAMIC DISPATCH call of an accessor is not a link to its file** (measured 2026-12-15, GapTests).
+Our accessors are dynamic by default, and a caller's `DyOM` record points its `PTH0` at the CLASS and
+names the method only in its qualified name (`Motor.lvclass`, `Read Mode.vi`). The check said "an
+accessor another VI links by path" until that day, so it saw no caller: `Mode` was removed with
+its accessors, and `ModeCaller.vi` outside the class loaded eBad ("The wired class does not support
+a method of this VI's name"). A VI that links the class AND names the accessor's file name in its
+link records now counts as a caller too, for the rename as well
+(`Fixtures/remove-class-field-dyncaller`).
+
+**A class inside a library takes the file route too** (since 2026-12-15).
+- The TypeDef in its private data control names the library before the class and the control. The
+  library here is `PC Framework.lvlib`, and the file is `Message.lvclass`.
+- Until that day `ClassGeneology.EntryTypes` read only a TypeDef with exactly two names.
+- So the remove (and the add, §10i) refused such a class as `notPrivateData` and went to LabVIEW's
+  route.
+- Now the class is matched as the second-last name, in C# and in the two Python scripts
+  (`pylv-class-add-fields.py`, `pylv-bind-typedef.py`).
+- The live check then hit a second refusal, `geneologyUnread` ("not the history's last").
+  - After the parent's path the history lists the class's EARLIER qualified names: 15 bytes, a
+    u32 count, then that many u32-length strings.
+  - PCTests' class had left the library and joined it again, so it carries three:
+    `Message.lvclass`, `PC Framework.lvlib:Message.lvclass` and `Message.lvclass` (103 bytes).
+  - An unrenamed class has a count of 0 (19 bytes), and the old check allowed at most 32 bytes.
+  - `ClassGeneology.IsHistoryTail` now parses the list. An append leaves it as it is, as
+    LabVIEW's own add did.
+- A class whose history was last written before it joined the library still goes to LabVIEW's
+  route. Its last entry's TypeDef names no library, so it does not match the control byte for
+  byte (`geneologyUnread`, nothing written). After one LabVIEW add or delete in the library, the
+  file route takes it.
+- Fixture: `Fixtures/remove-class-field-inlib`, PCTests' `Message.lvclass` with `Tag` added by
+  LabVIEW in the library.
+
+**After a rename the check for users found none, and a used field went (PCTests3, 2026-12-15).**
+`Note` renamed to `Remark` (`renameAccessors` false), then `Remark` removed: `ok: true`, and
+`Read Note.vi` and `Write Note.vi` at execState 0. The field names of a Bundle By Name on a class wire
+come from the class file, and `aixml2vi.class_private_data` kept them by the class's PATH for as long
+as the server's resident Python worker lived - so every reader and compose after a field change saw
+the old fields. The key holds size and write time now, as the neighbouring caches' keys did already.
+A member the reader cannot read (`*`) also passed the check, against what this code said of it; it now
+blocks the removal, and a rename loads and saves it.
+
+### 10k. `lvai_rename_class_field` - LabVIEW's route only (2026-12-15)
+
+**What LabVIEW does**: relabelling the cluster element (`Label.Text`) and saving the class
+changes NO version and appends NO history entry - the last entry's types are replaced (the label,
+and `Flag1`). Every member's `Bundle By Name`/`Unbundle By Name` is renamed IN MEMORY only:
+`lvai_vis_in_memory` showed `Read Mode.vi` and `Write Mode.vi` with diagram changes, and the
+project close does not save them - loaded cold afterwards they were BROKEN, still naming `Mode`.
+The field name in a member's file is not in a block we write, so there is no file route.
+
+**The tool**: the project opened, every member that uses the field LOADED through it (read from
+the reader exports, as for the removal), the field renamed and the class saved
+(`scripts/lvai_rename_class_field.xml`), each accessor named after the field saved as the new
+name with its control relabelled (`scripts/lvai_rename_accessor.xml`: `Save.Instrument` to the new
+path, which moves the class item with it), the members saved (`lvai_save_modified_vis` with the
+listed paths - a relink sets no modification bit), the class saved again, the project CLOSED.
+After the close, in the file: the Property Definition's name, `LongName` and `ShortName` (LabVIEW
+kept `Mode` there), and the old accessor files deleted after a backup. Refused before LabVIEW:
+`fieldNotFound`, `fieldAlreadyPresent`, a new accessor file that exists (`accessorNameTaken`), and
+an accessor another VI links (`hasCallers`; `renameAccessors: false` keeps the accessors' names).
+Measured with the tool: `Mode` -> `Speed` in 11.6 s, `Read Speed.vi`, `Write Speed.vi` and the
+`Rate` accessors executable cold.

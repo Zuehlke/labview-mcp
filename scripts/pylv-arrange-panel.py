@@ -201,6 +201,8 @@ class Arrange:
             if not o.is_control or not o.flags & ON_PANE:
                 continue
             con = int(o.el.findtext("conNum") or 0)
+            if con < 0:      # flagged, but on no slot - as composed Booleans were until 2026-12-15
+                continue
             on_pane.add(id(o))
             if con in slots and o.visible():
                 left, top, right, bottom = slots[con]

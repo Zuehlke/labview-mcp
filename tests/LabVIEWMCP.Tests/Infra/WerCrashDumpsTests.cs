@@ -37,6 +37,9 @@ public sealed class WerCrashDumpsTests
         {
             var dump = Path.Combine(dir, "LabVIEW.exe.150356.dmp");
             File.Copy(Path.Combine(FixtureDir(), "LabVIEW.exe.150356.dmp"), dump);
+            // File.Copy keeps the fixture's own date (2026-12-12): from three days after it on, the
+            // "older" dump below was the newer one and the test failed by the calendar
+            File.SetLastWriteTimeUtc(dump, DateTime.UtcNow);
             var older = Path.Combine(dir, "LabVIEW.exe.1.dmp");
             File.WriteAllBytes(older, [0, 1, 2, 3]);
             File.SetLastWriteTimeUtc(older, DateTime.UtcNow.AddDays(-3));

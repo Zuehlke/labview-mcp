@@ -1,0 +1,324 @@
+// ============================================================================================
+// DiagramEditTools.cs - lvai_delete_node and lvai_insert_node: two edits of an EXISTING VI's
+// block diagram written into the FILE with no LabVIEW - one node removed (its error chain closed
+// on request), one subVI or primitive put into a wire - every other object, uid, position and
+// wire kept. Before these, an edit of a diagram was a full regeneration (an AIXML edit) or a
+// rebuild of the whole diagram (lvai_graft_diagram replaceDiagram): a gap report of 2026-12-14
+// could neither put a subVI into a DQMH Main.vi's error chain nor take a loose call out of one.
+// Measured against LabVIEW 2026's own saves: docs/in-place-edits.md §14 and §15.
+// ============================================================================================
+using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LabVIEWMcp.Grpc;
+using LabVIEWMcp.Infra;
+using ModelContextProtocol.Server;
+
+namespace LabVIEWMcp.Tools;
+
+[McpServerToolType]
+internal sealed class DiagramEditTools(LvaiConnection connection)
+{
+    internal const string DeleteScript = "pylv-delete-node.py";
+    internal const string InsertScript = "pylv-insert-node.py";
+
+    /// <summary>For tests: reads executability in place of LabVIEW (null: not measured).</summary>
+    internal static Func<string, Task<ExecStateReading?>>? ReadExecState { get; set; }
+
+    /// <summary>For tests: the LabVIEW processes running now, by pid.</summary>
+    internal static Func<int[]>? LabViewPids { get; set; }
+
+    private static int[] RunningLabViews() => LabViewPids is { } f
+        ? f()
+        : System.Diagnostics.Process.GetProcessesByName("LabVIEW").Select(p => p.Id).ToArray();
+
+    // ================================================================== lvai_delete_node
+
+    [McpServerTool(Name = "lvai_delete_node", Destructive = true, OpenWorld = true,
+                   Title = "Delete one node of an existing VI in place")]
+    [Description("""
+        Edit: deletes ONE node - a subVI call or a primitive/property/invoke node - from the block
+        diagram of an EXISTING VI, in the FILE with no LabVIEW: every other object keeps its uid,
+        place and wires; panel, icon and typedef links stay; the pinned save version is kept.
+        Name it by `nodeUid` (the uid an AIXML export, lvai_convert_vi_to_aixml, gives the Call or
+        Node) or `nodeName` (a Call's target, qualified or by file name, or a Node's _name; several
+        matches need `occurrence`). Any depth - inside case frames, loops, event cases. A structure
+        is refused (`structureNotSupported`), so is a node it owns - Event Data Node, In Place
+        border node, Feedback Node (`partOfStructure`) - and a node kind no stress sweep has
+        loaded (`nodeKindNotMeasured`, docs/in-place-edits.md §14b). A linked Property/Invoke
+        Node, reference constant or local is counted down on its control (`panelLinkCounted`).
+        `bypass` keeps a chain closed: "auto" wires the source of every `X in` to every sink of its
+        `X out` (`error in (no error)` with `error out`); or a JSON array of [input, output] pairs.
+        Without it the node's sinks are left UNWIRED (`sinksLeftUnwired`) - a required input there
+        breaks the VI. `deleteConstants` also removes constants that fed only this node
+        (`constantsLeftUnwired` names them otherwise). Its link records go with it (`linksRemoved`).
+        `dryRun` answers the plan and writes nothing. The edit is verified from the REBUILT file
+        before it replaces the VI (`verified`); then `verify` reads executability over ActiveX
+        (`execState`) - ok false when not executable, `backupPath` holds the file as it was.
+        Refused for a VI LabVIEW holds in memory (`viInMemory`). docs/in-place-edits.md §14.
+        """)]
+    public async Task<string> DeleteNodeAsync(
+        [Description("Absolute path to the .vi - it is saved in place")] string viPath,
+        [Description("The node's uid, as an AIXML export of the VI writes it")] string? nodeUid = null,
+        [Description("Or the node by name: a Call's target (qualified or file name), a Node's _name")]
+        string? nodeName = null,
+        [Description("Which of several nodes named nodeName, from 0 in the export's order")]
+        int? occurrence = null,
+        [Description("\"auto\", or a JSON array of [input, output] terminal pairs to wire around the node")]
+        string? bypass = null,
+        [Description("Also delete constants whose only wire fed this node (default false)")]
+        bool deleteConstants = false,
+        [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
+        [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
+        [Description("Local budget in seconds, per step")] int timeoutSeconds = 120,
+        CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            if (Target(viPath) is { } bad) return bad;
+            var spec = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(nodeUid)) spec["uid"] = nodeUid.Trim();
+            else if (!string.IsNullOrWhiteSpace(nodeName)) spec["name"] = nodeName.Trim();
+            else return Json.Error("badArguments", "Name the node: `nodeUid` or `nodeName`.");
+            if (occurrence is { } occ) spec["occurrence"] = occ;
+            if (ParseBypass(bypass, out var problem) is { } b) spec["bypass"] = b;
+            else if (problem is not null) return Json.Error("badArguments", problem);
+            if (deleteConstants) spec["deleteConstants"] = true;
+            return await EditAsync(Path.GetFullPath(viPath), DeleteScript, spec, [], dryRun, verify, timeoutSeconds, ct);
+        });
+
+    /// <summary>`bypass` as the script takes it, or null (with a problem when it was malformed).</summary>
+    internal static JsonNode? ParseBypass(string? bypass, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(bypass)) return null;
+        if (bypass.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase)) return "auto";
+        try
+        {
+            if (JsonNode.Parse(bypass) is JsonArray pairs && pairs.Count > 0 &&
+                pairs.All(p => p is JsonArray { Count: 2 } pair && pair.All(t => t is JsonValue v && v.TryGetValue<string>(out _))))
+                return pairs;
+        }
+        catch (JsonException) { }
+        problem = "`bypass` is \"auto\" or a JSON array of [input, output] pairs, e.g. [[\"error in\",\"error out\"]].";
+        return null;
+    }
+
+    // ================================================================== lvai_insert_node
+
+    [McpServerTool(Name = "lvai_insert_node", Destructive = true, OpenWorld = true,
+                   Title = "Insert a subVI or primitive into a wire of an existing VI in place")]
+    [Description("""
+        Edit: puts ONE subVI (`call`, an AIXML Call target: `Clear Errors.vi`, `Lib.lvlib:X.vi`)
+        or primitive (`node`, its _name: `Increment`) into an existing WIRE of an EXISTING VI, in
+        the FILE with no LabVIEW: the wire from `fromUid`/`fromTerminal` to `toUid`/`toTerminal`
+        (uids and terminal names as an AIXML export of the VI writes them) is cut and runs
+        through the node's `input` and `output` (default `error in`/`error out`). Every other
+        object keeps its uid, place and wires; the pinned save version is kept. `toUid` may be
+        left out on a wire with one sink, a terminal where the element has one wired terminal of
+        that direction. The node is composed by the pylabview composer (a project-local subVI
+        resolves through `projectPath`/`searchDirs`, as in lvai_generate_vi) and placed on the
+        wire, its input level with the source; with no room between the ends it overlaps
+        (`placed.room` false) - lay out with lvai_layout_diagram. Its other terminals stay
+        unwired: a REQUIRED one breaks the VI. `dryRun` answers the plan and writes nothing. The
+        edit is verified from the REBUILT file (`verified`); then `verify` reads executability
+        over ActiveX (`execState`) - ok false when not executable, `backupPath` holds the file as
+        it was. Refused for a VI LabVIEW holds in memory (`viInMemory`). docs/in-place-edits.md §15.
+        """)]
+    public async Task<string> InsertNodeAsync(
+        [Description("Absolute path to the .vi - it is saved in place")] string viPath,
+        [Description("The wire's SOURCE element: its uid in an AIXML export of the VI")] string fromUid,
+        [Description("The source's terminal name; omit when it has one wired output")] string? fromTerminal = null,
+        [Description("The SINK element on that wire; omit when the wire has one sink")] string? toUid = null,
+        [Description("The sink's terminal name; omit when it has one wired input on that wire")] string? toTerminal = null,
+        [Description("A subVI to insert, as an AIXML Call target")] string? call = null,
+        [Description("Or a primitive to insert, by its _name")] string? node = null,
+        [Description("The inserted node's terminal the wire's source feeds (default 'error in')")] string? input = null,
+        [Description("The inserted node's terminal that feeds the sink (default 'error out')")] string? output = null,
+        [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null,
+        [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
+        [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
+        [Description("Local budget in seconds, per step")] int timeoutSeconds = 120,
+        CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            if (Target(viPath) is { } bad) return bad;
+            if (string.IsNullOrWhiteSpace(fromUid)) return Json.Error("badArguments", "`fromUid` names the wire's source.");
+            if (string.IsNullOrWhiteSpace(call) == string.IsNullOrWhiteSpace(node))
+                return Json.Error("badArguments", "Name what to insert: `call` (a subVI) or `node` (a primitive), one of them.");
+            var (folders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
+            if (searchProblem is not null) return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs });
+            var vi = Path.GetFullPath(viPath);
+
+            static JsonObject End(string uid, string? terminal)
+            {
+                var o = new JsonObject { ["uid"] = uid.Trim() };
+                if (!string.IsNullOrWhiteSpace(terminal)) o["terminal"] = terminal;
+                return o;
+            }
+            var wire = new JsonObject { ["from"] = End(fromUid, fromTerminal) };
+            if (!string.IsNullOrWhiteSpace(toUid)) wire["to"] = End(toUid, toTerminal);
+            var spec = new JsonObject { ["wire"] = wire };
+            if (!string.IsNullOrWhiteSpace(call)) spec["call"] = call.Trim(); else spec["node"] = node!.Trim();
+            if (!string.IsNullOrWhiteSpace(input)) spec["input"] = input;
+            if (!string.IsNullOrWhiteSpace(output)) spec["output"] = output;
+
+            if (AixmlComposer.Locate(out var missing) is not { } setup)
+                return Json.Error("notProvisioned", missing);
+            // the composer's search, as lvai_generate_vi's: the VI's own folder first (the script
+            // composes the node beside it), the caller's folders, the installation's project\ folder
+            var args = AixmlComposer.DonorArgs(setup, vi, folders);
+            return await EditAsync(vi, InsertScript, spec, args, dryRun, verify, timeoutSeconds, ct);
+        });
+
+    // ================================================================== the shared file route
+
+    private static string? Target(string? viPath)
+    {
+        if (string.IsNullOrWhiteSpace(viPath) || !Path.IsPathFullyQualified(viPath))
+            return Json.Error("badArguments", "`viPath` is an absolute path to a .vi.", new { viPath });
+        if (!File.Exists(viPath)) return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
+        return Path.GetExtension(viPath).ToLowerInvariant() is ".vi" or ".vit"
+            ? null
+            : Json.Error("badArguments", $"The file route edits .vi and .vit files, not {Path.GetExtension(viPath)}.", new { viPath });
+    }
+
+    /// <summary>
+    /// Extract, run the script, strip compiled code, rebuild beside, CHECK the rebuilt file's own
+    /// reading, then back up and replace the VI and read its executability. Nothing is written
+    /// unless the rebuilt file holds what the script's answer says.
+    /// </summary>
+    private async Task<string> EditAsync(string vi, string script, JsonObject spec, IReadOnlyList<string> extraArgs,
+                                         bool dryRun, bool verify, int timeoutSeconds, CancellationToken ct)
+    {
+        if (PyLabview.Locate() is not { } bundle) return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
+        if (StatusTools.ScriptsDirectory() is not { } scripts)
+            return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
+        if (!dryRun)
+        {
+            // a file LabVIEW holds would be served from memory, and its next save would undo this
+            var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            if (memory.Held.TryGetValue(vi, out var where))
+                return Json.Error("viInMemory",
+                    $"LabVIEW holds the VI in memory ({where.Context} instance" + (where.Modified ? ", with UNSAVED changes" : "") +
+                    "), so a file edit would be served from its copy and undone by its next save. Close it - for a project " +
+                    "member, lvai_close_active_project - and call again. Nothing was written.",
+                    new { viPath = vi });
+        }
+
+        var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "diagram-edit", Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            var py = new PyLabviewTools(connection);
+            var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
+            var mainXml = extract?["mainXml"]?.GetValue<string>();
+            if (mainXml is null || !File.Exists(mainXml))
+                return Json.Error("extractFailed", "pylabview could not read the VI; nothing was written.", new { viPath = vi });
+            var specFile = Path.Combine(work, "spec.json");
+            await File.WriteAllTextAsync(specFile, spec.ToJsonString(), ct);
+
+            List<string> Args(params string[] head) => [.. head, mainXml, specFile, vi, .. extraArgs];
+            var run = await BulkTools.RunScriptAsync(bundle, scripts, script,
+                dryRun ? Args("--list") : Args(), dryRun ? "plan" : "edit", timeoutSeconds, ct);
+            if (run["exitCode"]?.GetValue<int>() is not 0)
+            {
+                var (_, kind, detail) = InPlaceEditTools.ScriptRefusal(run["stderr"]?.GetValue<string>());
+                return Json.Error(kind ?? "scriptFailed", (detail ?? "the edit script failed") + " Nothing was written.",
+                                  new { viPath = vi });
+            }
+            var done = JsonNode.Parse(run["stdout"]?.GetValue<string>() ?? "{}")!.AsObject();
+            if (dryRun)
+            {
+                done["ok"] = true;
+                done["dryRun"] = true;
+                done["viPath"] = vi;
+                done["note"] = "The plan only - nothing was written.";
+                return Json.Document(done);
+            }
+
+            var strip = await BulkTools.RunScriptAsync(bundle, scripts, "pylv-strip-compiled.py",
+                [Path.GetDirectoryName(mainXml)!, Path.GetFileNameWithoutExtension(mainXml)], "stripCompiled", timeoutSeconds, ct);
+            if (strip["exitCode"]?.GetValue<int>() is not 0)
+                return Json.Error("writeFailed", "Stripping compiled code failed; nothing was written.",
+                                  new { viPath = vi, step = strip.DeepClone() });
+            var rebuilt = Path.Combine(work, "rebuilt" + Path.GetExtension(vi));
+            var rebuild = JsonNode.Parse(await py.RebuildAsync(mainXml, rebuilt, timeoutSeconds, ct));
+            if (rebuild?["ok"]?.GetValue<bool>() != true || !File.Exists(rebuilt))
+                return Json.Error("writeFailed", "The rebuild failed; the file is untouched.",
+                                  new { viPath = vi, rebuild = rebuild?.DeepClone() });
+
+            // ---- the verdict, from the REBUILT file read back, before it replaces the VI
+            var check = JsonNode.Parse(await py.ExtractAsync(rebuilt, Path.Combine(work, "out"), annotate: false, timeoutSeconds, ct));
+            var checkXml = check?["mainXml"]?.GetValue<string>();
+            var answerFile = Path.Combine(work, "answer.json");
+            await File.WriteAllTextAsync(answerFile, done.ToJsonString(), ct);
+            var checkRun = checkXml is null ? null : await BulkTools.RunScriptAsync(bundle, scripts, script,
+                ["--check", checkXml, answerFile, vi], "check", timeoutSeconds, ct);
+            JsonNode? verdict = null;
+            try { verdict = checkRun?["exitCode"]?.GetValue<int>() is 0 ? JsonNode.Parse(checkRun["stdout"]!.GetValue<string>()) : null; }
+            catch (JsonException) { }
+            if (verdict?["verified"]?.GetValue<bool>() != true)
+                return Json.Error("notVerified",
+                    "The rebuilt VI does not hold what the edit says, so it was NOT written; the file is untouched.",
+                    new { viPath = vi, missing = verdict?["missing"]?.DeepClone(), edit = done.DeepClone() });
+
+            var backup = InPlaceEditTools.Backup(vi);
+            File.Copy(rebuilt, vi, overwrite: true);
+
+            done["viPath"] = vi;
+            done["saved"] = true;
+            done["verified"] = true;
+            done["route"] = "file";
+            done["backupPath"] = backup;
+            done["savedAs"] = SaveVersions.Of(vi);
+            var ok = true;
+            if (verify)
+            {
+                var before = RunningLabViews();
+                var reading = ReadExecState is { } read
+                    ? await read(vi)
+                    : await new ExecStateTools(connection).ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+                var gone = reading is null ? before.Except(RunningLabViews()).ToArray() : [];
+                if (gone.Length > 0)
+                {
+                    // LabVIEW ran when the check began and is gone after it: loading the edited VI
+                    // ended it. Measured 2026-12-15 - a dynamic dispatch call inserted without its
+                    // DyOM record made LabVIEW vanish with no dump and no log line, and this answer
+                    // said ok with execState null.
+                    ok = false;
+                    done["errorKind"] = "labviewVanished";
+                    done["labviewPidsGone"] = new JsonArray(gone.Select(p => (JsonNode?)p).ToArray());
+                }
+                done["execState"] = reading?.State;
+                done["executable"] = reading is null ? null : !reading.Broken;
+                if (reading is { Broken: true })
+                {
+                    ok = false;
+                    done["linkerErrors"] = reading.LinkerErrors;
+                    done["errors"] = ExecStateTools.ErrorsNode(reading);
+                }
+                if (reading is null && gone.Length == 0)
+                    done["execStateNote"] = "Executability could not be read (is LabVIEW running?).";
+            }
+            done["ok"] = ok;
+            done["note"] = ok
+                ? "Written into the file with no LabVIEW: every other object kept its uid, place and wires; the " +
+                  "save version is kept. LabVIEW's next save renumbers the heap types and may redraw the new wires."
+                : done["errorKind"] is not null
+                    ? "Written, and LabVIEW ENDED while it loaded the edited VI to check it - put `backupPath` back " +
+                      "over the VI before LabVIEW opens it again, and read pylv_status labviewHealth."
+                    : "Written, but LabVIEW reads the VI as NOT executable - `errors` says why (an input left unwired?). " +
+                      "`backupPath` is the file as it was.";
+            return Json.Document(done);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return Json.Error("writeFailed", e.Message, new { viPath = vi });
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

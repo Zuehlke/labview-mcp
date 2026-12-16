@@ -661,8 +661,8 @@ def restamp_private_typedef(main_xml):
     import datetime
     tree = ET.parse(main_xml)
     hits = [td for td in tree.getroot().findall("VCTP/Section/TypeDesc") if td.get("Type") == "TypeDef"
-            and len(td.findall("Label")) == 2
-            and (td.findall("Label")[0].get("Text") or "").lower().endswith(".lvclass")]
+            and len(td.findall("Label")) >= 2
+            and (td.findall("Label")[-2].get("Text") or "").lower().endswith(".lvclass")]
     if len(hits) != 1:
         raise Refusal("notPrivateData", "the control carries %d class TypeDefs" % len(hits))
     old = int(hits[0].get("Flag1") or "0", 0)

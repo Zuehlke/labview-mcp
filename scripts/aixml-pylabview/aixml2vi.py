@@ -2074,6 +2074,11 @@ def internal_shift(o, dy, dx):
             move_obj(f, dy, dx, scales=False)
     elif cls == "indArr" and o.find("ddo") is not None:
         internal_shift(o.find("ddo"), dy, dx)   # the element itself sits relative to the array
+    elif cls == "typeDef" and typedef_body(o) is not None:
+        # a typedef HOLDER: the cluster is its body. Moved without it, a bound cluster kept its
+        # fields where the holder had been - on every subVI the panel clean-up arranged, the
+        # output cluster came out empty (2026-12-15); the values were right, so no run showed it
+        internal_shift(typedef_body(o), dy, dx)
 
 
 def _position_pair(o):
@@ -2274,6 +2279,19 @@ def vi_label(ddo):
     return ""
 
 
+def label_shown(el):
+    """labelVisible= on a <Constant>: "true" keeps its label SHOWN when tidy_constants hides every
+    other constant's (the house rule) - a constant whose name documents the diagram (Gain, Offset).
+    "false" or absent is the default. Any other value is refused: until 2026-12-15 an attribute the
+    composer did not know - label="visible" in the gap report of 2026-12-14 - was dropped in silence."""
+    v = el.get("labelVisible")
+    if v is None or v == "false":
+        return False
+    if v == "true":
+        return True
+    raise Unsupported("Constant %r: labelVisible=%r is not \"true\" or \"false\"" % (el.get("_name"), v))
+
+
 def unescape(s):
     """AIXML escapes a few characters in names as \\XX hex - and a BACKSLASH in a terminal name
     as a doubled backslash: NI writes the label `delimiter (\\t)` as `delimiter (\\\\t)`,
@@ -2433,6 +2451,31 @@ def text_width(s):
         p = os.path.join(lvheap.own_parts(), "font-widths.json")
         _FONT.update(json.load(open(p, encoding="utf-8"))["advances"] if os.path.exists(p) else {})
     return sum(float(_FONT.get(str(ord(c)), 6)) for c in s)
+
+
+def label_width(text):
+    """The box of a SHOWN label on a diagram node (a linked Property or Invoke Node, a control or
+    VI reference): its text + 6 px, what LabVIEW writes most often (44 linked Property Nodes in
+    its own examples: + 3 to + 11). It was 6 px a character until 2026-12-16, and `Log` - 19 px
+    wide - stood clipped to `Lo.` in an 18 px box."""
+    return max(8, int(-(-text_width(text) // 1)) + 6)
+
+
+# A variable's box is its control's name plus a fixed frame: + 24 px for a local (45 of 45 in NI's
+# examples), + 27 for a global, whose globe glyph is wider (10 of 10 in vi.lib; 2026-12-16).
+LOCAL_PAD, GLOBAL_PAD = 24, 27
+
+
+def fit_variable(node, name, pad):
+    """A local or global variable's box as wide as its name - the donor's 31 and 48 px cut
+    `Status` to `Statu`. The box and the terminal's are the same rectangle."""
+    w = int(-(-text_width(name) // 1)) + pad
+    t, l, b, _ = lvheap.parse_bounds(node.find("bounds").text)
+    node.find("bounds").text = lvheap.fmt_bounds((t, l, b, l + w))
+    tb = node.find("termList")[0].find("dco/termBounds")
+    if tb is not None:
+        t, l, b, _ = lvheap.parse_bounds(tb.text)
+        tb.text = lvheap.fmt_bounds((t, l, b, l + w))
 
 
 INT_TYPES = set(INT_RANGE)
@@ -3047,7 +3090,15 @@ def class_private_data(tree, search_dirs, resolver=None):
     owners = resolver._owner_files(qual[-1], search_dirs)
     if not owners:
         raise Unsupported("class %s: no such .lvclass near the VI or in the installation" % ":".join(qual))
+    # size and write time too: this module lives as long as the server's resident worker, and by the
+    # path alone a class kept its OLD fields there after a rename - lvai_remove_class_field then
+    # found no member using the field, removed it and left two accessors broken (2026-12-15)
     key = os.path.normcase(owners[0])
+    try:
+        st = os.stat(resolve.materialize(owners[0]) or owners[0])
+        key = (key, st.st_size, st.st_mtime_ns)
+    except OSError:
+        pass
     if key not in _CLASS_DATA:
         import importlib.util
         spec = importlib.util.spec_from_file_location(
@@ -3147,7 +3198,7 @@ class Composer:
         self.links = {}              # callee path -> {"name", "flat", "cons", "offsets": [uid]}
         self.dyn_links = {}          # dynamic-dispatch callee path -> resolver result + dynLink uids
         self.class_consts = {}       # .lvclass path -> {"qual", "lib_ref", "uids": [ddo uid]}
-        self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None)
+        self.tidy_consts = []        # (diagram constant ddo, 1D array element count or None, label shown)
         self.tidy_codes = 0          # white-space string constants switched to '\' codes
         self.tidy_icons = 0          # cluster constants viewed as an icon
         self.tcpi = {}             # .lvclass path -> {"qual", "lib_ref", "uids": [adapted input term uid]}
@@ -3157,6 +3208,17 @@ class Composer:
         self.bound_type_ids = set()  # flat ids of typedefs bound in the file (retarget_version)
 
     # ---- uids and types ------------------------------------------------------------------
+    def carry_bound(self, src, outs):
+        """What passes a value on UNCHANGED - a tunnel, a shift register, a Feedback Node, the
+        cluster through a Bundle By Name - passes its typedef binding on with it. Kept on the
+        first wire only, a State constant behind a shift register and a case tunnel drew a
+        coercion dot LabVIEW does not (two producer/consumer builds, 2026-12-15)."""
+        bound = self.net_bound.get(src)
+        if bound is not None:
+            for net in outs:
+                if net:
+                    self.net_bound[net] = bound
+
     def alloc(self):
         while self.next_uid in self.used_uids:
             self.next_uid += 1
@@ -4478,6 +4540,12 @@ class Composer:
             dyn = 0x200 if el.tag == "Indicator" else 0x80
             f.text = str((int(f.text or 0) & ~0x280) | 0x10000
                          | {"recommended": 0x200, "required": 0x80, "dynamic": dyn}.get(need, 0))
+        elif fpdco.find("objFlags") is not None:
+            # OFF the pane: a part cut from a control that was on one (every Boolean's) brings the
+            # flag along, and the panel clean-up then took a button for a pane control with no
+            # slot and left it where it was, on top of error in (2026-12-15)
+            f = fpdco.find("objFlags")
+            f.text = str(int(f.text or 0) & ~0x10280)
         fo = fpdco.find("objFlags")
         if fo is not None and "UDClassInst" in (el.get("type") or ""):
             # 0x1000 marks a DYNAMIC DISPATCH terminal - an input or the class output that
@@ -4731,7 +4799,7 @@ class Composer:
         diag.srn_terms.append(term)
         self.ends[(el.get("uid"), "value")] = (term.get("uid"), diag)
         diag.placed.append((ddo, el))
-        self.tidy_consts.append((ddo, None))
+        self.tidy_consts.append((ddo, None, label_shown(el)))
         for net in nets:
             self.net_type[net] = lvheap.strip_label(cls_tree)
         c = self.class_consts.setdefault(res["owner"], {"qual": qual, "lib_ref": res["lib_ref"], "uids": []})
@@ -4778,7 +4846,7 @@ class Composer:
         if ddo.get("class") == "indArr" and (aixml_type or "").replace(" ", "").startswith("array{"):
             vals = parse_literal(el.get("value") or "[]")
             count = len(vals) if isinstance(vals, list) else 0
-        self.tidy_consts.append((ddo, count))
+        self.tidy_consts.append((ddo, count, label_shown(el)))
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = type_tree(aixml_type, constant=True)
@@ -5056,15 +5124,18 @@ class Composer:
         if os.environ.get("AIXML2VI_NO_TIDY") == "1":
             self.report.append("constants tidied: skipped (AIXML2VI_NO_TIDY)")
             return
-        hidden = sized = 0
-        for ddo, count in self.tidy_consts:
-            if self._tidy_label(ddo):
+        hidden = sized = shown = 0
+        for ddo, count, keep_label in self.tidy_consts:
+            if keep_label:
+                shown += 1          # labelVisible="true": the label stays as composed, inline left
+            elif self._tidy_label(ddo):
                 hidden += 1
             if count is not None and self._size_array(ddo, count):
                 sized += 1
+        # the order the server reads (BulkTools.ComposedTidyStep); the shown labels LAST
         self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
-                           ", %d clusters as icons"
-                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons))
+                           ", %d clusters as icons, %d labels shown (labelVisible)"
+                           % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons, shown))
 
     @staticmethod
     def _tidy_label(ddo):
@@ -6034,6 +6105,14 @@ class Composer:
                 if e.tag in ("Control", "Constant"):
                     # (a constant's label names a user event: `<Constant _name="Tick">`)
                     return unescape(e.get("_name") or "") or None
+                if e.tag == "Node" and unescape(e.get("_name") or "") == "Bundle By Name":
+                    # its output wire carries the name of the cluster wired in: LabVIEW draws a
+                    # registration of it as <Module Events.Count> (measured 2026-12-15, GapTests
+                    # HandlerHash.vi); it was `#1.Count` here, and the right selector was refused
+                    _, ins = self.endpoints(e)
+                    cin = next((n for n, k in ins if k[1] == "input cluster"), None)
+                    if cin is not None:
+                        return self._source_label(cin)
                 end = self.ends.get(key)
                 if end is None:
                     return None
@@ -6657,7 +6736,7 @@ class Composer:
             if lab is not None:
                 lab.find("textRec/text").text = '"%s"' % link
                 lb = lvheap.parse_bounds(lab.find("bounds").text)
-                lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + max(8, 6 * len(link))))
+                lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(link)))
         diag.nodes.append(node)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
         diag.placed.append((node, el))
@@ -6856,7 +6935,7 @@ class Composer:
                 '<howGrow>4096</howGrow><bounds>(-17, 0, 0, %d)</bounds><image class="Image">'
                 '<ImageResID>-619</ImageResID></image><fgColor>01000000</fgColor><bgColor>01000000</bgColor>'
                 '<textRec class="textHair"><mode>82948</mode><text /><bgColor>01000000</bgColor></textRec>'
-                '</label>' % (self.alloc(), max(12, 6 * len(link) + 4)))
+                '</label>' % (self.alloc(), label_width(link)))
             lab.find("textRec/text").text = '"%s"' % link.replace('"', "&#x22;")
             node.insert(list(node).index(node.find("termList")) + 1, lab)
 
@@ -7203,6 +7282,8 @@ class Composer:
             for _, net in outs:
                 if net:
                     self.net_type[net] = unlabel(ctype)
+            self.carry_bound(dict(ins).get("input cluster" if name == "Bundle By Name" else "cluster"),
+                             [net for _, net in outs])
         elif name == "Index Array":
             # Measured on an AIXML-generated VI with four shapes: the terminals run
             # [array, out, its indices..., out, its indices...]; an index DCO carries 0x200000
@@ -7360,6 +7441,12 @@ class Composer:
         tll = fpdco.find("termListLength")
         if tll is not None:
             tll.text = str(int(tll.text or 1) + 1)
+        # and flags that it has one: objFlags bit 64 (41 locals in 512 VIs LabVIEW saved)
+        fl = fpdco.find("objFlags")
+        if fl is None:
+            fl = ET.Element("objFlags")
+            fpdco.insert(0, fl)
+        fl.text = str(int(fl.text or 0) | 64)
         ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
         write = bool(ins)
         diag = self.diag_of(el)
@@ -7379,6 +7466,7 @@ class Composer:
         lab = node.find("label/textRec/text")
         if lab is not None:
             lab.text = '"%s"' % self.vi_name           # raw: pylabview escapes nothing
+        fit_variable(node, name, LOCAL_PAD)
         self.ends[(el.get("uid"), name)] = (term.get("uid"), diag)
         for _, net in outs:
             if net:
@@ -7451,6 +7539,7 @@ class Composer:
         lab = node.find("label/textRec/text")
         if lab is not None:
             lab.text = '"%s"' % os.path.basename(res["path"])
+        fit_variable(node, name, GLOBAL_PAD)
         self.ends[(el.get("uid"), name)] = (term.get("uid"), diag)
         for _, net in outs:
             if net:
@@ -7520,6 +7609,7 @@ class Composer:
         for net in outs.values():
             if net:
                 self.net_type[net] = tree
+        self.carry_bound(ins.get("initializer"), outs.values())
         # LabVIEW's own order: hidden then slave in nodeList, so slave above hidden in the z list
         for n in (hidden, slave):
             diag.nodes.append(n)
@@ -10265,7 +10355,7 @@ class Composer:
         if lab is not None:
             lab.find("textRec/text").text = '"%s"' % lv_text(text)
             lb = lvheap.parse_bounds(lab.find("bounds").text)
-            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + max(8, 6 * len(text))))
+            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(text)))
         if has_element:
             node.find("ddo").set("uid", pane_uid or info[2].find("ddo").get("uid"))
         for e in node.iter("typeDesc"):
@@ -10320,7 +10410,7 @@ class Composer:
             name = target.split(":")[-1]
             lab.find("textRec/text").text = '"%s"' % name
             lb = lvheap.parse_bounds(lab.find("bounds").text)
-            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + max(8, 5 * len(name))))
+            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(name)))
         for tname, net in pairs(el.get("outputs")):
             self.ends[(el.get("uid"), tname)] = (t.get("uid"), diag)
             if net:
@@ -11918,6 +12008,9 @@ class Composer:
         for _, n in pairs(outer_el.get("outputs")):
             if n:
                 self.net_type[n] = tree
+        typed = next(n for n in nets if n in self.net_type)
+        for half in [outer_el] + list(halves.values()):
+            self.carry_bound(typed, [n for _, n in pairs(half.get("outputs"))])
         self.report.append("Case tunnel %s (%s)" % (outer_el.get("_id"), d))
 
     # EventSpec rows by event kind, read off NI's own VIs (event_specs.py over 40 of them):
@@ -12220,21 +12313,53 @@ class Composer:
             return n, tree
         return None, None
 
+    @staticmethod
+    def _event_sources(reg):
+        """[(path, dynIndex, item, inner)] of an EventReg type in PREORDER, the numbering LabVIEW
+        gives an EventSpec's dynIndex: each item takes the next index, and an item that is a CLUSTER
+        of event refnums is followed by its elements, named `Cluster.Element`. Measured 2026-12-15:
+        DQMH's Main.vi registers `Account Manager Request Events` (1) and handles its nine events as
+        2..10; NI's AF Customer Actor Core.vi registers Person Events {Show Panel} and Customer
+        Events {Item, Order #, Stop} and handles 2, 4, 5, 6; Caraya's Test Properties Report
+        (Events).vi registers a five-event cluster and then `report`, which is 7. `item` is the
+        child as the registration carries it (a TypeDef holds the CFields), `inner` its type with
+        typedefs unwrapped. A user event is named by its refnum's label, else its payload's; an
+        unlabelled source by `#<dynIndex>`, as vi2aixml.event_selectors writes both."""
+        out = []
+
+        def walk(children, prefix):
+            for c in children:
+                inner = c
+                while inner.get("Type") == "TypeDef" and inner.find("TypeDesc") is not None:
+                    inner = inner.find("TypeDesc")
+                label = c.get("Label") or inner.get("Label") or ""
+                if not label and inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent" and fields(inner):
+                    label = fields(inner)[0].get("Label") or ""
+                path = prefix + (label or "#%d" % (len(out) + 1))
+                out.append((path, len(out) + 1, c, inner))
+                if inner.get("Type") == "Cluster":
+                    walk(fields(inner), path + ".")
+        walk(fields(reg) if reg is not None else [], "")
+        return out
+
     def _user_event_position(self, struct_el, name):
-        """1-based position of the user event among ALL the registration's items - a control
-        reference before it counts (Dynamic Event Generation.vi numbers VI, Picture, Picture as
-        dynIndex 1, 2, 3)."""
+        """dynIndex of the user event `name` - its PREORDER position among ALL the registration's
+        sources (_event_sources): a control reference before it counts (Dynamic Event
+        Generation.vi numbers VI, Picture, Picture as dynIndex 1, 2, 3), and so does a cluster of
+        user events, then each of its elements (`<Module Events.Stop>`)."""
         _, reg = self._registration_of(struct_el)
-        order = [(c.get("Label") or (fields(c)[0].get("Label") if fields(c) else ""))
-                 if c.get("Type") == "Refnum" and c.get("RefType") == "UserEvent" else None
-                 for c in fields(reg)]
-        if name not in order:
-            # the selector names the event by the SOURCE's label (`<quit>`), the item may carry the
-            # payload's (`Quit`) - prop_cursor_main.vi of the 3D Graph's properties dialog
-            low = [o.lower() if o else o for o in order]
-            if name.lower() in low:
-                return low.index(name.lower()) + 1
-        return order.index(name) + 1
+        order = [(p, i) for p, i, _, inner in self._event_sources(reg)
+                 if inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent"]
+        for p, i in order:
+            if p == name:
+                return i
+        # the selector names the event by the SOURCE's label (`<quit>`), the item may carry the
+        # payload's (`Quit`) - prop_cursor_main.vi of the 3D Graph's properties dialog
+        for p, i in order:
+            if p.lower() == (name or "").lower():
+                return i
+        raise Unsupported("Event Structure %s: no user event %r in the registration (it has %s)"
+                          % (struct_el.get("uid"), name, ", ".join(p for p, _ in order) or "none"))
 
     @staticmethod
     def _dyn_source(selector):
@@ -12383,9 +12508,10 @@ class Composer:
 
     def _dyn_position(self, struct_uid, reg, name, event):
         """(dynIndex, measured row) of the registration item that registers `event` on the source
-        `name` - its label, or #<position> when it has none."""
-        for i, c in enumerate(fields(reg) if reg is not None else [], 1):
-            if c.get("RefType") != "LVObjCtl" or (c.get("Label") or "#%d" % i) != name:
+        `name` - its label, or #<position> when it has none. The position is the PREORDER one
+        (_event_sources): a cluster of user events before the reference counts with its elements."""
+        for path, i, c, _ in self._event_sources(reg):
+            if c.get("RefType") != "LVObjCtl" or path != name:
                 continue
             row = self._dyn_row(c, event)
             if row is not None:
@@ -12417,11 +12543,29 @@ class Composer:
                         todo.append(x)
         return found
 
+    @classmethod
+    def _user_events_of(cls, reg):
+        """The UserEvent refnums a registration type carries, by name - an element of a cluster
+        of user events by its path, `Module Events.Stop` (_event_sources)."""
+        return {p: inner for p, _, _, inner in cls._event_sources(reg)
+                if inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent"}
+
     @staticmethod
-    def _user_events_of(reg):
-        """The UserEvent refnums a registration type carries, by name."""
-        return {(c.get("Label") or (fields(c)[0].get("Label") if fields(c) else "")): c
-                for c in fields(reg) if c.get("Type") == "Refnum" and c.get("RefType") == "UserEvent"}
+    def _is_event_cluster(tree):
+        """A cluster (a typedef too) whose every element is a user event refnum or such a cluster
+        again - DQMH's `<Module> Request Events`, an AF actor's `Customer Events`."""
+        while tree is not None and tree.get("Type") == "TypeDef" and tree.find("TypeDesc") is not None:
+            tree = tree.find("TypeDesc")
+        if tree is None or tree.get("Type") != "Cluster" or not fields(tree):
+            return False
+        for c in fields(tree):
+            inner = c
+            while inner.get("Type") == "TypeDef" and inner.find("TypeDesc") is not None:
+                inner = inner.find("TypeDesc")
+            if not (inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent") and \
+                    not Composer._is_event_cluster(inner):
+                return False
+        return True
 
     def finish_events(self):
         for node, el, frames_el in getattr(self, "events", []):
@@ -12591,6 +12735,23 @@ class Composer:
                     uev = copy.deepcopy(u)
                     uev.set("Label", nm)
                     entries.append((k, n, uev, ("0x0001", "0x0000", "0x03E8"), "0", nm))
+                elif u is not None and self._is_event_cluster(u):
+                    # a CLUSTER of user events is ONE item, code 03E8, carrying the cluster type -
+                    # a typedef's holder unlabelled, the label on the cluster inside, the CFields on
+                    # the holder (DQMH's Main.vi as LabVIEW saved it, 2026-12-15); its elements are
+                    # numbered after it in preorder (_event_sources)
+                    it = copy.deepcopy(u)
+                    for a in [a for a in it.attrib if a.startswith("ref.")]:
+                        del it.attrib[a]
+                    inner = it
+                    while inner.get("Type") == "TypeDef" and inner.find("TypeDesc") is not None:
+                        inner = inner.find("TypeDesc")
+                    nm = inner.get("Label") or it.get("Label") or self._source_label(n) or ""
+                    if inner is not it:
+                        it.attrib.pop("Label", None)
+                    if nm:
+                        inner.set("Label", nm)
+                    entries.append((k, n, it, ("0x0001", "0x0000", "0x03E8"), "0", nm))
                 elif u is not None and u.get("Type") == "Refnum" and u.get("RefType") == "LVObjCtl":
                     label = self._source_label(n)
                     it = lvheap.strip_label(copy.deepcopy(u))
@@ -12599,8 +12760,8 @@ class Composer:
                     entries.append([k, n, it, None, "0", label or "#%d" % pos])
                     ctl.append(len(entries) - 1)
                 else:
-                    raise Unsupported("Register For Events %s: event source %r is neither a user event nor a "
-                                      "VI Server reference" % (uid, k))
+                    raise Unsupported("Register For Events %s: event source %r is neither a user event, a "
+                                      "cluster of user events nor a VI Server reference" % (uid, k))
             if ctl:
                 out_net = next((n for k, n in pairs(el.get("outputs")) if k == "event registration refnum" and n), None)
                 structs = self._structures_fed_by(out_net) if out_net else []
@@ -12645,8 +12806,11 @@ class Composer:
                     child.set(k_, v)
                 reg.append(child)
         names = [e[5] for e in entries]
-        if len(set(n for n, e in zip(names, entries) if e[2].get("RefType") == "UserEvent")) != \
-                len([e for e in entries if e[2].get("RefType") == "UserEvent"]):
+        # a frame names a user event by its path (`<Module Events.Stop>`), so two alike leave a
+        # frame no way to tell them apart
+        paths = list(self._user_events_of(reg)) if reg is not None else []
+        if len(paths) != len([p for p, _, _, inner in self._event_sources(reg)
+                              if inner.get("Type") == "Refnum" and inner.get("RefType") == "UserEvent"]):
             raise Unsupported("Register For Events %s: two user events named alike (%s)" % (uid, ", ".join(names)))
         got = self.instantiate("node/eventReg", own_uid=uid)
         if got is None:
@@ -12865,12 +13029,19 @@ class Composer:
             evs = self._user_events_of(reg) if reg is not None else {}
             u = evs.get(ctl) or next((v for k, v in evs.items() if k and ctl and k.lower() == ctl.lower()), None)
             if u is None:
-                raise Unsupported("Event Data Node %s: no registration carries the user event %r" % (el.get("uid"), ctl))
+                raise Unsupported("Event Data Node %s: no registration carries the user event %r (it has %s)"
+                                  % (el.get("uid"), ctl, ", ".join(sorted(evs)) or "none"))
             payload = copy.deepcopy(fields(u)[0])
             # a CLUSTER payload is FLATTENED: its elements are fields 4, 5, ... - LabVIEW's save of
             # a two-element one (Last, N) wrote Source, Type, Time, UsrEvtRef, Last, N, and NI's
             # export names `Last` in `fields=` directly (2026-10-10)
-            payload = [copy.deepcopy(f) for f in fields(payload)] if payload.get("Type") == "Cluster" else [payload]
+            # A TYPEDEF'd cluster too: DQMH's `Stop Argument--cluster.ctl` gives Origin, Exit via
+            # Stop Module Req?, Wait for Module to stop? as plain fields, the typedef gone (Account
+            # Manager Main.vi, 2026-12-15)
+            flat = payload
+            while flat.get("Type") == "TypeDef" and flat.find("TypeDesc") is not None:
+                flat = flat.find("TypeDesc")
+            payload = [copy.deepcopy(f) for f in fields(flat)] if flat.get("Type") == "Cluster" else [payload]
             uref = copy.deepcopy(u)
             for k in [k for k in uref.attrib if k.startswith("ref.")]:
                 del uref.attrib[k]
@@ -13383,6 +13554,8 @@ class Composer:
                 for _, n in pairs(h.get("outputs")):
                     if n:
                         self.net_type[n] = tree
+        for h in halves.values():
+            self.carry_bound(nets[0], [n for _, n in pairs(h.get("outputs"))])
         tl.set("elements", str(len(tl)))
         node.find("seqLocDCOList").append(loc)
         self.report.append("Sequence local %s" % syn.get("_id"))
@@ -13507,6 +13680,7 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = tree
+        self.carry_bound(src_net, [n for _, n in pairs(el.get("outputs"))])
         outer_end, inner_end = (str(out_uid), parent), (str(in_uid), inner)
         self.ends[(el.get("uid"), "in")] = outer_end if d == "in" else inner_end
         self.ends[(el.get("uid"), "out")] = inner_end if d == "in" else outer_end
@@ -13682,6 +13856,10 @@ class Composer:
                     if len(fields) > 1 and half.find("bounds") is not None:
                         b = lvheap.parse_bounds(half.find("bounds").text)
                         half.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[2] + 16 * (len(fields) - 1), b[3]))
+                    # ...and is as wide as its longest field name, Unbundle and Bundle By Name's
+                    # own rule: LabVIEW widened the part's 37 px to 69 for `Message` on load
+                    # (45 + 24), over the nodes placed beside it (Update State.vi, 2026-12-16)
+                    self._fit_pair_fields(half, half is right, fields, roles)
             k = 1 + 2 * len(ip["pairs"])
             d.nodes.insert(k, left)
             d.nodes.insert(k + 1, right)
@@ -13727,6 +13905,20 @@ class Composer:
                 if key not in out_types:
                     raise Unsupported("Node %s: %s has no output %r" % (el.get("uid"), name, key))
                 self.net_type[net] = out_types[key]
+
+    def _fit_pair_fields(self, half, is_right, fields, roles):
+        if not fields:
+            return
+        w = int(-(-max(text_width(f) for f in fields) // 1)) + self.NMUX_PAD
+        agg = roles[(is_right, "cluster")].find("dco/termBounds")
+        if agg is not None:
+            t, _, b, _ = lvheap.parse_bounds(agg.text)
+            agg.text = lvheap.fmt_bounds((t, w - 16, b, w) if is_right else (t, 0, b, 16))
+        for f in fields:
+            tb = roles[(is_right, "field:" + f)].find("dco/termBounds")
+            if tb is not None:
+                t, _, b, _ = lvheap.parse_bounds(tb.text)
+                tb.text = lvheap.fmt_bounds((t, 0, b, w - 16) if is_right else (t, 16, b, w))
 
     @staticmethod
     def _pair_box(half):
@@ -14180,6 +14372,7 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = tree
+        self.carry_bound(src_net, [n for _, n in pairs(el.get("outputs"))])
         outer_end, inner_end = (outer.get("uid"), parent), (inner.get("uid"), fd)
         self.ends[(el.get("uid"), "in")] = outer_end if d == "in" else inner_end
         self.ends[(el.get("uid"), "out")] = inner_end if d == "in" else outer_end
@@ -14421,6 +14614,8 @@ class Composer:
         for _, net in pairs(el.get("outputs")):
             if net:
                 self.net_type[net] = out_tree
+        if out_tree is tree and pairs(el.get("inputs")):     # an indexing tunnel changes the type
+            self.carry_bound(pairs(el.get("inputs"))[0][1], [n for _, n in pairs(el.get("outputs"))])
         n = len(loop.find("tunnelList"))
         tb = dco.find("termBounds")
         if tb is not None:
@@ -14557,6 +14752,8 @@ class Composer:
             for _, net in pairs(side.get("outputs")):
                 if net:
                     self.net_type[net] = tree
+            if init and init[0]:
+                self.carry_bound(init[0], [n for _, n in pairs(side.get("outputs"))])
         self.report.append("ShiftReg %s <- %s" % (el.get("uid"), src))
 
     def pick(self, prefix, want, other, t):
@@ -15205,7 +15402,7 @@ class Composer:
             boxes = [(12, 16, 16) if lft.get("class") == "decomposeMatchNode" else
                      (max(self._pair_box(lft)[0], self._pair_box(rgt)[0]), self._pair_box(lft)[1], self._pair_box(rgt)[1])
                      for lft, rgt in ip["pairs"]]
-            left0 = max([30] + [wl + 14 for _, wl, _ in boxes])
+            left0 = max([30] + [wl + self.COLUMN_GAP // 2 for _, wl, _ in boxes])
             w, h = self._place(ip["diag"], lv, sizes, 30 + lh, left0)
             n_t = {d_: sum(1 for _, x in ip.get("tunnels", []) if x == d_) for d_ in ("in", "out")}
             pairs_h = sum(bh + 12 for bh, _, _ in boxes)

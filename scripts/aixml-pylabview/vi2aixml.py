@@ -2414,6 +2414,12 @@ class Reader:
             self._note_classes(el, tree)
         el.set("uid", ddo.get("uid"))
         el.set("uid_parent", parent_uid)
+        # a label the diagram SHOWS: the composer hides every other one, so an export that kept
+        # silent lost it on the next generate (2026-12-15, a queue-name constant of PCTests2)
+        shown = next((p for p in ddo.find("partsList") if p.get("class") == "label"
+                      and p.findtext("partID") == "16"), None) if ddo.find("partsList") is not None else None
+        if name and shown is not None and not int(shown.findtext("objFlags") or 0) & 8:
+            el.set("labelVisible", "true")
         # a plain ring constant only: a TYPEDEF'd one is written as its number in NI's export (59
         # of 59 over the shipping examples), unlike a typedef'd ring CONTROL
         if ddo.get("class") == "stdRing" and t is not None and "{" not in t:
@@ -4289,6 +4295,24 @@ class Reader:
                     dirs = fdirs + [True] * rest
                 else:
                     el.set("_name", "Scan From File")
+                    names = fixed + [("default value %d" if i % 2 == 0 else "output %d") % (i // 2 + 1) for i in range(rest)]
+                    dirs = fdirs + [i % 2 == 0 for i in range(rest)]
+            elif src is not None:
+                # the STRING variants by their own layout, never by a template that merely has as
+                # many terminals: Format Into String with ONE input has the six of the Format Into
+                # File template, Scan From String with four values its fifteen - both came out with
+                # `input file`, and the composer refused its own reader's export (2026-12-15)
+                if cls == "printf":
+                    fixed = ["format string", "initial string", "resulting string", "error in", "error out"]
+                    fdirs = [True, True, False, True, False]
+                    rest = len(terms) - len(fixed)
+                    names = fixed + ["input %d" % (i + 1) for i in range(rest)]
+                    dirs = fdirs + [True] * rest
+                elif len(terms) >= 7:
+                    fixed = ["format string", "input string", "remaining string", "initial scan location",
+                             "offset past scan", "error in", "error out"]
+                    fdirs = [True, True, False, True, False, True, False]
+                    rest = len(terms) - len(fixed)
                     names = fixed + [("default value %d" if i % 2 == 0 else "output %d") % (i // 2 + 1) for i in range(rest)]
                     dirs = fdirs + [i % 2 == 0 for i in range(rest)]
         if names is None:

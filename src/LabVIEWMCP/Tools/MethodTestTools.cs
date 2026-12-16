@@ -47,7 +47,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
         @"Caraya.lvlib\3AAssert.lvclass\3AAssert Equal Value_Variant.vi";
     private const string ErrorCluster = "cluster{bool.status,int32.code,string.source}";
 
-    [McpServerTool(Name = "lvai_generate_method_test", Destructive = true, OpenWorld = true,
+    [McpServerTool(Name = "lvai_generate_method_test", Destructive = false, OpenWorld = true,
                    Title = "Generate a Caraya suite over a class's methods")]
     [Description("""
         Test: write a Caraya test VI that calls a class's METHODS as ordinary static subVIs and
@@ -97,7 +97,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                      "expectErrorCode, writeField+value[+expectFieldValue], seed, expectFields, " +
                      "inputs, setup, errorIn, label")]
         string casesJson,
-        [Description(@"Absolute path of the test .vi - WILL BE OVERWRITTEN. Defaults to
+        [Description(@"Absolute path of the test .vi; one already there is kept as a copy (`previousTestVi`). Defaults to
                        'Test <Class> Methods.vi' beside the class.")]
         string? testViPath = null,
         [Description("""
@@ -127,7 +127,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(TestTools.MeasureTestDiagramDescription)] bool measureDiagram = true,
         [Description(TestTools.LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
-        await Rpc.GuardAsync(async () =>
+        await TestTools.KeepingPreviousTestAsync(() => Rpc.GuardAsync(async () =>
         {
             if (!AixmlBackend.TryResolve(backend, "lvai_generate_method_test", out _, out var badBackend))
                 return AixmlBackend.Refusal(badBackend);
@@ -148,6 +148,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
             var folder = Path.GetDirectoryName(Path.GetFullPath(lvclassPath))!;
             var className = Path.GetFileNameWithoutExtension(lvclassPath);
             testViPath ??= Path.Combine(folder, $"Test {className} Methods.vi");
+            if (TestTools.KeepPreviousTest(testViPath) is { } notKept) return notKept;
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
@@ -481,7 +482,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                 "expectation on purpose once - one of `expectedConstants`, with lvai_set_constant - " +
                 "because an all-green first run proves very little.",
                 swapAnswer["callTargets"]?.DeepClone(), route, ExpectedConstants(cases));
-        });
+        }));
 
     /// <summary>
     /// EVERY ASSERTION EACH CASE GENERATED, spelled out - and a warning where one was implied.

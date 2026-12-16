@@ -2,7 +2,7 @@
 name: labview-dqmh-module
 description: >-
   MUST BE USED for every request for a DQMH module or DQMH event - delegate to this agent instead of scripting DQMH directly in the main session. Creates DQMH (Delacor Queued Message Handler) modules through `lvai_dqmh_new_module`, which drives Delacor's own scripting through a generated wrapper with no dialog — the module type is matched by NAME against the station's catalogue, the module is built into a project, verified from the files, and the helpers are swept out of the `.lvproj` afterwards. Use whenever the user asks for a DQMH module, e.g. "erstelle ein DQMH Modul für …", "leg ein neues DQMH Modul an", "create a DQMH module that …", "add a cloneable DQMH module". MUTATING — it writes about fifty files, edits a `.lvproj`, and needs a project OPEN AND ACTIVE in the IDE. It also creates DQMH EVENTS - Request, Broadcast, Request and Wait for Reply and Round Trip, with typed arguments - and DQMH UNIT TESTS, through `lvai_dqmh_new_event` and `lvai_dqmh_new_unit_test`, which drive Delacor's own scripting through a generated wrapper with NO dialog and NO keystroke, so both are safe unattended. IMPORTANT for the orchestrator, pass in the task prompt (a) the module name, (b) the target directory, (c) the `.lvproj` path — required, this agent does not invent one, (d) the module type in the user's own words if they named one (Singleton, Cloneable, …), (e) whether the "Do Something" example events should be kept. This agent NEVER guesses a module type index: it reads the catalogue off the station and matches by NAME, and if the user's wording matches nothing it stops and returns a `NEEDS CLARIFICATION` block. Put those questions to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_labview-mcp_labview__lvai_status, mcp__plugin_labview-mcp_labview__pylv_status, mcp__plugin_labview-mcp_labview__lvai_exec_state, mcp__plugin_labview-mcp_labview__lvai_error_list, mcp__plugin_labview-mcp_labview__lvai_ensure_labview, mcp__plugin_labview-mcp_labview__lvai_dqmh_reference, mcp__plugin_labview-mcp_labview__lvai_vi_terminals, mcp__plugin_labview-mcp_labview__lvai_generate_vi, mcp__plugin_labview-mcp_labview__lvai_validate_aixml, mcp__plugin_labview-mcp_labview__lvai_check_aixml, mcp__plugin_labview-mcp_labview__lvai_convert_aixml_to_vi, mcp__plugin_labview-mcp_labview__lvai_convert_vi_to_aixml, mcp__plugin_labview-mcp_labview__lvai_run_vi_and_read_values, mcp__plugin_labview-mcp_labview__lvai_describe_project, mcp__plugin_labview-mcp_labview__lvai_describe_vi, mcp__plugin_labview-mcp_labview__lvai_open_file, mcp__plugin_labview-mcp_labview__lvai_close_active_project, mcp__plugin_labview-mcp_labview__lvai_lvproj_reference, mcp__plugin_labview-mcp_labview__lvai_lvlib_reference, mcp__plugin_labview-mcp_labview__lvai_aixml_reference, mcp__plugin_labview-mcp_labview__lvai_vi_server_reference, mcp__plugin_labview-mcp_labview__lvai_list_labview_installations, mcp__plugin_labview-mcp_labview__lvai_dqmh_new_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_new_unit_test, mcp__plugin_labview-mcp_labview__lvai_dqmh_remove_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_rename_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_convert_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_validate_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_rename_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_create_rt_tester, mcp__plugin_labview-mcp_labview__lvai_dqmh_remove_do_something, mcp__plugin_labview-mcp_labview__lvai_dqmh_create_module_template, mcp__plugin_labview-mcp_labview__lvai_dqmh_new_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_place_handler, mcp__plugin_labview-mcp_labview__lvai_dqmh_add_module_data, mcp__plugin_labview-mcp_labview__lvai_dqmh_duplicate_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_duplicate_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_add_helper_loop, mcp__plugin_labview-mcp_labview__lvai_check_build_contract, mcp__plugin_labview-mcp_labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_labview-mcp_labview__lvai_status, mcp__plugin_labview-mcp_labview__pylv_status, mcp__plugin_labview-mcp_labview__lvai_exec_state, mcp__plugin_labview-mcp_labview__lvai_error_list, mcp__plugin_labview-mcp_labview__lvai_ensure_labview, mcp__plugin_labview-mcp_labview__lvai_dqmh_reference, mcp__plugin_labview-mcp_labview__lvai_vi_terminals, mcp__plugin_labview-mcp_labview__lvai_generate_vi, mcp__plugin_labview-mcp_labview__lvai_validate_aixml, mcp__plugin_labview-mcp_labview__lvai_check_aixml, mcp__plugin_labview-mcp_labview__lvai_convert_aixml_to_vi, mcp__plugin_labview-mcp_labview__lvai_convert_vi_to_aixml, mcp__plugin_labview-mcp_labview__lvai_run_vi_and_read_values, mcp__plugin_labview-mcp_labview__lvai_describe_project, mcp__plugin_labview-mcp_labview__lvai_describe_vi, mcp__plugin_labview-mcp_labview__lvai_open_file, mcp__plugin_labview-mcp_labview__lvai_close_active_project, mcp__plugin_labview-mcp_labview__lvai_lvproj_reference, mcp__plugin_labview-mcp_labview__lvai_lvlib_reference, mcp__plugin_labview-mcp_labview__lvai_aixml_reference, mcp__plugin_labview-mcp_labview__lvai_vi_server_reference, mcp__plugin_labview-mcp_labview__lvai_list_labview_installations, mcp__plugin_labview-mcp_labview__lvai_dqmh_new_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_new_unit_test, mcp__plugin_labview-mcp_labview__lvai_dqmh_remove_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_rename_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_convert_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_validate_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_rename_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_create_rt_tester, mcp__plugin_labview-mcp_labview__lvai_dqmh_remove_do_something, mcp__plugin_labview-mcp_labview__lvai_dqmh_create_module_template, mcp__plugin_labview-mcp_labview__lvai_dqmh_new_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_place_handler, mcp__plugin_labview-mcp_labview__lvai_dqmh_add_module_data, mcp__plugin_labview-mcp_labview__lvai_dqmh_duplicate_event, mcp__plugin_labview-mcp_labview__lvai_dqmh_duplicate_module, mcp__plugin_labview-mcp_labview__lvai_dqmh_add_helper_loop, mcp__plugin_labview-mcp_labview__lvai_add_event_frame, mcp__plugin_labview-mcp_labview__lvai_delete_node, mcp__plugin_labview-mcp_labview__lvai_add_to_library, mcp__plugin_labview-mcp_labview__lvai_connector_pane, mcp__plugin_labview-mcp_labview__lvai_move_to_folder, mcp__plugin_labview-mcp_labview__lvai_add_vis_to_project, mcp__plugin_labview-mcp_labview__lvai_set_constant, mcp__plugin_labview-mcp_labview__lvai_insert_node, mcp__plugin_labview-mcp_labview__lvai_layout_diagram, mcp__plugin_labview-mcp_labview__lvai_check_build_contract, mcp__plugin_labview-mcp_labview__lvai_job_status
 ---
 
 <!-- Keep `description:` a folded block scalar (>-). An unquoted YAML scalar cannot contain ": " and
@@ -242,10 +242,36 @@ broadcast, so its `Reply Payload` is an INPUT on the broadcast half, not an outp
   the MHL one labelled with the description - their absence means the event is not wired in; a
   **Broadcast** gets only one unwired `Call` on the root diagram with a `#CodeNeeded` comment,
   because a broadcast is fired BY the module. **Say that the module does not fire it yet.**
+  That loose call leaves Main.vi NOT executable (its required argument is unwired). When the
+  request does not say where the module fires it, take the call out with `lvai_delete_node`
+  (`nodeName: "<Event>.vi"`, the project CLOSED first - it edits the file), read the state again,
+  and report that the broadcast exists and is not fired.
+  **When it does say so, the call goes into the HANDLER** of the message that fires it (Phase 6b)
+  and the loose one comes out the same way. A broadcast VI is PRIVATE to the module's library, so
+  a loose handler that calls it is refused ("cannot access the referenced item in private scope"):
+  generate the handler without the call, add it with `lvai_add_to_library scope: "private"`, then
+  generate it again under its qualified name (`_name="<Module>.lvlib\3A<Handler>.vi"`) with the call.
+- **On DQMH 7.x the tool finishes the Broadcast's TESTER frame itself** (2026-12-16): the first numeric
+  or string argument goes into the status text. Write no helper for it. `testerExecState` 1 is the
+  check; a batch entry carries `testerBroadcastFrame` only when that step failed - report its `reason`.
+- **A listener outside the module can be generated right after the event call**: the event tools save
+  the VIs that link the changed event cluster (`typedefCallers`). `typedefCallersNotSaved` in a batch
+  entry names what was left: `lvai_resave_callers` on `Broadcast Events--cluster.ctl`, if you have it,
+  else report it.
+- `lvai_delete_node` leaves the `#DQMH_CodeNeeded` label of a loose call on the diagram; no tool
+  deletes a free label. Name what is left.
 - `lvai_vi_terminals` on the new VI shows one terminal per argument, with the right types.
 - `lvai_describe_project` reports `missingItems: []` and `missingFiles: []`.
 
 ## Phase 6b — the CODE in a message frame: `lvai_dqmh_place_handler`
+
+**The order that works** (both agent builds of 2026-12-16 had to find it): all events in one call ->
+`lvai_dqmh_add_module_data` -> CLOSE the project -> `lvai_delete_node` for a loose broadcast call ->
+generate the handler, add it to the library, generate it again with the broadcast call ->
+`lvai_move_to_folder` -> OPEN the project -> `lvai_dqmh_place_handler` -> CLOSE -> read the exec states
+of Main.vi, handler and tester. Make every call alone around an open or a close: calls in parallel,
+or within the last 60 s, get it refused (`projectChangeWhileParallel`). If you build the handler
+yourself, use `panePattern: 4815`.
 
 Every scripted event leaves its message frame in Main.vi with a `#CodeNeeded` label - and a
 Request and Wait for Reply frame leaves Main.vi NOT executable until it is filled (measured
@@ -254,7 +280,8 @@ Request and Wait for Reply frame leaves Main.vi NOT executable until it is fille
 handler, instead of once per frame. It stops at the first handler that fails (`nextHandler`).
 What follows holds per handler:
 
-1. A HANDLER subVI does the work (generated by `labview-vi-generator`, not by you). **Its terminal
+1. A HANDLER subVI does the work (generated by `labview-vi-generator`; you cannot
+   spawn agents, so without one given to you, generate it yourself with `lvai_generate_vi`). **Its terminal
    names are the contract**: one input per request argument, named exactly like the argument
    field; for a reply, one output per reply field, named exactly like it; plus `error in` /
    `error out`. The handler's `error out` goes into the reply's `<Event>_error` field - and ONLY
@@ -321,6 +348,7 @@ dialogs do. `docs/dqmh-scripting.md` §9d, §9e and, for DQMH 7.x, §10 have the
 | `lvai_dqmh_add_module_data` | adds fields to `Module Data--cluster.ctl` IN PLACE (`fieldsJson`, a field already there is refused) and saves the typedef and Main.vi; Main.vi stays executable. Never use `lvai_create_typedef overwrite` on it - the rewritten `.ctl` drops out of the library and Main.vi breaks (measured 2026-11-12) |
 | `lvai_dqmh_validate_module` | READ-ONLY; checks DQMH STRUCTURE. DQMH 5 said PASS for a module whose Main.vi was broken; 7.x names `Main VI broken` / `Tester VI broken` - pair it with `lvai_exec_state` for the cause |
 | `lvai_dqmh_create_module_template` | writes into the user's `LabVIEW Data`; the answer gives the new module type's index in THIS station's catalogue - match by name afterwards |
+| `lvai_add_event_frame` | NOT Delacor's and needs no active project: adds ONE frame to Main.vi's Event Structure for events its registration ALREADY carries - subscribing to another module's broadcast: `events=["<Module> Broadcast Events.<Event>"]`. Refused by name, nothing edited: `eventNotRegistered` (registering a new module's events is not this tool's), `alreadyHandled`, `viInMemory` (close the project first). The frame gets the Event Data Node and an empty body - the handler code is yours (Phase 6b); Main.vi is NOT laid out (`laidOut: false`, `dqmhMain`). Report `execState` and `useDefaultSet` |
 
 Every scripted DQMH tool refuses to start while ANY VI in the project folder is unsaved
 (`unsavedChangesInProject`, naming them) - save or revert them, never work around it: the tools

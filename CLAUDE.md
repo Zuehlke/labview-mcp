@@ -205,7 +205,8 @@ to be written.
 `Less Than 0?` and kin, +1/-1 is `Increment`/`Decrement` (`primitiveForConstant`); an error cluster
 goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle By Name status`
 (`errorStatusUnbundled`). `lvai_generate_vi` hides every constant's LABEL (`tidyConstants`; the
-text stays, so binding by label works), shows white-space strings as codes and array constants at
+text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview since
+2026-12-15, `label=` on a Constant is no attribute and was dropped in silence), shows white-space strings as codes and array constants at
 full size, and since 2026-12-08 EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
 LabVIEW 2026 saves View Cluster as Icon, frame colour kept; arrays not - the flag did nothing on
 them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
@@ -355,7 +356,9 @@ inactivity timeout (`Value Change` + `Update While Typing?`). `docs/cold-build-a
 **SCRIPTED WIRES ARE ALWAYS FOLLOWED BY A LAYOUT** (the user's rule of 2026-11-12): a tool that
 connects wires by VI Server scripting ends with `lvai_layout_diagram` over the VI it wired
 (`cleanUpDiagram` in its answer) - `lvai_dqmh_place_handler` lays out the WHOLE Main.vi, the one
-exception to the automatic clean-up leaving a DQMH Main.vi alone; the AF hook tools, graft,
+exception to the automatic clean-up leaving a DQMH Main.vi alone; a broadcast's API tester frame gets
+only its own wires tidied (2026-12-16: a layout of Delacor's tester template made it worse,
+`docs/dqmh-scripting.md` §10); the AF hook tools, graft,
 bind-references, swap, dynamic events and class methods likewise. `docs/diagram-layout.md` §6s.
 `place_handler` and the AF hook tools then make the VI SOURCE ONLY (`sourceOnly`: Delacor's and
 NI's providers write compiled code; the project is closed for the pylabview strip and reopened).
@@ -534,6 +537,14 @@ LabVIEW and no project (2026-12-06): control, `NI.Lib.Version` and a `Geneology`
 writes them, and the TypeDef's `Flag1` - the type's MODIFICATION TIME, kept unchanged LabVIEW took the
 grown type for the old one and built a new string field's accessor on the first field. Object fields
 and the rest go to the provider (`fileRouteSkipped`). `docs/lvclass-creation.md` §10i.
+A field LEAVES with `lvai_remove_class_field` (2026-12-15: the file route writes LabVIEW's delete -
+version up, a history entry mapping kept fields to their old indices - and takes the field's
+accessors and Property Definition with it; a member still using the field is `fieldInUse`) and is
+RENAMED with `lvai_rename_class_field` - LabVIEW's route only: LabVIEW renames the members'
+Bundle/Unbundle By Name IN MEMORY, so the tool loads and SAVES them, or they load broken. A CLASS
+leaves a library with `lvai_remove_from_library` (`.lvclass` items alone, through LabVIEW, members
+and listed callers saved). Callers of a changed typedef keep the old type on disk (`drift`) until
+`lvai_resave_callers`. `docs/lvclass-creation.md` §10j/§10k, `docs/library-creation.md` §12.
 
 ## Which interface to reach for
 
@@ -545,7 +556,9 @@ and the rest go to the provider (`fileRouteSkipped`). `docs/lvclass-creation.md`
 | a Boolean's palette look in EXISTING code (Push Button -> Vertical Slide Switch, Round LED -> Square LED) | `lvai_replace_controls` `{"control","look"}` - written into the FILE by default (2026-12-14), as LabVIEW 2026's Replace saves it: diagram and type table byte-identical, the body's top-left kept (NOT centred, as a 2025 hand-over said), same-part colours carried; a ring or a held VI goes to LabVIEW (`fileRouteSkipped`), `docs/custom-controls.md` "Palette looks in the file" |
 | a terminal's required/recommended/optional in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"connection"}` - in place; LabVIEW reads the wrapper flag; callers named (`docs/connector-pane-repair.md`) |
 | a terminal's SLOT in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"move"}` - in place; callers that wire a moved terminal break and are named (`docs/connector-pane-repair.md`) |
+| delete ONE node of EXISTING code (a loose call, a DQMH `#CodeNeeded` leftover), or put ONE subVI or primitive into an existing wire (an error chain) | `lvai_delete_node` (`bypass` keeps the chain closed) / `lvai_insert_node` - in the FILE, every other uid, place and wire kept, the pin kept, verified from the rebuilt file and by `execState` (2026-12-15; until then only a whole-diagram graft did either, `docs/in-place-edits.md` §14, §15) |
 | lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` - the FILE route is the default since 2026-12-05 (it was LabVIEW's until then); a VI LabVIEW holds goes to LabVIEW's route (`fileRouteSkipped`), `route: "file"` refuses it instead (`viInMemory`); `verify` is the load check in a RUNNING LabVIEW (`loadCheck`). A tool that scripted into the loaded VI lays it out on `route: "labview"` (`docs/diagram-layout.md` 8l) |
+| handle one MORE event in an existing Event Structure - a front-panel one (`"Send": Value Change`, `<This VI>: Panel Close?`, 2026-12-16) or a user event already registered | `lvai_add_event_frame` - in place through VI Server, nothing regenerated, `docs/labview-vit-templates.md` §5 |
 | coercion dots on subVI calls | `lvai_coercion_dots` reads the dots LabVIEW SAVED from the FILE by default (the composer writes them as LabVIEW does, since 2026-12-05) and names each one's repair; LabVIEW's sweep where a callee changed since the save or the VI has unsaved changes (`fileRouteSkipped`), `docs/typedef-constants.md` §4a |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
@@ -601,6 +614,9 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
   LabVIEW compiles it.
 - `pylv_apply` strips compiled code, because stale `VICD` returns wrong results or crashes 64-bit
   LabVIEW.
+- LabVIEW takes a rewritten VI of the SAME SIZE, written within about 15 s of the version it loaded,
+  for that version - not in memory, no error, the OLD code runs (2026-12-15). The server moves the
+  file's time on (`StaleLoads`); a script of your own must do it too. `docs/labview-state.md` §6.
 - `pylv_rebuild` succeeding is not verification: read the value back after LabVIEW loaded AND
   saved the VI.
 - Heap text keeps LF line endings; `DefaultData` is MacRoman.
@@ -792,7 +808,7 @@ document; `experiments/` does not ship.
 | LUnit; mocks | `docs/labview-lunit-testing.md`, `docs/labview-lmock-mocking.md` | `lvai_lunit_*`, `lvai_generate_mock_class` |
 | Placeholders and swaps | `docs/labview-unit-testing.md` §3a | `lvai_placeholder_subvi`, `lvai_swap_subvis` |
 | Change one constant | `docs/in-place-edits.md` §11, `docs/cold-build-typedef-gdevcon.md` §7 | `lvai_set_constant` |
-| Change a numeric's representation, or replace a primitive, in place | `docs/in-place-edits.md` | `lvai_set_representation`, `lvai_replace_primitive` |
+| Change a numeric's representation, replace a primitive, delete a node or insert one into a wire, in place | `docs/in-place-edits.md` | `lvai_set_representation`, `lvai_replace_primitive`, `lvai_delete_node`, `lvai_insert_node` |
 | pylabview route and edits | `docs/pylabview-controls.md`, `docs/connector-pane-repair.md` | `pylv_route`, `pylv_apply` |
 | Stale compiled code | `docs/pylabview-stale-compiled-code.md` | `pylv_apply` |
 | Network streams; tag refnums; IVI on pylabview | `docs/network-streams.md`, `docs/aixml-backends.md` | — |

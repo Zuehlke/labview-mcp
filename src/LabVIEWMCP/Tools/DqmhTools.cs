@@ -70,8 +70,8 @@ internal sealed class DqmhTools(LvaiConnection connection)
         duplicate argument labels, an event name already used - is refused here by name first. The
         answer lists the files written with each VI's exec state and whether Main.vi is still
         executable. Works with DQMH 5/6 and 7.x (`dqmhGeneration`). What Delacor leaves for a person
-        is in `completionNeeded` - a frame's #CodeNeeded code (lvai_dqmh_place_handler), and on 7.x a
-        Broadcast's tester status string. docs/dqmh-scripting.md section 9c.
+        is in `completionNeeded` - a frame's #CodeNeeded code (lvai_dqmh_place_handler). On 7.x a
+        Broadcast's tester frame is finished here (`testerBroadcastFrame`). docs/dqmh-scripting.md section 9c.
         """)]
     public async Task<string> NewEvent(
         [Description("Module, e.g. 'Heater' or 'Heater.lvlib', matched case-insensitively")]
@@ -80,7 +80,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
         string eventName = "",
         [Description("""
             Arguments, the event's public contract: [{"name":"Channel","type":"string"},
-            {"name":"Gain","type":"double"}]; AIXML type names; [] for none.
+            {"name":"Gain","type":"double"}]; AIXML type names; [] for none. Any other key is refused.
             """)]
         string argumentsJson = "",
         [Description("Event type: Request, Broadcast, Request and Wait for Reply, or Round Trip")]
@@ -233,6 +233,9 @@ internal sealed class DqmhTools(LvaiConnection connection)
         if (typeIndex < 0)
             return Json.Error("badArguments", $"'{eventType}' is not a DQMH event type.",
                 new { eventName, eventType, accepted = EventTypes });
+        if ((UnknownArgumentKey(argumentsJson, "argumentsJson") ?? UnknownArgumentKey(replyArgumentsJson, "replyArgumentsJson"))
+            is { } unknown)
+            return Json.Error("badArguments", unknown, new { eventName, argumentsJson, replyArgumentsJson });
         if (ParseArguments(argumentsJson) is not { } arguments)
             return Json.Error("badArguments",
                 "argumentsJson must be a JSON array of {\"name\":…,\"type\":…} objects.",
@@ -269,6 +272,37 @@ internal sealed class DqmhTools(LvaiConnection connection)
     // ------------------------------------------------------------------ the arguments carrier
 
     internal readonly record struct Argument(string Name, string Type);
+
+    /// <summary>The keys an argument object takes.</summary>
+    internal static readonly string[] ArgumentKeys = ["name", "type"];
+
+    /// <summary>
+    /// The refusal of an argument key this tool does not read, or null. Until the gap report of
+    /// 2026-12-14 an unknown key was DROPPED in silence: `"ctl"` naming a typedef gave a plain
+    /// cluster field and a call that looked fine. A typedef argument is not bound by this tool.
+    /// </summary>
+    internal static string? UnknownArgumentKey(string? json, string arrayName)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonArray array) return null;
+            for (var i = 0; i < array.Count; i++)
+            {
+                if (array[i] is not JsonObject o) continue;
+                var key = o.Select(p => p.Key).FirstOrDefault(k => !ArgumentKeys.Contains(k, StringComparer.Ordinal));
+                if (key is null) continue;
+                return $"{arrayName}[{i}] carries \"{key}\", which this tool does not read: an argument is " +
+                       "{\"name\",\"type\"} and nothing else." + (key == "ctl"
+                           ? " A TYPEDEF argument is not supported: the field would be a plain copy of the type, " +
+                             "not bound to the .ctl. Give the plain AIXML type. Do not overwrite the argument " +
+                             "cluster with lvai_create_typedef: that drops it from the module's library."
+                           : "");
+            }
+        }
+        catch (JsonException) { }
+        return null;
+    }
 
     internal static List<Argument>? ParseArguments(string? json)
     {

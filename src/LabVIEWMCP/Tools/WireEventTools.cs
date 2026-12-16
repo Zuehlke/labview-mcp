@@ -63,7 +63,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
         SOURCE (`sourceFrom`): preferred, the structure's own Event Registration Refnum TUNNEL -
         author it in AIXML so the route survives regeneration; fallback, the Register For Events
         node (ONE assumed, count reported). Searched at any depth; with several Event Structures the
-        FIRST is wired (`eventStructuresFound`).
+        FIRST is wired (`eventStructuresFound`). A terminal wired already is left alone, and the VI
+        is saved only when a wire went in (`saved`).
         USER-EVENT FRAMES are finished too: their EventSpecs are written again after the wire exists
         and the VI rebuilt (`userEventStep`, `changed`), several frames by `dynIndex`. A VI whose
         frames all carry dynIndex 1 (an old generation) is refused - regenerate it. This bundle step
@@ -269,6 +270,13 @@ internal sealed class WireEventTools(LvaiConnection connection)
             // are strings (Flatten To XML) since then - see ParseFlag. The gate stays.
             var wired = outcome.Ok || endsAfter >= 3;
 
+            // WHETHER THE HELPER SAVED: only when it attempted a wire, left (the terminal was unwired)
+            // or right. Until the gap report of 2026-12-14 it connected and saved unconditionally,
+            // and on a DQMH Main.vi whose terminal was wired already that added a second source and
+            // a loop tunnel and saved a VI with 7 undirected tunnels while answering alreadyWired.
+            var saved = HelperSaved(wiredBefore, Flag(outputs, "right attempted"), found);
+            payload["saved"] = saved is null ? null : JsonValue.Create(saved);
+
             payload["rightSide"] = right.ToJson(
                 unregisterNodes: Number(outputs, "unregister nodes"),
                 wiredBefore: Flag(outputs, "right wired before"),
@@ -353,7 +361,14 @@ internal sealed class WireEventTools(LvaiConnection connection)
             // THE CLEAN-UP, our layout, on the finished VI - the end of the route that
             // lvai_generate_vi_with_events hands over to for user events, so the VI is cleaned up
             // whichever tool finishes it. After every pylabview rebuild above: it is a LabVIEW save.
-            if (payload["ok"]?.GetValue<bool>() == true)
+            // A NO-OP STAYS A NO-OP: nothing wired and the bundle step changed nothing, so the VI is
+            // left exactly as it was - no layout, no LabVIEW save.
+            var untouched = saved == false
+                && payload["userEventStep"]?["changed"]?.GetValue<bool>() is not true;
+            if (untouched)
+                payload["note"] = JsonValue.Create($"{payload["note"]?.GetValue<string>()} Nothing was " +
+                    "connected, so the VI was NOT saved and not laid out: it is as it was.");
+            if (payload["ok"]?.GetValue<bool>() == true && !untouched)
             {
                 var cleaned = await new DiagramCleanup(connection).RunAsync(
                     viPath, AixmlBackend.InEffect, timeoutSeconds, ct);
@@ -689,6 +704,21 @@ internal sealed class WireEventTools(LvaiConnection connection)
             }
         }
         return (result, uids);
+    }
+
+    /// <summary>
+    /// Whether the helper saved the VI: it does exactly when it attempted a wire - the left one,
+    /// on a terminal that was unwired, or the right one. Null when neither indicator came back.
+    /// </summary>
+    internal static bool? HelperSaved(bool? wiredBefore, bool? rightAttempted, bool? structureFound = null)
+    {
+        // no Event Structure reached - no project active (1055 on the first node), or none on the
+        // diagram - means nothing was wired, whatever the unread "wired before" says: PCTests,
+        // 2026-12-15, answered noActiveProject with saved true and the file's bytes unchanged
+        if (structureFound == false && rightAttempted != true) return false;
+        if (wiredBefore == false || rightAttempted == true) return true;
+        if (wiredBefore == true && rightAttempted == false) return false;
+        return null;
     }
 
     /// <summary>The sentence appended to the note when the bundle step changed the file.</summary>

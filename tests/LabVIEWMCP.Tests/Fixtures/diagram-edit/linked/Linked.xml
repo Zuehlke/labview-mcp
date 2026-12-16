@@ -1,0 +1,9 @@
+<VI _name="Linked.vi" description="Fixture: two Property Nodes LINKED to the Numeric control, in an error chain. The panel object counts them (hGrowNodeListLength 2); deleting one must count it down.">
+  <FreeLabel comment="Two nodes linked to Numeric" uid="4200" uid_parent="root"/>
+  <Control _name="Numeric" outputs="value:" type="double" uid="4201" uid_parent="root" value="0"/>
+  <Control _name="error in" conIdx="0" connection="required" outputs="value:4202.value" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="[false,0,]"/>
+  <Node _name="Property Node" fields="read+Visible" link="Numeric" type="{LV.Numeric}" inputs="error in (no error):4202.value" outputs="Visible:4210.v,error out:4210.error out" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Disabled" link="Numeric" type="{LV.Numeric}" inputs="error in (no error):4210.error out" outputs="Disabled:,error out:4211.error out" uid="4211" uid_parent="root"/>
+  <Indicator _name="Visible" inputs="value:4210.v" type="bool" uid="4220" uid_parent="root" value="false"/>
+  <Indicator _name="error out" conIdx="1" connection="recommended" inputs="value:4211.error out" type="cluster{bool.status,int32.code,string.source}" uid="4221" uid_parent="root" value="[false,0,]"/>
+</VI>

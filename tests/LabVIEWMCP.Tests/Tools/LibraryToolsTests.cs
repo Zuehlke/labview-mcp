@@ -202,6 +202,44 @@ public class LibraryToolsTests
             answer["detail"]!["foldersInLibrary"]!.AsArray().Select(f => f!.GetValue<string>()));
     }
 
+    /// <summary>
+    /// The gap report of 2026-12-14: a DQMH library holds `Requests` at its root AND under
+    /// `Public API`, and lvai_add_to_library put an item into the nested one in silence while
+    /// lvai_move_to_folder refused the same name. The fixture is a DQMH module's own .lvlib
+    /// (ATM_DQMH_Cold_10, Account Manager).
+    /// </summary>
+    [Fact]
+    public void ABareFolderNameTwoFoldersShareIsRefusedAndAPathPicksOne()
+    {
+        using var tree = new Tree();
+        var lib = Path.Combine(tree.Root, "Lib", "Account Manager.lvlib");
+        File.Copy(Infra.OwnerHousekeepingTests.Fixture("DQMH Account Manager.lvlib"), lib);
+        var deposit = Path.Combine(tree.Root, "Lib", "Deposit.vi");   // listed under Public API/Requests
+        File.WriteAllText(deposit, "not a real LabVIEW file");
+
+        var ambiguous = Add(lib, Items(tree.SpareClass), folder: "Requests");
+        Assert.Equal("folderAmbiguous", Kind(ambiguous));
+        var paths = ambiguous["detail"]!["folders"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+        Assert.Contains("Public API/Requests", paths);
+        Assert.Contains("Requests", paths);
+        Assert.Contains("Public API/Requests", ambiguous["error"]!.GetValue<string>());
+
+        // a path - nested, or the root's own with a leading slash - passes the folder guard: the
+        // already-there refusal comes after it
+        Assert.Equal("itemAlreadyInLibrary", Kind(Add(lib, Items(deposit), folder: "Public API/Requests")));
+        Assert.Equal("itemAlreadyInLibrary", Kind(Add(lib, Items(deposit), folder: "public api\\requests")));
+        Assert.Equal("itemAlreadyInLibrary", Kind(Add(lib, Items(deposit), folder: "/Requests")));
+        Assert.Equal("folderNotInLibrary", Kind(Add(lib, Items(deposit), folder: "Public API/Nope")));
+        Assert.Equal("badArguments", Kind(Add(lib, Items(deposit), folder: "Public API//Requests")));
+
+        // a CLASS always goes through LabVIEW: closing the project cannot help it, so the refusal
+        // names the route that does (2026-12-15, PCTests2's Jobs/Types beside Core/Types)
+        var shared = Add(lib, Items(tree.SpareClass), folder: "Public API/Requests");
+        Assert.Equal("folderPathNeedsFileRoute", Kind(shared));
+        Assert.Contains("lvai_move_to_folder", shared["error"]!.GetValue<string>());
+        Assert.DoesNotContain("call again", shared["error"]!.GetValue<string>());
+    }
+
     [Fact]
     public void AFolderThatExistsPassesTheGuard()
     {

@@ -184,18 +184,37 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     $"'{library}' could not be read as XML: {e.Message}", new { libraryPath = library });
             }
 
-            if (folder is { Length: > 0 } && !existing.HasFolder(folder))
-                return Json.Error("folderNotInLibrary",
-                    $"'{library}' has no virtual folder called '{folder}'. NI's AddItem would " +
-                    "silently put the item at the library ROOT instead, which is the one outcome " +
-                    "nobody would notice, so this is refused here.",
-                    new JsonObject
-                    {
-                        ["libraryPath"] = library,
-                        ["folder"] = folder,
-                        ["foldersInLibrary"] =
-                            new JsonArray([.. existing.Folders.Select(f => (JsonNode)f)]),
-                    });
+            // THE FOLDER, by name or by path (OwnerFolderSpec). A bare name two folders share is
+            // refused as lvai_move_to_folder refuses it: a DQMH library has `Requests` at its root
+            // and under `Public API`, and NI's helper put the item into one of them in silence
+            // (gap report 2026-12-14). `libraryFolderForHelper` is the name the LabVIEW route can use.
+            string? libraryFolderForHelper = null;
+            if (folder is { Length: > 0 })
+            {
+                if (OwnerFolderSpec.Segments(folder) is null)
+                    return Json.Error("badArguments",
+                        "folder carries a line break, leading/trailing blanks or an empty path segment.",
+                        new { folder });
+                var owner = OwnerFile.Read(library);
+                var named = OwnerFolderSpec.Matches(owner, folder);
+                var folderPaths = new JsonArray([.. OwnerFolderSpec.Paths(owner).Select(f => (JsonNode)f)]);
+                if (named.Count > 1)
+                    return FolderTools.FolderAmbiguous(library, folder, named, folderPaths);
+                if (named.Count == 0)
+                    return Json.Error("folderNotInLibrary",
+                        $"'{library}' has no virtual folder '{folder}'. NI's AddItem would silently put " +
+                        "the item at the library ROOT instead, which is the one outcome nobody would " +
+                        "notice, so this is refused here. Create it with lvai_move_to_folder, or name an " +
+                        "existing one - a nested folder by its path from the root.",
+                        new JsonObject
+                        {
+                            ["libraryPath"] = library,
+                            ["folder"] = folder,
+                            ["foldersInLibrary"] = folderPaths,
+                        });
+                folder = OwnerFolderSpec.IsPath(folder) ? OwnerFolderSpec.Canonical(named[0]) : named[0].Name;
+                libraryFolderForHelper = OwnerFolderSpec.IsPath(folder) ? OwnerFolderSpec.HelperName(owner, folder) : folder;
+            }
 
             foreach (var item in items)
                 if (existing.Holds(item))
@@ -252,6 +271,18 @@ internal sealed class LibraryTools(LvaiConnection connection)
 
             async Task<string> AddThroughLabViewAsync()
             {
+            // NI's helper finds a folder by NAME: a path whose leaf another folder shares is the
+            // file route's alone
+            if (folder is { Length: > 0 } && libraryFolderForHelper is null)
+                return Json.Error("folderPathNeedsFileRoute",
+                    $"'{folder}' ends in a folder name another folder of the library shares, and LabVIEW's " +
+                    "route finds a folder by NAME - so it cannot put the item there. Nothing was added." +
+                    (skipped is not null ? $" The file route did not take this add: {skipped["detail"]}." : "") +
+                    // a class never takes the file route, so closing the project cannot help it (2026-12-15)
+                    ((string?)skipped?["reason"] == "itemType"
+                        ? " Add it without `folder`, close the project, then move it there with lvai_move_to_folder."
+                        : " Close the project (LabVIEW must not hold the library) and call again without route=\"labview\"."),
+                    new JsonObject { ["libraryPath"] = library, ["folder"] = folder, ["fileRouteSkipped"] = skipped?.DeepClone() });
             // Another open project holding a library of this name makes AddItem answer 56003
             // (measured 2026-12-11): refused before LabVIEW is touched.
             if (projectPath is { Length: > 0 } && OpenProjects.Refusal(projectPath, library) is { } clash)
@@ -356,7 +387,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             foreach (var item in items)
             {
                 CallProgress.Item("add item", added.Count, items.Count, item.Name);
-                var inputs = HelperInputs(library, item.Name, item.Path, item.Type, folder, scopeCode);
+                var inputs = HelperInputs(library, item.Name, item.Path, item.Type, libraryFolderForHelper, scopeCode);
 
                 var answer = await new RunTools(connection).RunViAndReadValuesAsync(
                     helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
@@ -485,9 +516,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 // WHERE IT LANDED, not just that it is in there. NI's AddItem falls back to the
                 // root without saying so, and the up-front guard cannot see a folder that exists
                 // but does not take the item.
-                var elsewhere = folder is { Length: > 0 }
-                    ? items.Where(i => !string.Equals(
-                            after.PlacedIn(i.Name), folder, StringComparison.OrdinalIgnoreCase))
+                var placedOwner = folder is { Length: > 0 } ? OwnerFile.Read(library) : null;
+                var elsewhere = placedOwner is not null
+                    ? items.Where(i => placedOwner.ItemAt(i.Path) is not { } listed
+                                       || !OwnerFolderSpec.Holds(listed, folder!))
                         .Select(i => i.Name).ToArray()
                     : [];
 
@@ -838,7 +870,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
         `callersInThisLibrary` are the user's decision), ALSO when the caller leaves in the same call:
         the disconnect would leave the caller modified and raise a modal save dialog. A VI that
         CALLS a private member staying behind is refused too (`callsPrivateMembers`): it would
-        leave broken. A library-private VI becomes public. Classes and class members are refused.
+        leave broken. A library-private VI becomes public. A CLASS (`.lvclass`, in a call of its own)
+        leaves through LabVIEW: dropped from the library, listed at the project's target level, its
+        members and every caller the project lists saved with the new name; a caller the project
+        does not list is refused (`hasCallers`). docs/library-creation.md §12.
         """)]
     public async Task<string> RemoveFromLibraryAsync(
         [Description("Absolute path to the .lvlib the VIs leave")] string libraryPath,
@@ -873,9 +908,14 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 return Json.Error("badArguments", "viPaths was empty. Pass one absolute .vi path per line.");
             if (vis.FirstOrDefault(v => !File.Exists(v)) is { } absent)
                 return Json.Error("badArguments", $"No file at '{absent}'.", new { absent });
-            if (vis.FirstOrDefault(v => Path.GetExtension(v).ToLowerInvariant() is not (".vi" or ".ctl" or ".vim")) is { } other)
-                return Json.Error("badArguments", $"'{other}' is not a VI; only .vi, .ctl and .vim leave a library here.",
+            if (vis.FirstOrDefault(v => Path.GetExtension(v).ToLowerInvariant() is not (".vi" or ".ctl" or ".vim" or ".lvclass")) is { } other)
+                return Json.Error("badArguments", $"'{other}' is no VI and no class; only .vi, .ctl, .vim and .lvclass leave a library here.",
                     new { other });
+            var classes = vis.Where(v => v.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (classes.Count > 0 && classes.Count != vis.Count)
+                return Json.Error("badArguments",
+                    "Classes leave a library in a call of their own: pass the .lvclass files without VIs, or the VIs without classes.",
+                    new { classes });
 
             Existing existing;
             try { existing = ReadLibrary(library); }
@@ -890,6 +930,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
                         ["notListed"] = notListed,
                         ["itemsInLibrary"] = new JsonArray([.. existing.Names.Select(n => (JsonNode)n)]),
                     });
+
+            if (classes.Count > 0)
+                return await RemoveClassesAsync(library, classes, Path.GetFullPath(projectPath), removeEmptyFolders,
+                    existing, timeoutSeconds, ct);
 
             // A VI THAT OTHER FILES OF THE PROJECT CALL IS REFUSED, from the files, before LabVIEW.
             // Measured 2026-11-27 on LabVIEW 2026 (26.3.1): disconnecting `Level Alarm.vi`, which
@@ -1049,6 +1093,161 @@ internal sealed class LibraryTools(LvaiConnection connection)
             });
             }
         }));
+
+    internal const string ClassLeavesHelper = "lvai_class_leaves_library";
+
+    /// <summary>
+    /// CLASSES LEAVE A LIBRARY THROUGH LabVIEW (2026-12-15, docs/library-creation.md §12). Measured on
+    /// LabVIEW 2026 (26.3): <c>{LV.ProjectItem}</c> Move to My Computer answered error 1, AddItem of
+    /// the class while the library still held it 56002, and NI's DisconnectFromLibrary is not on
+    /// LVClassLibrary. What works: the class's LVClassLibrary Delete (the library drops it, the
+    /// file stays), My Computer AddItem, class and library saved - then every member and every
+    /// caller SAVED, because a relink sets no modification bit and a caller left unsaved keeps the
+    /// qualified name `Lib.lvlib:Class.lvclass` on disk. The class's ContainingLib properties go,
+    /// its qualified name becomes `Class.lvclass`, and its members and callers load executable.
+    /// A class's members are many files that change with it, so no file route was written.
+    /// </summary>
+    private async Task<string> RemoveClassesAsync(string library, List<string> classes, string project,
+        bool removeEmptyFolders, Existing existing, int timeoutSeconds, CancellationToken ct)
+    {
+        static JsonArray Array(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
+        var members = new List<string>();
+        foreach (var c in classes)
+        {
+            try { members.AddRange((LvFileAudit.ReadXml(c).Members ?? []).Select(Path.GetFullPath).Where(File.Exists)); }
+            catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException)
+            {
+                return Json.Error("classUnreadable", $"'{c}' could not be read: {e.Message}", new { lvclassPath = c });
+            }
+        }
+
+        // A MEMBER THAT CALLS A PRIVATE MEMBER STAYING BEHIND would leave broken, as a VI does.
+        if (PrivateCalleesBlockingRemoval(library, members, project) is { Count: > 0 } privateCallees)
+            return Json.Error("callsPrivateMembers",
+                "Members of the class(es) call PRIVATE members of this library that stay in it - `privateCallees` " +
+                "names them per member. Outside the library they may not, so the class would leave BROKEN. Nothing " +
+                "was changed. Take those members public first - the user's decision.",
+                new JsonObject { ["privateCallees"] = privateCallees });
+
+        // CALLERS ARE RELINKED BY LOADING AND SAVING THEM - only those the project lists. One the
+        // project does not list would keep the qualified name and load broken (callersLeftBroken
+        // on the add route, measured 2026-12-11): refused here before anything changes.
+        var scan = OutsideCallers(project, classes);
+        if (scan.NotInProject.Count > 0)
+            return Json.Error("hasCallers",
+                "VIs the project does not list call the class(es) or their members - `callers` names them. They " +
+                "would not be opened and saved, and keep the library-qualified name on disk, which loads broken. " +
+                "Nothing was changed. List them in the project first (lvai_add_vis_to_project) and call again.",
+                new JsonObject { ["callers"] = Array(scan.NotInProject) });
+
+        var helpers = new HousekeepingHelpers(connection);
+        var (leaveVi, _, failure) = await helpers.EnsureAsync(ClassLeavesHelper, timeoutSeconds, ct);
+        if (failure is not null) return failure;
+        var (saveVi, _, saveFailure) = await helpers.EnsureAsync(ClassMembershipTools.SaveHelper, timeoutSeconds, ct);
+        if (saveFailure is not null) return saveFailure;
+
+        var steps = new JsonArray();
+        var (opened, openFailure) = await helpers.OpenProjectAsync(project, timeoutSeconds, ct);
+        steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = opened?.DeepClone() });
+        if (openFailure is not null) return openFailure;
+        var toSave = scan.InProject.Concat(members).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (scan.InProject.Count > 0)
+            steps.Add(new JsonObject
+            {
+                ["step"] = "openCallers",
+                ["opened"] = await helpers.OpenThroughProjectAsync(scan.InProject, project, timeoutSeconds, ct),
+            });
+
+        var left = new List<string>();
+        var failed = new JsonArray();
+        foreach (var c in classes)
+        {
+            var (values, helperError) = await helpers.RunAsync(leaveVi!, new()
+            {
+                ["class path"] = c,
+                ["library path"] = library,
+                ["class name"] = Path.GetFileName(c),
+            }, timeoutSeconds, ct);
+            var stages = new[] { "open error", "remove error", "add error", "class save error", "library save error", "error out" };
+            var problem = values is null ? "the helper did not answer"
+                : HousekeepingHelpers.FirstFailure(values, stages) is { } f ? $"{f.Stage} {f.Code} {f.Source}" : null;
+            steps.Add(new JsonObject
+            {
+                ["step"] = "leaveLibrary", ["class"] = c, ["helperError"] = helperError,
+                ["qualifiedName"] = values is null ? null : HousekeepingHelpers.Scalar(values, "qualified name"),
+            });
+            if (problem is null) left.Add(c);
+            else failed.Add(new JsonObject { ["class"] = c, ["problem"] = problem });
+        }
+
+        var notSaved = new List<string>();
+        if (left.Count > 0 && toSave.Count > 0)
+        {
+            var (saved, saveError) = await helpers.RunAsync(saveVi!, new()
+            {
+                ["save listed"] = "true",
+                ["save paths"] = DqmhFrameTools.StringArrayXml("save paths", toSave),
+            }, timeoutSeconds, ct);
+            var lines = saved is null ? [] : ClassMembershipTools.ParseLines(HousekeepingHelpers.Strings(saved, "lines"));
+            var savedPaths = lines.Where(l => l.Saved && l.Code == 0).Select(l => l.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            notSaved = [.. toSave.Where(p => !savedPaths.Contains(p))];
+            steps.Add(new JsonObject { ["step"] = "saveMembersAndCallers", ["notSaved"] = Array(notSaved), ["helperError"] = saveError });
+        }
+        var closed = await new CloseTools(connection).CloseActiveProjectAsync(projectPath: project, ct: ct,
+            backend: BackendRoute.Current);
+        steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = Read(closed) });
+
+        // ONLY AFTER THE CLOSE: an emptied library folder goes by a text edit of the .lvlib.
+        var emptied = left.Select(c => existing.PlacedIn(Path.GetFileName(c))).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var foldersRemoved = removeEmptyFolders ? RemoveEmptyLibraryFolders(library, emptied) : [];
+
+        var after = ReadLibrary(library);
+        var stillListed = left.Where(after.Paths.Contains).ToList();
+        var stillClaims = left.Where(c => File.ReadAllText(c).Contains("Name=\"NI.Lib.ContainingLib\"", StringComparison.Ordinal)).ToList();
+        var projectLists = left.Where(c => ProjectLists(project, c)).ToList();
+        var ok = failed.Count == 0 && stillListed.Count == 0 && stillClaims.Count == 0 && notSaved.Count == 0
+                 && projectLists.Count == left.Count;
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = ok,
+            ["route"] = OwnerDescriptionTools.LabViewRoute,
+            ["libraryPath"] = library,
+            ["removed"] = Array(left.Except(stillListed).Except(stillClaims)),
+            ["failed"] = failed,
+            ["membersAndCallersSaved"] = Array(toSave.Except(notSaved)),
+            ["notSaved"] = Array(notSaved),
+            ["callersRelinked"] = Array(scan.InProject.Except(notSaved)),
+            ["protectedCallers"] = scan.Protected.Count > 0 ? Array(scan.Protected) : null,
+            ["emptyFoldersRemoved"] = Array(foldersRemoved),
+            ["verify"] = new JsonObject
+            {
+                ["stillListed"] = Array(stillListed),
+                ["stillClaimsLibrary"] = Array(stillClaims),
+                ["listedByProject"] = Array(projectLists),
+                ["source"] = "the saved .lvlib, the .lvclass files and the .lvproj, read from disk",
+            },
+            ["steps"] = steps,
+            ["note"] = ok
+                ? "Each class is loose now and listed at the project's target level; its members and callers were " +
+                  "saved with the new name. Read them with lvai_exec_state."
+                : "Read failed, notSaved and verify. A caller or member left unsaved keeps the library-qualified name on disk.",
+        });
+    }
+
+    /// <summary>Whether the project lists the file anywhere.</summary>
+    private static bool ProjectLists(string project, string file)
+    {
+        try
+        {
+            // A project URL is relative to the .lvproj FILE treated as a folder (`../Valve/V.lvclass`).
+            return XDocument.Load(project).Descendants("Item").Any(i => (string?)i.Attribute("URL") is { Length: > 0 } url
+                && !url.Contains('<')
+                && string.Equals(Path.GetFullPath(Path.Combine(project, url.Replace('/', '\\'))), Path.GetFullPath(file),
+                    StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception e) when (e is IOException or System.Xml.XmlException or ArgumentException) { return false; }
+    }
 
     internal const string RemoveRouteDescription = """
         Omit it: the FILE route - each VI and the library written with no LabVIEW (a pinned save

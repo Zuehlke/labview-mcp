@@ -104,7 +104,10 @@ internal static class ClassGeneology
                 names.Add(Encoding.Latin1.GetString(td, at + 1, td[at]));
                 at += 1 + td[at];
             }
-            if (names.Count != 2 || !string.Equals(names[0], classFile, StringComparison.OrdinalIgnoreCase))
+            // the class, then its control; a class inside a library has the library before both
+            // (PCTests, 2026-12-15: `PC Framework.lvlib`, `Message.lvclass`, ...). Until then only
+            // a two-name TypeDef was read, and a library's class was refused as notPrivateData
+            if (names.Count < 2 || !string.Equals(names[^2], classFile, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (td[at + 3] != ClusterCode)
                 throw new Refused("notPrivateData", "the class's TypeDef holds no cluster");
@@ -288,10 +291,36 @@ internal static class ClassGeneology
         // THE LAST entry, not an earlier one with the same version and fields: after the parent's
         // path only its few trailing bytes (19 on every class seen) may follow, never another entry
         var path = parent.IndexOf("PTH0"u8);
-        var tail = parent.Length - (path + 8 + U32(old, parentAt + path + 4));
-        if (tail is < 0 or > 32)
+        var tailAt = parentAt + path + 8 + U32(old, parentAt + path + 4);
+        if (!IsHistoryTail(old, tailAt))
             throw new Refused("geneologyUnread", "the entry for the class's fields is not the history's last");
         return (p, parentAt);
+    }
+
+    /// <summary>
+    /// The history's tail after the parent's path: 15 bytes, a u32 count, then that many
+    /// u32-length strings - the class's EARLIER qualified names. Measured 2026-12-15 on PCTests'
+    /// Message.lvclass, which had joined, left and joined PC Framework.lvlib: count 3,
+    /// `Message.lvclass`, `PC Framework.lvlib:Message.lvclass`, `Message.lvclass` (103 bytes).
+    /// A class never renamed has count 0 (19 bytes). Until then any tail over 32 bytes was taken
+    /// for another entry, and such a class was refused.
+    /// </summary>
+    internal static bool IsHistoryTail(byte[] b, int at)
+    {
+        const int Fixed = 15;
+        if (at < 0 || at + Fixed + 4 > b.Length) return false;
+        var p = at + Fixed;
+        var count = U32(b, p);
+        p += 4;
+        if (count is < 0 or > 64) return false;
+        for (var i = 0; i < count; i++)
+        {
+            if (p + 4 > b.Length) return false;
+            var n = U32(b, p);
+            if (n is < 1 or > 1024 || p + 4 + n > b.Length) return false;
+            p += 4 + n;
+        }
+        return p == b.Length;
     }
 
     private static byte[] AppendCore(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
@@ -331,6 +360,72 @@ internal static class ClassGeneology
         entry.ToArray().CopyTo(result, start);
         BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(countAt, 4), (uint)(count + 1));
         return result;
+    }
+
+    /// <summary>
+    /// The history with the entry LabVIEW appends when fields are DELETED (lvai_remove_class_field's
+    /// file route, docs/lvclass-creation.md §10j). Measured 2026-12-15 on LabVIEW 2026: Gain deleted
+    /// from Pump.lvclass (Gain, Speed, Rate at 1.0.0.1) gave 1.0.0.2 with one entry - the kept fields'
+    /// descriptors and the new TypeDef, the index map [1, 2] (each kept field's index in the OLD
+    /// entry) and the kept fields' default data, cut out of the old entry's
+    /// (Fixtures/remove-class-field). <paramref name="kept"/> names the old index of each field of
+    /// <paramref name="newCtl"/>, in order.
+    /// </summary>
+    public static byte[] AppendRemoved(byte[] old, byte[] oldCtl, byte[] newCtl, string classFile,
+                                       string oldVersion, string newVersion, IReadOnlyList<int> kept)
+    {
+        try
+        {
+            var (countAt, count, last, needleLength, oldTypes, oldLabels) = LastEntry(old, oldCtl, classFile, oldVersion);
+            const int flagAt = 8;
+            var (p, parentAt) = EntryEnd(old, last + needleLength, oldTypes, oldLabels.Count);
+            var parent = old[parentAt..];
+
+            // each old field's default data, sliced by its type
+            var slices = new List<byte[]>(oldLabels.Count);
+            var at = last + needleLength + 4 * oldLabels.Count;
+            foreach (var td in oldTypes.Take(oldLabels.Count))
+            {
+                var length = DataLength(td[3], old, at);
+                slices.Add(old[at..(at + length)]);
+                at += length;
+            }
+            if (at != p) throw new Refused("geneologyUnread", "the last entry's default data does not split into its fields");
+
+            var (newTypes, newLabels) = EntryTypes(newCtl, classFile);
+            if (newLabels.Count != kept.Count)
+                throw new Refused("composedFieldsDiffer", $"the new control has {newLabels.Count} fields, {kept.Count} were to be kept");
+            for (var i = 0; i < kept.Count; i++)
+            {
+                if (kept[i] < 0 || kept[i] >= oldLabels.Count)
+                    throw new Refused("composedFieldsDiffer", $"kept field {i} names no old field");
+                if (!newTypes[i].AsSpan().SequenceEqual(oldTypes[kept[i]]))
+                    throw new Refused("oldFieldsChanged", $"field '{newLabels[i]}' is not the same in the new control");
+            }
+
+            var start = Align(old.Length, 2);
+            var entry = new MemoryStream();
+            entry.Write(VersionBytes(newVersion));
+            entry.WriteByte(old[last + flagAt]);
+            WriteTypes(entry, newTypes);
+            var map = new byte[4 * kept.Count];
+            for (var i = 0; i < kept.Count; i++)
+                BinaryPrimitives.WriteInt32BigEndian(map.AsSpan(4 * i), kept[i]);
+            entry.Write(map);
+            foreach (var k in kept) entry.Write(slices[k]);
+            while ((start + entry.Length) % 4 != 0) entry.WriteByte(0);
+            entry.Write(parent);
+
+            var result = new byte[start + entry.Length];
+            old.CopyTo(result, 0);
+            entry.ToArray().CopyTo(result, start);
+            BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(countAt, 4), (uint)(count + 1));
+            return result;
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new Refused("geneologyUnread", "the class's history does not parse: " + e.Message);
+        }
     }
 
     /// <summary>u32 count, the descriptors, u16 1, u16 the TypeDef's (last) index, u32 field count.</summary>

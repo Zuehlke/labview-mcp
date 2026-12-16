@@ -486,6 +486,28 @@ def test_format(directory: str) -> None:
           "a warning, an integer, a unit text and a double with a unit pass", str(found))
 
 
+def test_label_visible(directory: str) -> None:
+    print("\n[4d2] labelVisible= on a Constant, and label= that is no attribute (2026-12-15)")
+    doc = (
+        '<VI _name="probe.vi" description="d">'
+        '<Constant _name="Gain" type="double" labelVisible="true" value="0"'
+        ' uid="4200" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="Offset" type="double" labelVisible="false" value="0"'
+        ' uid="4201" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="Bad" type="double" labelVisible="visible" value="0"'
+        ' uid="4202" uid_parent="root" outputs="value:"/>'
+        '<Constant _name="Old" type="double" label="visible" value="0"'
+        ' uid="4203" uid_parent="root" outputs="value:"/>'
+        "</VI>"
+    )
+    path = os.path.join(directory, "label-visible.xml")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(doc)
+    found = sorted((f.code, f.uid) for f in lint.lint_file(path) if f.code.startswith("label-"))
+    check(found == [("label-on-constant", "4203"), ("label-visible-unknown", "4202")],
+          "labelVisible true/false pass, another value is an error, label= on a Constant a warning", str(found))
+
+
 def test_window_trailer(directory: str) -> None:
     print("\n[4e] <?lvmcp window?> place, size, scroll bars and behavior (measured 2026-12-01)")
     body = ('<VI _name="probe.vi" description="d">'
@@ -889,6 +911,7 @@ def main() -> int:
         test_front_panel_state(directory)
         test_caption(directory)
         test_format(directory)
+        test_label_visible(directory)
         test_window_trailer(directory)
         test_escapes_and_required_outputs(directory)
         test_case_tunnel_completeness(directory)

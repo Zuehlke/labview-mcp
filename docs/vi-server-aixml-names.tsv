@@ -339,6 +339,7 @@ class	kind	name	files
 {LV.Knob}	property	Housing Colors:BG Color	1
 {LV.Knob}	property	Scale.Range:Minimum	1
 {LV.LVClassLibrary}	method	AddItemFromMemory	2
+{LV.LVClassLibrary}	method	Delete	1
 {LV.LVClassLibrary}	method	Get All Descendents	1
 {LV.LVClassLibrary}	method	HiliteInProjectWindow	3
 {LV.LVClassLibrary}	method	Save	9

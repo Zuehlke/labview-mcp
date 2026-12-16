@@ -1933,6 +1933,18 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
                     "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
                     f'format="{e.el.get("format")}" on a Constant: the composer writes a display format on a '
                     "front-panel Control or Indicator only and ignores it here. Remove it."))
+            # labelVisible= (aixml2vi.label_shown, 2026-12-15) - kept equal to AixmlCheck.CheckConstantLabel
+            shown = e.el.get("labelVisible")
+            if shown is not None and shown not in ("true", "false"):
+                findings.append(Finding(
+                    "error", "label-visible-unknown", e.uid, e.label(), e.path,
+                    f'labelVisible="{shown}" is not "true" or "false" - the composer refuses the whole '
+                    'document. labelVisible="true" keeps the label shown; omit it for the default (hidden).'))
+            if e.el.get("label") is not None:
+                findings.append(Finding(
+                    "warning", "label-on-constant", e.uid, e.label(), e.path,
+                    f'label="{e.el.get("label")}" on a Constant is no attribute of a Constant: the composer '
+                    'ignores it. The label\'s TEXT is _name; labelVisible="true" keeps it shown.'))
             continue
         # format= (aixml2vi.format_wanted): a conversion in it, and a numeric type - kept equal to
         # AixmlCheck.CheckDisplayFormat

@@ -3665,3 +3665,34 @@ the template's place (left 171 in a 543 px structure), so ended RIGHT of the nar
 
 Tests: `LayoutSelectorLabelTests` (fixtures `case-selector-labels-composed.txt`,
 `bare-event-structure-composed.txt`), `ComposerCaseSelectorLabelTests`.
+
+### 8v. A laid-out VI measured and drawn as it was before the layout, 2026-12-15
+
+`lvai_generate_vi` answered `planned` 873 x 579 and `diagramSize` 1030 x 799 for one test VI of
+PCTests3. The file was laid out; LabVIEW went on serving the copy it had loaded for the executability
+check, because the laid-out file had the same size (12410 bytes) and a write time seconds later. The
+rule, the measurements and the fix (`StaleLoads`) are in `docs/labview-state.md` §6.
+
+### 8w. Boxes as wide as the name in them; an In Place structure's inside, 2026-12-16
+
+**Symptom** (PCTests3, `Monitor Main.vi` and `Update State.vi`): a local variable read `Statu`, the
+label over a linked Property Node `Lo.`, and inside an In Place Element Structure the `Array Max &
+Min` stood under the Unbundle half.
+
+**Measured** on VIs LabVIEW saved: a local variable is its control's name + 24 px (45 of 45 in NI's
+examples), a global + 27 (10 of 10 in `vi.lib`); a linked Property Node's label is its text + 3 to
++ 11, + 6 most often; an In Place Unbundle / Bundle half is its longest field + 24, the Bundle By
+Name rule - LabVIEW widened the composed 37 px to 69 for `Message` on the first load, over the
+nodes placed beside it.
+
+**Now** the composer writes those widths (`fit_variable`, `label_width`, `_fit_pair_fields`) and
+keeps half a column gap between a pair and the contents. A VI composed before keeps its boxes until
+it is regenerated. The layout engine still moves an In Place, sequence or timed structure WHOLE;
+`lvai_generate_vi` names them at the top of its answer (`contentsNotLaidOut`), where `laidOut:
+true` was all it said. Test: `NodeWidthTests`.
+
+**A typedef cluster constant viewed as an icon is 38 x 38 px** - the `.ctl`'s 32 px icon and its
+frame (11 of 11 in 485 of LabVIEW's own VIs). `{LV.Constant}` `Replace`, which binds a `ctl=`
+constant, keeps the icon view and leaves the OPEN cluster's frame, 74 x 46 px for `Start State`, the
+icon in its corner. `lvbd_cluster_icons.py` now writes LabVIEW's box, so the plan lays out the icon;
+it counts in `clustersAsIcons`. An EXPANDED typedef instance is still left as it is.

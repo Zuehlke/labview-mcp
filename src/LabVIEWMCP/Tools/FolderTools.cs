@@ -27,8 +27,10 @@ namespace LabVIEWMcp.Tools;
 /// WHAT IS REFUSED BEFORE LABVIEW, from the file: a name that is not a member (the members are
 /// listed), the private data control, a property definition, an accessor INSIDE a property
 /// definition (moving it out would take it out of the property definition - not measured, so not
-/// offered), a folder, and a folder PATH such as <c>A/B</c>: the helper finds a folder by NAME
-/// with Get All Descendents and creates one at the root, so a path cannot be honoured soundly.
+/// offered), a folder, and a bare folder name two folders share. A folder PATH such as
+/// <c>Public API/Requests</c> is resolved from the owner's root (<see cref="OwnerFolderSpec"/>,
+/// since 2026-12-15; refused until then): the file route walks and creates it, the helper - which
+/// finds a folder by NAME with Get All Descendents - takes it only when its name is unique.
 /// </summary>
 [McpServerToolType]
 internal sealed class FolderTools(LvaiConnection connection)
@@ -43,25 +45,27 @@ internal sealed class FolderTools(LvaiConnection connection)
         Title = "Move class or library members into a virtual folder")]
     [Description("""
         Class: move members of ONE .lvclass or plain .lvlib into a virtual folder of that owner,
-        creating the folder at the owner's root if missing (createFolder). Only the owner file
+        creating the folder if missing (createFolder). `folder` is a bare NAME, unique in the owner,
+        or a PATH from its root ("Public API/Requests"; missing levels created). Only the owner file
         changes - no file moves, no rename, no relink.
         PRECONDITION: a project OPEN and ACTIVE (pass projectPath; else `noActiveProject`).
         REFUSED from the owner file before LabVIEW: a non-member (`members` lists them), the private
         data control, a Property Definition or an accessor inside one, a folder, mixed item types
-        in one call (VI, or LVClass in a library), a duplicated folder name, a missing folder with
-        createFolder=false, and a nested path ("A/B"). An item already there is skipped
-        (`alreadyThere`).
+        in one call (VI, or LVClass in a library), a bare name two folders share (`folderAmbiguous`
+        lists the paths), and a missing folder with createFolder=false. An item already there is
+        skipped (`alreadyThere`).
         ALL OR NOTHING: an item LabVIEW does not list, or unsaved changes in the owner, moves
         nothing (`itemsNotFoundByLabview` / `ownerHasUnsavedChanges`). Verified from the saved file:
         each item under the folder, no member lost, `otherFilesChanged` empty.
         ROUTE: by default the FILE is written with no LabVIEW (no project needed, a pinned save
         version kept; members and a new folder placed in name order as LabVIEW's save does) - unless
         LabVIEW holds the owner (a member VI in memory, or the active project lists it), then VI
-        Server as above. `route` answers which; "file" or "labview" forces one.
+        Server as above, which takes a path only when it names an existing folder whose name is
+        unique (`folderPathNeedsFileRoute`). `route` answers which; "file" or "labview" forces one.
         """)]
     public async Task<string> MoveToFolderAsync(
         [Description("Absolute path to the .lvclass or .lvlib")] string ownerPath,
-        [Description("Virtual folder name, e.g. \"Accessors\". A single name; nested paths are refused")]
+        [Description("Virtual folder: a name unique in the owner (\"Accessors\") or a path from its root (\"Public API/Requests\")")]
         string folder,
         [Description("""
             JSON array of member names, e.g. ["Read Name.vi","Set Name.vi"]; exact match first,
@@ -111,6 +115,19 @@ internal sealed class FolderTools(LvaiConnection connection)
                         new { ownerPath = owner.Path });
             }
 
+            // NI's helper finds a folder by NAME and creates a missing one in the root: a path goes
+            // through it only when it names an existing folder whose name is unique in the owner
+            var helperFolder = OwnerFolderSpec.IsPath(plan.Folder!)
+                ? OwnerFolderSpec.HelperName(owner, plan.Folder!) : plan.Folder!;
+            if (helperFolder is null)
+                return Json.Error("folderPathNeedsFileRoute",
+                    $"'{plan.Folder}' is a folder path that LabVIEW's route cannot honour: its helper finds a " +
+                    "folder by NAME and creates a missing one in the owner's root, and this path " +
+                    (plan.FolderExists ? "ends in a name another folder shares" : "does not exist yet") +
+                    ". Nothing was moved. The file route takes it: close the project (LabVIEW must not " +
+                    "hold the owner) and call again without route=\"labview\".",
+                    new { ownerPath = owner.Path, folder = plan.Folder });
+
             var helpers = new HousekeepingHelpers(connection);
             var steps = new JsonArray();
             var (helperVi, generated, failure) = await helpers.EnsureAsync(
@@ -129,7 +146,7 @@ internal sealed class FolderTools(LvaiConnection connection)
             var (values, helperError) = await helpers.RunAsync(helperVi!, new()
             {
                 ["owner path"] = owner.Path,
-                ["folder"] = plan.Folder!,
+                ["folder"] = helperFolder,
                 ["item names"] = DqmhFrameTools.StringArrayXml("item names", plan.ToMove),
                 ["item type"] = plan.ItemType!,
                 ["check unsaved"] = checkUnsaved ? "true" : "false",
@@ -172,12 +189,11 @@ internal sealed class FolderTools(LvaiConnection connection)
         {
             var item = saved.Item(name);
             placed[name] = item is null ? null : item.Folders.Count == 0 ? "(root)" : string.Join("/", item.Folders);
-            if (item is null || item.ParentType != "Folder"
-                || !string.Equals(item.ParentName, plan.Folder, StringComparison.Ordinal))
+            if (item is null || !OwnerFolderSpec.Holds(item, plan.Folder!))
                 notPlaced.Add(name);
         }
         var lost = owner.Items.Select(i => i.Name).Where(n => saved.Item(n) is null).ToList();
-        var verified = notPlaced.Count == 0 && lost.Count == 0 && saved.FoldersNamed(plan.Folder!).Count == 1;
+        var verified = notPlaced.Count == 0 && lost.Count == 0 && OwnerFolderSpec.Matches(saved, plan.Folder!).Count == 1;
         if (!verified) File.WriteAllBytes(path, original);
         return Json.Document(new JsonObject
         {
@@ -229,15 +245,9 @@ internal sealed class FolderTools(LvaiConnection connection)
             return Refuse(Json.Error("badArguments",
                 "folder is empty. Moving a member back to the owner's ROOT is not supported by this " +
                 "call - name a folder."));
-        if (folder.Contains('/') || folder.Contains('\\'))
-            return Refuse(Json.Error("folderPathNotSupported",
-                $"'{folder}' is a folder PATH. The helper finds a folder by NAME with Get All " +
-                "Descendents and creates a missing one at the owner's root, so a nested path cannot be " +
-                "honoured soundly. Name the folder itself; an existing nested folder is found by its " +
-                "name when that name is unique in the owner.", new { folder }));
-        if (folder.Contains('\n') || folder.Contains('\r') || folder != folder.Trim())
+        if (OwnerFolderSpec.Segments(folder) is null)
             return Refuse(Json.Error("badArguments",
-                "folder carries a line break or leading/trailing blanks.", new { folder }));
+                "folder carries a line break, leading/trailing blanks or an empty path segment.", new { folder }));
 
         List<string> wanted;
         try { wanted = ParseNames(itemNames); }
@@ -254,18 +264,17 @@ internal sealed class FolderTools(LvaiConnection connection)
                 new { ownerPath = path }));
         }
 
-        var named = owner.Folders
-            .Where(f => string.Equals(f.Name, folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        var named = OwnerFolderSpec.Matches(owner, folder);
         if (named.Count > 1)
-            return Refuse(Json.Error("folderAmbiguous",
-                $"'{Path.GetFileName(path)}' has {named.Count} folders named '{folder}' " +
-                $"({string.Join(", ", named.Select(f => f.Path))}). The helper finds a folder by name, " +
-                "so it could not tell which one you mean.", new { folders = Paths(owner) }));
+            return Refuse(FolderAmbiguous(path, folder, named, Paths(owner)));
         if (named.Count == 0 && !createFolder)
             return Refuse(Json.Error("folderNotInOwner",
-                $"'{Path.GetFileName(path)}' has no folder named '{folder}', and createFolder is false.",
+                $"'{Path.GetFileName(path)}' has no folder '{folder}', and createFolder is false.",
                 new { ownerPath = path, folder, folders = Paths(owner) }));
-        var folderName = named.Count == 1 ? named[0].Name : folder;
+        // the spelling the owner uses for an existing folder; a new one as asked, a path normalised
+        var folderName = named.Count == 1
+            ? (OwnerFolderSpec.IsPath(folder) ? OwnerFolderSpec.Canonical(named[0]) : named[0].Name)
+            : OwnerFolderSpec.IsPath(folder) ? OwnerFolderSpec.Canonical(folder) : folder;
 
         var toMove = new List<string>();
         var already = new List<string>();
@@ -292,8 +301,7 @@ internal sealed class FolderTools(LvaiConnection connection)
                     "nodes depend on; that is not measured, so it is not offered.",
                     new { item = item.Name, propertyDefinition = item.ParentName }));
 
-            if (item.ParentType == "Folder"
-                && string.Equals(item.ParentName, folderName, StringComparison.Ordinal))
+            if (OwnerFolderSpec.Holds(item, folderName))
             {
                 if (!already.Contains(item.Name)) already.Add(item.Name);
                 continue;
@@ -405,8 +413,7 @@ internal sealed class FolderTools(LvaiConnection connection)
                 var where = item is null ? null
                     : item.Folders.Count == 0 ? "(root)" : string.Join("/", item.Folders);
                 placed[name] = where;
-                if (item is null || item.ParentType != "Folder"
-                    || !string.Equals(item.ParentName, plan.Folder, StringComparison.Ordinal))
+                if (item is null || !OwnerFolderSpec.Holds(item, plan.Folder!))
                     notPlaced.Add(name);
             }
             lost = [.. ownerBefore.Items.Select(i => i.Name)
@@ -416,7 +423,7 @@ internal sealed class FolderTools(LvaiConnection connection)
         var changed = after.ChangedSince(before);
         var others = changed.Where(p => !string.Equals(p, path, StringComparison.OrdinalIgnoreCase)).ToList();
         var verified = saved is not null && notPlaced.Count == 0 && lost.Count == 0
-                       && saved.FoldersNamed(plan.Folder!).Count == 1;
+                       && OwnerFolderSpec.Matches(saved, plan.Folder!).Count == 1;
 
         return Json.Document(new JsonObject
         {
@@ -456,4 +463,16 @@ internal sealed class FolderTools(LvaiConnection connection)
                          .Select(i => i.Name));
 
     private static JsonArray Paths(OwnerFile owner) => Names(owner.Folders.Select(f => f.Path));
+
+    /// <summary>
+    /// The refusal of a bare folder name the owner holds more than once - the same answer from
+    /// lvai_move_to_folder and lvai_add_to_library, naming each path to choose from.
+    /// </summary>
+    internal static string FolderAmbiguous(string ownerPath, string folder, IReadOnlyList<OwnerFolder> named,
+                                           JsonArray folders) =>
+        Json.Error("folderAmbiguous",
+            $"'{Path.GetFileName(ownerPath)}' has {named.Count} folders named '{folder}' " +
+            $"({string.Join(", ", named.Select(f => f.Path))}). Name the one you mean by its PATH " +
+            $"from the owner's root, e.g. \"{named[^1].Path}\".",
+            new JsonObject { ["ownerPath"] = ownerPath, ["folder"] = folder, ["folders"] = folders });
 }

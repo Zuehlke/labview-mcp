@@ -1,0 +1,27 @@
+<VI _name="lvai_delete_class_field.vi" description="Deletes ONE field of a class's private data in place\3A Project\3AActive Project -&gt; Application -&gt; LVClass.Open -&gt; {LV.LVClassLibrary} Private Data Control -&gt; its panel's cluster -&gt; the element at Field Index -&gt; {LV.GObject} Delete\2C then Save.Instrument on the private data control (path unwired\2C so it is saved into the class) and {LV.LVClassLibrary} Save. Measured 2026-12-15 on LabVIEW 2026\3A the class version goes up one and the mutation history gains an entry that maps every kept field to its old index. Used by lvai_remove_class_field's LabVIEW route.">
+  <Control _name="class path" type="path" uid="4200" uid_parent="root" value="" outputs="value:4200.value"/>
+  <Control _name="error in" conIdx="11" connection="recommended" type="cluster{bool.status,int32.code,string.source}" uid="4206" uid_parent="root" value="[false,0,]" outputs="value:4206.value"/>
+  <Control _name="field index" type="string" uid="4201" uid_parent="root" value="0" outputs="value:4201.value"/>
+  <Node _name="Decimal String To Number" inputs="string:4201.value" outputs="number:4203.number" uid="4203" uid_parent="root"/>
+
+  <Node _name="Property Node" fields="read+Project\3AActive Project" type="{LV.Application}" inputs="error in (no error):4206.value" outputs="Project\3AActive Project:4210.proj,reference out:,error out:4210.error out" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Application" inputs="reference:4210.proj,error in (no error):4210.error out" outputs="Application:4211.app,reference out:,error out:4211.error out" type="{LV.Project}" uid="4211" uid_parent="root"/>
+  <Node _name="Invoke Node" inputs="reference:4211.app,error in (no error):4211.error out,Path:4200.value" outputs="reference out:,error out:4212.error out,LVClass.Open:4212.class" target="LVClass.Open" type="{LV.Application}" uid="4212" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Private Data Control" inputs="reference:4212.class,error in (no error):4212.error out" outputs="Private Data Control:4213.pdc,reference out:,error out:4213.error out" type="{LV.LVClassLibrary}" uid="4213" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Front Panel" inputs="reference:4213.pdc,error in (no error):4213.error out" outputs="Front Panel:4214.Panel,reference out:,error out:4214.error out" type="{LV.VI}" uid="4214" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Controls[]" inputs="reference:4214.Panel,error in (no error):4214.error out" outputs="Controls[]:4215.Controls,reference out:,error out:4215.error out" type="{LV.Panel}" uid="4215" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4215.Controls,index:" outputs="element:4216.element" uid="4216" uid_parent="root"/>
+  <Constant type="ref{LV.Cluster}" value="" outputs="value:4217.value" uid="4217" uid_parent="root"/>
+  <Node _name="To More Specific Class" inputs="reference:4216.element,error in:4215.error out,target class:4217.value" outputs="specific class reference:4218.cluster,error out:4218.error out" uid="4218" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Controls[]" inputs="reference:4218.cluster,error in (no error):4218.error out" outputs="Controls[]:4219.Controls,reference out:,error out:4219.error out" type="{LV.Cluster}" uid="4219" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4219.Controls,index:4203.number" outputs="element:4220.element" uid="4220" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Delete" type="{LV.GObject}" inputs="reference:4220.element,error in (no error):4219.error out" outputs="reference out:,error out:4221.error out" uid="4221" uid_parent="root"/>
+  <Node _name="Invoke Node" inputs="reference:4213.pdc,error in (no error):4221.error out,Path to saved file:,Save a Copy:,Without Diagram:" outputs="reference out:,error out:4222.error out" target="Save.Instrument" type="{LV.VI}" uid="4222" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Save" type="{LV.LVClassLibrary}" inputs="reference:4212.class,error in (no error):4222.error out" outputs="reference out:,error out:4223.error out" uid="4223" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4213.pdc,error in (no error):4223.error out" outputs="error out:4224.error out" uid="4224" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4212.class,error in (no error):4224.error out" outputs="error out:4225.error out" uid="4225" uid_parent="root"/>
+  <Indicator _name="change error" inputs="value:4221.error out" type="cluster{bool.status,int32.code,string.source}" uid="4231" uid_parent="root" value="[false,0,]"/>
+  <Indicator _name="save error" inputs="value:4223.error out" type="cluster{bool.status,int32.code,string.source}" uid="4232" uid_parent="root" value="[false,0,]"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" inputs="value:4225.error out" type="cluster{bool.status,int32.code,string.source}" uid="4230" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="Delete one private data field" uid="4300" uid_parent="root"/>
+</VI>

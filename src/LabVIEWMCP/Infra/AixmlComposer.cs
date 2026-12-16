@@ -152,6 +152,23 @@ internal static class AixmlComposer
     }
 
     /// <summary>
+    /// The composer's arguments for a node composed to be moved INTO an existing VI (lvai_insert_node,
+    /// heap_edit.py): parts, the LabVIEW context of <paramref name="viPath"/>, the caller's search
+    /// folders and the installation's project\ folder - what <see cref="ComposeAsync"/> passes, less
+    /// the release (the script writes the node in the edited file's own version) and the icon.
+    /// </summary>
+    internal static List<string> DonorArgs(Setup setup, string viPath, IEnumerable<string> searchFolders)
+    {
+        var context = LabViewContext.Resolve(viPath);
+        var args = new List<string> { "--parts", setup.PartsDirectory };
+        args.AddRange(ContextArgs(context));
+        foreach (var search in searchFolders) { args.Add("--search"); args.Add(search); }
+        foreach (var extra in ExtraSearch.Value ?? []) { args.Add("--search"); args.Add(extra); }
+        if (ProjectFolderOf(context.Root) is { } project) { args.Add("--search"); args.Add(project); }
+        return args;
+    }
+
+    /// <summary>
     /// AIXML -> VI. The VI is written source-only; the bundle is a temporary folder. A Call target
     /// is resolved in the VI's own folder first, then in <paramref name="searchFolders"/>.
     /// </summary>

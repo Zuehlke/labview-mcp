@@ -744,6 +744,12 @@ internal sealed class DqmhEventEditTools(LvaiConnection connection)
             (created, modified) = before.Diff(after);
             deleted = before.Deleted(after);
         }
+        var typedefCallers = projectPath is null ? null
+            : await headless.SaveStaleTypedefCallersAsync(projectPath, Path.GetDirectoryName(mainVi) ?? "",
+                created, modified, timeoutSeconds, ct);
+        if (typedefCallers?["saved"] is JsonArray { Count: > 0 } && before is not null
+            && DqmhHeadless.Snapshot.TakeOf(projectPath) is { } resaved)
+            (created, modified) = before.Diff(resaved);
         var mainExec = File.Exists(mainVi) ? await headless.ExecStateAsync(mainVi, timeoutSeconds, ct) : null;
         var testerExec = File.Exists(tester) ? await headless.ExecStateAsync(tester, timeoutSeconds, ct) : null;
         var adopted = DqmhHeadless.AdoptedHelpersOf(projectPath);
@@ -765,6 +771,7 @@ internal sealed class DqmhEventEditTools(LvaiConnection connection)
             ["modifiedFiles"] = DqmhHeadless.Array(modified),
             ["savedMembers"] = DqmhHeadless.Array(saved),
             ["unsavedMembers"] = DqmhHeadless.Array(unsaved),
+            ["typedefCallers"] = typedefCallers,
             ["librarySaved"] = librarySave,
             ["dialogsAnswered"] = dialogs,
             ["completionNeeded"] = CompletionList(action, mainExec, testerExec, module),

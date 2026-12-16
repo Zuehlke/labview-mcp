@@ -1877,3 +1877,20 @@ created by LabVIEW, project closed, members added by the FILE route), then `lvai
 route: "labview"` and the add, each opening the project again. The same close, after a LabVIEW
 restart and `lvai_add_to_class route: "labview"` on that project, did not crash. Cause not
 established; one occurrence. The files LabVIEW had saved before were intact and as expected.
+
+## LabVIEW ends with NO dump while loading a VI: an inconsistent heap (2026-12-15)
+
+Two VIs written by our in-place edits ended LabVIEW while it loaded them. Neither left a Windows
+crash dump or a line in the Application log, so `labviewHealth.lastCrash` names an OLDER dump.
+
+- **A dynamic dispatch call written without its `DyOM` link record.** NI's log was silent as well.
+- **A Property or Invoke Node deleted while the control's count of linked nodes stayed.** NI's
+  log names it: `fpsane.cpp(1140) : DWarn ... Fatal insanity (0x00000004) detected in '<VI>'`.
+
+The edit tools now check both before they write (`docs/in-place-edits.md` §14a, §15a). If such a
+load still ends LabVIEW, the edit tool answers `errorKind: labviewVanished`.
+
+**Diagnose:** read NI's log for `fpsane` (panel) or `Fatal insanity`. Then load the file ALONE in
+a fresh LabVIEW over ActiveX (`experiments/diagram-edit-sweep/load.ps1` with a one-line list):
+this reproduced the panel case within 2 s.
+

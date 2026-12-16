@@ -100,6 +100,13 @@ left to Replace (`typedefNotBound`) and the measurements are in `docs/aixml-refe
 pylabview the composer binds it in the file". `lvai_bind_typedef_constants` stays the route for an
 EXISTING VI.
 
+**A binding travels with the value (2026-12-15).** The composer wrote a dot LabVIEW does not draw where
+a bound constant reached the call through a shift register or a tunnel (PCTests2's and PCTests3's main
+VIs; `lvai_coercion_dots` answered 1 on the file route and 0 on `route: "labview"`). It remembered the
+binding for the constant's own wire only. Tunnels, shift registers, Feedback Nodes, sequence locals and
+the cluster through `Bundle By Name` now pass it on; an indexing tunnel does not, its type changes.
+A VI composed before keeps the false dot in its file until it is generated again or LabVIEW saves it.
+
 ### 3c. An EXISTING VI's constants are bound IN THE FILE (2026-12-06)
 
 `lvai_bind_typedef_constants` writes the bind into the file by default, with no LabVIEW and no

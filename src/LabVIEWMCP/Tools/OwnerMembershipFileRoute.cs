@@ -137,7 +137,7 @@ internal static class OwnerMembershipFileRoute
                 var listed = saved.ItemAt(item);
                 placed[Path.GetFileName(item)] = listed is null ? null
                     : listed.Folders.Count == 0 ? "(root)" : string.Join("/", listed.Folders);
-                if (listed is null || (request.Folder is not null && listed.ParentName != request.Folder))
+                if (listed is null || (request.Folder is not null && !OwnerFolderSpec.Holds(listed, request.Folder)))
                     problems.Add($"{Path.GetFileName(item)} is not listed where asked");
                 if (!ViFile.Owners(item).SequenceEqual(chain, StringComparer.OrdinalIgnoreCase))
                     problems.Add($"{Path.GetFileName(item)}'s LIBN does not name {string.Join(":", chain)}");

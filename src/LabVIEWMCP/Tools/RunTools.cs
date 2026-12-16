@@ -715,6 +715,10 @@ internal sealed class RunTools(LvaiConnection connection)
             return Json.Error("privateLibraryMember", PrivateMemberNote + " LabVIEW: " + e.Message,
                 new { viPath = full, via = "ActiveX" });
         }
+        catch (LabViewCom.ComException e) when (Busy(e.Message))
+        {
+            return Json.Error("viBusy", e.Message + " " + BusyNote, new { viPath = full, via = "ActiveX" });
+        }
         catch (LabViewCom.ComException e)
         {
             return Json.Error(e.Kind, e.Message, new { viPath = full, via = "ActiveX" });
@@ -1223,6 +1227,20 @@ internal sealed class RunTools(LvaiConnection connection)
     internal static bool OutOfScope(string message) =>
         message.Contains("out-of-scope VI", StringComparison.OrdinalIgnoreCase)
         || message.Contains("0x56E", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// LabVIEW's 0x3E8 (1000) for a VI that is running or RESERVED - a subVI of a caller that runs -
+    /// when it is asked to run. Two agents met it on Parse Sample.vi while a suite that calls it ran
+    /// (2026-12-15); the text named neither the cause nor that a retry helps.
+    /// </summary>
+    internal static bool Busy(string message) =>
+        message.Contains("0x3E8)", StringComparison.OrdinalIgnoreCase);
+
+    internal const string BusyNote =
+        "The VI is running, or RESERVED by a running caller (a test suite, an application, another " +
+        "agent's run): LabVIEW runs a VI once at a time. This run did not happen. Call again when the " +
+        "caller has ended. lvai_exec_state tells: 3 is reserved, and 0 is a BROKEN VI, which LabVIEW " +
+        "refuses with the same code.";
 
     internal const string PrivateMemberNote =
         "The VI is a PRIVATE member of its library, and LabVIEW opens no reference to a private VI " +

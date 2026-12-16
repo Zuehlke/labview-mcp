@@ -1631,3 +1631,17 @@ is still a connector pane (`needsLabviewSave`, §13), a type table holding a typ
 the hand-over reports one in a `CPC2` and that LabVIEW drops it on the way to a Control; not seen
 here, so refused rather than guessed. Test: `CtlKindFileRouteTests`, against LabVIEW's saves in
 `tests/LabVIEWMCP.Tests/Fixtures/typedef-file` and `Fixtures/ctl-kind`.
+
+## 16. Callers of a changed typedef - `lvai_resave_callers` (2026-12-15)
+
+After a typedef's element or an enum's item is removed (`lvai_create_typedef overwrite`), the
+callers stay EXECUTABLE - LabVIEW adapts them on load - but only in memory: on disk they embed the
+old type, and the reader reports `<?lvmcp typedef ... status="drift"?>` until something saves them
+(gap report 2026-12-14, item 6; no tool did). Measured on LabVIEW 2026 (26.3): `Mode.ctl`
+`uint16{A,B,C}` with `Uses Mode.vi` bound to it, the typedef rewritten as `uint16{A,B}` - the
+reader answered `drift`; `lvai_resave_callers` with the `.ctl` and the project (3 - 7 s) loaded the
+caller through the project and saved it - the reader's export then carried `uint16{A,B}` and no
+drift, and the caller was executable. The tool finds callers by PATH (`CallerScan`): only those
+the project lists are opened and saved; `notInProject` and `protected` (vi.lib, user.lib,
+instr.lib, LVAddons) are named, not touched. A caller whose wiring no longer fits is saved as
+LabVIEW loads it - read `lvai_exec_state` afterwards. It works for a changed subVI as well.

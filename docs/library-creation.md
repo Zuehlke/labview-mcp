@@ -94,7 +94,22 @@ PRIVATE. Existing code is not moved into or out of a library unasked.
   (`verify.scopeWrong`). Measured on `experiments\library-2026-11-11`: `Internal Helper.vi` came out
   with the property, `Public Api.vi` (no scope asked) without.
 - **Folders** come from `lvai_move_to_folder`, which handles a plain `.lvlib` and creates the folder
-  at the root - `lvai_add_to_library`'s `folder` refuses one that does not exist yet.
+  - `lvai_add_to_library`'s `folder` refuses one that does not exist yet.
+- **A folder is named by a unique NAME or by its PATH** (since 2026-12-15, docs/lvclass-creation.md
+  §10b): `"Public API/Requests"`, `"/Requests"` for the root's own. A bare name two folders share is
+  refused by both tools as `folderAmbiguous`. Until then `lvai_add_to_library` checked only that
+  SOME folder of that name existed: on a DQMH library (`Requests` at the root and under
+  `Public API`) the gap report of 2026-12-14 measured `folder: "Requests"` landing under
+  `Public API/Requests` in silence - NI's helper finds a folder by name, and the read-back compared
+  the parent's NAME only - while `lvai_move_to_folder` refused the same call. The read-back now
+  compares the item's whole folder path. LabVIEW's route takes a path only when its folder's name
+  is unique (`folderPathNeedsFileRoute`). A CLASS always goes through LabVIEW, so for a shared
+  folder name add it without `folder`, close the project, then `lvai_move_to_folder` with the path
+  (measured 2026-12-15 on PCTests2: `Jobs/Types` beside `Core/Types`); until that day the refusal
+  advised closing the project and calling again, which no class item can profit from.
+- **Joining a library resets a class's version and history** (measured the same day): four classes
+  at 1.0.0.1/1.0.0.2 came out of LabVIEW's add at 1.0.0.0. The first field change after it answers
+  `geneologyUnread` and goes through LabVIEW, correctly; from the second on the file route takes it.
 - After both, `lvai_exec_state` over the members: membership changes every member's qualified name.
 
 ## 5. Regenerating a library member keeps it a member (2026-11-21)
@@ -585,3 +600,30 @@ description, unchanged, through `lvai_set_class_description route=labview`): eve
 byte for byte, `LVVersion="20008000"` and no `NI.Lib.SourceVersion` kept - all but the icon, whose
 image LabVIEW re-encoded to the same 2 496 bytes in its own zlib stream (that build still
 compressed with .NET; the stored streams above came from this finding).
+
+## 12. A CLASS leaves a library - `lvai_remove_from_library` with `.lvclass` items (2026-12-15)
+
+Until this day `lvai_remove_from_library` refused a class ("only .vi, .ctl and .vim",
+`badArguments`; gap report 2026-12-14, item 6).
+
+**Measured on LabVIEW 2026 (26.3)** on `Fluid.lvlib` holding `Valve.lvclass` (one field, one
+accessor), with `App\Caller.vi` calling `Fluid.lvlib:Valve.lvclass:Read Opening.vi`:
+`{LV.ProjectItem}` Move of the class item to My Computer answered error 1; `AddItem` of the class
+on My Computer while the library held it 56002; `DisconnectFromLibrary` is not an LVClassLibrary
+method the composer has. What WORKS (`scripts/lvai_class_leaves_library.xml`): `LVClass.Open`,
+`{LV.LVClassLibrary}` Delete - the library drops the class, the file stays (the route LMock's
+removal uses) - My Computer `AddItem` with type `LVClass`, then class and library saved. The
+qualified name became `Valve.lvclass`, `NI.Lib.ContainingLib`/`ContainingLibPath` left the
+`.lvclass`, and the project lists the class at My Computer. A relink sets no modification bit:
+the member and the caller were saved explicitly (`lvai_save_modified_vis`, listed paths), and
+both loaded executable cold.
+
+**The tool** takes classes in a call of their own (a mix with VIs is `badArguments`): it refuses
+a class whose member calls a PRIVATE member staying behind (`callsPrivateMembers`, as for a VI)
+and a caller the project does not list (`hasCallers` - it would not be saved and keeps the
+qualified name), opens the project, loads every listed caller through it, runs the helper per
+class, saves members and callers, CLOSES the project and only then removes a library folder the
+call emptied. Verified from the files: the `.lvlib` no longer lists the class, the class names no
+containing library, the project lists it. Measured with the tool on a copy: 5.2 s, `Caller.vi`
+and `Read Opening.vi` executable. A class leaves through LabVIEW only: its members are many files
+that change with it, and no file route was written.

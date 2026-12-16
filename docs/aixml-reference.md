@@ -1641,7 +1641,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Close Reference` | `reference`, `error in (no error)` | `error out` |
 | `Build Path` | `base path`, `name or relative path` | `appended path` |
 | `Random Number (0-1)` | — | `number\3A 0 to 1` |
-| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — the arity does NOT expand from AIXML; use `Concatenate Strings` plus one converter per value | `resulting string`, `error out` |
+| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — on grpc the arity does NOT expand from AIXML (use `Concatenate Strings` plus one converter per value); on pylabview `input 2`, `input 3`, ... are composed (`%s (P%d)` with two inputs, run 2026-12-15); the reader exported the ONE-input form with Format Into File's terminal names until 2026-12-15, and the composer refused that export | `resulting string`, `error out` |
 | `Increment` | `x` | `x+1` |
 | `Unbundle / Bundle Elements` | `input cluster` (72/144) | `output cluster` (72/144) |
 | `Unbundle` | `cluster` | varies per instance (58 shapes) |
@@ -2960,7 +2960,8 @@ docs/custom-controls.md.
 
 **A TYPEDEF `.ctl` makes it a typedef INSTANCE, bound** - and a `<Constant>` takes `ctl=` too
 (since 2026-11-29; replaced on the diagram by its label with `scripts/lvbd_replace_constant.xml`,
-`{LV.Constant} Replace`). This is the AIXML way to place a typedef control, indicator or constant -
+`{LV.Constant} Replace`; at any depth since 2026-12-16 - one inside a loop or a frame answered 1055
+and stayed without its typedef until then). This is the AIXML way to place a typedef control, indicator or constant -
 an Actor Framework build (request of 2026-11-28) had concluded "AIXML cannot place a typedef
 instance" and carried 43 panes inline. Measured on LabVIEW 2026, read back with `pylv_extract`:
 
@@ -4050,9 +4051,20 @@ on some runs from the first constant on.
 
 On the pylabview backend the `tidyConstants` step no longer runs `lvbd_tidy_constants.xml`: the
 composer tidies every diagram constant while it writes the VI, and the step reports its line
-`constants tidied: H of N labels hidden, S strings as codes, A arrays sized` (`composed: true`).
+`constants tidied: H of N labels hidden, S strings as codes, A arrays sized, ...` (`composed: true`).
 No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `savingStepsSkipped`
 until that day). gRPC keeps the helper. `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
+
+**`labelVisible="true"` on a `<Constant>` keeps THAT constant's label shown** (2026-12-15): the
+tidy leaves its label as composed - inline, left of the value, LabVIEW's default place for a
+constant's label - and hides every other one; the report line counts it last (`L labels shown (labelVisible)`).
+`"false"` or no attribute is the default. Any other value is refused by the composer and named by
+`lvai_check_aixml` (`labelVisibleUnknown`); `label=` on a Constant is no attribute and only warned
+(`labelOnConstant`) - the gap report of 2026-12-14 wrote `label="visible"`, which the composer
+dropped in silence, and until this attribute the only switch was the server-wide
+`AIXML2VI_NO_TIDY`. Stripped on grpc and named in `frontPanelStateIgnored`. The reader
+writes it back for every constant whose label is shown (later the same day; until then an AIXML
+edit of such a VI hid the label again, found on PCTests2's queue-name constant).
 What LabVIEW's helper changes, measured file for file on 12 constant kinds and 7 arrays, and
 what the composer now writes:
 

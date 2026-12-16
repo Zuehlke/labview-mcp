@@ -90,4 +90,38 @@ public sealed class ClassGeneologyTests
     [InlineData("int8", "300")]
     public void Defaults_the_file_route_does_not_write_are_refused(string type, string literal) =>
         Assert.Equal("fieldDefault", Assert.Throws<ClassGeneology.Refused>(() => ClassGeneology.FlattenDefault(type, literal)).Kind);
+
+    [Fact]
+    public void A_class_in_a_library_has_its_private_data_read()
+    {
+        // PCTests, 2026-12-15: Message.lvclass in PC Framework.lvlib - the TypeDef names the
+        // library too, and the file route refused it as notPrivateData
+        var text = File.ReadAllText(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures",
+            "remove-class-field-inlib", "Message", "Message.lvclass"));
+        var (_, labels) = ClassGeneology.EntryTypes(Control(text), "Message.lvclass");
+        Assert.Equal(["Command", "Amount", "Priority", "Tag"], labels);
+    }
+
+    [Fact]
+    public void A_history_tail_listing_earlier_names_is_the_history_end()
+    {
+        // count 3 of earlier qualified names after the parent's path (PCTests, 2026-12-15); the
+        // tail check took anything over 32 bytes for another entry
+        byte[] Tail(params string[] names)
+        {
+            var b = new List<byte>(new byte[15]);
+            b.AddRange(BitConverter.GetBytes(names.Length).Reverse());
+            foreach (var n in names)
+            {
+                b.AddRange(BitConverter.GetBytes(n.Length).Reverse());
+                b.AddRange(System.Text.Encoding.ASCII.GetBytes(n));
+            }
+            return [.. b];
+        }
+        Assert.True(ClassGeneology.IsHistoryTail(Tail(), 0));
+        Assert.True(ClassGeneology.IsHistoryTail(
+            Tail("Message.lvclass", "PC Framework.lvlib:Message.lvclass", "Message.lvclass"), 0));
+        Assert.False(ClassGeneology.IsHistoryTail([.. Tail("A.lvclass"), 0, 0, 0, 1], 0));   // more follows
+        Assert.False(ClassGeneology.IsHistoryTail(Tail("A.lvclass")[..^2], 0));             // cut short
+    }
 }
