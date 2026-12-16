@@ -59,6 +59,13 @@ LabVIEW passed at every push and first failed in the release: v3.8.6 stopped on 
 **Run `run-tests.ps1` without the switch as well when a change touches LabVIEW itself**: the tests that
 use a running LabVIEW or an installed `vi.lib` skip in this mode, and nothing else runs them.
 
+**After a green suite the command line is smoke-tested** (`smoke-cli.ps1`, 2026-12-16): five calls of
+the built `LabVIEWMCP.exe` from PowerShell - list, describe, a call with an argument file, a refused
+argument, a VI generated. It checks the interface (flags, answer, exit codes), not the tools, takes
+seconds and needs no LabVIEW. GitHub does not run it: `release.yml` calls `run-tests.ps1` without
+this switch. The generation uses this checkout's `tools\pylabview\runtime` and is skipped, by name,
+where there is none. By hand: `powershell -ExecutionPolicy Bypass -File .githooks/smoke-cli.ps1`.
+
 It stops no MCP server: the clone has a build output of its own. What still differs from the runner:
 the .NET SDK and Windows version are this machine's. A test that needs LabVIEW's own files looks for
 them through `Support/InstalledLabView`, which finds nothing in this mode; six tests looked under
@@ -243,6 +250,7 @@ git config core.hooksPath   # -> .githooks
 |---|---|
 | `pre-push` | POSIX-sh entry point Git invokes; delegates to PowerShell |
 | `run-tests.ps1` | Resolves the tree under test **from git**, preflights the .NET SDK, stops a `bin/`-locking server, runs `dotnet test`, returns the result. `-ResolveOnly` prints the aim and exits without building. |
+| `smoke-cli.ps1` | Five calls of the built exe from the command line; run by the hook after the suite |
 
 The `pre-push` stub is forced to LF line endings via `.gitattributes`. Without that, `sh.exe`
 on Windows aborts with `bad interpreter: /bin/sh^M` and the hook silently never runs.

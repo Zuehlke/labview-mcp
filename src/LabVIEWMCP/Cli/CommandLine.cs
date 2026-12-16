@@ -54,6 +54,11 @@ internal static class CommandLine
         ["--fields"] = true,
         ["--parent"] = true,
         ["--aixml-backend"] = true,
+        ["--call"] = true,
+        ["--args"] = true,
+        ["--tools"] = true, // the query is optional; the value test below handles that
+        ["--describe-tool"] = true,
+        ["--brief"] = false,
     };
 
     /// <summary>
@@ -66,6 +71,15 @@ internal static class CommandLine
         LabVIEW MCP - exposes LabVIEW's private lvai.LVAI gRPC interface as MCP tools.
 
           LabVIEWMCP                        run as an MCP server over stdio (default)
+          LabVIEWMCP --call <tool>          run one tool once, with no MCP server, and print its
+                                            answer; --args <file.json> (or inline JSON, or - for
+                                            stdin) holds its arguments as one JSON object. Waits
+                                            for the work to end. Exit code 0 answered (the answer
+                                            says whether it worked), 1 the tool threw, 2 not
+                                            called. docs/cli-mode.md
+          LabVIEWMCP --tools [query]        list the tools --call can run
+          LabVIEWMCP --describe-tool <tool> one tool's description and arguments, as JSON
+          LabVIEWMCP --brief                the orchestrator brief a server hands its client
           LabVIEWMCP --selftest             probe every read-only RPC and print a verdict table
           LabVIEWMCP --dump-schema [file]   print/write the schema the running LabVIEW serves
           LabVIEWMCP --watch <monitor>      wait for inbound LabVIEW events, minutes at a time

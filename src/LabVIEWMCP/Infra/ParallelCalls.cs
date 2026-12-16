@@ -21,6 +21,9 @@ namespace LabVIEWMcp.Infra;
 /// THE WINDOW: an overlap seen in the last <see cref="Window"/> still counts, because an agent spends
 /// most of its time BETWEEN calls, thinking, where no in-flight count can see it. The remaining gap:
 /// agents that started but have not overlapped yet.
+///
+/// On the command line every call is a process, and <see cref="Shared"/> sees the calls of the others
+/// through <see cref="AcrossProcesses"/>: the same evidence, the same refusals.
 /// </summary>
 internal sealed class ParallelCalls(Func<DateTime> clock)
 {
@@ -81,6 +84,17 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
         "lvai_convert_vi_to_aixml", "lvai_convert_vis_to_aixml", "lvai_check_aixml",
     };
 
+    /// <summary>A later overlap seen by another process. Called under the gate.</summary>
+    private void Adopt()
+    {
+        if (!ReferenceEquals(this, Shared) || AcrossProcesses.LastOverlap() is not { } seen
+            || seen.AtUtc <= (_lastOverlap ?? DateTime.MinValue)) return;
+        _lastOverlap = seen.AtUtc;
+        _lastOverlapTools = seen.Tools;
+    }
+
+    private IReadOnlyList<string> Elsewhere() => ReferenceEquals(this, Shared) ? AcrossProcesses.InFlight() : [];
+
     private sealed class Uncounted : IDisposable
     {
         internal static readonly Uncounted Instance = new();
@@ -94,21 +108,26 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
         lock (_gate)
         {
             var id = ++_next;
-            if (_inFlight.Count > 0 &&
-                !(ReadOnly.Contains(tool) && _inFlight.Values.All(ReadOnly.Contains)))
+            // first into the list, then look: of two that start together at least one sees the other
+            var held = ReferenceEquals(this, Shared) ? AcrossProcesses.Enter(tool) : null;
+            var elsewhere = Elsewhere();
+            List<string> others = [.. _inFlight.Values, .. elsewhere];
+            if (others.Count > 0 && !(ReadOnly.Contains(tool) && others.All(ReadOnly.Contains)))
             {
                 _lastOverlap = clock();
-                _lastOverlapTools = [.. _inFlight.Values.Append(tool).Distinct().Order()];
+                _lastOverlapTools = [.. others.Append(tool).Distinct().Order()];
+                if (elsewhere.Count > 0) AcrossProcesses.Record(_lastOverlap.Value, _lastOverlapTools);
             }
             _inFlight[id] = tool;
-            return new Leave(this, id);
+            return new Leave(this, id, held);
         }
     }
 
-    private sealed class Leave(ParallelCalls owner, long id) : IDisposable
+    private sealed class Leave(ParallelCalls owner, long id, IDisposable? held) : IDisposable
     {
         public void Dispose()
         {
+            held?.Dispose();
             lock (owner._gate) owner._inFlight.Remove(id);
         }
     }
@@ -123,6 +142,8 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
         {
             var others = _inFlight.Values.ToList();
             others.Remove(tool);
+            others.AddRange(Elsewhere());
+            Adopt();
             if (others.Count > 0)
                 return $"{others.Count} other tool call(s) are running on this server right now " +
                        $"({string.Join(", ", others.Distinct().Order())}), so several agents share this " +
@@ -153,10 +174,12 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
     {
         lock (_gate)
         {
-            var others = _inFlight.Count - 1;
+            var elsewhere = Elsewhere();
+            Adopt();
+            var others = _inFlight.Count - 1 + elsewhere.Count;
             if (others > 0)
                 return $"{others} other tool call(s) are running on this server right now " +
-                       $"({string.Join(", ", _inFlight.Values.Distinct().Order())}), so several agents " +
+                       $"({string.Join(", ", _inFlight.Values.Concat(elsewhere).Distinct().Order())}), so several agents " +
                        "share this LabVIEW.";
             if (_lastOverlap is { } seen && clock() - seen < Window)
             {

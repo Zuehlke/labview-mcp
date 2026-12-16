@@ -16,8 +16,10 @@ If something does not work, see [troubleshooting.md](troubleshooting.md).
 
 - Windows, and the .NET 8 runtime. Building from source uses the installed .NET SDK, and the
   project targets `net8.0`.
-- **LabVIEW 2026 running**, with the AI feature active, since the server lives inside
-  `LabVIEW.exe`. Installing works with LabVIEW closed. Using the `lvai_*` tools does not.
+- **LabVIEW 2019 or newer**; 2015 to 2018 are experimental ([README](../../README.md#quickstart)).
+  Installing works with LabVIEW closed, and so do the lookups and the edits made in the file. Most
+  `lvai_*` tools need it running. NI's AI feature is needed only for its optional gRPC service,
+  which takes LabVIEW 2026 Q3.
 
 ## Install as a Claude Code plugin
 
@@ -32,7 +34,7 @@ claude plugin install labview-mcp@zuehlke-labview
 That gives you the MCP server, all eight LabVIEW agents (`labview-vi-generator`,
 `labview-vi-editor`, `labview-doc-generator`, `labview-class-generator`, `labview-dqmh-module`
 and one per unit-test framework), and the read-only tool allow-list, all wired up.
-The plugin is **Windows x64 only** and needs **LabVIEW 2026** — the same requirement as every
+The plugin is **Windows x64 only** and needs **LabVIEW 2019 or newer** — the same requirement as every
 other install route; on macOS or Linux the plugin installs but a session-start hook tells you
 the server cannot run there.
 
@@ -280,6 +282,9 @@ so they are worth a prompt. Add them if you are actively developing against the 
 
 Do **not** allow-list the whole server (`mcp__labview`) — that would wave through
 `lvai_run_vi_as_top_level` and `lvai_apply_aixml_to_vi` too.
+
+No MCP client at all? `LabVIEWMCP.exe --call <tool>` runs the same tools from a shell:
+[the command-line guide](cli.md).
 
 ### 7. Installing on another machine, binary only
 

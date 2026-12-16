@@ -27,7 +27,7 @@ os=$(uname -s 2>/dev/null || echo unknown)
 
 case "$os" in
     Darwin | Linux | *BSD* | SunOS)
-        emit "LabVIEW MCP requires Windows x64 with LabVIEW 2026 running. Its MCP server is a win-x64 binary that discovers LabVIEW.exe over a Windows-only local interface, so on ${os} the server will not start and no lvai_* tools will be available. The bundled agents and reference documents still load. Install this plugin on a Windows machine with LabVIEW 2026 to use it."
+        emit "LabVIEW MCP requires Windows x64 with LabVIEW 2019 or newer. Its MCP server is a win-x64 binary that discovers LabVIEW.exe over a Windows-only local interface, so on ${os} the server will not start and no lvai_* tools will be available. The bundled agents and reference documents still load. Install this plugin on a Windows machine with LabVIEW to use it."
         exit 0
         ;;
 esac

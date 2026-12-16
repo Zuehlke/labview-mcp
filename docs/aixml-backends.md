@@ -5063,3 +5063,19 @@ their own call target; four overlapping `lvai_vi_terminals` reads each answered 
 left no scratch file; a swap with `verify` answered `socketsLeft: 0`; a Caraya report left
 untouched (its time stamped ahead) answered `reportFresh: false`. The failing export itself was not
 provoked in LabVIEW; the unit tests drive it through the fake service.
+
+## Where NI's gRPC interface comes from
+
+`labview_grpc_server.dll`, shipped in the `lvai` LVAddon, is NI's open-source
+[grpc-labview](https://github.com/ni/grpc-labview). It is a *generic* gRPC server, which is why no
+`.proto` ships with it: the schema is registered from LabVIEW at runtime.
+
+That server has **gRPC server reflection** compiled in, so the schema was recovered by asking the
+running LabVIEW itself. The result is in
+[`Protos/lvai_grpc_interface.proto`](../src/LabVIEWMCP/Protos/lvai_grpc_interface.proto). It compiles
+with `protoc`, and its generated stubs return live data.
+
+`lvai_dump_schema` re-reads the schema from whatever LabVIEW is running, so you can catch drift
+instead of trusting this checked-in copy.
+
+This section stood in the README until 2026-12-16, when the README stopped describing the gRPC route.

@@ -816,6 +816,7 @@ document; `experiments/` does not ship.
 | What cold builds found | `docs/cold-build-*.md` | — |
 | Why a tool call failed with no detail | `docs/tool-argument-errors.md` | — |
 | Station check; crashes | `docs/aixml-backends.md`, `docs/labview-crash-signatures.md` | `pylv_status` (`labviewHealth`), `lvai_status` (`backend: "grpc"` for NI's service) |
+| The tools from a shell, one process per call (`--call`); what a later call needs goes through `SharedState`, never a static alone | `docs/cli-mode.md` | `LabVIEWMCP --call`, `--tools`, `--describe-tool`, `--brief` |
 | Releases and versions | `docs/release-versioning.md` | `LabVIEWMCP --version` |
 | A decimal-comma region: server, tests, helpers; the whole suite in another culture | `docs/culture-and-decimal-point.md` | `LABVIEWMCP_TEST_CULTURE` |
 | Files for an older LabVIEW: a project's pinned save version; `vi.lib` links the target lacks | `docs/save-version.md` | `saveVersionCheck` on every answer, `lvai_save_for_previous`, `lvai_describe_project`, `lvai_check_links` |
@@ -848,6 +849,7 @@ locks the exe), and after either command the `lvai_*` tools are gone until the c
 - THE PRE-PUSH HOOK TESTS AS GITHUB DOES (`run-tests.ps1 -AsOnGitHub`, the user's decision of
   2026-12-16): a fresh clone of HEAD, LabVIEW hidden - only `release.yml` tests on GitHub, no pull
   request does, and v3.8.6 failed there. Tests needing LabVIEW skip in it: run the command above too.
+  It ends with five calls of the built exe (`.githooks/smoke-cli.ps1`), which GitHub does not run.
 - `dotnet` needs the per-user SDK (`%USERPROFILE%\.dotnet`) first on `PATH`; the gate finds it.
 - **Never run `dotnet msbuild -t:Compile`** and never build to a redirected output path: both
   produce a DLL without embedded resources. Recovery: delete `obj`/`bin` of both projects and

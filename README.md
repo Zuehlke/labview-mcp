@@ -7,7 +7,7 @@
   <a href="https://github.com/Zuehlke/labview-mcp/releases"><img src="https://img.shields.io/github/downloads/Zuehlke/labview-mcp/total" alt="Downloads"></a>
   <a href="docs/README.md"><img src="https://img.shields.io/badge/docs-read-blue" alt="Documentation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Zuehlke/labview-mcp" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/LabVIEW-2020%2B-FFDB00" alt="LabVIEW 2020 or newer">
+  <img src="https://img.shields.io/badge/LabVIEW-2019%2B-FFDB00" alt="LabVIEW 2019 or newer">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D6" alt="Windows x64">
   <a href="https://discord.gg/labview"><img src="https://img.shields.io/badge/Discord-%23zuehlke--labview--mcp-5865F2?logo=discord&logoColor=white" alt="Discord: #zuehlke-labview-mcp on the LabVIEW server"></a>
 </p>
@@ -29,24 +29,17 @@
 > **Not affiliated with, endorsed by, or supported by NI or Emerson.** Nobody at NI asked for
 > this, nobody at NI owes you anything for it, and nobody at NI is on the hook when it misbehaves.
 >
-> **The plumbing is theirs, and it is public.** The server inside LabVIEW is
-> [ni/grpc-labview](https://github.com/ni/grpc-labview), NI's own open source, MIT licensed gRPC
-> stack. Nothing was cracked open to get here. It is a *generic* server, which is rather the
-> point: it serves whatever schema LabVIEW registers into it at runtime, and it ships with gRPC
-> reflection switched on so that a client can ask what that is. We asked. It answered.
->
-> **What it happens to be serving is another matter.** `lvai.LVAI` is not a published NI API.
-> No `.proto` in the install, no documentation, no version policy, and no promise that any of
-> these RPCs will still be there next quarter. NI's own repo already warns that generated names
-> are subject to change and that none of it is covered by NI Technical Support. Believe them.
-> They are being polite about it.
+> **It works in places NI does not document.** There is no published description of the `.vi` file
+> format. This server reads and writes it all the same, and drives LabVIEW through its ActiveX
+> server where a VI has to run. None of that is covered by NI Technical Support, and any LabVIEW
+> release may change what a VI file looks like inside.
 >
 > ### Therefore
 >
-> * **It will break, and probably on a Tuesday.** A LabVIEW update, a tweak to the AI feature, a
+> * **It will break, and probably on a Tuesday.** A LabVIEW update, a
 >   shifted comma in the AIXML dialect, a new .NET runtime, your MCP client developing opinions.
->   Any one of those is enough. After every LabVIEW upgrade, run `lvai_dump_schema` and find out
->   what moved while you were asleep.
+>   Any one of those is enough. After every LabVIEW upgrade, run `pylv_status` and generate one
+>   throwaway VI before you trust it with a real one.
 > * **When it breaks, it is not a LabVIEW bug.** Please do not open a ticket with NI about a tool
 >   NI did not write and cannot see. That burns an engineer's afternoon and gets you nowhere.
 >   Open an issue here instead, where somebody knows what actually happened.
@@ -70,7 +63,7 @@ A `.vi` is a binary file. You cannot grep it. A diff of two versions tells you o
 differ. No amount of clever prompting will get a language model to emit one. So the last few years
 of assistants writing everybody else's code politely skipped LabVIEW.
 
-LabVIEW MCP borrows the IDE's own hands. It drives a running LabVIEW, any version from 2020 (older  not tested) on, and exposes it over
+LabVIEW MCP borrows the IDE's own hands. It drives a running LabVIEW, any version from 2019 on, and exposes it over
 [MCP](https://modelcontextprotocol.io), so a VI becomes something an assistant can read as text and
 produce as text. Once it is connected:
 
@@ -89,8 +82,8 @@ thing can now ask for it.
 
 ## Under the hood
 
-Four processes, all of them yours, none of them on the internet. The assistant talks to a small
-local translator, and the translator talks to LabVIEW.
+The server and LabVIEW both run on your machine. The assistant talks to a small local translator.
+The translator reads and writes VI files itself, and asks LabVIEW when something has to run.
 
 ```
      YOU
@@ -110,24 +103,18 @@ local translator, and the translator talks to LabVIEW.
  │      the translator        │  the palette and example indexes, the VI Server catalogue.
  └──────┬──────────────┬──────┘
         │              │
-   ENGINE 1        ENGINE 2
-   lvai.LVAI       pylabview
-   gRPC/HTTP-2     bundled. It opens the .vi
-   on 127.0.0.1    container and rewrites it.
+   pylabview        ActiveX        LabVIEW's own automation interface. It attaches to the
+   bundled          (COM)          LabVIEW you have open: nothing to configure.
         │              │
-        ▼              │
- ┌────────────────┐    │   The port is picked when LabVIEW starts and rediscovered
- │  LabVIEW.exe   │    │   every session. You never configure it, and you cannot.
- │ ┌────────────┐ │    │
- │ │ lvai.LVAI  │ │    │   The gRPC server runs INSIDE LabVIEW: NI's own grpc-labview,
- │ │  service   │ │    │   loaded by the AI add-on. With LabVIEW closed, engine 1 is
- │ └────────────┘ │    │   unavailable, and engine 2 is what you have left.
- └───────┬────────┘    │
-         │             │
-         ▼             ▼
+        │              ▼
+        │     ┌────────────────┐
+        │     │  LabVIEW.exe   │   runs the VI, says whether it is executable,
+        │     └────────┬───────┘   draws it, and scripts classes and projects
+        │              │
+        ▼              ▼
     ┌─────────────────────┐
-    │     YourVI.vi       │  a real binary VI on disk, openable in the IDE,
-    └─────────────────────┘  indistinguishable from one you drew yourself
+    │     YourVI.vi       │  a real binary VI on disk, openable in the IDE
+    └─────────────────────┘
 ```
 
 ### One request, end to end
@@ -153,9 +140,7 @@ sequenceDiagram
     M-->>C: terminal names, wiring grammar (from a doc inside the DLL)
 
     C->>M: lvai_convert_vi_to_aixml, on a VI that resembles it
-    M->>L: ConvertVIToAIXML
-    L-->>M: AIXML
-    M-->>C: here is how NI wired theirs
+    M-->>C: here is how NI wired theirs (read from the file)
 
     Note over C: the model writes the AIXML
 
@@ -163,9 +148,9 @@ sequenceDiagram
     M-->>C: the faults LabVIEW would accept in silence
 
     C->>M: lvai_generate_vi
-    M->>L: ValidateAIXML
-    M->>L: ConvertAIXMLToVI
-    L->>D: writes YourVI.vi
+    M->>D: writes YourVI.vi and lays out its diagram
+    M->>L: is it executable?
+    L-->>M: yes
     M-->>C: saved, and here is the connector pane verdict
 
     C->>M: lvai_run_vi_and_read_values
@@ -176,9 +161,8 @@ sequenceDiagram
     C-->>You: here is your VI
 ```
 
-Four of those calls reach LabVIEW. The rest the server answers out of a disk cache or out of a
-document compiled into its own DLL, which is why a session feels brisk right up to the generate
-step and then stops to think.
+Only the last two calls reach LabVIEW. The rest the server answers from the files, from a disk cache
+or from a document compiled into its own DLL.
 
 Step 4 earns its place in there. Terminal names in AIXML are literal LabVIEW labels, and several of
 them are surprising: `Increment` is `x+1`, while `Greater?` is `x > y?` with the spaces. An
@@ -190,26 +174,16 @@ asking you about. Reads carry `readOnlyHint` and can be allow-listed. Writes car
 `destructiveHint` and prompt every time. The full loop, including the parts verification cannot
 see, is in [docs/guide/aixml-workflow.md](docs/guide/aixml-workflow.md).
 
-### Two engines, because one of them needs a licence
+### Files first, LabVIEW when something has to run
 
-Engine 1 needs LabVIEW running. Engine 2 needs nothing at all, not LabVIEW, not a licence, not even
-a Python install, because a bundled copy of
-**[pylabview](https://github.com/mefistotelis/pylabview)** takes the `.vi` container apart and puts
-it back together itself. It reaches everything AIXML has no words for: icons, front-panel layout,
-decorations, `.ctl` files, connector-pane patterns, and the diagram of a VI whose constructs
-LabVIEW's own generator flatly refuses to read.
-
-The two have separate jobs, and the dependency runs one way:
+Reading, writing and laying out a VI needs no running LabVIEW, not even a Python install, because a
+bundled copy of **[pylabview](https://github.com/mefistotelis/pylabview)** takes the `.vi` container
+apart and puts it back together. LabVIEW is asked for what only LabVIEW knows:
 
 | | |
 |---|---|
-| **AIXML**, via LabVIEW | **Creates and names.** The only way to author a VI from nothing at all. |
-| **pylabview** | **Edits and reads.** It changes what is already there, byte for byte. It cannot invent a node or a wire. |
-
-`pylv_route` picks between them per VI and tells you why. Which turns out to matter more than it
-sounds. Measured across 900 VIs of a production codebase, only **15 %** can be regenerated through
-AIXML at all. Seventy per cent call the project's own subVIs, which the generator rejects outright.
-When you are editing existing code, pylabview is the normal route and AIXML is the exception.
+| **From the files** | Read a VI as text, write one from text, lay out its diagram, change icons, constants and connector panes, search palettes and examples, audit saved code. |
+| **With LabVIEW running** | Run a VI and read its values, check whether it is executable, render its diagram, run unit tests, and create what LabVIEW's own project tools have to create, such as classes and DQMH modules. |
 
 ## Status: research-grade, and honest about it
 
@@ -217,8 +191,8 @@ This works, and it has never been near a production validation cycle. Everything
 repository was measured on a real installation, by its authors, on one station.
 
 What that means in practice: the writing tools overwrite a `.vi` without asking. Regenerating a VI
-throws away its diagram layout, its decorations and its icon. And the interface underneath is NI's
-private one, so a LabVIEW upgrade is a coin toss.
+throws away its diagram layout, its decorations and its icon. And the file format
+underneath is undocumented, so a LabVIEW upgrade is a coin toss.
 
 **Work on copies. Commit first.** Version control is the only undo there is.
 
@@ -228,12 +202,16 @@ load. Worth ten minutes before the first write.
 
 ## Quickstart
 
-**You need:** Windows x64, an MCP-capable AI client, and **LabVIEW 2020 or newer** (tested back
-to LabVIEW 2020). On LabVIEW 2026 Q3 the server can also use NI's own gRPC service; on older versions it works
-through the bundled pylabview engine and LabVIEW's ActiveX server instead, and picks that by itself.
-**LabVIEW 2019** works too (measured on 2019 19.0f2 32-bit for VIs that call no LabVIEW class;
-class-using VIs composed for 2019 were verified in LabVIEW 2026 only - see
-[docs/aixml-backends.md](docs/aixml-backends.md)).
+**You need:** Windows x64, an MCP-capable AI client, and **LabVIEW 2019 or newer**. No
+NI add-on and no AI subscription from NI is needed.
+
+| LabVIEW | Generated VIs |
+|---|---|
+| 2019 and newer | Supported. 2019 is the oldest version that has loaded and run them (19.0f2, 32-bit); 2019 files that use LabVIEW classes were checked in 2026 only. |
+| 2015 to 2018 | Experimental. The files are written for that version, but no LabVIEW that old has loaded one yet. |
+| before 2015 | Not supported. |
+
+What was measured is in [docs/aixml-backends.md](docs/aixml-backends.md).
 
 ### Installation, with any LLM
 
@@ -280,11 +258,30 @@ or take the manual route. If you are not using the plugin, or you are driving th
 other than Claude, then Codex, Copilot, Cursor, a local LLM and a binary-only install on a machine
 with no repository are all covered in [docs/guide/install.md](docs/guide/install.md).
 
+### Without an MCP server: the command line (CLI)
+
+If your client cannot run MCP servers but your agent can run shell commands, the same executable
+runs every tool directly, with the same answers:
+
+```powershell
+LabVIEWMCP.exe --tools "class field"                      # find a tool
+LabVIEWMCP.exe --describe-tool lvai_exec_state            # its arguments
+LabVIEWMCP.exe --call lvai_exec_state --args args.json    # run it; args.json holds one JSON object
+```
+
+**[The command-line guide](docs/guide/cli.md)** covers setup, the text to give your agent, a worked
+example and a comparison with the MCP server.
+
+It can do everything the server can. So if MCP servers are blocked by policy, ask whether this is
+allowed too, and do not allow-list `--call`: that would also allow the tools that overwrite files
+and run VIs. The `labview-*` agents do not work this way yet.
+
 ## Where to go next
 
 | I want to… | Read |
 |---|---|
 | install some other way | [docs/guide/install.md](docs/guide/install.md) |
+| use the tools from a shell, with no MCP server | [docs/guide/cli.md](docs/guide/cli.md) |
 | know what it can destroy before I let it | [docs/guide/safety.md](docs/guide/safety.md) |
 | see every tool, and which are safe to allow-list | [docs/guide/tools.md](docs/guide/tools.md) |
 | generate or edit a VI properly | [docs/guide/aixml-workflow.md](docs/guide/aixml-workflow.md) |
@@ -304,7 +301,7 @@ interface tooling, fifteen cold-build post-mortems, connector-pane tables.
 
 The `pylv_*` tools exist because of
 **[pylabview](https://github.com/mefistotelis/pylabview)**, and the debt is worth stating plainly.
-The hard part of this project's second engine was understanding LabVIEW's `RSRC` container and its
+The hard part of this project was understanding LabVIEW's `RSRC` container and its
 object heaps well enough to take a `.vi` apart and put it back together byte-for-byte, and that was
 already solved there, by other people, years ago. Nothing in this repository reverse-engineers a
 `.vi` file format. It reads one through their work.
@@ -347,23 +344,3 @@ measured corrections: polymorphic and global VIs, and relative owner paths.
 | Licence | MIT. The notice is in `src\LabVIEWMCP\Infra\LvFileAudit.cs` |
 | Ported from | `v0.2.0`, commit `280d621d0846f2307b2ab4325fdf60ab0b1f287c` (2026-11-20) |
 | Local changes | Ported, not vendored. Every deviation is listed in [`docs/offline-audit-evaluation.md`](docs/offline-audit-evaluation.md) |
-
-### NI's grpc-labview
-
-The `lvai.LVAI` transport is NI's own open-source
-[grpc-labview](https://github.com/ni/grpc-labview), which is what makes the interface reachable at
-all. The next section has the details.
-
-## Where the interface comes from
-
-`labview_grpc_server.dll`, shipped in the `lvai` LVAddon, is NI's open-source
-[grpc-labview](https://github.com/ni/grpc-labview). It is a *generic* gRPC server, which is why no
-`.proto` ships with it: the schema is registered from LabVIEW at runtime.
-
-That server has **gRPC server reflection** compiled in, so the schema was recovered by asking the
-running LabVIEW itself. The result is in
-[`Protos/lvai_grpc_interface.proto`](src/LabVIEWMCP/Protos/lvai_grpc_interface.proto). It compiles
-with `protoc`, and its generated stubs return live data.
-
-`lvai_dump_schema` re-reads the schema from whatever LabVIEW is running, so you can catch drift
-instead of trusting this checked-in copy.

@@ -11,6 +11,9 @@ namespace LabVIEWMcp.Infra;
 /// So every state of a file LabVIEW may have loaded through us is noted, and a file that now has
 /// the size of a noted state and a time too near to it gets its WRITE TIME moved on. The content is
 /// never touched. A file whose size changed is loaded again anyway and keeps its time.
+///
+/// The recent states are on disk too (<see cref="SharedState"/>) since 2026-12-16: LabVIEW remembers
+/// what ANOTHER process loaded just as well, and the command line edits and runs in two processes.
 /// </summary>
 internal static class StaleLoads
 {
@@ -22,6 +25,14 @@ internal static class StaleLoads
     private static readonly Dictionary<string, List<(long Size, DateTime Written)>> Noted =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private const string SharedName = "stale-loads";
+
+    /// <summary>A state written longer ago cannot be near a write that happens now.</summary>
+    private static readonly TimeSpan Shared = TimeSpan.FromMinutes(10);
+    private static DateTime _read;
+
+    internal sealed record Loaded(string Path, long Size, DateTime Written);
+
     /// <summary>LabVIEW may hold, or is about to load, this file as it is now. Settled first, so the
     /// state noted is the one LabVIEW gets.</summary>
     public static void Note(string? path)
@@ -29,12 +40,14 @@ internal static class StaleLoads
         if (Normal(path) is not { } full) return;
         lock (Gate)
         {
+            Adopt();
             Settle(full);
             if (State(full) is not { } now) return;
             if (!Noted.TryGetValue(full, out var states)) Noted[full] = states = [];
             if (states.Contains(now)) return;
             states.Add(now);
             if (states.Count > StatesKept) states.RemoveAt(0);
+            Share(new Loaded(full, now.Size, now.Written));
         }
     }
 
@@ -42,7 +55,37 @@ internal static class StaleLoads
     public static void SettleAll()
     {
         lock (Gate)
+        {
+            Adopt();
             foreach (var path in Noted.Keys) Settle(path);
+        }
+    }
+
+    /// <summary>The states other processes noted since this one last looked; a file stat when none did.</summary>
+    private static void Adopt()
+    {
+        var stamp = SharedState.Stamp(SharedName);
+        if (stamp == _read) return;
+        _read = stamp;
+        foreach (var s in SharedState.Read<List<Loaded>>(SharedName) ?? [])
+        {
+            if (!Noted.TryGetValue(s.Path, out var states)) Noted[s.Path] = states = [];
+            if (!states.Contains((s.Size, s.Written))) states.Add((s.Size, s.Written));
+        }
+    }
+
+    private static void Share(Loaded state)
+    {
+        var since = DateTime.UtcNow - Shared;
+        if (state.Written < since) return;
+        SharedState.Update<List<Loaded>>(SharedName, was =>
+            [.. (was ?? []).Where(s => s.Written >= since && s != state), state]);
+    }
+
+    /// <summary>For tests: forget what this process holds, as a new one would.</summary>
+    internal static void ForgetMemory()
+    {
+        lock (Gate) { Noted.Clear(); _read = default; }
     }
 
     private static void Settle(string full)

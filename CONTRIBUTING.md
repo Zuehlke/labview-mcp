@@ -58,6 +58,9 @@ dotnet run --project src/LabVIEWMCP -- --dump-schema schema.txt
 
 | Flag | Meaning |
 |---|---|
+| `--call <tool>` | run one tool with no MCP server and print its answer; `--args <file.json>` holds its arguments ([docs/cli-mode.md](docs/cli-mode.md)) |
+| `--tools [query]`, `--describe-tool <tool>` | list the tools, or print one with its arguments |
+| `--brief` | print the orchestrator brief a server hands its client |
 | `--selftest` | probe all read-only RPCs, print a table |
 | `--dump-schema [file]` | render the schema the running LabVIEW serves |
 | `--watch <monitor>` | wait for inbound LabVIEW events, minutes at a time |
@@ -104,6 +107,7 @@ rebuild with `refresh` after installing or upgrading LabVIEW or an add-on:
 | `palette-index-<hash>.json` | the palette-reachable VIs of 582 palette files | 150 ms scan, 90 ms cached |
 | `aixml\<hash>.xml` + `.json` | one AIXML export per **installation** VI, with a sidecar naming the source VI | 331 ms median per VI |
 | `lvai-version.json` | fingerprint of NI's AI add-on; a change drops the export cache at start-up | — |
+| `state\` | what one call leaves for a later one in another process (`Infra/SharedState.cs`) | same as a server restart |
 | `scratch\` | exports written only to be parsed, e.g. by `lvai_vi_terminals` | throwaway |
 
 **Not** in the cache: the generated helper VIs, which stay in `%TEMP%\LabVIEWMCP\helpers`. That is
@@ -408,6 +412,7 @@ src/LabVIEWMCP/
     PaletteTools.cs             which VIs a generated Call may legally target
   Cli/
     CommandLine.cs              flag parsing for the CLI side-modes
+    CallTool.cs                 --call: any tool once, through the server's own wrapper
     SelfTest.cs                 "what works on my machine"
     Watch.cs                    long monitor waits, outside the MCP timeout
     Diagram.cs                  save a VI's rendered block diagram as PNG
