@@ -22,8 +22,10 @@ import xml.etree.ElementTree as ET
 
 REPO = sys.argv.pop(1) if len(sys.argv) > 1 else os.getcwd()
 sys.path.insert(0, os.path.join(REPO, "scripts", "aixml-pylabview"))
+import aixml2vi  # noqa: E402
 import heap_edit  # noqa: E402
 import lvheap  # noqa: E402
+import resolve  # noqa: E402
 
 FIX = os.path.join(REPO, "tests", "LabVIEWMCP.Tests", "Fixtures", "diagram-edit")
 PARTS = os.path.join(REPO, "scripts", "aixml-pylabview", "parts")
@@ -455,6 +457,32 @@ class DynamicDispatch(Base):
 
 class Insert(Base):
     ARGS = ["--parts", PARTS]
+    # vi.lib's Clear Errors.vi as far as an insert needs it: the pane, with its own terminal names
+    CLEAR_ERRORS = """<VI _name="Clear Errors.vi" description="Stand-in for vi.lib's Clear Errors.vi.">
+  <Control _name="error in (no error)" conIdx="8" connection="recommended" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+  <Constant _name="none" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+  <Indicator _name="error out" conIdx="0" connection="recommended" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" inputs="value:4202.v" uid="4203" uid_parent="root"/>
+</VI>"""
+
+    def setUp(self):
+        """The GitHub runner has no LabVIEW, so no vi.lib: four inserts of Clear Errors.vi were
+        refused there and passed on every developer's machine (2026-12-16). Without an installation
+        a composed stand-in is found through --search; LABVIEW_ROOT, ProgramFiles and
+        ProgramW6432 naming an empty folder reproduce the runner."""
+        super().setUp()
+        found = resolve.Resolver().resolve("Clear Errors.vi", [])
+        if found and not found.get("error"):
+            return
+        folder = os.path.join(self.tmp, "vilib")
+        os.makedirs(folder)
+        source = os.path.join(folder, "Clear Errors.xml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(self.CLEAR_ERRORS)
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            code = aixml2vi.main(self.ARGS + [source, os.path.join(folder, "Clear Errors.vi")])
+        self.assertFalse(code, log.getvalue())
+        self.ARGS = self.ARGS + ["--search", folder]
 
     def test_an_inserted_call_wires_what_LabVIEW_wires_with_it(self):
         vi = self.copy("Chain.vi")
