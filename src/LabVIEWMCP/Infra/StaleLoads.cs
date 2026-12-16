@@ -106,6 +106,10 @@ internal static class StaleLoads
 
     private static (long Size, DateTime Written)? State(string full)
     {
+        // The list outlives the call that noted a file. One on a share only THAT call named was settled
+        // in it, and is neither opened nor reported by the next one (2026-12-16: the run of a local VI
+        // answered `networkPathsNotOpened` with a VI of two calls before).
+        if (!NetworkPaths.MayOpen(full)) return null;
         try
         {
             var file = File.Info(full);

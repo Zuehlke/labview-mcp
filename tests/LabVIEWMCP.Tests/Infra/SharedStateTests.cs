@@ -31,6 +31,26 @@ public sealed class SharedStateTests : IDisposable
         Assert.True(File.GetLastWriteTimeUtc(vi) - loaded > StaleLoads.Window);
     }
 
+    /// <summary>The network path was an earlier call's; this call named nothing of it (2026-12-16).</summary>
+    [Fact]
+    public void A_file_on_a_share_of_an_earlier_call_is_not_reported_by_the_next_one()
+    {
+        var earlier = new StaleLoads.Loaded(@"\\server.invalid\share\A.vi", 4, DateTime.UtcNow);
+        SharedState.Update<List<StaleLoads.Loaded>>("stale-loads", was => [.. was ?? [], earlier]);
+        try
+        {
+            StaleLoads.ForgetMemory();
+            NetworkPaths.Enter(null);
+            StaleLoads.SettleAll();
+            Assert.Empty(NetworkPaths.Refused());
+        }
+        finally
+        {
+            SharedState.Update<List<StaleLoads.Loaded>>("stale-loads", was => [.. (was ?? []).Where(l => l.Path != earlier.Path)]);
+            StaleLoads.ForgetMemory();
+        }
+    }
+
     [Fact]
     public void A_deferred_strip_is_taken_once_by_another_process()
     {
