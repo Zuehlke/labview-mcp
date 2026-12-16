@@ -448,7 +448,8 @@ A request to HANDLE a user event the VI already registers (a DQMH Main.vi subscr
 module's broadcast) adds ONE frame and regenerates nothing: `lvai_add_event_frame viPath=<abs .vi>
 events=["<Cluster>.<Event>"]` (several events into one frame; `afterFrame` 0-based; `structure`
 only when a refusal lists several). Refused by name with nothing edited: `eventNotRegistered`
-(registering a NEW source is not this tool's), `alreadyHandled`, `viInMemory` (close the project), `brokenBefore` (repair the VI first).
+(registering a NEW source is not this tool's), `alreadyHandled`, `viInMemory` (close the project), `brokenBefore` (repair the VI first),
+`filterWithNotify` (a `...?` event gets a frame of its own).
 The frame gets the Event Data Node; read `execState` and `useDefaultSet` in the answer and report
 them. pylabview backend only. docs/labview-vit-templates.md §5.
 

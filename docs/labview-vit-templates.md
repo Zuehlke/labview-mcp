@@ -1709,6 +1709,8 @@ that index IS `dynIndex` (`GetHandledEvents` answered 3 for Main's Show Panel fr
   `0x200000` on the `selTun` dco (issue #237), set IN THE FILE after LabVIEW's save
   (`pylv-event-frame.py usedefault`, `useDefaultSet`), so a VI LabVIEW holds is refused
   (`viInMemory`).
+- A filter event (its name ends with `?`) beside a notify event in one frame is refused
+  (`filterWithNotify`, 2026-12-16): LabVIEW allows no such frame, and the tool had saved one, broken.
 - A VI that is NOT EXECUTABLE before the call is refused (`brokenBefore`, since 2026-12-16; `allowBroken`
   edits it anyway): copies with unresolved subVIs had been edited and saved.
 - Refused with no edit: an event handled already (`alreadyHandled`, naming the frame - LabVIEW lets

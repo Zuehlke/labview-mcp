@@ -1587,6 +1587,8 @@ both handlers inside their frames with the error wire running through the Reques
 lists no such text among the frame's decorations, so the cause is not only the pattern - it
 was `^#CodeNeeded` and is `^#[A-Z_]*CodeNeeded` now, because `Match Pattern` has no groups and
 `^#(DQMH_)?CodeNeeded` would match neither spelling. Where 7.1 keeps that label is not measured.
+An agent's build of 2026-12-16 (`C:\Temp\DQMHAgentCheck`, one Request) reported the frame's label
+DELETED by the tool, so this does not hold for every frame; what decides it is not known.
 
 ### 9h-2. Module data in a message frame, and new data fields - measured 2026-11-12
 
@@ -1781,7 +1783,9 @@ a reply frame's `Merge Errors` in Main.vi (sections 9c, 9h), and the clean-up af
 **One thing is NEW in 7.x**: every Broadcast gives the API tester a frame whose `Format Into String`
 carries the `#DQMH_CodeNeeded` format string `Response Received - %s` with nothing wired to `%s`, so
 the TESTER is not executable after a Broadcast until broadcast data is wired there. The tools say so
-in `completionNeeded` rather than rewriting Delacor's placeholder.
+in `completionNeeded` rather than rewriting Delacor's placeholder. The same build of 2026-12-16 filled
+it with a throwaway VI Server helper (`Maximum` wired, the format `%g`): still no tool does that, nor
+deletes the `#DQMH_CodeNeeded` label a loose call leaves behind after `lvai_delete_node`.
 
 **Measured in the DQMH7 demo build of 2026-10-30** (a Singleton and a Cloneable, every event type, a
 helper loop each), two more 7.x placeholders, and a reporting gap they exposed:

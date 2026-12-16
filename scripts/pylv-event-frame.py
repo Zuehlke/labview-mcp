@@ -226,6 +226,15 @@ def plan(vi, events, after, structure_uid):
         every = [(e.get("control"), e["event"]) for e in control_events + vi_events]
         if len({r["registrationIndex"] for r in resolved}) != len(resolved) or len(set(every)) != len(every):
             fail("duplicateEvents", "An event is named twice.", events=resolved)
+        # LabVIEW: "Filter Events and Notify Events cannot share the same event handling case". Such a
+        # frame was added and saved, and left the VI broken (2026-12-16)
+        static = control_events + vi_events
+        filters = [e["name"] for e in static if e["event"].endswith("?")]
+        notify = [e["name"] for e in static if not e["event"].endswith("?")] + [r["name"] for r in resolved]
+        if filters and notify:
+            fail("filterWithNotify", "LabVIEW lets no frame handle a filter event (its name ends with `?`) "
+                 "beside a notify event: add one frame for %s and another, in its own call, for %s."
+                 % (", ".join(filters), ", ".join(notify)), filterEvents=filters, notifyEvents=notify)
         nframes = len(f["frames"])
         if after is None:
             after = nframes - 1

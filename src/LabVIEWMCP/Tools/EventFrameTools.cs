@@ -54,7 +54,8 @@ internal sealed class EventFrameTools(LvaiConnection connection)
         not inside a cluster, and its terminal stays where it is (read the new value from the Event
         Data Node's NewVal). Name each event as the frame selector does; a user event is `Cluster.Event` (`Account Manager Request
         Events.Stop Module`; a cluster of user events numbers its elements after itself), or by its
-        last segment when unique. Several events go into ONE frame. Refused by name, nothing
+        last segment when unique. Several events go into ONE frame, a filter event (`Panel Close?`)
+        never beside a notify event (`filterWithNotify`). Refused by name, nothing
         edited: an event not registered (`eventNotRegistered`, with what each structure carries), one
         handled already (`alreadyHandled`), several structures carrying them (`ambiguousStructure`:
         pass `structure`). Registering a NEW source is not this tool's.

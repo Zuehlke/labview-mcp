@@ -129,14 +129,22 @@ class FramePlan(unittest.TestCase):
 
     def test_a_front_panel_event_needs_no_registration(self):
         # refused as frontPanelEvent until 2026-12-16, told to register its source until 2026-12-15
-        p = plan(self.probe, ['"Count Seen": value change', "<This VI>: Panel Close?"])
+        p = plan(self.probe, ['"Count Seen": value change', "<This VI>: Panel Resize"])
         self.assertTrue(p["ok"], p)
         self.assertEqual([("Count Seen", "Value Change")], [(e["control"], e["event"]) for e in p["controlEvents"]])
-        self.assertEqual(["Panel Close?"], [e["event"] for e in p["viEvents"]])
+        self.assertEqual(["Panel Resize"], [e["event"] for e in p["viEvents"]])
         self.assertEqual([], p["events"])
         # its quotes are optional, as long as an event type follows
         p = plan(self.probe, ["Count Seen: Value Change"])
         self.assertEqual(1, len(p["controlEvents"]))
+
+    def test_a_filter_event_shares_no_frame_with_a_notify_event(self):
+        # this mix was planned as ok, saved, and broke the VI (2026-12-16)
+        p = plan(self.probe, ['"Count Seen": Value Change', "<This VI>: Panel Close?"])
+        self.assertEqual("filterWithNotify", p["error"])
+        self.assertEqual((["<This VI>: Panel Close?"], ['"Count Seen": Value Change']),
+                         (p["filterEvents"], p["notifyEvents"]))
+        self.assertTrue(plan(self.probe, ["<This VI>: Panel Close?"])["ok"])
 
     def test_a_front_panel_event_is_refused_by_name(self):
         p = plan(self.probe, ['"Sample": Value Change'])
