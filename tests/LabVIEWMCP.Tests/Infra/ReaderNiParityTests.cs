@@ -1,3 +1,4 @@
+using LabVIEWMcp.Tests.Support;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
 using Xunit;
@@ -22,8 +23,8 @@ public sealed class ReaderNiParityTests : IDisposable
     }
 
     private static string? Example(string relative) =>
-        Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "examples", relative))
                 .FirstOrDefault(File.Exists)
             : null;

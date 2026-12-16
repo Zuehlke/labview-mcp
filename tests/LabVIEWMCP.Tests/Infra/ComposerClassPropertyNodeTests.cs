@@ -29,7 +29,7 @@ public sealed class ComposerClassPropertyNodeTests
 
     private static bool SftpClassHere()
     {
-        const string ni = @"C:\Program Files (x86)\National Instruments";
+        var ni = InstalledLabView.Ni;
         return Directory.Exists(ni) && Directory.EnumerateDirectories(ni, "LabVIEW 20*").Any(d =>
             File.Exists(Path.Combine(d, "vi.lib", "net", "SFTP", "File Attributes", "File Attributes.lvclass")));
     }

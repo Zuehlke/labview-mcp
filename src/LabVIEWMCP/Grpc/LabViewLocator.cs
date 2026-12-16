@@ -35,7 +35,7 @@ internal static class LabViewLocator
     {
         try
         {
-            return Process.GetProcessesByName("LabVIEW");
+            return LabVIEWMcp.Infra.LabViewPresence.Processes();
         }
         catch
         {
@@ -47,6 +47,7 @@ internal static class LabViewLocator
     public static IReadOnlyList<LabViewInstall> Discover()
     {
         var found = new List<LabViewInstall>();
+        if (LabVIEWMcp.Infra.LabViewPresence.Hidden) return found;
 
         foreach (var root in ProgramFilesRoots())
         {

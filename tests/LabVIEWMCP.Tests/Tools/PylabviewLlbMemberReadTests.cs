@@ -19,12 +19,12 @@ namespace LabVIEWMcp.Tests.Tools;
 /// </summary>
 public sealed class PylabviewLlbMemberReadTests
 {
-    private const string DaqmxClearTask =
-        @"C:\Program Files\NI\LVAddons\nidaqmx\1\vi.lib\DAQmx\configure\task.llb\DAQmx Clear Task.vi";
+    private static readonly string DaqmxClearTask =
+        Path.Combine(InstalledLabView.Addons, @"nidaqmx\1\vi.lib\DAQmx\configure\task.llb\DAQmx Clear Task.vi");
 
     private static string? EasyXmlEscape() =>
-        Directory.Exists(@"C:\Program Files (x86)\National Instruments")
-            ? Directory.EnumerateDirectories(@"C:\Program Files (x86)\National Instruments", "LabVIEW 20*")
+        Directory.Exists(InstalledLabView.Ni)
+            ? Directory.EnumerateDirectories(InstalledLabView.Ni, "LabVIEW 20*")
                 .Select(d => Path.Combine(d, "vi.lib", "addons", "_JKI Toolkits", "EasyXML", "JKI_EasyXML.llb"))
                 .Where(File.Exists)
                 .Select(llb => Path.Combine(llb, "Escape-Unescape String for XML__JKI EasyXML.vi"))

@@ -761,7 +761,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
 
     private static bool LabViewRuns()
     {
-        var found = System.Diagnostics.Process.GetProcessesByName("LabVIEW");
+        var found = LabVIEWMcp.Infra.LabViewPresence.Processes();
         foreach (var p in found) p.Dispose();
         return found.Length > 0;
     }

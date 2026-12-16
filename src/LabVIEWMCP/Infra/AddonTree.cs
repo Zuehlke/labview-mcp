@@ -27,6 +27,7 @@ internal static class AddonTree
     /// </summary>
     public static string? DefaultRoot()
     {
+        if (LabViewPresence.Hidden) return null;
         foreach (var variable in new[] { "ProgramW6432", "ProgramFiles", "ProgramFiles(x86)" })
         {
             var programFiles = Environment.GetEnvironmentVariable(variable);

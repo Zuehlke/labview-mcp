@@ -217,7 +217,7 @@ public class ExternalExampleIndexTests
          .Select(r => Path.Combine(r!, "NI", "LVAddons"))
          .Where(Directory.Exists)
          .ToList();
-        if (roots.Count == 0) return;                 // no add-ons here; the suite must not need any
+        if (LabVIEWMcp.Infra.LabViewPresence.Hidden || roots.Count == 0) return; // no add-ons here; the suite must not need any
 
         var read = 0;
         foreach (var file in roots.SelectMany(r =>

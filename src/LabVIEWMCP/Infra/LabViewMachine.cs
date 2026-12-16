@@ -82,7 +82,7 @@ internal sealed class Win32LabViewMachine : ILabViewMachine
     {
         var found = new List<MachineProcess>();
         Process[] processes;
-        try { processes = Process.GetProcessesByName(name); }
+        try { processes = LabViewPresence.Hidden && name == "LabVIEW" ? [] : Process.GetProcessesByName(name); }
         catch (Exception failure) when (failure is InvalidOperationException or PlatformNotSupportedException)
         {
             return found;

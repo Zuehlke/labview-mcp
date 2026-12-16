@@ -1,3 +1,4 @@
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Infra;
 using Xunit;
 
@@ -58,7 +59,7 @@ public sealed class ComposerOlderReleaseTests : IDisposable
     /// </summary>
     private static bool ActorFrameworkInstalled() =>
         new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles }
-            .Select(f => Path.Combine(Environment.GetFolderPath(f), "National Instruments"))
+            .Select(f => Path.Combine(InstalledLabView.ProgramFiles(f), "National Instruments"))
             .Where(Directory.Exists)
             .SelectMany(ni => Directory.EnumerateDirectories(ni, "LabVIEW 20*"))
             .Any(lv => File.Exists(Path.Combine(lv, "vi.lib", "ActorFramework", "Actor", "Actor.lvclass")));

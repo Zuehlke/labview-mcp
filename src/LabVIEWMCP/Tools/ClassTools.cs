@@ -2995,7 +2995,7 @@ internal sealed class ClassTools(LvaiConnection connection)
     {
         try
         {
-            var youngest = System.Diagnostics.Process.GetProcessesByName("LabVIEW")
+            var youngest = LabVIEWMcp.Infra.LabViewPresence.Processes()
                 .Select(p => { try { return (DateTime?)p.StartTime; } catch { return null; } })
                 .Where(t => t is not null)
                 .Max();

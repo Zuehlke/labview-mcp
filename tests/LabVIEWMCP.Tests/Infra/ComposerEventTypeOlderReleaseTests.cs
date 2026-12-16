@@ -71,7 +71,7 @@ public sealed class ComposerEventTypeOlderReleaseTests : IDisposable
     /// <summary>The installed `lveventtype.ctl` (inside `event_ctls.llb`), or null.</summary>
     private static string? EventTypeCtl() =>
         new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles }
-            .Select(f => Path.Combine(Environment.GetFolderPath(f), "National Instruments"))
+            .Select(f => Path.Combine(InstalledLabView.ProgramFiles(f), "National Instruments"))
             .Where(Directory.Exists)
             .SelectMany(ni => Directory.EnumerateDirectories(ni, "LabVIEW 2026"))
             .Select(lv => Path.Combine(lv, "vi.lib", "event_ctls.llb"))

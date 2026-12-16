@@ -609,7 +609,7 @@ internal sealed class StatusTools(LvaiConnection connection)
     {
         try
         {
-            var youngest = Process.GetProcessesByName("LabVIEW")
+            var youngest = LabVIEWMcp.Infra.LabViewPresence.Processes()
                 .Where(p => pid is null || p.Id == pid)
                 .Select(p => { try { return (DateTime?)p.StartTime; } catch { return null; } })
                 .Where(t => t is not null)

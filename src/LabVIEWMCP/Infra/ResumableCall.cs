@@ -263,7 +263,7 @@ internal static class ResumableCall
         try
         {
             DateTimeOffset? newest = null;
-            foreach (var p in Process.GetProcessesByName("LabVIEW"))
+            foreach (var p in LabVIEWMcp.Infra.LabViewPresence.Processes())
                 using (p)
                     try
                     {

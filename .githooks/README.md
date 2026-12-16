@@ -5,10 +5,10 @@ Versioned Git hooks for this repo.
 ## What it does
 
 `pre-push` runs the test suite before every push and **rejects the push unless all tests
-pass**. The suite needs no LabVIEW, no hardware and no network, and finishes in about ten
-seconds, so the gate is cheap.
+pass**. The suite needs no LabVIEW, no hardware and no network, and takes about
+twelve minutes (2026-12-16; "about ten seconds" when this was written).
 
-Before testing it **stops an MCP server running from this tree's own build output**
+Before testing, a run WITHOUT `-AsOnGitHub` **stops an MCP server running from this tree's own build output**
 (`src\LabVIEWMCP\bin`). It has to: there is a single configuration and a single artifact (README
 section 3), and `dotnet test` rebuilds the main project as a dependency — into the very file the
 running server holds open. Without the stop the build fails with `MSB3027`, but only when the
@@ -40,6 +40,29 @@ fail it - `SignalLatchedTests.A_latched_button_is_pressed_and_a_path_is_set` blo
 2026-11-24 while a LabVIEW project was open. The gate runs `dotnet test --filter
 "Category!=Interactive"`; `run-tests.ps1 -IncludeInteractive` runs them too, by hand, with the
 keyboard left alone.
+
+## As on GitHub: `-AsOnGitHub`
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .githooks/run-tests.ps1 -AsOnGitHub
+```
+
+**This is how the `pre-push` hook runs the suite** since 2026-12-16 (the user's decision). The only
+workflow that tests is `release.yml`, on a `v*` tag - not a pull request - so a test that needs
+LabVIEW passed at every push and first failed in the release: v3.8.6 stopped on four tests that called
+`Clear Errors.vi` from `vi.lib`. The run tests a fresh one-commit clone of HEAD (uncommitted changes are named and NOT tested) with
+
+- no LabVIEW: `LABVIEWMCP_HIDE_LABVIEW=1` hides installations, add-ons and running processes from
+  the server (`LabViewPresence`) and from `resolve.py`;
+- an empty export cache, no settings file, and culture en-US.
+
+**Run `run-tests.ps1` without the switch as well when a change touches LabVIEW itself**: the tests that
+use a running LabVIEW or an installed `vi.lib` skip in this mode, and nothing else runs them.
+
+It stops no MCP server: the clone has a build output of its own. What still differs from the runner:
+the .NET SDK and Windows version are this machine's. A test that needs LabVIEW's own files looks for
+them through `Support/InstalledLabView`, which finds nothing in this mode; six tests looked under
+`C:\Program Files` directly and failed the first such run (`LabViewPresenceTests` keeps it so).
 
 ## Which working tree it tests
 
