@@ -13,6 +13,9 @@ namespace LabVIEWMcp.Infra;
 /// The sweep must not remove empty folders in general - a user may keep one on purpose - so
 /// only a folder whose every entry was one of the items a library call just took over is
 /// recorded here, and only that folder, still empty in the saved file, is removed.
+///
+/// On disk too (<see cref="SharedState"/>) since 2026-12-16, for a day: the library call and the
+/// close that sweeps may be two processes.
 /// </summary>
 internal static class ProjectFolderLedger
 {
@@ -36,6 +39,7 @@ internal static class ProjectFolderLedger
     internal static IReadOnlyList<string> Record(string projectPath, IEnumerable<string> itemPaths)
     {
         var full = Path.GetFullPath(projectPath);
+        Adopt(full);
         var taken = TakenOver.GetOrAdd(full, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         HashSet<string> items;
         lock (taken)
@@ -59,11 +63,49 @@ internal static class ProjectFolderLedger
         }
         catch (Exception e) when (e is IOException or System.Xml.XmlException or UnauthorizedAccessException)
         {
+            Share(full, items, found);
             return found;
         }
         if (found.Count > 0)
             Recorded.AddOrUpdate(full, _ => [.. found], (_, set) => { lock (set) set.UnionWith(found); return set; });
+        Share(full, items, found);
         return found;
+    }
+
+    private const string SharedName = "project-folders";
+
+    internal sealed record Entry(string Project, string[] TakenOver, string[] Folders, DateTime AtUtc);
+
+    /// <summary>What another process recorded for this project, into this one's records.</summary>
+    private static void Adopt(string full)
+    {
+        if (Fresh(SharedState.Read<List<Entry>>(SharedName)).FirstOrDefault(e => Same(e.Project, full)) is not { } entry) return;
+        var taken = TakenOver.GetOrAdd(full, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        lock (taken) taken.UnionWith(entry.TakenOver);
+        if (entry.Folders.Length > 0)
+            Recorded.AddOrUpdate(full, _ => [.. entry.Folders],
+                                 (_, set) => { lock (set) set.UnionWith(entry.Folders); return set; });
+    }
+
+    private static void Share(string full, IEnumerable<string> taken, IEnumerable<string> folders) =>
+        SharedState.Update<List<Entry>>(SharedName, was =>
+        {
+            var mine = Fresh(was).FirstOrDefault(e => Same(e.Project, full));
+            return [.. Fresh(was).Where(e => !Same(e.Project, full)),
+                    new Entry(full, [.. taken.Union(mine?.TakenOver ?? [], StringComparer.OrdinalIgnoreCase)],
+                              [.. folders.Union(mine?.Folders ?? [])], DateTime.UtcNow)];
+        });
+
+    private static IEnumerable<Entry> Fresh(List<Entry>? entries) =>
+        (entries ?? []).Where(e => DateTime.UtcNow - e.AtUtc < SharedState.Forget);
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>For tests: forget what this process holds, as a new one would.</summary>
+    internal static void ForgetMemory()
+    {
+        Recorded.Clear();
+        TakenOver.Clear();
     }
 
     /// <summary>
@@ -74,6 +116,9 @@ internal static class ProjectFolderLedger
     {
         var full = Path.GetFullPath(projectPath);
         var removed = new List<string>();
+        Adopt(full);
+        SharedState.Update<List<Entry>>(SharedName, was =>
+            was is null ? null : Fresh(was).Where(e => !Same(e.Project, full)).ToList());
         TakenOver.TryRemove(full, out _);
         if (!Recorded.TryRemove(full, out var folders) || !File.Exists(full)) return removed;
         var (text, style) = LvTextFile.Read(full);
@@ -101,8 +146,8 @@ internal static class ProjectFolderLedger
     /// <summary>For tests: forget every record.</summary>
     internal static void Reset()
     {
-        Recorded.Clear();
-        TakenOver.Clear();
+        ForgetMemory();
+        SharedState.Update<List<Entry>>(SharedName, _ => []);
     }
 
     private static bool IsFolder(XElement e) => (string?)e.Attribute("Type") == "Folder";

@@ -280,11 +280,30 @@ or take the manual route. If you are not using the plugin, or you are driving th
 other than Claude, then Codex, Copilot, Cursor, a local LLM and a binary-only install on a machine
 with no repository are all covered in [docs/guide/install.md](docs/guide/install.md).
 
+### Without an MCP server: the command line
+
+If your client cannot run MCP servers but your agent can run shell commands, the same executable
+runs every tool directly, with the same answers:
+
+```powershell
+LabVIEWMCP.exe --tools "class field"                      # find a tool
+LabVIEWMCP.exe --describe-tool lvai_exec_state            # its arguments
+LabVIEWMCP.exe --call lvai_exec_state --args args.json    # run it; args.json holds one JSON object
+```
+
+**[The command-line guide](docs/guide/cli.md)** covers setup, the text to give your agent, a worked
+example and a comparison with the MCP server.
+
+It can do everything the server can. So if MCP servers are blocked by policy, ask whether this is
+allowed too, and do not allow-list `--call`: that would also allow the tools that overwrite files
+and run VIs. The `labview-*` agents do not work this way yet.
+
 ## Where to go next
 
 | I want to… | Read |
 |---|---|
 | install some other way | [docs/guide/install.md](docs/guide/install.md) |
+| use the tools from a shell, with no MCP server | [docs/guide/cli.md](docs/guide/cli.md) |
 | know what it can destroy before I let it | [docs/guide/safety.md](docs/guide/safety.md) |
 | see every tool, and which are safe to allow-list | [docs/guide/tools.md](docs/guide/tools.md) |
 | generate or edit a VI properly | [docs/guide/aixml-workflow.md](docs/guide/aixml-workflow.md) |

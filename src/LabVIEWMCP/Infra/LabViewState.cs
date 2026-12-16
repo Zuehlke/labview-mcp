@@ -394,7 +394,8 @@ internal static class LabViewState
 /// Which LabVIEW THIS server process started - the one fact the ownership rule needs and nothing on
 /// the machine records. The user's rule: a LabVIEW the server started may be closed by it with no
 /// go-ahead; any other only with the user's words. Held in memory on purpose: a server that restarts
-/// forgets, and forgetting errs towards asking. The start time is kept with the pid, because a pid is
+/// forgets, and forgetting errs towards asking. On the COMMAND LINE every call is a new process, which
+/// would forget at once, so there the record is on disk (<see cref="OnDisk"/>). The start time is kept with the pid, because a pid is
 /// reused and a reused pid is somebody else's LabVIEW.
 /// </summary>
 internal static class LabViewOwnership
@@ -402,9 +403,17 @@ internal static class LabViewOwnership
     private static readonly object Gate = new();
     private static (int Pid, DateTime? Start, DateTime RecordedAt)? _owned;
 
+    private const string SharedName = "labview-started";
+
+    internal sealed record Entry(int Pid, DateTime? Start, DateTime RecordedAt);
+
+    /// <summary>Set by <c>--call</c>: the record is shared by its processes, never by a server.</summary>
+    internal static bool OnDisk { get; set; }
+
     public static void Record(int pid, DateTime? startTime)
     {
         lock (Gate) _owned = (pid, startTime, DateTime.Now);
+        if (OnDisk) SharedState.Update<Entry>(SharedName, _ => new Entry(pid, startTime, DateTime.Now));
     }
 
     public static void Forget()
@@ -414,7 +423,12 @@ internal static class LabViewOwnership
 
     public static (int Pid, DateTime? Start, DateTime RecordedAt)? Current
     {
-        get { lock (Gate) return _owned; }
+        get
+        {
+            lock (Gate)
+                if (_owned is not null || !OnDisk) return _owned;
+            return SharedState.Read<Entry>(SharedName) is { } e ? (e.Pid, e.Start, e.RecordedAt) : null;
+        }
     }
 
     /// <summary>True only when pid AND start time match what was recorded (a second's slack).</summary>

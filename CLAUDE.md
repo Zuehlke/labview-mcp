@@ -816,6 +816,7 @@ document; `experiments/` does not ship.
 | What cold builds found | `docs/cold-build-*.md` | — |
 | Why a tool call failed with no detail | `docs/tool-argument-errors.md` | — |
 | Station check; crashes | `docs/aixml-backends.md`, `docs/labview-crash-signatures.md` | `pylv_status` (`labviewHealth`), `lvai_status` (`backend: "grpc"` for NI's service) |
+| The tools from a shell, one process per call (`--call`); what a later call needs goes through `SharedState`, never a static alone | `docs/cli-mode.md` | `LabVIEWMCP --call`, `--tools`, `--describe-tool`, `--brief` |
 | Releases and versions | `docs/release-versioning.md` | `LabVIEWMCP --version` |
 | A decimal-comma region: server, tests, helpers; the whole suite in another culture | `docs/culture-and-decimal-point.md` | `LABVIEWMCP_TEST_CULTURE` |
 | Files for an older LabVIEW: a project's pinned save version; `vi.lib` links the target lacks | `docs/save-version.md` | `saveVersionCheck` on every answer, `lvai_save_for_previous`, `lvai_describe_project`, `lvai_check_links` |

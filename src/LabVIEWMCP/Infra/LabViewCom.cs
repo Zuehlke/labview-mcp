@@ -77,7 +77,8 @@ internal static class LabViewCom
     {
         if (NotReady() is { } why) throw new ComException("labviewNotRunning", why);
 
-        // ONE ActiveX OPERATION AT A TIME, process-wide. Measured 2026-10-14: lvai_exec_state's
+        // ONE ActiveX OPERATION AT A TIME, process-wide - and across the processes of the command
+        // line (AcrossProcesses), where the gate below reaches only the one call. Measured 2026-10-14: lvai_exec_state's
         // helper and lvai_run_vi_and_read_values called together on the same VI made the helper's
         // Get Errors answer 1026 (VI Reference is invalid) on a reference it had just read the state
         // through; alone, the same call read the Error List cleanly. LabVIEW serialises the work
@@ -99,6 +100,7 @@ internal static class LabViewCom
                 if (!await idle.WaitAsync(Left(), ct).ContinueWith(t => t.IsCompletedSuccessfully,
                         TaskScheduler.Default))
                     throw timedOut;
+                using var turn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut;
                 return await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct);
             }
             finally { ComGate.Release(); }
@@ -111,13 +113,21 @@ internal static class LabViewCom
         // planned and executable, 46 s against 73 s for one, while the same four sharing one set of
         // helper VIs read each other's dumps (49 of 76 failed or landed off)
         var gate = LaneGates.GetOrAdd(lane, _ => new SemaphoreSlim(1, 1));
+        var first = false;
         lock (LaneCount)
         {
-            if (LaneCount.Value++ == 0) LanesIdle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (LaneCount.Value++ == 0)
+            {
+                LanesIdle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                first = true;
+            }
         }
-        ComGate.Release();
         try
         {
+            // the lanes share one turn: the first takes it, still alone behind ComGate, and the
+            // last gives it back
+            try { if (first) LanesTurn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut; }
+            finally { ComGate.Release(); }
             if (!await gate.WaitAsync(Left(), ct)) throw timedOut;
             try { return await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct); }
             finally { gate.Release(); }
@@ -126,7 +136,12 @@ internal static class LabViewCom
         {
             lock (LaneCount)
             {
-                if (--LaneCount.Value == 0) LanesIdle.TrySetResult();
+                if (--LaneCount.Value == 0)
+                {
+                    LanesTurn?.Dispose();
+                    LanesTurn = null;
+                    LanesIdle.TrySetResult();
+                }
             }
         }
     }
@@ -143,6 +158,7 @@ internal static class LabViewCom
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> LaneGates = new();
     private sealed class Counter { public int Value; }
     private static readonly Counter LaneCount = new();
+    private static IDisposable? LanesTurn;
     private static TaskCompletionSource LanesIdle = Completed();
     private static TaskCompletionSource Completed()
     {

@@ -78,6 +78,9 @@ internal static class ComposedHelpers
         if (!IsStale(aixml, vi, stamp, partsInUse)) return (vi, null);
 
         Directory.CreateDirectory(Folder);
+        // another process of the command line may compose the same helper right now
+        using var turn = await AcrossProcesses.HelperTurnAsync(TimeSpan.FromSeconds(timeoutSeconds), ct);
+        if (AcrossProcesses.Enabled && !IsStale(aixml, vi, stamp, partsInUse)) return (vi, null);
         var composed = await AixmlComposer.ComposeAsync(setup, aixml, vi, [Folder, scripts],
                                                         timeoutSeconds, ct);
         if (!composed.Written)

@@ -281,6 +281,9 @@ so they are worth a prompt. Add them if you are actively developing against the 
 Do **not** allow-list the whole server (`mcp__labview`) — that would wave through
 `lvai_run_vi_as_top_level` and `lvai_apply_aixml_to_vi` too.
 
+No MCP client at all? `LabVIEWMCP.exe --call <tool>` runs the same tools from a shell:
+[the command-line guide](cli.md).
+
 ### 7. Installing on another machine, binary only
 
 Copying `bin\Debug\net8.0\` is enough for the **tools and the knowledge**: all nine embedded

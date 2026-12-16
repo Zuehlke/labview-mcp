@@ -70,10 +70,13 @@ internal static class ResumableCall
     /// The time this call waits before its own `stillRunning`: at least 1 s, and below the
     /// server-wide <see cref="LateCalls.AnswerWithin"/> by <see cref="BeforeLateCalls"/>. A larger
     /// answerWithinSeconds was LateCalls' generic `stillRunning` at 50 s, without this call's
-    /// `progress` or retry hint (found 2026-11-23); it is capped instead.
+    /// `progress` or retry hint (found 2026-11-23); it is capped instead. Under <c>--call</c>
+    /// (<see cref="LateCalls.Never"/>) no client gives up and the process ends with the answer, so
+    /// the job is waited for to its end.
     /// </summary>
     internal static TimeSpan Budget(TimeSpan asked, TimeSpan lateCalls)
     {
+        if (lateCalls == LateCalls.Never) return lateCalls;
         var cap = lateCalls - BeforeLateCalls;
         if (cap < TimeSpan.FromSeconds(1)) cap = TimeSpan.FromSeconds(1);
         if (asked <= TimeSpan.Zero) return TimeSpan.FromSeconds(1);

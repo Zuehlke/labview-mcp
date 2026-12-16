@@ -102,6 +102,19 @@ switch (ServerSettings.RemoveRetiredKeys())
         break;
 }
 
+if (CommandLine.HasFlag(args, "--call"))
+    return await CallTool.RunAsync(portOverride, CommandLine.StringArg(args, "--call"),
+        CommandLine.StringArg(args, "--args"));
+
+if (CommandLine.HasFlag(args, "--tools"))
+    return CallTool.List(CommandLine.StringArg(args, "--tools"));
+
+if (CommandLine.HasFlag(args, "--describe-tool"))
+    return CallTool.Describe(CommandLine.StringArg(args, "--describe-tool"));
+
+if (CommandLine.HasFlag(args, "--brief"))
+    return CallTool.Brief();
+
 if (CommandLine.HasFlag(args, "--selftest"))
     return await SelfTest.RunAsync(
         portOverride, CommandLine.StringArg(args, "--vi"), CommandLine.StringArg(args, "--project"));

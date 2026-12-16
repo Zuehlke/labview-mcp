@@ -35,6 +35,10 @@ internal static class LateCalls
     /// </summary>
     internal static TimeSpan AnswerWithin { get; set; } = FromEnvironment();
 
+    /// <summary>The <see cref="AnswerWithin"/> of <c>--call</c>, which has no client to lose: the
+    /// longest a timer takes, about 24 days.</summary>
+    internal static readonly TimeSpan Never = TimeSpan.FromMilliseconds(int.MaxValue - 1);
+
     private static TimeSpan FromEnvironment() =>
         int.TryParse(Environment.GetEnvironmentVariable("LABVIEWMCP_ANSWER_WITHIN_SECONDS"), out var s) && s is >= 1 and <= 55
             ? TimeSpan.FromSeconds(s)
