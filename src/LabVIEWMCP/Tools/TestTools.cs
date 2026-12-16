@@ -57,6 +57,38 @@ internal sealed class TestTools(LvaiConnection connection)
     /// </summary>
     internal static readonly AsyncLocal<bool> LeaveProjectOpen = new();
 
+    private sealed class PreviousTest { internal string? Copy; }
+
+    private static readonly AsyncLocal<PreviousTest?> Previous = new();
+
+    /// <summary>
+    /// The generators write a test .vi to a path the caller names. They said "WILL BE OVERWRITTEN"
+    /// and were marked destructive, and a client's automatic permission check refused one that only
+    /// created a new file (2026-12-15). Since 2026-12-16 a test already there is copied first, the
+    /// answer names the copy, and they are no longer marked destructive. No copy, no write.
+    /// </summary>
+    internal static async Task<string> KeepingPreviousTestAsync(Func<Task<string>> generate)
+    {
+        var kept = new PreviousTest();
+        Previous.Value = kept;
+        var answer = await generate();
+        if (kept.Copy is null || JsonNode.Parse(answer) is not JsonObject o) return answer;
+        o["previousTestVi"] = kept.Copy;
+        return o.ToJsonString(Json.Answer);
+    }
+
+    /// <summary>The copy of the test .vi about to be replaced; a refusal when it cannot be made.</summary>
+    internal static string? KeepPreviousTest(string testViPath)
+    {
+        if (!File.Exists(testViPath)) return null;
+        if (InPlaceEditTools.Backup(testViPath) is not { } copy)
+            return Json.Error("previousTestNotKept",
+                $"'{testViPath}' exists and could not be copied, so it was not replaced and nothing was written.",
+                new { testViPath });
+        if (Previous.Value is { } kept) kept.Copy = copy;
+        return null;
+    }
+
     internal const string LeaveProjectOpenDescription = """
         true: close NO project and list nothing - for a build where several agents share one
         LabVIEW and the orchestrator owns the project. `projectEntry` comes back `deferred` with
@@ -89,7 +121,7 @@ internal sealed class TestTools(LvaiConnection connection)
               "lvai_add_vis_to_project when the build is done."
             : closedNote;
 
-    [McpServerTool(Name = "lvai_generate_test", Destructive = true, OpenWorld = true,
+    [McpServerTool(Name = "lvai_generate_test", Destructive = false, OpenWorld = true,
                    Title = "Generate a Caraya unit test for a VI, wired to call it")]
     [Description("""
         Test: generate a Caraya unit-test VI that calls viPath as an ordinary static subVI, one
@@ -124,7 +156,7 @@ internal sealed class TestTools(LvaiConnection connection)
               "setup":[{"vi":"C:\\...\\Write File.vi","inputs":{"path":"..."}}]}] - setup optional.
             """)]
         string casesJson,
-        [Description(@"Absolute path of the test .vi - WILL BE OVERWRITTEN. Defaults to
+        [Description(@"Absolute path of the test .vi; one already there is kept as a copy (`previousTestVi`). Defaults to
                        'Test <subject>.vi' beside the subject.")]
         string? testViPath = null,
         [Description("""
@@ -144,7 +176,7 @@ internal sealed class TestTools(LvaiConnection connection)
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(MeasureTestDiagramDescription)] bool measureDiagram = true,
         [Description(LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
-        await Rpc.GuardAsync(async () =>
+        await TestTools.KeepingPreviousTestAsync(() => Rpc.GuardAsync(async () =>
         {
             if (!AixmlBackend.TryResolve(backend, "lvai_generate_test", out _, out var badBackend))
                 return AixmlBackend.Refusal(badBackend);
@@ -158,6 +190,7 @@ internal sealed class TestTools(LvaiConnection connection)
 
             var subjectName = Path.GetFileNameWithoutExtension(viPath);
             testViPath ??= Path.Combine(Path.GetDirectoryName(viPath)!, $"Test {subjectName}.vi");
+            if (TestTools.KeepPreviousTest(testViPath) is { } notKept) return notKept;
             // CREATE THE TARGET DIRECTORY. ConvertAIXMLToVI does not, and its failure names
             // the wrong cause: `Error 7, File not found ... Method Name: Save:Instrument`,
             // whose own note then discusses Error 1357 and 1051 - a memory conflict - for a
@@ -319,7 +352,7 @@ internal sealed class TestTools(LvaiConnection connection)
                 "ending in .xml and read the JUnit report - the VI's own error cluster carries " +
                 "only the first failed assertion.", targets?.DeepClone(), route,
                 ExpectedConstants(cases, terminals));
-        });
+        }));
 
     /// <summary>
     /// The test against the SUBJECT ITSELF: its project opened, its own name as the Call target,
@@ -555,7 +588,7 @@ internal sealed class TestTools(LvaiConnection connection)
             s?["step"]?.GetValue<string>() == "convert" &&
             s["errorCode"]?.GetValue<int>() == 53) == true;
 
-    [McpServerTool(Name = "lvai_generate_class_test", Destructive = true, OpenWorld = true,
+    [McpServerTool(Name = "lvai_generate_class_test", Destructive = false, OpenWorld = true,
                    Title = "Generate a Caraya round-trip test for a class's accessors")]
     [Description("""
         Test: generate a Caraya unit test of a .lvclass's ACCESSORS, called as ordinary static
@@ -584,7 +617,7 @@ internal sealed class TestTools(LvaiConnection connection)
             [{"field":"Hersteller","value":"Fluke"},{"field":"Gain","expectDefault":"1"}]
             """)]
         string casesJson,
-        [Description(@"Absolute path of the test .vi - WILL BE OVERWRITTEN. Defaults to
+        [Description(@"Absolute path of the test .vi; one already there is kept as a copy (`previousTestVi`). Defaults to
                        'Test <Class>.vi' beside the class.")]
         string? testViPath = null,
         [Description("The class each chain is seeded with; defaults to lvclassPath. A CHILD class tests inherited accessors.")]
@@ -616,7 +649,7 @@ internal sealed class TestTools(LvaiConnection connection)
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(MeasureTestDiagramDescription)] bool measureDiagram = true,
         [Description(LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
-        await Rpc.GuardAsync(async () =>
+        await TestTools.KeepingPreviousTestAsync(() => Rpc.GuardAsync(async () =>
         {
             if (!AixmlBackend.TryResolve(backend, "lvai_generate_class_test", out _, out var badBackend))
                 return AixmlBackend.Refusal(badBackend);
@@ -644,6 +677,7 @@ internal sealed class TestTools(LvaiConnection connection)
             var folder = Path.GetDirectoryName(Path.GetFullPath(lvclassPath))!;
             var className = Path.GetFileNameWithoutExtension(lvclassPath);
             testViPath ??= Path.Combine(folder, $"Test {className}.vi");
+            if (TestTools.KeepPreviousTest(testViPath) is { } notKept) return notKept;
             // CREATE THE TARGET DIRECTORY. ConvertAIXMLToVI does not, and its failure names
             // the wrong cause: `Error 7, File not found ... Method Name: Save:Instrument`,
             // whose own note then discusses Error 1357 and 1051 - a memory conflict - for a
@@ -849,7 +883,7 @@ internal sealed class TestTools(LvaiConnection connection)
                     "THE PROJECT IS LEFT CLOSED, which is the state the next generate call " +
                     "needs, and lvai_run_caraya_tests runs the suite with it closed."),
                 swapAnswer["callTargets"]?.DeepClone(), route, ClassExpectedConstants(cases));
-        });
+        }));
 
     /// <summary>
     /// What the suite holds, for the closing note. It said "{n} round trip(s)" for every case until

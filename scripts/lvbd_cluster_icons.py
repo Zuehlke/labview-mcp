@@ -6,8 +6,11 @@ generated before that day, or by hand, which the layout's file route meets (the 
     lvbd_cluster_icons.py <x_BDHb.xml> [--check]
 
 Prints `clusters as icons N`. An error cluster (status, code, source) gets NI's brown icon. A
-constant already viewed as an icon, a typedef instance and a cluster nested in another constant
-are left as they are. The heap is patched as TEXT, line by line, like lvbd_layout_write.py does:
+constant already viewed as an icon, an EXPANDED typedef instance and a cluster nested in another
+constant are left as they are. A typedef instance already viewed as an icon gets LabVIEW's box for
+one, 38 x 38 px - the .ctl's 32 px icon and its frame (11 of 11 in 485 of LabVIEW's own VIs,
+2026-12-16): {LV.Constant} Replace keeps the view and leaves the frame of the open cluster, so
+PCTests3's `Start State` stood as an icon in the corner of a 74 x 46 px box. The heap is patched as TEXT, line by line, like lvbd_layout_write.py does:
 written back through ElementTree a CDATA string came out escaped."""
 import os
 import re
@@ -78,29 +81,65 @@ class _Look:
         self.C._cluster_icon_look(self, ddo, frame_color)
 
 
+TYPEDEF_ICON = 38
+
+
+def _typedef_icon_box(holder):
+    """The 38 x 38 box on a typedef cluster constant viewed as an icon; True when it changed. Only
+    where the label is hidden and the body stands at the holder's corner, as Replace leaves it."""
+    parts = list(holder.find("partsList")) if holder.find("partsList") is not None else []
+    body = next((p for p in parts if p.get("class") == "stdClust"), None)
+    label = next((p for p in parts if p.get("class") == "label" and p.findtext("partID") == "16"), None)
+    if body is None or not int(body.findtext("objFlags") or "0") & ICON:
+        return False
+    if label is None or not int(label.findtext("objFlags") or "0") & 8:
+        return False
+    if not (body.findtext("bounds") or "").replace(" ", "").startswith("(0,0,"):
+        return False
+    n = TYPEDEF_ICON
+    frame, inside = "(0, 0, %d, %d)" % (n, n), "(3, 3, %d, %d)" % (n - 3, n - 3)
+    t, l = [int(v) for v in holder.findtext("bounds").strip("()").split(",")][:2]
+    wanted = [(holder.find("bounds"), "(%d, %d, %d, %d)" % (t, l, t + n, l + n)), (body.find("bounds"), frame),
+              (body.find("paneHierarchy/bounds"), inside)]
+    for part in body.find("partsList"):
+        pid = part.findtext("partID")
+        if pid in ("9", "28"):
+            wanted.append((part.find("bounds"), frame if pid == "9" else inside))
+    changed = False
+    for e, text in wanted:
+        if e is not None and e.text != text:
+            e.text, changed = text, True
+    return changed
+
+
 def main(argv):
     path = argv[1]
     check = "--check" in argv
     text = open(path, encoding="utf-8", newline="").read()
     root, lines_of = _parse(text)
-    targets = []
+    targets, typedefs = [], []
     for dco in root.iter():
         if dco.get("class") != "bDConstDCO":
             continue
         ddo = dco.find("ddo")
+        if ddo is not None and ddo.get("class") == "typeDef":
+            typedefs.append(ddo)
         if ddo is None or ddo.get("class") != "stdClust":
             continue
         if int(ddo.findtext("objFlags") or "0") & ICON:
             continue
         targets.append(ddo)
-    if not targets:
-        print("clusters as icons 0")
-        return 0
     look = _Look()
     rows = text.split("\n")
-    for ddo in targets:
+    done = 0
+    for ddo in targets + typedefs:
         before = {id(e): e.text for e in ddo.iter() if not len(e)}
-        look.apply(ddo, _field_labels(ddo) == ERROR_FIELDS)
+        if ddo.get("class") == "typeDef":
+            if not _typedef_icon_box(ddo):
+                continue
+        else:
+            look.apply(ddo, _field_labels(ddo) == ERROR_FIELDS)
+        done += 1
         for e in ddo.iter():
             if len(e) or before.get(id(e)) == e.text:
                 continue
@@ -111,9 +150,9 @@ def main(argv):
                 sys.stderr.write("line %d does not hold <%s>%s" % (k + 1, e.tag, os.linesep))
                 return 3
             rows[k] = pattern.sub(lambda m: m.group(1) + e.text + m.group(2), rows[k], count=1)
-    if not check:
+    if done and not check:
         open(path, "w", encoding="utf-8", newline="").write("\n".join(rows))
-    print("clusters as icons %d" % len(targets))
+    print("clusters as icons %d" % done)
     return 0
 
 

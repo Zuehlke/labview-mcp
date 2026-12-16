@@ -588,6 +588,15 @@ internal sealed class BulkTools(LvaiConnection connection)
         o["laidOut"] = reason is null;
         if (reason is not null)
             o["notLaidOut"] = new JsonObject { ["reason"] = reason, ["note"] = note?.Trim() };
+        // a structure kind the engine moves WHOLE: `laidOut: true` was all the short answer said of
+        // Update State.vi, whose In Place structure kept the composer's inside (2026-12-16)
+        else if (step?["structuresKeptAsTheyAre"] is JsonArray { Count: > 0 } kept)
+            o["contentsNotLaidOut"] = new JsonObject
+            {
+                ["structures"] = kept.DeepClone(),
+                ["note"] = "Moved whole, their contents kept as they were: in-place, sequence and timed " +
+                           "structures. Look at the inside with lvai_render_diagrams.",
+            };
         return o.ToJsonString(Indented);
     }
 

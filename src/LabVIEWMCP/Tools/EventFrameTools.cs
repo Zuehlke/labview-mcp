@@ -44,12 +44,15 @@ internal sealed class EventFrameTools(LvaiConnection connection)
     internal const string PlanScript = "pylv-event-frame.py";
 
     [McpServerTool(Name = "lvai_add_event_frame", Destructive = true, OpenWorld = true,
-                   Title = "Add an event frame for registered user events to an existing Event Structure")]
+                   Title = "Add an event frame to an existing Event Structure")]
     [Description("""
-        Edit IN PLACE: add a frame to an EXISTING VI's Event Structure that handles user events its
-        registration ALREADY carries - DQMH's commonest change (another module's broadcast) - and
-        save the VI. Panel, layout, icon and every other frame are kept; nothing is regenerated.
-        Name each event as the frame selector does, `Cluster.Event` (`Account Manager Request
+        Edit IN PLACE: add a frame to an EXISTING VI's Event Structure - for a FRONT-PANEL event
+        (`"Send": Value Change`, `"List": Double Click`), one of the VI (`<This VI>: Panel Close?`),
+        or user events its registration ALREADY carries, DQMH's commonest change (another module's
+        broadcast) - and save the VI. Panel, layout, icon and every other frame are kept; nothing is
+        regenerated. A front-panel event needs no registration; its control must be on the panel,
+        not inside a cluster, and its terminal stays where it is (read the new value from the Event
+        Data Node's NewVal). Name each event as the frame selector does; a user event is `Cluster.Event` (`Account Manager Request
         Events.Stop Module`; a cluster of user events numbers its elements after itself), or by its
         last segment when unique. Several events go into ONE frame. Refused by name, nothing
         edited: an event not registered (`eventNotRegistered`, with what each structure carries), one
@@ -67,14 +70,17 @@ internal sealed class EventFrameTools(LvaiConnection connection)
         [Description("Absolute path of the .vi. It is SAVED in place on success.")]
         string viPath,
         [Description("""
-            The user events the new frame handles: a JSON array of names, `["Module Broadcast
-            Events.Status Updated"]`, or one name. `<...>` and `: User Event` are accepted.
+            The events the new frame handles: a JSON array of names, `["Module Broadcast
+            Events.Status Updated"]` or `["\"Send\": Value Change"]`, or one name. `<...>` and
+            `: User Event` are accepted.
             """)]
         string events,
         [Description("The frame the new one goes after (0-based, as the structure lists them); default the last.")]
         int? afterFrame = null,
         [Description("The Event Structure's uid, from `structures` of a refusal - only when several carry the events.")]
         string? structure = null,
+        [Description("Edit a VI that is already NOT EXECUTABLE (refused as `brokenBefore` otherwise)")]
+        bool allowBroken = false,
         [Description("Local budget in seconds")]
         int timeoutSeconds = 300,
         CancellationToken ct = default) =>
@@ -91,7 +97,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                     "helper is composed.", new { viPath = full });
             if (EventNames(events) is not { Count: > 0 } names)
                 return Json.Error("noEvents",
-                    "Name at least one user event: a JSON array of names, or one name.", new { events });
+                    "Name at least one event: a JSON array of names, or one name.", new { events });
             if (PyLabview.Locate() is not { } bundle)
                 return Json.Error("pylabviewNotAvailable", "The bundled pylabview interpreter was not found.");
             if (StatusTools.ScriptsDirectory() is not { } scripts)
@@ -129,6 +135,13 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                     "project: lvai_close_active_project) and call again. Nothing was edited.",
                     new { viPath = full, useDefault = plan["useDefault"]?.DeepClone(), plan });
 
+            // broken before: the frame's own effect could not be told from the break that was there
+            // first (2026-12-16: copies with unresolved subVIs were edited and saved)
+            if (!allowBroken
+                && InPlaceEditTools.BrokenBeforeRefusal(
+                    [new InPlaceEditTools.SavedFileState(full, await new ExecStateTools(connection).ReadAsync(full, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct))], allowBroken) is { } brokenRefusal)
+                return brokenRefusal;
+
             // 2. THE LabVIEW STEP
             var aixml = Path.Combine(scripts, HelperAixmlFileName);
             if (!File.Exists(aixml))
@@ -142,6 +155,9 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                 ["After Frame"] = plan["after"]!.GetValue<int>().ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["Registration Indexes"] = ArrayXml("Registration Indexes", "I32",
                     plan["events"]!.AsArray().Select(e => e!["registrationIndex"]!.GetValue<int>().ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList()),
+                ["Control Names"] = ArrayXml("Control Names", "String", Field(plan["controlEvents"], "control")),
+                ["Control Events"] = ArrayXml("Control Events", "String", Field(plan["controlEvents"], "event")),
+                ["VI Events"] = ArrayXml("VI Events", "String", Field(plan["viEvents"], "event")),
                 ["Pass From"] = ArrayXml("Pass From", "I32", pairs.Select(p => p[0]!.ToString()).ToList()),
                 ["Pass To"] = ArrayXml("Pass To", "I32", pairs.Select(p => p[1]!.ToString()).ToList()),
             };
@@ -201,6 +217,8 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                 ["structure"] = plan["structure"]?.DeepClone(),
                 ["newFrame"] = outcome.NewFrame,
                 ["events"] = plan["events"]?.DeepClone(),
+                ["controlEvents"] = plan["controlEvents"]?.DeepClone(),
+                ["viEvents"] = plan["viEvents"]?.DeepClone(),
                 ["selectorsAfter"] = outcome.SelectorsAfter,
                 ["passThrough"] = plan["passThrough"]?.DeepClone(),
                 ["useDefaultSet"] = useDefaultSet.DeepClone(),
@@ -243,6 +261,10 @@ internal sealed class EventFrameTools(LvaiConnection connection)
         try { return JsonNode.Parse(line) as JsonObject; }
         catch (JsonException) { return null; }
     }
+
+    /// <summary>One field of every object of a plan array.</summary>
+    internal static List<string> Field(JsonNode? rows, string key) =>
+        rows is JsonArray a ? a.Select(r => r?[key]?.ToString() ?? "").ToList() : [];
 
     internal static List<string> Strings(JsonNode? node) =>
         node is JsonArray a ? a.Select(n => n?.ToString() ?? "").ToList() : [];
@@ -298,6 +320,10 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                 $"{Int("matches") ?? 0} of the VI's {Int("structures") ?? 0} Event Structures carried the selectors the file " +
                 "gave; anything but one edits nothing. The VI in memory may differ from the file (unsaved changes?). Nothing was edited.",
                 false, null, selectors, raw);
+        if (values["events found"]?["value"] is JsonValue found && found.TryGetValue<bool>(out var every) && !every)
+            return new("eventNotFound",
+                "LabVIEW's panel has no control of one of the names the file gave, or its Event Type list no such " +
+                "event (a newer event in an older LabVIEW). Nothing was edited.", false, null, selectors, raw);
         var set = Err("set error");
         if (set.Status)
             return new("setHandledEventsFailed",

@@ -439,11 +439,16 @@ broken - report it, restore from the backup, never repair by removing bad wires.
 from `lvai_convert_vi_to_aixml` (`uid=`). A structure (loop, case) is refused.
 docs/in-place-edits.md §14, §15.
 
+A request to react to a FRONT-PANEL event - a button, a value change, the window's close - in a VI
+that already has an Event Structure adds ONE frame the same way, with no registration:
+`events=["\"Send\": Value Change"]` or `["<This VI>: Panel Close?"]`. A NEW control for it must be
+on the panel first. The control's terminal stays where it is; wire the Event Data Node's `NewVal`.
+
 A request to HANDLE a user event the VI already registers (a DQMH Main.vi subscribing to another
 module's broadcast) adds ONE frame and regenerates nothing: `lvai_add_event_frame viPath=<abs .vi>
 events=["<Cluster>.<Event>"]` (several events into one frame; `afterFrame` 0-based; `structure`
 only when a refusal lists several). Refused by name with nothing edited: `eventNotRegistered`
-(registering a NEW source is not this tool's), `alreadyHandled`, `viInMemory` (close the project).
+(registering a NEW source is not this tool's), `alreadyHandled`, `viInMemory` (close the project), `brokenBefore` (repair the VI first).
 The frame gets the Event Data Node; read `execState` and `useDefaultSet` in the answer and report
 them. pylabview backend only. docs/labview-vit-templates.md §5.
 

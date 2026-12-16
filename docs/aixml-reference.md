@@ -2960,7 +2960,8 @@ docs/custom-controls.md.
 
 **A TYPEDEF `.ctl` makes it a typedef INSTANCE, bound** - and a `<Constant>` takes `ctl=` too
 (since 2026-11-29; replaced on the diagram by its label with `scripts/lvbd_replace_constant.xml`,
-`{LV.Constant} Replace`). This is the AIXML way to place a typedef control, indicator or constant -
+`{LV.Constant} Replace`; at any depth since 2026-12-16 - one inside a loop or a frame answered 1055
+and stayed without its typedef until then). This is the AIXML way to place a typedef control, indicator or constant -
 an Actor Framework build (request of 2026-11-28) had concluded "AIXML cannot place a typedef
 instance" and carried 43 panes inline. Measured on LabVIEW 2026, read back with `pylv_extract`:
 

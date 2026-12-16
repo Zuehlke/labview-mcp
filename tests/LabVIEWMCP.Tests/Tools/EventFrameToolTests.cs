@@ -86,6 +86,18 @@ public sealed class EventFrameToolTests
         static (string?, bool, int?) Shape(EventFrameTools.Outcome o) => (o.Kind, o.Saved, o.NewFrame);
     }
 
+    /// <summary>A front-panel event whose control LabVIEW does not have edits nothing.</summary>
+    [Fact]
+    public void An_event_the_panel_does_not_have_edits_nothing()
+    {
+        var values = Values(1);
+        values["events found"] = new JsonObject { ["value"] = false };
+        Assert.Equal("eventNotFound", EventFrameTools.HelperOutcome(values).Kind);
+        values["events found"] = new JsonObject { ["value"] = true };
+        Assert.Null(EventFrameTools.HelperOutcome(values).Kind);
+        Assert.Equal(["A", "B"], EventFrameTools.Field(JsonNode.Parse("""[{"control":"A"},{"control":"B"}]"""), "control"));
+    }
+
     [Fact]
     public void The_plan_line_is_the_last_json_line()
     {

@@ -1709,12 +1709,21 @@ that index IS `dynIndex` (`GetHandledEvents` answered 3 for Main's Show Panel fr
   `0x200000` on the `selTun` dco (issue #237), set IN THE FILE after LabVIEW's save
   (`pylv-event-frame.py usedefault`, `useDefaultSet`), so a VI LabVIEW holds is refused
   (`viInMemory`).
+- A VI that is NOT EXECUTABLE before the call is refused (`brokenBefore`, since 2026-12-16; `allowBroken`
+  edits it anyway): copies with unresolved subVIs had been edited and saved.
 - Refused with no edit: an event handled already (`alreadyHandled`, naming the frame - LabVIEW lets
   one event have one frame), one no registration carries (`eventNotRegistered`, listing those that
   are), a frame index out of range (`badAfter`), several structures with no `structure` uid.
-  A FRONT-PANEL event (`"Sample": Value Change`) answers `frontPanelEvent`: it needs no
-  registration, and the tool adds user-event frames only (until 2026-12-15 the answer advised
-  registering its source).
+- **A FRONT-PANEL event is added too since 2026-12-16** - `"Sample": Value Change`, or one of the VI,
+  `<This VI>: Panel Close?` (refused as `frontPanelEvent` for one day, and before that answered with
+  advice to register its source). It needs no registration: `SetHandledEvents` takes it as
+  `StaticControlEvents`, a cluster of event type, a REFERENCE to the control, limit (-1 = none) and
+  Lock Panel (TRUE), the VI's as `StaticAppVIEvents` without the reference. The event type is found
+  by its item NAME in the running LabVIEW's own list, because `URL Change?` moved the numbers
+  behind it in LabVIEW 2026. Refused by name: a control the panel does not have
+  (`controlNotFound`, with the labels), an event LabVIEW does not have (`unknownEvent`), one
+  handled already. A control INSIDE a cluster is not found by the helper (`eventNotFound`): it reads
+  the panel's `Controls[]`.
 
 End to end on 2026-12-15: Caraya's report VI got frame 5 with two pass-throughs, a composed probe
 frame 2 with one `Use Default` tunnel, both `execState 1`. The VI is laid out when a pass-through

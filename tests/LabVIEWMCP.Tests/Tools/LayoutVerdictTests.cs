@@ -31,6 +31,21 @@ public sealed class LayoutVerdictTests
     }
 
     [Fact]
+    public void A_structure_moved_whole_is_named_at_the_top()
+    {
+        var o = Verdict(Answer(new JsonObject
+        {
+            ["step"] = "cleanUpDiagram", ["ok"] = true,
+            ["structuresKeptAsTheyAre"] = new JsonArray("InPlaceElementStructure 3:1"),
+        }));
+        Assert.True(o["laidOut"]!.GetValue<bool>());
+        Assert.Equal("InPlaceElementStructure 3:1", o["contentsNotLaidOut"]!["structures"]![0]!.GetValue<string>());
+
+        o = Verdict(Answer(new JsonObject { ["step"] = "cleanUpDiagram", ["ok"] = true, ["structuresKeptAsTheyAre"] = new JsonArray() }));
+        Assert.Null(o["contentsNotLaidOut"]);
+    }
+
+    [Fact]
     public void A_failed_layout_is_named_at_the_top_and_ok_stays()
     {
         var o = Verdict(Answer(new JsonObject

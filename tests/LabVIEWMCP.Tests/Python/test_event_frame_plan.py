@@ -125,10 +125,33 @@ class FramePlan(unittest.TestCase):
         p = plan(self.probe, ["Module Events.Nope"])
         self.assertEqual("eventNotRegistered", p["error"])
         self.assertIn("Module Events.Reset", p["structures"][0]["userEvents"])
-        # a front-panel event was told to register its source (2026-12-15)
-        p = plan(self.probe, ['"Sample": Value Change'])
-        self.assertEqual("frontPanelEvent", p["error"])
         self.assertEqual("badAfter", plan(self.probe, ["Reset"], "--after", "7")["error"])
+
+    def test_a_front_panel_event_needs_no_registration(self):
+        # refused as frontPanelEvent until 2026-12-16, told to register its source until 2026-12-15
+        p = plan(self.probe, ['"Count Seen": value change', "<This VI>: Panel Close?"])
+        self.assertTrue(p["ok"], p)
+        self.assertEqual([("Count Seen", "Value Change")], [(e["control"], e["event"]) for e in p["controlEvents"]])
+        self.assertEqual(["Panel Close?"], [e["event"] for e in p["viEvents"]])
+        self.assertEqual([], p["events"])
+        # its quotes are optional, as long as an event type follows
+        p = plan(self.probe, ["Count Seen: Value Change"])
+        self.assertEqual(1, len(p["controlEvents"]))
+
+    def test_a_front_panel_event_is_refused_by_name(self):
+        p = plan(self.probe, ['"Sample": Value Change'])
+        self.assertEqual("controlNotFound", p["error"])
+        self.assertIn("Count Seen", p["controls"])
+        self.assertEqual("unknownEvent", plan(self.probe, ['"Count Seen": Value Changed'])["error"])
+        self.assertEqual("duplicateEvents",
+                         plan(self.probe, ['"Count Seen": Value Change', "Count Seen: Value Change"])["error"])
+
+    def test_a_handled_front_panel_event_names_its_frame(self):
+        monitor = os.path.join(REPO, "tests", "LabVIEWMCP.Tests", "Fixtures", "diagram-edit", "composed", "Monitor Main.vi")
+        p = plan(monitor, ['"Reset": Value Change'])
+        self.assertEqual("alreadyHandled", p["error"])
+        self.assertIn('"Reset"', p["note"])
+        self.assertTrue(plan(monitor, ['"Sample": Value Change'])["ok"])
 
     def test_dqmh_main_every_request_is_handled_and_the_outputs_keep_their_flag(self):
         p = plan(MAIN, ["Account Manager Request Events.Show Panel"])

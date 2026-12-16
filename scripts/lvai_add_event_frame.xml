@@ -5,6 +5,9 @@
   <Control _name="Selectors" outputs="value:4211.value" type="array{string}" uid="4211" uid_parent="root" value="[]" description="The structure's EventSelectors before the edit, as the file says - how the structure is found."/>
   <Control _name="After Frame" outputs="value:4212.value" type="int32" uid="4212" uid_parent="root" value="0" description="The frame the new one is added after."/>
   <Control _name="Registration Indexes" outputs="value:4213.value" type="array{int32}" uid="4213" uid_parent="root" value="[]" description="Event Registration Index (EventSpec dynIndex) of each user event the new frame handles."/>
+  <Control _name="Control Names" outputs="value:4216.value" type="array{string}" uid="4216" uid_parent="root" value="[]" description="The label of each control whose static event the new frame handles, one row per event."/>
+  <Control _name="Control Events" outputs="value:4217.value" type="array{string}" uid="4217" uid_parent="root" value="[]" description="The event of the same row of Control Names, by its Event Type item name (Value Change)."/>
+  <Control _name="VI Events" outputs="value:4218.value" type="array{string}" uid="4218" uid_parent="root" value="[]" description="Events of the VI itself (Panel Close?), by Event Type item name."/>
   <Control _name="Pass From" outputs="value:4214.value" type="array{int32}" uid="4214" uid_parent="root" value="[]" description="Input tunnels, by position in Tunnels[], wired straight to the output of the same row of Pass To."/>
   <Control _name="Pass To" outputs="value:4215.value" type="array{int32}" uid="4215" uid_parent="root" value="[]" description="Output tunnels, by position in Tunnels[]."/>
 
@@ -66,10 +69,72 @@
 
   <Constant _name="one" outputs="value:4290.value" type="int32" uid="4290" uid_parent="root" value="1"/>
   <Node _name="Equal?" inputs="x:4269.value,y:4290.value" outputs="x = y?:4291.unique" uid="4291" uid_parent="root"/>
-  <Node _name="Select" inputs="t:4266.value,s:4291.unique,f:4253.value" outputs="s? t\3Af:4292.es" uid="4292" uid_parent="root"/>
+
+  <Constant _name="item count" outputs="value:4500.value" type="int32" uid="4500" uid_parent="root" value="68"/>
+  <Constant _name="event type" outputs="value:4501.value" type="uint32{Null,Timeout,Annotation Menu Selection,Annotation Menu Selection?,App Instance Close,App Instance Close?,Autoscale Range Change,Bookmark Info Change,Cell Edit,Cell Edit?,Cursor Grab,Cursor Grab?,Cursor Menu Selection,Cursor Menu Selection?,Cursor Move,Cursor Release,Data Change,Direction Change,Display State Change,Drag Ended,Drag Enter,Drag Leave,Drag Over,Drag Source Update,Drag Starting,Drag Starting?,Drop,Exec State Change,Key Down,Key Down?,Key Repeat,Key Repeat?,Key Up,Listbox Double Click,Menu Activation?,Menu Selection (App),Menu Selection? (App),Menu Selection (User),Mouse Down,Mouse Down?,Mouse Enter,Mouse Leave,Mouse Move,Mouse Up,Mouse Wheel,NI Security User Change (App),Pane Size,Panel Close,Panel Close?,Panel Resize,Plot Attribute Change,Scale Range Change,Shortcut Menu Activation?,Shortcut Menu Selection (App),Shortcut Menu Selection? (App),Shortcut Menu Selection (User),Tree Double Click,Tree Drag,Tree Drag?,Tree Drop,Tree Drop?,Tree Item Close,Tree Item Close?,Tree Item Open,Tree Item Open?,URL Change?,User Event,Value Change}" uid="4501" uid_parent="root" value="0"/>
+  <Structure _name="For Loop" count="4510.i" maxin="4500.value" maxout="" label="The running LabVIEW's event type names" uid="4510" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4501.value" outputs="value:4511.value" uid="4511" uid_parent="4510"/>
+    <Node _name="To Unsigned Long Integer" inputs="number:4510.i" outputs="unsigned 32bit integer:4512.u32" uid="4512" uid_parent="4510"/>
+    <Node _name="Type Cast" inputs="x:4512.u32,type:4511.value" outputs="*(type *) &amp;x:4513.type" uid="4513" uid_parent="4510"/>
+    <Constant _name="item" outputs="value:4514.value" type="string" uid="4514" uid_parent="4510" value="%s"/>
+    <Node _name="Format Into String" inputs="format string:4514.value,initial string:,error in:,input 1:4513.type" outputs="resulting string:4515.name,error out:" uid="4515" uid_parent="4510"/>
+    <Tunnel _id="Out1" inputs="value:4515.name" mode="index" outputs="value:4516.value" uid="4516" uid_parent="4510"/>
+    <Tunnel _id="Out2" inputs="value:4513.type" mode="index" outputs="value:4517.value" uid="4517" uid_parent="4510"/>
+  </Structure>
+  <Node _name="Property Node" fields="read+Front Panel" type="{LV.VI}" inputs="reference:4247.vi,error in (no error):4282.value" outputs="Front Panel:4520.panel,reference out:,error out:4520.err" uid="4520" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Controls[]" type="{LV.Panel}" inputs="reference:4520.panel,error in (no error):4520.err" outputs="Controls[]:4521.controls,reference out:,error out:4521.err" uid="4521" uid_parent="root"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="Every control's label" uid="4530" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4521.controls" mode="index" outputs="value:4531.value" uid="4531" uid_parent="4530"/>
+    <Node _name="Property Node" fields="read+Label.Text" type="{LV.Control}" inputs="reference:4531.value,error in (no error):" outputs="Label.Text:4532.label,reference out:,error out:" uid="4532" uid_parent="4530"/>
+    <Tunnel _id="Out1" inputs="value:4532.label" mode="index" outputs="value:4533.value" uid="4533" uid_parent="4530"/>
+  </Structure>
+  <Constant _name="control event" outputs="value:4540.value" type="cluster{uint32{Null,Timeout,Annotation Menu Selection,Annotation Menu Selection?,App Instance Close,App Instance Close?,Autoscale Range Change,Bookmark Info Change,Cell Edit,Cell Edit?,Cursor Grab,Cursor Grab?,Cursor Menu Selection,Cursor Menu Selection?,Cursor Move,Cursor Release,Data Change,Direction Change,Display State Change,Drag Ended,Drag Enter,Drag Leave,Drag Over,Drag Source Update,Drag Starting,Drag Starting?,Drop,Exec State Change,Key Down,Key Down?,Key Repeat,Key Repeat?,Key Up,Listbox Double Click,Menu Activation?,Menu Selection (App),Menu Selection? (App),Menu Selection (User),Mouse Down,Mouse Down?,Mouse Enter,Mouse Leave,Mouse Move,Mouse Up,Mouse Wheel,NI Security User Change (App),Pane Size,Panel Close,Panel Close?,Panel Resize,Plot Attribute Change,Scale Range Change,Shortcut Menu Activation?,Shortcut Menu Selection (App),Shortcut Menu Selection? (App),Shortcut Menu Selection (User),Tree Double Click,Tree Drag,Tree Drag?,Tree Drop,Tree Drop?,Tree Item Close,Tree Item Close?,Tree Item Open,Tree Item Open?,URL Change?,User Event,Value Change}.Event Type,ref{LV.Control}.Reference,int32.Limit,bool.Lock Panel?}" uid="4540" uid_parent="root" value="[0,,-1,true]"/>
+  <Constant _name="vi event" outputs="value:4541.value" type="cluster{uint32{Null,Timeout,Annotation Menu Selection,Annotation Menu Selection?,App Instance Close,App Instance Close?,Autoscale Range Change,Bookmark Info Change,Cell Edit,Cell Edit?,Cursor Grab,Cursor Grab?,Cursor Menu Selection,Cursor Menu Selection?,Cursor Move,Cursor Release,Data Change,Direction Change,Display State Change,Drag Ended,Drag Enter,Drag Leave,Drag Over,Drag Source Update,Drag Starting,Drag Starting?,Drop,Exec State Change,Key Down,Key Down?,Key Repeat,Key Repeat?,Key Up,Listbox Double Click,Menu Activation?,Menu Selection (App),Menu Selection? (App),Menu Selection (User),Mouse Down,Mouse Down?,Mouse Enter,Mouse Leave,Mouse Move,Mouse Up,Mouse Wheel,NI Security User Change (App),Pane Size,Panel Close,Panel Close?,Panel Resize,Plot Attribute Change,Scale Range Change,Shortcut Menu Activation?,Shortcut Menu Selection (App),Shortcut Menu Selection? (App),Shortcut Menu Selection (User),Tree Double Click,Tree Drag,Tree Drag?,Tree Drop,Tree Drop?,Tree Item Close,Tree Item Close?,Tree Item Open,Tree Item Open?,URL Change?,User Event,Value Change}.Event Type,int32.Limit,bool.Lock Panel?}" uid="4541" uid_parent="root" value="[0,-1,true]"/>
+  <Constant _name="nothing missing" outputs="value:4542.value" type="bool" uid="4542" uid_parent="root" value="true"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="One entry per control event" uid="4550" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4216.value" mode="index" outputs="value:4551.value" uid="4551" uid_parent="4550"/>
+    <Tunnel _id="In2" inputs="value:4217.value" mode="index" outputs="value:4552.value" uid="4552" uid_parent="4550"/>
+    <Tunnel _id="In3" inputs="value:4533.value" outputs="value:4553.value" uid="4553" uid_parent="4550"/>
+    <Tunnel _id="In4" inputs="value:4521.controls" outputs="value:4554.value" uid="4554" uid_parent="4550"/>
+    <Tunnel _id="In5" inputs="value:4516.value" outputs="value:4555.value" uid="4555" uid_parent="4550"/>
+    <Tunnel _id="In6" inputs="value:4517.value" outputs="value:4556.value" uid="4556" uid_parent="4550"/>
+    <Tunnel _id="In7" inputs="value:4540.value" outputs="value:4557.value" uid="4557" uid_parent="4550"/>
+    <ShiftReg uid="4558" uid_parent="4550">
+      <Left inputs="value:4542.value" outputs="value:4559.value" uid="4559" uid_parent="4558"/>
+      <Right inputs="value:4568.and" outputs="value:4560.value" uid="4560" uid_parent="4558"/>
+    </ShiftReg>
+    <Node _name="Search 1D Array" inputs="1D array:4553.value,element:4551.value,start index (0):" outputs="index of element:4561.ci" uid="4561" uid_parent="4550"/>
+    <Node _name="Search 1D Array" inputs="1D array:4555.value,element:4552.value,start index (0):" outputs="index of element:4562.ei" uid="4562" uid_parent="4550"/>
+    <Node _name="Index Array" inputs="array:4554.value,index:4561.ci" outputs="element:4563.ctl" uid="4563" uid_parent="4550"/>
+    <Node _name="Index Array" inputs="array:4556.value,index:4562.ei" outputs="element:4564.type" uid="4564" uid_parent="4550"/>
+    <Node _name="Bundle By Name" fields="Event Type,Reference" inputs="Event Type:4564.type,Reference:4563.ctl,input cluster:4557.value" outputs="output cluster:4565.cluster" uid="4565" uid_parent="4550"/>
+    <Node _name="Greater Or Equal To 0?" inputs="x:4561.ci" outputs="x &gt;= 0?:4566.c" uid="4566" uid_parent="4550"/>
+    <Node _name="Greater Or Equal To 0?" inputs="x:4562.ei" outputs="x &gt;= 0?:4567.e" uid="4567" uid_parent="4550"/>
+    <Node _name="And" inputs="x:4566.c,y:4567.e" outputs="x .and. y?:4570.and" uid="4570" uid_parent="4550"/>
+    <Node _name="And" inputs="x:4559.value,y:4570.and" outputs="x .and. y?:4568.and" uid="4568" uid_parent="4550"/>
+    <Tunnel _id="Out1" inputs="value:4565.cluster" mode="index" outputs="value:4569.value" uid="4569" uid_parent="4550"/>
+  </Structure>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="One entry per VI event" uid="4580" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4218.value" mode="index" outputs="value:4581.value" uid="4581" uid_parent="4580"/>
+    <Tunnel _id="In2" inputs="value:4516.value" outputs="value:4582.value" uid="4582" uid_parent="4580"/>
+    <Tunnel _id="In3" inputs="value:4517.value" outputs="value:4583.value" uid="4583" uid_parent="4580"/>
+    <Tunnel _id="In4" inputs="value:4541.value" outputs="value:4584.value" uid="4584" uid_parent="4580"/>
+    <ShiftReg uid="4585" uid_parent="4580">
+      <Left inputs="value:4560.value" outputs="value:4586.value" uid="4586" uid_parent="4585"/>
+      <Right inputs="value:4592.and" outputs="value:4587.value" uid="4587" uid_parent="4585"/>
+    </ShiftReg>
+    <Node _name="Search 1D Array" inputs="1D array:4582.value,element:4581.value,start index (0):" outputs="index of element:4588.ei" uid="4588" uid_parent="4580"/>
+    <Node _name="Index Array" inputs="array:4583.value,index:4588.ei" outputs="element:4589.type" uid="4589" uid_parent="4580"/>
+    <Node _name="Bundle By Name" fields="Event Type" inputs="Event Type:4589.type,input cluster:4584.value" outputs="output cluster:4590.cluster" uid="4590" uid_parent="4580"/>
+    <Node _name="Greater Or Equal To 0?" inputs="x:4588.ei" outputs="x &gt;= 0?:4591.e" uid="4591" uid_parent="4580"/>
+    <Node _name="And" inputs="x:4586.value,y:4591.e" outputs="x .and. y?:4592.and" uid="4592" uid_parent="4580"/>
+    <Tunnel _id="Out1" inputs="value:4590.cluster" mode="index" outputs="value:4593.value" uid="4593" uid_parent="4580"/>
+  </Structure>
+  <Node _name="And" inputs="x:4291.unique,y:4587.value" outputs="x .and. y?:4594.go" uid="4594" uid_parent="root"/>
+  <Node _name="Select" inputs="t:4266.value,s:4594.go,f:4253.value" outputs="s? t\3Af:4292.es" uid="4292" uid_parent="root"/>
 
   <Constant _name="After? (T)" outputs="value:4300.value" type="bool" uid="4300" uid_parent="root" value="true"/>
-  <Node _name="Invoke Node" target="Add Frame" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4282.value,Reference Frame Index:4212.value,After? (T):4300.value" outputs="reference out:,error out:4301.error out,Add Frame:4301.frame" uid="4301" uid_parent="root"/>
+  <Node _name="Invoke Node" target="Add Frame" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4521.err,Reference Frame Index:4212.value,After? (T):4300.value" outputs="reference out:,error out:4301.error out,Add Frame:4301.frame" uid="4301" uid_parent="root"/>
   <Node _name="Increment" inputs="x:4212.value" outputs="x+1:4302.x+1" uid="4302" uid_parent="root"/>
 
   <Constant _name="Dynamic Events" outputs="value:4310.value" type="cluster{uint32{Null,Timeout,Annotation Menu Selection,Annotation Menu Selection?,App Instance Close,App Instance Close?,Autoscale Range Change,Bookmark Info Change,Cell Edit,Cell Edit?,Cursor Grab,Cursor Grab?,Cursor Menu Selection,Cursor Menu Selection?,Cursor Move,Cursor Release,Data Change,Direction Change,Display State Change,Drag Ended,Drag Enter,Drag Leave,Drag Over,Drag Source Update,Drag Starting,Drag Starting?,Drop,Exec State Change,Key Down,Key Down?,Key Repeat,Key Repeat?,Key Up,Listbox Double Click,Menu Activation?,Menu Selection (App),Menu Selection? (App),Menu Selection (User),Mouse Down,Mouse Down?,Mouse Enter,Mouse Leave,Mouse Move,Mouse Up,Mouse Wheel,NI Security User Change (App),Pane Size,Panel Close,Panel Close?,Panel Resize,Plot Attribute Change,Scale Range Change,Shortcut Menu Activation?,Shortcut Menu Selection (App),Shortcut Menu Selection? (App),Shortcut Menu Selection (User),Tree Double Click,Tree Drag,Tree Drag?,Tree Drop,Tree Drop?,Tree Item Close,Tree Item Close?,Tree Item Open,Tree Item Open?,URL Change?,User Event,Value Change}.Event Type,int32.Event Registration Index}" uid="4310" uid_parent="root" value="[66,0]"/>
@@ -79,7 +144,7 @@
     <Node _name="Bundle By Name" fields="Event Registration Index" inputs="Event Registration Index:4312.value,input cluster:4313.value" outputs="output cluster:4314.output cluster" uid="4314" uid_parent="4311"/>
     <Tunnel _id="Out1" inputs="value:4314.output cluster" mode="index" outputs="value:4315.value" uid="4315" uid_parent="4311"/>
   </Structure>
-  <Node _name="Invoke Node" target="SetHandledEvents" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4301.error out,FrameIndex:4302.x+1,StaticAppVIEvents:,StaticControlEvents:,DynamicEvents:4315.value" outputs="reference out:,error out:4320.error out" uid="4320" uid_parent="root"/>
+  <Node _name="Invoke Node" target="SetHandledEvents" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4301.error out,FrameIndex:4302.x+1,StaticAppVIEvents:4593.value,StaticControlEvents:4569.value,DynamicEvents:4315.value" outputs="reference out:,error out:4320.error out" uid="4320" uid_parent="root"/>
 
   <Node _name="Property Node" fields="read+Tunnels[]" type="{LV.EventStructure}" inputs="reference:4292.es,error in (no error):4320.error out" outputs="Tunnels[]:4330.tunnels,reference out:,error out:4330.error out" uid="4330" uid_parent="root"/>
   <Structure _name="For Loop" count="4340.value" maxin="" maxout="" label="One pass-through wire per row" uid="4340" uid_parent="root">
@@ -107,6 +172,7 @@
   <Node _name="Close Reference" inputs="reference:4247.vi,error in (no error):4361.error out" outputs="error out:4362.error out" uid="4362" uid_parent="root"/>
 
   <Indicator _name="matches" inputs="value:4269.value" type="int32" uid="4370" uid_parent="root" value="0" description="How many Event Structures carried exactly the Selectors given. Anything but 1 edits nothing."/>
+  <Indicator _name="events found" inputs="value:4587.value" type="bool" uid="4378" uid_parent="root" value="false" description="Every control and event type named was found. False edits nothing."/>
   <Indicator _name="structures" inputs="value:4252.count" type="int32" uid="4371" uid_parent="root" value="0" description="How many Event Structures the VI holds, at any depth."/>
   <Indicator _name="new frame" inputs="value:4302.x+1" type="int32" uid="4372" uid_parent="root" value="0"/>
   <Indicator _name="selectors after" inputs="value:4360.sel" type="array{string}" uid="4373" uid_parent="root" value="[]"/>

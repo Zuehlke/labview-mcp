@@ -934,3 +934,13 @@ a library) added four facts, all from a VI Tester suite of 4 methods that passed
 - **`{LV.SubVI}` → `Replace`** (`Style; Path; PaletteString`, `docs/vi-server-methods.tsv`). This is
   LabVIEW's own "Replace with…", so it would handle library ownership and relinking without any
   heap surgery, and would make §3a a supported operation rather than a hand edit. Not tried.
+
+## A test VI that is replaced is kept, 2026-12-16
+
+`lvai_generate_test`, `lvai_generate_class_test` and `lvai_generate_method_test` write the test .vi to
+the path the caller names. One already there is now copied first, and the answer names the copy as
+`previousTestVi`; a file that cannot be copied is not replaced (`previousTestNotKept`). Until that day
+the three said "WILL BE OVERWRITTEN" and carried the destructive hint. Claude Code's auto mode had
+refused a `lvai_generate_method_test` call that created a new file as "Destructive or Unwanted
+Actions" (2026-12-15). Which part of the call caused that is not known: the refusal names only the
+category. The hint is gone because it no longer applies; the client still decides for itself.

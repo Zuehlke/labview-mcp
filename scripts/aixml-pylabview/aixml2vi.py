@@ -2453,6 +2453,31 @@ def text_width(s):
     return sum(float(_FONT.get(str(ord(c)), 6)) for c in s)
 
 
+def label_width(text):
+    """The box of a SHOWN label on a diagram node (a linked Property or Invoke Node, a control or
+    VI reference): its text + 6 px, what LabVIEW writes most often (44 linked Property Nodes in
+    its own examples: + 3 to + 11). It was 6 px a character until 2026-12-16, and `Log` - 19 px
+    wide - stood clipped to `Lo.` in an 18 px box."""
+    return max(8, int(-(-text_width(text) // 1)) + 6)
+
+
+# A variable's box is its control's name plus a fixed frame: + 24 px for a local (45 of 45 in NI's
+# examples), + 27 for a global, whose globe glyph is wider (10 of 10 in vi.lib; 2026-12-16).
+LOCAL_PAD, GLOBAL_PAD = 24, 27
+
+
+def fit_variable(node, name, pad):
+    """A local or global variable's box as wide as its name - the donor's 31 and 48 px cut
+    `Status` to `Statu`. The box and the terminal's are the same rectangle."""
+    w = int(-(-text_width(name) // 1)) + pad
+    t, l, b, _ = lvheap.parse_bounds(node.find("bounds").text)
+    node.find("bounds").text = lvheap.fmt_bounds((t, l, b, l + w))
+    tb = node.find("termList")[0].find("dco/termBounds")
+    if tb is not None:
+        t, l, b, _ = lvheap.parse_bounds(tb.text)
+        tb.text = lvheap.fmt_bounds((t, l, b, l + w))
+
+
 INT_TYPES = set(INT_RANGE)
 
 
@@ -6711,7 +6736,7 @@ class Composer:
             if lab is not None:
                 lab.find("textRec/text").text = '"%s"' % link
                 lb = lvheap.parse_bounds(lab.find("bounds").text)
-                lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + max(8, 6 * len(link))))
+                lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(link)))
         diag.nodes.append(node)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": node.get("uid")}))
         diag.placed.append((node, el))
@@ -6910,7 +6935,7 @@ class Composer:
                 '<howGrow>4096</howGrow><bounds>(-17, 0, 0, %d)</bounds><image class="Image">'
                 '<ImageResID>-619</ImageResID></image><fgColor>01000000</fgColor><bgColor>01000000</bgColor>'
                 '<textRec class="textHair"><mode>82948</mode><text /><bgColor>01000000</bgColor></textRec>'
-                '</label>' % (self.alloc(), max(12, 6 * len(link) + 4)))
+                '</label>' % (self.alloc(), label_width(link)))
             lab.find("textRec/text").text = '"%s"' % link.replace('"', "&#x22;")
             node.insert(list(node).index(node.find("termList")) + 1, lab)
 
@@ -7441,6 +7466,7 @@ class Composer:
         lab = node.find("label/textRec/text")
         if lab is not None:
             lab.text = '"%s"' % self.vi_name           # raw: pylabview escapes nothing
+        fit_variable(node, name, LOCAL_PAD)
         self.ends[(el.get("uid"), name)] = (term.get("uid"), diag)
         for _, net in outs:
             if net:
@@ -7513,6 +7539,7 @@ class Composer:
         lab = node.find("label/textRec/text")
         if lab is not None:
             lab.text = '"%s"' % os.path.basename(res["path"])
+        fit_variable(node, name, GLOBAL_PAD)
         self.ends[(el.get("uid"), name)] = (term.get("uid"), diag)
         for _, net in outs:
             if net:
@@ -10328,7 +10355,7 @@ class Composer:
         if lab is not None:
             lab.find("textRec/text").text = '"%s"' % lv_text(text)
             lb = lvheap.parse_bounds(lab.find("bounds").text)
-            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + max(8, 6 * len(text))))
+            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(text)))
         if has_element:
             node.find("ddo").set("uid", pane_uid or info[2].find("ddo").get("uid"))
         for e in node.iter("typeDesc"):
@@ -10383,7 +10410,7 @@ class Composer:
             name = target.split(":")[-1]
             lab.find("textRec/text").text = '"%s"' % name
             lb = lvheap.parse_bounds(lab.find("bounds").text)
-            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + max(8, 5 * len(name))))
+            lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(name)))
         for tname, net in pairs(el.get("outputs")):
             self.ends[(el.get("uid"), tname)] = (t.get("uid"), diag)
             if net:
@@ -13829,6 +13856,10 @@ class Composer:
                     if len(fields) > 1 and half.find("bounds") is not None:
                         b = lvheap.parse_bounds(half.find("bounds").text)
                         half.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[2] + 16 * (len(fields) - 1), b[3]))
+                    # ...and is as wide as its longest field name, Unbundle and Bundle By Name's
+                    # own rule: LabVIEW widened the part's 37 px to 69 for `Message` on load
+                    # (45 + 24), over the nodes placed beside it (Update State.vi, 2026-12-16)
+                    self._fit_pair_fields(half, half is right, fields, roles)
             k = 1 + 2 * len(ip["pairs"])
             d.nodes.insert(k, left)
             d.nodes.insert(k + 1, right)
@@ -13874,6 +13905,20 @@ class Composer:
                 if key not in out_types:
                     raise Unsupported("Node %s: %s has no output %r" % (el.get("uid"), name, key))
                 self.net_type[net] = out_types[key]
+
+    def _fit_pair_fields(self, half, is_right, fields, roles):
+        if not fields:
+            return
+        w = int(-(-max(text_width(f) for f in fields) // 1)) + self.NMUX_PAD
+        agg = roles[(is_right, "cluster")].find("dco/termBounds")
+        if agg is not None:
+            t, _, b, _ = lvheap.parse_bounds(agg.text)
+            agg.text = lvheap.fmt_bounds((t, w - 16, b, w) if is_right else (t, 0, b, 16))
+        for f in fields:
+            tb = roles[(is_right, "field:" + f)].find("dco/termBounds")
+            if tb is not None:
+                t, _, b, _ = lvheap.parse_bounds(tb.text)
+                tb.text = lvheap.fmt_bounds((t, 0, b, w - 16) if is_right else (t, 16, b, w))
 
     @staticmethod
     def _pair_box(half):
@@ -15357,7 +15402,7 @@ class Composer:
             boxes = [(12, 16, 16) if lft.get("class") == "decomposeMatchNode" else
                      (max(self._pair_box(lft)[0], self._pair_box(rgt)[0]), self._pair_box(lft)[1], self._pair_box(rgt)[1])
                      for lft, rgt in ip["pairs"]]
-            left0 = max([30] + [wl + 14 for _, wl, _ in boxes])
+            left0 = max([30] + [wl + self.COLUMN_GAP // 2 for _, wl, _ in boxes])
             w, h = self._place(ip["diag"], lv, sizes, 30 + lh, left0)
             n_t = {d_: sum(1 for _, x in ip.get("tunnels", []) if x == d_) for d_ in ("in", "out")}
             pairs_h = sum(bh + 12 for bh, _, _ in boxes)
