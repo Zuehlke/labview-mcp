@@ -3836,6 +3836,16 @@ builder for them yet.
   t274 calls `add` and `describe` from `tests\fixtures\lvmcp_py_node.py` on a 32-bit Python
   3.11 (`42`, `widget x41`); NI's PythonNode_AddTwoIntegers.vi round-trips and answers 42. The
   suite has a `{fixtures}` placeholder for such paths since this day.
+  **Its marshalling options** (2026-12-16, issue #245) are three Booleans of the argument's
+  `Class0184` DCO, in AIXML `marshalNumPy` and `marshalNamedTuple` on the Node: `Tag027A` Marshal to
+  NumPy Array (both inputs of NI's PythonNode_NumpyMatmul.vi), `Tag027B` Marshal to Named Tuple
+  (both inputs of PythonNode_ComputeCrossProduct.vi) and `Tag027C` Marshal from Named Tuple (that
+  VI's return value; the issue had it as unknown). Dropped in silence by every round trip until
+  then. Suite t287, run in LabVIEW 2026: a cluster arrives as a named tuple with the option and as
+  a `tuple` without, and a returned named tuple fills a cluster. LabVIEW's named tuple is a type of
+  its own, named after the terminal - it has the fields as attributes, but no `_fields` and no
+  `_replace`. With `marshalNumPy` and no NumPy in the Python, the node answers error 1671, "Numpy
+  package not installed" - so the flag takes effect; an ndarray arriving is not measured here.
 - **Call MATLAB Function** (`Class0193` / `Class0194`) is the Python Node's layout with the source
   file path as its one named row; one builder serves both (`SESSION_CALL_NODES`). **MATLAB
   script** needed its `NSCR` link (Node To Script, matscript.dll) in LIbd: pylabview raised

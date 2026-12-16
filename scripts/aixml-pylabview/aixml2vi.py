@@ -10052,6 +10052,34 @@ class Composer:
                                                    ("session in", "session out", "source file path", None,
                                                     None, None, "error in (no error)", "error out"))}
 
+    # A PYTHON NODE ARGUMENT'S MARSHALLING OPTIONS, three Booleans of its Class0184 DCO (issue #245,
+    # 2026-12-16): {attribute: (field on an input parameter, field on the return value)}. Read off
+    # NI's PythonNode_NumpyMatmul.vi (Tag027A on both inputs: Marshal to NumPy Array) and
+    # PythonNode_ComputeCrossProduct.vi (Tag027B on both inputs: Marshal to Named Tuple; Tag027C on
+    # the return value: Marshal from Named Tuple - its comment names both options)
+    PYTHON_MARSHAL = {"marshalNumPy": ("Tag027A", "Tag027A"), "marshalNamedTuple": ("Tag027B", "Tag027C")}
+
+    @classmethod
+    def python_marshal_attr(cls, tag, is_return):
+        """The attribute that carries `tag` on an argument; None where it has no meaning there."""
+        return next((a for a, tags in cls.PYTHON_MARSHAL.items() if tags[is_return] == tag), None)
+
+    def python_marshal_flags(self, el, count):
+        """{argument (0 the return value, 1.. the input parameters in order): {fields to set}} from
+        marshalNumPy="1,2" and marshalNamedTuple="return,1"."""
+        flags = {}
+        for attr, tags in self.PYTHON_MARSHAL.items():
+            for item in (el.get(attr) or "").split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                n = 0 if item == "return" else int(item) if re.fullmatch("[0-9]+", item) else -1
+                if n < 0 or n > count or (n == 0 and item != "return"):
+                    raise Unsupported("Python Node %s: %s=%r - name `return` or an input parameter by its "
+                                      "number, 1 to %d" % (el.get("uid"), attr, el.get(attr), count))
+                flags.setdefault(n, set()).add(tags[n == 0])
+        return flags
+
     def add_python_node(self, el):
         """A PYTHON NODE (Class0183), cut from NI's PythonNode_AddTwoIntegers.vi: eight fixed
         hGrowCItems (session, module path, function name and error, each in and out; the pass-
@@ -10060,7 +10088,8 @@ class Composer:
         (0x20000, a bare <dco uid> pointing back). The FIRST argument is the return value (DCO
         objFlags 0x30000), typed by the `return type` wire; every other one an `input parameter`,
         typed by its wire, its output `value`. AIXML as the reader writes it (vi2aixml.pythonnode).
-        2026-12-10 (t274)."""
+        2026-12-10 (t274). marshalNumPy / marshalNamedTuple: PYTHON_MARSHAL."""
+        self.check_attrs(el, self.PYTHON_MARSHAL if unescape(el.get("_name") or "") == "Python Node" else ())
         ins, outs = keyed(pairs(el.get("inputs"))), keyed(pairs(el.get("outputs")))
         din = dict(ins)
         rt = self.net_type.get(din.get("return type") or "")
@@ -10074,6 +10103,7 @@ class Composer:
             if tt is None:
                 raise Unsupported("Python Node %s: %s needs a wire of a known type" % (el.get("uid"), k))
             ptypes.append(unlabel(tt))
+        marshal = self.python_marshal_flags(el, len(params))
         kind = unescape(el.get("_name") or "")
         part_key, fixed_names = self.SESSION_CALL_NODES[kind]
         got = self.instantiate(part_key, own_uid=el.get("uid"))
@@ -10111,6 +10141,8 @@ class Composer:
                 r.set("uid", {old_a: a.get("uid"), old_b: b.get("uid")}.get(r.get("uid"), r.get("uid")))
             d = a.find("dco")
             d.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(typ)
+            for tag in marshal.get(row, ()):
+                d.find(tag).text = "True"
             tb = lvheap.parse_bounds(d.find("termBounds").text)
             d.find("termBounds").text = lvheap.fmt_bounds((32 + 8 * row, tb[1], 40 + 8 * row, tb[3]))
             tl.extend([a, b])

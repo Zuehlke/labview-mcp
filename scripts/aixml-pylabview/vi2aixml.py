@@ -2682,6 +2682,7 @@ class Reader:
                  131072: ("error in (no error)", True), 524289: ("error out", False)}
         arg = 0
         last = None
+        marshal = {}
         for t in node.find("termList"):
             d = t.find("dco")
             if d is None or d.get("class") is None:
@@ -2706,6 +2707,18 @@ class Reader:
             arg += 1
             last = arg
             self.term_owner[t.get("uid")] = (el, "return type" if arg == 1 else "input parameter", True)
+            # the argument's shortcut-menu options (issue #245), not in NI's export: the composer
+            # takes them back, or a round trip hands the Python function a list for an ndarray
+            for tag in ("Tag027A", "Tag027B", "Tag027C"):
+                if d.findtext(tag) == "True":
+                    attr = aixml2vi.Composer.python_marshal_attr(tag, arg == 1)
+                    if attr is None:
+                        self.notes.append("%s %s: %s is set on argument %d, which no file has shown yet - not read"
+                                          % (name, node.get("uid"), tag, arg - 1))
+                    else:
+                        marshal.setdefault(attr, []).append("return" if arg == 1 else str(arg - 1))
+        for attr, which in marshal.items():
+            el.set(attr, ",".join(which))
         return el
 
     def extfunc(self, node, parent_uid):

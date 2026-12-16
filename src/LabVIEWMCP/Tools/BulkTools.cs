@@ -92,7 +92,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         [Description("""
             Render the diagram and report `diagramSize` against the 1920 x 1080 budget, with the
             longest dependency chain. Over budget does not fail the call. False also skips
-            clean-up and icon (for helpers and carriers).
+            clean-up and a NEW icon (for helpers and carriers); an overwritten VI's icon is kept.
             """)]
         bool measureDiagram = true,
         [Description(AixmlBackend.ParameterDescription + """
@@ -173,12 +173,16 @@ internal sealed class BulkTools(LvaiConnection connection)
         // A REGENERATION KEEPS THE VI'S ICON: an existing VI's 32x32 icon is read out (pylabview, no
         // LabVIEW) before it is overwritten and put back instead of a derived one - unless an `icon`
         // was asked for. An AF build (request of 2026-11-28, point 9) lost every icon on each edit.
-        var keptIcon = icon is null && measureDiagram && !openVI
-            ? await SaveExistingIconAsync(viPath, timeoutSeconds, ct) : null;
+        // WITHOUT measureDiagram TOO since 2026-12-16 (issue #244): keeping an icon draws nothing, and
+        // a library member regenerated that way came back blank. With openVI only where the composer
+        // writes it: a VI opened in LabVIEW is not saved behind its window.
+        var onComposer = choice.Name == AixmlBackend.PyLabview;
+        var (keptIcon, iconNotKept) = icon is null && (onComposer || !openVI)
+            ? await SaveExistingIconAsync(viPath, timeoutSeconds, ct) : (null, null);
         // ON pylabview THE COMPOSER WRITES THE ICON (2026-12-04): drawn here, before the VI exists,
         // and handed over with --icon - no LabVIEW save, so a pinned save version survives and the
         // icon is no longer among the steps skipped for it
-        var composerIcon = choice.Name == AixmlBackend.PyLabview && measureDiagram && !openVI
+        var composerIcon = onComposer && (keptIcon is not null || (measureDiagram && !openVI))
             ? ComposerIcon(viPath, icon, keptIcon) : null;
         var iconBefore = AixmlComposer.Icon.Value;
         if (composerIcon is { } drawn) AixmlComposer.Icon.Value = (viPath, drawn.Png);
@@ -203,6 +207,11 @@ internal sealed class BulkTools(LvaiConnection connection)
                                                        : WithExecTrailerIgnored(answer, aiXmlFilePath);
         answer = WithFrontPanelStateIgnored(answer, stateIgnored);
         answer = WithLayoutVerdict(answer, cleanDiagram, openVI);
+        if (iconNotKept is not null && Parsed(answer) is JsonObject unkept && IsTrue(unkept["viExistsNow"]))
+        {
+            unkept["iconNotKept"] = iconNotKept;
+            answer = unkept.ToJsonString(Indented);
+        }
         if (xnodes.Count > 0)
             answer = await WithXNodesPlacedAsync(answer, viPath, xnodes, timeoutSeconds, ct);
         try
@@ -211,7 +220,8 @@ internal sealed class BulkTools(LvaiConnection connection)
                 && DefaultIcon.ComposedStep(ComposerReport(done), viPath, written.Lines,
                                             kept: written.Lines is null) is { } composedStep)
                 return DefaultIcon.AppendTo(answer, composedStep);
-            return await WithIconAsync(answer, viPath, icon, measureDiagram && !openVI && KeptForOlderLabView(viPath) is null,
+            return await WithIconAsync(answer, viPath, icon,
+                                       (measureDiagram || keptIcon is not null) && !openVI && KeptForOlderLabView(viPath) is null,
                                        choice.Name,
                                        timeoutSeconds, ct, keptIcon);
         }
@@ -249,11 +259,11 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// <summary>
     /// The 32x32 icon of a VI that is about to be overwritten, as a PNG in a temp folder - read with
     /// pylabview, no LabVIEW - or null when there is no VI, no pylabview, or the VI carries LabVIEW's
-    /// blank default (nothing worth keeping).
+    /// blank default (nothing worth keeping). NotKept says why an icon that may be there was not read.
     /// </summary>
-    internal async Task<string?> SaveExistingIconAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    internal async Task<(string? Png, string? NotKept)> SaveExistingIconAsync(string viPath, int timeoutSeconds, CancellationToken ct)
     {
-        if (!File.Exists(viPath) || PyLabview.Locate() is null) return null;
+        if (!File.Exists(viPath) || PyLabview.Locate() is null) return (null, null);
         var dir = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "kept-icons", Guid.NewGuid().ToString("N")[..12]);
         try
         {
@@ -263,17 +273,23 @@ internal sealed class BulkTools(LvaiConnection connection)
                 ? Directory.EnumerateFiles(dir, "*_icl8.png").FirstOrDefault() : null;
             if (png is null || DefaultIcon.IsBlankIcon(png))
             {
+                var unread = png is null;
                 try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
-                return null;
+                return (null, unread ? IconNotKept("pylabview found no icon in the file.") : null);
             }
             var kept = Path.Combine(dir, "kept-icon.png");
             if (!IconImage.WritePylabviewIcl8AsLabview(png, kept)) File.Copy(png, kept, overwrite: true);
-            return kept;
+            return (kept, null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                  || (e is TimeoutException && !ct.IsCancellationRequested))
         {
-            return null;
+            return (null, IconNotKept(e.Message));
         }
+
+        static string IconNotKept(string why) =>
+            "The icon of the VI that was overwritten could not be read, so it was NOT kept: " + why +
+            " Set it again with lvai_set_vi_icon.";
     }
 
     /// <summary>
@@ -1204,8 +1220,16 @@ internal sealed class BulkTools(LvaiConnection connection)
             // (docs/pylabview-stale-compiled-code.md), so it goes here, before anything else reads it.
             if (!openVI && ContainsCompiledCode(viPath))
             {
-                var strip = await (StripCompiled?.Invoke(viPath, timeoutSeconds, ct)
-                    ?? new DiagramCleanup(connection).StripCompiledAsync(viPath, timeoutSeconds, ct));
+                JsonObject strip;
+                try
+                {
+                    strip = await (StripCompiled?.Invoke(viPath, timeoutSeconds, ct)
+                        ?? new DiagramCleanup(connection).StripCompiledAsync(viPath, timeoutSeconds, ct));
+                }
+                catch (TimeoutException e) when (!ct.IsCancellationRequested)
+                {
+                    strip = new JsonObject { ["ok"] = false, ["errorKind"] = nameof(TimeoutException), ["error"] = e.Message };
+                }
                 var clean = !ContainsCompiledCode(viPath);
                 steps.Add(new JsonObject
                 {

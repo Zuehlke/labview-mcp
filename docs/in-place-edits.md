@@ -388,6 +388,9 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
   pixels came back darker, so `F1F1F1` is written as white (`IconImage.WritePylabviewIcl8AsLabview`).
   After that the icon came back pixel-identical in icl8, icl4 and the 1-bit ICON. LabVIEW's blank
   default (the composer skeleton's icon) is not kept: such a VI gets a derived one as before.
+  With `measureDiagram: false` too since 2026-12-16 (issue #244): until then the old icon was read
+  only when the diagram was measured, and a library member regenerated that way came back blank with
+  no word about it. No NEW icon is drawn there. An icon that could not be read is `iconNotKept`.
 - **The bindings.** The reader writes `ctl="<.ctl>"` on every exported Control, Indicator and
   uniquely labelled Constant that is a typedef instance in the file: a TDCC link's
   `LinkOffsetList` names the uids of the objects bound to it (0x78 = 120, the uid the export

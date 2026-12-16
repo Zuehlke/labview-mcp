@@ -3348,5 +3348,18 @@
     }
    }
   ]
+ },
+ "t287_python_marshal": {
+  "cases": [
+   {
+    "inputs": "",
+    "outputs": {
+     "with": "named 3,4",
+     "without": "tuple",
+     "flipped": "[4,3]",
+     "error out": "[False,0,]"
+    }
+   }
+  ]
  }
 }

@@ -113,8 +113,14 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         }
     }
 
+    /// <summary>Test seam for the layout itself (viPath); null in production.</summary>
+    internal Func<string, CancellationToken, Task<string>>? Layout { get; init; }
+
     /// <summary>The `cleanUpDiagram` step for one VI: our layout, saved in place. Never throws
     /// for a LabVIEW refusal: the answer's `ok` says whether the diagram was laid out and saved.
+    /// Nor for a layout that THROWS - pylabview past its 45 s, a script that died: until 2026-12-16
+    /// that TimeoutException ended the whole lvai_generate_vi, which answered `written: false` over
+    /// a VI that was written and executable (issue #243).
     /// <paramref name="includeDqmhMain"/>: a tool that has just SCRIPTED WIRES into a DQMH Main.vi
     /// lays it out too (the user's rule of 2026-11-12: scripted connections are always followed by
     /// a layout); every other caller leaves Main.vi as Delacor drew it.
@@ -131,10 +137,31 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         if (!includeDqmhMain && IsDqmhMain(full)) return DqmhSkipped(step);
 
         var compiledBefore = BulkTools.ContainsCompiledCode(full);
-        var answer = JsonNode.Parse(await BackendRoute.WithBackendAsync(backend, "cleanUpDiagram",
-            () => new DiagramLayoutTools(connection).LayoutCoreAsync(full, dryRun: false, verify: false,
+        var asGenerated = await File.ReadAllBytesAsync(full, ct);
+        JsonObject? answer;
+        try
+        {
+            answer = JsonNode.Parse(await BackendRoute.WithBackendAsync(backend, "cleanUpDiagram",
+                () => Layout?.Invoke(full, ct)
+                      ?? new DiagramLayoutTools(connection).LayoutCoreAsync(full, dryRun: false, verify: false,
                                                                      render: false, renderDirectory: null,
                                                                      timeoutSeconds, ct, route: route))) as JsonObject;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // the pipeline's own backup path went with the exception, so the copy is ours
+            var restored = true;
+            try
+            {
+                if (!(await File.ReadAllBytesAsync(full, ct)).SequenceEqual(asGenerated))
+                    await File.WriteAllBytesAsync(full, asGenerated, ct);
+            }
+            catch (Exception io) when (io is IOException or UnauthorizedAccessException) { restored = false; }
+            step["restored"] = restored;
+            step["errorKind"] = e.GetType().Name;
+            return Fail(step, "Our layout did not finish (" + e.Message + "). The VI is as it was generated" +
+                              (restored ? "." : ", unless putting it back failed - read restored."));
+        }
         foreach (var key in new[] { "before", "planned", "moves", "structuresSized", "tunnelsMoved",
                                     "structuresKeptAsTheyAre", "heldInMemory", "moveErrors", "sizeErrors",
                                     "tunnelErrors", "compiledCodeStripped", "plannedCrossings", "tooDense",
@@ -284,6 +311,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
                            "(NI's Arrange FP, ported: columns and rows from the connector pane, error in and " +
                            "error out on the bottom row, the window fitted) - no LabVIEW save, the save version kept.";
             return (step, null, null);
+        }
+        catch (TimeoutException e) when (!ct.IsCancellationRequested)
+        {
+            // the VI is written by the last step alone, so it is untouched here (issue #243)
+            return (null, "timedOut", e.Message);
         }
         finally
         {
