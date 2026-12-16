@@ -3846,6 +3846,10 @@ builder for them yet.
   its own, named after the terminal - it has the fields as attributes, but no `_fields` and no
   `_replace`. With `marshalNumPy` and no NumPy in the Python, the node answers error 1671, "Numpy
   package not installed" - so the flag takes effect; an ndarray arriving is not measured here.
+  **`module path` and `function name` of a VI WE composed** were missing from its export until the
+  same day: the reader knew the two rows by their type's label, which NI's files carry and the
+  composer's do not, so export and regenerate gave a broken VI. Unlabelled rows are now read by
+  position; the Python nodes of NI's examples read as before.
 - **Call MATLAB Function** (`Class0193` / `Class0194`) is the Python Node's layout with the source
   file path as its one named row; one builder serves both (`SESSION_CALL_NODES`). **MATLAB
   script** needed its `NSCR` link (Node To Script, matscript.dll) in LIbd: pylabview raised

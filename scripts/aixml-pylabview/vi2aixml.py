@@ -2683,6 +2683,10 @@ class Reader:
         arg = 0
         last = None
         marshal = {}
+        # the rows between session and error, in the node's order. NI's files label their types; the
+        # composer's carry NO label, and module path and function name were dropped from the export
+        # of every VI we had composed - its regeneration came out broken (2026-12-16, issue #245)
+        rows = list(labelled)
         for t in node.find("termList"):
             d = t.find("dco")
             if d is None or d.get("class") is None:
@@ -2698,7 +2702,11 @@ class Reader:
                 if role is None:
                     tree = self.tid_tree(t)
                     label = tree.get("Label") if tree is not None else None
-                    role = (label, True) if label in labelled else None
+                    if label in rows:
+                        rows = rows[rows.index(label) + 1:]
+                        role = (label, True)
+                    elif rows and not self._is_out(t):
+                        role = (rows.pop(0), True)
                 if role:
                     self.term_owner[t.get("uid")] = (el, role[0], role[1])
                 else:

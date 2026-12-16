@@ -26,8 +26,10 @@ public sealed class PythonNodeMarshalTests : IDisposable
         <VI _name="pym.vi" description="Python Node marshalling">
           <Control _name="a" type="array{double}" value="[1]" outputs="value:4200.v" uid="4200" uid_parent="root"/>
           <Control _name="b" type="cluster{int32.i,int32.j}" value="[1,2]" outputs="value:4201.v" uid="4201" uid_parent="root"/>
+          <Constant _name="m" type="path" value="" outputs="value:4202.v" uid="4202" uid_parent="root"/>
+          <Constant _name="f" type="string" value="f" outputs="value:4203.v" uid="4203" uid_parent="root"/>
           <Node _name="Open Python Session" inputs="python version:,python path:,error in (no error):" outputs="session out:4210.s,error out:4210.e" uid="4210" uid_parent="root"/>
-          <Node _name="Python Node" {{marshal}} inputs="session in:4210.s,module path:,function name:,error in (no error):4210.e,return type:4201.v,input parameter:4200.v,input parameter:4201.v" outputs="session out:,error out:,return value:4211.r" uid="4211" uid_parent="root"/>
+          <Node _name="Python Node" {{marshal}} inputs="session in:4210.s,module path:4202.v,function name:4203.v,error in (no error):4210.e,return type:4201.v,input parameter:4200.v,input parameter:4201.v" outputs="session out:,error out:,return value:4211.r" uid="4211" uid_parent="root"/>
           <Indicator _name="r" type="cluster{int32.i,int32.j}" value="[0,0]" inputs="value:4211.r" uid="4240" uid_parent="root"/>
         </VI>
         """;
@@ -63,6 +65,9 @@ public sealed class PythonNodeMarshalTests : IDisposable
         var node = XElement.Load(back).Elements("Node").Single(n => (string?)n.Attribute("_name") == "Python Node");
         Assert.Equal("1", (string?)node.Attribute("marshalNumPy"));
         Assert.Equal("return,2", (string?)node.Attribute("marshalNamedTuple"));
+        // the composer writes no type labels, by which alone the reader knew these two: both wires
+        // were gone from the export, and the regenerated VI was broken (test project, 2026-12-16)
+        Assert.Contains("module path:4202.value,function name:4203.value,", (string?)node.Attribute("inputs"));
     }
 
     [Theory]
