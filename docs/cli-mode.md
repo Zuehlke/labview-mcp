@@ -92,6 +92,11 @@ Also run against LabVIEW that day: a constant changed and the VI run, four times
 processes - every run returned the new value; a VI started, read, pressed and stopped in five
 processes; one call of 66 s, answered once, with its result.
 
+## Tests
+
+`CallToolTests` runs the built program in the suite, on GitHub too. The pre-push hook then calls the
+exe itself from PowerShell, five times (`.githooks/smoke-cli.ps1`); GitHub does not.
+
 ## Permissions
 
 On the server a client can allow tools one by one. Here every tool is the same command, so a rule

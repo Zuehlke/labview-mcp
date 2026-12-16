@@ -85,7 +85,8 @@ param(
     # workflow that tests): a fresh one-commit clone of HEAD, no LabVIEW, an empty export cache, no
     # settings file, culture en-US. Four tests that needed vi.lib passed here and stopped the release
     # v3.8.6 there (2026-12-16). Only what is COMMITTED is tested. The clone has a build output of
-    # its own, so no MCP server of this tree is stopped.
+    # its own, so no MCP server of this tree is stopped. Afterwards smoke-cli.ps1 calls that build from
+    # the command line - the one thing here that GitHub does not run.
     [switch]$AsOnGitHub
 )
 
@@ -233,6 +234,13 @@ if ($AsOnGitHub) {
     } finally {
         Pop-Location
         foreach ($name in $hidden.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
+    }
+    # The command line, called as a user calls it - here only, not on GitHub (smoke-cli.ps1 has why).
+    # The pushed commit's own script on its own build; a commit from before it has neither.
+    $smoke = Join-Path $clone '.githooks\smoke-cli.ps1'
+    if ($code -eq 0 -and (Test-Path $smoke)) {
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $smoke -PyLabview (Join-Path $repoRoot 'tools\pylabview\runtime')
+        $code = $LASTEXITCODE
     }
     if ($code -eq 0) { Remove-Item -Recurse -Force $runRoot -ErrorAction SilentlyContinue }
     else { Write-Host ("  The clone is kept: {0}" -f $clone) -ForegroundColor DarkGray }
