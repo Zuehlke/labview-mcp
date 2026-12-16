@@ -1,0 +1,147 @@
+<VI _name="lvdqmh_fill_tester_broadcast.vi" description="Finishes the frame DQMH 7.x adds to the API tester for a new broadcast. Delacor leaves a Format Into String there whose format string is a placeholder, Response Received - %s, with nothing wired to the %s, so the tester is broken after every broadcast. This helper finds the frame by its user event, Module Broadcast Events.Event (the selector's brackets are added here: a value that begins with one is taken for XML on the way in), writes a real format string into the placeholder constant, wires one field of the frame's Event Data Node to the free input, deletes the frame's texts that match Delete Text Pattern, cleans up the frame's own wires, and saves the tester - only when the field was wired.\0A\0AThe tester is reached in the ACTIVE PROJECT's application instance, where Delacor's scripting left it. Nothing is written when the frame or the placeholder is not there\3A Frame Index or Constant Index is then -1.\0A\0ARequires lvbd_connect_by_names.vi, composed from the AIXML beside this one.">
+  <Control _name="Tester VI Path" conIdx="0" connection="recommended" outputs="value:4200.value" type="path" uid="4200" uid_parent="root" value=""/>
+  <Control _name="User Event" conIdx="5" connection="recommended" outputs="value:4201.value" type="string" uid="4201" uid_parent="root" value=""/>
+  <Control _name="Placeholder" conIdx="7" connection="recommended" outputs="value:4202.value" type="string" uid="4202" uid_parent="root" value=""/>
+  <Control _name="New Format" conIdx="9" connection="recommended" outputs="value:4203.value" type="string" uid="4203" uid_parent="root" value=""/>
+  <Control _name="Field" conIdx="1" connection="recommended" outputs="value:4204.value" type="string" uid="4204" uid_parent="root" value=""/>
+  <Control _name="Delete Text Pattern" conIdx="2" connection="recommended" outputs="value:4205.value" type="string" uid="4205" uid_parent="root" value=""/>
+  <Control _name="error in" conIdx="11" connection="recommended" outputs="value:4206.value" type="cluster{bool.status,int32.code,string.source}" uid="4206" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="Saves only when the field was wired" uid="4290" uid_parent="root"/>
+
+  <Node _name="Property Node" fields="read+Project\3AActive Project" type="{LV.Application}" inputs="error in (no error):4206.value" outputs="Project\3AActive Project:4210.proj,reference out:,error out:4210.error out" uid="4210" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Application" type="{LV.Project}" inputs="reference:4210.proj,error in (no error):4210.error out" outputs="Application:4211.app,reference out:,error out:4211.error out" uid="4211" uid_parent="root"/>
+  <Node _name="Open VI Reference" inputs="application reference (local):4211.app,vi path:4200.value,error in (no error):4211.error out" outputs="vi reference:4212.vi,error out:4212.error out" uid="4212" uid_parent="root"/>
+  <Constant _name="structure class name" outputs="value:4213.value" type="string" uid="4213" uid_parent="root" value="EventStructure"/>
+  <Constant _name="block diagram" outputs="value:4214.value" type="uint16{FP,BD,Other}" uid="4214" uid_parent="root" value="1"/>
+  <Call target="VI Scripting - Traverse.lvlib\3ATraverse for GObjects.vi" inputs="VI Refnum:4212.vi,Class Name:4213.value,error in (no error):4212.error out,Traverse Target:4214.value,Other Refnum:,Traverse Generated Code (F):" outputs="dup VI Refnum:,References:4215.refs,# of Refs:,error out:4215.error out" uid="4215" uid_parent="root"/>
+  <Constant _name="event structure class" outputs="value:4216.value" type="ref{LV.EventStructure}" uid="4216" uid_parent="root" value=""/>
+
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="Every frame of every Event Structure" uid="4300" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4215.refs" mode="index" outputs="value:4301.value" uid="4301" uid_parent="4300"/>
+    <Tunnel _id="In2" inputs="value:4216.value" outputs="value:4302.value" uid="4302" uid_parent="4300"/>
+    <Node _name="To More Specific Class" inputs="reference:4301.value,error in:,target class:4302.value" outputs="specific class reference:4310.es,error out:" uid="4310" uid_parent="4300"/>
+    <Node _name="Property Node" fields="read+Event Selectors,read+Frames[]" type="{LV.EventStructure}" inputs="reference:4310.es,error in (no error):" outputs="Event Selectors:4311.sel,Frames[]:4311.frames,reference out:,error out:" uid="4311" uid_parent="4300"/>
+    <Tunnel _id="Out1" inputs="value:4311.sel" mode="concat" outputs="value:4312.value" uid="4312" uid_parent="4300"/>
+    <Tunnel _id="Out2" inputs="value:4311.frames" mode="concat" outputs="value:4313.value" uid="4313" uid_parent="4300"/>
+  </Structure>
+  <Constant _name="selector head" outputs="value:4315.value" type="string" uid="4315" uid_parent="root" value=" &lt;"/>
+  <Constant _name="selector tail" outputs="value:4316.value" type="string" uid="4316" uid_parent="root" value="&gt;: User Event "/>
+  <Node _name="Concatenate Strings" inputs="string:4315.value,string:4201.value,string:4316.value" outputs="concatenated string:4317.selector" uid="4317" uid_parent="root"/>
+  <Node _name="Search 1D Array" inputs="1D array:4312.value,element:4317.selector,start index (0):" outputs="index of element:4320.i" uid="4320" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4313.value,index:4320.i" outputs="element:4321.frame" uid="4321" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Nodes[],read+Decorations[],read+All Objects[]" type="{LV.Diagram}" inputs="reference:4321.frame,error in (no error):4215.error out" outputs="Nodes[]:4322.nodes,Decorations[]:4322.decos,All Objects[]:4322.all,reference out:,error out:4322.error out" uid="4322" uid_parent="root"/>
+
+  <Constant _name="constant class" outputs="value:4330.value" type="ref{LV.Constant}" uid="4330" uid_parent="root" value=""/>
+  <Constant _name="text type" outputs="value:4331.value" type="string" uid="4331" uid_parent="root" value=""/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="Text of each object that is a constant" uid="4340" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4322.all" mode="index" outputs="value:4341.value" uid="4341" uid_parent="4340"/>
+    <Tunnel _id="In2" inputs="value:4330.value" outputs="value:4342.value" uid="4342" uid_parent="4340"/>
+    <Tunnel _id="In3" inputs="value:4331.value" outputs="value:4343.value" uid="4343" uid_parent="4340"/>
+    <Node _name="To More Specific Class" inputs="reference:4341.value,error in:,target class:4342.value" outputs="specific class reference:4344.k,error out:4344.error out" uid="4344" uid_parent="4340"/>
+    <Node _name="Property Node" fields="read+Value" type="{LV.Constant}" inputs="reference:4344.k,error in (no error):4344.error out" outputs="Value:4345.v,reference out:,error out:4345.error out" uid="4345" uid_parent="4340"/>
+    <Node _name="Variant To Data" inputs="type:4343.value,variant:4345.v,error in:4345.error out" outputs="data:4346.data,error out:" uid="4346" uid_parent="4340"/>
+    <Tunnel _id="Out1" inputs="value:4346.data" mode="index" outputs="value:4347.value" uid="4347" uid_parent="4340"/>
+    <Tunnel _id="Out2" inputs="value:4344.k" mode="index" outputs="value:4348.value" uid="4348" uid_parent="4340"/>
+  </Structure>
+  <Node _name="Search 1D Array" inputs="1D array:4347.value,element:4202.value,start index (0):" outputs="index of element:4350.i" uid="4350" uid_parent="root"/>
+  <Node _name="Index Array" inputs="array:4348.value,index:4350.i" outputs="element:4351.k" uid="4351" uid_parent="root"/>
+  <Node _name="Property Node" fields="write+Value" type="{LV.Constant}" inputs="reference:4351.k,error in (no error):4322.error out,Value:4203.value" outputs="reference out:,error out:4352.error out" uid="4352" uid_parent="root"/>
+
+  <Constant _name="sink name" outputs="value:4360.value" type="string" uid="4360" uid_parent="root" value="input 1"/>
+  <Node _name="Build Array" inputs="element:4204.value" outputs="appended array:4361.a" uid="4361" uid_parent="root"/>
+  <Node _name="Build Array" inputs="element:4360.value" outputs="appended array:4362.a" uid="4362" uid_parent="root"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" label="Each node as the source" uid="4400" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4322.nodes" mode="index" outputs="value:4401.value" uid="4401" uid_parent="4400"/>
+    <Tunnel _id="In2" inputs="value:4322.nodes" outputs="value:4402.value" uid="4402" uid_parent="4400"/>
+    <Tunnel _id="In3" inputs="value:4361.a" outputs="value:4403.value" uid="4403" uid_parent="4400"/>
+    <Tunnel _id="In4" inputs="value:4362.a" outputs="value:4404.value" uid="4404" uid_parent="4400"/>
+    <ShiftReg uid="4405" uid_parent="4400">
+      <Left inputs="value:4352.error out" outputs="value:4406.value" uid="4406" uid_parent="4405"/>
+      <Right inputs="value:4517.value" outputs="value:4407.value" uid="4407" uid_parent="4405"/>
+    </ShiftReg>
+    <Structure _name="For Loop" count="" maxin="" maxout="" label="Each node as the sink" uid="4500" uid_parent="4400">
+      <Tunnel _id="In1" inputs="value:4402.value" mode="index" outputs="value:4501.value" uid="4501" uid_parent="4500"/>
+      <Tunnel _id="In2" inputs="value:4401.value" outputs="value:4502.value" uid="4502" uid_parent="4500"/>
+      <Tunnel _id="In3" inputs="value:4403.value" outputs="value:4503.value" uid="4503" uid_parent="4500"/>
+      <Tunnel _id="In4" inputs="value:4404.value" outputs="value:4504.value" uid="4504" uid_parent="4500"/>
+      <ShiftReg uid="4515" uid_parent="4500">
+        <Left inputs="value:4406.value" outputs="value:4516.value" uid="4516" uid_parent="4515"/>
+        <Right inputs="value:4510.error out" outputs="value:4517.value" uid="4517" uid_parent="4515"/>
+      </ShiftReg>
+      <Call target="lvbd_connect_by_names.vi" inputs="Source Node:4502.value,Sink Node:4501.value,Source Names:4503.value,Sink Names:4504.value,error in:4516.value" outputs="Connected:4510.c,Missing:,Source Terminal Names:,Sink Terminal Names:,error out:4510.error out" uid="4510" uid_parent="4500"/>
+      <Tunnel _id="Out1" inputs="value:4510.c" mode="concat" outputs="value:4511.value" uid="4511" uid_parent="4500"/>
+    </Structure>
+    <Tunnel _id="Out1" inputs="value:4511.value" mode="concat" outputs="value:4411.value" uid="4411" uid_parent="4400"/>
+  </Structure>
+  <Node _name="Empty Array?" inputs="array:4411.value" outputs="empty?:4420.none" uid="4420" uid_parent="root"/>
+
+  <Structure _name="Case Structure" selectin="4420.none" uid="4600" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:4212.vi" uid="4601" uid_parent="4600"/>
+    <Tunnel _id="In2" inputs="value:4407.value" uid="4602" uid_parent="4600"/>
+    <Tunnel _id="In3" inputs="value:4322.decos" uid="4603" uid_parent="4600"/>
+    <Tunnel _id="In4" inputs="value:4205.value" uid="4604" uid_parent="4600"/>
+    <Tunnel _id="In5" inputs="value:4321.frame" uid="4605" uid_parent="4600"/>
+    <CaseFrame label="Delete the finished notes, tidy the wires, save" selector="False" selectout="" uid="4610" uid_parent="4600">
+      <Tunnel _id="In1" outputs="value:4611.value" uid="4611" uid_parent="4610"/>
+      <Tunnel _id="In2" outputs="value:4612.value" uid="4612" uid_parent="4610"/>
+      <Tunnel _id="In3" outputs="value:4613.value" uid="4613" uid_parent="4610"/>
+      <Tunnel _id="In4" outputs="value:4614.value" uid="4614" uid_parent="4610"/>
+      <Tunnel _id="In5" outputs="value:4616.value" uid="4616" uid_parent="4610"/>
+      <Constant _name="text class" outputs="value:4615.value" type="ref{LV.Text}" uid="4615" uid_parent="4610" value=""/>
+      <Structure _name="For Loop" count="" maxin="" maxout="" label="Texts of the frame that match" uid="4620" uid_parent="4610">
+        <Tunnel _id="In1" inputs="value:4613.value" mode="index" outputs="value:4621.value" uid="4621" uid_parent="4620"/>
+        <Tunnel _id="In2" inputs="value:4615.value" outputs="value:4622.value" uid="4622" uid_parent="4620"/>
+        <Tunnel _id="In3" inputs="value:4614.value" outputs="value:4623.value" uid="4623" uid_parent="4620"/>
+        <Node _name="To More Specific Class" inputs="reference:4621.value,error in:,target class:4622.value" outputs="specific class reference:4624.txt,error out:4624.error out" uid="4624" uid_parent="4620"/>
+        <Node _name="Property Node" fields="read+Text" type="{LV.Text}" inputs="reference:4624.txt,error in (no error):4624.error out" outputs="Text:4625.text,reference out:,error out:" uid="4625" uid_parent="4620"/>
+        <Node _name="Match Pattern" inputs="string:4625.text,regular expression:4623.value,offset (0):" outputs="before substring:,match substring:4626.hit,after substring:,offset past match:" uid="4626" uid_parent="4620"/>
+        <Node _name="Empty String/Path?" inputs="string/path:4626.hit" outputs="empty?:4627.no" uid="4627" uid_parent="4620"/>
+        <Node _name="Not" inputs="x:4627.no" outputs=".not. x?:4628.yes" uid="4628" uid_parent="4620"/>
+        <Tunnel _id="Out1" cond="4628.yes" inputs="value:4621.value" mode="index" outputs="value:4629.value" uid="4629" uid_parent="4620"/>
+        <Tunnel _id="Out2" cond="4628.yes" inputs="value:4625.text" mode="index" outputs="value:4630.value" uid="4630" uid_parent="4620"/>
+      </Structure>
+      <Structure _name="For Loop" count="" maxin="" maxout="" label="Delete each" uid="4640" uid_parent="4610">
+        <Tunnel _id="In1" inputs="value:4629.value" mode="index" outputs="value:4641.value" uid="4641" uid_parent="4640"/>
+        <ShiftReg uid="4642" uid_parent="4640">
+          <Left inputs="value:4612.value" outputs="value:4643.value" uid="4643" uid_parent="4642"/>
+          <Right inputs="value:4645.error out" outputs="value:4644.value" uid="4644" uid_parent="4642"/>
+        </ShiftReg>
+        <Node _name="Invoke Node" target="Delete" type="{LV.GObject}" inputs="reference:4641.value,error in (no error):4643.value" outputs="reference out:,error out:4645.error out" uid="4645" uid_parent="4640"/>
+      </Structure>
+      <Node _name="Property Node" fields="read+Wires[]" type="{LV.Diagram}" inputs="reference:4616.value,error in (no error):4644.value" outputs="Wires[]:4646.wires,reference out:,error out:4646.error out" uid="4646" uid_parent="4610"/>
+      <Structure _name="For Loop" count="" maxin="" maxout="" label="Clean up each wire of the frame" uid="4670" uid_parent="4610">
+        <Tunnel _id="In1" inputs="value:4646.wires" mode="index" outputs="value:4671.value" uid="4671" uid_parent="4670"/>
+        <ShiftReg uid="4672" uid_parent="4670">
+          <Left inputs="value:4646.error out" outputs="value:4673.value" uid="4673" uid_parent="4672"/>
+          <Right inputs="value:4675.error out" outputs="value:4674.value" uid="4674" uid_parent="4672"/>
+        </ShiftReg>
+        <Node _name="Invoke Node" target="CleanUpWire" type="{LV.Wire}" inputs="reference:4671.value,error in (no error):4673.value" outputs="reference out:,error out:4675.error out" uid="4675" uid_parent="4670"/>
+      </Structure>
+      <Node _name="Invoke Node" target="Save.Instrument" type="{LV.VI}" inputs="reference:4611.value,error in (no error):4674.value,Path to saved file:,Save a Copy:,Without Diagram:" outputs="reference out:,error out:4650.error out" uid="4650" uid_parent="4610"/>
+      <Tunnel _id="Out1" inputs="value:4650.error out" uid="4651" uid_parent="4610"/>
+      <Tunnel _id="Out2" inputs="value:4630.value" uid="4652" uid_parent="4610"/>
+    </CaseFrame>
+    <CaseFrame label="Nothing wired: nothing saved" selector="True" selectout="" uid="4660" uid_parent="4600">
+      <Tunnel _id="In1" outputs="value:" uid="4661" uid_parent="4660"/>
+      <Tunnel _id="In2" outputs="value:4662.value" uid="4662" uid_parent="4660"/>
+      <Tunnel _id="In3" outputs="value:" uid="4663" uid_parent="4660"/>
+      <Tunnel _id="In4" outputs="value:" uid="4664" uid_parent="4660"/>
+      <Tunnel _id="In5" outputs="value:" uid="4668" uid_parent="4660"/>
+      <Constant _name="no texts" outputs="value:4665.value" type="array{string}" uid="4665" uid_parent="4660" value="[]"/>
+      <Tunnel _id="Out1" inputs="value:4662.value" uid="4666" uid_parent="4660"/>
+      <Tunnel _id="Out2" inputs="value:4665.value" uid="4667" uid_parent="4660"/>
+    </CaseFrame>
+    <Tunnel _id="Out1" outputs="value:4690.value" uid="4690" uid_parent="4600"/>
+    <Tunnel _id="Out2" outputs="value:4691.value" uid="4691" uid_parent="4600"/>
+  </Structure>
+  <Node _name="Close Reference" inputs="reference:4212.vi,error in (no error):4690.value" outputs="error out:4680.error out" uid="4680" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4211.app,error in (no error):4680.error out" outputs="error out:4681.error out" uid="4681" uid_parent="root"/>
+  <Node _name="Close Reference" inputs="reference:4210.proj,error in (no error):4681.error out" outputs="error out:4682.error out" uid="4682" uid_parent="root"/>
+
+  <Indicator _name="Frame Index" conIdx="4" connection="recommended" inputs="value:4320.i" type="int32" uid="4700" uid_parent="root" value="0"/>
+  <Indicator _name="Constant Index" conIdx="6" connection="recommended" inputs="value:4350.i" type="int32" uid="4701" uid_parent="root" value="0"/>
+  <Indicator _name="Connected" conIdx="8" connection="recommended" inputs="value:4411.value" type="array{string}" uid="4702" uid_parent="root" value="[]"/>
+  <Indicator _name="Texts Deleted" conIdx="10" connection="recommended" inputs="value:4691.value" type="array{string}" uid="4703" uid_parent="root" value="[]"/>
+  <Indicator _name="Event Selectors" conIdx="3" connection="recommended" inputs="value:4312.value" type="array{string}" uid="4704" uid_parent="root" value="[]"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" inputs="value:4682.error out" type="cluster{bool.status,int32.code,string.source}" uid="4705" uid_parent="root" value="[false,0,]"/>
+</VI>

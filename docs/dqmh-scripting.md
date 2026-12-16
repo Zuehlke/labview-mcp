@@ -1782,10 +1782,40 @@ What stays for a person is Delacor's design, as on 5.x: a Broadcast's loose `#Co
 a reply frame's `Merge Errors` in Main.vi (sections 9c, 9h), and the clean-up after a removal.
 **One thing is NEW in 7.x**: every Broadcast gives the API tester a frame whose `Format Into String`
 carries the `#DQMH_CodeNeeded` format string `Response Received - %s` with nothing wired to `%s`, so
-the TESTER is not executable after a Broadcast until broadcast data is wired there. The tools say so
-in `completionNeeded` rather than rewriting Delacor's placeholder. The same build of 2026-12-16 filled
-it with a throwaway VI Server helper (`Maximum` wired, the format `%g`): still no tool does that, nor
-deletes the `#DQMH_CodeNeeded` label a loose call leaves behind after `lvai_delete_node`.
+the TESTER is not executable after a Broadcast until broadcast data is wired there.
+
+**The event tools fill that frame since 2026-12-16** (`lvai_dqmh_new_event`, `lvai_dqmh_duplicate_event`;
+answer field `testerBroadcastFrame`). Until then they named it in `completionNeeded`, and two agent
+builds in a row wrote the same throwaway helper for it. `scripts/lvdqmh_fill_tester_broadcast.xml`:
+
+- It finds the frame by its selector (` <Module Broadcast Events.Event>: User Event `), in the active
+  project's instance, so several unfinished broadcasts do not get mixed up. The first live run sent the
+  selector itself: a value that begins with `<` is taken for XML on its way into a helper, and nothing
+  ran. The helper adds the brackets.
+- The status text becomes `<Event> - <Argument>: %g` (`%d`, `%s`) with the first numeric or string
+  argument wired to `input 1`. A broadcast with none, and a duplicated one, gets the frame's own `Time`:
+  `<Event> - received at %d ms`. A `%` in a name is doubled.
+- The frame's two `#DQMH_CodeNeeded` notes are deleted: what they ask for is done.
+- **Only that frame's wires are tidied** (`CleanUpWire` on the frame's `Wires[]`), the second exception
+  to "scripted wires are always followed by a layout". The whole tester was laid out first and came out
+  worse than Delacor's template: its free note lay across the Event Structure, and the left tunnels'
+  wires ran behind the Event Data Nodes of the frames (a node in the UPPER half of the structure is
+  not avoided, `docs/diagram-layout.md` 7k).
+- Measured on 7.1.2 on fresh modules: Broadcast with two arguments, Broadcast without any, Round Trip,
+  all in one `eventsJson` call - tester execState 1 after each. Driven with `lvai_running_vi`, the
+  tester's Status read `Pressure Logged - Minimum: 5.500000`.
+
+**The module's VIs that link the event cluster are saved too, since 2026-12-16** (`typedefCallers`; also
+by rename and remove). A new broadcast changes `Broadcast Events--cluster.ctl`; `Start Module.vi`,
+`Obtain Broadcast Events for Registration.vi` and `Null Broadcast Events--constant.vi` adapt to it in
+memory, and LabVIEW sets no modification bit for that, so the save of the dirty members left them out.
+On disk they kept the old cluster, and a listener composed against them was refused: "no registration
+carries the user event". Now the files that link a `.ctl` this call changed, and were not written by it,
+are saved by path. A listener VI composed right after the event call was executable and read both
+broadcasts.
+
+Still for a person: after a REMOVED broadcast the tester keeps the old frame and is not executable, and
+no tool deletes the `#DQMH_CodeNeeded` label a loose call leaves in Main.vi after `lvai_delete_node`.
 
 **Measured in the DQMH7 demo build of 2026-10-30** (a Singleton and a Cloneable, every event type, a
 helper loop each), two more 7.x placeholders, and a reporting gap they exposed:
@@ -1794,7 +1824,8 @@ helper loop each), two more 7.x placeholders, and a reporting gap they exposed:
   this VI wherever you need to fire the "Private.<name>" event` and its arguments unwired (`Module
   ID` as well on a Cloneable). A public request leaves none.
 - A **Round Trip**'s request frame carries the reply frame's unwired `Merge Errors`, and on 7.x a
-  `Bundle By Name` beside it; its broadcast half gets the tester `Format Into String` frame.
+  `Bundle By Name` beside it; its broadcast half gets the tester `Format Into String` frame (filled
+  by the tool since 2026-12-16).
 - `completionNeeded` named only "Main.vi was already NOT executable" whenever an earlier event had
   broken it, and so never named the private request's loose call or the Round Trip's frame. Each
   event now names its own share and adds the "already broken" note beside it

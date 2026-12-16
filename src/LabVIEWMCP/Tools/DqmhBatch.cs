@@ -150,6 +150,11 @@ internal static class DqmhBatch
         foreach (var key in new[] { "eventType", "moduleExecutable", "completionNeeded", "mainViExecState",
                                     "testerExecState", "newModuleFiles", "unsavedMembers", "warning", "elapsedMs" })
             if (answer![key] is { } kept && !(kept is JsonArray { Count: 0 })) entry[key] = kept.DeepClone();
+        // the two steps that run by themselves are named only where they did not finish
+        if (answer!["testerBroadcastFrame"] is JsonObject frame && !(frame["wired"] is JsonValue w && w.TryGetValue<bool>(out var wired) && wired))
+            entry["testerBroadcastFrame"] = frame.DeepClone();
+        if (answer["typedefCallers"]?["notSaved"] is JsonArray { Count: > 0 } stale)
+            entry["typedefCallersNotSaved"] = stale.DeepClone();
         // file NAMES only; a created VI that is not executable keeps its whole entry
         if (answer!["createdFiles"] is JsonArray created)
         {

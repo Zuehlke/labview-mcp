@@ -70,8 +70,8 @@ internal sealed class DqmhTools(LvaiConnection connection)
         duplicate argument labels, an event name already used - is refused here by name first. The
         answer lists the files written with each VI's exec state and whether Main.vi is still
         executable. Works with DQMH 5/6 and 7.x (`dqmhGeneration`). What Delacor leaves for a person
-        is in `completionNeeded` - a frame's #CodeNeeded code (lvai_dqmh_place_handler), and on 7.x a
-        Broadcast's tester status string. docs/dqmh-scripting.md section 9c.
+        is in `completionNeeded` - a frame's #CodeNeeded code (lvai_dqmh_place_handler). On 7.x a
+        Broadcast's tester frame is finished here (`testerBroadcastFrame`). docs/dqmh-scripting.md section 9c.
         """)]
     public async Task<string> NewEvent(
         [Description("Module, e.g. 'Heater' or 'Heater.lvlib', matched case-insensitively")]

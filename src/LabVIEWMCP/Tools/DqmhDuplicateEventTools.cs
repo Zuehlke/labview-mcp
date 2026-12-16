@@ -228,10 +228,21 @@ internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
                 detail);
 
         // ---- 3. save, verify from the files ---------------------------------------------------
+        // a copied broadcast gets the same unfinished tester frame as a new one; its arguments are not
+        // known here, so the status text carries the event's time stamp
+        var broadcastName = type == 1 ? newName : type == 3 ? broadcast : "";
+        var testerBroadcastFrame = broadcastName.Length > 0 && File.Exists(tester)
+            ? await headless.FillTesterBroadcastAsync(dqmh, scripts, projectPath, tester, bareDestination,
+                broadcastName, [], steps, timeoutSeconds, ct)
+            : null;
         var (dirtyAfter, _) = await DqmhHeadless.ProjectDirtyAsync(dqmh, scripts, projectPath, timeoutSeconds, ct);
         var saved = await DqmhHeadless.SaveNamedAsync(dqmh, scripts, dirtyAfter ?? [], timeoutSeconds, ct);
         List<string> created = [], modified = [];
         if (before is not null) (created, modified) = before.Diff(DqmhHeadless.Snapshot.Take(snapshotRoot!));
+        var typedefCallers = projectPath is null ? null
+            : await headless.SaveStaleTypedefCallersAsync(projectPath, destinationFolder, created, modified, timeoutSeconds, ct);
+        if (typedefCallers?["saved"] is JsonArray { Count: > 0 } && before is not null)
+            (created, modified) = before.Diff(DqmhHeadless.Snapshot.Take(snapshotRoot!));
         var elsewhere = DqmhHeadless.OutsideModule(ref created, ref modified, destinationFolder, projectPath);
         var eventVi = Path.Combine(destinationFolder, newName + ".vi");
         var mainExec = File.Exists(mainVi) ? await headless.ExecStateAsync(mainVi, timeoutSeconds, ct) : null;
@@ -247,8 +258,9 @@ internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
                 : "Main.vi: the copied event's message frame needs its code - lvai_dqmh_place_handler " +
                   "(sections 9c, 9h).");
         if (testerExec is 0)
-            completion.Add($"Test {bareDestination} API.vi is not executable - DQMH 7.x leaves a Broadcast's " +
-                           "status string and a request's case for a person, as for a new event.");
+            completion.Add($"Test {bareDestination} API.vi is not executable - DQMH 7.x leaves a request's " +
+                           "case for a person, as for a new event; `testerBroadcastFrame` says whether a " +
+                           "Broadcast's frame was finished.");
 
         var answer = new JsonObject
         {
@@ -267,6 +279,8 @@ internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
             ["mainViExecState"] = mainExec,
             ["testerExecState"] = testerExec,
             ["savedMembers"] = DqmhHeadless.Array(saved),
+            ["testerBroadcastFrame"] = testerBroadcastFrame,
+            ["typedefCallers"] = typedefCallers,
             ["dialogsAnswered"] = dialogs,
             ["adoptedHelpers"] = DqmhHeadless.Array(DqmhHeadless.AdoptedHelpersOf(projectPath)),
             ["projectHygiene"] = DqmhHeadless.ProjectHygieneNote,

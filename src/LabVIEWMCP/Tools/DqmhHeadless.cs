@@ -682,6 +682,14 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
                 };
         }
 
+        // DQMH 7.x: the new broadcast's tester frame is finished here, so the event does not leave
+        // the tester broken (two agent builds of 2026-12-16 each wrote a helper of their own for it)
+        JsonObject? testerBroadcastFrame = null;
+        var broadcastName = typeIndex == 1 ? eventName.Trim() : typeIndex == 3 ? roundTripBroadcastName.Trim() : "";
+        if (route.Generation == DqmhGeneration.V7 && broadcastName.Length > 0 && File.Exists(tester))
+            testerBroadcastFrame = await FillTesterBroadcastAsync(dqmh, scripts, projectPath, tester, bareModule,
+                broadcastName, typeIndex == 1 ? arguments : replyArguments, steps, timeoutSeconds, ct);
+
         // Nothing in the project was unsaved before this call - it refuses otherwise - so
         // whatever is unsaved now is the scripting's own work: module members, the tester, its
         // unit tests. Save it, as a person would after Delacor's dialog.
@@ -691,6 +699,10 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
 
         List<string> created = [], modified = [];
         if (before is not null)
+            (created, modified) = before.Diff(Snapshot.Take(snapshotRoot!));
+        var typedefCallers = projectPath is null ? null
+            : await SaveStaleTypedefCallersAsync(projectPath, folder, created, modified, timeoutSeconds, ct);
+        if (typedefCallers?["saved"] is JsonArray { Count: > 0 } && before is not null)
             (created, modified) = before.Diff(Snapshot.Take(snapshotRoot!));
         var elsewhere = OutsideModule(ref created, ref modified, folder, projectPath);
         var scripted = created.Where(f => f.EndsWith(".vi", StringComparison.OrdinalIgnoreCase)
@@ -732,8 +744,10 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
             ["testerExecStateBefore"] = testerExecBefore,
             ["testerExecState"] = testerExec,
             ["testerWiring"] = testerWiring,
+            ["testerBroadcastFrame"] = testerBroadcastFrame,
             ["savedMembers"] = Array(saved),
             ["unsavedMembers"] = Array(unsaved),
+            ["typedefCallers"] = typedefCallers,
             ["dialogsAnswered"] = dialogs,
             ["adoptedHelpers"] = Array(adopted),
             ["adoptedHelpersNote"] = adopted.Count == 0 ? null : AdoptedHelpersNote,
@@ -810,7 +824,8 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
                           "'Response Received - %s' with nothing wired to its %s, which leaves the " +
                           "tester NOT executable until broadcast data from the Event Data Node is " +
                           "wired there or the %s is removed (measured on 7.1.2; DQMH 5 did not do " +
-                          "this). Each broadcast adds one such frame.");
+                          "this). This tool fills that frame itself - `testerBroadcastFrame` says why " +
+                          "it did not here, or another frame breaks the tester.");
             else if (!addTesterButton && typeIndex != 1)
                 items.Add($"Test {bareModule} API.vi is not executable: with addTesterButton false " +
                           "Delacor still adds an event case to the tester, with no button and nothing " +
@@ -886,6 +901,124 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
 
     private const string TesterHelper = "lvdqmh_wire_tester_event";
     private const string FillHelper = "lvbd_fill_unwired_inputs";
+
+    internal const string TesterBroadcastHelper = "lvdqmh_fill_tester_broadcast";
+    private const string ConnectHelper = "lvbd_connect_by_names";
+
+    /// <summary>Delacor's format string in a new broadcast's tester frame, DQMH 7.1.2.</summary>
+    internal const string TesterPlaceholder = "Response Received - %s";
+
+    /// <summary>The broadcast as the tester's Event Structure names it, without the selector's brackets:
+    /// a value that begins with one is taken for XML on its way into the helper.</summary>
+    internal static string TesterUserEvent(string bareModule, string broadcastName) =>
+        $"{bareModule} Broadcast Events.{broadcastName}";
+
+    /// <summary>
+    /// The field the tester shows and the status text it goes into: the broadcast's first numeric
+    /// or string argument, else the event's own time stamp, which every Event Data Node has - a
+    /// broadcast with no argument gets the same placeholder. A `%` in a name is doubled.
+    /// </summary>
+    internal static (string Field, string Format) TesterBroadcastText(
+        string broadcastName, IReadOnlyList<DqmhTools.Argument> arguments)
+    {
+        static string Escaped(string text) => text.Trim().Replace("%", "%%");
+        static string? Code(string type) => type.Trim() switch
+        {
+            "double" or "single" or "extended" => "%g",
+            "int8" or "int16" or "int32" or "int64" or "uint8" or "uint16" or "uint32" or "uint64" => "%d",
+            "string" => "%s",
+            _ => null,
+        };
+        foreach (var a in arguments)
+            if (Code(a.Type) is { } code)
+                return (a.Name.Trim(), $"{Escaped(broadcastName)} - {Escaped(a.Name)}: {code}");
+        return ("Time", $"{Escaped(broadcastName)} - received at %d ms");
+    }
+
+    internal async Task<JsonObject> FillTesterBroadcastAsync(DqmhTools dqmh, string scripts, string? projectPath,
+        string tester, string bareModule, string broadcastName, IReadOnlyList<DqmhTools.Argument> arguments,
+        JsonArray steps, int timeoutSeconds, CancellationToken ct)
+    {
+        static JsonObject NotRun(string reason) => new() { ["ran"] = false, ["reason"] = reason };
+        if (!DqmhTools.OnPyLabview)
+            return NotRun("the helper is composed, on the pylabview backend only");
+        if (await EnsureWrapperAsync(scripts, TesterBroadcastHelper, [], projectPath, steps, timeoutSeconds, ct,
+                subHelpers: [ConnectHelper]) is { } failure)
+            return NotRun($"{TesterBroadcastHelper} could not be composed - {failure}");
+        var (field, format) = TesterBroadcastText(broadcastName, arguments);
+        var (run, error) = await dqmh.RunDetailedAsync(scripts, TesterBroadcastHelper, new()
+        {
+            ["Tester VI Path"] = tester,
+            ["User Event"] = TesterUserEvent(bareModule, broadcastName),
+            ["Placeholder"] = TesterPlaceholder,
+            ["New Format"] = format,
+            ["Field"] = field,
+            ["Delete Text Pattern"] = "^#[A-Z_]*CodeNeeded",
+        }, timeoutSeconds, ct);
+        if (run is null || error is not null) return NotRun(error ?? $"{TesterBroadcastHelper} could not be run");
+        var connected = Listed(run, "Connected");
+        // the helper tidies the wires of THIS FRAME only. lvai_layout_diagram over the whole tester was
+        // tried and made Delacor's template worse: its free note lay across the Event Structure, and
+        // the left tunnels' wires ran behind the frames' Event Data Nodes (docs/dqmh-scripting.md section 10)
+        return new JsonObject
+        {
+            ["ran"] = true,
+            ["wired"] = connected.Count > 0,
+            ["field"] = field,
+            ["formatString"] = format,
+            ["notesDeleted"] = Array(Listed(run, "Texts Deleted")),
+            ["frameFound"] = Index(run, "Frame Index") >= 0,
+            ["placeholderFound"] = Index(run, "Constant Index") >= 0,
+            ["error"] = DqmhTools.Failed(run),
+        };
+    }
+
+    /// <summary>
+    /// The module's VIs that link a cluster the scripting CHANGED and were not written by it. LabVIEW
+    /// adapts them in memory and sets no modification bit, so the dirty check never saw them: after a
+    /// new broadcast `Start Module.vi`, `Obtain Broadcast Events for Registration.vi` and
+    /// `Null Broadcast Events--constant.vi` kept the old event cluster on disk, and a listener composed
+    /// against them was refused "no registration carries the user event" (2026-12-16, twice).
+    /// </summary>
+    internal async Task<JsonObject?> SaveStaleTypedefCallersAsync(string projectPath, string moduleFolder,
+        IReadOnlyCollection<string> created, IReadOnlyCollection<string> modified, int timeoutSeconds,
+        CancellationToken ct)
+    {
+        var stale = StaleTypedefCallers(projectPath, moduleFolder, created, modified);
+        if (stale.Count == 0) return null;
+        var helpers = new HousekeepingHelpers(connection);
+        var (saveVi, _, failure) = await helpers.EnsureAsync(ClassMembershipTools.SaveHelper, timeoutSeconds, ct);
+        if (failure is not null)
+            return new JsonObject { ["saved"] = new JsonArray(), ["notSaved"] = Array(stale), ["reason"] = failure };
+        await helpers.OpenThroughProjectAsync(stale, projectPath, timeoutSeconds, ct);
+        var (values, error) = await helpers.RunAsync(saveVi!, new()
+        {
+            ["save listed"] = "true",
+            ["save paths"] = DqmhFrameTools.StringArrayXml("save paths", stale),
+        }, timeoutSeconds, ct);
+        var saved = (values is null ? [] : ClassMembershipTools.ParseLines(HousekeepingHelpers.Strings(values, "lines")))
+            .Where(l => l.Saved && l.Code == 0).Select(l => l.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new JsonObject
+        {
+            ["saved"] = Array(stale.Where(saved.Contains)),
+            ["notSaved"] = Array(stale.Where(f => !saved.Contains(f))),
+            ["reason"] = error,
+        };
+    }
+
+    /// <summary>The files of the module folder that link a `.ctl` of <paramref name="modified"/> and are
+    /// neither created nor modified themselves.</summary>
+    internal static List<string> StaleTypedefCallers(string projectPath, string moduleFolder,
+        IReadOnlyCollection<string> created, IReadOnlyCollection<string> modified)
+    {
+        bool InModule(string f) => moduleFolder.Length > 0
+            && Path.GetFullPath(f).StartsWith(Path.GetFullPath(moduleFolder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        var changed = modified.Where(f => f.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase) && InModule(f)).ToList();
+        if (changed.Count == 0) return [];
+        var written = created.Concat(modified).ToList();
+        var scan = CallerScan.Find(projectPath, changed, written, [], [".vi", ".vim", ".ctl"]);
+        return [.. scan.InProject.Where(InModule)];
+    }
 
     /// <summary>
     /// The tester helper is TWO VIs - the DQMH-specific traversal and a generic
