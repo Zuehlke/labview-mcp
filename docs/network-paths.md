@@ -66,3 +66,17 @@ Not at each of the 700 `File.Exists`, but below them:
   paths included. `lvai_check_links` and `lvai_describe_project` read the files first, without LabVIEW.
 - A junction or symbolic link on a local disk that leads to a share.
 - Absolute or `..` paths on the LOCAL disk that a library or class lists.
+
+## 6. How LabVIEW stores such a path
+
+A path to a share is a `PTH0` of TYPE 3, with server and share in its FIRST component. LabVIEW 2026
+saved this for a local VI calling `\\localhost\C$\Temp\LinkProbeFar\lib\Remote Scale.vi` (2026-12-16):
+
+    PTH0 00000039 0003 0005 | \\localhost\C$ | Temp | LinkProbeFar | lib | Remote Scale.vi
+
+(0 is an absolute path with a drive or a root such as `<vilib>`, 1 a relative one.) The composer wrote
+type 0 with server and share apart until that day, and LabVIEW answered "SubVI is missing" for every
+local VI that calls one on a share; a path CONSTANT to a share was written as a relative path. Both, the
+DLL and .NET links and `pylv-retarget-subvi.py --path` now go through `resolve.absolute_ref`. The link
+is byte for byte LabVIEW's, and such a VI ran. A DLL or assembly on a share was not run. Caller and
+callee on the SAME share keep their relative link, which always worked.

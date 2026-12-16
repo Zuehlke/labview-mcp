@@ -298,7 +298,8 @@ internal static class ViFile
     /// The files the link records POINT AT: every PTH0 path in LIvi, LIfp and LIbd, resolved as
     /// LabVIEW writes them - a relative path (type 1) against the VI FILE treated as a directory,
     /// so its leading empty component is the VI's own folder; an absolute one (type 0) with the
-    /// drive written without its colon, or a UNC server and share. A symbolic path
+    /// drive written without its colon; one on a network share (type 3) with
+    /// <c>\\server\share</c> as its first component (measured 2026-12-16). A symbolic path
     /// (<c>&lt;vilib&gt;</c>, <c>&lt;userlib&gt;</c>, ...) names the installation and is left out.
     /// Unlike <see cref="Links"/> this tells two same-named files in different folders apart:
     /// measured 2026-11-28 on the library-relink fixtures, B.vi's subVI link is
@@ -324,7 +325,7 @@ internal static class ViFile
 
     /// <summary>One PTH0 record at <paramref name="at"/>, resolved; null for a symbolic, empty or
     /// inconsistent one (four bytes that only look like the tag).</summary>
-    private static string? LinkPath(byte[] b, int at, string viPath)
+    internal static string? LinkPath(byte[] b, int at, string viPath)
     {
         if (at + 12 > b.Length) return null;
         var length = BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(at + 4));
@@ -332,7 +333,7 @@ internal static class ViFile
         if (length < 4 || end > b.Length) return null;
         var type = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at + 8));
         var count = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at + 10));
-        if (count is 0 or > 128 || type > 1) return null;
+        if (count is 0 or > 128 || type is not (0 or 1 or 3)) return null;
         var parts = new List<string>(count);
         var c = at + 12;
         for (var i = 0; i < count; i++)
@@ -356,10 +357,12 @@ internal static class ViFile
             }
             if (parts[0].StartsWith('<')) return null;              // <vilib>, <userlib>, ...
             if (parts.Any(p => p.Length == 0)) return null;
+            if (type == 3)
+                return Path.GetFullPath(Path.Combine([parts[0] + Path.DirectorySeparatorChar, .. parts.Skip(1)]));
             var drive = parts[0].TrimEnd(':');
             var root = drive.Length == 1 && char.IsLetter(drive[0])
                 ? drive + ":" + Path.DirectorySeparatorChar
-                : @"\\" + parts[0] + Path.DirectorySeparatorChar;   // UNC: server first
+                : @"\\" + parts[0] + Path.DirectorySeparatorChar;   // our composer's, until 2026-12-16
             return Path.GetFullPath(Path.Combine([root, .. parts.Skip(1)]));
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)

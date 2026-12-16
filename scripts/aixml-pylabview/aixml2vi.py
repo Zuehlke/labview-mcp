@@ -2892,11 +2892,16 @@ def _const_value(tree, value):
         else:
             absolute = len(v) > 1 and v[1] == ":"
             comps = [c for c in v.replace("/", "\\").split("\\") if c]
+            kind = 0 if absolute else 1
+            if v.replace("/", "\\").startswith("\\\\") and len(comps) > 1:
+                # a network share: its own type, `\\server\share` in one component - it was
+                # written as a RELATIVE path until 2026-12-16 (resolve.absolute_ref)
+                kind, comps = 3, ["\\\\" + comps[0] + "\\" + comps[1]] + comps[2:]
             if absolute:
                 # the drive is stored WITHOUT its colon - LabVIEW adds it back: `C:` as written
                 # read back `C::\probe\in.txt` (t122, 2026-10-10)
                 comps[0] = comps[0].rstrip(":")
-            body = struct.pack(">HH", 0 if absolute else 1, len(comps))
+            body = struct.pack(">HH", kind, len(comps))
             for c in comps:
                 cb = lvheap.value_bytes(c)
                 body += struct.pack(">B", len(cb)) + cb
@@ -4248,15 +4253,14 @@ class Composer:
                 for _ in range(13):
                     ET.SubElement(vp, "String")
                 continue
-            drive, rest = os.path.splitdrive(os.path.abspath(dll))
-            absolute = [drive.rstrip(":")] + [c for c in rest.split(os.sep) if c]
+            absolute = resolve.absolute_ref(dll)
             rel = resolve.link_ref(getattr(self, "caller_file", None) or dll, dll)
 
             def path_ref(holder, tag, tp, comps):
                 pr = ET.SubElement(holder, tag, {"Ident": "PTH0", "TpVal": tp})
                 for c in comps:
                     ET.SubElement(pr, "String").text = c or None
-            path_ref(rec, "LinkSavePathRef", "0", absolute)
+            path_ref(rec, "LinkSavePathRef", *absolute)
             path_ref(rec, "VILSPathRef", *rel)
             # DNDA in the diagram's links, the objects that USE the private assembly - NI's
             # example lists its Constructor Node and the event source row of its Register Event
@@ -4270,7 +4274,7 @@ class Composer:
                 q2 = ET.SubElement(d, "LinkSaveQualName")
                 for x in (name, kv.get("Version", "0.0.0.0"), kv.get("Culture", "neutral"), token):
                     ET.SubElement(q2, "String").text = x
-                path_ref(d, "LinkSavePathRef", "0", absolute)
+                path_ref(d, "LinkSavePathRef", *absolute)
                 ET.SubElement(d, "TypeDesc", {"TypeID": "0"})
                 ol = ET.SubElement(d, "LinkOffsetList")
                 for u in users:
@@ -8926,10 +8930,9 @@ class Composer:
             caller = getattr(self, "caller_file", None)
             full = lib if os.path.isabs(lib) else os.path.join(os.path.dirname(caller or os.getcwd()), lib)
             full = os.path.normpath(full)
-            drive, rest = os.path.splitdrive(full)
-            lib_comps = ([drive.rstrip(":")] if drive else []) + [c for c in rest.split(os.sep) if c]
-            lib_kind = 0
-            tp, link_comps = resolve.link_ref(caller, full) if caller else ("0", lib_comps)
+            lib_tp, lib_comps = resolve.absolute_ref(full)
+            lib_kind = int(lib_tp)
+            tp, link_comps = resolve.link_ref(caller, full) if caller else (lib_tp, lib_comps)
         raw = b"".join(bytes([len(c.encode("mbcs" if os.name == "nt" else "latin-1"))]) +
                        c.encode("mbcs" if os.name == "nt" else "latin-1") for c in lib_comps)
         body = struct.pack(">HH", lib_kind, len(lib_comps)) + raw

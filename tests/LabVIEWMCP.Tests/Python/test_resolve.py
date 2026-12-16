@@ -215,10 +215,36 @@ class Configured(unittest.TestCase):
         self.assertIsNone(resolve._CONFIGURED["locations"])
 
 
+class NetworkShare(unittest.TestCase):
+    """The bytes LabVIEW 2026 saved for a call to `\\\\localhost\\C$\\Temp\\...` (2026-12-16)."""
+    PATH = r"\\localhost\C$\Temp\LinkProbeFar\lib\Remote Scale.vi"
+    SAVED = (b"PTH0\x00\x00\x009\x00\x03\x00\x05\x0e\\\\localhost\\C$\x04Temp\x0cLinkProbeFar"
+             b"\x03lib\x0fRemote Scale.vi")
+
+    def test_a_link_to_a_share_is_type_3_with_server_and_share_in_one_component(self):
+        want = ("3", [r"\\localhost\C$", "Temp", "LinkProbeFar", "lib", "Remote Scale.vi"])
+        self.assertEqual(resolve.link_ref(r"C:\work\Caller.vi", self.PATH), want)
+        self.assertEqual(resolve.absolute_ref(r"C:\a\B.vi"), ("0", ["C", "a", "B.vi"]))
+
+    def test_a_caller_on_the_same_share_keeps_the_relative_link(self):
+        self.assertEqual(resolve.link_ref(r"\\localhost\C$\Temp\LinkProbeFar\Caller.vi", self.PATH),
+                         ("1", ["", "lib", "Remote Scale.vi"]))
+
+    def test_a_path_constant_is_the_bytes_LabVIEW_saves_and_reads_back(self):
+        import xml.etree.ElementTree as ET
+        import aixml2vi
+        import vi2aixml
+        path = ET.Element("TypeDesc", {"Type": "Path"})
+        flat = aixml2vi._const_value(path, self.PATH.replace("\\", "\\5C"))
+        self.assertEqual(bytes.fromhex(flat), self.SAVED)
+        self.assertEqual(vi2aixml._path_components(self.SAVED),
+                         (3, [r"\\localhost\C$", "Temp", "LinkProbeFar", "lib", "Remote Scale.vi"]))
+
+
 if __name__ == "__main__":
     # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
     # script through exec, so sys.modules["__main__"] is the WORKER and main() found no tests
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Selection, Lookup, Configured))
+    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Selection, Lookup, Configured, NetworkShare))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

@@ -352,23 +352,28 @@ def relative_ref(from_file, to_path):
     return ["" if c == ".." else c for c in rel.split(os.sep)]
 
 
+def absolute_ref(path):
+    """(PathRef type, components) of an absolute path: "0" with the drive WITHOUT its colon, as the
+    composer writes a path constant (LabVIEW adds it back) - and "3" for one on a network share, whose
+    FIRST component is `\\\\server\\share` in one piece. Measured 2026-12-16 off LabVIEW 2026's own save
+    of a call to `\\\\localhost\\C$\\Temp\\...`; it was "0" with server and share apart until then, and
+    LabVIEW answered "SubVI is missing"."""
+    drive, rest = os.path.splitdrive(os.path.abspath(path))
+    comps = [c for c in rest.split(os.sep) if c]
+    if drive.startswith(os.sep * 2):
+        return "3", [drive] + comps
+    return "0", [drive.rstrip(":")] + comps
+
+
 def link_ref(from_file, to_path):
     """(PathRef type, components) for a link from the caller FILE to `to_path`: relative ("1")
     where one exists, ABSOLUTE ("0") where the two sit on different drives - os.path.relpath
     raises there (`path is on mount 'D:', start on mount 'C:'`: the CI runner's checkout on D:,
-    its temp folder on C:, 2026-11-23). An absolute path's drive goes WITHOUT its colon, as the
-    composer writes a path constant (LabVIEW adds it back)."""
+    its temp folder on C:, 2026-11-23) or one is on a network share."""
     try:
         return "1", relative_ref(from_file, to_path)
     except ValueError:
-        full = os.path.abspath(to_path)
-        drive, rest = os.path.splitdrive(full)
-        comps = [c for c in rest.split(os.sep) if c]
-        if drive.startswith(os.sep * 2):
-            comps = [c for c in drive.split(os.sep) if c] + comps
-        else:
-            comps = [drive.rstrip(":")] + comps
-        return "0", comps
+        return absolute_ref(to_path)
 
 
 _INSTALL_INDEX = {}            # (roots, stamp) -> (built at, files, owners, llbs)
@@ -590,6 +595,9 @@ class Resolver:
                     if exists(p):
                         return p
             return None
+        if str(tp) == "3":             # a network share, netguard.py decides whether it is read
+            p = os.path.join(comps[0] + os.sep, *comps[1:])
+            return p if exists(p) else None
         for cf in caller_files:
             if not cf:
                 continue

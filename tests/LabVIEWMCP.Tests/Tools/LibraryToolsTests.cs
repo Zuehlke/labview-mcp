@@ -525,6 +525,16 @@ public class LibraryToolsTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    /// <summary>The path record LabVIEW 2026 saved for a call to a VI on a share (2026-12-16): type 3.</summary>
+    [Fact]
+    public void ALinkToANetworkShareIsResolved()
+    {
+        var record = System.Text.Encoding.Latin1.GetBytes(
+            "PTH0\0\0\09\0\u0003\0\u0005\u000e\\\\localhost\\C$\u0004Temp\u000cLinkProbeFar\u0003lib\u000fRemote Scale.vi");
+        Assert.Equal(@"\\localhost\C$\Temp\LinkProbeFar\lib\Remote Scale.vi",
+            LabVIEWMcp.Infra.ViFile.LinkPath(record, 0, @"C:\work\Caller.vi"));
+    }
+
     [Fact]
     public void LinkedPathsResolveTheRealLinkRecords()
     {
