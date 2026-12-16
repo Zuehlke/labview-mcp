@@ -7,7 +7,6 @@ How it works inside, and what was measured, is in [cli-mode.md](../cli-mode.md).
 
 **Contents**
 
-- [Command line or MCP server?](#command-line-or-mcp-server)
 - [Before you start](#before-you-start)
 - [1. Set up](#1-set-up)
 - [2. Connect your agent](#2-connect-your-agent)
@@ -15,37 +14,9 @@ How it works inside, and what was measured, is in [cli-mode.md](../cli-mode.md).
 - [Example: generate a VI and run it](#example-generate-a-vi-and-run-it)
 - [Use it in a script](#use-it-in-a-script)
 - [Troubleshooting](#troubleshooting)
+- [Command line or MCP server?](#command-line-or-mcp-server)
 
 ---
-
-## Command line or MCP server?
-
-Both run the same tools through the same code and give the same answers. ✅ marks the better
-option; no mark means a tie.
-
-| | 💻 Command line (`--call`) | 🔌 MCP server |
-|---|---|---|
-| **Access** | | |
-| Requirements | ✅ An agent that may run shell commands | A client that supports MCP, and is allowed to |
-| Scripts and CI | ✅ Works directly, with exit codes | Needs an MCP client |
-| After an update | ✅ Active from the next call | Client restart needed |
-| **Speed** | | |
-| Reference or palette lookup | 0.4–0.6 s | ✅ under 0.1 s |
-| Example search | about 5 s | ✅ 0.6 s once loaded |
-| Four VIs generated at once | 5.2 s | ✅ 2.9 s |
-| **Running work** | | |
-| Getting a long result | ✅ One call returns the final result | Collected separately after 50 s |
-| Surviving a timeout | A shell timeout stops the work midway | ✅ The work continues in the server |
-| Parallel agents | Supported; LabVIEW steps take turns | Supported; LabVIEW steps take turns |
-| **Working with an agent** | | |
-| Finding tools | Agent searches with `--tools` and `--describe-tool` | ✅ Tools and parameters are visible directly |
-| Model context | ✅ Only the descriptions it looks up | Some clients load every description up front |
-| Working rules | Agent must request them with `--brief` | ✅ Delivered at startup |
-| `labview-*` agents | Not supported yet | ✅ Included |
-| **Safety** | | |
-| Permissions | All tools share one command, so it is all or nothing | ✅ Set per tool; read-only tools can run without a prompt |
-
-Take the MCP server if you can. Take the command line where MCP is blocked, or for scripts and CI.
 
 ## Before you start
 
@@ -190,3 +161,32 @@ if (-not $result.ok) { throw $result.error }
 each other's calls.
 
 Anything else: [troubleshooting.md](troubleshooting.md).
+
+## Command line or MCP server?
+
+Both run the same tools through the same code and give the same answers. ✅ marks the better
+option; no mark means a tie.
+
+| | 💻 Command line (`--call`) | 🔌 MCP server |
+|---|---|---|
+| **Access** | | |
+| Requirements | ✅ An agent that may run shell commands | A client that supports MCP, and is allowed to |
+| Scripts and CI | ✅ Works directly, with exit codes | Needs an MCP client |
+| After an update | ✅ Active from the next call | Client restart needed |
+| **Speed** | | |
+| Reference or palette lookup | 0.4–0.6 s | ✅ under 0.1 s |
+| Example search | about 5 s | ✅ 0.6 s once loaded |
+| Four VIs generated at once | 5.2 s | ✅ 2.9 s |
+| **Running work** | | |
+| Getting a long result | ✅ One call returns the final result | Collected separately after 50 s |
+| Surviving a timeout | A shell timeout stops the work midway | ✅ The work continues in the server |
+| Parallel agents | Supported; LabVIEW steps take turns | Supported; LabVIEW steps take turns |
+| **Working with an agent** | | |
+| Finding tools | Agent searches with `--tools` and `--describe-tool` | ✅ Tools and parameters are visible directly |
+| Model context | ✅ Only the descriptions it looks up | Some clients load every description up front |
+| Working rules | Agent must request them with `--brief` | ✅ Delivered at startup |
+| `labview-*` agents | Not supported yet | ✅ Included |
+| **Safety** | | |
+| Permissions | All tools share one command, so it is all or nothing | ✅ Set per tool; read-only tools can run without a prompt |
+
+Take the MCP server if you can. Take the command line where MCP is blocked, or for scripts and CI.

@@ -258,7 +258,7 @@ or take the manual route. If you are not using the plugin, or you are driving th
 other than Claude, then Codex, Copilot, Cursor, a local LLM and a binary-only install on a machine
 with no repository are all covered in [docs/guide/install.md](docs/guide/install.md).
 
-### Without an MCP server: the command line
+### Without an MCP server: the command line (CLI)
 
 If your client cannot run MCP servers but your agent can run shell commands, the same executable
 runs every tool directly, with the same answers:
