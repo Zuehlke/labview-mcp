@@ -909,7 +909,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     {
         try
         {
-            var item = System.Xml.Linq.XDocument.Load(interfacePath).Descendants("Item")
+            var item = XmlFile.Load(interfacePath).Descendants("Item")
                 .FirstOrDefault(i => string.Equals((string?)i.Attribute("Name"), memberName,
                                                    StringComparison.OrdinalIgnoreCase));
             var value = item?.Elements("Property")

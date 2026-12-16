@@ -52,6 +52,7 @@ so an assistant gets the same text you do.
 | [`labview-actor-framework.md`](labview-actor-framework.md) | actors, messages, and why the library must exist first |
 | [`af-override-tools.md`](af-override-tools.md) | AF overrides by tool: create one, hook a body into it, take a hook out, re-run a hooked method |
 | [`dqmh-scripting.md`](dqmh-scripting.md) | driving Delacor's own scripting VIs over VI Server |
+| [`network-paths.md`](network-paths.md) | which other machines the server contacts, and how to allow one |
 | [`malleable-vis.md`](malleable-vis.md) | `.vim` files, and why AIXML alone writes a broken one |
 | [`labview-vit-templates.md`](labview-vit-templates.md) | starting from an NI `.vit`, event structures, dynamic events |
 | [`typedef-constants.md`](typedef-constants.md) and [`typedef-disconnect.md`](typedef-disconnect.md) | coercion dots, and the typedef whose loss nothing in the chain reports |

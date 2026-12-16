@@ -271,7 +271,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
             new(Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
                 .ToDictionary(f => f, f =>
                 {
-                    var info = new FileInfo(f);
+                    var info = File.Info(f);
                     return (info.LastWriteTimeUtc, info.Length);
                 }, StringComparer.OrdinalIgnoreCase));
 
@@ -301,7 +301,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
             var entry = new JsonObject
             {
                 ["path"] = file,
-                ["bytes"] = new FileInfo(file).Length,
+                ["bytes"] = File.Info(file).Length,
             };
             if (file.EndsWith(".vi", StringComparison.OrdinalIgnoreCase))
                 entry["execState"] = await ExecStateAsync(file, timeoutSeconds, ct);
@@ -597,7 +597,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
         // where Delacor writes an event, and it is known from the dry run.
         var snapshotRoot = SnapshotRoot(projectPath, folder);
         var before = snapshotRoot is null ? null : Snapshot.Take(snapshotRoot);
-        var mainBefore = File.Exists(mainVi) ? new FileInfo(mainVi).Length : -1;
+        var mainBefore = File.Exists(mainVi) ? File.Info(mainVi).Length : -1;
         var mainExecBefore = File.Exists(mainVi) ? await ExecStateAsync(mainVi, timeoutSeconds, ct) : null;
         var testerExecBefore = File.Exists(tester) ? await ExecStateAsync(tester, timeoutSeconds, ct) : null;
         inputs["Arguments VI Path"] = argumentsVi;
@@ -738,7 +738,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
             ["newModuleFiles"] = scripted.Count,
             ["modifiedFiles"] = Array(modified),
             ["filesChangedOutsideModule"] = elsewhere,
-            ["mainViChanged"] = File.Exists(mainVi) && new FileInfo(mainVi).Length != mainBefore,
+            ["mainViChanged"] = File.Exists(mainVi) && File.Info(mainVi).Length != mainBefore,
             ["mainViExecState"] = mainExec,
             ["mainViExecStateBefore"] = mainExecBefore,
             ["testerExecStateBefore"] = testerExecBefore,
@@ -1072,10 +1072,10 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
         DqmhTools dqmh, string scripts, string? projectPath, int timeoutSeconds, CancellationToken ct)
     {
         var directory = Path.GetDirectoryName(projectPath ?? "");
-        if (string.IsNullOrEmpty(directory) || !System.IO.Directory.Exists(directory)) return ([], null);
+        if (string.IsNullOrEmpty(directory) || !GuardedDirectory.Exists(directory)) return ([], null);
         var (all, error) = await DirtyMembersAsync(dqmh, scripts, ".", save: false, timeoutSeconds, ct);
         if (all is null) return (null, error);
-        var files = System.IO.Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+        var files = GuardedDirectory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
             .Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         return ([.. all.Where(name => InProject(name, files))], null);
     }

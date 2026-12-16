@@ -1167,7 +1167,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             {
                 var (mainXml, failure) = await CtlTools.ExtractAsync(file, folder, timeoutSeconds, ct);
                 return failure is null && mainXml is not null
-                    ? new FileEvidence(null, CtlTools.Describe(XDocument.Load(mainXml).Root!, file))
+                    ? new FileEvidence(null, CtlTools.Describe(XmlFile.Load(mainXml).Root!, file))
                     : null;
             }
             catch (Exception e) when (e is IOException or System.Xml.XmlException) { return null; }

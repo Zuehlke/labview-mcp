@@ -724,7 +724,7 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
     {
         if (!File.Exists(projectPath)) return null;
         var library = DqmhHeadless.DelacorModuleName(moduleName);
-        var item = XDocument.Load(projectPath).Descendants("Item").FirstOrDefault(i =>
+        var item = XmlFile.Load(projectPath).Descendants("Item").FirstOrDefault(i =>
             string.Equals((string?)i.Attribute("Name"), library, StringComparison.OrdinalIgnoreCase)
             && (string?)i.Attribute("Type") == "Library");
         if ((string?)item?.Attribute("URL") is not { } url) return null;

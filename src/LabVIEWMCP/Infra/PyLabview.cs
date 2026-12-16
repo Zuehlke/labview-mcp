@@ -217,6 +217,14 @@ internal static class PyLabview
         // built from 3.11 or 3.12 emits none, so this only shows on a newer build machine.
         info.ArgumentList.Add("-W");
         info.ArgumentList.Add("ignore::SyntaxWarning");
+        // netguard.py runs the script with the network paths of foreign files shut off, as the
+        // resident worker does; only an install with no composer folder has no such file
+        if (AixmlComposer.Locate(out _) is { } setup &&
+            Path.Combine(setup.ComposerDirectory, NetGuardScript) is var guard && File.Exists(guard))
+        {
+            info.ArgumentList.Add(guard);
+            info.Environment[NetGuardVariable] = string.Join('|', NetworkPaths.Trusted());
+        }
         info.ArgumentList.Add(script);
         foreach (var a in args) info.ArgumentList.Add(a);
 
@@ -245,8 +253,25 @@ internal static class PyLabview
         }
         stopwatch.Stop();
 
-        return new Run(process.ExitCode, stdout.ToString(), stderr.ToString(),
+        return new Run(process.ExitCode, stdout.ToString(), WithoutNotOpened(stderr.ToString()),
                        stopwatch.ElapsedMilliseconds);
+    }
+
+    private const string NetGuardScript = "netguard.py";
+    private const string NetGuardVariable = "LABVIEWMCP_NETWORK_SHARES";
+    private const string NotOpenedMarker = "lvmcp-network-path-not-opened: ";
+
+    /// <summary>netguard.py's lines taken out of stderr and into this call's report.</summary>
+    private static string WithoutNotOpened(string stderr)
+    {
+        if (!stderr.Contains(NotOpenedMarker, StringComparison.Ordinal)) return stderr;
+        var kept = new StringBuilder();
+        foreach (var line in stderr.Split('\n'))
+            if (line.StartsWith(NotOpenedMarker, StringComparison.Ordinal))
+                NetworkPaths.Refuse(line[NotOpenedMarker.Length..].TrimEnd('\r'));
+            else kept.Append(line).Append('\n');
+        kept.Length--;   // the '\n' the last piece did not have
+        return kept.ToString();
     }
 
     internal static string TimeoutMessage(int timeoutSeconds) =>

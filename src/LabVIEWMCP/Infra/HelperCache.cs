@@ -30,6 +30,6 @@ internal static class HelperCache
     /// </summary>
     internal static bool NeedsRebuild(string aixmlPath, string helperViPath) =>
         !File.Exists(helperViPath) ||
-        new FileInfo(helperViPath).Length < SmallestVi ||
+        File.Info(helperViPath).Length < SmallestVi ||
         File.GetLastWriteTimeUtc(aixmlPath) > File.GetLastWriteTimeUtc(helperViPath);
 }

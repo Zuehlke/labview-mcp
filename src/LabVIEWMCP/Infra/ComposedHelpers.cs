@@ -119,7 +119,7 @@ internal static class ComposedHelpers
             sb.Append('|').Append(Path.GetFullPath(file).ToLowerInvariant()).Append('@');
             try
             {
-                var info = new FileInfo(file);
+                var info = File.Info(file);
                 sb.Append(info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "missing");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { sb.Append('?'); }

@@ -307,7 +307,7 @@ internal static class OwnerMembershipFileRoute
             string? next = null;
             try
             {
-                var root = System.Xml.Linq.XDocument.Load(current).Root;
+                var root = XmlFile.Load(current).Root;
                 string? Prop(string name) => root?.Elements("Property")
                     .FirstOrDefault(p => (string?)p.Attribute("Name") == name)?.Value;
                 var library = Prop("NI.Lib.ContainingLib");

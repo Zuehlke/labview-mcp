@@ -182,6 +182,10 @@ def _pylabview_argv():
         # LabVIEW 2026 Q3 for macOS, 2026-11-29).
         return [sys.executable, script]
     if os.path.exists(python) and os.path.exists(script):
+        # a guarded process starts a guarded one; the script stays last (worker.py reads it there)
+        guard = os.path.join(HERE, "netguard.py")
+        if os.environ.get("LABVIEWMCP_NETWORK_SHARES") is not None and os.path.exists(guard):
+            return [python, guard, script]
         return [python, script]
     return ["cmd", "/c", PYLABVIEW_CMD]
 

@@ -76,7 +76,7 @@ internal static class ExportTarget
     /// </summary>
     private static bool HoldsAixml(string full)
     {
-        using var reader = new StreamReader(full, detectEncodingFromByteOrderMarks: true);
+        using var reader = new StreamReader(NetworkPaths.Guard(full), detectEncodingFromByteOrderMarks: true);
         var buffer = new char[4096];
         var head = new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length)).TrimStart();
         if (head.Length == 0) return true;

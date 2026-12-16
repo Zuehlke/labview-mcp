@@ -61,7 +61,7 @@ internal static class ClassMemberListing
                 "Compose it into the class's folder (or below it).");
 
         XDocument doc;
-        try { doc = XDocument.Load(classPath, LoadOptions.PreserveWhitespace); }
+        try { doc = XmlFile.Load(classPath, LoadOptions.PreserveWhitespace); }
         catch (Exception e) when (e is IOException or System.Xml.XmlException or UnauthorizedAccessException)
         {
             return new Result("classUnreadable", classPath, e.Message);

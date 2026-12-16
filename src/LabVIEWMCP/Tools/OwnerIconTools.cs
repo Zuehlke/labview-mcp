@@ -1559,7 +1559,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
 
     private static FileFacts Snapshot(string path) =>
         File.Exists(path)
-            ? new FileFacts(true, new FileInfo(path).Length, File.GetLastWriteTimeUtc(path))
+            ? new FileFacts(true, File.Info(path).Length, File.GetLastWriteTimeUtc(path))
             : new FileFacts(false, 0, default);
 
     private sealed record OwnerFacts(string? Version, string? IconProperty);

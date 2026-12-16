@@ -50,7 +50,7 @@ internal static class ProjectFolderLedger
         var found = new List<string>();
         try
         {
-            var root = XDocument.Load(full).Root;
+            var root = XmlFile.Load(full).Root;
             if (root is null) return found;
             foreach (var folder in root.Descendants("Item").Where(IsFolder))
             {

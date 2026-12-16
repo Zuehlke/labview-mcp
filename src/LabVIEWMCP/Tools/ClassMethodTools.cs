@@ -63,7 +63,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
     {
         try
         {
-            var root = XElement.Load(aixmlPath);
+            var root = XmlFile.Root(aixmlPath);
             return [.. root.DescendantsAndSelf()
                 .Where(e => e.Name.LocalName is "Control" or "Indicator")
                 .Select(e => (string?)e.Attribute("conIdx"))
@@ -127,7 +127,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         try
         {
             var standIns = classTerminals.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
-            var terminals = XElement.Load(aixmlPath).DescendantsAndSelf()
+            var terminals = XmlFile.Root(aixmlPath).DescendantsAndSelf()
                 .Where(e => e.Name.LocalName is "Control" or "Indicator")
                 .ToList();
 

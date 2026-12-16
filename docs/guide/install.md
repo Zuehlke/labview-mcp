@@ -60,6 +60,18 @@ never allow-listed wholesale, which would wave through `lvai_run_vi_as_top_level
 `lvai_apply_aixml_to_vi`. Updates are automatic: no version is pinned, so a new Release with
 different bytes is seen as an update.
 
+### Projects with libraries on a network share
+
+A project on a share works as it is. A library or class that a file takes from ANOTHER server is not
+opened and is named in the answer (`networkPathsNotOpened`), because reaching it signs you in there.
+Allow the server in `%USERPROFILE%\.labviewmcp\settings.json` if you use it:
+
+```json
+{ "allowedNetworkHosts": ["nas"] }
+```
+
+Details: [`docs/network-paths.md`](../network-paths.md).
+
 ### Updating the plugin
 
 Because no version is pinned, the archive's own digest is the version, so any release with

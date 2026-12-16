@@ -96,7 +96,7 @@ internal sealed class CtlKindTools(LvaiConnection connection)
                     return Json.Error("extractFailed", "pylabview could not read the .ctl; nothing was written.",
                                       new { ctlPath = path, extract = extract?.DeepClone() });
 
-                var before = CtlTools.Describe(XDocument.Load(mainXml).Root!, path);
+                var before = CtlTools.Describe(XmlFile.Load(mainXml).Root!, path);
                 var fromIndex = before["controlVIType"]!.GetValue<int>();
                 if (fromIndex == 3)
                     return Json.Error("kindRefused",
@@ -162,7 +162,7 @@ internal sealed class CtlKindTools(LvaiConnection connection)
         var (mainXml, failure) = await CtlTools.ExtractAsync(path, Path.Combine(work, "verify"), timeoutSeconds, ct);
         if (failure is not null)
             return (false, new JsonObject { ["step"] = "verify", ["error"] = JsonNode.Parse(failure) });
-        var described = CtlTools.Describe(XDocument.Load(mainXml!).Root!, path);
+        var described = CtlTools.Describe(XmlFile.Load(mainXml!).Root!, path);
         var kindIndex = described["controlVIType"]!.GetValue<int>();
         var wrapped = described["wrappedType"]?.GetValue<string>();
         var ok = kindIndex == Array.IndexOf(Kinds, target)

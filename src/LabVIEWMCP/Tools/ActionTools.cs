@@ -789,6 +789,7 @@ internal sealed class ActionTools(LvaiConnection connection)
             // question a caller is asking - it wants ITS project active, and the two differ after
             // any tool that opens and closes a project of its own.
             var activePath = (values?["project path"] as JsonObject)?["value"]?.GetValue<string>();
+            NetworkPaths.Trust(activePath);   // the user has it open: its share is one they chose
             return errorCode == 0
                 ? (true, "a project is active: " +
                          (string.IsNullOrWhiteSpace(activePath) ? "(path not reported)" : activePath),
@@ -818,6 +819,7 @@ internal sealed class ActionTools(LvaiConnection connection)
         if (!int.TryParse(code, out var errorCode))
             return (null, "not checked - the helper returned no error code over ActiveX.", null);
         var activePath = (values?["project path"] as JsonObject)?["value"]?.GetValue<string>();
+        NetworkPaths.Trust(activePath);   // the user has it open: its share is one they chose
         return errorCode == 0
             ? (true, "a project is active: " +
                      (string.IsNullOrWhiteSpace(activePath) ? "(path not reported)" : activePath), activePath)

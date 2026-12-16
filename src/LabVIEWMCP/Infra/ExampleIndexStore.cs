@@ -83,7 +83,7 @@ internal static class ExampleIndexStore
     {
         try
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            GuardedDirectory.CreateDirectory(Directory);
             var envelope = new Envelope(FormatVersion, key,
                 DateTime.UtcNow.ToString("O"), index, ServerVersion.Current.Display);
 

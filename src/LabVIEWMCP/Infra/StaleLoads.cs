@@ -108,7 +108,7 @@ internal static class StaleLoads
     {
         try
         {
-            var file = new FileInfo(full);
+            var file = File.Info(full);
             return file.Exists ? (file.Length, file.LastWriteTimeUtc) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }

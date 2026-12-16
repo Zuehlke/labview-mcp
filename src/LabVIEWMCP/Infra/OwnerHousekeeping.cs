@@ -172,7 +172,7 @@ internal sealed record OwnerFile(string Path, bool IsClass, string? Description,
     public static OwnerFile Read(string ownerPath)
     {
         var full = System.IO.Path.GetFullPath(ownerPath);
-        var root = XDocument.Load(full).Root
+        var root = XmlFile.Load(full).Root
             ?? throw new System.Xml.XmlException($"'{full}' has no root element.");
 
         var description = root.Elements("Property")
@@ -417,7 +417,7 @@ internal sealed class FileStamps
                 foreach (var file in files)
                 {
                     if (stamps.Count >= MaxFiles) { complete = false; break; }
-                    var info = new FileInfo(file);
+                    var info = File.Info(file);
                     stamps[info.FullName] = (info.LastWriteTimeUtc, info.Length);
                 }
             }

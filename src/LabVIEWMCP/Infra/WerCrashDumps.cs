@@ -45,7 +45,7 @@ internal static class WerCrashDumps
     /// <summary>Reads a minidump's exception record; null when it has none or is no minidump.</summary>
     internal static Crash? Read(string path)
     {
-        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var f = new FileStream(NetworkPaths.Guard(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var r = new BinaryReader(f);
         if (f.Length < 32 || r.ReadUInt32() != 0x504D444D) return null;   // "MDMP"
         r.ReadUInt32();

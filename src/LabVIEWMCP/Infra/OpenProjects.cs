@@ -89,7 +89,7 @@ internal static class OpenProjects
             if (project.Path is not { } path || !File.Exists(path)) continue;
             try
             {
-                foreach (var url in XDocument.Load(path).Descendants("Item")
+                foreach (var url in XmlFile.Load(path).Descendants("Item")
                              .Where(i => (string?)i.Attribute("Type") == "Library")
                              .Select(i => (string?)i.Attribute("URL")).OfType<string>())
                 {

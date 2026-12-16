@@ -108,6 +108,10 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         // C# on its way. AixmlBackend has the reason.
         AixmlBackend.ClientTool.Value = name;
 
+        // Before anything looks at a path: which shares this call names itself. A network path out of
+        // a FILE is not opened unless it is on one of them (NetworkPaths).
+        NetworkPaths.Enter(supplied);
+
         // Every top-level call is counted, so that overlapping calls - several agents on one
         // LabVIEW - are seen; a project open or close is refused while they are (ParallelCalls).
         // Handed to LateCalls, which releases it when the WORK ends: a call that answered
@@ -140,10 +144,10 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
                 {
                     try
                     {
-                        return WithAudit(name,
+                        return WithNetworkPaths(WithAudit(name,
                             WithSaveVersionCheck(await base.InvokeAsync(request, token),
                                                  versionsBefore, request.Params?.Arguments),
-                            startUtc);
+                            startUtc));
                     }
                     // in the call that wrote the file, not in the next one that reads it
                     finally { StaleLoads.SettleAll(); }
@@ -168,21 +172,21 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
                 retryParams.Arguments = stringified;
                 try
                 {
-                    return WithAudit(name,
+                    return WithNetworkPaths(WithAudit(name,
                         WithSaveVersionCheck(await base.InvokeAsync(request, cancellationToken),
                                              versionsBefore, request.Params?.Arguments),
-                        startUtc);
+                        startUtc));
                 }
                 catch (Exception second) when (second is not OperationCanceledException)
                 {
                     // Report the ORIGINAL failure: it names the type the binder wanted, which is
                     // the useful half. The retry only ever adds quotes, so its own message is a
                     // consequence of the first problem rather than a second one.
-                    return Failure(ToolArguments.InvocationProblem(name, schema, received, e));
+                    return WithNetworkPaths(Failure(ToolArguments.InvocationProblem(name, schema, received, e)));
                 }
             }
 
-            return Failure(ToolArguments.InvocationProblem(name, schema, received, e));
+            return WithNetworkPaths(Failure(ToolArguments.InvocationProblem(name, schema, received, e)));
         }
     }
 
@@ -206,6 +210,27 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         {
             return result;
         }
+    }
+
+    /// <summary>
+    /// The network paths a file named and this call did not open (<see cref="NetworkPaths"/>) - on a
+    /// failed call too, where one is often the reason. An answer that is no JSON object gets them as
+    /// a second text block.
+    /// </summary>
+    private static CallToolResult WithNetworkPaths(CallToolResult result)
+    {
+        if (NetworkPaths.Refused().Count == 0) return result;
+        if (result.Content is [TextContentBlock { Text: { } text } block])
+        {
+            var annotated = NetworkPaths.Annotate(text);
+            if (!ReferenceEquals(annotated, text))
+            {
+                block.Text = annotated;
+                return result;
+            }
+        }
+        result.Content.Add(new TextContentBlock { Text = NetworkPaths.Annotate("{}") });
+        return result;
     }
 
     /// <summary>

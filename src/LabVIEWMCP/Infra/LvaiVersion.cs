@@ -80,7 +80,7 @@ internal static class LvaiVersion
                              .EnumerateFiles(directory, "LV AI*.lvlibp", SearchOption.AllDirectories)
                              .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
-                    var info = new FileInfo(binary);
+                    var info = File.Info(binary);
                     parts.Add($"{Path.GetRelativePath(root, binary).ToLowerInvariant()}" +
                               $":{info.Length}:{info.LastWriteTimeUtc.Ticks}");
                 }

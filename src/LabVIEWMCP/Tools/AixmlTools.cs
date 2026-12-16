@@ -311,7 +311,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
                     ["viPath"] = paths[i],
                     ["xmlWritten"] = written,
                     ["xmlPath"] = written ? outputs[i] : null,
-                    ["xmlBytes"] = written ? new FileInfo(outputs[i]).Length : 0,
+                    ["xmlBytes"] = written ? File.Info(outputs[i]).Length : 0,
                     ["fromCache"] = fromCache,
                     ["errorCode"] = errorCode,
                     ["errorMessage"] = errorMessage,
@@ -828,7 +828,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
                  ("viPath", JsonValue.Create(Path.GetFullPath(viPath))),
                  ("viExisted", JsonValue.Create(existedBefore)),
                  ("viExistsNow", JsonValue.Create(File.Exists(viPath))),
-                 ("viBytes", JsonValue.Create(File.Exists(viPath) ? new FileInfo(viPath).Length : 0)),
+                 ("viBytes", JsonValue.Create(File.Exists(viPath) ? File.Info(viPath).Length : 0)),
                  ("execState", execState is null ? null : JsonValue.Create(execState.Value)),
                  ("executable", execState is null or < 0 ? null : JsonValue.Create(execState.Value != 0)),
                  ("ok", checkExecutable && response.ErrorCode == 0 && execState is >= 0
@@ -908,7 +908,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
 
         return await Rpc.GuardAsync(async () =>
         {
-            var before = File.Exists(viPath) ? new FileInfo(viPath).Length : 0;
+            var before = File.Exists(viPath) ? File.Info(viPath).Length : 0;
             var symbolic = SymbolicUids.Prepare(aiXmlFilePath);
             var response = await connection.InvokeAsync((c, t) =>
                 c.ApplyAIXMLToVIAsync(new ApplyAIXMLToVIRequest
@@ -922,7 +922,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
                 [.. SymbolicFacts(symbolic),
                  ("viBytesBefore", JsonValue.Create(before)),
                  ("viBytesAfter", JsonValue.Create(
-                     File.Exists(viPath) ? new FileInfo(viPath).Length : 0)),
+                     File.Exists(viPath) ? File.Info(viPath).Length : 0)),
                  ("note", JsonValue.Create(
                      "A byte size that did not change may simply mean LabVIEW has the VI open " +
                      "in memory and has not saved it yet.")),
@@ -1133,7 +1133,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
              ("libraryMembership", membership.Fact()),
              ("classMembership", classListing?.Fact()),
              ("viExistsNow", JsonValue.Create(File.Exists(viPath))),
-             ("viBytes", JsonValue.Create(File.Exists(viPath) ? new FileInfo(viPath).Length : 0)),
+             ("viBytes", JsonValue.Create(File.Exists(viPath) ? File.Info(viPath).Length : 0)),
              ("sourceOnly", result.Written ? JsonValue.Create(!compiled) : null),
              ("execState", execState is null ? null : JsonValue.Create(execState.Value)),
              ("executable", unopenable ? JsonValue.Create(false)
@@ -1268,7 +1268,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         if (!File.Exists(path))
             return [("xmlWritten", JsonValue.Create(false))];
 
-        var info = new FileInfo(path);
+        var info = File.Info(path);
         var facts = new List<(string, JsonNode?)>
         {
             ("xmlWritten", JsonValue.Create(true)),

@@ -663,7 +663,7 @@ internal static class BuildContract
     {
         try
         {
-            var info = new FileInfo(viPath);
+            var info = File.Info(viPath);
             if (!info.Exists || info.Length > 256 * 1024) return false;   // a stub is a few KB
             var bytes = File.ReadAllBytes(viPath);
             var marker = System.Text.Encoding.ASCII.GetBytes(StubDescriptionPrefix);

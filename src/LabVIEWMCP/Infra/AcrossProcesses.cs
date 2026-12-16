@@ -45,7 +45,7 @@ internal static class AcrossProcesses
         var until = DateTime.UtcNow + atMost;
         while (true)
         {
-            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            try { return new FileStream(NetworkPaths.Guard(path), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 if (DateTime.UtcNow >= until) return null;
@@ -79,7 +79,7 @@ internal static class AcrossProcesses
                 var parts = Path.GetFileName(path).Split('.');
                 if (parts.Length < 3 || parts[1] == Environment.ProcessId.ToString()) continue;
                 // openable: nobody holds it - left by a machine that went down, and taken away here
-                try { using var left = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
+                try { using var left = new FileStream(NetworkPaths.Guard(path), FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
                 catch (FileNotFoundException) { }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tools.Add(parts[0]); }
             }

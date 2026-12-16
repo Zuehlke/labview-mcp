@@ -2088,7 +2088,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             }
 
             var before = await DescribeCtlOnDiskAsync(ctlPath, timeoutSeconds, ct);
-            var bytesBefore = new FileInfo(ctlPath).Length;
+            var bytesBefore = File.Info(ctlPath).Length;
 
             var answer = await new RunTools(connection).RunViAndReadValuesAsync(
                 helperVi,
@@ -2127,7 +2127,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 ["needsLabviewSaveBefore"] = before?["needsLabviewSave"]?.GetValue<bool>(),
                 ["needsLabviewSaveAfter"] = after?["needsLabviewSave"]?.GetValue<bool>(),
                 ["bytesBefore"] = bytesBefore,
-                ["bytesAfter"] = File.Exists(ctlPath) ? new FileInfo(ctlPath).Length : 0,
+                ["bytesAfter"] = File.Exists(ctlPath) ? File.Info(ctlPath).Length : 0,
                 ["helperViPath"] = helperVi,
                 ["helperAixmlPath"] = Path.GetFullPath(aixml),
                 ["helperGenerated"] = helperGenerated,
@@ -2164,7 +2164,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var (mainXml, failure) =
                 await CtlTools.ExtractAsync(ctlPath, outDirectory, timeoutSeconds, ct);
             if (failure is not null || mainXml is null) return null;
-            return CtlTools.Describe(XDocument.Load(mainXml).Root!, ctlPath);
+            return CtlTools.Describe(XmlFile.Load(mainXml).Root!, ctlPath);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -2187,7 +2187,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var (mainXml, failure) =
                 await CtlTools.ExtractAsync(viPath, outDirectory, timeoutSeconds, ct);
             if (failure is not null || mainXml is null) return null;
-            var rsrc = XDocument.Load(mainXml).Root!;
+            var rsrc = XmlFile.Load(mainXml).Root!;
             return new SavedTypedefs(TypedefCtlNames(rsrc), PaneTypedefs(rsrc));
         }
         catch (Exception error) when (error is not OperationCanceledException)

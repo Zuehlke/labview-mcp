@@ -38,7 +38,7 @@ internal static class SharedState
         {
             var path = FileOf(name);
             if (!File.Exists(path)) return null;
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
+            using var file = new FileStream(NetworkPaths.Guard(path), FileMode.Open, FileAccess.Read,
                                             FileShare.ReadWrite | FileShare.Delete);
             return JsonSerializer.Deserialize<T>(file);
         }
@@ -71,7 +71,7 @@ internal static class SharedState
         var until = DateTime.UtcNow + atMost;
         while (true)
         {
-            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            try { return new FileStream(NetworkPaths.Guard(path), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException) when (DateTime.UtcNow < until) { Thread.Sleep(15); }
             catch (IOException) { return null; }
         }

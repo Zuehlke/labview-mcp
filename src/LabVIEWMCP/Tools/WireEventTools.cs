@@ -142,7 +142,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
                 helperGenerated = true;
             }
 
-            var bytesBefore = new FileInfo(viPath).Length;
+            var bytesBefore = File.Info(viPath).Length;
 
             // The VI AS GENERATED, read before the wiring save below - that save is the load at
             // which LabVIEW discards every user-event spec, and with it which frame handles which
@@ -245,7 +245,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
             payload["eventStructureTerminals"] = Array(terminalNames);
             payload["viBytesBefore"] = JsonValue.Create(bytesBefore);
             payload["viBytesAfter"] = JsonValue.Create(
-                File.Exists(viPath) ? new FileInfo(viPath).Length : 0L);
+                File.Exists(viPath) ? File.Info(viPath).Length : 0L);
             payload["helperViPath"] = JsonValue.Create(helperVi);
             payload["helperAixmlPath"] = JsonValue.Create(Path.GetFullPath(aixml));
             payload["helperGenerated"] = JsonValue.Create(helperGenerated);
@@ -305,7 +305,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
                     finish["projectClosed"]?.GetValue<bool>() is true);
                 payload["projectClosedFor"] = finish["projectClosedFor"]?.DeepClone();
                 payload["viBytesAfter"] = JsonValue.Create(
-                    File.Exists(viPath) ? new FileInfo(viPath).Length : 0L);
+                    File.Exists(viPath) ? File.Info(viPath).Length : 0L);
 
                 if (finish["ok"]?.GetValue<bool>() is false)
                 {

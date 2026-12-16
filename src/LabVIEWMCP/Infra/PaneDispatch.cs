@@ -94,7 +94,7 @@ internal static class PaneDispatch
             var run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy,
                 ["-x", "-i", viPath, "-m", main], timeoutSeconds, ct);
             if (run.ExitCode != 0 || !File.Exists(main)) return null;
-            return Read(XElement.Load(main));
+            return Read(XmlFile.Root(main));
         }
         catch (Exception e) when (e is IOException or System.Xml.XmlException) { return null; }
         finally
