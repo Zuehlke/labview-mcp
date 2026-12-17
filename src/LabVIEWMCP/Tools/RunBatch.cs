@@ -34,6 +34,8 @@ internal static class RunBatch
                 ? (JsonObject)o.DeepClone()
                 : throw new ArgumentException(
                     $"inputSetsJson[{i}] is not an object of label -> text. An empty object {{}} runs the VI on its defaults."));
+        // every set BEFORE the first run: a value that cannot be taken must not leave half a batch run
+        for (var i = 0; i < sets.Count; i++) Infra.Rpc.InputMap(sets[i].ToJsonString(), $"inputSetsJson[{i}]");
         return sets;
     }
 

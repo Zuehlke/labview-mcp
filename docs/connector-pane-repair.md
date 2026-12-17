@@ -75,7 +75,9 @@ itself executable and right; its caller `Use Scale.vi`, wired before, was `SubVI
 linkage to subVI` - it keeps its own copy of the callee's pane. Generated again from its AIXML it
 ran (3 x 2.5 = 7.5). The script said "no conIdx changed - no caller has to be touched" until that
 day; it now warns, and `pylv_apply` answers `callerCheck` with `patternChanged` and the
-`possibleCallers` for a pattern change too, as for a move.
+`possibleCallers` for a pattern change too, as for a move. `lvai_generate_vi` over an existing VI
+made the same change in silence until 2026-12-17 (issue #251); it now keeps the VI's pattern, or
+answers `panePatternChanged` - `docs/in-place-edits.md` §10.
 
 ## Usage
 

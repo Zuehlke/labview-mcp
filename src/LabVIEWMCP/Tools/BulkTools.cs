@@ -59,7 +59,9 @@ internal sealed class BulkTools(LvaiConnection connection)
         `noRequiredInput`) stops it before anything is written.
         REGENERATING AN EXISTING VI (export, edit, generate): its icon is kept when no `icon` is
         given (`keptFromPreviousVi`), and the reader's export names every bound typedef instance
-        with ctl=, so the bindings - and the controls' descriptions - come back.
+        with ctl=, so the bindings - and the controls' descriptions - come back. Its connector pane
+        PATTERN is kept too when no `panePattern` is given (`panePatternKept`): another one breaks
+        every caller. One that changed all the same is `panePatternChanged`, with `possibleCallers`.
         `ok` is false when the pane breaches NI's style guide; the corrected conIdx values come back
         to paste into the AIXML. `ok: false` with `paneViolations` > 0 or `failedAtStep:
         execState` still means the .vi WAS WRITTEN. `diagramSize.withinBudget: false` (over
@@ -81,8 +83,8 @@ internal sealed class BulkTools(LvaiConnection connection)
         [Description("Measure the connector pane afterwards and gate `ok` on it")]
         bool measurePane = true,
         [Description("""
-            Connector pane PATTERN to put the VI on, e.g. 4815; omit for LabVIEW.ini's
-            DefaultConPane. Use it to match an existing pane - the same conIdx means different
+            Connector pane PATTERN to put the VI on, e.g. 4815; omit to keep an existing VI's, and
+            for LabVIEW.ini's DefaultConPane on a new one. Use it to match an existing pane - the same conIdx means different
             edges on another pattern. Moves no terminal; closes the active project first; the VI
             comes back source-only. docs/pylabview-stale-compiled-code.md.
             """)]
@@ -177,8 +179,15 @@ internal sealed class BulkTools(LvaiConnection connection)
         // a library member regenerated that way came back blank. With openVI only where the composer
         // writes it: a VI opened in LabVIEW is not saved behind its window.
         var onComposer = choice.Name == AixmlBackend.PyLabview;
+        var previous = await ReadPreviousViAsync(viPath, timeoutSeconds, ct);
         var (keptIcon, iconNotKept) = icon is null && (onComposer || !openVI)
-            ? await SaveExistingIconAsync(viPath, timeoutSeconds, ct) : (null, null);
+            ? (previous.Icon, previous.IconNotKept) : (null, null);
+        // AND ITS CONNECTOR PANE PATTERN (issue #251, 2026-12-17): composed on the station's default
+        // instead, a regenerated subVI broke every caller ("Bad linkage to subVI") although no conIdx
+        // had moved. Composed in, not repaired afterwards, so a pattern the document names wins.
+        var keptPattern = onComposer && panePattern is null && AixmlComposer.DefaultPane.Value is null
+            ? previous.Pattern : null;
+        var existed = File.Exists(viPath);      // a contract stub too: its callers hold the stub's pane
         // ON pylabview THE COMPOSER WRITES THE ICON (2026-12-04): drawn here, before the VI exists,
         // and handed over with --icon - no LabVIEW save, so a pinned save version survives and the
         // icon is no longer among the steps skipped for it
@@ -191,7 +200,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         {
             answer = AixmlTools.WithBackend(await GenerateViCoreAsync(
                 stateless, viPath, openVI, measurePane, panePattern, timeoutSeconds, measureDiagram,
-                choice, cleanDiagram, cleanUpPanel ?? cleanDiagram, ct, look), choice);
+                choice, cleanDiagram, cleanUpPanel ?? cleanDiagram, ct, look, keptPattern), choice);
         }
         finally
         {
@@ -207,6 +216,7 @@ internal sealed class BulkTools(LvaiConnection connection)
                                                        : WithExecTrailerIgnored(answer, aiXmlFilePath);
         answer = WithFrontPanelStateIgnored(answer, stateIgnored);
         answer = WithLayoutVerdict(answer, cleanDiagram, openVI);
+        if (existed) answer = WithPreviousPane(answer, viPath, previous, keptPattern);
         if (iconNotKept is not null && Parsed(answer) is JsonObject unkept && IsTrue(unkept["viExistsNow"]))
         {
             unkept["iconNotKept"] = iconNotKept;
@@ -227,8 +237,8 @@ internal sealed class BulkTools(LvaiConnection connection)
         }
         finally
         {
-            if (keptIcon is not null)
-                try { Directory.Delete(Path.GetDirectoryName(keptIcon)!, recursive: true); }
+            if (previous.Icon is not null)
+                try { Directory.Delete(Path.GetDirectoryName(previous.Icon)!, recursive: true); }
                 catch (IOException) { }
         }
     }
@@ -257,40 +267,130 @@ internal sealed class BulkTools(LvaiConnection connection)
             .LastOrDefault(s => s?["step"]?.GetValue<string>() == "convert")?["answer"]?["composerReport"] as JsonArray;
 
     /// <summary>
-    /// The 32x32 icon of a VI that is about to be overwritten, as a PNG in a temp folder - read with
-    /// pylabview, no LabVIEW - or null when there is no VI, no pylabview, or the VI carries LabVIEW's
-    /// blank default (nothing worth keeping). NotKept says why an icon that may be there was not read.
+    /// What a regeneration keeps of the VI it overwrites. Icon: its 32x32 icon as a PNG in a temp
+    /// folder the caller deletes, null for LabVIEW's blank default; IconNotKept: why one that may be
+    /// there was not read. Pattern: its connector pane pattern, null without a pane or when unread
+    /// (PatternNotRead says why); Rotated: the pane is turned, which the composer does not write.
     /// </summary>
-    internal async Task<(string? Png, string? NotKept)> SaveExistingIconAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    internal sealed record PreviousVi(string? Icon = null, string? IconNotKept = null, int? Pattern = null,
+                                      bool Rotated = false, string? PatternNotRead = null);
+
+    /// <summary>The pattern in an extracted front-panel heap, or null for a VI without a pane.</summary>
+    internal static (int? Pattern, bool Rotated) PaneOf(string frontPanelHeapXml)
     {
-        if (!File.Exists(viPath) || PyLabview.Locate() is null) return (null, null);
+        var start = frontPanelHeapXml.IndexOf("<conPane", StringComparison.Ordinal);
+        if (start < 0) return (null, false);
+        var pane = frontPanelHeapXml[start..];
+        if (pane.IndexOf("</conPane>", StringComparison.Ordinal) is var end and > 0) pane = pane[..end];
+        var id = System.Text.RegularExpressions.Regex.Match(pane, @"<conId>(\d+)</conId>");
+        if (!id.Success || !pane.Contains("<cons", StringComparison.Ordinal)) return (null, false);
+        return (int.Parse(id.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+                System.Text.RegularExpressions.Regex.IsMatch(pane, @"<permutation>0*[1-9A-Fa-f]"));
+    }
+
+    /// <summary>
+    /// The VI about to be overwritten, read with pylabview in ONE extraction and no LabVIEW; an
+    /// empty record when there is no VI or no pylabview.
+    /// </summary>
+    internal async Task<PreviousVi> ReadPreviousViAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!File.Exists(viPath) || PyLabview.Locate() is null) return new();
         var dir = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "kept-icons", Guid.NewGuid().ToString("N")[..12]);
         try
         {
             var answer = await new PyLabviewTools(connection).ExtractAsync(viPath, dir, annotate: false,
                                                                             Math.Min(timeoutSeconds, 45), ct: ct);
+            var heap = Directory.Exists(dir)
+                ? Directory.EnumerateFiles(dir, "*_FPH*.xml").FirstOrDefault() : null;
+            var (pattern, rotated) = heap is null ? (null, false) : PaneOf(await File.ReadAllTextAsync(heap, ct));
+            var pane = new PreviousVi(Pattern: pattern, Rotated: rotated,
+                PatternNotRead: heap is null ? "pylabview found no front-panel heap in the file." : null);
             var png = Directory.Exists(dir)
                 ? Directory.EnumerateFiles(dir, "*_icl8.png").FirstOrDefault() : null;
             if (png is null || DefaultIcon.IsBlankIcon(png))
             {
                 var unread = png is null;
                 try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
-                return (null, unread ? IconNotKept("pylabview found no icon in the file.") : null);
+                return pane with { IconNotKept = unread ? IconNotKept("pylabview found no icon in the file.") : null };
             }
             var kept = Path.Combine(dir, "kept-icon.png");
             if (!IconImage.WritePylabviewIcl8AsLabview(png, kept)) File.Copy(png, kept, overwrite: true);
-            return (kept, null);
+            return pane with { Icon = kept };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
                                   || (e is TimeoutException && !ct.IsCancellationRequested))
         {
-            return (null, IconNotKept(e.Message));
+            return new(IconNotKept: IconNotKept(e.Message), PatternNotRead: e.Message);
         }
 
         static string IconNotKept(string why) =>
             "The icon of the VI that was overwritten could not be read, so it was NOT kept: " + why +
             " Set it again with lvai_set_vi_icon.";
     }
+
+    /// <summary>
+    /// The pane facts of an OVERWRITTEN VI on a generate answer (issue #251): `panePatternKept`, or
+    /// `panePatternChanged` with the callers it breaks, or `panePatternNotRead`. And where the pane
+    /// breaches the style guide, the callers a re-indexing would break - a caller binds by SLOT.
+    /// </summary>
+    internal static string WithPreviousPane(string answer, string viPath, PreviousVi previous, int? keptPattern)
+    {
+        if (Parsed(answer) is not JsonObject o || !IsTrue(o["viExistsNow"])) return answer;
+        // a step that failed before the convert left the OLD file: nothing about it changed
+        if (o["steps"]?.AsArray().OfType<JsonObject>().LastOrDefault(s => StepName(s) == "convert") is not { } convert
+            || convert["errorCode"] is JsonValue code && code.TryGetValue<int>(out var failed) && failed != 0)
+            return answer;
+        if (previous.PatternNotRead is { } unread)
+        {
+            o["panePatternNotRead"] = "The connector pane pattern of the VI that was overwritten could not be " +
+                $"read, so it was NOT kept: {unread} If callers report \"Bad linkage to subVI\", generate again with panePattern.";
+            return o.ToJsonString(Indented);
+        }
+        if (previous.Pattern is not { } from) return answer;
+
+        var to = o["panePattern"] is JsonValue measured && measured.TryGetValue<int>(out var m) ? m : ComposedPattern(o);
+        var changed = to is { } now && (now != from || previous.Rotated);
+        var breach = o["failedAtStep"] is JsonValue at && at.TryGetValue<string>(out var step) && step == "connectorPane";
+        if (!changed && keptPattern is not null && to == from) o["panePatternKept"] = from;
+        if (changed || breach)
+        {
+            var (callers, scanned, truncated) = PossibleCallers(viPath);
+            var facts = new JsonObject
+            {
+                ["possibleCallers"] = new JsonArray([.. callers.Select(c => (JsonNode)c)]),
+                ["scannedFiles"] = scanned,
+                ["scanTruncated"] = truncated,
+            };
+            const string Scope = " possibleCallers is a byte search of the VI's folder - callers elsewhere are not seen.";
+            if (changed)
+            {
+                facts["from"] = from;
+                facts["to"] = to;
+                if (previous.Rotated) facts["wasRotated"] = true;
+                facts["warning"] = (previous.Rotated
+                        ? $"The overwritten VI's pane was pattern {from} TURNED, and the composer writes panes upright. "
+                        : $"The connector pane went from pattern {from} to {to}. ") +
+                    "Every caller still holds the old pane and is BROKEN (\"Bad linkage to subVI\") until it is " +
+                    "regenerated or relinked" + (previous.Rotated ? "." : $"; to keep them, generate again with panePattern {from} " +
+                    "and every conIdx within its slots.") + Scope;
+                o["panePatternChanged"] = facts;
+            }
+            else
+            {
+                facts["warning"] = "Re-indexing the terminals BREAKS every caller of this VI." + Scope;
+                o["paneCallers"] = facts;
+            }
+        }
+        return o.ToJsonString(Indented);
+    }
+
+    /// <summary>The pattern the composer says it wrote, for an answer whose pane was not measured.</summary>
+    private static int? ComposedPattern(JsonObject answer) =>
+        ComposerReport(answer)?.Select(l => l?.GetValue<string>() ?? "")
+            .Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^connector pane pattern (\d+)$"))
+            .Where(x => x.Success)
+            .Select(x => (int?)int.Parse(x.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            .LastOrDefault();
 
     /// <summary>
     /// Which connector-pane rule a generation follows. A VI whose file ALREADY EXISTS is being
@@ -675,7 +775,7 @@ internal sealed class BulkTools(LvaiConnection connection)
     private async Task<string> GenerateViCoreAsync(
         string aiXmlFilePath, string viPath, bool openVI, bool measurePane, int? panePattern,
         int timeoutSeconds, bool measureDiagram, AixmlBackend.Choice choice, bool cleanUp,
-        bool cleanUpPanel, CancellationToken ct, ControlLook.Plan? look = null) =>
+        bool cleanUpPanel, CancellationToken ct, ControlLook.Plan? look = null, int? keptPattern = null) =>
         await Rpc.GuardAsync(async () =>
         {
             var total = Stopwatch.StartNew();
@@ -820,7 +920,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             // ON pylabview THE PATTERN IS COMPOSED IN, not only repaired afterwards (see
             // AixmlComposer.DefaultPane); the repair below then finds it in place
             var paneBefore = AixmlComposer.DefaultPane.Value;
-            if (composed && panePattern is { } composePane) AixmlComposer.DefaultPane.Value = composePane;
+            if (composed && (panePattern ?? keptPattern) is { } composePane) AixmlComposer.DefaultPane.Value = composePane;
             string convert;
             try
             {
@@ -1295,9 +1395,14 @@ internal sealed class BulkTools(LvaiConnection connection)
                     RouteNote(route) + sizeNote, route, size)
                 : Outcome(false, "connectorPane", steps, total, viPath, verdict,
                     "THE VI WAS WRITTEN - generation succeeded. What failed is the connector " +
-                    "pane: the terminals are not on the edges NI's style guide puts them on. The " +
-                    "corrected conIdx values are in the connectorPane step; write them into the " +
-                    "AIXML and call this again. Nothing else about the VI has to change." +
+                    "pane: the terminals are not on the edges NI's style guide puts them on. " +
+                    (panePolicy == AixmlCheck.PanePolicy.KeepAsIs
+                        ? "THIS VI EXISTED BEFORE, and a caller binds its terminals by SLOT: do NOT write " +
+                          "the corrected conIdx values into the AIXML unless the VI has no caller or the " +
+                          "user asks for it - every caller would have to be rewired. Read " +
+                          "panePatternChanged or paneCallers first; a pane the VI already had is left alone."
+                        : "The corrected conIdx values are in the connectorPane step; write them into the " +
+                          "AIXML and call this again. Nothing else about the VI has to change.") +
                     RouteNote(route) + sizeNote, route, size);
         });
 

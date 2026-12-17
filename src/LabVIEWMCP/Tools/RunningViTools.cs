@@ -643,19 +643,20 @@ internal sealed class RunningViTools
     private static async Task<List<LabViewCom.Input>> TypedInputsAsync(string vi, string? valuesJson,
                                                                        int timeoutSeconds, CancellationToken ct)
     {
-        var pairs = Rpc.ParseStringMap(valuesJson, nameof(valuesJson)).ToList();
+        var pairs = Rpc.InputMap(valuesJson, nameof(valuesJson));
         if (pairs.Count == 0) return [];
         if (AixmlComposer.Locate(out var missing) is not { } setup)
             throw new ArgumentException(missing);
         var (panel, problem) = await AixmlComposer.ReadPanelAsync(setup, vi, timeoutSeconds, ct);
         if (panel is null) throw new ArgumentException("The panel could not be read from the file: " + problem);
         var inputs = new List<LabViewCom.Input>();
-        foreach (var (name, text) in pairs)
+        foreach (var (name, text, fromArray) in pairs)
         {
             var control = panel.FirstOrDefault(i => !i.Indicator && i.Name == name)
                 ?? throw new ArgumentException($"'{name}' is not a control on this VI's panel. Controls: " +
                                                string.Join(", ", panel.Where(i => !i.Indicator).Select(i => i.Name)));
-            var value = ComValues.FromText(text, control.SetType, out var why)
+            var why = RunTools.ArrayForScalar(fromArray, control.SetType);
+            var value = (why is null ? ComValues.FromText(text, control.SetType, out why) : null)
                 ?? throw new ArgumentException($"'{name}' ({control.SetType}): {why}");
             inputs.Add(new LabViewCom.Input(name, value, text));
         }

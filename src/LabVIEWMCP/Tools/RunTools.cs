@@ -58,7 +58,7 @@ internal sealed class RunTools(LvaiConnection connection)
         INPUTS are text and converted to each control's type: path, numeric, boolean, string, a
         timestamp as ISO 8601 (2026-11-29T12:34:56.5Z) or LabVIEW seconds - read back as ISO UTC; an
         enum or text ring takes an exact item NAME or an index (anything else is refused before the
-        run); an array or cluster takes LabVIEW XML - the `xml` this tool returns with includeXml.
+        run); an array or cluster takes a JSON array or LabVIEW XML - the `xml` this tool returns with includeXml.
         An EMPTY array needs one element as type template (else `emptyArrayWithoutTemplate`). Do
         not write a line break as &#10; in XML; a real line break in a value is fine with the
         default helper (`lineBreaksEncoded`), refused with runForMs; never in a control NAME.
@@ -73,8 +73,9 @@ internal sealed class RunTools(LvaiConnection connection)
         [Description(@"Absolute path to the .vi to run")] string viPath,
         [Description("""
             Control values as a JSON object of label -> TEXT, e.g.
-            {"file name":"C:\data\in.csv","count":"42"}; arrays and clusters as LabVIEW XML
-            (<Array>, <Cluster> or <LvVariant>).
+            {"file name":"C:\data\in.csv","count":"42"}; an array as a JSON array (["a","b"],
+            [[1,2],[3,4]]), a cluster as one in element order, or either as LabVIEW XML (<Array>,
+            <Cluster> or <LvVariant>). A JSON object as a value is refused.
             """)]
         string? inputsJson = null,
         [Description("""
@@ -207,6 +208,8 @@ internal sealed class RunTools(LvaiConnection connection)
         if (!AixmlBackend.TryResolve(backend, "lvai_run_vi_and_read_values", out var choice,
                                      out var badBackend))
             return AixmlBackend.Refusal(badBackend);
+        try { Rpc.InputMap(inputsJson, nameof(inputsJson)); }
+        catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message, new { viPath, nothingRan = true }); }
         if (choice.Name == AixmlBackend.PyLabview)
             return AixmlTools.WithBackend(await Rpc.GuardAsync(() =>
                 RunOverComAsync(viPath, inputsJson, runForMs, signalsJson, signalGapMs, timeoutSeconds, ct,
@@ -661,14 +664,15 @@ internal sealed class RunTools(LvaiConnection connection)
                 readProblem, new { viPath = full });
 
         var inputs = new List<LabViewCom.Input>();
-        foreach (var (name, text) in Rpc.ParseStringMap(inputsJson, nameof(inputsJson)))
+        foreach (var (name, text, fromArray) in Rpc.InputMap(inputsJson, nameof(inputsJson)))
         {
             var control = panel.FirstOrDefault(i => !i.Indicator && i.Name == name);
             if (control is null)
                 return Json.Error("unknownControl",
                     $"'{name}' is not a control on this VI's panel, so nothing ran.",
                     new { viPath = full, controls = panel.Where(i => !i.Indicator).Select(i => i.Name) });
-            var value = ComValues.FromText(text, control.SetType, out var problem);
+            var problem = ArrayForScalar(fromArray, control.SetType);
+            var value = problem is null ? ComValues.FromText(text, control.SetType, out problem) : null;
             if (value is null)
                 return Json.Error("inputNotConvertible",
                     $"'{name}' ({control.SetType}): {problem}. Nothing ran.", new { viPath = full });
@@ -1153,6 +1157,12 @@ internal sealed class RunTools(LvaiConnection connection)
             var value = entry["value"] is JsonValue v ? v.ToString() : entry["value"]?.ToJsonString();
             if (string.IsNullOrEmpty(control))
                 throw new ArgumentException("A signal has no 'control'.");
+            // numbers and booleans read the same in JSON and in a literal; a text element would keep
+            // its JSON quotes and arrive as `"alpha"` (issue #250's fault on this route)
+            if (entry["value"] is JsonObject || (entry["value"] is JsonArray elements && HoldsMoreThanNumbers(elements)))
+                throw new ArgumentException(
+                    $"The signal for '{control}' is a JSON {(entry["value"] is JsonObject ? "object" : "array holding text")}. " +
+                    "A signal takes text: write the array or cluster as LabVIEW XML (<Array>, <Cluster>).");
             if (string.IsNullOrEmpty(value))
                 throw new ArgumentException(
                     $"The signal for '{control}' has no value. Names and values are paired by line, " +
@@ -1164,6 +1174,10 @@ internal sealed class RunTools(LvaiConnection connection)
         }
         return list;
     }
+
+    private static bool HoldsMoreThanNumbers(JsonArray array) => array.Any(e =>
+        e is JsonArray nested ? HoldsMoreThanNumbers(nested)
+        : e?.GetValueKind() is not (JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False));
 
     /// <summary>
     /// A signal written as an AIXML bracket literal (<c>[false,true,false]</c>) for a CLUSTER or
@@ -1199,6 +1213,14 @@ internal sealed class RunTools(LvaiConnection connection)
         }
         return converted;
     }
+
+    /// <summary>
+    /// Why a native JSON array cannot go to a control of this type, or null: a string control would
+    /// take the array's literal as its text, in silence.
+    /// </summary>
+    internal static string? ArrayForScalar(bool fromArray, string type) =>
+        fromArray && !LvXmlLiteral.IsCompound(type)
+            ? "a JSON array was given, and the control is neither an array nor a cluster" : null;
 
     /// <summary>Whether a signal value is an AIXML bracket literal, the only kind <see cref="SignalLiterals"/> converts.</summary>
     internal static bool IsBracketLiteral(string value) => value.TrimStart().StartsWith('[');

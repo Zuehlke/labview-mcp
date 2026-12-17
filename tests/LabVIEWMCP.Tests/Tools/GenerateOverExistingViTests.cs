@@ -107,8 +107,10 @@ public sealed class GenerateOverExistingViTests : IDisposable
         if (PyLabview.Locate() is null) return;
         var vi = Path.Combine(_dir, "Broken.vi");
         await File.WriteAllTextAsync(vi, "not a VI");
-        var (png, notKept) = await new BulkTools(null!).SaveExistingIconAsync(vi, 45, default);
-        Assert.Null(png);
-        Assert.Contains("NOT kept", notKept);
+        var previous = await new BulkTools(null!).ReadPreviousViAsync(vi, 45, default);
+        Assert.Null(previous.Icon);
+        Assert.Contains("NOT kept", previous.IconNotKept);
+        Assert.Null(previous.Pattern);
+        Assert.NotNull(previous.PatternNotRead);
     }
 }

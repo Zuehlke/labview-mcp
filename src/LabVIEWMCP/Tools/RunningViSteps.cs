@@ -80,8 +80,8 @@ internal static class RunningViSteps
 
             steps.Add(kind switch
             {
-                "start" => new Step(i + 1, kind, Values: body is null ? new Dictionary<string, string>() : StringMap(body, where)),
-                "set" => new Step(i + 1, kind, Values: Required(StringMap(body, where), where, "{\"control\":\"value\"}")),
+                "start" => new Step(i + 1, kind, Values: body is null ? new Dictionary<string, string>() : StringMap(body, where, input: true)),
+                "set" => new Step(i + 1, kind, Values: Required(StringMap(body, where, input: true), where, "{\"control\":\"value\"}")),
                 "press" => new Step(i + 1, kind, Controls: Required(Names(body, where), where, "\"Start\" or [\"Start\"]")),
                 "signal" => new Step(i + 1, kind, SignalsJson: body is JsonArray ? body.ToJsonString()
                     : throw new ArgumentException($"{where}: signal takes an array of {{\"control\":..,\"value\":..}}.")),
@@ -134,8 +134,12 @@ internal static class RunningViSteps
         _ => throw new ArgumentException($"{where}: give a name or an array of names."),
     };
 
-    /// <summary>An object's values as text: a JSON string as is, a number or boolean as JSON writes it.</summary>
-    private static Dictionary<string, string> StringMap(JsonNode? node, string where)
+    /// <summary>
+    /// An object's values as text: a JSON string as is, a number or boolean as JSON writes it. An
+    /// <paramref name="input"/>'s array becomes the literal `set` reads (<see cref="Infra.Rpc.ArrayLiteral"/>):
+    /// as JSON a backslash in it arrived doubled.
+    /// </summary>
+    private static Dictionary<string, string> StringMap(JsonNode? node, string where, bool input = false)
     {
         if (node is not JsonObject obj)
             throw new ArgumentException($"{where}: give an object {{\"control\":\"value\",...}}.");
@@ -145,6 +149,10 @@ internal static class RunningViSteps
             {
                 null => "",
                 JsonValue v when v.TryGetValue<string>(out var s) => s,
+                JsonArray a when input => Infra.Rpc.ArrayLiteral(a, $"{where}: '{key}'"),
+                JsonObject when input => throw new ArgumentException(
+                    $"{where}: '{key}' was given a JSON object. Write a cluster as an array of its elements in " +
+                    "cluster order, or set one element as `Cluster.Element`."),
                 _ => value.ToJsonString(),
             };
         return map;

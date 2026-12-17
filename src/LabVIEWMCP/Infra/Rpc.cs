@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Google.Protobuf;
 using Grpc.Core;
@@ -138,7 +139,24 @@ internal static class Rpc
     /// a string control and converting on the diagram.
     /// </summary>
     public static IEnumerable<KeyValuePair<string, string>> ParseStringMap(
-        string? json, string parameterName = "json")
+        string? json, string parameterName = "json") =>
+        InputMap(json, parameterName).Select(i => i.FromArray
+            ? throw new ArgumentException(
+                $"{parameterName}: the value of '{i.Name}' is a JSON array, and this route takes TEXT - " +
+                "write an array or a cluster as LabVIEW XML (<Array>, <Cluster>).", parameterName)
+            : new KeyValuePair<string, string>(i.Name, i.Text));
+
+    /// <summary>One input value: its text, and whether it was written as a native JSON array.</summary>
+    internal readonly record struct InputValue(string Name, string Text, bool FromArray);
+
+    /// <summary>
+    /// <see cref="ParseStringMap"/> for a route that knows each control's type: a native JSON array
+    /// becomes the AIXML literal <see cref="ComValues.FromText"/> reads, and a JSON object is refused
+    /// by name. Until 2026-12-17 both went through JsonNode.ToString(), which INDENTS: the line
+    /// breaks hid the quotes from the literal's splitter, and <c>["alpha","beta"]</c> reached the VI
+    /// as <c>\r\n  "alpha"</c> with the call answering ok (issue #250).
+    /// </summary>
+    internal static List<InputValue> InputMap(string? json, string parameterName = "json")
     {
         if (string.IsNullOrWhiteSpace(json)) return [];
 
@@ -156,7 +174,31 @@ internal static class Rpc
             throw new ArgumentException(
                 $"{parameterName} must be a JSON object of name -> value.", parameterName);
 
-        return obj.Select(pair =>
-            new KeyValuePair<string, string>(pair.Key, pair.Value?.ToString() ?? ""));
+        return [.. obj.Select(pair => pair.Value is JsonArray array
+            ? new InputValue(pair.Key, ArrayLiteral(array, $"{parameterName}: '{pair.Key}'"), true)
+            : new InputValue(pair.Key, pair.Value is JsonObject
+                ? throw new ArgumentException(ObjectRefusal($"{parameterName}: '{pair.Key}'"), parameterName)
+                : pair.Value?.ToString() ?? "", false))];
     }
+
+    private static string ObjectRefusal(string where) =>
+        $"{where} was given a JSON object, which has no element order. Write a cluster as an array of its " +
+        "elements in cluster order ([false,0,\"text\"]) or as LabVIEW XML (<Cluster>).";
+
+    /// <summary>
+    /// A native JSON array as an AIXML literal. Text is escaped (<c>\2C</c> and kin) rather than
+    /// quoted, because a quote inside an element could end a quoted one; only an EMPTY text is
+    /// quoted, since <c>[]</c> is an array of none and <c>[""]</c> an array of one.
+    /// </summary>
+    internal static string ArrayLiteral(JsonArray array, string where) =>
+        "[" + string.Join(",", array.Select(item => item switch
+        {
+            JsonArray nested => ArrayLiteral(nested, where),
+            JsonObject => throw new ArgumentException(ObjectRefusal(where + " (an element)")),
+            null => throw new ArgumentException($"{where}: an element is null. Write \"\" for an empty string."),
+            _ when item.GetValueKind() == JsonValueKind.String => item.GetValue<string>() is { Length: > 0 } text
+                ? System.Text.RegularExpressions.Regex.Replace(text, @"[\\,\[\]{}""]", m => $"\\{(int)m.Value[0]:X2}")
+                : "\"\"",
+            _ => item.ToJsonString(),
+        })) + "]";
 }

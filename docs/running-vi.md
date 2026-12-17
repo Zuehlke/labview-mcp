@@ -74,6 +74,22 @@ was driven one action per call - 49 `lvai_running_vi` calls in one build, 20-34 
 others. Each was about half a second in LabVIEW and about five seconds of model turn: 2-4 minutes
 of each build, the largest repeated cost after reading the spec.
 
+## A native JSON array as a value (2026-12-17, issue #250)
+
+`inputsJson`, `inputSetsJson`, `valuesJson` and a step's `start`/`set` take an array as a JSON array
+(`["a","b"]`, `[[1,2],[3,4]]`) and a cluster as one in element order (`[false,0,"text"]`). Reported
+on v3.9.0 and caused by `JsonNode.ToString()`, which INDENTS: the literal's splitter knows quoted
+items, but not behind a line break, so `["alpha","beta"]` reached the VI as `\r\n  "alpha"` and
+`\r\n  "beta"\r\n`, with `ok: true`; numbers survived, because they are trimmed. `Rpc.ArrayLiteral`
+now writes the AIXML literal with `\2C` and kin. Measured on LabVIEW 2026 with the report's
+`Echo Strings.vi`: `["alpha","beta"]`, `["alpha",""]`, `[]`, `[""]` and an array holding a comma with
+a line break, brackets and a backslash all came back unchanged.
+
+Refused by name (`badArguments`), every set of a batch before the first run: a JSON object (no
+element order), a null element. An array for a control that is neither array nor cluster is
+`inputNotConvertible`. `signalsJson` takes arrays of numbers and booleans as before and refuses one
+holding text - its converter (`LvXmlLiteral`) has no quoting; write LabVIEW XML there.
+
 ## A cluster or array is written whole (2026-11-19)
 
 `set` and `signal` take a cluster or array as LabVIEW's XML, the whole value - that is how
