@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(REPO, "scripts", "aixml-pylabview"))
 import aixml2vi  # noqa: E402
 import heap_edit  # noqa: E402
 import lvheap  # noqa: E402
+import wire_tree  # noqa: E402
 import resolve  # noqa: E402
 
 FIX = os.path.join(REPO, "tests", "LabVIEWMCP.Tests", "Fixtures", "diagram-edit")
@@ -191,6 +192,68 @@ class Delete(Base):
         self.assertEqual("bypassAmbiguous", c.exception.kind)
         r = e.delete({"uid": merge}, dry_run=True)       # without bypass the sinks are named
         self.assertTrue(r["sinksLeftUnwired"])
+
+
+class WireTableShape(Base):
+    """Issue #254, 2026-12-17: the router declines some fan-outs and leaves the table they had. A
+    two-ended wire that became a fan-out then kept the two-ended format, and LabVIEW could not load
+    the diagram ("load error code 6") while the answer said verified. On composed/Monitor
+    Main.vi `Unregister For Events` hangs on a four-ended error wire the router declines."""
+
+    def unrouted(self, spec, ends):
+        vi = self.copy("composed/Monitor Main.vi", "composed")
+        e = self.edit(vi)
+        r = e.delete(dict(spec, uid="4469"))
+        wire = next(w for w in r["wiresWritten"] if w["uid"] == "22232")
+        self.assertEqual({"uid": "22232", "ends": ends, "routed": False}, wire)
+        back = self.rebuilt(e, vi)
+        sig = next(s for s in back.signals() if s.get("uid") == "22232")
+        self.assertEqual(ends, len(back.sig_terms(sig)))
+        self.assertEqual(ends, wire_tree.ends(sig.findtext("compressedWireTable")))
+        self.assertTrue(back.check(r)["verified"], back.check(r))
+        return back, r, sig
+
+    def test_a_bypass_onto_a_fan_out_the_router_declines_gets_a_table_of_its_new_shape(self):
+        back, r, sig = self.unrouted({"bypass": "auto"}, 5)
+        # the check names what the issue's file held: more ends than its table has
+        sig.find("compressedWireTable").text = "0208"
+        verdict = back.check(r)
+        self.assertFalse(verdict["verified"])
+        self.assertIn("wire 22232 has 5 ends and a wire table for 2 (0208)", verdict["missing"])
+
+    def test_a_fan_out_that_loses_a_sink_gets_a_table_of_its_new_shape(self):
+        self.unrouted({}, 3)
+
+    def test_the_ends_of_a_table(self):
+        # every table here is one LabVIEW saved
+        for table, n in (("01", 2), ("0208", 2), ("0201", 2), ("03010014", 2), ("03080034", 2),
+                         ("040801000E08", 2), ("02010008", 2), ("040102080000130D", 2),
+                         ("05000805000311300C10", 3), ("", None), ("0", None), ("09", None)):
+            self.assertEqual(n, wire_tree.ends(table), table)
+        # two sinks on one spot: a tree with fewer ends than the wire has terminals
+        for table in ("02000816", "0400080100501E30"):
+            self.assertEqual(2, wire_tree.ends(table), table)
+            self.assertTrue(wire_tree.fits(table, 3), table)
+        self.assertFalse(wire_tree.fits("0208", 3))
+        self.assertFalse(wire_tree.fits("05000805000311300C10", 2))
+        for n in range(2, 60):
+            self.assertEqual(n, wire_tree.ends(wire_tree.generic(n)), n)
+
+    def test_sinks_on_one_spot_are_routed_as_LabVIEW_routes_them(self):
+        # the issue's wire: two flat-sequence tunnels with one hotpoint, 53 px right of the source
+        self.assertEqual("02000835", wire_tree.encode([(0, 53), (0, 53)], 31))
+        # vi.lib's CreateArraytoCluster.vi, wire 574
+        self.assertEqual("0400080100501E30", wire_tree.encode([(-30, 128), (-30, 128)], 80))
+        # a spot shared by two of three sinks is one arm
+        self.assertEqual(wire_tree.encode([(-10, 60), (10, 60)], 30),
+                         wire_tree.encode([(-10, 60), (10, 60), (10, 60)], 30))
+
+    def test_every_wire_of_the_fixtures_fits_its_table(self):
+        for rel in ("Num.vi", "ChainC.vi", "dqmh/Main.vi", "pcmain/PC Main.vi", "composed/Monitor Main.vi"):
+            e = self.edit(self.copy(rel, "all_" + os.path.basename(os.path.dirname(rel))), "all")
+            for s in e.signals():
+                self.assertTrue(wire_tree.fits(s.findtext("compressedWireTable"), len(e.sig_terms(s))),
+                                "%s %s" % (rel, s.get("uid")))
 
 
 class PanelLinked(Base):
@@ -623,6 +686,6 @@ class Insert(Base):
 if __name__ == "__main__":
     # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
     # script through exec, where `__main__` is the worker - it found no test and passed
-    suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromTestCase(c) for c in (Delete, PanelLinked, BareDcoReference, PartOfStructure, LocalVariable, Whitelist, DynamicDispatch, Insert,))
+    suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromTestCase(c) for c in (Delete, WireTableShape, PanelLinked, BareDcoReference, PartOfStructure, LocalVariable, Whitelist, DynamicDispatch, Insert,))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

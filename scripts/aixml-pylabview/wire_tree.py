@@ -89,6 +89,61 @@ def parse(hexs):
     return n, codes, lens if lens is not None and len(lens) == n - 1 else None, b[2 + k], marks
 
 
+def _two_ended(b):
+    """`01`, or [n joints] [start 01|02|04|08] [n-2 directions] [n-2 lengths]."""
+    if b == b"\x01":
+        return True
+    if len(b) < 2 or b[0] < 2 or b[1] not in START or any(d not in (0, 1) for d in b[2:b[0]]):
+        return False
+    i, lens = b[0], 0
+    while i < len(b):
+        i += 3 if b[i] == 0xFF else 1
+        lens += 1
+    return i == len(b) and lens == b[0] - 2
+
+
+def ends(hexs):
+    """How many SPOTS a compressedWireTable joins, the source's included, or None where this does
+    not know its shape: 2 for the two-ended format, a tree's source, branch ends and taps."""
+    try:
+        b = bytes.fromhex(hexs or "")
+    except ValueError:
+        return None
+    if _two_ended(b):
+        return 2
+    if b[:1] == b"\x02":
+        # no joint between: a straight wire in the tree format (02 00 08 L), or its end as a tap
+        return 2 if len(b) >= 4 and (b[1] == 0 and b[2] in START
+                                     or len(b) == 4 and b[1:3] == b"\x01\x00" and b[3] in START) else None
+    p = parse(hexs)
+    if not p:
+        return None
+    _, codes, lens, _, marks = p
+    # a tap ON the last joint, its segment not stored (n-2 lengths, see parse), IS the last end
+    last = 0 if marks and marks[-1] == p[0] - 2 and lens is None else 1
+    return 1 + codes.count(0x03) + len(marks) + last
+
+
+def fits(hexs, n):
+    """True where LabVIEW loads a wire of `n` terminals with this table. The two-ended format is
+    for two terminals only: on a wire of three LabVIEW could not load the diagram (issue #254, load
+    error code 6). A tree joins up to `n` spots - fewer where terminals lie ON each other, as two
+    flat-sequence tunnels do. Checked 2026-12-17 against the termList of every signal in NI's
+    vi.lib and examples (docs/in-place-edits.md section 14d)."""
+    k = ends(hexs)
+    if k is None or _two_ended(bytes.fromhex(hexs)):
+        return k == n
+    return k == n or 3 <= n and k < n
+
+
+def generic(n):
+    """A table that fits a wire of `n` terminals, its geometry left to LabVIEW's repair, or None.
+    A comb with one spot per terminal. NOT parts/wiretables.json's `0200087F` for three: that is
+    ONE spot 127 px off, and LabVIEW took the source off a wire whose two sinks share a spot
+    (measured 2026-12-17: "This wire connects one or more data sinks but has no source")."""
+    return "0208" if n == 2 else encode([(16 * i, 100) for i in range(1, n)], 50)
+
+
 def walk(hexs):
     """-> the terminal ends' offsets (dy, dx) from the source hotpoint, in walk order, or None."""
     p = parse(hexs)
@@ -140,6 +195,16 @@ def walk(hexs):
 JOG, JOG_IN = 12, 8
 
 
+def _single(dy, dx, junction_x):
+    """One spot that several terminals share, in the tree format as LabVIEW writes it: straight
+    `02 00 08 16`, round a corner `04 00 08 01 00 50 1E 30` (east 80, up 30, east 48)."""
+    def ln(v):
+        return "%02X" % v if v < 255 else "FF%04X" % v
+    if dy == 0:
+        return "020008" + ln(dx)
+    return "040008%s00%s%s%s" % ("01" if dy < 0 else "00", ln(junction_x), ln(abs(dy)), ln(dx - junction_x))
+
+
 def encode(sinks, junction_x):
     """A comb from the source hotpoint (0, 0): east to junction_x, a vertical spine through every
     sink's row, and from the spine east into each sink - (dy, dx) offsets, each sink right of the
@@ -150,6 +215,11 @@ def encode(sinks, junction_x):
     -> the table's hex, or None where that shape does not fit (a sink left of the spine)."""
     if junction_x <= 0 or any(dx <= junction_x for _, dx in sinks):
         return None
+    # terminals that lie ON each other are one spot of the tree: two flat-sequence tunnels on one
+    # place (issue #254) were a wire with no route until 2026-12-17
+    sinks = list(dict.fromkeys(sinks))
+    if len(sinks) == 1:
+        return _single(*sinks[0], junction_x)
     rows = {}
     for dy, dx in sinks:
         rows.setdefault(dy, []).append(dx)

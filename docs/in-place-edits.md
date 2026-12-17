@@ -779,6 +779,61 @@ Deleting such a node left the structure naming a uid that was gone. LabVIEW then
 it ended. A comment attached to the node (`attachedObject`) does not count, because the delete
 detaches it. Tests: `PartOfStructure`, with the fixture `inplace`.
 
+### 14d. A wire whose number of ends changed gets a table that fits it (2026-12-17)
+
+**Symptom** (issue #254, LabVIEW 2025 Q3 64-bit): a `Decrement` whose output fanned out to two
+flat-sequence tunnels was deleted with `bypass`. The answer said `ok`, `verified` and
+`executable: true`, beside `wiresRouted: 0` and `execState: -1`. LabVIEW could not open the VI:
+"LabVIEW load error code 6: Could not load block diagram." Reproduced on LabVIEW 2026 32-bit.
+
+**Cause.** The bypass gave a two-ended wire three ends. `wire_route.route_heap` declined it and left
+its table, `0208`, which is the two-ended format. The edit never read that a wire was declined.
+It was declined because the two tunnels lie ON each other: one hotpoint, 53 px right of the source,
+and the comb `wire_tree.encode` draws has no place for a second sink there. (The issue names
+inexact hotpoints; all three were exact.) LabVIEW writes such a wire as a tree with FEWER ends than
+the wire has terminals: `02 00 08 16` straight, `04 00 08 01 00 50 1E 30` round a corner (vi.lib's
+`CreateArraytoCluster.vi`).
+
+**Which tables LabVIEW 2026 takes on a wire of three terminals** (measured):
+
+| table | the issue's VI (two sinks on one spot) | `Num.vi` (two spots) |
+|---|---|---|
+| `0208`, two-ended | does not load, `execState` -1 | loads, `execState` 0 |
+| `0200087F`, the composer's harvested table for 3 | loads, the wire has LOST ITS SOURCE ("This wire connects one or more data sinks but has no source") | 1 |
+| a comb of three spots, foreign geometry | no new error | 1 |
+| a tree for four ends | not tried | 1 |
+| `02000835`, the real route | no new error | - |
+
+So LabVIEW repairs a tree whose geometry or number of ends is off, and not a two-ended table on a
+fan-out. `0200087F`, which the issue proposes, is ONE spot 127 px off.
+
+Now:
+
+- `wire_tree.encode` takes terminals on one spot as one end of the tree. The composer's router
+  uses the same function.
+- A changed wire whose table is not for its number of terminals gets a comb of that many spots
+  (`wire_tree.generic`) BEFORE it is routed, so a wire the router still declines loads. This also
+  covers a fan-out that LOSES a sink without `bypass` (`composed/Monitor Main.vi`, node 4469: 4
+  terminals to 5 with bypass, to 3 without). `wiresWritten` lists each changed wire with its `ends`
+  and whether it was `routed`. `lvai_insert_node` takes the same way.
+- The check after the rebuild refuses a changed wire whose table does not fit it
+  (`wire_tree.fits`, `notVerified`, nothing written). Read over NI's `examples` and the `Utility`,
+  `Analysis` and `picture` folders of `vi.lib` - 145 878 signals - and apart from `02 00 08 L`,
+  always on three terminals, four tables read as another number than the wire has: the two of `CreateArraytoCluster.vi` above, which fit,
+  and two `05 02 02 00 08 ...`, whose marks `wire_tree.parse` says it does not read. 166 wires have
+  no table at all. Only the wires an edit changed are checked.
+- `execState: -1` after the write is a failure: `ok: false`, `errorKind: viDoesNotLoad`, `openError`
+  with LabVIEW's text, `executable: null` - and the file as it was is put back (`restored: true`,
+  byte-identical, measured by running the old edit under the new tool). Until then -1 counted as
+  executable, because only 0 means broken. A VI that does not open UNEDITED either (saved by a newer
+  LabVIEW than the running one) is edited with `verify: false`.
+
+After the fix the issue's VI loads with the 74 errors of its input (the subVIs the sample leaves
+out) and no other. Not measured: the VI complete and running, and LabVIEW 2025. The composer still
+gives an unrouted wire of three `0200087F`.
+
+Tests: `WireTableShape` in `test_diagram_edit.py`; `DiagramEditToolsTests`.
+
 ## 15. `lvai_insert_node`: one node into a wire, in the FILE (2026-12-15)
 
 The node is not drawn by hand: the COMPOSER (`aixml2vi.py`) composes a scratch VI BESIDE the edited
