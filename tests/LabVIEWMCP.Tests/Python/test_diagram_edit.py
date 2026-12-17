@@ -239,6 +239,32 @@ class WireTableShape(Base):
         for n in range(2, 60):
             self.assertEqual(n, wire_tree.ends(wire_tree.generic(n)), n)
 
+    def test_the_composer_gives_every_unrouted_wire_a_table_with_its_number_of_ends(self):
+        """Issue #254's other half: a composed wire the router leaves alone keeps a placeholder, and
+        the harvested one for THREE ends was one spot (`0200087F`). Composed with the router off."""
+        sinks = "".join('<Node _name="Increment" uid="%d" uid_parent="root" inputs="x:%d.value" outputs="x+1:"/>'
+                        % (4300 + 20 * n + k, 4200 + n) for n in range(2, 12) for k in range(n - 1))
+        sources = "".join('<Constant _name="c%d" type="int32" uid="%d" uid_parent="root" value="1" outputs="value:%d.value"/>'
+                          % (n, 4200 + n, 4200 + n) for n in range(2, 12))
+        xml, vi = os.path.join(self.tmp, "fans.xml"), os.path.join(self.tmp, "fans.vi")
+        with open(xml, "w", encoding="utf-8") as f:
+            f.write('<VI _name="fans.vi" description="Fan-outs of 2 to 11 ends.">%s%s</VI>' % (sources, sinks))
+        out = io.StringIO()
+        os.environ["AIXML2VI_GENERIC_WIRES"] = "1"
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                failed = aixml2vi.main(["--parts", PARTS, xml, vi])
+        finally:
+            del os.environ["AIXML2VI_GENERIC_WIRES"]
+        self.assertFalse(failed, out.getvalue())
+        seen = {}
+        for sig in self.edit(vi).bd.iter("SL__arrayElement"):
+            if sig.get("class") == "signal":
+                seen[len(sig.find("termList"))] = sig.findtext("compressedWireTable").strip()
+        self.assertEqual(list(range(2, 12)), sorted(seen))
+        for n, table in seen.items():
+            self.assertEqual(n, wire_tree.ends(table), "%d ends: %s" % (n, table))
+
     def test_sinks_on_one_spot_are_routed_as_LabVIEW_routes_them(self):
         # the issue's wire: two flat-sequence tunnels with one hotpoint, 53 px right of the source
         self.assertEqual("02000835", wire_tree.encode([(0, 53), (0, 53)], 31))

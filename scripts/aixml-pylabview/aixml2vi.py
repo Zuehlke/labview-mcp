@@ -15002,12 +15002,14 @@ class Composer:
             # The table's SHAPE must match the end count - LabVIEW repairs foreign geometry
             # but a two-ended table on a fan-out is a broken VI, and no table crashes LabVIEW.
             table = self.wiretables.get(str(len(uids)))
-            if table is None and len(uids) > 2:
+            if len(uids) > 2 and wire_route.wire_tree.ends(table) != len(uids):
                 # any end count: a comb in the decoded tree format (wire_tree.py) - its geometry
                 # is replaced by the router's or repaired by LabVIEW like a harvested table's.
                 # Only these shapes had been harvested, so a runner listing ten tests flat was
-                # refused (the ATM build, 2026-10-11)
-                table = wire_route.wire_tree.encode([(16 * i, 100) for i in range(1, len(uids))], 50)
+                # refused (the ATM build, 2026-10-11). The harvested table for THREE ends is ONE
+                # spot (`0200087F`, the shortest seen): LabVIEW took the source off a wire whose
+                # two sinks share a spot (issue #254, 2026-12-17), so it gets the comb too.
+                table = wire_route.wire_tree.generic(len(uids))
             if table is None:
                 raise Unsupported("net %r fans out to %d ends; no wire table of that shape harvested"
                                   % (net, len(uids)))
