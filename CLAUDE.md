@@ -210,8 +210,8 @@ goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle B
 text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview since
 2026-12-15, `label=` on a Constant is no attribute and was dropped in silence), shows white-space strings as codes and array constants at
 full size, and since 2026-12-08 EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
-LabVIEW 2026 saves View Cluster as Icon, frame colour kept; arrays not - the flag did nothing on
-them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
+LabVIEW 2026 saves View Cluster as Icon, frame colour kept; a typedef-bound one too, 38 x 38 with the `.ctl`'s icon, since 2026-12-17 - it
+stayed expanded from 2026-12-13; arrays not - the flag did nothing on them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
 to LabVIEW's Set VI Icon), so neither saves through LabVIEW (2026-12-04; both were LabVIEW saves
 until then). The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
 

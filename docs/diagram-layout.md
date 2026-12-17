@@ -3598,7 +3598,8 @@ The file route now runs `scripts/lvbd_cluster_icons.py` on the shared extraction
 extraction and before the dump, so the plan already lays out the 16 x 22 icon. The step:
 
 - takes every `bDConstDCO` whose `ddo` is a `stdClust` without `0x10000000`;
-- leaves alone a cluster nested in another constant, a typedef instance, and one already an icon;
+- leaves alone a cluster nested in another constant and one already an icon (a typedef instance
+  too until 2026-12-17, see §8w);
 - applies the composer's own `_cluster_icon_look` (imported, not copied), so both write the same
   flags, boxes, pane parts and `savedSize`;
 - gives an error cluster (fields `status`, `code`, `source`) NI's brown icon, via
@@ -3695,7 +3696,9 @@ true` was all it said. Test: `NodeWidthTests`.
 frame (11 of 11 in 485 of LabVIEW's own VIs). `{LV.Constant}` `Replace`, which binds a `ctl=`
 constant, keeps the icon view and leaves the OPEN cluster's frame, 74 x 46 px for `Start State`, the
 icon in its corner. `lvbd_cluster_icons.py` now writes LabVIEW's box, so the plan lays out the icon;
-it counts in `clustersAsIcons`. An EXPANDED typedef instance is still left as it is.
+it counts in `clustersAsIcons`. An EXPANDED typedef instance with a hidden label becomes an icon too
+since 2026-12-17 (it was left as it was until then; `aixml-reference.md` §9 "Cluster constants as
+icons").
 
 ### 8x. The left part of a main VI: the starter beside what it feeds, the references in one column, 2026-12-17
 
