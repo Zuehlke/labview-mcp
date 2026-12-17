@@ -152,7 +152,9 @@ backend the server reads the examples into the cache in the background after a s
 reader entries of older reader code (`ReaderPrewarm`; progress in `pylv_status readerPrewarm`,
 coverage - warm, partial, cold - in `exportCache`). Triage several
 candidates in ONE `lvai_convert_vis_to_aixml`; LabVIEW serialises the work, so fanning out
-`lvai_*` calls gains nothing.
+`lvai_*` calls gains nothing - except GENERATING on pylabview: `lvai_generate_vis` runs independent
+entries at once (12 test VIs 144 s before, 29 s now, 2026-12-17), callee listed before caller, a
+class member alone. `docs/bulk-operations.md`.
 
 **Reuse a palette VI before rebuilding anything.** Query `lvai_palette_index` first; a hit is the
 design. Rebuild from primitives only when there is no hit AND the target fails to resolve, and

@@ -5,7 +5,10 @@
   <Constant _name="focus" outputs="value:5003.value" type="bool" uid="5003" uid_parent="root" value="true"/>
   <Node _name="String To Path" inputs="string:5000.value" outputs="path:5110.path" uid="5110" uid_parent="root"/>
   <Node _name="Open VI Reference" inputs="vi path:5110.path" outputs="vi reference:5120.vi reference,error out:5120.error out" uid="5120" uid_parent="root"/>
-  <Node _name="Property Node" fields="read+Front Panel" type="{LV.VI}" inputs="reference:5120.vi reference,error in (no error):5120.error out" outputs="Front Panel:6020.panel,reference out:,error out:6020.err" uid="6020" uid_parent="root"/>
+  <FreeLabel comment="Which window is this copy's panel" uid="5126" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Front Panel Window\3AOS Window" type="{LV.VI}" inputs="reference:5120.vi reference,error in (no error):" outputs="Front Panel Window\3AOS Window:5125.hwnd,reference out:5125.vi,error out:" uid="5125" uid_parent="root"/>
+  <Indicator _name="os window" description="The window handle of the target's front panel in THIS instance, 0 when it is not open. The same VI open in a project has another window, with the same title while the VI runs." inputs="value:5125.hwnd" type="int32" uid="5127" uid_parent="root" value="0"/>
+  <Node _name="Property Node" fields="read+Front Panel" type="{LV.VI}" inputs="reference:5125.vi,error in (no error):5120.error out" outputs="Front Panel:6020.panel,reference out:,error out:6020.err" uid="6020" uid_parent="root"/>
   <Node _name="Property Node" fields="read+Controls[]" type="{LV.Panel}" inputs="reference:6020.panel,error in (no error):6020.err" outputs="Controls[]:6021.controls,reference out:,error out:6021.err" uid="6021" uid_parent="root"/>
   <FreeLabel comment="Controls on tab pages too, top-level first" uid="8001" uid_parent="root"/>
   <Constant _name="tab control class" outputs="value:8053.value" type="ref{LV.TabControl}" uid="8053" uid_parent="root" value=""/>

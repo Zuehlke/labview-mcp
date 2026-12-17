@@ -24,6 +24,28 @@ public sealed class SignalLatchedTests
     public void A_panel_window_is_told_by_its_title(string title, string fileName, bool panel) =>
         Assert.Equal(panel, PanelKeys.IsPanelTitle(title, fileName));
 
+    /// <summary>
+    /// The VI open in its project beside the running copy (2026-12-17): the key goes to the main
+    /// instance's panel alone - pressing both lost every press while the answer said pressed.
+    /// </summary>
+    [Fact]
+    public void The_projects_panel_never_takes_the_key_from_the_running_one()
+    {
+        const string vi = "ATM (Main).vi";
+        (nint, string) project = (1, "ATM.lvlib:ATM (Main).vi Front Panel on ATM on PC.lvproj/My Computer");
+        (nint, string) main = (2, "ATM.lvlib:ATM (Main).vi Front Panel");
+        Assert.Equal([2], PanelKeys.Targets([project, main], vi, mainInstanceOnly: false));
+        Assert.Equal([2], PanelKeys.Targets([project, main], vi, mainInstanceOnly: true));
+        Assert.Equal([1], PanelKeys.Targets([project], vi, mainInstanceOnly: false));
+        Assert.Empty(PanelKeys.Targets([project], vi, mainInstanceOnly: true));
+        // a RUNNING VI's two panels have one title - then only the window handle tells them apart, and it
+        // comes back as a number, which RunHelperAsync dropped
+        Assert.Equal(2, PanelKeys.Targets([(1, vi), (2, vi)], vi, mainInstanceOnly: true).Count);
+        Assert.Equal("657622", LabViewCom.OutputText(657622));
+        Assert.Contains("_name=\"os window\"", File.ReadAllText(RepoTree.Path("scripts", RunningViTools.FocusHelperFileName)));
+        Assert.False(PanelKeys.IsProjectPanel("Lamp on Door.vi Front Panel", "Lamp on Door.vi"));
+    }
+
     /// <summary>The C# side and the helper must agree on the two names that carry the key presses.</summary>
     [Fact]
     public void The_timed_helper_carries_the_switch_and_the_counter()

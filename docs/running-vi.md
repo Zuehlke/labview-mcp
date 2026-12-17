@@ -195,6 +195,14 @@ latched `Heat` and `Stop`, a 20.0 file in a pinned project):
 | the scenario with the VI's PROJECT OPEN, then the project closed, then again | `pressedByKey` each time; afterwards a `signal` of FALSE to `Heat` still answers 1193, so it is still a latch |
 | the file | the same SHA-256 before and after all of it |
 
+**The VI's panel open in its project as well** (2026-12-17): the running copy is the main instance's,
+`X.vi Front Panel`; the project's is a second VI, `X.vi Front Panel on P.lvproj/My Computer`. Until
+that day both got the key, each fronted in turn, and fronting resets the key focus: every press was
+lost while the answer said `pressedByKey`, `panelInFront: true` (the row above had the PROJECT open,
+not the panel). THE TITLE DOES NOT TELL THEM APART WHILE THE VI RUNS: both windows then read `X.vi`
+(measured; a first fix by title changed nothing). So the focus helper answers its VI's
+`Front Panel Window:OS Window` and the key goes to that window alone.
+
 What it gives up, against the switch it replaces:
 
 - **It needs the panel window, in front.** `start` opens the panel; a scenario takes the

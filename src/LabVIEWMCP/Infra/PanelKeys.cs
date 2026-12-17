@@ -31,12 +31,19 @@ internal static class PanelKeys
     /// <summary>
     /// Press and release the space bar on every visible front-panel window of the VI at
     /// <paramref name="viPath"/> in the running LabVIEW. Answers how many windows got it - 0 when
-    /// the panel is not open, or not on Windows.
+    /// the panel is not open, or not on Windows. <paramref name="mainInstanceOnly"/> as in
+    /// <see cref="Targets"/>.
     /// </summary>
-    internal static int PressSpace(string viPath)
+    internal static int PressSpace(string viPath, bool mainInstanceOnly = false)
     {
         if (!OperatingSystem.IsWindows()) return 0;
-        var windows = PanelWindows(Path.GetFileName(viPath));
+        return Press(PanelWindows(Path.GetFileName(viPath), mainInstanceOnly));
+    }
+
+    /// <summary>The same on windows already known - see <see cref="Targets"/> for why a caller keeps them.</summary>
+    internal static int Press(IReadOnlyList<nint> windows)
+    {
+        if (!OperatingSystem.IsWindows()) return 0;
         foreach (var window in windows)
         {
             Front(window);
@@ -54,13 +61,37 @@ internal static class PanelKeys
     /// (the client app, when the tool is called) the first of three presses went missing every
     /// time, and fronting the panel first made it three of three (measured 2026-11-21).
     /// </summary>
-    internal static bool BringToFront(string viPath)
+    internal static bool BringToFront(string viPath, bool mainInstanceOnly = false)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        var windows = PanelWindows(Path.GetFileName(viPath));
+        return BringToFront(PanelWindows(Path.GetFileName(viPath), mainInstanceOnly));
+    }
+
+    /// <summary>The same on windows already known.</summary>
+    internal static bool BringToFront(IReadOnlyList<nint> windows)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
         foreach (var window in windows) Front(window);
         return windows.Count > 0 && windows.Contains(GetForegroundWindow());
     }
+
+    /// <summary>
+    /// A window handle VI Server read (Front Panel Window:OS Window), as the window to press: null
+    /// unless it is a visible window of a running LabVIEW.
+    /// </summary>
+    internal static nint? Known(string? handle)
+    {
+        if (!OperatingSystem.IsWindows()
+            || !long.TryParse(handle, System.Globalization.CultureInfo.InvariantCulture, out var value) || value == 0) return null;
+        var window = (nint)value;
+        if (!IsWindowVisible(window)) return null;
+        GetWindowThreadProcessId(window, out var pid);
+        foreach (var process in LabVIEWMcp.Infra.LabViewPresence.Processes())
+            using (process) if ((uint)process.Id == pid) return window;
+        return null;
+    }
+
+    internal static bool IsInFront(nint window) => OperatingSystem.IsWindows() && GetForegroundWindow() == window;
 
     /// <summary>Front one window, and wait (up to a second) until Windows says it is in front.</summary>
     private static void Front(nint window)
@@ -91,23 +122,52 @@ internal static class PanelKeys
     /// anywhere in the title, not only at its start.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    internal static List<nint> PanelWindows(string fileName)
+    internal static List<nint> PanelWindows(string fileName, bool mainInstanceOnly = false)
     {
         var pids = new HashSet<uint>();
         foreach (var process in LabVIEWMcp.Infra.LabViewPresence.Processes())
             using (process) pids.Add((uint)process.Id);
-        var hits = new List<nint>();
-        if (pids.Count == 0) return hits;
+        var hits = new List<(nint Window, string Title)>();
+        if (pids.Count == 0) return [];
         EnumWindows((window, _) =>
         {
             GetWindowThreadProcessId(window, out var pid);
             if (!pids.Contains(pid) || !IsWindowVisible(window)) return true;
             var title = new StringBuilder(512);
             GetWindowText(window, title, title.Capacity);
-            if (IsPanelTitle(title.ToString(), fileName)) hits.Add(window);
+            if (IsPanelTitle(title.ToString(), fileName)) hits.Add((window, title.ToString()));
             return true;
         }, 0);
-        return hits;
+        return Targets(hits, fileName, mainInstanceOnly);
+    }
+
+    /// <summary>
+    /// Which of a VI's panel windows get the key. A VI open in its project AND running in LabVIEW's
+    /// main instance has TWO panels with the same file name - `X.vi Front Panel on P.lvproj/My
+    /// Computer` beside `X.vi Front Panel` - and they are two VIs: fronting one takes the key focus
+    /// from the other, so pressing both lost every press while the answer said pressed (measured
+    /// 2026-12-17, docs/running-vi.md). THE TITLES TELL THEM APART ONLY WHILE THE VI IS IDLE: both
+    /// read `X.vi` once it runs, so take the windows before the run and keep them, or ask VI Server
+    /// for the handle (<see cref="Known"/>). The main instance's panel wins. With only project panels
+    /// open they are answered, unless the caller KNOWS its VI runs in the main instance
+    /// (lvai_running_vi, over ActiveX): then a project's panel is not the running one, and none is
+    /// answered so the press is reported as lost instead of made into the wrong window.
+    /// </summary>
+    internal static List<nint> Targets(IReadOnlyList<(nint Window, string Title)> panels, string fileName,
+                                       bool mainInstanceOnly)
+    {
+        var main = panels.Where(p => !IsProjectPanel(p.Title, fileName)).Select(p => p.Window).ToList();
+        return main.Count > 0 || mainInstanceOnly ? main : [.. panels.Select(p => p.Window)];
+    }
+
+    /// <summary>Whether a panel title says the VI is open in a project's instance (` on P.lvproj/...`).</summary>
+    internal static bool IsProjectPanel(string title, string fileName)
+    {
+        var at = title.IndexOf(fileName, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return false;
+        var rest = title[(at + fileName.Length)..];
+        var on = rest.IndexOf(" on ", StringComparison.OrdinalIgnoreCase);
+        return on >= 0 && rest.IndexOf(".lvproj", on, StringComparison.OrdinalIgnoreCase) > on;
     }
 
     /// <summary>Whether a window title is the front panel of the VI named <paramref name="fileName"/>.</summary>

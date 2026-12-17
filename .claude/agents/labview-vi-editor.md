@@ -749,7 +749,7 @@ The documentation is part of this file, not a later step:
    `lvai_convert_aixml_to_vi` by hand** — measured 2026-09-08, a run that built three small VIs
    spent 22 calls on those three tools where 6 would have done, and a round trip there costs
    **9.8 s of model time against under 2 s inside the tool**. Editing several VIs? `lvai_generate_vis`
-   takes one AIXML/VI pair per line.
+   takes a JSON array of pairs and runs independent ones at once; a callee goes before its caller.
 3. `lvai_generate_vi` over the **real path**, `openVI: false`.
    **`Error 1357` — "a LabVIEW file from that path already exists in memory"** is the normal
    hazard here, because an existing VI is far more likely to be open than a new one.
