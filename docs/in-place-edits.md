@@ -413,7 +413,8 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
   the same - asked for, or a conIdx past the old pattern's slots - is `panePatternChanged` with
   `from`, `to` and `possibleCallers` (measured: 4815 -> 4833 on request, the caller at state 0 and
   named), and an unreadable one `panePatternNotRead`. A pane that was TURNED is composed upright and
-  reported as changed (`wasRotated`; from the code, no turned VI was regenerated). For an
+  reported as changed (`wasRotated`; measured the same day on a copy of NI's `Color to RGB.vi`, 4808
+  flipped: its caller went to state 0, and ran again once regenerated). For an
   overwritten VI the failed `connectorPane` step no longer says to write the corrected conIdx
   values; `paneCallers` names who would break. Not on the grpc route: it only reports the change.
 
