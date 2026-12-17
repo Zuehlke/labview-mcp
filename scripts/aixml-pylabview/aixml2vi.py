@@ -3750,6 +3750,8 @@ class Composer:
                     b = lvheap.parse_bounds(ddo.find("bounds").text)
                     ddo.find("bounds").text = lvheap.fmt_bounds(
                         (b[0], b[1], max(b[2], b[0] + cb + 3), max(b[3], b[1] + cr + 3)))
+                    if prefix == "fpdco" and not queue:
+                        self._fit_panel_array(ddo, child, lvheap.parse_bounds(old.findtext("bounds")))
                     if prefix == "const" and child.get("class") == "stdClust":
                         self._fit_array_cell(ddo, child)
                         if ddo.get(ANCHOR_K) is not None:
@@ -5278,6 +5280,30 @@ class Composer:
                 p.find("bounds").text = fb(box)
 
     ARRAY_FIELD_NUM_W = 13
+
+    @staticmethod
+    def _fit_panel_array(arr, elem, donor):
+        """A panel array's own frame around its element: the parts right of and below the donor's
+        element (`donor`) move with the new element's edges - the cell 28, the scroll bars 39 and
+        38, their corner 44 and the frame 9 - and the array's box ends with them. Left at the
+        donor's size, LabVIEW still drew the array at its element's, but the panel clean-up, which
+        reads the parts, took a 290 px array for 107 px and put `error in` on top of it
+        (2026-12-17)."""
+        new = lvheap.parse_bounds(elem.findtext("bounds"))
+        dh, dw = new[2] - donor[2], new[3] - donor[3]
+        low, right = 0, 0
+        for p in arr.find("partsList"):
+            if p.find("bounds") is None:
+                continue
+            t, l, b, r = lvheap.parse_bounds(p.findtext("bounds"))
+            pid = p.findtext("partID") if p.get("class") == "cosm" else None
+            if pid in ("28", "39", "38", "44", "9"):
+                t, b = t + (dh if pid in ("38", "44") else 0), b + dh
+                l, r = l + (dw if pid in ("39", "44") else 0), r + dw
+                p.find("bounds").text = lvheap.fmt_bounds((t, l, b, r))
+            low, right = max(low, b), max(right, r)
+        t, l, _, _ = lvheap.parse_bounds(arr.findtext("bounds"))
+        arr.find("bounds").text = lvheap.fmt_bounds((t, l, t + low, l + right))
 
     def _nested_array_field(self, obj, tree, prefix):
         """An array that is a field of an array's element cluster, as NI writes it: the ordinary

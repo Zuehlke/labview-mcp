@@ -99,6 +99,14 @@ public sealed class ComposerNestedArrayTests : IDisposable
             var (top, left) = Frame(e);
             var doc = Rect(e.Element("paneHierarchy")!.Element("docBounds")!);
             Assert.Equal((-top, -left), (doc[0], doc[1]));
+            // the array's frame stands 4 px round its element and ends the array's box: at the
+            // donor's size the panel clean-up put `error in` on top of a tall array
+            var own = Rect(e.Element("bounds")!);
+            var frame = Rect(e.Parent!.Element("partsList")!.Elements()
+                .Single(p => Is(p, "cosm") && p.Element("partID")!.Value == "9").Element("bounds")!);
+            Assert.Equal((own[0] - 4, own[1] - 4, own[2] + 4, own[3] + 4), (frame[0], frame[1], frame[2], frame[3]));
+            var box = Rect(e.Parent!.Element("bounds")!);
+            Assert.Equal((frame[2], frame[3]), (box[2] - box[0], box[3] - box[1]));
             var pane = Rect(e.Element("paneHierarchy")!.Element("bounds")!);
             Assert.All(e.Element("paneHierarchy")!.Element("zPlaneList")!.Elements(), f =>
             {

@@ -5119,6 +5119,16 @@ nested cluster by the distance the outer object moved: the compensating move of 
 frames inside it as well. It now moves the field's bounds alone. On the DIAGRAM that changed no
 place; a cluster constant's `savedSize` is set to its `docBounds` corner, as NI writes it, unless it holds the expanded box of a cluster shown as an icon.
 
+**Two more, found by a test project that shows every case with data in it** (`C:\Temp\NestedArrays_257`,
+the same day) - the probes before it were empty or never laid out:
+
+- A cluster-ARRAY constant lost its inner arrays to the diagram layout. `lvbd_layout_write.py` moved
+  `nRC`/`oRC` of every array in a constant; one that is a field of a cluster counts them from the
+  cluster and keeps them.
+- `error in` lay on top of a tall cluster array after the panel clean-up. The array's own parts (cell,
+  scroll bars, frame) stayed at the donor's size, and the clean-up sizes an object by its parts.
+  `_fit_panel_array` moves them with the element.
+
 **Measured in LabVIEW 2026**, composed and after the clean-up: element clusters, clusters three deep,
 cluster arrays in clusters in cluster arrays, error clusters in an array and in a cluster beside a
 map - all drawn in place. A VI composed before this keeps its empty clusters until it is composed
