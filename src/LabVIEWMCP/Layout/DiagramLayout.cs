@@ -304,6 +304,8 @@ internal static class DiagramLayout
             foreach (var (f, (fa, _)) in shape.Frames)
                 Straighten(ctx, f, fa.Pos);
         }
+        // last of the passes that move code: what it sets level and apart stays so
+        if (LeftPart == 1) ArrangeLeftPart(ctx, model.Top, top);
         if (LooseIndicatorsColumn == 1)
         {
             IndicatorsInColumn(ctx, model.Top, top.Pos);
@@ -2335,6 +2337,7 @@ internal static class DiagramLayout
     public static int TerminalOrder = 1;
     public static int LevelConstants = 1;
     public static int PinOrder = 1;
+    public static int LeftPart = 1;
     public static int StraightenWires = 1;
     public static int RoomUnderRail = 1;
     public static int LooseIndicatorsColumn = 1;
@@ -2530,6 +2533,180 @@ internal static class DiagramLayout
             Trace?.Invoke($"REFLEFT note {t.Key} y {pos[t].Y} -> {pos[t].Y + ny - te.T}");
             pos[t] = (pos[t].X, pos[t].Y + ny - te.T);
         }
+    }
+
+    /// <summary>The distance of two reference wires' verticals, px (MIN_STEP of the router is 4).</summary>
+    private const int LanePitch = 6;
+
+    /// <summary>THE LEFT PART OF A MAIN VI, as the user draws it (the review of 2026-12-17, the ATM of
+    /// run 9, docs/diagram-layout.md 8x): what starts the program stands beside the node it feeds, and
+    /// the control references stand in ONE column, evenly spaced, in the order of the inputs they feed.
+    /// Before, the start subVI stood at the bottom on the error rail, because its error reaches the
+    /// lower loop, while the Register For Events it feeds stood at the top: three wires went back up
+    /// across everything, and the references stood in two staggered columns.
+    /// Only what stands left of every structure takes part:
+    ///  - the collector: the node that takes three or more references on its left edge (a Bundle);
+    ///  - the starter: a node fed by constants and references alone that feeds ONE node there, which
+    ///    stands more than its own height above it. Without one the references are arranged alone.
+    /// Collector and starter share a left edge, a lane per reference right of the column; the starter
+    /// is level with its consumer by their first wire that can run straight. The rest of the diagram
+    /// moves right by what is missing. Kept only where nothing lies on anything and the data wires
+    /// cross no more than before.</summary>
+    private static void ArrangeLeftPart(Context ctx, Diagram d, Arrangement a)
+    {
+        var pos = a.Pos;
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        var structures = code.Where(o => o.IsStructure).ToList();
+        if (structures.Count == 0) return;
+        var g = Graph.Build(d, code);
+        Box Ext(Dictionary<DObject, (int X, int Y)> q, DObject o) => Extent(ctx, o, q[o].X, q[o].Y);
+        var wall = structures.Min(o => Ext(pos, o).L);
+        bool Left(DObject o) => pos.ContainsKey(o) && !o.IsStructure && Ext(pos, o).R <= wall;
+        List<Edge> Outs(DObject o) => g.Out(o).Where(e => e.To != o && pos.ContainsKey(e.To)).ToList();
+        List<Edge> Ins(DObject o) => g.In(o).Where(e => e.From != o && pos.ContainsKey(e.From)).ToList();
+
+        var refs = code.Where(o => o.Class == "ControlReferenceConstant" && Left(o) && Outs(o).Count > 0
+                                   && Outs(o).All(e => Left(e.To))).ToList();
+        var collector = code.Where(o => Left(o) && !o.IsConstant)
+            .Select(o => (Node: o, Refs: Ins(o).Where(e => refs.Contains(e.From) && e.ToTerm is { } t
+                                                           && t.Box.L - o.Box.L <= 2 && !IsTopEntered(o, t))
+                                               .Select(e => e.From).Distinct().ToList()))
+            .OrderByDescending(x => x.Refs.Count).FirstOrDefault();
+        if (collector.Node is null || collector.Refs.Count < 3) return;
+        var target = collector.Node;
+        // what else feeds it stands where the column would go: not this picture
+        refs = collector.Refs;
+        if (Ins(target).Any(e => !e.From.IsConstant && !refs.Contains(e.From))) return;
+
+        // a constant belongs to the one node it feeds and moves with it, and so does a node nothing is
+        // wired into - Current VI's Path before the starter
+        List<DObject> Own(DObject n) => Ins(n).Select(e => e.From)
+            .Where(c => !refs.Contains(c) && !c.IsStructure && !c.IsControlTerminal && Ins(c).Count == 0
+                        && Outs(c).All(e => e.To == n)).Distinct().ToList();
+
+        DObject? start = null, fed = null;
+        foreach (var n in code.Where(o => Left(o) && o != target && !o.IsConstant && !o.IsControlTerminal))
+        {
+            var into = Ins(n);
+            if (into.Count == 0 || into.Any(e => !refs.Contains(e.From) && !Own(n).Contains(e.From))) continue;
+            var to = Outs(n).Select(e => e.To).Where(o => !o.IsStructure && Left(o)).Distinct().ToList();
+            if (to.Count != 1 || to[0] == target || to[0].IsConstant) continue;
+            if (Ins(to[0]).Any(e => e.From != n && !Own(to[0]).Contains(e.From))) continue;
+            if (pos[to[0]].Y + Size(ctx, to[0]).H + Size(ctx, to[0]).H > pos[n].Y) continue;
+            (start, fed) = (n, to[0]);
+            break;
+        }
+
+        var now = new Dictionary<DObject, (int X, int Y)>(pos);
+        void Move(DObject n, int x, int y)
+        {
+            var (dx, dy) = (x - now[n].X, y - now[n].Y);
+            foreach (var o in Own(n).Append(n)) now[o] = (now[o].X + dx, now[o].Y + dy);
+        }
+        Box Block(DObject n) => Box.Union(Own(n).Append(n).Select(o => Ext(now, o)));
+
+        var x0 = refs.Min(o => Ext(pos, o).L);
+        var refsRight = x0 + refs.Max(o => Ext(pos, o).W);
+        var tx = refsRight + ColumnGap + ChannelPitch * (refs.Count - 1);
+        // the wires that run down between the left part and the structures keep the gap they had
+        var members = new List<DObject> { target };
+        if (start is not null) members.AddRange([start, fed!]);
+        var gap = wall - members.Max(o => Ext(pos, o).R);
+        if (start is not null)
+        {
+            var reach = pos[start].X - Block(start).L;
+            // a reference that branches into the starter comes down left of the starter's constants,
+            // right of every other reference wire (lvbd_fan_route.reference_fans): a lane for each
+            var lanes = Ins(start).Any(e => refs.Contains(e.From)) ? LanePitch * (refs.Count + 1) : 0;
+            tx = Math.Max(tx, refsRight + Math.Max(ColumnGap, lanes) + reach);
+            Move(start, tx, now[start].Y);
+            Move(fed!, Math.Max(tx + Size(ctx, start).W + ColumnGap, tx + Size(ctx, start).W + pos[fed!].X - Block(fed!).L + ConstantGap), now[fed!].Y);
+            var wire = Outs(start).Where(e => e.To == fed).OrderByDescending(e => e.Error).First();
+            Move(start, tx, now[fed!].Y + TermY(ctx, fed!, wire.ToTerm) - TermY(ctx, start, wire.FromTerm));
+            // its own constants hang below the row a reference comes in on
+            var hung = Own(start).Where(o => Ext(now, o).R <= now[start].X).OrderBy(o => Ext(now, o).T).ToList();
+            var rows = Ins(start).Where(e => refs.Contains(e.From) && e.ToTerm is not null)
+                .Select(e => now[start].Y + TermY(ctx, start, e.ToTerm)).ToList();
+            if (hung.Count > 0 && rows.Count > 0 && Ext(now, hung[0]).T < rows.Max() + WireClear && Ext(now, hung[^1]).B > rows.Min() - WireClear)
+            {
+                var under = rows.Max() + WireClear;
+                foreach (var o in hung)
+                {
+                    var e = Ext(now, o);
+                    now[o] = (now[o].X, now[o].Y + under - e.T);
+                    under += e.H + StackGap;
+                }
+            }
+        }
+        Move(target, tx, now[target].Y);
+        if (start is not null)
+        {
+            var floor = Math.Max(Block(start).B, Block(fed!).B) + RowGap;
+            if (Block(target).T < floor) Move(target, tx, now[target].Y + floor - Block(target).T);
+        }
+
+        // the column: in the order of the inputs, what feeds the starter first
+        double Pin(DObject o) => Outs(o).Where(e => e.To == target).Average(e => TermY(ctx, target, e.ToTerm));
+        bool Starts(DObject o) => start is not null && Outs(o).Any(e => e.To == start);
+        var order = refs.OrderBy(o => Starts(o) ? 0 : 1).ThenBy(Pin).ToList();
+        // without a starter there is only the column to make: one that stands already stays
+        if (start is null && refs.Select(o => pos[o].X).Distinct().Count() == 1 && order.Zip(order.Skip(1)).All(p => pos[p.First].Y < pos[p.Second].Y)) return;
+        var total = order.Sum(o => Ext(pos, o).H);
+        int top;
+        var first = order[0];
+        var above = pos[first].Y - Ext(pos, first).T;          // the label over the object
+        if (Starts(first))
+        {
+            var e = Outs(first).First(e => e.To == start);
+            top = now[start!].Y + TermY(ctx, start!, e.ToTerm) - TermY(ctx, first, e.FromTerm) - above;
+        }
+        else top = now[target].Y + (int)order.Average(Pin) - (total + RowGap * (order.Count - 1)) / 2;
+        // evenly spaced, closer where the diagram is not tall enough
+        var floorAll = pos.Keys.Max(o => Ext(pos, o).B);
+        var ceiling = pos.Keys.Min(o => Ext(pos, o).T);
+        var step = order.Count < 2 ? RowGap : Math.Clamp((floorAll - Math.Max(top, ceiling) - total) / (order.Count - 1), StackGap, RowGap);
+        top = Math.Max(ceiling, top);
+        foreach (var o in order)
+        {
+            var e = Ext(pos, o);
+            now[o] = (pos[o].X + x0 - e.L, pos[o].Y + top - e.T);
+            top += e.H + step;
+        }
+
+        var part = members.SelectMany(n => Own(n).Append(n)).Concat(refs).ToHashSet();
+        var shift = Math.Max(0, members.Max(o => Ext(now, o).R) + gap - wall);
+        if (shift > 0)
+            foreach (var o in pos.Keys.Where(o => !part.Contains(o)).ToList()) now[o] = (now[o].X + shift, now[o].Y);
+
+        // a wide constant into a structure - the session's class constant - stood between the left part
+        // and the structures, where the starter's wires run down to the lower loop, and they went round
+        // it: it goes back under the left part, level with the tunnel it feeds
+        if (start is not null)
+        {
+            var edge = members.Max(o => Ext(now, o).R);
+            foreach (var c in code.Where(o => o.IsConstant && !part.Contains(o) && Outs(o).Count > 0 && Outs(o).All(e => e.To.IsStructure)
+                                              && Size(ctx, o).W > ColumnGap && Ext(now, o).R > edge - RowGap && Ext(now, o).R <= wall + shift).ToList())
+            {
+                var e = Outs(c)[0];
+                var x = edge - RowGap - (Ext(now, c).R - now[c].X);
+                foreach (var y in new[] { now[e.To].Y + TermY(ctx, e.To, e.ToTerm) - TermY(ctx, c, e.FromTerm), now[c].Y })
+                {
+                    var at = Extent(ctx, c, x, y);
+                    if (pos.Keys.Any(q => q != c && Ext(now, q).Overlaps(at, RowGap / 2))) continue;
+                    now[c] = (x, y);
+                    part.Add(c);
+                    break;
+                }
+            }
+        }
+
+        var hit = part.SelectMany(o => pos.Keys.Where(q => q != o && Ext(now, q).Overlaps(Ext(now, o), 2)
+                                                           && !Ext(pos, q).Overlaps(Ext(pos, o), 2)).Select(q => (o, q))).FirstOrDefault();
+        var (before, after) = (Crossings(ctx, g, code, pos), Crossings(ctx, g, code, now));
+        Trace?.Invoke($"LEFTPART target={target.Key} start={start?.Key} fed={fed?.Key} refs={refs.Count} shift={shift} cross {before} -> {after} hit={hit.o?.Key}/{hit.q?.Key}");
+        if (hit.o is not null || after > before) return;
+        foreach (var (o, q) in now) pos[o] = q;
+        a.W += shift;
     }
 
     /// <summary>A CONSTANT THAT STANDS FAR FROM THE ONE NODE IT FEEDS GOES JUST BEFORE IT, LEVEL WITH

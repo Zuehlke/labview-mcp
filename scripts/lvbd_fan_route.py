@@ -455,8 +455,14 @@ def spread(diag, parent, objects, lines, wires, tables):
         ends = wires[uid][0]
         boxes = [clear_of(x, b) for x, b in objects if not any(_holds(b, e[0]) for e in ends)] + labels
         ix = seg_index(others, uid)
+        # the node the wire runs into: its hotpoint is the middle of the terminal, 50 px inside a
+        # Bundle By Name, and a vertical short of it stood IN the node (the ATM's references,
+        # 2026-12-17)
+        into = [b for x, b in objects if _holds(b, ends[1][0])] if len(ends) > 1 else []
 
         def blocked(x1, y1, x2, y2):
+            if x1 == x2 and any(l - MARGIN < x1 < r for t, l, bb, r in into):
+                return True
             lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
             if any(t - MARGIN < hi_y and lo_y < bb + MARGIN and l - MARGIN < hi_x and lo_x < r + MARGIN
                    for t, l, bb, r in boxes):
@@ -815,6 +821,98 @@ def comment_sizes(text, sizes):
     return text, count
 
 
+REF = "node:ctlRefConst"
+PRIM_PAD = 6      # a primitive's cell in the heap is up to this much larger than what is drawn
+
+
+def reference_fans(root, geo, hot):
+    """{signal uid: table} for the wires of three or more CONTROL REFERENCES in one column into one
+    node (the Bundle By Name of a main VI): a lane each between the column and the node, where the
+    fan falls the upper reference farther right, where it rises the lower one, so that none crosses
+    another. A reference that branches into a second node takes part as a comb whose spine is its
+    lane. All or nothing per node: a lane too narrow, a branching wire that is not the uppermost of
+    its side, or an object in the way, and the wires stay as they are (the user's review of
+    2026-12-17, docs/diagram-layout.md 8x)."""
+    import lvbd_tree_route as tr
+    out = {}
+    for diag in root.iter():
+        if diag.get("class") != "diag" or diag.find("signalList") is None:
+            continue
+        fans = collections.defaultdict(list)
+        for s in diag.find("signalList"):
+            tl = s.find("termList")
+            if tl is None or len(tl) < 2:
+                continue
+            rects = [geo.rect(x.get("uid")) for x in tl]
+            if None in rects or sum(1 for r in rects if (r[3] or "").startswith(REF)) != 1:
+                continue
+            src = next(i for i, r in enumerate(rects) if (r[3] or "").startswith(REF))
+            owners = [geo.owner(geo.terms[x.get("uid")]) for x in tl]
+            for o in {o.get("uid") for i, o in enumerate(owners) if i != src and o is not None}:
+                fans[o].append((s, rects, src, [x is not None and x.get("uid") == o for x in owners]))
+        if not any(len(v) >= 3 for v in fans.values()):
+            continue
+        objects = [(b[0] + PRIM_PAD, b[1] + PRIM_PAD, b[2] - PRIM_PAD, b[3] - PRIM_PAD) if x.get("class") == "prim" else b
+                   for x, b in diag_objects(diag)]
+        for fan in fans.values():
+            tables = _reference_fan(fan, objects, label_boxes(diag), hot, tr) if len(fan) >= 3 else None
+            if tables:
+                out.update(tables)
+    return out
+
+
+def _reference_fan(fan, objects, labels, hot, tr):
+    sources = [rects[src][0] for _, rects, src, _ in fan]
+    node = next((b for b in objects if _holds(b, next(r[0] for r, m in zip(fan[0][1], fan[0][3]) if m))), None)
+    left = max(b[3] for b in sources)
+    left = max([left] + [l[3] for l in labels if l[1] < left]) + 2
+    if node is None or node[1] <= left:
+        return None
+    wires = []                      # (source y, source x, rows into the node, every sink's offset, signal)
+    for s, rects, src, mine in fan:
+        hp = [hot.of(*r) for r in rects]
+        sy, sx = hp[src]
+        offs = [(y - sy, x - sx) for i, (y, x) in enumerate(hp) if i != src]
+        if len(hp) > 2:
+            # the ends as the table has them: to the pixel, where the estimate may be one off
+            walked = wire_route.wire_tree.walk((s.findtext("compressedWireTable") or "").strip())
+            m = tr.match(None, walked, hp) if walked and len(walked) == len(hp) - 1 else None
+            if m is None or m[0] != src:
+                return None
+            offs = walked
+        wires.append((sy, sx, [hp[i][0] for i, x in enumerate(mine) if x], offs, s.get("uid")))
+    tables = {}
+    for side in (1, -1):
+        group = sorted((w for w in wires if side * (max(w[2], key=lambda y: side * y) - w[0]) > 0), key=lambda w: -side * w[0])
+        if not group:
+            continue
+        if any(len(w[3]) > 1 for w in group[:-1]):
+            return None
+        ys = [w[0] for w in group] + [y for w in group for y in w[2]]
+        own = [b for b in objects if any(_holds(b, q) for q in sources)] + [node]
+        right = min([node[1]] + [b[1] for b in objects if b not in own and b[0] < max(ys) and b[2] > min(ys) and b[3] > left])
+        step = (right - left) // (len(group) + 1)
+        if step < MIN_STEP:
+            return None
+        for k, (sy, sx, _, offs, uid) in enumerate(group):
+            xs = left + step * (k + 1) - sx
+            segs = tr.comb(offs, xs)
+            if segs is None or any(
+                    b not in own and b[0] < max(p[0], q[0]) + sy + 1 and min(p[0], q[0]) + sy < b[2]
+                    and b[1] < max(p[1], q[1]) + sx + 1 and min(p[1], q[1]) + sx < b[3] and not _holds(b, (sy + o[0], sx + o[1]) * 2)
+                    for p, q in segs for b in objects for o in [max((p, q), key=lambda v: v[1])]):
+                return None
+            table = (tr.encode(segs, offs) if len(offs) > 1 else
+                     "0408%02X00%s%s" % (1 if side < 0 else 0, wire_route._len(xs), wire_route._len(abs(offs[0][0]))))
+            if table is None:
+                return None
+            tables[uid] = table
+    for sy, _, _, offs, uid in wires:
+        if len(offs) == 1 and offs[0][0] == 0:
+            tables[uid] = "0208"
+    return tables
+
+
 def main(argv):
     argv = list(argv)
     comments = []
@@ -878,12 +976,14 @@ def main(argv):
         for uid, src, snk in wires:
             if snk[0] == src[0] and snk[1] > src[1]:
                 tables[uid] = "0208"
+    refs = reference_fans(root, geo, hot)
+    tables.update(refs)
     detoured = detours(root, geo, hot, set(tables))
     tables.update(detoured)
     if os.environ.get("LVBD_ONLY_TREES") == "1":
         # measurement switch: the tree pass alone, on a VI the older passes already went over
         # once (docs/diagram-layout.md 7d) - run again they rewrite tables LabVIEW then repairs
-        tables, detoured = {}, {}
+        tables, detoured, refs = {}, {}, {}
     routed, why = (({}, collections.Counter()) if os.environ.get("LVBD_NO_TREES") == "1"
                    else trees(root, geo, hot, set(tables)))
     tables.update(routed)
@@ -906,6 +1006,8 @@ def main(argv):
             raise SystemExit("signal %s: table not found" % uid)
     open(heap_path, "w", encoding="utf-8", newline="").write(text)
     print("fans %d, wires rewritten %d" % (sum(1 for w in fans.values() if len(w) >= 2), len(tables)))
+    if refs:
+        print("reference wires %d" % len(refs))
     print("detours %d (%s)" % (len(detoured), ", ".join("%s %d" % kv for kv in sorted(WHY.items()))))
     print("trees %d (%s)" % (len(routed), ", ".join("%s %d" % kv for kv in sorted(why.items()))))
     for uid, table in tables.items():

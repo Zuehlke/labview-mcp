@@ -3696,3 +3696,38 @@ frame (11 of 11 in 485 of LabVIEW's own VIs). `{LV.Constant}` `Replace`, which b
 constant, keeps the icon view and leaves the OPEN cluster's frame, 74 x 46 px for `Start State`, the
 icon in its corner. `lvbd_cluster_icons.py` now writes LabVIEW's box, so the plan lays out the icon;
 it counts in `clustersAsIcons`. An EXPANDED typedef instance is still left as it is.
+
+### 8x. The left part of a main VI: the starter beside what it feeds, the references in one column, 2026-12-17
+
+**Symptom** (the user's review of `Automatic Teller Machine (ATM).vi`, run 9, with a hand-made
+arrangement as the wish): `START ATM Messaging` stood at the bottom on the error rail, while the
+Register For Events it feeds stood at the top; the seven control references stood in two staggered
+columns, and their wires crossed on the way into the Bundle By Name.
+
+**Cause.** The starter's error also reaches the lower loop, so the rail's column choice put it
+there. The references were placed by the layering, then compacted one by one.
+
+**Now** `ArrangeLeftPart` (last of the passes that move code; `LeftPart = 0` switches it off) looks
+left of every structure for a collector (a node taking three or more references on its left edge)
+and a starter (fed by constants, references and nodes without inputs alone, feeding one node more
+than its own height above it). Both share a left edge; the starter is level with its consumer, its
+constants under the row the reference comes in on; the references stand in one column, evenly
+spaced, in the order of the inputs, the one that feeds the starter level with that input. A wide
+constant into a structure (the class constant) goes back under the left part, off the wires that run
+down. Nothing is changed where something would lie on something or the data wires would cross more,
+and without a starter a column that stands already stays.
+
+Two changes in the router (`lvbd_fan_route.py`):
+- `reference_fans`: a lane per reference wire, the upper one farther right where the fan falls, the
+  lower one where it rises; the reference that branches into the starter is a comb on its own lane.
+- `spread` kept a vertical only off the OTHER objects. A terminal's hotpoint is its middle, 50 px
+  inside a Bundle By Name, so two reference wires were turned inside the bundle and seemed to enter
+  it from the top. A vertical in the node a wire runs into is refused now.
+
+**Measured**, our earlier layout of that VI laid out again, before -> after: planned data crossings
+19 -> 16, backward wires 5 -> 1, bends 185 -> 170, wire length 13 074 -> 12 152 px, width + 45 px;
+LabVIEW loads both. Laying out the user's hand-made version gives the same left part. Of the
+fixtures only the two of this VI change. Not adopted: the user moved Register For Events down by
+40 px and spaced the references 58 px apart; ours stand 52 px apart.
+
+Tests: `LeftPartTests`, `ReferenceFanTests`.
