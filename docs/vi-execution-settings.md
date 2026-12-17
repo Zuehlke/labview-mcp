@@ -13,6 +13,11 @@ the file:
 6. ask LabVIEW. Its execState and Error List gate the call, and so does what it reads back over
    COM.
 
+A VI LabVIEW cannot OPEN after the edit (execState -1) fails the call since 2026-12-17
+(`viDoesNotLoad`, `openError`), and the file as it was is put back; until then -1 passed for a
+success. When that file does not open either, the edit is kept and confirmed from the file only.
+`docs/in-place-edits.md` section 14e.
+
 The experiments are in `experiments/exec-settings-2026-11-11/`.
 
 ## The table, measured 2026-11-11

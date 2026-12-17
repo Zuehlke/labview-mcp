@@ -41,6 +41,18 @@ internal sealed record ExecStateReading(int State, string LinkerErrors, int Code
 
     /// <summary>The reference could not be opened, so nothing was learned about the VI.</summary>
     internal bool CouldNotOpen => State < 0;
+
+    /// <summary>LabVIEW's reason for a reference that did not open, for an answer's `openError`.</summary>
+    internal string OpenError => $"{Code}: {Source}";
+
+    /// <summary>
+    /// An edit left a VI LabVIEW cannot OPEN any more: -1 after the write and not before it. Every
+    /// edit tool compared <see cref="Broken"/> only, which -1 is not, so a file that no longer
+    /// loads was answered as ok (issue #254, 2026-12-17). A VI that did not open before either is
+    /// not the edit's doing; an unread <paramref name="before"/> does not excuse it. Pure.
+    /// </summary>
+    internal static bool StoppedLoading(ExecStateReading? before, ExecStateReading? after) =>
+        after is { CouldNotOpen: true } && before is not { CouldNotOpen: true };
 }
 
 /// <summary>
