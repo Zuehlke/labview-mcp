@@ -245,3 +245,8 @@ run_id,workflow,created_at,event,conclusion,run_attempt,tag
 49480800082,verify-release.yml,2026-12-15T06:37:16Z,schedule,success,1,v3.8.4
 49509979940,release.yml,2026-12-15T09:39:21Z,push,success,1,v3.8.5
 49734974518,verify-release.yml,2026-12-16T06:27:16Z,schedule,success,1,v3.8.5
+49768902336,release.yml,2026-12-16T09:54:11Z,push,failure,1,v3.8.6
+49811783473,release.yml,2026-12-16T13:48:30Z,push,success,1,v3.8.8
+49838955009,release.yml,2026-12-16T15:54:59Z,push,success,1,v3.9.0
+49992164730,verify-release.yml,2026-12-17T06:27:50Z,schedule,success,1,v3.9.0
+49998990274,release.yml,2026-12-17T07:15:01Z,push,success,1,v3.9.1
