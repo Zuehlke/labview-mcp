@@ -5096,7 +5096,9 @@ notifier) takes that route too.
 **Measured in LabVIEW 2026**, control, indicator and constant: elements of double, string, Boolean,
 int32 and path, a 2D array, and a cluster array inside a cluster array. All executable; every nested
 array answers `Array` and casts; a constant `[[[1,[1.5,2.5]],[2,[3.5]]],true]` reads back unchanged;
-the constants draw clean. `ComposerNestedArrayTests` holds the shape. Not loaded in an older LabVIEW
+the constants draw clean. `ComposerNestedArrayTests` holds the shape. Right as well: typedefs of the type (file route, and a strict one
+through LabVIEW), a class with such a typedef field and its accessors, and a Message Maker class, whose
+private data NI copies from the method's panel - the report's own case. Not loaded in an older LabVIEW
 (the report is from 2020 SP1).
 
 ### A cluster inside another panel object was drawn empty (fixed the same day)
