@@ -383,9 +383,11 @@ internal sealed class RunningViTools
         value.Trim() is var v && (v.Equals("TRUE", StringComparison.OrdinalIgnoreCase) || v == "1");
 
     /// <summary>
-    /// Press one latched boolean of the running VI: the panel is brought to the front FIRST
-    /// (activating a panel resets its key focus, so fronting it at the press lost that press -
-    /// measured 2026-11-21, PanelKeys), the helper gives the control the key focus, a space bar is
+    /// Press one latched boolean of the running VI. The helper gives the control the key focus and
+    /// answers the panel's WINDOW HANDLE: a VI whose panel is open in its project as well has two
+    /// windows of one title while it runs (2026-12-17). When that window is not in front it is
+    /// brought there and the helper runs again, because activating a panel resets its key focus
+    /// (measured 2026-11-21, PanelKeys). Then a space bar is
     /// posted to the panel window, and the gap is waited so the VI handles it. Answers the
     /// helper's error code, whether the panel was in front, and what went wrong outside the
     /// helper (no panel window to post to), if anything.
@@ -396,17 +398,35 @@ internal sealed class RunningViTools
         var (helper, problem) = await ComposedHelpers.EnsureAsync(FocusHelperFileName, timeoutSeconds, ct);
         if (helper is null)
             return (null, false, $"the {FocusHelperFileName} helper could not be composed: {problem}");
-        var inFront = PanelKeys.BringToFront(vi);
-        var outputs = await LabViewCom.RunHelperAsync(helper, new Dictionary<string, string>
-        {
-            ["VI Path"] = vi,
-            ["Control Name"] = name,
-        }, ["error xml"], timeoutSeconds, ct);
-        var code = ErrorCode(outputs.GetValueOrDefault("error xml"));
+        var (code, window) = await FocusAsync();
+        var inFront = window is { } known && PanelKeys.IsInFront(known);
         if (code != 0) return (code, inFront, null);
-        if (PanelKeys.PressSpace(vi) == 0)
+        // without the handle two windows of one title cannot be told apart: say so, press neither
+        if (window is null && OperatingSystem.IsWindows()
+            && PanelKeys.PanelWindows(Path.GetFileName(vi), mainInstanceOnly: true).Count > 1)
+            return (0, false, $"'{name}' has the key focus, but the VI has more than one panel window open and the " +
+                              "running one's handle could not be read, so no key was posted - close the panel " +
+                              "that is open through the project");
+        if (!inFront)
+        {
+            inFront = window is { } mine ? PanelKeys.BringToFront([mine])
+                                         : PanelKeys.BringToFront(vi, mainInstanceOnly: true);
+            (code, _) = await FocusAsync();
+            if (code != 0) return (code, inFront, null);
+        }
+        async Task<(int? Code, nint? Window)> FocusAsync()
+        {
+            var outputs = await LabViewCom.RunHelperAsync(helper, new Dictionary<string, string>
+            {
+                ["VI Path"] = vi,
+                ["Control Name"] = name,
+            }, ["error xml", "os window"], timeoutSeconds, ct);
+            return (ErrorCode(outputs.GetValueOrDefault("error xml")), PanelKeys.Known(outputs.GetValueOrDefault("os window")));
+        }
+        if ((window is { } panel ? PanelKeys.Press([panel]) : PanelKeys.PressSpace(vi, mainInstanceOnly: true)) == 0)
             return (0, inFront, $"'{name}' has the key focus, but the VI's front panel window was not found " +
-                                "to post the key to - start the VI with its panel open (panel: true)");
+                                "to post the key to - start the VI with its panel open (panel: true). A panel titled " +
+                                "'... on <project>.lvproj' is the project's own copy of the VI, not the running one");
         await Task.Delay(Math.Clamp(gapMs, 0, 60_000), ct);
         return (0, inFront, null);
     }

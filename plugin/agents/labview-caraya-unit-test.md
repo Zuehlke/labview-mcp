@@ -565,6 +565,9 @@ at all, and one stray `LVMCP ClsR1.vi` adopted out of `user.lib`. Their whole re
 fehlen im Projekt!"*. Nothing in any tool answer showed either half — every file was on disk and
 every assertion passed.
 
+**Several test VIs of your own AIXML go into ONE `lvai_generate_vis`**: they are generated at the same
+time and load Caraya once (12 test VIs: 144 s one after another, 29 s at once, measured 2026-12-17).
+
 **A test VI you authored yourself** (AIXML through `lvai_generate_vi`/`lvai_generate_vis`) is
 listed with **`lvai_add_vis_to_project`** and `folderName` `Tests` - it closes the project, edits the
 file, moves an entry LabVIEW's save left at target level into the folder instead of listing it

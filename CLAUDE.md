@@ -152,7 +152,9 @@ backend the server reads the examples into the cache in the background after a s
 reader entries of older reader code (`ReaderPrewarm`; progress in `pylv_status readerPrewarm`,
 coverage - warm, partial, cold - in `exportCache`). Triage several
 candidates in ONE `lvai_convert_vis_to_aixml`; LabVIEW serialises the work, so fanning out
-`lvai_*` calls gains nothing.
+`lvai_*` calls gains nothing - except GENERATING on pylabview: `lvai_generate_vis` runs independent
+entries at once (12 test VIs 144 s before, 29 s now, 2026-12-17), callee listed before caller, a
+class member alone. `docs/bulk-operations.md`.
 
 **Reuse a palette VI before rebuilding anything.** Query `lvai_palette_index` first; a hit is the
 design. Rebuild from primitives only when there is no hit AND the target fails to resolve, and
@@ -208,8 +210,8 @@ goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle B
 text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview since
 2026-12-15, `label=` on a Constant is no attribute and was dropped in silence), shows white-space strings as codes and array constants at
 full size, and since 2026-12-08 EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
-LabVIEW 2026 saves View Cluster as Icon, frame colour kept; arrays not - the flag did nothing on
-them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
+LabVIEW 2026 saves View Cluster as Icon, frame colour kept; a typedef-bound one too, 38 x 38 with the `.ctl`'s icon, since 2026-12-17 - it
+stayed expanded from 2026-12-13; arrays not - the flag did nothing on them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
 to LabVIEW's Set VI Icon), so neither saves through LabVIEW (2026-12-04; both were LabVIEW saves
 until then). The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
 

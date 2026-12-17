@@ -216,21 +216,34 @@ internal static class LabViewCom
     /// without it. A pylabview edit of the file must not run while a hold stands, or LabVIEW keeps
     /// serving the copy it holds.
     /// </summary>
-    public static async Task<IAsyncDisposable?> HoldAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    public static Task<IAsyncDisposable?> HoldAsync(string viPath, int timeoutSeconds, CancellationToken ct) =>
+        HoldAsync([viPath], timeoutSeconds, ct);
+
+    /// <summary>The same for several VIs on ONE thread; a path LabVIEW refuses is left out.</summary>
+    public static async Task<IAsyncDisposable?> HoldAsync(IReadOnlyList<string> viPaths, int timeoutSeconds,
+                                                          CancellationToken ct)
     {
         if (NotReady() is not null || !OperatingSystem.IsWindows()) return null;
         var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new ManualResetEventSlim(false);
         var thread = new Thread(() =>
         {
-            object? app = null, vi = null;
+            object? app = null;
+            var held = new List<object>();
             try
             {
                 if (!OperatingSystem.IsWindows()) { opened.TrySetResult(false); return; }
                 app = Attach();
-                vi = Call(app, "GetVIReference", Path.GetFullPath(viPath));
-                opened.TrySetResult(vi is not null);
-                if (vi is not null) release.Wait();
+                foreach (var path in viPaths)
+                {
+                    try
+                    {
+                        if (Call(app, "GetVIReference", Path.GetFullPath(path)) is { } vi) held.Add(vi);
+                    }
+                    catch (Exception e) when (e is TargetInvocationException or COMException or ArgumentException) { }
+                }
+                opened.TrySetResult(held.Count > 0);
+                if (held.Count > 0) release.Wait();
             }
             catch (Exception e) when (e is TargetInvocationException or COMException or ArgumentException
                                           or ComException)
@@ -239,15 +252,15 @@ internal static class LabViewCom
             }
             finally
             {
-                if (vi is not null) Release(vi);
+                foreach (var vi in held) Release(vi);
                 if (app is not null) Release(app);
             }
         }) { IsBackground = true, Name = "LabVIEW VI hold" };
         thread.Start();
-        bool held;
-        try { held = await opened.Task.WaitAsync(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600)), ct); }
-        catch (Exception e) when (e is TimeoutException or OperationCanceledException) { held = false; }
-        if (held) return new Hold(release, thread);
+        bool any;
+        try { any = await opened.Task.WaitAsync(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600)), ct); }
+        catch (Exception e) when (e is TimeoutException or OperationCanceledException) { any = false; }
+        if (any) return new Hold(release, thread);
         release.Set();
         return null;
     }
@@ -627,7 +640,8 @@ internal static class LabViewCom
         }), timeoutSeconds, ct);
 
     /// <summary>
-    /// Run a composed HELPER VI to the end with string inputs and read string outputs - for what
+    /// Run a composed HELPER VI to the end with string inputs and read its string and numeric outputs
+    /// as text (a number read null in silence until 2026-12-17) - for what
     /// ActiveX cannot do itself (Value (Signaling) on a VI that is already running).
     /// </summary>
     public static Task<IReadOnlyDictionary<string, string?>> RunHelperAsync(
@@ -640,11 +654,16 @@ internal static class LabViewCom
             var read = new Dictionary<string, string?>(StringComparer.Ordinal);
             foreach (var name in outputs)
             {
-                try { read[name] = Call(helper, "GetControlValue", name) as string; }
+                try { read[name] = OutputText(Call(helper, "GetControlValue", name)); }
                 catch (Exception e) when (e is TargetInvocationException or COMException) { read[name] = null; }
             }
             return (IReadOnlyDictionary<string, string?>)read;
         }), timeoutSeconds, ct);
+
+    /// <summary>A helper's output as text: a string as it is, a number invariant, anything else null.</summary>
+    internal static string? OutputText(object? value) =>
+        value as string ?? (value is int or uint or short or ushort or byte or sbyte or long or ulong or double or float
+            ? Convert.ToString(value, CultureInfo.InvariantCulture) : null);
 
     internal sealed record HelperRun(int TargetExecState, bool Finished, long RunMs,
                                      IReadOnlyList<string> SetProblems,
@@ -690,7 +709,10 @@ internal static class LabViewCom
                     Set(target, "FPWinOpen", true);
                     openedPanel = true;
                 }
-                bool? panelInFront = keyPressCounter is null ? null : PanelKeys.BringToFront(targetPath);
+                // taken NOW, while the title still says which panel is a project's (PanelKeys.Targets)
+                IReadOnlyList<nint> panels = keyPressCounter is not null && OperatingSystem.IsWindows()
+                    ? PanelKeys.PanelWindows(Path.GetFileName(targetPath)) : [];
+                bool? panelInFront = keyPressCounter is null ? null : PanelKeys.BringToFront(panels);
                 var clock = Stopwatch.StartNew();
                 Call(helper, "Run", true);
                 var finished = false;
@@ -710,7 +732,7 @@ internal static class LabViewCom
                         while (presses + withoutPanel < asked)
                         {
                             Thread.Sleep(30);
-                            if (PanelKeys.PressSpace(targetPath) > 0) presses++; else withoutPanel++;
+                            if (PanelKeys.Press(panels) > 0) presses++; else withoutPanel++;
                         }
                     }
                     Thread.Sleep(20);

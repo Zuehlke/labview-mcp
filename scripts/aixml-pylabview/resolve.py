@@ -283,6 +283,12 @@ def llb_members(container):
         try:
             lvheap.run_pylabview(["-x", "--keep-names", "-i", container, "-m", os.path.join(tmp, "llb.xml")],
                                  timeout=120)
+            # a temp clean-up leaves the folder and takes its files: renaming onto it fails, and the
+            # container read as empty from then on (2026-12-17). Only an EMPTY folder is removed
+            try:
+                os.rmdir(out_dir)       # refuses a folder that holds anything
+            except OSError:
+                pass                    # none there, a whole copy, or another process was first
             os.rename(tmp, out_dir)
         except (RuntimeError, OSError):
             pass        # extraction failed, or another process put its whole copy in place first

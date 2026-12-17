@@ -4135,15 +4135,18 @@ persistent, so the variable must be set where the SERVER starts.
 
 **Arrays are NOT viewed as icons**: the same flag on an array constant's ddo changed nothing in
 LabVIEW's render, and no array constant switched by LabVIEW was at hand to measure. They keep the
-sized display above. **A cluster constant BOUND to a typedef stays EXPANDED** (2026-12-13, user
-forum): viewed as an icon, LabVIEW draws a typedef cluster with the `.ctl`'s own 32 x 32 icon, and
-the plain cluster's 16 x 22 box above clipped it into a garbled pink frame (a `Custom.ctl` constant
-into `Create User Event`, rendered on LabVIEW 2026). The composer now skips the icon view for a
-constant it binds in the file (`typedefBound`) and reports it (`kept expanded`); the box LabVIEW
-gives a typedef icon view was not measured, so it is not written. A cluster constant that a `ctl=`
-binds through LabVIEW's Replace (a library's typedef) takes the `.ctl`'s look - not measured
-whether Replace keeps the icon view. Not done for existing VIs: `lvai_layout_diagram` does not switch constants. Tests:
-`ErrorConstantLookTests`. Probes: `C:\Temp\LVMCP_ConstIcon` (not shipped).
+sized display above. **A cluster constant BOUND to a typedef is an icon too, 38 x 38** (2026-12-17):
+LabVIEW draws it with the `.ctl`'s own 32 x 32 icon. The box, read off NI's own VIs: body and part 9
+`(0, 0, 38, 38)`, part 28 and the pane `(3, 3, 35, 35)`, the pane's parts 39, 38, 44 and 28 at
+`(0, 32, 32, 48)`, `(32, 0, 48, 32)`, `(32, 32, 48, 48)`, `(0, 0, 32, 32)`; the pane KEEPS its
+`objFlags` 0x4, where a plain cluster loses it. From 2026-12-13 until that day this paragraph said it
+"stays EXPANDED": the plain 16 x 22 box had clipped the icon into a pink frame (user forum, a
+`Custom.ctl` constant into `Create User Event`) and LabVIEW's box was not measured. It was measured
+on 2026-12-16 for the layout (`diagram-layout.md` §8w) and the exception was forgotten, so the
+Sprinkler main VI stood with two full clusters. The forum's case renders clean now. A constant that a
+`ctl=` binds through LabVIEW's Replace (a library's typedef) keeps the icon view. Existing VIs: the
+file route of `lvai_layout_diagram` switches both kinds (§8s there). Tests:
+`ErrorConstantLookTests`, `test_node_widths.py`. Probes: `C:\Temp\LVMCP_ConstIcon` (not shipped).
 
 ## 10. Workflow
 

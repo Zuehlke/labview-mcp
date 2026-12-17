@@ -103,16 +103,22 @@ public sealed class ErrorConstantLookTests : IDisposable
         Assert.Equal("00993300", Frame(inner));
     }
 
-    // A cluster constant BOUND to a typedef (ctl=) stays expanded: viewed as an icon LabVIEW draws
-    // the .ctl's own 32 x 32 icon, which the plain cluster's 16 x 22 box clipped into a pink frame
-    // (user forum, 2026-12-13: Custom.ctl into Create User Event; rendered on LabVIEW 2026 both ways).
+    // A cluster constant BOUND to a typedef (ctl=) is an icon too, in LabVIEW's own 38 x 38 box: it
+    // draws the .ctl's 32 x 32 icon there, which the plain cluster's 16 x 22 box clipped into a pink
+    // frame (user forum, 2026-12-13). This test asserted "stays expanded" until 2026-12-17, when the
+    // Sprinkler main VI stood with two full clusters (the user's review).
     [Fact]
-    public async Task A_typedef_cluster_constant_stays_expanded()
+    public async Task A_typedef_cluster_constant_is_an_icon_in_the_typedefs_box()
     {
         var ctl = RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "bind-typedef", "Types", "Config.ctl");
         if (await ComposedClusterAsync("cluster{double.Gain,string.Name}", "[1,]", ctl) is not { } ddo) return;
-        Assert.Equal(0, long.Parse(ddo.Element("objFlags")!.Value) & 0x10000000);
-        Assert.NotEqual("(16, 22)", Size(ddo.Element("bounds")!.Value));
+        Assert.Equal(0x10000020, long.Parse(ddo.Element("objFlags")!.Value) & 0x10000020);
+        Assert.Equal("(0, 0, 38, 38)", ddo.Element("bounds")!.Value);
+        Assert.Equal("(38, 38)", Size(ddo.Parent!.Parent!.Element("bounds")!.Value));   // the holder
+        var pane = ddo.Element("paneHierarchy")!;
+        Assert.Equal("(3, 3, 35, 35)", pane.Element("bounds")!.Value);
+        Assert.NotEqual(0, long.Parse(pane.Element("objFlags")!.Value) & 0x4);           // kept, as NI's
+        Assert.NotEqual("(0, 0)", Size(ddo.Element("savedSize")!.Value));                // the expanded box
     }
 
     private static string Size(string bounds)

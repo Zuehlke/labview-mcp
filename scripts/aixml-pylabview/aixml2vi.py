@@ -4212,7 +4212,12 @@ class Composer:
             if ss is None and ddo.get("class") == "stdClust":
                 ss = ET.SubElement(ddo, "savedSize")
             if ss is not None:
-                ss.text = "(%d, %d, %d, %d)" % (-t, -l, -t, -l)
+                # a cluster viewed as an icon keeps the EXPANDED object's size there
+                high = wide = 0
+                if int(ddo.findtext("objFlags") or 0) & 0x10000000 and ss.text:
+                    st, sl, sb, sr = lvheap.parse_bounds(ss.text)[:4]
+                    high, wide = sb - st, sr - sl
+                ss.text = "(%d, %d, %d, %d)" % (-t, -l, high - t, wide - l)
             hparts.append(ddo)
             if annex is not None:
                 hparts.append(annex)
@@ -4833,13 +4838,11 @@ class Composer:
             self._fit_cluster(ddo, name, tree, vals if isinstance(vals, list) else [])
             if (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE:
                 self._error_constant_look(ddo)
-            elif bound is not None:
-                # a BOUND typedef cluster stays expanded: viewed as an icon LabVIEW draws the
-                # .ctl's own 32 x 32 icon, which the 16 x 22 box of a plain cluster clips into a
-                # pink frame (user forum, 2026-12-13: Create User Event fed by Custom.ctl)
-                self.report.append("Constant %r: a typedef cluster, kept expanded (not as an icon)" % name)
             elif os.environ.get("AIXML2VI_NO_CLUSTER_ICON") != "1":
-                self._cluster_icon_look(ddo)
+                # a BOUND typedef cluster shows the .ctl's own 32 x 32 icon, in a 38 x 38 box; the
+                # 16 x 22 box of a plain cluster clipped it into a pink frame (user forum,
+                # 2026-12-13), and it stayed expanded until LabVIEW's box was measured (2026-12-17)
+                self._cluster_icon_look(ddo, typedef=bound is not None)
         else:
             self._fit_const(ddo, name, tree, el.get("value"))
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": term.get("uid")}))
@@ -4889,7 +4892,17 @@ class Composer:
     ICON_PANE_PARTS = {"39": "(0, 16, 10, 33)", "38": "(10, 0, 27, 16)", "44": "(10, 16, 27, 33)",
                        "28": "(0, 0, 10, 16)"}
 
-    def _cluster_icon_look(self, ddo, frame_color=None):
+    # ... and one BOUND TO A TYPEDEF, which LabVIEW draws with the .ctl's 32 x 32 icon: the body is
+    # 38 x 38, part 9 the same, part 28 and the pane (3, 3, 35, 35) with the scroll-bar parts round
+    # a 32 x 32 view, and the pane KEEPS its objFlags 0x4 - read off NI's own VIs (2026-12-17).
+    TYPEDEF_ICON_PANE_PARTS = {"39": "(0, 32, 32, 48)", "38": "(32, 0, 48, 32)",
+                               "44": "(32, 32, 48, 48)", "28": "(0, 0, 32, 32)"}
+
+    def _cluster_icon_look(self, ddo, frame_color=None, typedef=False):
+        height, width = (38, 38) if typedef else (16, 22)
+        frame = "(0, 0, %d, %d)" % (height, width)
+        inside = "(3, 3, %d, %d)" % (height - 3, width - 3)
+        pane_parts = self.TYPEDEF_ICON_PANE_PARTS if typedef else self.ICON_PANE_PARTS
         flags = ddo.find("objFlags")
         if flags is not None:
             flags.text = str(int(flags.text or "0") | 0x10000000 | 0x20)
@@ -4899,29 +4912,29 @@ class Composer:
             ss = ddo.find("savedSize")
             if ss is not None:
                 ss.text = b.text
-            b.text = "(%d, %d, %d, %d)" % (t, l, t + 16, l + 22)
+            b.text = "(%d, %d, %d, %d)" % (t, l, t + height, l + width)
         parts = ddo.find("partsList")
         for part in (list(parts) if parts is not None else []):
             pid = part.findtext("partID")
             pb = part.find("bounds")
             if pid == "28" and pb is not None:
-                pb.text = "(3, 3, 13, 19)"
+                pb.text = inside
             elif pid == "9":
                 if pb is not None:
-                    pb.text = "(0, 0, 16, 22)"
+                    pb.text = frame
                 fg = part.find("fgColor")
                 if fg is not None and frame_color:
                     fg.text = frame_color
         pane = ddo.find("paneHierarchy")
         if pane is not None:
             pf = pane.find("objFlags")
-            if pf is not None:
+            if pf is not None and not typedef:
                 pf.text = str(int(pf.text or "0") & ~0x4)
             pb = pane.find("bounds")
             if pb is not None:
-                pb.text = "(3, 3, 13, 19)"
+                pb.text = inside
             for part in (list(pane.find("partsList")) if pane.find("partsList") is not None else []):
-                box = self.ICON_PANE_PARTS.get(part.findtext("partID"))
+                box = pane_parts.get(part.findtext("partID"))
                 if box and part.find("bounds") is not None:
                     part.find("bounds").text = box
         self.tidy_icons += 1
@@ -13202,7 +13215,10 @@ class Composer:
                 idx = len(labels) - 1 - labels[::-1].index(k)
                 self.report.append("Event Data Node %s: %r names an event field and a payload field - "
                                    "the payload's (field %d) is read" % (el.get("uid"), k, idx))
-            t = self._term_from(tpl, fs[idx], index=idx)
+            # LabVIEW counts a nested cluster's own fields too, as on Unbundle By Name: by position alone
+            # every field AFTER a cluster in the payload read that cluster's elements instead
+            # (Sprinkler build, 2026-12-17: Zones after Zone Indicators read its boolean North)
+            t = self._term_from(tpl, fs[idx], index=self._depth_first_index(fs, idx))
             node.find("termList").append(t)
             ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
             self.ends[(el.get("uid"), k)] = (t.get("uid"), diag)
@@ -13228,6 +13244,12 @@ class Composer:
         self.event_data_nodes = getattr(self, "event_data_nodes", {})
         self.event_data_nodes[frame.get("uid")] = node.get("uid")
         self.report.append("Event Data Node <- %s" % src)
+
+    @staticmethod
+    def _depth_first_index(fs, pos):
+        """The <i> of the field at `pos` of an event's fields: each field before it counts itself and,
+        when it is a cluster, every element inside it (field_paths)."""
+        return pos + sum(len(field_paths(f)) for f in fs[:pos] if typedef_inner(f).get("Type") == "Cluster")
 
     @staticmethod
     def _hidden(f):

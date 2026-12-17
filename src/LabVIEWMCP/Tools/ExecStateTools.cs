@@ -123,11 +123,15 @@ internal sealed class ExecStateTools(LvaiConnection connection)
                                            timeoutSeconds, backend, ct);
 
         var items = new List<(string, string)>(paths.Count);
+        // the toolkit the VIs share stays loaded from one to the next: four Caraya test VIs took
+        // 15.5 s, each loading Caraya again (ToolkitHold)
+        await using var toolkits = new ToolkitHold();
         foreach (var p in paths)
         {
             string answer;
             try
             {
+                if (SingleOverride is null) await toolkits.AddAsync(p, timeoutSeconds, ct);
                 answer = SingleOverride is { } single
                     ? await single(p)
                     : await ExecStateOneAsync(p, helperAixmlPath, helperViPath, regenerateHelper,

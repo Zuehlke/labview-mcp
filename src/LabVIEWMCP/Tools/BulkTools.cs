@@ -36,9 +36,9 @@ namespace LabVIEWMcp.Tools;
 /// check them itself; <see cref="PyApplyAsync"/> is the composition that can, and closing the
 /// project first is the gate whose omission wedged a session on 2026-08-24.
 ///
-/// WHAT IS DELIBERATELY NOT HERE: parallel fan-out. Six generate calls issued together took 559 ms
-/// against 543 ms one after another - LabVIEW serialises the work - so concurrency buys nothing and
-/// costs one slow VI blocking the rest.
+/// PARALLEL FAN-OUT is the pylabview backend's only (<see cref="GenerationSchedule"/>, 2026-12-17).
+/// On NI's service six generate calls issued together took 559 ms against 543 ms one after another -
+/// LabVIEW serialises that work - and this comment ruled it out for every backend until then.
 /// </summary>
 [McpServerToolType]
 internal sealed class BulkTools(LvaiConnection connection)
@@ -1852,13 +1852,12 @@ internal sealed class BulkTools(LvaiConnection connection)
                    Title = "Generate several VIs from AIXML in one call")]
     [Description("""
         Generate: several AIXML files through the lvai_generate_vi sequence (validate, convert,
-        pane check) in ONE call - for boilerplate sets such as test sockets. Applied in the order
-        given, except entries with a `panePattern` run last (a pane repair closes the project and
-        unloads later entries' callees); `results` keeps the given order, `ranLast` names what
-        moved. pairsJson is a JSON ARRAY, one object per VI:
+        pane check) in ONE call - the fast way for two or more VIs: independent entries run at
+        once. An entry naming another entry's VI waits for the one given first, so list a callee
+        before its caller; a class member runs alone. `results` keeps the given order. pairsJson is a JSON ARRAY, one object per VI:
           [{"aixml":"C:\\t\\a.xml","vi":"C:\\t\\a.vi","panePattern":4815},
            {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi"}]
-        `panePattern` is optional and per VI. Runs sequentially (LabVIEW serialises the work).
+        `panePattern` is optional and per VI. With openVI the entries run one by one.
         It does NOT stop at the first failure: each entry has its own answer, and `ok` is true only
         when every entry's own answer is ok - a VI written with a pane that failed its check
         counts under `generated` and `paneFailed`, not as ok. The AIXML is deleted on success and
@@ -1866,7 +1865,7 @@ internal sealed class BulkTools(LvaiConnection connection)
         pane, warnings) with notes shared by all said once under `common`; a failed one keeps all.
         """)]
     public async Task<string> GenerateVisToolAsync(
-        [Description("JSON array of {aixml, vi, panePattern?} objects, applied in order")]
+        [Description("JSON array of {aixml, vi, panePattern?} objects, a callee before its caller")]
         string pairsJson,
         [Description("Open each created VI in the LabVIEW editor")] bool openVI = false,
         [Description("Measure each connector pane afterwards and gate `ok` on it")]
@@ -1939,22 +1938,46 @@ internal sealed class BulkTools(LvaiConnection connection)
             // run first and the pattern entries last, each group in the order given; `results`
             // stays in the order asked for. Nothing is lost by it: generating a VI does not load
             // it, so a later entry could never have called an earlier one without an open anyway.
+            // ONLY ON NI's SERVICE (2026-12-17): on pylabview the pattern is composed in and its
+            // repair closes no project, and a later entry DOES resolve an earlier one, by file.
+            var composed = choice.Name == AixmlBackend.PyLabview;
             var order = Enumerable.Range(0, requests.Count)
-                .OrderBy(i => requests[i].PanePattern is null ? 0 : 1)
+                .OrderBy(i => composed || requests[i].PanePattern is null ? 0 : 1)
                 .ToList();
             var movedLast = order.Where((original, position) => original != position)
                 .Where(i => requests[i].PanePattern is not null)
                 .Select(i => (JsonNode?)JsonValue.Create(requests[i].Vi))
                 .ToArray();
 
-            var position = 0;
-            foreach (var index in order)
+            // INDEPENDENT ENTRIES RUN AT ONCE ON pylabview. The composer and the layout are Python
+            // processes of their own and only the executability read and the panel steps wait for
+            // LabVIEW: seven leaf VIs took 10.0 s one after the other and 3.5 s at once (measured
+            // 2026-12-17). GenerationSchedule says which entry waits for which.
+            var schedule = composed && !openVI
+                ? GenerationSchedule.Of([.. requests.Select(r => (r.Vi, GenerationSchedule.TextOf(r.Aixml)))])
+                : null;
+            await using var toolkits = composed && requests.Count > 1 ? new ToolkitHold() : null;
+            ToolkitHold.Current.Value = toolkits;
+            var finished = 0;
+            var tally = new object();
+            if (schedule is null)
+                foreach (var index in order) await OneAsync(index);
+            else
+                await GenerationSchedule.RunAsync(schedule, OneAsync, ct);
+
+            async Task OneAsync(int index)
             {
                 var request = requests[index];
-                CallProgress.Item("generate", position++, requests.Count, request.Vi);
+                CallProgress.Item("generate", Volatile.Read(ref finished), requests.Count, request.Vi);
+                try { await GenerateOneAsync(index, request); }
+                finally { Interlocked.Increment(ref finished); }
+            }
+
+            async Task GenerateOneAsync(int index, GenerationRequest request)
+            {
                 if (!File.Exists(request.Aixml))
                 {
-                    failed++;
+                    lock (tally) failed++;
                     answers[index] = new JsonObject
                     {
                         ["vi"] = request.Vi,
@@ -1962,7 +1985,7 @@ internal sealed class BulkTools(LvaiConnection connection)
                         ["ok"] = false,
                         ["note"] = $"No AIXML at '{request.Aixml}', so this VI was not attempted.",
                     };
-                    continue;
+                    return;
                 }
 
                 var answer = await GenerateViAsync(request.Aixml, request.Vi, openVI, measurePane,
@@ -1980,17 +2003,17 @@ internal sealed class BulkTools(LvaiConnection connection)
                 // diagram is sound and the pane needs another pass, which lvai_generate_vi says in
                 // those words. It counts as generated here and keeps its own answer.
                 var wrote = CountsAsGenerated(parsed as JsonObject);
-                if (wrote) generated++; else failed++;
+                lock (tally) { if (wrote) generated++; else failed++; }
                 // WRITTEN IS NOT OK (2026-12-15): such an entry read `ok: true` over its own answer's
                 // `ok: false`, and so did the batch - measurePane says it gates `ok`, and it did not
                 var entryOk = EntryOk(parsed as JsonObject);
-                if (wrote && !entryOk) paneFailed++;
+                if (wrote && !entryOk) lock (tally) paneFailed++;
 
                 // Deleted only when the VI came out ok. A kept AIXML after a failure is the
                 // only thing that says WHY - the answer names the node, the file is what you fix.
                 if (entryOk && !keepAixml)
                 {
-                    try { File.Delete(request.Aixml); removed++; }
+                    try { File.Delete(request.Aixml); lock (tally) removed++; }
                     catch (Exception failure) when (failure is IOException
                                                     or UnauthorizedAccessException) { }
                 }
@@ -2028,7 +2051,7 @@ internal sealed class BulkTools(LvaiConnection connection)
                       "its check (`failedAtStep: connectorPane` in the entry's answer, which names the " +
                       "terminals); their AIXML was kept." + reordered
                     : failed == 0
-                    ? $"{generated} VI(s) generated{(movedLast.Length == 0 ? " in order" : "")}. " + (keepAixml
+                    ? $"{generated} VI(s) generated{(movedLast.Length == 0 && schedule is null ? " in order" : "")}. " + (keepAixml
                         ? "The AIXML sources were kept."
                         : $"{removed} AIXML source(s) deleted - the .vi is the artefact.") +
                       reordered

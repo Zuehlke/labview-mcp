@@ -121,6 +121,38 @@ class TypedefIcons(unittest.TestCase):
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def test_an_expanded_typedef_cluster_becomes_an_icon(self):
+        """The Sprinkler main VI's two constants, composed expanded, stayed so through every layout
+        (the user's review, 2026-12-17). Here the fixture's five lose the icon flag first."""
+        sys.path.insert(0, os.path.join(REPO, "scripts"))
+        import lvbd_cluster_icons
+        vi = os.path.join(REPO, "tests", "LabVIEWMCP.Tests", "Fixtures", "typedef-icons", "Monitor Main.vi")
+        work = tempfile.mkdtemp(prefix="tdicons_")
+        try:
+            lvheap.extract(vi, work)
+            heap = next(os.path.join(work, f) for f in os.listdir(work) if f.endswith("_BDHb.xml"))
+
+            def bodies(root):
+                for dco in root.iter():
+                    ddo = dco.find("ddo") if dco.get("class") == "bDConstDCO" else None
+                    if ddo is not None and ddo.get("class") == "typeDef":
+                        yield next(p for p in ddo.find("partsList") if p.get("class") == "stdClust")
+
+            tree = lvheap.ET.parse(heap)
+            for body in bodies(tree.getroot()):
+                flags = body.find("objFlags")
+                flags.text = str(int(flags.text) & ~0x10000020)
+            tree.write(heap, encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(0, lvbd_cluster_icons.main(["", heap]))
+            self.assertEqual("clusters as icons 5", out.getvalue().strip())
+            seen = {(int(b.findtext("objFlags")) & 0x10000020, b.findtext("bounds"), b.findtext("paneHierarchy/bounds"))
+                    for b in bodies(lvheap.ET.parse(heap).getroot())}
+            self.assertEqual({(0x10000020, "(0, 0, 38, 38)", "(3, 3, 35, 35)")}, seen)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
 
 if __name__ == "__main__":
     suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromTestCase(c) for c in (NodeWidths, TypedefIcons))

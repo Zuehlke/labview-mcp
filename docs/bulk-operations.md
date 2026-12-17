@@ -123,7 +123,29 @@ file came back with the OLD description and `VERSION TWO` gone. With the guard, 
 0.2-0.3 s with `context: project`, the file's SHA-256 unchanged; a VI nobody held and the same VI
 after `lvai_close_active_project` generated normally.
 
-**In `lvai_generate_vis`, entries with a `panePattern` run LAST** since 2026-09-26. The pane repair
+**`lvai_generate_vis` runs independent entries AT ONCE on pylabview** (2026-12-17, at most eight).
+The composer, the layout and the render are Python processes; only the executability read waits for
+LabVIEW. Measured on the ATM build's own VIs, the old and the new server on fresh copies of it:
+
+| batch | one after another | at once |
+|---|---|---|
+| 7 leaf VIs | 15.3 s | 4.8 s |
+| 12 Caraya test VIs | 144.0 s | 28.6 s |
+| 5 methods of one class | 19.1 s | 18.6 s |
+| 3 callees and 2 of their callers, three times | - | 7.3-8.5 s, all linked to the new callee |
+
+Every VI of every run was executable. Part of the test VIs' gain is the toolkit hold: `ToolkitHold` keeps the vi.lib\addons, user.lib and
+instr.lib VIs the batch links to loaded, so Caraya loads once and not once per VI. It holds no VI of
+yours. `lvai_exec_state` `viPaths` does the same: 12 test VIs 25 s before, 5 s now, with the
+project open.
+
+What waits (`GenerationSchedule`): an entry naming another entry's VI waits for the one given first,
+so **list a callee before its caller**; a CLASS MEMBER runs alone, because it writes itself into its
+`.lvclass` while LabVIEW could be reading it for another entry. With `openVI`, and on grpc, the
+entries run one by one. Separate `lvai_generate_vi` calls issued together have no such order.
+
+**On grpc, entries with a `panePattern` run LAST** since 2026-09-26 (on pylabview too until
+2026-12-17; there the pattern is composed in and no project is closed). The pane repair
 is a pylabview rebuild that closes the active project first, and a closed project is an unloaded
 one: in the sixth ATM build one pattern entry early in a batch left every later entry that called
 project code with `Error 53`, and cost a reopen and a second batch. The entries without a pattern
@@ -236,9 +258,9 @@ an assignment using slot 15 cannot live there — and the pipeline stopped in th
 
 ## What is deliberately not here
 
-**Parallel fan-out.** Six generate calls issued together took 559 ms against 543 ms one after
-another: LabVIEW serialises the work, so concurrency buys nothing and costs one slow VI blocking the
-rest. Composition here is always sequential.
+**Parallel fan-out on NI's service.** Six generate calls issued together took 559 ms against 543 ms
+one after another: LabVIEW serialises that work. This paragraph ruled it out for every backend until
+2026-12-17; on pylabview `lvai_generate_vis` does it, above.
 
 **A general "run these N tool calls" endpoint.** The value of these tools' answers is per-step and
 specific — `Unsupported SubVI: …` names the target, `gatesNotChecked` names the gate,

@@ -631,9 +631,9 @@ built three small VIs: `lvai_convert_aixml_to_vi` 11 times, `lvai_validate_aixml
 160 s achieving nothing. `ok: false` with `failedAtStep: connectorPane` still means the `.vi` WAS
 written; it is the pane that needs another pass.
 
-**SEVERAL VIs AT ONCE: `lvai_generate_vis`**, one AIXML/VI pair per line. Same trade — LabVIEW
-serialises the work either way, so what you save is round trips, which is the only thing that costs
-real time here.
+**SEVERAL VIs AT ONCE: `lvai_generate_vis`**, a JSON array of AIXML/VI pairs. Independent entries run
+at the same time (12 VIs: 144 s one after another, 29 s at once, measured 2026-12-17), so write ALL
+the AIXML first and generate once. List a callee before its caller: the caller waits for it.
 
 Two failures worth recognising, whichever tool reports them.
 **`Error 1357` — "a LabVIEW file from that path already exists in memory"** means LabVIEW has the

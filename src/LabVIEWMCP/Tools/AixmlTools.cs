@@ -1094,6 +1094,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
         {
             try
             {
+                if (ToolkitHold.Current.Value is { } toolkits) await toolkits.AddAsync(viPath, timeoutSeconds, ct);
                 execState = await LabViewCom.ExecStateAsync(viPath, timeoutSeconds, ct);
             }
             catch (LabViewCom.ComException e) when (e.Kind == LabViewCom.ViNotOpened)
