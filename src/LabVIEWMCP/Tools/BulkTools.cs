@@ -1553,7 +1553,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             ["failedAtStep"] = failedAt,
             ["viPath"] = Path.GetFullPath(viPath),
             ["viExistsNow"] = File.Exists(viPath),
-            ["viBytes"] = File.Exists(viPath) ? new FileInfo(viPath).Length : 0,
+            ["viBytes"] = File.Exists(viPath) ? File.Info(viPath).Length : 0,
         };
         // Top level rather than only inside `steps`, because it changes what `ok` vouches for:
         // on this route validation did not look at the unresolved calls, and `executable` is what
@@ -2514,7 +2514,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             scanned++;
             try
             {
-                if (new FileInfo(file).Length > 64L << 20) continue;
+                if (File.Info(file).Length > 64L << 20) continue;
                 if (File.ReadAllBytes(file).AsSpan().IndexOf(needle) >= 0) callers.Add(file);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -2552,7 +2552,7 @@ internal sealed class BulkTools(LvaiConnection connection)
             ["ok"] = ok,
             ["failedAtStep"] = failedAt,
             ["viPath"] = Path.GetFullPath(viPath),
-            ["viBytes"] = File.Exists(viPath) ? new FileInfo(viPath).Length : 0,
+            ["viBytes"] = File.Exists(viPath) ? File.Info(viPath).Length : 0,
             ["bundleDirectory"] = keepBundle ? bundleDirectory : null,
             ["bundleKept"] = keepBundle,
             ["steps"] = steps,

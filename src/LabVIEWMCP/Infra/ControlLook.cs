@@ -419,7 +419,7 @@ internal static class ControlLook
         {
             var read = await AixmlComposer.ReadAsync(setup, vi, target, timeoutSeconds, ct);
             if (!read.Written) return null;
-            return TypesOf(XDocument.Load(target).Root!);
+            return TypesOf(XmlFile.Load(target).Root!);
         }
         catch (Exception e) when (e is IOException or System.Xml.XmlException) { return null; }
         finally

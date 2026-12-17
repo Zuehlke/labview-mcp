@@ -812,7 +812,7 @@ class Block(object):
                 fname_base = section.name_text.decode(self.vi.textEncoding, errors="ignore")
                 fname_base = os.path.splitext(fname_base)[0]
         # Every OS has a set of characters which are not valid for use in file names
-        fname_base = re.sub('[\\/*?:<>|\x00-\x1f]+', '-', fname_base)
+        fname_base = re.sub('[\\\\/*?:<>|\x00-\x1f]+', '-', fname_base)
         if len(fname_base) > 0:
             if fname_base[0] == '-':
                 fname_base = 'm' + fname_base[1:]
@@ -5524,7 +5524,7 @@ class UCRF(VarCodingBlock):
             fext_try = ""
             if len(fname_split) >= 2:
                 fext_try = fname_split[1][1:]
-                fext_try = re.sub('[\\/\r\n*:<>|\0]+', '-', fext_try)
+                fext_try = re.sub('[\\\\/\r\n*:<>|\0]+', '-', fext_try)
                 fext_try = fext_try.strip('.- ')
             if len(fext_try) > 0:
                 fext = fext_try
@@ -5555,7 +5555,7 @@ class UCRF(VarCodingBlock):
         else:
             fname_base = self.po.filebase
         # Every OS has a set of characters which are not valid for use in file names
-        fname_base = re.sub('[\\/*?:<>|\x00-\x1f]+', '-', fname_base)
+        fname_base = re.sub('[\\\\/*?:<>|\x00-\x1f]+', '-', fname_base)
         if len(fname_base) > 0:
             if fname_base[0] == '-':
                 fname_base = 'm' + fname_base[1:]

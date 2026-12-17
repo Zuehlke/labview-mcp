@@ -60,7 +60,7 @@ internal static class ProjectMembership
         if (target is null) return false;
 
         XDocument document;
-        try { document = XDocument.Load(projectPath); }
+        try { document = XmlFile.Load(projectPath); }
         catch (Exception e) when (e is System.Xml.XmlException or IOException
                                     or UnauthorizedAccessException)
         {

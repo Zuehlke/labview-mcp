@@ -277,7 +277,7 @@ internal static class LvFileAudit
 
     internal static Facts ReadXml(string path)
     {
-        var root = XDocument.Load(path).Root ?? throw new InvalidDataException("empty XML");
+        var root = XmlFile.Load(path).Root ?? throw new InvalidDataException("empty XML");
         var kind = root.Name.LocalName switch
         {
             "Project" => "project",

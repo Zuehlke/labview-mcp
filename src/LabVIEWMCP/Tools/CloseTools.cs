@@ -241,6 +241,7 @@ internal sealed class CloseTools(LvaiConnection connection)
                 helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
                 backend: choice.Name, ct: ct);
             var activeFound = ActivePathOf(answer);
+            NetworkPaths.Trust(activeFound);
 
             // WAY 3 AS THE FALLBACK: the project meant is LOADED but not the active one (another
             // project's window or one of its library windows is in front, or none is). Closed BY

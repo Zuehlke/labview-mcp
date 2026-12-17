@@ -46,7 +46,7 @@ internal static class CallerScan
     {
         projectPath = Path.GetFullPath(projectPath);
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var doc = XDocument.Load(projectPath);
+        var doc = XmlFile.Load(projectPath);
         var owners = new Queue<string>();
         foreach (var item in doc.Descendants("Item"))
         {
@@ -63,7 +63,7 @@ internal static class CallerScan
         {
             var owner = owners.Dequeue();
             XDocument lib;
-            try { lib = XDocument.Load(owner); }
+            try { lib = XmlFile.Load(owner); }
             catch (Exception e) when (e is IOException or System.Xml.XmlException or UnauthorizedAccessException)
             {
                 continue;

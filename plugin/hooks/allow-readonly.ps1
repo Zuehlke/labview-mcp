@@ -25,6 +25,12 @@
     block for up to `timeoutSeconds` and their `replyJson` argument writes content back into
     LabVIEW's UI, so they are worth a prompt. The server is deliberately NOT allow-listed
     wholesale: that would wave through `lvai_run_vi_as_top_level` and `lvai_apply_aixml_to_vi`.
+
+    An argument naming ANOTHER MACHINE gets no decision either (2026-12-16): `\\server\share`,
+    `//server/share` or a URL. Opening such a path sends the user's Windows credentials to that
+    host, and text inside a VI the model has just read can be what put it there. The two tools of
+    the list that take an OUTPUT path (`lvai_convert_vi_to_aixml`, `lvai_dump_schema`) refuse in the
+    server to replace a file that is no earlier export, so they can stay on it.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -62,6 +68,15 @@ try {
 }
 
 $tool = $event.tool_name
+
+# A drive letter is one character, so `C:\` is no scheme; `file:/` and `http://` are.
+$remote = '(?im)(^|[,;])\s*"?([\\/]{2}|[a-z][a-z0-9+.-]+:[\\/])'
+if ($null -ne $event.tool_input) {
+    foreach ($argument in $event.tool_input.PSObject.Properties) {
+        if (@($argument.Value) -match $remote) { exit 0 }
+    }
+}
+
 if ($allow -contains $tool) {
     $decision = @{
         hookSpecificOutput = @{

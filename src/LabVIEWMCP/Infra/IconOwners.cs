@@ -58,7 +58,7 @@ internal static class IconOwners
                 $"'{full}' is neither a .lvclass nor a .lvlib - only those two carry an icon template."),
         };
 
-        var root = XDocument.Load(full).Root
+        var root = XmlFile.Load(full).Root
             ?? throw new InvalidDataException($"'{full}' has no root element.");
         if (root.Name.LocalName != expectedRoot)
             throw new InvalidDataException(

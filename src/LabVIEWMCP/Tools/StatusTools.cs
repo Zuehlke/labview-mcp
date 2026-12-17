@@ -244,7 +244,7 @@ internal sealed class StatusTools(LvaiConnection connection)
             // instance and it is written to as faults happen, so File.ReadAllText answers
             // "being used by another process" on exactly the station this check exists for -
             // caught by its own unit test on 2026-09-03, before it ever shipped.
-            using var stream = new FileStream(log, FileMode.Open, FileAccess.Read,
+            using var stream = new FileStream(NetworkPaths.Guard(log), FileMode.Open, FileAccess.Read,
                                               FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
             text = reader.ReadToEnd();
@@ -460,9 +460,20 @@ internal sealed class StatusTools(LvaiConnection connection)
         """)]
     public async Task<string> DumpSchemaAsync(
         [Description("'summary' (default) or 'json'")] string format = "summary",
-        [Description("Optional: also write the rendered output to this file path")]
+        [Description("Optional: also write the rendered output to this NEW local file; an existing one is refused")]
         string? outputPath = null,
         CancellationToken ct = default) =>
+        !string.IsNullOrWhiteSpace(outputPath) &&
+        ExportTarget.NewFileRefusal(outputPath, nameof(outputPath)) is { } refused
+            ? refused
+            : await DumpSchemaCoreAsync(format, outputPath, FileMode.CreateNew, ct);
+
+    /// <summary>
+    /// The dump itself. `--dump-schema` comes here directly and may write over its own earlier
+    /// dump: there a person typed the path. A tool call may not (<see cref="ExportTarget"/>).
+    /// </summary>
+    internal async Task<string> DumpSchemaCoreAsync(
+        string format, string? outputPath, FileMode mode, CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
             var descriptors = new List<Pbr.FileDescriptorProto>();
@@ -483,7 +494,9 @@ internal sealed class StatusTools(LvaiConnection connection)
             string? written = null;
             if (!string.IsNullOrWhiteSpace(outputPath))
             {
-                await File.WriteAllTextAsync(outputPath, rendered, ct);
+                await using (var stream = new FileStream(NetworkPaths.Guard(outputPath), mode, FileAccess.Write))
+                await using (var writer = new StreamWriter(stream))
+                    await writer.WriteAsync(rendered.AsMemory(), ct);
                 written = Path.GetFullPath(outputPath);
             }
 

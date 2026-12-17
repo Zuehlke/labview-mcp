@@ -33,7 +33,7 @@ internal static class OwnerIconCache
     {
         try
         {
-            var root = XDocument.Load(ownerPath).Root;
+            var root = XmlFile.Load(ownerPath).Root;
             var icon = root?.Elements("Property")
                 .FirstOrDefault(p => (string?)p.Attribute("Name") == IconProperty)?.Value;
             if (string.IsNullOrEmpty(icon)) return null;

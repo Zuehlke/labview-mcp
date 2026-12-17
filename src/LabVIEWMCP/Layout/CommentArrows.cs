@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using LabVIEWMcp.Infra;
 
 namespace LabVIEWMcp.Layout;
 
@@ -19,7 +20,7 @@ internal static class CommentArrows
     /// <summary>Every arrowed comment in a `*_BDHb.xml` heap from pylv_extract.</summary>
     public static List<CommentArrow> Read(string heapXml)
     {
-        var root = XDocument.Load(heapXml).Root;
+        var root = XmlFile.Load(heapXml).Root;
         if (root is null) return [];
         // only elements carrying a class: a reference like <attachment uid=".."/> carries the
         // same uid as the object it names

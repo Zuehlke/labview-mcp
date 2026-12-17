@@ -125,7 +125,7 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
                 return Json.Document(answer);
             }
 
-            var parsed = ParseReport(XDocument.Load(report.Path).Root!, folder);
+            var parsed = ParseReport(XmlFile.Load(report.Path).Root!, folder);
             foreach (var (key, node) in parsed) answer[key] = node?.DeepClone();
             var failing = (parsed["failing"] as JsonArray)!;
             var suitesFailing = failing.Select(f => f?["suite"]?.GetValue<string>() ?? "")
@@ -250,8 +250,8 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
     internal static Dictionary<string, ReportStamp> SnapshotReports(string folder, string? reportPath)
     {
         IEnumerable<FileInfo> files = reportPath is { Length: > 0 }
-            ? [new FileInfo(reportPath)]
-            : new DirectoryInfo(folder).EnumerateFiles("*.xml");
+            ? [File.Info(reportPath)]
+            : Directory.Info(folder).EnumerateFiles("*.xml");
         return files.Where(file => file.Exists).ToDictionary(file => file.FullName, ReportStamp.Read);
     }
 
@@ -267,11 +267,11 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
 
         if (reportPath is { Length: > 0 })
         {
-            var given = new FileInfo(reportPath);
+            var given = File.Info(reportPath);
             return given.Exists ? new Report(given.FullName, IsFresh(given)) : new Report(null, false);
         }
 
-        var candidates = new DirectoryInfo(folder).EnumerateFiles("*.xml")
+        var candidates = Directory.Info(folder).EnumerateFiles("*.xml")
             .Where(file => IsCarayaReport(file.FullName))
             .OrderByDescending(file => file.LastWriteTimeUtc)
             .ToList();
@@ -287,7 +287,7 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
     {
         try
         {
-            var root = XDocument.Load(file).Root;
+            var root = XmlFile.Load(file).Root;
             return root?.Name.LocalName == "testsuites";
         }
         catch (Exception e) when (e is System.Xml.XmlException or IOException) { return false; }

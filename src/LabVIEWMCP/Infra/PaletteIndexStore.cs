@@ -86,7 +86,7 @@ internal static class PaletteIndexStore
     {
         try
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            GuardedDirectory.CreateDirectory(Directory);
             var envelope = new Envelope(FormatVersion, key, DateTime.UtcNow.ToString("O"), index);
 
             // Written beside the target and moved into place, so a reader never sees half a file and

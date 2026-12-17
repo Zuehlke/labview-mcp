@@ -99,7 +99,7 @@ internal static class EventFrames
     internal static Reading Read(string aiXmlPath)
     {
         XDocument document;
-        try { document = XDocument.Load(aiXmlPath); }
+        try { document = XmlFile.Load(aiXmlPath); }
         catch (Exception bad) when (bad is System.Xml.XmlException or IOException)
         {
             return new Reading([], $"Could not read '{aiXmlPath}' as XML: {bad.Message}",

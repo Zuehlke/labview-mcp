@@ -5,7 +5,8 @@ namespace LabVIEWMcp.Infra;
 /// <summary>
 /// The server's OPTIONAL settings file, <c>%USERPROFILE%\.labviewmcp\settings.json</c>. It holds
 /// <c>labviewExe</c> and <c>labviewPref</c> (<see cref="LabViewContext"/>) and <c>gRPC_enabled</c>
-/// (<see cref="GrpcGate"/>, false when absent), all optional; the server never creates or rewrites it.
+/// (<see cref="GrpcGate"/>, false when absent) and <c>allowedNetworkHosts</c>
+/// (<see cref="NetworkPaths"/>), all optional; the server never creates or rewrites it.
 ///
 /// It chose the AIXML backend from 2026-10-13 (<c>aixmlBackend</c>, created at start-up with a
 /// one-time switch marker <c>setDefaultDone</c>) until the user removed that switch on 2026-11-17:
@@ -35,6 +36,8 @@ internal static class ServerSettings
         }
     }
 
+    // System.IO in full: NetworkPaths asks this file which servers are allowed, so the guarded File
+    // would ask itself.
     private static readonly JsonDocumentOptions Options = new()
     {
         CommentHandling = JsonCommentHandling.Skip,
@@ -51,8 +54,8 @@ internal static class ServerSettings
         path ??= FilePath;
         try
         {
-            if (!File.Exists(path)) return null;
-            using var doc = JsonDocument.Parse(File.ReadAllText(path), Options);
+            if (!System.IO.File.Exists(path)) return null;
+            using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(path), Options);
             return doc.RootElement.ValueKind == JsonValueKind.Object &&
                    doc.RootElement.TryGetProperty(key, out var value) &&
                    value.ValueKind == JsonValueKind.String
@@ -62,6 +65,34 @@ internal static class ServerSettings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// The strings of an array entry, its name matched without regard to case - or the one string
+    /// written without an array. Empty for anything else, like <see cref="ReadString"/>.
+    /// </summary>
+    public static IReadOnlyList<string> ReadStrings(string key, string? path = null)
+    {
+        path ??= FilePath;
+        try
+        {
+            if (!System.IO.File.Exists(path)) return [];
+            using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(path), Options);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return [];
+            foreach (var entry in doc.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(entry.Name, key, StringComparison.OrdinalIgnoreCase)) continue;
+                if (entry.Value.ValueKind == JsonValueKind.String) return [entry.Value.GetString()!];
+                return entry.Value.ValueKind != JsonValueKind.Array ? []
+                    : [.. entry.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String)
+                                                      .Select(v => v.GetString()!)];
+            }
+            return [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
         }
     }
 
@@ -76,8 +107,8 @@ internal static class ServerSettings
         path ??= FilePath;
         try
         {
-            if (!File.Exists(path)) return false;
-            using var doc = JsonDocument.Parse(File.ReadAllText(path), Options);
+            if (!System.IO.File.Exists(path)) return false;
+            using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(path), Options);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
             foreach (var entry in doc.RootElement.EnumerateObject())
             {
@@ -114,22 +145,22 @@ internal static class ServerSettings
         path ??= FilePath;
         try
         {
-            if (!File.Exists(path)) return Cleanup.NoFile;
-            var text = File.ReadAllText(path);
+            if (!System.IO.File.Exists(path)) return Cleanup.NoFile;
+            var text = System.IO.File.ReadAllText(path);
             if (System.Text.Json.Nodes.JsonNode.Parse(text, documentOptions: Options)
                     is not System.Text.Json.Nodes.JsonObject root)
                 return Cleanup.Unreadable;
             if (!RetiredKeys.Any(root.ContainsKey)) return Cleanup.NothingToDo;
 
             foreach (var key in RetiredKeys) root.Remove(key);
-            File.Copy(path, path + ".bak", overwrite: true);
+            System.IO.File.Copy(path, path + ".bak", overwrite: true);
             if (root.Count == 0)
             {
-                File.Delete(path);
+                System.IO.File.Delete(path);
                 return Cleanup.Deleted;
             }
             var json = Json.Document(root);
-            File.WriteAllText(path, json.Replace("\r\n", "\n").Replace("\n", Environment.NewLine) +
+            System.IO.File.WriteAllText(path, json.Replace("\r\n", "\n").Replace("\n", Environment.NewLine) +
                                     Environment.NewLine, new System.Text.UTF8Encoding(false));
             return Cleanup.Rewritten;
         }

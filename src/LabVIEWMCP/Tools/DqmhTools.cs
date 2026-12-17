@@ -613,7 +613,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
     private static async Task<List<AixmlComposer.PanelItem>> PanelAsync(
         string vi, int timeoutSeconds, CancellationToken ct)
     {
-        var info = new FileInfo(Path.GetFullPath(vi));
+        var info = File.Info(Path.GetFullPath(vi));
         if (!info.Exists) throw new BackendRoute.RouteException("viNotFound", $"No VI at '{info.FullName}'.");
         var key = $"{info.FullName}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
         if (Panels.TryGetValue(key, out var cached)) return cached;

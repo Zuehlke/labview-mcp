@@ -315,6 +315,30 @@
    "replace": "        data_buf = b''\r\n        data_buf += LV.prepareVariableSizeFieldU2p2(len(section.topLevel))\r\n        for i, val in enumerate(section.topLevel):\r\n            data_buf += LV.prepareVariableSizeFieldU2p2(val)\r\n",
    "why": "VCTP's TopLevel list (the consolidated type ids other blocks refer to) is READ with readVariableSizeFieldU2p2 - 2 bytes, or 4 with the top bit set above 0x7FFF - and upstream WROTE its count and every entry in 2 bytes whatever the value. LabVIEW writes the 4-byte form. A VI with more than 32 767 TopLevel entries then came back from a pure extract + rebuild with a count of `b4 51` where LabVIEW wrote `80 00 b4 51` (46 161 entries): the reader took 877 723 648 and looped, and the block was 2 bytes short (issue #213, two 2 MB top-level application VIs of LabVIEW 2025; 1 812 and 1 309 flat types). An entry above 0x7FFF swallowed the next entry, one above 0xFFFF raised OverflowError. Patched, the rebuilt VCTP of both VIs was byte-identical to LabVIEW's (reported in the issue) and a synthetic list round-trips every boundary (PylabviewVctpTopLevelTests).",
    "upstream": "not reported yet (mefistotelis/pylabview master bc31b963 of 2026-11-26 still writes 2 bytes). Remove this entry once upstream writes the variable-size field - the Find spans the lines such a fix rewrites."
+  },
+  {
+   "id": "member-name-backslash-block",
+   "file": "pylabview/LVblock.py",
+   "find": "                fname_base = os.path.splitext(fname_base)[0]\r\n        # Every OS has a set of characters which are not valid for use in file names\r\n        fname_base = re.sub('[\\\\/*?:<>|\\x00-\\x1f]+', '-', fname_base)",
+   "replace": "                fname_base = os.path.splitext(fname_base)[0]\r\n        # Every OS has a set of characters which are not valid for use in file names\r\n        fname_base = re.sub('[\\\\\\\\/*?:<>|\\x00-\\x1f]+', '-', fname_base)",
+   "why": "The character class is written '[\\\\/*...]' in a plain string, so the regex engine sees an escaped slash and the BACKSLASH is not in the set. On Windows it is a path separator: with --keep-names a section named `..\\..\\x.vi` was joined to the output folder as it stands and written outside it. resolve.py extracts every .llb a project brings with --keep-names, so reading a foreign container could write a file anywhere the user can. Found by the security audit of 2026-12-16. Patched, the name becomes one file name inside the output folder; a name without a backslash is unchanged (PylabviewMemberNameTests).",
+   "upstream": "not reported yet. Remove this entry once upstream's class holds the backslash - a fix there rewrites this line."
+  },
+  {
+   "id": "member-name-backslash-llb",
+   "file": "pylabview/LVblock.py",
+   "find": "            fname_base = self.po.filebase\r\n        # Every OS has a set of characters which are not valid for use in file names\r\n        fname_base = re.sub('[\\\\/*?:<>|\\x00-\\x1f]+', '-', fname_base)",
+   "replace": "            fname_base = self.po.filebase\r\n        # Every OS has a set of characters which are not valid for use in file names\r\n        fname_base = re.sub('[\\\\\\\\/*?:<>|\\x00-\\x1f]+', '-', fname_base)",
+   "why": "The character class is written '[\\\\/*...]' in a plain string, so the regex engine sees an escaped slash and the BACKSLASH is not in the set. On Windows it is a path separator: with --keep-names a section named `..\\..\\x.vi` was joined to the output folder as it stands and written outside it. resolve.py extracts every .llb a project brings with --keep-names, so reading a foreign container could write a file anywhere the user can. Found by the security audit of 2026-12-16. Patched, the name becomes one file name inside the output folder; a name without a backslash is unchanged (PylabviewMemberNameTests).",
+   "upstream": "not reported yet. Remove this entry once upstream's class holds the backslash - a fix there rewrites this line."
+  },
+  {
+   "id": "member-ext-backslash-llb",
+   "file": "pylabview/LVblock.py",
+   "find": "fext_try = re.sub('[\\\\/\\r\\n*:<>|\\0]+', '-', fext_try)",
+   "replace": "fext_try = re.sub('[\\\\\\\\/\\r\\n*:<>|\\0]+', '-', fext_try)",
+   "why": "The character class is written '[\\\\/*...]' in a plain string, so the regex engine sees an escaped slash and the BACKSLASH is not in the set. On Windows it is a path separator: with --keep-names a section named `..\\..\\x.vi` was joined to the output folder as it stands and written outside it. resolve.py extracts every .llb a project brings with --keep-names, so reading a foreign container could write a file anywhere the user can. Found by the security audit of 2026-12-16. Patched, the name becomes one file name inside the output folder; a name without a backslash is unchanged (PylabviewMemberNameTests).",
+   "upstream": "not reported yet. Remove this entry once upstream's class holds the backslash - a fix there rewrites this line."
   }
  ]
 }

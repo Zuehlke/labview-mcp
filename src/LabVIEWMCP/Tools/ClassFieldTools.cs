@@ -669,7 +669,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
     {
         try
         {
-            return XDocument.Load(classPath).Descendants("Item")
+            return XmlFile.Load(classPath).Descendants("Item")
                 .Count(i => i.Attribute("Type")?.Value == "VI");
         }
         catch (Exception e) when (e is IOException or System.Xml.XmlException)

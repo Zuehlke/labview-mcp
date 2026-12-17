@@ -273,7 +273,7 @@ internal static class ProjectRewrite
     {
         try
         {
-            foreach (var old in new DirectoryInfo(dir).GetFiles("*.lvproj")
+            foreach (var old in Directory.Info(dir).GetFiles("*.lvproj")
                          .OrderByDescending(f => f.LastWriteTimeUtc).Skip(BackupsKept))
                 old.Delete();
         }

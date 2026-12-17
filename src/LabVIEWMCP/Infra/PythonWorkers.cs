@@ -281,6 +281,8 @@ internal static class PythonWorkers
                 ["script"] = script,
                 ["argv"] = new JsonArray([.. args.Select(a => (JsonNode?)JsonValue.Create(a))]),
                 ["cwd"] = cwd,
+                // what a Python script may open of other machines (NetworkPaths, netguard.py)
+                ["shares"] = new JsonArray([.. NetworkPaths.Trusted().Select(s => (JsonNode?)JsonValue.Create(s))]),
             };
             var stopwatch = Stopwatch.StartNew();
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -306,6 +308,8 @@ internal static class PythonWorkers
             {
                 var node = JsonNode.Parse(line) as JsonObject;
                 if (node is null || (long?)node["id"] != id) return null;
+                foreach (var path in node["notOpened"] as JsonArray ?? [])
+                    if ((string?)path is { } notOpened) NetworkPaths.Refuse(notOpened);
                 if (node["stale"]?.GetValue<bool>() == true) return new Answer(0, "", "", 0, false, true);
                 return new Answer(node["exit"]?.GetValue<int>() ?? 1,
                                   (string?)node["stdout"] ?? "", (string?)node["stderr"] ?? "",

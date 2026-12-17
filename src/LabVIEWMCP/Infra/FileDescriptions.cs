@@ -57,7 +57,7 @@ internal static class FileDescriptions
         };
         var warnings = new JsonArray();
         XElement root;
-        try { root = XDocument.Load(full).Root ?? throw new System.Xml.XmlException("empty document"); }
+        try { root = XmlFile.Load(full).Root ?? throw new System.Xml.XmlException("empty document"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
             info["errorCode"] = 5000;
@@ -175,7 +175,7 @@ internal static class FileDescriptions
             ["variables"] = new JsonArray(),
         };
         XElement root;
-        try { root = XDocument.Load(libraryPath).Root!; }
+        try { root = XmlFile.Load(libraryPath).Root!; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException
                                        or System.Xml.XmlException or ArgumentException)
         {
@@ -356,7 +356,7 @@ internal static class FileDescriptions
             {
                 try
                 {
-                    var listed = XDocument.Load(project).Descendants("Item")
+                    var listed = XmlFile.Load(project).Descendants("Item")
                         .Select(i => Resolve(project, (string?)i.Attribute("URL")))
                         .Any(p => string.Equals(p, viPath, StringComparison.OrdinalIgnoreCase));
                     if (listed) return project;

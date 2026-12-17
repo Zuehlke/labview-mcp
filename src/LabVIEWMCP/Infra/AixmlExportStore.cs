@@ -106,13 +106,13 @@ internal static class AixmlExportStore
         try
         {
             var full = Path.GetFullPath(viPath);
-            var info = new FileInfo(full);
+            var info = File.Info(full);
             // A member of an .llb CONTAINER FILE has no stat of its own: the container's stands in,
             // so any change to the .llb invalidates every member's entry. Until 2026-10-15 such a
             // path had no key and every export of a DAQmx VI answered "the entry could not be
             // written".
             if (!info.Exists && LlbPath.Split(full) is { } member)
-                info = new FileInfo(member.Container);
+                info = File.Info(member.Container);
             if (!info.Exists) return null;
 
             var key = string.Join('|',
@@ -172,8 +172,8 @@ internal static class AixmlExportStore
         foreach (var file in new[] { "primitive-names.tsv", "terminal-names.tsv" })
             yield return Path.Combine(bundleDirectory, "app", file);
         var package = Path.Combine(bundleDirectory, "app", "pylabview");
-        if (System.IO.Directory.Exists(package))
-            foreach (var module in System.IO.Directory.GetFiles(package, "*.py").OrderBy(p => p, StringComparer.Ordinal))
+        if (GuardedDirectory.Exists(package))
+            foreach (var module in GuardedDirectory.GetFiles(package, "*.py").OrderBy(p => p, StringComparer.Ordinal))
                 yield return module;
     }
 
@@ -234,11 +234,11 @@ internal static class AixmlExportStore
 
             // A payload that is not the size the sidecar recorded was written by something other
             // than a completed Save - a crash mid-copy, a full disk. Re-export rather than serve it.
-            if (new FileInfo(payload).Length != sidecar.XmlBytes) return false;
+            if (File.Info(payload).Length != sidecar.XmlBytes) return false;
 
             var full = Path.GetFullPath(destination);
             var folder = Path.GetDirectoryName(full);
-            if (!string.IsNullOrEmpty(folder)) System.IO.Directory.CreateDirectory(folder);
+            if (!string.IsNullOrEmpty(folder)) GuardedDirectory.CreateDirectory(folder);
 
             File.Copy(payload, full, overwrite: true);
             return true;
@@ -265,7 +265,7 @@ internal static class AixmlExportStore
             if (KeyFor(viPath, backend) is not { } key) return false;
             if (!File.Exists(xmlPath)) return false;
 
-            System.IO.Directory.CreateDirectory(Directory);
+            GuardedDirectory.CreateDirectory(Directory);
 
             // Payload first, sidecar last: the sidecar is the commit record, so a crash between the
             // two leaves an orphan payload that reads as a miss rather than an entry that lies.
@@ -286,7 +286,7 @@ internal static class AixmlExportStore
             File.Move(payloadTemp, payload, overwrite: true);
 
             var sidecar = new Sidecar(FormatVersion, key, Path.GetFullPath(viPath),
-                DateTime.UtcNow.ToString("O"), new FileInfo(payload).Length, backend);
+                DateTime.UtcNow.ToString("O"), File.Info(payload).Length, backend);
 
             var record = SidecarFor(key);
             var recordTemp = $"{record}.{stamp}.tmp";
@@ -331,10 +331,10 @@ internal static class AixmlExportStore
         try
         {
             var target = directory ?? Directory;
-            if (!System.IO.Directory.Exists(target)) return 0;
+            if (!GuardedDirectory.Exists(target)) return 0;
 
             var removed = 0;
-            foreach (var file in System.IO.Directory.EnumerateFiles(target).ToList())
+            foreach (var file in GuardedDirectory.EnumerateFiles(target).ToList())
             {
                 var remove = file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
 
@@ -368,11 +368,11 @@ internal static class AixmlExportStore
         try
         {
             var target = directory ?? Directory;
-            if (!System.IO.Directory.Exists(target)) return 0;
+            if (!GuardedDirectory.Exists(target)) return 0;
 
             var current = $"pylabview@{currentStamp}|";
             var removed = 0;
-            foreach (var record in System.IO.Directory.EnumerateFiles(target, "*.json").ToList())
+            foreach (var record in GuardedDirectory.EnumerateFiles(target, "*.json").ToList())
             {
                 Sidecar? sidecar;
                 try { sidecar = JsonSerializer.Deserialize<Sidecar>(File.ReadAllText(record), Options); }
@@ -400,8 +400,8 @@ internal static class AixmlExportStore
     {
         try
         {
-            var files = System.IO.Directory.EnumerateFiles(Directory, "*.xml").ToList();
-            return (files.Count, files.Sum(f => new FileInfo(f).Length));
+            var files = GuardedDirectory.EnumerateFiles(Directory, "*.xml").ToList();
+            return (files.Count, files.Sum(f => File.Info(f).Length));
         }
         catch { return (0, 0); }
     }

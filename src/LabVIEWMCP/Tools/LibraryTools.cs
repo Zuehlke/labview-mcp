@@ -725,7 +725,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         try
         {
             var directory = Path.GetFullPath(project);
-            return XDocument.Load(project).Descendants("Item").Any(i =>
+            return XmlFile.Load(project).Descendants("Item").Any(i =>
                 (string?)i.Attribute("URL") is { Length: > 0 } url && !url.Contains('<') && string.Equals(
                     Path.GetFullPath(Path.Combine(directory, url.Replace('/', '\\'))), Path.GetFullPath(file),
                     StringComparison.OrdinalIgnoreCase));
@@ -819,7 +819,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
     /// </summary>
     internal static List<string> PrivateMembers(string library)
     {
-        var root = XDocument.Load(library).Root;
+        var root = XmlFile.Load(library).Root;
         if (root is null) return [];
         var found = new List<string>();
         foreach (var item in root.Descendants("Item").Where(i => (string?)i.Attribute("Type") != "Folder"))
@@ -1241,7 +1241,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         try
         {
             // A project URL is relative to the .lvproj FILE treated as a folder (`../Valve/V.lvclass`).
-            return XDocument.Load(project).Descendants("Item").Any(i => (string?)i.Attribute("URL") is { Length: > 0 } url
+            return XmlFile.Load(project).Descendants("Item").Any(i => (string?)i.Attribute("URL") is { Length: > 0 } url
                 && !url.Contains('<')
                 && string.Equals(Path.GetFullPath(Path.Combine(project, url.Replace('/', '\\'))), Path.GetFullPath(file),
                     StringComparison.OrdinalIgnoreCase));
@@ -1471,7 +1471,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
     /// <summary>The NI.LibItem.Scope an item carries in the saved .lvlib; null when it has none.</summary>
     internal static int? ReadItemScope(string library, string itemName)
     {
-        var item = System.Xml.Linq.XDocument.Load(library).Descendants("Item")
+        var item = XmlFile.Load(library).Descendants("Item")
             .FirstOrDefault(e => string.Equals((string?)e.Attribute("Name"), itemName, StringComparison.OrdinalIgnoreCase));
         var value = item?.Elements("Property")
             .FirstOrDefault(p => (string?)p.Attribute("Name") == "NI.LibItem.Scope")?.Value;
@@ -1542,7 +1542,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
     /// </summary>
     private static Existing ReadLibrary(string libraryPath)
     {
-        var root = XDocument.Load(libraryPath).Root
+        var root = XmlFile.Load(libraryPath).Root
             ?? throw new System.Xml.XmlException($"'{libraryPath}' has no root element.");
 
         var names = new List<string>();

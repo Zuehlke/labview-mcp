@@ -507,7 +507,7 @@ internal static class AixmlComposer
         {
             var read = await ReadAsync(setup, viPath, scratch, timeoutSeconds, ct);
             if (!read.Written) return (null, read.Message);
-            var document = System.Xml.Linq.XDocument.Load(scratch);
+            var document = XmlFile.Load(scratch);
             var root = document.Root;
             var drifted = DriftedTypedefs(document);
             var items = root?.Descendants()

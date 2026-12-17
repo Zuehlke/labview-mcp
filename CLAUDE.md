@@ -587,7 +587,7 @@ ALWAYS, for a tool's internal calls too (the user's rule of 2026-11-22; they fel
 before). A test against the fake gRPC service says so with `FakeGrpcBackend.Use()`.
 `"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json` chooses NOTHING any more (removed
 2026-11-17; the server strips both retired keys from an old file at start, `.bak` kept); that
-file is optional and holds only `labviewExe`/`labviewPref` and `gRPC_enabled`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
+file is optional and holds only `labviewExe`/`labviewPref`, `gRPC_enabled` and `allowedNetworkHosts`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
 only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
 `docs/aixml-backends.md`.
 
@@ -735,6 +735,13 @@ before it exits. `docs/dqmh-scripting.md` §9g.
 **Write down what was measured and leave the "cannot" out** - an impossibility stated as fact stops
 anyone looking again. When a description explains a mechanism, check the mechanism.
 
+**A NETWORK PATH OUT OF A FILE IS NOT OPENED** (2026-12-16): asking whether `\\server\share\X.vi` exists
+signs the user in to that server, and a project or class can name any. Open are the shares the call's
+own arguments name, the active project's, and `allowedNetworkHosts` in the user's settings file - never
+write that entry for them. The rest counts as missing and is listed in `networkPathsNotOpened`: show it
+to the user. New code uses `File`, `Directory` and `XmlFile.Load` as they are (they are guarded), never
+`System.IO.File`, `new FileInfo` or `XDocument.Load(path)`. `docs/network-paths.md`.
+
 ## When LabVIEW disappears
 
 - Starting LabVIEW through our tools empties `LVAutoSave` first, because a recovery dialog would
@@ -815,6 +822,7 @@ document; `experiments/` does not ship.
 | NI-IMAQdx and NI Vision (IMAQ) | `docs/imaq-support.md` | — |
 | What cold builds found | `docs/cold-build-*.md` | — |
 | Why a tool call failed with no detail | `docs/tool-argument-errors.md` | — |
+| Network paths: what is opened, `allowedNetworkHosts`, `networkPathsNotOpened` | `docs/network-paths.md` | — |
 | Station check; crashes | `docs/aixml-backends.md`, `docs/labview-crash-signatures.md` | `pylv_status` (`labviewHealth`), `lvai_status` (`backend: "grpc"` for NI's service) |
 | The tools from a shell, one process per call (`--call`); what a later call needs goes through `SharedState`, never a static alone | `docs/cli-mode.md` | `LabVIEWMCP --call`, `--tools`, `--describe-tool`, `--brief` |
 | Releases and versions | `docs/release-versioning.md` | `LabVIEWMCP --version` |

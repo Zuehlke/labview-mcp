@@ -237,7 +237,7 @@ internal static class Corpus
 
                 if (File.Exists(xmlPath))
                 {
-                    xmlBytes = new FileInfo(xmlPath).Length;
+                    xmlBytes = File.Info(xmlPath).Length;
                     var validate = await aixml.ValidateAixmlAsync(xmlPath, timeoutSeconds);
                     validateCode = ErrorCode(validate);
                     if (validateCode != 0) message = ErrorMessage(validate);

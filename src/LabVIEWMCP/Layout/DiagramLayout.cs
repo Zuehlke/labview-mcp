@@ -2209,7 +2209,7 @@ internal static class DiagramLayout
     {
         // for tuning and for a trace of one run: LO_SET="Name=1;Other=0" sets the int switches of
         // this class, LO_DBG=<file> appends the planner's trace to a file (docs/diagram-layout.md 8)
-        if (Environment.GetEnvironmentVariable("LO_DBG") is { Length: > 0 } dbg) Trace = t => System.IO.File.AppendAllText(dbg, t + Environment.NewLine);
+        if (Environment.GetEnvironmentVariable("LO_DBG") is { Length: > 0 } dbg) Trace = t => File.AppendAllText(dbg, t + Environment.NewLine);
         foreach (var kv in (Environment.GetEnvironmentVariable("LO_SET") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             var p = kv.Split('=');

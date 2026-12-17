@@ -77,19 +77,19 @@ internal static class AutoSaveRecovery
     public static Result Clear(string? directory = null)
     {
         var target = directory ?? DefaultDirectory();
-        if (!System.IO.Directory.Exists(target))
+        if (!GuardedDirectory.Exists(target))
             return new Result(target, Existed: false, 0, 0, 0, []);
 
         var failures = new List<string>();
         var count = 0;
         long bytes = 0;
 
-        foreach (var file in System.IO.Directory.EnumerateFiles(
+        foreach (var file in GuardedDirectory.EnumerateFiles(
                      target, "*", SearchOption.AllDirectories))
         {
             try
             {
-                var size = new FileInfo(file).Length;
+                var size = File.Info(file).Length;
                 File.SetAttributes(file, FileAttributes.Normal);
                 File.Delete(file);
                 count++;
@@ -103,13 +103,13 @@ internal static class AutoSaveRecovery
 
         // Deepest first, so a parent is never removed while a child it owns still exists.
         var directories = 0;
-        foreach (var sub in System.IO.Directory
+        foreach (var sub in GuardedDirectory
                      .EnumerateDirectories(target, "*", SearchOption.AllDirectories)
                      .OrderByDescending(d => d.Length))
         {
             try
             {
-                System.IO.Directory.Delete(sub, recursive: true);
+                GuardedDirectory.Delete(sub, recursive: true);
                 directories++;
             }
             catch (DirectoryNotFoundException)

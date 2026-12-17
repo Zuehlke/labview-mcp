@@ -206,7 +206,9 @@ def rewrite_chunk(chunk, old_qual, new_qual, old_file, new_file, new_path):
         # --path writes ABSOLUTE segments, so the path type goes with them: the composer links a
         # subVI RELATIVELY (TpVal 1, `..`/`Shared`/`Double.vi`), and an absolute path kept under
         # TpVal 1 loaded as "Missing subVI" (the issue-check project, 2026-12-13)
-        opening = re.sub(r'TpVal="\d+"', 'TpVal="0"', m.group(1)) if new_path else m.group(1)
+        # (a network share is type 3, `\\server\share` its first segment: resolve.absolute_ref)
+        kind = "3" if new_path and new_path[0].startswith("\\\\") else "0"
+        opening = re.sub(r'TpVal="\d+"', 'TpVal="%s"' % kind, m.group(1)) if new_path else m.group(1)
         return opening + render_segments(parts, indent_of(m.group(2))) + m.group(3)
 
     chunk = PATH_BLOCK.sub(path, chunk)

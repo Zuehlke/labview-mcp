@@ -768,7 +768,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             return (false, step);
         }
 
-        var rsrc = XDocument.Load(mainXml).Root!;
+        var rsrc = XmlFile.Load(mainXml).Root!;
         var described = CtlTools.Describe(rsrc, req.CtlPath);
         var head = TopLevelTypedefName(rsrc);
         step["verifiedFromFile"] = new JsonObject

@@ -311,7 +311,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         var bytes = NewLibraryFile.Bytes(Path.GetFileName(library), stamp, sourceVersion, description);
         try
         {
-            await using var file = new FileStream(library, FileMode.CreateNew, FileAccess.Write);
+            await using var file = new FileStream(NetworkPaths.Guard(library), FileMode.CreateNew, FileAccess.Write);
             await file.WriteAsync(bytes, ct);
         }
         catch (IOException e) when (File.Exists(library))
@@ -376,7 +376,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         var verify = Verify(library, project, description, filled);
         try
         {
-            var text = System.Xml.Linq.XDocument.Load(library).Root?.Elements("Property")
+            var text = XmlFile.Load(library).Root?.Elements("Property")
                 .FirstOrDefault(p => (string?)p.Attribute("Name") == OwnerXmlEdit.IconProperty)?.Value;
             verify["iconDecodes"] = text is not null && OwnerIconProperty.Decode(text).Version == OwnerIconProperty.Version(stamp);
         }
@@ -436,7 +436,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
     /// <summary>The names of <paramref name="names"/> listed DIRECTLY under My Computer, any item kind.</summary>
     internal static HashSet<string> LooseAtTarget(string project, IReadOnlyCollection<string> names)
     {
-        var target = XDocument.Load(project).Root?.Elements("Item")
+        var target = XmlFile.Load(project).Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer");
         var wanted = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
         return (target?.Elements("Item") ?? [])
@@ -487,7 +487,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         var verify = new JsonObject { ["libraryOnDisk"] = false, ["listedInProject"] = false };
         try
         {
-            var lib = XDocument.Load(library);
+            var lib = XmlFile.Load(library);
             verify["libraryOnDisk"] = lib.Root?.Name.LocalName == "Library";
             var text = lib.Root?.Elements("Property")
                 .FirstOrDefault(p => (string?)p.Attribute("Name") == "NI.Lib.Description")?.Value;
@@ -505,7 +505,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         try
         {
             var name = Path.GetFileName(library);
-            verify["listedInProject"] = XDocument.Load(project).Descendants("Item").Any(i =>
+            verify["listedInProject"] = XmlFile.Load(project).Descendants("Item").Any(i =>
                 (string?)i.Attribute("Type") == "Library" &&
                 string.Equals((string?)i.Attribute("Name"), name, StringComparison.OrdinalIgnoreCase));
         }

@@ -683,7 +683,7 @@ internal sealed class ClassBindTools(LvaiConnection connection)
             if (bundle is null)
                 return new PrivateDataFields([], [], [], PyLabview.NotProvisionedMessage());
 
-            var root = XDocument.Load(classPath).Root;
+            var root = XmlFile.Load(classPath).Root;
             var blob = root?.Elements("Property")
                 .FirstOrDefault(p => (string?)p.Attribute("Name") == "NI.LVClass.FlattenedPrivateDataCTL")
                 ?.Value;
@@ -713,10 +713,10 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 byte[]? defaults = null;
                 var heap = Path.Combine(scratch, "pdc_FPHb.xml");
                 if (File.Exists(heap) &&
-                    XDocument.Load(heap).Descendants("DefaultData").FirstOrDefault()?.Value is { } text)
+                    XmlFile.Load(heap).Descendants("DefaultData").FirstOrDefault()?.Value is { } text)
                     defaults = FlatDefaults.Bytes(text);
 
-                return Parse(XDocument.Load(xml).Root!,
+                return Parse(XmlFile.Load(xml).Root!,
                              Path.GetFileNameWithoutExtension(classPath) + ".ctl", defaults);
             }
             finally

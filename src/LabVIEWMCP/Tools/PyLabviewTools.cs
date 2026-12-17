@@ -265,7 +265,7 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
                 ["ok"] = true,
                 ["viPath"] = Path.GetFullPath(viPath),
                 ["viExisted"] = existed,
-                ["viBytes"] = File.Exists(viPath) ? new FileInfo(viPath).Length : 0,
+                ["viBytes"] = File.Exists(viPath) ? File.Info(viPath).Length : 0,
                 ["rawFallbackWarnings"] = warnings,
                 ["elapsedMs"] = run.ElapsedMs,
                 ["gatesNotChecked"] = new JsonArray

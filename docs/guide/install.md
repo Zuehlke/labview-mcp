@@ -60,6 +60,18 @@ never allow-listed wholesale, which would wave through `lvai_run_vi_as_top_level
 `lvai_apply_aixml_to_vi`. Updates are automatic: no version is pinned, so a new Release with
 different bytes is seen as an update.
 
+### Projects with libraries on a network share
+
+A project on a share works as it is. A library or class that a file takes from ANOTHER server is not
+opened and is named in the answer (`networkPathsNotOpened`), because reaching it signs you in there.
+Allow the server in `%USERPROFILE%\.labviewmcp\settings.json` if you use it:
+
+```json
+{ "allowedNetworkHosts": ["nas"] }
+```
+
+Details: [`docs/network-paths.md`](../network-paths.md).
+
 ### Updating the plugin
 
 Because no version is pinned, the archive's own digest is the version, so any release with
@@ -279,6 +291,12 @@ That is 18 of the 24 tools carrying `readOnlyHint`. The six `lvai_monitor_*` too
 deliberately left out: they are read-only in the sense that they only wait, but they block for
 up to `timeoutSeconds` and their `replyJson` argument writes content back into LabVIEW's UI —
 so they are worth a prompt. Add them if you are actively developing against the monitor hooks.
+
+Two of the 18 take an output path and still never replace a file of yours:
+`lvai_convert_vi_to_aixml` writes a local `.xml` and replaces only an earlier AIXML export,
+`lvai_dump_schema` writes only a new file. The plugin does the same with a hook, which also leaves
+the decision to you when an argument names another machine (`\\server\share` or a URL). A
+permission list cannot look at arguments, so with the list above such a call is not asked about.
 
 Do **not** allow-list the whole server (`mcp__labview`) — that would wave through
 `lvai_run_vi_as_top_level` and `lvai_apply_aixml_to_vi` too.

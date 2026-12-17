@@ -87,7 +87,7 @@ internal sealed class CtlTools
                     await ExtractAsync(ctlPath, outDirectory, timeoutSeconds, ct);
                 if (failure is not null) return failure;
 
-                var answer = Describe(XDocument.Load(mainXml!).Root!, ctlPath);
+                var answer = Describe(XmlFile.Load(mainXml!).Root!, ctlPath);
                 answer["elapsedMs"] = total.ElapsedMilliseconds;
                 answer["bundleDirectory"] = keepBundle ? outDirectory : null;
                 return Json.Document(answer);

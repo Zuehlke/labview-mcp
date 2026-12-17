@@ -805,7 +805,7 @@ internal static class LvClass
     public static ClassInfo Read(string lvclassPath)
     {
         var full = System.IO.Path.GetFullPath(lvclassPath);
-        var document = XDocument.Load(full);
+        var document = XmlFile.Load(full);
         var root = document.Root
             ?? throw new InvalidDataException($"'{full}' has no root element.");
 
@@ -877,7 +877,7 @@ internal static class LvClass
 
         try
         {
-            var parent = XDocument.Load(resolved).Root;
+            var parent = XmlFile.Load(resolved).Root;
             if (parent is null) return new ParentLink(name, url, ParentLink.Unresolved, resolved);
             var isInterface = string.Equals(Property(parent, "NI.LVClass.IsInterface"), "true",
                                             StringComparison.OrdinalIgnoreCase);
@@ -1275,7 +1275,7 @@ internal static class LvClass
 
     private static bool AddOwnerToProject(string projectPath, string name, string type, string relativeUrl)
     {
-        var document = XDocument.Load(projectPath);
+        var document = XmlFile.Load(projectPath);
         var target = document.Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer")
             ?? throw new InvalidDataException(
@@ -1350,7 +1350,7 @@ internal static class LvClass
             // Parsed, not pattern-matched, for the reason ListedClasses gives: a regex has to
             // guess at whitespace and attribute order, and XDocument is how AddVisToProject reads
             // the file, so the two agree by construction.
-            return XDocument.Load(projectPath).Descendants("Item")
+            return XmlFile.Load(projectPath).Descendants("Item")
                 .Where(i => (string?)i.Attribute("Type") == "VI")
                 .Select(i => (Name: (string?)i.Attribute("Name") ?? "",
                               Url: (string?)i.Attribute("URL") ?? ""))
@@ -1392,7 +1392,7 @@ internal static class LvClass
         try
         {
             if (!File.Exists(projectPath)) return owned;
-            var owners = XDocument.Load(projectPath).Descendants("Item")
+            var owners = XmlFile.Load(projectPath).Descendants("Item")
                 .Where(i => (string?)i.Attribute("Type") is "Library" or "LVClass")
                 .Select(i => (string?)i.Attribute("URL"))
                 .Where(u => u is { Length: > 0 });
@@ -1404,7 +1404,7 @@ internal static class LvClass
                     // A CLASS inside a library is a member too: measured 2026-12-11, two classes
                     // added to ATM.lvlib were reported as "went missing" by the close, because
                     // only Type="VI" was read here (docs/cold-build-atm-pc-oo-2.md §3.2).
-                    foreach (var member in XDocument.Load(owner).Descendants("Item")
+                    foreach (var member in XmlFile.Load(owner).Descendants("Item")
                                  .Where(i => (string?)i.Attribute("Type") is "VI" or "LVClass")
                                  .Select(i => (string?)i.Attribute("URL"))
                                  .Where(u => u is { Length: > 0 }))
@@ -1437,7 +1437,7 @@ internal static class LvClass
         {
             if (!File.Exists(projectPath)) return [];
 
-            var target = XDocument.Load(projectPath).Root?.Elements("Item")
+            var target = XmlFile.Load(projectPath).Root?.Elements("Item")
                 .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer");
             if (target is null) return [];
 
@@ -1468,7 +1468,7 @@ internal static class LvClass
     {
         try
         {
-            var root = XDocument.Load(projectPath, LoadOptions.SetLineInfo).Root;
+            var root = XmlFile.Load(projectPath, LoadOptions.SetLineInfo).Root;
             if (root is null) return [];
             return [.. root.DescendantsAndSelf()
                 .SelectMany(parent => parent.Elements("Item")
@@ -1488,7 +1488,7 @@ internal static class LvClass
     {
         if (vis.Count == 0) return 0;
 
-        var document = XDocument.Load(projectPath);
+        var document = XmlFile.Load(projectPath);
         var target = document.Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer")
             ?? throw new InvalidDataException(
@@ -1616,7 +1616,7 @@ internal static class LvClass
         var wanted = viPaths.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (wanted.Count == 0) return [];
 
-        var target = XDocument.Load(projectPath, LoadOptions.SetLineInfo).Root?.Elements("Item")
+        var target = XmlFile.Load(projectPath, LoadOptions.SetLineInfo).Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer");
         if (target is null) return [];
 
@@ -1662,7 +1662,7 @@ internal static class LvClass
         if (names.Count == 0) return [];
 
         var wanted = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var target = XDocument.Load(projectPath, LoadOptions.SetLineInfo).Root?.Elements("Item")
+        var target = XmlFile.Load(projectPath, LoadOptions.SetLineInfo).Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer");
         if (target is null) return [];
 
@@ -1721,7 +1721,7 @@ internal static class LvClass
         XElement? target;
         try
         {
-            target = XDocument.Load(projectPath, LoadOptions.SetLineInfo).Root?.Elements("Item")
+            target = XmlFile.Load(projectPath, LoadOptions.SetLineInfo).Root?.Elements("Item")
                 .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer");
         }
         catch (System.Xml.XmlException) { return []; }
@@ -1833,7 +1833,7 @@ internal static class LvClass
         var name = System.IO.Path.GetFileNameWithoutExtension(lvclassPath);
         try
         {
-            var root = XDocument.Load(lvclassPath).Root;
+            var root = XmlFile.Load(lvclassPath).Root;
             var library = root is null ? null : Property(root, "NI.Lib.ContainingLib");
             return library is null ? $"{name}.lvclass" : $"{library}:{name}.lvclass";
         }

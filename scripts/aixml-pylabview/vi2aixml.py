@@ -772,6 +772,11 @@ def link_file(path, caller_file):
     if kind == 0:
         p = os.path.join(comps[0] + "\\", *comps[1:]) if len(comps[0]) == 2 and comps[0][1] == ":" else None
         return p if p and os.path.exists(p) else None
+    if kind == 3:
+        # on a network share, `\\server\share` in one component (resolve.absolute_ref); read only
+        # where the call allows that share (netguard.py)
+        p = os.path.join(comps[0] + "\\", *comps[1:])
+        return p if os.path.isfile(p) else None
     if not caller_file:
         return None
     p = caller_file

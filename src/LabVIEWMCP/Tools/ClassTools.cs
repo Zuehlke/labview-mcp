@@ -1412,8 +1412,8 @@ internal sealed class ClassTools(LvaiConnection connection)
             try
             {
                 using var exclusive = new FileStream(
-                    path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                var info = new FileInfo(path);
+                    NetworkPaths.Guard(path), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                var info = File.Info(path);
                 return (info.Length, info.LastWriteTimeUtc);
             }
             catch (IOException) { return null; }               // locked by LabVIEW
@@ -1433,7 +1433,7 @@ internal sealed class ClassTools(LvaiConnection connection)
             // attribute order, and the first version of this silently found nothing after
             // LvClass.AddToProject had rewritten the file. XDocument is how AddToProject reads it,
             // so the two agree by construction.
-            return System.Xml.Linq.XDocument.Load(projectPath).Descendants("Item")
+            return XmlFile.Load(projectPath).Descendants("Item")
                 .Where(i => (string?)i.Attribute("Type") == "LVClass")
                 .Select(i => (Name: (string?)i.Attribute("Name") ?? "",
                               Url: (string?)i.Attribute("URL") ?? ""))
@@ -1742,7 +1742,7 @@ internal sealed class ClassTools(LvaiConnection connection)
             ["failedAtStep"] = failedAt,
             ["classPath"] = Path.GetFullPath(classPath),
             ["classExistsNow"] = File.Exists(classPath),
-            ["classBytes"] = File.Exists(classPath) ? new FileInfo(classPath).Length : 0,
+            ["classBytes"] = File.Exists(classPath) ? File.Info(classPath).Length : 0,
         };
         if (verdict is not null)
         {
@@ -2672,7 +2672,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                     return "";
                 }
 
-                if (File.Exists(resolved) || System.IO.Directory.Exists(resolved))
+                if (File.Exists(resolved) || GuardedDirectory.Exists(resolved))
                     return match.Value;
 
                 // A PATH THAT RUNS THROUGH A CONTAINER FILE CANNOT BE CHECKED WITH File.Exists,
@@ -2697,7 +2697,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                      parent = Path.GetDirectoryName(parent))
                 {
                     if (File.Exists(parent)) return match.Value;
-                    if (System.IO.Directory.Exists(parent)) break;
+                    if (GuardedDirectory.Exists(parent)) break;
                 }
 
                 dangling++;
@@ -2756,7 +2756,7 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// <summary>The nearest .lvproj at or above a class file, or null when there is no single one.</summary>
     private static string? FindProjectNear(string lvclassPath)
     {
-        var directory = new FileInfo(Path.GetFullPath(lvclassPath)).Directory;
+        var directory = File.Info(Path.GetFullPath(lvclassPath)).Directory;
         for (var i = 0; i < 4 && directory is not null; i++, directory = directory.Parent)
             if (directory.GetFiles("*.lvproj") is { Length: 1 } single) return single[0].FullName;
 

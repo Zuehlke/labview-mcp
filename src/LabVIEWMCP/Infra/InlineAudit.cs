@@ -168,7 +168,7 @@ internal static class InlineAudit
         {
             if (!Path.IsPathFullyQualified(s)) return false;
             full = Path.GetFullPath(s);
-            return File.Exists(full);
+            return NetworkPaths.MayOpen(full) && File.Exists(full);   // text of an answer, not a file it named
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }

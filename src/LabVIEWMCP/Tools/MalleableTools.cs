@@ -201,7 +201,7 @@ internal sealed class MalleableTools(LvaiConnection connection)
             ["failedAtStep"] = failedAt,
             ["viPath"] = vimPath,
             ["viExistsNow"] = File.Exists(vimPath),
-            ["viBytes"] = File.Exists(vimPath) ? new FileInfo(vimPath).Length : 0,
+            ["viBytes"] = File.Exists(vimPath) ? File.Info(vimPath).Length : 0,
             ["intermediateViPath"] = intermediate,
         };
 

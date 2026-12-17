@@ -17,6 +17,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 // would garble it. UTF-8 out, whichever mode runs; stdio MCP carries UTF-8 anyway.
 try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (IOException) { }
 
+// a share named on the command line is named by the user (NetworkPaths)
+NetworkPaths.TrustProcess(args);
+
 if (CommandLine.HasFlag(args, "--help") ||
     CommandLine.HasFlag(args, "-h") ||
     CommandLine.HasFlag(args, "-?"))
@@ -283,7 +286,7 @@ static async Task<int> DumpSchemaAsync(int? port, string? outputPath)
     var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
     await using var _ = connection;
 
-    var result = await new StatusTools(connection).DumpSchemaAsync("summary", outputPath);
+    var result = await new StatusTools(connection).DumpSchemaCoreAsync("summary", outputPath, FileMode.Create);
     Console.WriteLine(result);
     return result.Contains("\"ok\": false") ? 1 : 0;
 }

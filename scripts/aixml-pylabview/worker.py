@@ -8,9 +8,10 @@ the composer are imported once, pylabview runs in-process, and a callee read onc
 its file changes.
 
 Protocol, one JSON object per line on stdin and stdout:
-  request  {"id": n, "script": <path>, "argv": [...], "cwd": <dir or null>}
+  request  {"id": n, "script": <path>, "argv": [...], "cwd": <dir or null>,
+            "shares": [the network shares this call may open - netguard.py]}
   answer   {"id": n, "exit": <int>, "stdout": <text>, "stderr": <text>, "ms": <int>,
-            "recycle": <bool>}
+            "recycle": <bool>, "notOpened": [network paths it did not open]}
 A script runs as `__main__` with its own fresh globals, exactly as `python <script> <argv>` would,
 except `aixml2vi.py`, which is imported once and called through `main(argv)` so its callee cache
 lives across requests. `recycle` true means this process must not be given another request: an
@@ -122,6 +123,8 @@ def serve():
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     requests = sys.stdin
     sys.path.insert(0, HERE)
+    import netguard
+    netguard.install()
     import lvheap
     lvheap.run_pylabview = _inproc_pylabview
     started = _signature()
@@ -152,6 +155,7 @@ def serve():
         here = os.getcwd()
         start = time.perf_counter()
         sys.path.insert(0, os.path.dirname(script))
+        netguard.allow(req.get("shares"))
         try:
             if req.get("cwd"):
                 os.chdir(req["cwd"])
@@ -172,7 +176,9 @@ def serve():
             sys.path.remove(os.path.dirname(script))
         answer = {"id": req.get("id"), "exit": int(code or 0), "stdout": out.getvalue(),
                   "stderr": err.getvalue(), "ms": int((time.perf_counter() - start) * 1000),
-                  "recycle": _poisoned}
+                  "notOpened": netguard.taken()}
+        # a callee not opened for this call is cached as unreadable, and the next may allow it
+        answer["recycle"] = _poisoned or bool(answer["notOpened"])
         proto.write(json.dumps(answer) + "\n")
         proto.flush()
         if _poisoned:

@@ -49,7 +49,7 @@ internal static class SaveVersions
             var ext = Path.GetExtension(path);
             if (XmlExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
             {
-                var stamp = (string?)XDocument.Load(path).Root?.Attribute("LVVersion");
+                var stamp = (string?)XmlFile.Load(path).Root?.Attribute("LVVersion");
                 return stamp is { Length: >= 4 } && uint.TryParse(stamp, System.Globalization.NumberStyles.HexNumber,
                     System.Globalization.CultureInfo.InvariantCulture, out var word) ? FromWord(word) : null;
             }
@@ -98,7 +98,7 @@ internal static class SaveVersions
     {
         try
         {
-            var root = XDocument.Load(projectPath).Root;
+            var root = XmlFile.Load(projectPath).Root;
             var value = root?.Elements("Property")
                 .FirstOrDefault(p => (string?)p.Attribute("Name") == "NI.LV.All.SaveVersion")?.Value.Trim();
             return value is { Length: > 0 } && char.IsDigit(value[0]) && value.Contains('.') ? value : null;
@@ -229,7 +229,7 @@ internal static class SaveVersions
             foreach (var line in (value.GetString() ?? "").Split('\n'))
             {
                 var t = line.Trim().Trim('"');
-                if (t.Length < 3 || t.Length > 400 || !Path.IsPathRooted(t)) continue;
+                if (t.Length < 3 || t.Length > 400 || !Path.IsPathRooted(t) || !NetworkPaths.MayOpen(t)) continue;
                 try { if (Directory.Exists(t)) found.Add(Path.GetFullPath(t)); }
                 catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
             }
@@ -470,7 +470,8 @@ internal static class SaveVersions
     private static string? AsLabViewFile(string text)
     {
         var t = text.Trim().Trim('"');
-        if (t.Length < 6 || t.Length > 400 || !Path.IsPathRooted(t)) return null;
+        // MayOpen: a server's name in a VI's description is text, not a file this call touched
+        if (t.Length < 6 || t.Length > 400 || !Path.IsPathRooted(t) || !NetworkPaths.MayOpen(t)) return null;
         var ext = Path.GetExtension(t);
         if (!ResourceExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) &&
             !XmlExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)) return null;

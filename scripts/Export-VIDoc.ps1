@@ -206,6 +206,9 @@ function Resolve-Images {
             continue
         }
         $src = [System.Net.WebUtility]::HtmlDecode($m.Groups['src'].Value)
+        # The printed HTML carries text of the VI. An image on another machine is none of LabVIEW's,
+        # and Test-Path alone would sign the user in there.
+        if ($src -match '^\s*([\\/]{2}|\\\?\?\\|[a-z][a-z0-9+.-]+:)' -and -not $src.StartsWith($ImageDir, 'OrdinalIgnoreCase')) { continue }
         $full = $src
         if (-not [System.IO.Path]::IsPathRooted($full)) {
             $full = Join-Path $base $src

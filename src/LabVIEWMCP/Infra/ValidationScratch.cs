@@ -69,7 +69,7 @@ internal sealed class ValidationScratch : IDisposable
         XDocument document;
         try
         {
-            document = XDocument.Load(aixmlPath, LoadOptions.PreserveWhitespace);
+            document = XmlFile.Load(aixmlPath, LoadOptions.PreserveWhitespace);
         }
         catch (Exception e) when (e is System.Xml.XmlException or IOException
                                     or UnauthorizedAccessException or NotSupportedException
