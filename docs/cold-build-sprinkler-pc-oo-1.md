@@ -73,3 +73,29 @@ library step: exec state, linker errors and the unit tests were all green on the
 | slim answers of `lvai_create_class` (30 k characters for two) and `lvai_layout_diagram` with render | about 10 k tokens |
 | a contract generator from a short table, as the script used here | about 1 min of writing |
 | four builders, not six, with table-driven tests: done here | 112 k output tokens against 126-132 k for the agents alone in ATM runs 8 and 9 (another application) |
+
+## 4. Run 2 (the same day, `C:\Temp\Sprinkler_17_12_2026_Run2`, server of commit `0b65291a`)
+
+Contract, notes and briefs of run 1 REUSED, so the times are not a cold design's; all code was built
+new. The library step repeated on purpose as in run 1: both classes, the typedefs and the grafted
+main VI in one `lvai_create_library` call.
+
+| phase | clock | run 1 | run 2 |
+|---|---|---|---|
+| folder, LabVIEW start, contract check, typedefs, classes, stubs | 14:33:24 - 14:34:55 | 5.7 min | 1.5 min |
+| four builders in parallel, graft | - 14:40:20 | 7.4 | 5.4 |
+| drive, library, folders | - 14:41:59 | 2.3 | 1.7 |
+| checks (exec state, 5 start/stop, both run modes, suite) | - 14:43:24 | (27.2 with the repair) | 1.4 |
+| **delivered** | | **42.6** | **10.0** |
+
+93.7 k output tokens, 13.0 M cache read, 60 requests (run 1: 149 k, 29.9 M, 118).
+
+- 2.2 holds on the real case: `callers.amongItems` names `Sprinkler.vi`, execState 1, and it stopped
+  cleanly after the class add and again after the five private subVIs were added on the file route.
+  No `DAbort` in NI's log. So the library step does not cause 2.3; the hand repair of run 1 is what is
+  left, though it was not repeated to prove it.
+- 2.1 holds: the Display frame reads every field past the cluster.
+- `lvai_running_vi` `set` refuses a bracket literal for an array of clusters whose element cluster has
+  a label of its own (`array{cluster{...}.Zone Selector}`).
+- `lvai_ensure_labview restart: "ifNeeded"` did not restart after the project was closed: nothing was
+  in memory. `"always"` is the cold check.
