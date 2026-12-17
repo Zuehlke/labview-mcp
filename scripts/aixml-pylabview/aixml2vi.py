@@ -13202,7 +13202,10 @@ class Composer:
                 idx = len(labels) - 1 - labels[::-1].index(k)
                 self.report.append("Event Data Node %s: %r names an event field and a payload field - "
                                    "the payload's (field %d) is read" % (el.get("uid"), k, idx))
-            t = self._term_from(tpl, fs[idx], index=idx)
+            # LabVIEW counts a nested cluster's own fields too, as on Unbundle By Name: by position alone
+            # every field AFTER a cluster in the payload read that cluster's elements instead
+            # (Sprinkler build, 2026-12-17: Zones after Zone Indicators read its boolean North)
+            t = self._term_from(tpl, fs[idx], index=self._depth_first_index(fs, idx))
             node.find("termList").append(t)
             ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
             self.ends[(el.get("uid"), k)] = (t.get("uid"), diag)
@@ -13228,6 +13231,12 @@ class Composer:
         self.event_data_nodes = getattr(self, "event_data_nodes", {})
         self.event_data_nodes[frame.get("uid")] = node.get("uid")
         self.report.append("Event Data Node <- %s" % src)
+
+    @staticmethod
+    def _depth_first_index(fs, pos):
+        """The <i> of the field at `pos` of an event's fields: each field before it counts itself and,
+        when it is a cluster, every element inside it (field_paths)."""
+        return pos + sum(len(field_paths(f)) for f in fs[:pos] if typedef_inner(f).get("Type") == "Cluster")
 
     @staticmethod
     def _hidden(f):
