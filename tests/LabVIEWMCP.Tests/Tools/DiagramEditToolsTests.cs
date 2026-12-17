@@ -131,6 +131,32 @@ public sealed class DiagramEditToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_VI_LabVIEW_cannot_open_afterwards_is_not_ok_and_the_file_goes_back()
+    {
+        // issue #254, 2026-12-17: execState -1 ("Could not load block diagram") was answered as
+        // ok true, executable true, with the unloadable file left in place
+        if (!Ready()) return;
+        var vi = Copy("ChainC.vi");
+        var before = await File.ReadAllBytesAsync(vi);
+        byte[] loaded = [];
+        DiagramEditTools.ReadExecState = p =>
+        {
+            loaded = File.ReadAllBytes(p);
+            return Task.FromResult<ExecStateReading?>(new ExecStateReading(-1, "", 42, "LabVIEW load error code 6"));
+        };
+        var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi", bypass: "auto"))!;
+        Assert.False(answer["ok"]!.GetValue<bool>());
+        Assert.Equal("viDoesNotLoad", answer["errorKind"]!.GetValue<string>());
+        Assert.Null(answer["executable"]);
+        Assert.Equal(-1, answer["execState"]!.GetValue<int>());
+        Assert.Contains("load error code 6", answer["openError"]!.GetValue<string>());
+        Assert.False(answer["saved"]!.GetValue<bool>());
+        Assert.True(answer["restored"]!.GetValue<bool>());
+        Assert.NotEqual(before, loaded);                          // LabVIEW was asked about the EDITED file
+        Assert.Equal(before, await File.ReadAllBytesAsync(vi));   // and the one before it is back
+    }
+
+    [Fact]
     public async Task LabVIEW_ending_during_the_check_is_ok_false_never_a_silent_null()
     {
         // PCTests, 2026-12-15: LabVIEW vanished while loading the edited VI, and the answer was

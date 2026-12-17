@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 import lvheap
 import vi2aixml
 import wire_route
+import wire_tree
 
 PARTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parts")
 
@@ -317,8 +318,7 @@ class DiagramEdit:
             gone |= set(all_uids(self.defs[t]))
             self._remove_object(t)
         result["linksRemoved"] = self._remove_links(gone)
-        routed = self.route({u for u in touched - removed})
-        result["wiresRouted"] = routed
+        result.update(self.route({u for u in touched - removed}))
         self.stamp()
         return result
 
@@ -744,11 +744,11 @@ class DiagramEdit:
         types.write()
         if muid is not None:
             muid.set("Value", str(nxt[0]))
-        routed = self.route({sig.get("uid"), new_sig.get("uid")})
+        routes = self.route({sig.get("uid"), new_sig.get("uid")})
         self.stamp()
         plan.update({"node": {"uid": new_uid, "donorUid": old_uid, "bounds": node.findtext("bounds")},
                      "placed": place, "linksAdded": added, "typesAdded": types.added,
-                     "wiresRouted": routed, "newWire": new_sig.get("uid")})
+                     **routes, "newWire": new_sig.get("uid")})
         return plan
 
     def append_link(self, block, holder_tag, rec):
@@ -1025,6 +1025,19 @@ class DiagramEdit:
                     mine = set(all_uids(heap)) if heap is not None else {int(new)}
                     if not any(_hex(o.text) in mine for r in self._bd_link_records() for o in _offsets(r)):
                         missing.append("no link record names the call %s" % new)
+        # every wire the edit changed has a table for its number of ends (LabVIEW cannot load the
+        # diagram otherwise, issue #254) - only those: a shape wire_tree.ends does not know on
+        # another wire is LabVIEW's own
+        sigs = {s.get("uid"): s for s in self.signals()}
+        for w in result.get("wiresWritten", []):
+            s = sigs.get(w["uid"])
+            if s is None:
+                missing.append("wire %s is not on the diagram" % w["uid"])
+                continue
+            n, table = len(self.sig_terms(s)), s.findtext("compressedWireTable")
+            if n != w["ends"] or not wire_tree.fits(table, n):
+                missing.append("wire %s has %d ends and a wire table for %s (%s)"
+                               % (w["uid"], n, wire_tree.ends(table), table))
         # every panel object counts the nodes linked to it (LabVIEW dies on load otherwise)
         for field in PANEL_COUNTS:
             for fp_uid, (linked, counted) in sorted(self.panel_link_counts(field).items()):
@@ -1052,10 +1065,27 @@ class DiagramEdit:
     # ---- wires ---------------------------------------------------------------------------------
     def route(self, sig_uids):
         """The composer's routes (wire_route.py) for the wires this edit changed - every other
-        wire's table stays as LabVIEW saved it."""
+        wire's table stays as LabVIEW saved it. -> the answer's `wiresRouted` and `wiresWritten`.
+
+        The router declines a wire (a fan-out with an end it cannot place to the pixel, a sink left
+        of its source) and leaves its table. A wire whose NUMBER OF ENDS changed therefore gets
+        a generic table for them first, which LabVIEW repairs: with the two-ended table it had, a
+        wire that became a fan-out was a diagram LabVIEW could not load (issue #254, 2026-12-17)."""
         if not sig_uids:
-            return 0
-        return wire_route.route_heap(self.bd, wire_route.Hotpoints(PARTS), only=sig_uids)[0]
+            return {"wiresRouted": 0, "wiresWritten": []}
+        sigs = [s for s in self.signals() if s.get("uid") in sig_uids]
+        for s in sigs:
+            n, cw = len(self.sig_terms(s)), s.find("compressedWireTable")
+            if wire_tree.ends(cw.text) != n:
+                cw.text = wire_tree.generic(n)
+                if cw.text is None:
+                    raise Refusal("wireTableUnknown", "wire %s would have %d ends, and no wire table of "
+                                  "that shape is known" % (s.get("uid"), n))
+        done = set()
+        wire_route.route_heap(self.bd, wire_route.Hotpoints(PARTS), only=sig_uids, routed=done)
+        return {"wiresRouted": len(done),
+                "wiresWritten": [{"uid": s.get("uid"), "ends": len(self.sig_terms(s)),
+                                  "routed": s.get("uid") in done} for s in sigs]}
 
     # ---- save ----------------------------------------------------------------------------------
     def stamp(self):

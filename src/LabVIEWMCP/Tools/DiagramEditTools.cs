@@ -54,7 +54,8 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
         (`constantsLeftUnwired` names them otherwise). Its link records go with it (`linksRemoved`).
         `dryRun` answers the plan and writes nothing. The edit is verified from the REBUILT file
         before it replaces the VI (`verified`); then `verify` reads executability over ActiveX
-        (`execState`) - ok false when not executable, `backupPath` holds the file as it was.
+        (`execState`) - ok false when not executable, `backupPath` holds the file as it was; a VI
+        LabVIEW cannot open afterwards is put back (`viDoesNotLoad`, `restored`).
         Refused for a VI LabVIEW holds in memory (`viInMemory`). docs/in-place-edits.md §14.
         """)]
     public async Task<string> DeleteNodeAsync(
@@ -122,7 +123,8 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
         unwired: a REQUIRED one breaks the VI. `dryRun` answers the plan and writes nothing. The
         edit is verified from the REBUILT file (`verified`); then `verify` reads executability
         over ActiveX (`execState`) - ok false when not executable, `backupPath` holds the file as
-        it was. Refused for a VI LabVIEW holds in memory (`viInMemory`). docs/in-place-edits.md §15.
+        it was; a VI LabVIEW cannot open afterwards is put back (`viDoesNotLoad`). Refused for a
+        VI LabVIEW holds in memory (`viInMemory`). docs/in-place-edits.md §15.
         """)]
     public async Task<string> InsertNodeAsync(
         [Description("Absolute path to the .vi - it is saved in place")] string viPath,
@@ -290,7 +292,21 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
                     done["labviewPidsGone"] = new JsonArray(gone.Select(p => (JsonNode?)p).ToArray());
                 }
                 done["execState"] = reading?.State;
-                done["executable"] = reading is null ? null : !reading.Broken;
+                done["executable"] = reading is null or { CouldNotOpen: true } ? null : !reading.Broken;
+                if (reading is { CouldNotOpen: true })
+                {
+                    // -1: no reference to the VI could be opened. Right after a write that is LabVIEW
+                    // refusing to LOAD it - issue #254, "Could not load block diagram" - and this
+                    // answer said ok and executable true. A file that does not load is no result, so
+                    // the one before it goes back.
+                    File.Copy(backup, vi, overwrite: true);
+                    ok = false;
+                    done["errorKind"] = "viDoesNotLoad";
+                    done["openError"] = $"{reading.Code}: {reading.Source}";
+                    done["saved"] = false;
+                    done["restored"] = true;
+                    done["savedAs"] = SaveVersions.Of(vi);
+                }
                 if (reading is { Broken: true })
                 {
                     ok = false;
@@ -304,6 +320,11 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
             done["note"] = ok
                 ? "Written into the file with no LabVIEW: every other object kept its uid, place and wires; the " +
                   "save version is kept. LabVIEW's next save renumbers the heap types and may redraw the new wires."
+                : done["restored"] is not null
+                    ? "NOT KEPT: LabVIEW could not open the edited VI (`openError`), so the file as it was is back in " +
+                      "place. Open the VI with lvai_exec_state: where it does not open UNEDITED either - saved by a " +
+                      "newer LabVIEW than the running one - the reading says nothing about this edit, and `verify` " +
+                      "false makes it without the check."
                 : done["errorKind"] is not null
                     ? "Written, and LabVIEW ENDED while it loaded the edited VI to check it - put `backupPath` back " +
                       "over the VI before LabVIEW opens it again, and read pylv_status labviewHealth."

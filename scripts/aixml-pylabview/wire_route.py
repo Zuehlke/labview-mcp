@@ -238,13 +238,16 @@ def junction_for(min_dx):
     return min_dx - 22 if min_dx > 30 else min_dx // 2
 
 
-def route_heap(bd, hotpoints, source_first=True, absolute_owners=(), only=None):
+def route_heap(bd, hotpoints, source_first=True, absolute_owners=(), only=None, routed=None):
     """Replace the generic table of every signal whose ends' geometry is known with the route
     between their hotpoints - a TWO-ended wire wherever its ends are located, a FAN-OUT only where
     every end's hotpoint is EXACT (a fan-out's table spells out every length, so one end a pixel
     off is a wire LabVIEW repairs). The source is the first end of a signal the composer wrote.
     `only`: the uids of the signals to route; every other table is left as it is (an in-place edit
-    of an existing VI routes the wires it changed, heap_edit.py).
+    of an existing VI routes the wires it changed, heap_edit.py). A wire left unrouted KEEPS the
+    table it had, so a caller that changed a wire's number of ends gives it a table that fits first
+    (wire_tree.generic).
+    `routed`: a set that gets the uids of the signals routed.
     -> (signals routed, signals left generic)"""
     g = Geometry(bd, absolute_owners)
     done = left = 0
@@ -285,6 +288,8 @@ def route_heap(bd, hotpoints, source_first=True, absolute_owners=(), only=None):
             continue
         s.find("compressedWireTable").text = tab
         done += 1
+        if routed is not None:
+            routed.add(s.get("uid"))
     return done, left
 
 
