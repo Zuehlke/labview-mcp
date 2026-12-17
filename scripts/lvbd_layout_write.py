@@ -757,6 +757,8 @@ def rewire(old_text, new_text):
         lab = sig.find("label")
         if lab is not None and lab.get("uid") and hn[0] != ho[0]:
             LABELS[lab.get("uid")] = (hn[0][0] - ho[0][0], hn[0][1] - ho[0][1])
+        # a placeholder comb walks, and its ends are nobody's: not a route to keep or to match
+        spots = None if wire_route.wire_tree.is_generic(cw, len(uids)) else wire_route.wire_tree.walk(cw)
         table, reason = None, "odd terminal"
         if not any(r[3] in odd for r in rn):
             if len(uids) == 2:
@@ -810,11 +812,11 @@ def rewire(old_text, new_text):
                                 table = table_back(src, snk, boxes)
                                 note(sig, "backward", src, snk)
                             reason = "two ends: no backward route"
-            elif same and wire_route.wire_tree.walk(cw) and not hugs(fan.tree_lines(cw, hn) or [], mine) and not any(
+            elif same and spots and not hugs(fan.tree_lines(cw, hn) or [], mine) and not any(
                     _hit([p, q], others, 0) for p, q in fan.tree_lines(cw, hn) or []):
                 continue
             else:
-                sinks = wire_route.wire_tree.walk(cw)
+                sinks = spots
                 m = tr.match(None, sinks, ho) if sinks and len(sinks) == len(uids) - 1 else None
                 reason = "tree: ends not matched" if sinks else "tree: table not read"
                 if m is None and not sinks:

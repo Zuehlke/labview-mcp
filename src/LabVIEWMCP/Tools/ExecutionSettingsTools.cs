@@ -22,6 +22,15 @@ namespace LabVIEWMcp.Tools;
 [McpServerToolType]
 internal sealed class ExecutionSettingsTools(LvaiConnection connection)
 {
+    /// <summary>For tests: reads executability in place of LabVIEW.</summary>
+    internal static Func<string, Task<ExecStateReading?>>? ReadExecState { get; set; }
+
+    private async Task<ExecStateReading?> ReadStateAsync(string viPath, int timeoutSeconds, CancellationToken ct) =>
+        ReadExecState is { } read
+            ? await read(viPath)
+            : await new ExecStateTools(connection).ReadAsync(viPath, helperAixmlPath: null, helperViPath: null,
+                regenerateHelper: false, timeoutSeconds, ct: ct);
+
     [McpServerTool(Name = "lvai_set_vi_execution", Destructive = true, OpenWorld = true,
                    Title = "Set a VI's execution properties (reentrancy, inline, priority, ...)")]
     [Description("""
@@ -33,7 +42,8 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
         `inline: true` implies allowDebugging false and preallocated reentrancy (LabVIEW breaks an
         inlined VI otherwise); an explicit contradiction is refused. Route: closes the active
         project (closeProject), patches the file with pylabview, strips compiled code, then asks
-        LabVIEW: `execState` (eBad fails the call, with LabVIEW's Error List) and `labviewReads`
+        LabVIEW: `execState` (eBad fails the call, with LabVIEW's Error List; a VI LabVIEW cannot OPEN
+        any more is put back, `viDoesNotLoad`) and `labviewReads`
         over COM - a setting LabVIEW reads back otherwise fails the call too. `fileAfter` shows all
         eleven as the file holds them. Call with no settings to READ them only. A NEW VI's
         reentrancy and window behavior can come from the AIXML trailers instead
@@ -146,7 +156,8 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
                 return Outcome(false, "stripCompiled", steps, total, viPath, before, null,
                     "Stripping compiled code failed, so nothing was rebuilt. The bundle is kept.", directory);
 
-            // rebuild
+            // rebuild - over the VI itself, so the file as it was is kept first
+            var backup = InPlaceEditTools.Backup(viPath);
             var rebuild = await new PyLabviewTools(connection).RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "rebuild", ["answer"] = Parse(rebuild) });
             if (Parse(rebuild) is not JsonObject ro || ro["ok"]?.GetValue<bool>() != true)
@@ -165,8 +176,7 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
                 ? ViExecutionSettings.Read(utf8.GetString(File.ReadAllBytes(afterXml))) : null;
 
             // LabVIEW
-            var reading = await new ExecStateTools(connection).ReadAsync(viPath, helperAixmlPath: null,
-                helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            var reading = await ReadStateAsync(viPath, timeoutSeconds, ct);
             var state = new JsonObject
             {
                 ["step"] = "execState",
@@ -175,6 +185,42 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
             };
             if (reading?.Errors is { Count: > 0 }) state["errors"] = ExecStateTools.ErrorsNode(reading);
             steps.Add(state);
+
+            var neverOpened = false;
+            if (reading is { CouldNotOpen: true } unopened)
+            {
+                // -1 is not eBad, and until 2026-12-17 it passed for a success here. Nothing read the VI
+                // before the edit, so the file as it was is put back and asked the same question: when it
+                // opens, the edit is at fault and it stays; when it does not (saved by a newer LabVIEW
+                // than the running one), the reading says nothing about the edit.
+                state["openError"] = unopened.OpenError;
+                if (backup is not null)
+                {
+                    var edited = Path.Combine(directory, "edited" + Path.GetExtension(viPath));
+                    File.Copy(viPath, edited, overwrite: true);
+                    File.Copy(backup, viPath, overwrite: true);
+                    var original = await ReadStateAsync(viPath, timeoutSeconds, ct);
+                    state["originalExecState"] = original?.State;
+                    neverOpened = !ExecStateReading.StoppedLoading(original, reading);
+                    if (neverOpened) File.Copy(edited, viPath, overwrite: true);
+                }
+                if (!neverOpened)
+                {
+                    TryDelete(directory);
+                    var failed = JsonNode.Parse(Outcome(false, "execState", steps, total, viPath,
+                        backup is null ? after : before, null,
+                        backup is null
+                            ? "Written, and LabVIEW could NOT OPEN the VI (`openError`). No backup could be made, so " +
+                              "the edited file is in place."
+                            : "NOT KEPT: LabVIEW could not open the VI with these settings (`openError`), so the file as " +
+                              "it was is back in place and `fileAfter` shows it."))!.AsObject();
+                    failed["errorKind"] = "viDoesNotLoad";
+                    failed["openError"] = unopened.OpenError;
+                    failed["restored"] = backup is not null;
+                    failed["backupPath"] = backup;
+                    return failed.ToJsonString(Json.Answer);
+                }
+            }
 
             JsonObject? labview = null;
             var mismatches = new List<string>();
@@ -226,6 +272,11 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
                     "Written, but LabVIEW reads " + string.Join("; ", mismatches) + ". The usual cause is a copy " +
                     "LabVIEW still holds in memory (a project other than the active one, an open panel): close " +
                     "it and call again with no settings to read.");
+            if (neverOpened)
+                return Outcome(true, null, steps, total, viPath, after, labview,
+                    "Set, confirmed from the FILE only (`fileAfter`): LabVIEW cannot open this VI, and could not open it " +
+                    "before the edit either (`openError` under the execState step) - saved by a newer LabVIEW than the " +
+                    "running one, or damaged before.");
             return Outcome(true, null, steps, total, viPath, after, labview,
                 "Set and read back. `labviewReads` is LabVIEW's own reading of the seven settings COM answers; " +
                 "inline, automatic error handling, clear indicators, auto handle menus and window behavior are " +

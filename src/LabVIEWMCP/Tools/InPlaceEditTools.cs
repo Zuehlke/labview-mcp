@@ -57,7 +57,8 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         callers' call nodes change with it). `savedAs` is the file's saved version. SEVERAL FILES:
         `editsJson`, one call. A VI or caller NOT EXECUTABLE before is refused
         (`brokenBefore`) unless `allowBroken`. `execStateBefore`/`execStateAfter`: a VI this call
-        BROKE answers ok false with LabVIEW's errors; `backupPath` is the file as it was.
+        BROKE answers ok false with LabVIEW's errors, one that no longer OPENS `viDoesNotLoad`
+        with `openError`; `backupPath` is the file as it was.
         A TYPEDEF CHANGE EMPTIES A CALLER'S MAP CONSTANT of that typedef, with the caller still
         executable and ok true (LabVIEW 2020, measured from the saved file: 6 entries -> 0; an
         array constant of the same typedef kept its data): run the callers' tests afterwards, or
@@ -334,10 +335,12 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             var after = isCtl || !saved ? null : await execState.ReadAsync(
                 file, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
             var broke = before is { Broken: false } && after is { Broken: true };
+            var unloadable = ExecStateReading.StoppedLoading(before, after);
 
             return Json.Document(new JsonObject
             {
-                ["ok"] = allWritten && saved && !broke && callersFailed is not { Count: > 0 },
+                ["ok"] = allWritten && saved && !broke && !unloadable && callersFailed is not { Count: > 0 },
+                ["errorKind"] = unloadable ? "viDoesNotLoad" : null,
                 ["filePath"] = file,
                 ["saved"] = saved,
                 ["results"] = results,
@@ -345,6 +348,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 ["errorSource"] = code == 0 ? null : source,
                 ["execStateBefore"] = before?.State,
                 ["execStateAfter"] = after?.State,
+                ["openError"] = after is { CouldNotOpen: true } ? after.OpenError : null,
                 ["errors"] = broke ? ExecStateTools.ErrorsNode(after) : null,
                 ["callersSaved"] = callersSaved,
                 ["callersFailed"] = callersFailed is { Count: > 0 } ? callersFailed : null,
@@ -356,7 +360,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 ["savedAs"] = saved ? SaveVersions.Of(file) : null,
                 ["route"] = "labview",
                 ["fileRouteSkipped"] = fileRouteSkipped,
-                ["note"] = RepresentationNote(code, saved, allWritten, broke, isCtl, throughProject, saveCallers) +
+                ["note"] = unloadable ? DoesNotLoadNote : RepresentationNote(code, saved, allWritten, broke, isCtl, throughProject, saveCallers) +
                            (throughProject ? " The project is left open." : ""),
             });
     }
@@ -540,6 +544,16 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         return results;
     }
 
+    /// <summary>
+    /// Said when the saved VI no longer OPENS. The file is NOT put back here: LabVIEW wrote it and may
+    /// still hold the VI (a typedef's callers are saved beside it), so its next save would undo a
+    /// restore made under it - the caller closes first.
+    /// </summary>
+    internal const string DoesNotLoadNote =
+        "Saved, and LabVIEW could NOT OPEN the VI afterwards (`openError`; `execStateAfter` -1), although it did " +
+        "before. Nothing was rolled back, because LabVIEW may still hold the VI: close the project, then copy " +
+        "backupPath back over the file.";
+
     private static string RepresentationNote(int code, bool saved, bool allWritten, bool broke, bool isCtl,
                                              bool throughProject, bool saveCallers) =>
         code == 1077
@@ -640,7 +654,8 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         are the primitive's own (what an AIXML export shows as `_name`). A primitive of the SAME
         SHAPE keeps every wire (conversions, Add <-> Subtract, comparisons); a different shape
         does not (Increment -> Add leaves `x` open) - then `execStateAfter` is 0, the answer is ok
-        false with LabVIEW's errors, and `backupPath` holds the file as it was. Replaces EVERY
+        false with LabVIEW's errors, and `backupPath` holds the file as it was; a VI that no longer
+        OPENS is `viDoesNotLoad` with `openError`. Replaces EVERY
         node named `from` unless `occurrences` picks some: call with `dryRun` first to get each
         match's index and diagram position (`matches`). A `from` no node carries is refused with
         the names the diagram has; an unknown `to` is Error 1054 and nothing is saved. A VI that is
@@ -788,10 +803,12 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             var state = saved ? await new ExecStateTools(connection).ReadAsync(
                 vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct) : null;
             var broke = before is { Broken: false } && state is { Broken: true };
+            var unloadable = ExecStateReading.StoppedLoading(before, state);
 
             return Json.Document(new JsonObject
             {
-                ["ok"] = code == 0 && saved && verified && !broke,
+                ["ok"] = code == 0 && saved && verified && !broke && !unloadable,
+                ["errorKind"] = unloadable ? "viDoesNotLoad" : null,
                 ["viPath"] = vi,
                 ["from"] = from,
                 ["to"] = to,
@@ -808,6 +825,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 ["execStateBefore"] = before?.State,
                 ["execStateAfter"] = state?.State,
                 ["brokenBefore"] = before?.Broken == true ? true : null,
+                ["openError"] = state is { CouldNotOpen: true } ? state.OpenError : null,
                 ["errors"] = broke || state is { Broken: true } ? ExecStateTools.ErrorsNode(state) : null,
                 ["backupPath"] = backup,
                 ["savedAs"] = saved ? SaveVersions.Of(vi) : null,
@@ -823,6 +841,8 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 : !saved
                     ? "The VI was NOT saved - read errorCode. One error chain: a Replace that fails stops the save, " +
                       "so the file is as it was."
+                : unloadable
+                    ? DoesNotLoadNote
                 : broke
                     ? $"Replaced and saved, and the VI is NOT EXECUTABLE now although it was before: '{to}' has " +
                       "another shape than '" + from + "', so a terminal is left open or a wire loose - `errors` is " +

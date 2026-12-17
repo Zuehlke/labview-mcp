@@ -190,6 +190,28 @@ class Wires(unittest.TestCase):
                             for r, s in lines[v]:
                                 self.assertLess(overlap(p, q, r, s), 14, "%s: wires %s and %s" % (name, u, v))
 
+    def test_the_composers_comb_is_a_placeholder_too(self):
+        """Since 2026-12-17 the composer writes wire_tree.generic(3) where it wrote 0200087F (issue
+        #254). The comb can be WALKED, so it passes for a route whose ends do not match - the
+        writer knows it by its bytes and plans the wire anew, exactly as before."""
+        src = os.path.join(FIXTURES, "class-constant-fan-out")
+        comb = wire_route.wire_tree.generic(3)
+        self.assertIsNotNone(wire_route.wire_tree.walk(comb))
+        trees = []
+        for placeholder in ("0200087F", comb):
+            heap = os.path.join(TMP, "placeholder_BDHb.xml")
+            text = read(os.path.join(src, "x_BDHb.xml"))
+            self.assertEqual(1, text.count("0200087F"))
+            with open(heap, "w", encoding="utf-8", newline="") as f:
+                f.write(text.replace("0200087F", placeholder))
+            run = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "lvbd_layout_write.py"), heap,
+                                  os.path.join(src, "plan.json")], capture_output=True, text=True)
+            self.assertEqual(0, run.returncode, run.stdout + run.stderr)
+            trees.append([s.findtext("compressedWireTable").strip() for s in ET.parse(heap).getroot().iter("SL__arrayElement")
+                          if s.get("class") == "signal"])
+        self.assertEqual(trees[0], trees[1])
+        self.assertNotIn(comb, trees[1])
+
     def test_a_fan_out_with_a_placeholder_table_gets_a_tree_of_its_own(self):
         """#177's demo caller, 2026-12-07: a class constant feeds two dynamic-dispatch calls. The
         composer knows the constant's hotpoint only as an estimate, so it left the harvested

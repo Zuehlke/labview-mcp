@@ -115,7 +115,7 @@ def ends(hexs):
         # no joint between: a straight wire in the tree format (02 00 08 L), or its end as a tap
         return 2 if len(b) >= 4 and (b[1] == 0 and b[2] in START
                                      or len(b) == 4 and b[1:3] == b"\x01\x00" and b[3] in START) else None
-    p = parse(hexs)
+    p = parse(hexs or "")
     if not p:
         return None
     _, codes, lens, _, marks = p
@@ -142,6 +142,12 @@ def generic(n):
     ONE spot 127 px off, and LabVIEW took the source off a wire whose two sinks share a spot
     (measured 2026-12-17: "This wire connects one or more data sinks but has no source")."""
     return "0208" if n == 2 else encode([(16 * i, 100) for i in range(1, n)], 50)
+
+
+def is_generic(hexs, n):
+    """True for the table `generic` gives a wire of `n` terminals: it walks like a real one, and
+    still says nothing about where the ends are - a layout plans such a wire anew."""
+    return n > 2 and (hexs or "").strip().upper() == generic(n)
 
 
 def walk(hexs):

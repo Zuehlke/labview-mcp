@@ -299,13 +299,16 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
                     // refusing to LOAD it - issue #254, "Could not load block diagram" - and this
                     // answer said ok and executable true. A file that does not load is no result, so
                     // the one before it goes back.
-                    File.Copy(backup, vi, overwrite: true);
                     ok = false;
                     done["errorKind"] = "viDoesNotLoad";
-                    done["openError"] = $"{reading.Code}: {reading.Source}";
-                    done["saved"] = false;
-                    done["restored"] = true;
-                    done["savedAs"] = SaveVersions.Of(vi);
+                    done["openError"] = reading.OpenError;
+                    if (backup is not null)         // null: no backup could be made
+                    {
+                        File.Copy(backup, vi, overwrite: true);
+                        done["saved"] = false;
+                        done["restored"] = true;
+                        done["savedAs"] = SaveVersions.Of(vi);
+                    }
                 }
                 if (reading is { Broken: true })
                 {
@@ -325,6 +328,9 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
                       "place. Open the VI with lvai_exec_state: where it does not open UNEDITED either - saved by a " +
                       "newer LabVIEW than the running one - the reading says nothing about this edit, and `verify` " +
                       "false makes it without the check."
+                : done["errorKind"]?.GetValue<string>() == "viDoesNotLoad"
+                    ? "Written, and LabVIEW could not open the VI (`openError`). No backup could be made, so the " +
+                      "edited file is in place."
                 : done["errorKind"] is not null
                     ? "Written, and LabVIEW ENDED while it loaded the edited VI to check it - put `backupPath` back " +
                       "over the VI before LabVIEW opens it again, and read pylv_status labviewHealth."

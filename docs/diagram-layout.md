@@ -3419,6 +3419,13 @@ to the same two sinks, (77, 58) and (77, 122), from the constant's estimated hot
 Test: `test_a_fan_out_with_a_placeholder_table_gets_a_tree_of_its_own`, on the real heap and plan
 (`Fixtures/layout/file-route/class-constant-fan-out`); it fails with the writer as it was.
 
+Since 2026-12-17 the composer's placeholder for three ends is a comb, not `0200087F`
+(`wire_tree.generic`, `docs/in-place-edits.md` section 14d). A comb CAN be walked, so the writer
+would have matched its ends against the terminals, failed, and kept it - this section's symptom
+again. It is recognised by its bytes (`wire_tree.is_generic`) and planned from the estimates; so are
+the fan-outs of 10, 11, 12 and 14 or more ends, which had the same comb before and were kept until
+then. Test: `test_the_composers_comb_is_a_placeholder_too`, which failed without the recognition.
+
 ### 8n. `laidOut` at the top of every answer that wrote a VI, 2026-12-08
 
 A user sent a generated diagram that had none of our layout: every constant in one column at the

@@ -829,10 +829,33 @@ Now:
   LabVIEW than the running one) is edited with `verify: false`.
 
 After the fix the issue's VI loads with the 74 errors of its input (the subVIs the sample leaves
-out) and no other. Not measured: the VI complete and running, and LabVIEW 2025. The composer still
-gives an unrouted wire of three `0200087F`.
+out) and no other. Not measured: the VI complete and running, and LabVIEW 2025.
 
-Tests: `WireTableShape` in `test_diagram_edit.py`; `DiagramEditToolsTests`.
+**The composer writes the comb too** (later the same day; this section said it still gave an unrouted
+wire of three `0200087F`). A harvested table is used only where it has as many spots as the wire has
+ends; only the one for three had not. Preventive: LabVIEW 2026 loads and runs the old table as well
+with the two sinks on different spots AND with two Increment nodes stacked on one spot. The lost
+source is measured on the issue's two flat-sequence tunnels only, and no composed VI has it. The layout
+writer has to know the comb for a placeholder: `docs/diagram-layout.md` section 8m.
+
+Tests: `WireTableShape` in `test_diagram_edit.py`; `test_layout_write.py`; `DiagramEditToolsTests`.
+
+### 14e. `execState` -1 after a write, in the other edit tools (2026-12-17)
+
+-1 means LabVIEW could not OPEN the VI. It is not 0, so a verdict that asks only for "broken" lets it
+pass. `lvai_delete_node` did (14d), and so did `lvai_set_vi_execution`, `lvai_set_representation` and
+`lvai_replace_primitive`: found by reading the code, not by a failed edit. All of them answer
+`ok: false`, `errorKind: viDoesNotLoad` and `openError` now (`ExecStateReading.StoppedLoading`: -1
+after the write and not before it; a VI nobody read before the write gets no excuse).
+
+| tool | the file |
+|---|---|
+| `lvai_delete_node`, `lvai_insert_node` | put back (`restored`); `verify: false` edits a VI that never opens |
+| `lvai_set_vi_execution` | put back and read as well: when the original does not open either, the edit is kept, `ok: true`, and the note says the file is the only evidence (`originalExecState` -1) |
+| `lvai_set_representation`, `lvai_replace_primitive` on LabVIEW's route | NOT put back: LabVIEW may hold the VI and its next save would undo it. The note says to close the project and copy `backupPath` back |
+
+The FILE routes of the last two do not read executability at all, as before. Tests:
+`ExecutionSettingsToolsTests`. Not measured: a real edit by these three that ends in -1 - none is known.
 
 ## 15. `lvai_insert_node`: one node into a wire, in the FILE (2026-12-15)
 
