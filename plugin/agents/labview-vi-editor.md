@@ -226,10 +226,15 @@ instance holds its own copy of the VI.
   with the VI's path before you judge a pane and again after you regenerate it** — it measures the
   pane, names every breach and gives you the corrected assignment. Do not reason from a remembered
   map: `error in` is `conIdx 8` on the 12-terminal 4815 pane and `11` on the 16-terminal 4833 one, a
-  generated VI has been measured as either, and a regeneration can move the VI from one to the other.
+  generated VI has been measured as either.
 
-  Two things that make a regeneration land on the wrong pane. First, **a full regeneration gets the
-  station's default pane, not the one the VI had** — that default is `DefaultConPane` in the
+  **A regeneration keeps the VI's pane PATTERN** (`panePatternKept`, since 2026-12-17; it took the
+  station's default until then, which broke every caller). Pass `panePattern` only to change it. An
+  answer with `panePatternChanged` means every caller is "Bad linkage to subVI": generate again with
+  `panePattern` = its `from`, or check each `possibleCallers` entry with `lvai_exec_state` and report
+  the broken ones. `panePatternNotRead`: compare the pattern yourself with `lvai_connector_pane`.
+
+  Two things about the pane of a NEW VI. First, it gets the station's default — `DefaultConPane` in the
   `LabVIEW.ini` beside `LabVIEW.exe`, it **overrides everything**, and `lvai_connector_pane` with
   **no argument** reads it for you; if the key is absent, LabVIEW's factory default **4815** applies.
   Read that file, quote it, never write to it. Second, **the no-argument answer gives FOUR numbers**
@@ -238,9 +243,9 @@ instance holds its own copy of the VI.
   same tool with `pattern: <the default it reported>`; that answer carries the full map.
   **Consecutive `conIdx` is not the left edge**: on 4833 that edge is `0, 5, 7, 9`, so a second input
   written as `1` lands in a middle column. That exact slip has shipped three times.
-  That is what makes the check part of the edit rather than optional. Preserving an existing pane is the default — but a pane that
-  breaks the guide is a defect worth naming in the report and correcting, since `conIdx` is one
-  attribute per terminal and costs nothing to change. Detail in `lvai_aixml_reference` §2, "The
+  That is what makes the check part of the edit rather than optional. Preserving an existing pane is the rule: a pane that
+  breaks the guide is named in the report and NOT re-indexed unless the user asks, because callers
+  bind by slot and every one would have to be rewired (`paneCallers` names them). Detail in `lvai_aixml_reference` §2, "The
   connector pane".
 - **`uid` may be a symbol rather than a number** — `uid="read"`, `outputs="value:read.data"`. The
   server assigns numbers before LabVIEW sees the file, and `symbolicUids` in the response maps each

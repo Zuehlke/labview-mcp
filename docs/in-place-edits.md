@@ -401,6 +401,22 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
   writes it onto the new control (cast with To More Specific Class - the Replace output is not
   typed Control, and writing on it broke the helper). Measured: the description an edit gave
   `Config in` survived the regeneration.
+- **The connector pane PATTERN, since 2026-12-17 (issue #251).** AIXML has no attribute for it; the
+  reader names it after `</VI>` (`<?lvmcp pane="4815"?>`), so an exported document kept it, and one
+  written by hand came out on the station's `DefaultConPane`. The report's case, repeated on
+  LabVIEW 2026: `Pass Through.vi` on 4815 (x 11, error in 8, x out 3, error out 0), its caller
+  executable; generated again from the SAME document without `panePattern`, it became 4833 and the
+  caller "Bad linkage to subVI", while the answer advised re-indexing the terminals - which would
+  have broken the caller a second time. Now the old pattern is read from the file in the same
+  extraction as the icon and composed in (`panePatternKept: 4815`): the caller stayed at state 1 and
+  ran, 2.5 in, 2.5 out. A pattern the document or the call names wins. A pattern that changes all
+  the same - asked for, or a conIdx past the old pattern's slots - is `panePatternChanged` with
+  `from`, `to` and `possibleCallers` (measured: 4815 -> 4833 on request, the caller at state 0 and
+  named), and an unreadable one `panePatternNotRead`. A pane that was TURNED is composed upright and
+  reported as changed (`wasRotated`; measured the same day on a copy of NI's `Color to RGB.vi`, 4808
+  flipped: its caller went to state 0, and ran again once regenerated). For an
+  overwritten VI the failed `connectorPane` step no longer says to write the corrected conIdx
+  values; `paneCallers` names who would break. Not on the grpc route: it only reports the change.
 
 **Not kept: the diagram layout.** The nodes are new objects; our layout engine lays them out
 again, and since 2026-11-29 a layout that loses a wire is rolled back (`wiresLost`).

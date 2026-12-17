@@ -15609,6 +15609,9 @@ class Composer:
             for fid, flags in children:
                 ET.SubElement(f, "TypeDesc", {"TypeID": str(fid), "Flags": "0x%04X" % flags})
             self.types.toplevel[idx] = self.types.add_flat(f)
+        if self.pane_terms:
+            # read by lvai_generate_vi, which compares it with the VI it overwrote (issue #251)
+            self.report.append("connector pane pattern %d" % self.con_id)
 
     # ---- the whole thing -----------------------------------------------------------------
     def flatten(self, parent_el):

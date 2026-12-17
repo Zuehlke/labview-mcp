@@ -276,8 +276,9 @@ one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-o
 it is STRICTER than conversion (convert writes, validate refuses). Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
 boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
-by name or index; an array or cluster as LabVIEW's XML); a value
-must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
+by name or index; an array as a JSON array, a cluster as one in element order, or either as
+LabVIEW's XML - until 2026-12-17 a JSON array of text arrived as garbage with `ok: true`, issue
+#250; a JSON object is refused); a value must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
 call per set. A VI that does not end runs only with `runForMs` - the untimed
 helper blocks the whole gRPC service. An event-driven VI is verified by DRIVING its events
 (`signalsJson`), not by a start-up snapshot. Never report success from an empty answer.
@@ -316,7 +317,11 @@ rule of 2026-09-12):
 **Ask `lvai_connector_pane` where terminals go; never carry a map in your head.** `conIdx` is a
 POSITION and its meaning depends on the pattern. A new VI gets the station's `DefaultConPane` from
 `LabVIEW.ini` (4833 here) - **that file is read-only to us**. A VI naming a conIdx the default
-lacks is put on a larger pattern by the generator (4834 for up to 19). **A class member is
+lacks is put on a larger pattern by the generator (4834 for up to 19). **An OVERWRITTEN VI keeps its own pattern** when no `panePattern` is given
+(`panePatternKept`, pylabview, 2026-12-17; the station default until then, which broke every caller
+with no conIdx moved, issue #251); a change all the same is `panePatternChanged` with
+`possibleCallers`. Never re-index an existing VI's terminals for the style guide: callers bind by
+slot. **A class member is
 authored against 4815** (class in 11, more inputs 10/9, `error in` 8, class out 3, more outputs
 2/1, `error out` 0), because the class tools re-pane it. A wrong-looking pane is often the PATTERN,
 not the assignment - fixing the pattern moves no terminal, but every caller is "Bad linkage to
