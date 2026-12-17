@@ -76,11 +76,14 @@ through `lvai_exec_state`: 25 s before, 5 s now. A single `lvai_generate_vi` sti
 
 ### 3.4 Agents search the repository for AIXML shapes
 
-45 shell calls with `grep` or `find`, 455 s in total (run 7: 34 calls, 253 s; both as the client
-logs them, so waiting for the rest of a message counts too). The session test agent spent about
-3 of its 7.1 min there: a Caraya `Define Test`/`Assert Equal` pair, `Clear Errors`, `Create Folder`,
-`Unbundle By Name` of a nested field, a class constant. A skeleton of a table-driven Caraya test
-would answer all of them. Four agents also read `build-contract.json` by script: `forBuilder` gives
+45 shell calls with `grep` or `find`, 455 s in total as the client logs them (run 7: 34 calls,
+253 s). That sum is too high: the client logs a message's results only once the whole message is
+written, so a search followed by a large `Write` counts the writing too. `build_profile.py` counts
+a call from the last tool_use of its message since run 9. The session test agent's two long ones
+(58 s and 97 s) were real: they searched `experiments/`, 41 000 files. They looked for a Caraya
+`Define Test`/`Assert Equal` pair, `Clear Errors`, `Create Folder`, `Unbundle By Name` of a nested
+field, a class constant. A skeleton of a table-driven Caraya test would answer all of them.
+Four agents also read `build-contract.json` by script: `forBuilder` gives
 a test builder its subjects' Calls but not their `purpose`, and no `messages`.
 
 ### 3.5 A table-driven test is cheaper than split test VIs

@@ -1,4 +1,7 @@
-# profile.py <main.jsonl> <from-iso-utc> <to-iso-utc>: per agent wall, tool time (union), model time, requests, tokens, top tools
+# build_profile.py <main.jsonl> <from-iso-utc> <to-iso-utc>: per agent wall, tool time (union), model time, requests, tokens, top tools
+# The client logs a message's tool results only after the WHOLE message was written, so a shell call
+# followed by a 20 kB Write in one message looks 60 s long. A call is therefore counted from the LAST
+# tool_use of its message: tool time is what the model waited for, the rest is the model writing.
 import json,sys,os,glob,collections,datetime
 sys.stdout.reconfigure(encoding='utf-8')
 main,a,b=sys.argv[1:4]
@@ -11,7 +14,7 @@ def union(iv):
         elif f>e: t+=(f-e).total_seconds(); e=f
     return t
 def prof(f,detail=True):
-    start={};iv=[];per=collections.defaultdict(lambda:[0,0,0,0,0]);us={};T=[];errs=collections.Counter();slow=[]
+    start={};iv=[];per=collections.defaultdict(lambda:[0,0,0,0,0]);us={};T=[];last={};errs=collections.Counter();slow=[]
     think=0
     for l in open(f,encoding='utf-8'):
         try:o=json.loads(l)
@@ -27,9 +30,9 @@ def prof(f,detail=True):
             if c.get('type')=='tool_use':
                 n=c['name'].replace('mcp__labview__','')
                 if n in('lvai_check_build_contract',): n+=':'+str(c['input'].get('mode','plan'))
-                start[c['id']]=(n,t); per[n][0]+=1; per[n][2]+=len(json.dumps(c['input']))
+                start[c['id']]=(n,m['id']); last[m['id']]=t; per[n][0]+=1; per[n][2]+=len(json.dumps(c['input']))
             elif c.get('type')=='tool_result' and c.get('tool_use_id') in start:
-                n,s=start.pop(c['tool_use_id']); iv.append((s,t)); per[n][1]+=(t-s).total_seconds()
+                n,mid=start.pop(c['tool_use_id']); s=min(last[mid],t); iv.append((s,t)); per[n][1]+=(t-s).total_seconds()
                 x=c.get('content'); x=x if isinstance(x,str) else ''.join(y.get('text','') for y in x or [] if isinstance(y,dict))
                 per[n][3]+=len(x)
                 if c.get('is_error') or '"ok": false' in x[:3000]: per[n][4]+=1
