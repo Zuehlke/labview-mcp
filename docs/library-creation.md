@@ -185,6 +185,21 @@ report-only: `ok` stays the add's own answer. The cure is the order: list every 
 working, tests included, BEFORE the add. Until 2026-12-11 the answer carried only
 `notInProjectNote` inside `callers`, and the orchestrator read the top level.
 
+**A VI ITEM that calls a class item of the same call is a caller too** (since 2026-12-17). Until then
+the items were left out of the search because they "relink with it", and the main VI of
+`docs/cold-build-sprinkler-pc-oo-1.md`, added beside the two classes it calls, came out eBad under
+`ok: true`. Measured on the fixture, LabVIEW 2026 26.3.3f3, project listing everything:
+
+| items of one call | before | now, also read after a LabVIEW restart |
+|---|---|---|
+| `Cls.lvclass`, `C.vi` (calls `Cls:Touch.vi`) | `C.vi` eBad, "Missing subVI Cls.lvclass:Touch.vi" | execState 1, runs |
+| `C.vi`, `Cls.lvclass` | not measured | execState 1 |
+| two classes, a method of one calling the other, both orders | execState 1 | unchanged |
+
+Such items are opened before the add and saved after it like the others, and are named under
+`callers.amongItems` (`LibraryTools.ItemCallersOfClasses`). Two classes need nothing: a class's
+members load with it. A `.ctl` item holding a class of the same call is not covered and not measured.
+
 **A stop part-way still saves the callers** (since 2026-12-11, ATM run 4,
 `docs/cold-build-atm-pc-oo-4.md` §3.1). `lvai_create_library` with nine items added the two classes
 and two VIs, then AddItem answered 56003 on the fifth, and the call returned before its caller

@@ -106,7 +106,8 @@ internal sealed class LibraryTools(LvaiConnection connection)
         [Description("""
             Find the VIs that call an item (or a member of an item class) BY PATH - a same-named
             file elsewhere is no caller - open those the PROJECT lists through it before the add and
-            save them after it, so they relink (`callers.found`). A caller the project does not list
+            save them after it, so they relink (`callers.found`; an item that calls a class of the
+            same call: `callers.amongItems`). A caller the project does not list
             (`callers.notInProject`) or one in vi.lib, instr.lib, user.lib or LVAddons
             (`callers.protected`) is reported and never opened or saved. The file route REWRITES
             found and notInProject callers in place (protected ones never). On LabVIEW's route a
@@ -245,9 +246,9 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     ["ok"] = true,
                     ["listCallersOnly"] = true,
                     ["libraryPath"] = library,
-                    ["callers"] = CallerReport(dry),
-                    ["note"] = "Nothing was added and LabVIEW was not touched. callers.found would be " +
-                               "opened through the project and saved; notInProject and protected never are.",
+                    ["callers"] = CallerReport(dry, ItemCallersOfClasses(items.Select(i => i.Path))),
+                    ["note"] = "Nothing was added and LabVIEW was not touched. callers.found and " +
+                               "callers.amongItems would be opened through the project and saved; notInProject and protected never are.",
                 });
             }
 
@@ -348,8 +349,11 @@ internal sealed class LibraryTools(LvaiConnection connection)
             {
                 CallProgress.Stage("find callers in the project's files");
                 var scan = OutsideCallers(Path.GetFullPath(ledgerProject), items.Select(i => i.Path));
-                callers = scan.InProject;
-                callerReport = CallerReport(scan);
+                // AN ITEM CAN BE A CALLER TOO: a VI added beside a class it calls is relinked no more
+                // than one outside (ItemCallersOfClasses, measured 2026-12-17).
+                var amongItems = ItemCallersOfClasses(items.Select(i => i.Path));
+                callers = [.. scan.InProject, .. amongItems];
+                callerReport = CallerReport(scan, amongItems);
                 leftBroken = ClassCallersLeftBroken(Path.GetFullPath(ledgerProject), items.Select(i => i.Path));
                 if (callers.Count > 0)
                 {
@@ -604,7 +608,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                           "not loaded. Each such VI still claims the library and is broken; add it again " +
                           "with this tool, then check the members with lvai_exec_state."
                     : callersNotSaved.Count > 0
-                        ? "The items were added, but callers.notSaved names VIs outside them that were " +
+                        ? "The items were added, but callers.notSaved names VIs calling them that were " +
                           "relinked in memory and not saved - they keep the old link on disk. Save them, " +
                           "then check them with lvai_exec_state."
                         : "Every run reported 0, but the .lvlib does not list every item asked for, or " +
@@ -751,20 +755,47 @@ internal sealed class LibraryTools(LvaiConnection connection)
         {
             if (!item.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)) continue;
             ownerNames.Add(Path.GetFileName(item));
-            try
-            {
-                foreach (var m in LvFileAudit.ReadXml(item).Members ?? []) members.Add(Path.GetFullPath(m));
-            }
-            catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException) { }
+            members.UnionWith(ClassMembers(item));
         }
         return CallerScan.Find(projectPath, [.. items, .. members], [.. items, .. members], ownerNames,
                                [".vi", ".vim"]);
     }
 
-    private static JsonObject CallerReport(CallerScan.Result scan)
+    /// <summary>
+    /// The VI ITEMS that call a class item of the SAME call, or hold its class constant. They need
+    /// the open-before, save-after of an outside caller: AddItem loads the class first and the VI
+    /// later by its old link, so nothing relinks it. Measured 2026-12-17 on the library-relink
+    /// fixture - Cls.lvclass and C.vi in one call answered `ok: true` and left C.vi eBad ("Missing
+    /// subVI Cls.lvclass:Touch.vi") - after the main VI of a build broke that way
+    /// (docs/cold-build-sprinkler-pc-oo-1.md §2.2). Until then every item was taken to relink
+    /// itself. A class item calling another class item does: its members load with it, in either
+    /// order (measured the same day).
+    /// </summary>
+    internal static List<string> ItemCallersOfClasses(IEnumerable<string> itemPaths)
+    {
+        var items = itemPaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items.Where(i => i.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)))
+        {
+            targets.Add(item);
+            targets.UnionWith(ClassMembers(item));
+        }
+        return targets.Count == 0 ? [] : [.. items.Where(i =>
+            (i.EndsWith(".vi", StringComparison.OrdinalIgnoreCase) || i.EndsWith(".vim", StringComparison.OrdinalIgnoreCase))
+            && !targets.Contains(i) && CallerScan.LinksTo(i, targets))];
+    }
+
+    private static IEnumerable<string> ClassMembers(string classPath)
+    {
+        try { return [.. (LvFileAudit.ReadXml(classPath).Members ?? []).Select(Path.GetFullPath)]; }
+        catch (Exception e) when (e is IOException or System.Xml.XmlException or InvalidDataException) { return []; }
+    }
+
+    private static JsonObject CallerReport(CallerScan.Result scan, IReadOnlyCollection<string>? amongItems = null)
     {
         static JsonArray Array(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
         var report = new JsonObject { ["found"] = Array(scan.InProject) };
+        if (amongItems is { Count: > 0 }) report["amongItems"] = Array(amongItems);
         if (scan.NotInProject.Count > 0)
         {
             report["notInProject"] = Array(scan.NotInProject);

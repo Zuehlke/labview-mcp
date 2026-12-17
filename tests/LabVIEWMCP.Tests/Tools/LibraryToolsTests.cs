@@ -370,6 +370,34 @@ public class LibraryToolsTests
     }
 
     /// <summary>
+    /// The Sprinkler build of 2026-12-17: the main VI was added in ONE call with the class it calls,
+    /// was taken to relink itself as an item, and came out eBad under `ok: true`. C.vi beside
+    /// Cls.lvclass is that shape, in either order.
+    /// </summary>
+    [Fact]
+    public void AVIItemThatCallsAClassItemOfTheSameCallIsACallerToo()
+    {
+        var root = CopyRelinkFixture();
+        try
+        {
+            string cls = Path.Combine(root, "Cls", "Cls.lvclass"), c = Path.Combine(root, "C.vi");
+            string a = Path.Combine(root, "A.vi"), b = Path.Combine(root, "B.vi");
+            Assert.Equal([c], LibraryTools.ItemCallersOfClasses([cls, c]));
+            Assert.Equal([c], LibraryTools.ItemCallersOfClasses([b, c, a, cls]));
+            // the outside scan still leaves every item out
+            var project = WriteProject(root, ["A.vi", "B.vi", "C.vi", "Cls\\Cls.lvclass"]);
+            Assert.Empty(LibraryTools.OutsideCallers(project, [cls, c]).InProject);
+
+            // no class item, or nothing calling it: LabVIEW finds a plain VI by its path
+            Assert.Empty(LibraryTools.ItemCallersOfClasses([a, b, c]));
+            Assert.Empty(LibraryTools.ItemCallersOfClasses([cls, a, b]));
+            // a member of the class itself relinks with it
+            Assert.Empty(LibraryTools.ItemCallersOfClasses([cls, Path.Combine(root, "Cls", "Touch.vi")]));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    /// <summary>
     /// The ATM build of 2026-12-11: a class's caller the project did NOT list (a Caraya test VI)
     /// was left broken by LabVIEW's route, and `ok: true` hid it. The plain VI's unlisted caller
     /// is not named: LabVIEW relinked such callers on load in the same build.

@@ -78,6 +78,26 @@ internal static class CallerScan
         return files;
     }
 
+    /// <summary>
+    /// Whether <paramref name="file"/> links to one of <paramref name="targets"/> BY PATH. The cheap
+    /// file-name test runs first. A file that cannot be read links to nothing.
+    /// </summary>
+    internal static bool LinksTo(string file, IReadOnlyCollection<string> targets)
+    {
+        var targetSet = targets.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            return targetSet.Select(Path.GetFileName).OfType<string>()
+                       .Distinct(StringComparer.OrdinalIgnoreCase).Any(n => ViFile.Links(file, n))
+                   && ViFile.LinkedPaths(file).Overlaps(targetSet);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException
+                                      or OverflowException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsOwner(string path) =>
         path.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase);
