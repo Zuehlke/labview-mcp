@@ -2069,9 +2069,11 @@ def internal_shift(o, dy, dx):
         pane = o.find("paneHierarchy")
         _shift_bounds(pane.find("docBounds"), dy, dx)
         for f in pane.find("zPlaneList"):
-            # a compensating move inside the pane's own frame: the field stays where it was on the
-            # panel, so its ABSOLUTE scale ends stay too
-            move_obj(f, dy, dx, scales=False)
+            # a compensating move inside the pane's own frame: the field stays where it was in its
+            # cluster, so its ABSOLUTE scale ends stay - and so does what it holds itself, whose
+            # frame counts from the cluster (_set_panel_frames). Moved along until 2026-12-17, the
+            # panel clean-up slid the content of every nested cluster by the distance it moved
+            _shift_bounds(f.find("bounds"), dy, dx)
     elif cls == "indArr" and o.find("ddo") is not None:
         internal_shift(o.find("ddo"), dy, dx)   # the element itself sits relative to the array
     elif cls == "typeDef" and typedef_body(o) is not None:
@@ -3573,9 +3575,13 @@ class Composer:
                     key = "const/stdRefNum/Refnum.%s" % tree.get("RefType")
                 if key is None:
                     raise Unsupported("no %s part for a %s refnum" % (prefix, tree.get("RefType")))
-            # the frameless element part is a ONE-dimensional array: a 2D array inside a container
-            # (a user event carrying a block of samples) takes a part of its own rank
-            if key is None and in_array and self.parts.get("arrelem/%s/%s" % (prefix, cls)) is not None                     and not (t == "Array" and len(tree.findall("Dimension")) > 1):
+            # AN ARRAY INSIDE A CONTAINER IS AN ORDINARY ARRAY, so it never takes an arrelem part:
+            # NI's own (1D Explorer.vi, Modal Analysis of a Plate.vi) is the top-level object of its
+            # type plus howGrow 240. The element parts there used to be for it were an array of
+            # strings whose inner <ddo> _ddo_of took for the array itself - a String on the panel
+            # with the array's type, Error 1057 on To More Specific Class (issue #257)
+            if key is None and in_array and t != "Array" \
+                    and self.parts.get("arrelem/%s/%s" % (prefix, cls)) is not None:
                 key = "arrelem/%s/%s" % (prefix, cls)
             if key is None:
                 # best part: same element kind and direction, then same element kind, then any
@@ -3603,6 +3609,11 @@ class Composer:
             if t == "Cluster":
                 dl = ddo.find("ddoList")
                 z = ddo.find("paneHierarchy/zPlaneList")
+                if prefix == "fpdco" and not in_array and ddo.find("paneHierarchy/docBounds") is not None:
+                    # where its document sits against the cluster, for _set_panel_frames
+                    own = lvheap.parse_bounds(ddo.findtext("bounds"))
+                    doc = lvheap.parse_bounds(ddo.findtext("paneHierarchy/docBounds"))
+                    ddo.set(self.PANEL_DOC, "%d,%d" % (doc[0] + own[0], doc[1] + own[1]))
                 # fields are stacked from where the donor's first field sat: a front-panel
                 # cluster's pane and a diagram constant's use different origins (measured
                 # (-31,-16) under origin (-4,-4) against (-222,-227) under (-241,-243))
@@ -3618,6 +3629,8 @@ class Composer:
                     child, _, h, cw = self.build_ddo(f, is_ind, prefix, "SL__arrayElement", in_array)
                     if prefix == "const" and in_array and child.get("class") == "stdNum":
                         cw = self._narrow_array_field(child)
+                    elif in_array and child.get("class") == "indArr":
+                        h, cw = self._nested_array_field(child, f, prefix)
                     place_obj(child, y, x0)
                     y += max(h, 14) + (0 if in_array else 4)
                     w = max(w, cw)
@@ -5265,6 +5278,19 @@ class Composer:
                 p.find("bounds").text = fb(box)
 
     ARRAY_FIELD_NUM_W = 13
+
+    def _nested_array_field(self, obj, tree, prefix):
+        """An array that is a field of an array's element cluster, as NI writes it: the ordinary
+        array object plus howGrow 240; in a constant its label is hidden and its index display
+        starts at x 0. Returns (height, width)."""
+        if obj.find("howGrow") is None:
+            hg = ET.Element("howGrow")
+            hg.text = "240"
+            flags = obj.find("objFlags")
+            obj.insert(0 if flags is None else list(obj).index(flags) + 1, hg)
+        if prefix == "const":
+            self._fit_field(obj, tree, None)
+        return lvheap.size_of(obj)
 
     def _narrow_array_field(self, obj):
         """A numeric field of a cluster-array constant at NI's 13 px (its converter: numLabel
@@ -16303,6 +16329,8 @@ class Composer:
         for heap in (self.bd, self.fp):
             parent = {c: p for p in heap.iter() for c in p}
             self._set_cluster_frames(heap, parent)
+            if heap is self.fp:
+                self._set_panel_frames(parent)
             for arr in [e for e in heap.iter() if e.get(ANCHOR_K) is not None]:
                 arr.attrib.pop(ANCHOR_K)
                 shown = int(arr.attrib.pop(SHOWN_K, "1"))
@@ -16382,6 +16410,48 @@ class Composer:
                     c.text = "(%d, %d)" % (-(frame[1] + kk[0]), -(frame[0] + kk[1]))
                     arr.insert(at + i, c)
 
+    PANEL_DOC = "_panel_doc"
+
+    def _set_panel_frames(self, parent):
+        """docBounds of every cluster INSIDE another object on the panel: the negated place of the
+        cluster in its frame. That frame is its own top-left, plus the array's for an array's
+        element, plus - inside an enclosing cluster - that cluster's frame and its pane's top-left.
+        An array's element carries exactly that, as NI's converter writes it; a cluster part cut
+        off the panel keeps the offset it had there (PANEL_DOC). The fields move with it. Left at
+        the donor's place, LabVIEW drew the cluster empty (2026-12-17)."""
+        frames = {}
+        for clus in [e for e in self.fp.iter() if e.get("class") == "stdClust"]:
+            off = clus.attrib.pop(self.PANEL_DOC, None)
+            pane = clus.find("paneHierarchy")
+            if pane is None or pane.find("docBounds") is None or clus.find("bounds") is None:
+                continue
+            t, l = lvheap.parse_bounds(clus.findtext("bounds"))[:2]
+            e, element, known = parent.get(clus), False, True
+            while e is not None and e not in frames:
+                cls = e.get("class")
+                if cls in ("indArr", "typeDef") and e.find("bounds") is not None:
+                    at, al = lvheap.parse_bounds(e.findtext("bounds"))[:2]
+                    t, l, element = t + at, l + al, element or cls == "indArr"
+                elif e.tag == "ddo" or cls in ("stdClust", "stdRefNum", "stdMeasureData") + COLLECTION_CLASSES:
+                    known = False       # inside another data object: no measured frame
+                    break
+                e = parent.get(e)
+            if not known:
+                continue
+            nested = e is not None
+            if nested:
+                pt, pl = lvheap.parse_bounds(e.findtext("paneHierarchy/bounds"))[:2]
+                t, l = t + frames[e][0] + pt, l + frames[e][1] + pl
+            frames[clus] = (t, l)
+            if not nested and not element:
+                continue                # on the panel itself: its part's own frame, moved with it
+            oy, ox = (int(x) for x in off.split(",")) if off else (0, 0)
+            dt, dl = lvheap.parse_bounds(pane.findtext("docBounds"))[:2]
+            dy, dx = oy - t - dt, ox - l - dl
+            _shift_bounds(pane.find("docBounds"), dy, dx)
+            for f in pane.find("zPlaneList"):
+                _shift_bounds(f.find("bounds"), dy, dx)
+
     def _set_cluster_frames(self, heap, parent):
         """A cluster CONSTANT's docBounds and pane origin, now that every position is final.
         docBounds is the NEGATED place of the cluster in the frame that draws it - its absolute
@@ -16443,8 +16513,14 @@ class Composer:
                 for s in f.iter("savedSize"):
                     _shift_bounds(s, dy, dx)
             for s in clus.findall("savedSize"):
-                # ...and so is the cluster's own, which NI writes equal to docBounds
-                _shift_bounds(s, dy, dx)
+                # ...and so is the cluster's own, which NI writes equal to docBounds' corner: set,
+                # not shifted - the parts' own values were not (2026-12-17). One WITH a size is the
+                # expanded box of a cluster shown as an icon, and keeps it
+                st, sl, sb, sr = lvheap.parse_bounds(s.text)
+                if (st, sl) == (sb, sr):
+                    s.text = lvheap.fmt_bounds((dt + dy, dl + dx, dt + dy, dl + dx))
+                else:
+                    _shift_bounds(s, dy, dx)
             dt, dl = dt + dy, dl + dx
             pt, pl, pbt, pr = lvheap.parse_bounds(pane.findtext("bounds"))
             oh = dl - pl - (pr - pl + 6) // 2

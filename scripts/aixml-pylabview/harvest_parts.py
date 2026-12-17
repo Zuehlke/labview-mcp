@@ -358,6 +358,8 @@ class Harvester:
             self.save("arrelem", "arrelem/%s/%s" % (where, el.get("class")), source, el, resolve_types(b, el))
             if el.get("class") == "stdClust":
                 for f in el.find("paneHierarchy/zPlaneList"):
+                    if f.get("class") == "indArr":
+                        continue    # an array in there is an ordinary array (build_ddo, issue #257)
                     self.save("arrelem", "arrelem/%s/%s" % (where, f.get("class")), source, f,
                               resolve_types(b, f))
 
