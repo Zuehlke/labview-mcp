@@ -5074,6 +5074,68 @@ so a truncated export still counts; an empty file too). Refused with nothing tou
 `outputPath` only as a NEW local file (`outputExists`); `--dump-schema <file>` still writes over its
 earlier dump, because a person typed that path.
 
+## An array inside an array's element cluster came out a String (fixed 2026-12-17, issue #257)
+
+**Symptom.** `array{cluster{double.x,array{double}.Temps}}` ran and held the right data, but VI Server
+read the class of `Temps` on the panel as `String`, and `To More Specific Class` to `LV.Array`
+answered Error 1057. Reproduced on LabVIEW 2026 with the report's own AIXML: 2 arrays and 2 strings
+on a panel that has 4 arrays. A CONSTANT of the type had the same fault (no second `ArrayConstant`).
+
+**Cause.** Inside an array, `build_ddo` took the part `arrelem/<fpdco|const>/indArr`, a nested array
+of strings. Its root IS the array and its `<ddo>` child the element, and `_ddo_of` answers a `<ddo>`
+child first - so the element was typed and labelled as the array, and the array itself was dropped.
+The `const` part was two-dimensional besides.
+
+**Fix.** NI's own files show no special object there. The nested arrays of `1D Explorer.vi` and
+`Modal Analysis of a Plate.vi` are the ordinary array object of their type plus `howGrow` 240, in a
+constant with no label or a hidden one. So a nested array now takes the same part as a top-level
+array of its type and rank (`_nested_array_field`), and the two `arrelem` parts are gone; the
+harvester no longer cuts them. A refnum control whose data type is an array (a user event, a
+notifier) takes that route too.
+
+**Measured in LabVIEW 2026**, control, indicator and constant: elements of double, string, Boolean,
+int32 and path, a 2D array, and a cluster array inside a cluster array. All executable; every nested
+array answers `Array` and casts; a constant `[[[1,[1.5,2.5]],[2,[3.5]]],true]` reads back unchanged;
+the constants draw clean. `ComposerNestedArrayTests` holds the shape. Right as well: typedefs of the type (file route, and a strict one
+through LabVIEW), a class with such a typedef field and its accessors, and a Message Maker class, whose
+private data NI copies from the method's panel - the report's own case. Not loaded in an older LabVIEW
+(the report is from 2020 SP1).
+
+### A cluster inside another panel object was drawn empty (fixed the same day)
+
+Found beside it, older than it, and with no nested array needed: LabVIEW (Print.VI To HTML) drew
+the element of an `array{cluster{double.x,string.s}}` control empty, and so a cluster that is a
+field of a cluster. The values were right, so no run showed it.
+
+**Rule.** The `docBounds` of a panel cluster's pane is the negated place of the cluster in its frame:
+its own top-left; plus the array's for an array's element; plus, inside another cluster, that
+cluster's frame and its pane's top-left. The absolute place on the panel is NOT it for a field,
+whose bounds count from the enclosing cluster. Both cluster-array donors obey it, (-159, -61) for
+an element at (19, 45) in an array at (140, 16). A composed element is built from another part and
+kept THAT part's place: (-258, -456) where (-35, -61) was right. The indicator drew only because its
+donor happened to be the one the element part was cut from. `_set_panel_frames` sets it once every
+place is final; a plain cluster part keeps the offset its donor had, (46, -9).
+
+**The panel clean-up** (`pylv-arrange-panel.py`, through `internal_shift`) slid the content of every
+nested cluster by the distance the outer object moved: the compensating move of a field moved the
+frames inside it as well. It now moves the field's bounds alone. On the DIAGRAM that changed no
+place; a cluster constant's `savedSize` is set to its `docBounds` corner, as NI writes it, unless it holds the expanded box of a cluster shown as an icon.
+
+**Two more, found by a test project that shows every case with data in it** (`C:\Temp\NestedArrays_257`,
+the same day) - the probes before it were empty or never laid out:
+
+- A cluster-ARRAY constant lost its inner arrays to the diagram layout. `lvbd_layout_write.py` moved
+  `nRC`/`oRC` of every array in a constant; one that is a field of a cluster counts them from the
+  cluster and keeps them.
+- `error in` lay on top of a tall cluster array after the panel clean-up. The array's own parts (cell,
+  scroll bars, frame) stayed at the donor's size, and the clean-up sizes an object by its parts.
+  `_fit_panel_array` moves them with the element.
+
+**Measured in LabVIEW 2026**, composed and after the clean-up: element clusters, clusters three deep,
+cluster arrays in clusters in cluster arrays, error clusters in an array and in a cluster beside a
+map - all drawn in place. A VI composed before this keeps its empty clusters until it is composed
+again. Not measured: a cluster inside a refnum control (left as it was).
+
 ## Where NI's gRPC interface comes from
 
 `labview_grpc_server.dll`, shipped in the `lvai` LVAddon, is NI's open-source

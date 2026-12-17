@@ -130,6 +130,33 @@ class Writer(unittest.TestCase):
         self.assertGreaterEqual(moved, 2, "the plan moves the cluster constants; the test proves nothing otherwise")
 
 
+class NestedArrays(unittest.TestCase):
+    """An array constant's nRC/oRC follow it over the diagram; those of an array that is a FIELD of
+    its element cluster count from the cluster and stay. Moved along, LabVIEW drew a cluster-array
+    constant with no inner array at all (the test project of issue #257, 2026-12-17)."""
+
+    HEAP = """<ddo class="indArr"><bounds>(102, 40, 177, 194)</bounds>
+      <ddo class="stdClust"><bounds>(3, 35, 72, 93)</bounds><paneHierarchy class="pane">
+        <origin>(-107, -142)</origin><docBounds>(-105, -75, -105, -75)</docBounds>
+        <zPlaneList><SL__arrayElement class="indArr"><bounds>(-88, -75, -65, -24)</bounds>
+          <nRC>(-28, -31)</nRC><oRC>(-28, -31)</oRC></SL__arrayElement></zPlaneList>
+      </paneHierarchy></ddo><nRC>(-116, -139)</nRC><oRC>(-117, -139)</oRC></ddo>"""
+
+    def test_only_the_outer_arrays_anchor_moves(self):
+        import lvbd_layout_write as lw
+        root = ET.fromstring(self.HEAP)
+        w = lw.Writer(lw.Heap(root), {"objects": []})
+        w.object({"o": [40, 102, 154, 75], "n": [100, 76, 154, 75]}, root, "bounds", "0", (0, 0), (0, 0), 0)
+        inner = root.find("ddo/paneHierarchy/zPlaneList/SL__arrayElement")
+        edits = {(id(e), tag): r for e, tag, r in w.edits}
+        self.assertEqual([76, 100, 151, 254], edits[(id(root), "bounds")])
+        self.assertEqual([-176, -113], edits[(id(root), "nRC")])
+        self.assertEqual([-177, -113], edits[(id(root), "oRC")])
+        self.assertEqual([-62, -135, -39, -84], edits[(id(inner), "bounds")])
+        self.assertNotIn((id(inner), "nRC"), edits)
+        self.assertNotIn((id(inner), "oRC"), edits)
+
+
 class Wires(unittest.TestCase):
     def lines(self, heap):
         root = ET.parse(heap).getroot()
@@ -249,7 +276,7 @@ def overlap(p, q, r, s):
 
 if __name__ == "__main__":
     suite = unittest.TestSuite()
-    for case in (Writer, Wires):
+    for case in (Writer, NestedArrays, Wires):
         suite.addTests(unittest.TestLoader().loadTestsFromTestCase(case))
     try:
         result = unittest.TextTestRunner(verbosity=2).run(suite)

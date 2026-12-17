@@ -177,12 +177,19 @@ class Writer:
                 if d is not None and d.find("termBounds") is not None:
                     b = rect(d, "termBounds")
                     self.edits.append((d, "termBounds", [b[0] + dy, b[1] + dx, b[2] + dy, b[3] + dx]))
-        # an array constant (also one inside a cluster constant) keeps two more points, in the
-        # top-level diagram's coordinates and negated: left where they were, LabVIEW drew the
-        # constant 5000 px away (measured 2026-12-03)
+        # an array constant keeps two more points, in the top-level diagram's coordinates and
+        # negated: left where they were, LabVIEW drew the constant 5000 px away (measured
+        # 2026-12-03). One that is a FIELD of a cluster counts them from the cluster and keeps them:
+        # moved along, as this did until 2026-12-17, LabVIEW drew no inner array of a cluster-array
+        # constant at all (NI's 1D Explorer.vi carries (-28, -15) there whatever its constant's place)
         ax, ay = new_abs[0] - old_abs[0], new_abs[1] - old_abs[1]
         if (ax or ay) and not structure:
-            for sub in e.iter():
+            def on_diagram(x):
+                yield x
+                for c in x:
+                    if c.tag != "paneHierarchy":
+                        yield from on_diagram(c)
+            for sub in on_diagram(e):
                 for extra in ("nRC", "oRC"):
                     if sub.find(extra) is not None:
                         v = rect(sub, extra)
