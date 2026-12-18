@@ -258,6 +258,15 @@ Tests: `CtlFileRouteTests` (Fuse and Silver over the fixture `restyle-ctl\Classi
 route, diagram and save version unchanged, no foreign colour, Silver's images carried; the answer
 merged from both routes). Not checked: LabVIEW 2020 (not installed).
 
+**Re-checked after a client restart** (2026-12-18, `C:\Temp\Issue259`, the issue's probe): two
+projects, one pinned to save version 20.0 as the reporter's files were. Fuse and Silver each built
+by `lvai_generate_vis controlStyle` and restyled from a classic copy by `lvai_replace_controls
+controlStyle`: 8 VIs, all executable, every control on the file route with `foreignColours` empty,
+the pinned VIs still 20.0 files and the others 26.3 (read from the `vers` resource), and a run
+passed every value through unchanged (error cluster `[true,7,probe]`, DBL 42.5, Boolean, string,
+path, enum `Fast`). The panels side by side with the palette drop (`Images\Overview.png` there)
+match in colours, alignment, sizes, the error clusters' layout and the labels.
+
 **The styles.** `controlStyle` names a PALETTE - a folder of `.ctl` files:
 
 - `"fuse"` (`nxg`): `vi.lib\NXG_controls`; `"silver"`: `vi.lib\silver_ctls` - the same sub-folders and
