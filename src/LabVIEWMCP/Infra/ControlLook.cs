@@ -525,7 +525,27 @@ internal static class ControlLook
                     : $"{distinctive.Count(coloursAfter.Contains)}/{distinctive.Count}";
             }
         }
+        // WHAT THE CONTROL KEPT OF ITS OWN LOOK: the colours it is drawn in that its .ctl does not
+        // carry. `lookColoursArrived` saw only that the .ctl's colours came; Replace keeping an NXG
+        // indicator's classic grey fill (D2D2D2) passed it (issue #259, measured 2026-12-18)
+        var controlsDone = results.OfType<JsonObject>()
+            .Where(e => e["control"] is not null && e["replaced"]?.GetValue<bool>() == true && e["arrayElement"] is null)
+            .Select(e => (e["control"]!.GetValue<string>(), e["ctl"]!.GetValue<string>())).ToList();
+        var foreign = controlsDone.Count == 0 ? null
+            : await CtlFileReplace.ForeignColoursAsync(setup, full, controlsDone, timeoutSeconds, ct);
+        var withForeign = 0;
+        foreach (var entry in results.OfType<JsonObject>())
+            if (entry["control"]?.GetValue<string>() is { } label && foreign?.GetValueOrDefault(label) is { } left)
+            {
+                entry["foreignColours"] = new JsonArray([.. left.Select(c => (JsonNode)c)]);
+                if (left.Count > 0) withForeign++;
+            }
         step["replacements"] = results;
+        if (withForeign > 0)
+            step["foreignColoursNote"] = $"{withForeign} replaced control(s) still draw in colours their .ctl does not carry " +
+                                         "(`foreignColours`): LabVIEW's Replace keeps the replaced control's own colours, sizes " +
+                                         "and text modes where the .ctl does not set them. lvai_replace_controls builds the " +
+                                         "control from its .ctl in the file instead (route \"file\", the default).";
         if (typesBefore is null || typesAfter is null)
             step["typesNotRead"] = "The pylabview reader could not read the VI, so `typeKept` was not measured.";
         if (!compiledBefore && BulkTools.ContainsCompiledCode(full))

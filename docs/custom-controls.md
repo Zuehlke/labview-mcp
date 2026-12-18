@@ -46,13 +46,18 @@ CONTENT of its own (an array's element, a cluster's fields, a graph's plots).
   type, `Stop Button` for a Boolean control labelled `stop`. Arrays, clusters, refnums and
   terminals with a `style` other than `latched` are left alone and listed under `skipped`. An
   explicit `ctl` wins.
-- **`lvai_replace_controls`** for a VI that exists: `replacementsJson` and/or `controlStyle`.
+- **`lvai_replace_controls`** for a VI that exists: `replacementsJson` and/or `controlStyle` - built
+  in the file from each `.ctl` since 2026-12-18 ("Existing VIs: the .ctl built into the file" below);
+  `{LV.Control} Replace` only for what that route does not take.
 
 **Verification - what CAN be checked for a custom control** (step `controlLook`, and the tool's
 answer): the helper's error per control; `typeKept` - the type of every replaced control read by
 the pylabview reader before and after, a change refused; `lookColoursArrived` - the `.ctl`'s
 colours that the VI did not have before, counted in the saved panel
 (`scripts\aixml-pylabview\panel_colours.py`). Compiled code a LabVIEW save brought in is stripped.
+Since 2026-12-18 also `foreignColours` per control (`panel_colours.py --controls`): the colours the
+replaced control is drawn in that its `.ctl` does not carry - what Replace left of the old look.
+`lookColoursArrived` alone passed an NXG indicator left classic grey (issue #259).
 
 ## Checked live through the server (2026-11-19, after the client restart)
 
@@ -202,9 +207,56 @@ the folder `vi.lib\silver_ctls` - all twelve terminals built from the `.ctl` (`l
 every VI executable, run with the inputs coming out unchanged (int32 and double, enum by name, path,
 error cluster). Read from the saved files: String 72 x 42, File Path Control 153 x 43, Enum 72 x 42,
 Error Out 180 x 162 - each exactly its `.ctl`'s object; the panel's colours are the `.ctl` files'
-plus the panel background (`ControlStyleTests`). **Not checked:** a picture of the panel side by side
-with a palette drop, as the issue's screenshots; LabVIEW 2020's own load of such a VI (only 2026 is
-installed here); an existing VI's controls (`lvai_replace_controls` still replaces).
+plus the panel background (`ControlStyleTests`).
+
+**Side by side with a palette drop, as the issue's screenshots** (2026-12-18, project
+`C:\Temp\ControlStyles259`): the same `.ctl` files dropped by LabVIEW itself (`New VI Object` with
+`path`, then `Save.Instrument`) and both panels written with `FP.Get Image`. Fuse, Silver and the
+folder style each matched the drop control for control - indicator fill, right-aligned numerics,
+string and path widths, the error clusters' field layout with `code` inside the frame, the Push
+Button's `Button` text - with the AIXML's labels kept (`Boolean`, `Path`). One difference, Silver's
+own: it has no File Path Indicator, so `Path Out` is the control flipped and keeps its browse button.
+
+**Not checked:** LabVIEW 2020's own load of such a VI (only 2026 is installed here).
+
+## Existing VIs: the .ctl built into the file (issue #259, 2026-12-18)
+
+**Measured first, with `route: "labview"`** - `{LV.Control} Replace` over the same probe composed
+classic, `controlStyle: "fuse"`, LabVIEW 2026: the panel looked like the issue's left column, and
+the replaced ddo against the `.ctl`-built one differed in the fills (`D2D2D2`/`FAFAFA` kept for
+`E8EBED`/`FFFFFF`), the widths (String Out 100 px for 72), the label's and the number's text modes
+(left-aligned) and the part sizes. Nine of twelve controls kept colours their `.ctl` does not carry
+(`foreignColours`, `7586A0`, `D2D2D2`, `FAFAFA`), and Replace RENAMED two controls on 2026 too:
+`Boolean` came back as `Button`, `Path` as `File Path` (`typeKept: false`, the type read by label) -
+the label loss the issue reported for 2020.
+
+**The file route** (`scripts\pylv-restyle-control.py`, `CtlFileReplace`, the default of
+`lvai_replace_controls` for `.ctl` entries and `controlStyle`): the control's ddo is built anew by
+the composer's own route for `ctl=` (`custom_control_parts` + `build_ddo` with the `.ctl`'s part
+as the class), in the extracted VI, with no LabVIEW. Kept: the wrapper (uid, flags, pane slot,
+default data - the block diagram is not touched), the ddo's uid, its top-left corner on the panel
+(moved with `place_obj`, which moves a cluster's pane and fields with it - its bounds alone moved,
+LabVIEW drew error in/out's fields outside the frame), the label text, description and caption.
+Every type the new object names is mapped onto a heap type the OLD object named, by its labelled
+tree: the type table is unchanged, and a type the file does not hold refuses the control
+(`typeNotInFile`) rather than adding one. Images the `.ctl` embeds come along under free indices
+in DSIM/MNGI, as the composer writes them: without them every Silver numeric, path, enum and error
+cluster made the panel unloadable (`1013`, "front panel could not be loaded"). PICC and STR needs
+are refused. The rebuilt file is checked before it replaces the VI: block diagram and type table
+byte-identical, every replaced control's `foreignColours` empty; a backup is kept.
+
+Refused to LabVIEW's Replace (`fileRouteSkipped`, `route: "mixed"`): a typedef instance, a typedef
+`.ctl` (its binding is `lvai_bind_pane_typedef`'s), a constant, an array element, an object the
+composer cannot build for the type, a VI LabVIEW holds. `route: "file"` refuses them instead,
+`route: "labview"` takes Replace for every control.
+
+**Measured** (LabVIEW 2026, `C:\Temp\ControlStyles259`): the classic probe with `controlStyle`
+`fuse` and `silver` through the built exe - twelve of twelve controls on the file route, 2.4 s and
+2.6 s, `foreignColours` empty everywhere, both VIs executable; the panels, written with
+`FP.Get Image`, match the palette drop control for control, labels `Boolean` and `Path` kept.
+Tests: `CtlFileRouteTests` (Fuse and Silver over the fixture `restyle-ctl\Classic Probe.vi`: file
+route, diagram and save version unchanged, no foreign colour, Silver's images carried; the answer
+merged from both routes). Not checked: LabVIEW 2020 (not installed).
 
 **The styles.** `controlStyle` names a PALETTE - a folder of `.ctl` files:
 

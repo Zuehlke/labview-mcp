@@ -358,8 +358,11 @@ control - changes no behaviour. ONE call to `lvai_replace_controls`: `controlSty
 `"silver"`, or the palette's folder of `.ctl` files) for every control the palette has a type for, or `replacementsJson` `[{"control":"<label>","ctl":"<path>"}]` (absolute,
 or relative to the LabVIEW folder: `vi.lib\NXG_controls\...`). The NXG controls are NOT typedefs:
 never bind them with `lvai_bind_pane_typedef` - it looks for a typedef link and answers
-`verified: false`. Read `typeKept` (false = the `.ctl` changed the control's type; arrays do) and
-`skipped` (arrays, clusters and styled controls keep LabVIEW's look), then `lvai_exec_state`.
+`verified: false`. Each control is BUILT IN THE FILE from its `.ctl` (`route: "file"`, no LabVIEW,
+as a palette drop builds it); a typedef, a constant or a VI LabVIEW holds goes to LabVIEW's Replace
+(`fileRouteSkipped`). Read `typeKept`, `foreignColours` (colours not from the `.ctl`: what a Replace
+left of the old look - empty on the file route) and `skipped` (arrays, clusters and styled controls
+keep their look), then `lvai_exec_state`.
 Close any project holding the VI first. docs/custom-controls.md.
 
 A Boolean or ring that should be ANOTHER PALETTE OBJECT of its kind ("make Power a slide switch",

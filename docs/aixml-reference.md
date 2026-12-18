@@ -2978,7 +2978,8 @@ kept the classic control's colours and layout. `controlStyle` on `lvai_generate_
 files (absolute, or relative to the LabVIEW folder, vi.lib or user.lib - a vendor palette or one's
 own: its files are read for type, object class and direction, `ctl_catalogue.py`, cached);
 `"modern"`/`"default"` is LabVIEW's own; `"system"` and `"classic"` are refused (built-in objects,
-no `.ctl`). `lvai_replace_controls` takes the same styles for a VI that exists (Replace). Measured 2026-11-19 on
+no `.ctl`). `lvai_replace_controls` takes the same styles for a VI that exists - built in the file from each `.ctl`
+since 2026-12-18, Replace only for what that route refuses (docs/custom-controls.md). Measured 2026-11-19 on
 LabVIEW 2026: `{LV.Control} Replace` keeps label, data type (an int32 stays I32 against the NXG
 numeric, a DBL), direction, pane slot, enum items, latch and default value, and the NXG colours
 arrive in the saved panel - EXCEPT for arrays, whose element comes from the `.ctl`
