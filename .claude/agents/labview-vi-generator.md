@@ -520,12 +520,15 @@ instance's `Call` with `instance` and `adapt="true"`. NI Vision's `.llb` VIs hav
 `target="IMAQ Create"`. **To SHOW an IMAQ image on the panel** give its control or indicator
 `style="Image Display"` (type `ref{GenClassTagFlatten.IMAQImage.IMAQImage}`, pylabview backend);
 `lvai_generate_vi` places NI Vision's Image Display (step `imageDisplay`). Draw boxes and text
-into the image with the IMAQ Overlay VIs - never a 2D Picture as a stand-in. **FUSE DESIGN SYSTEM / NXG
-controls** (the user asks for Fuse, NXG style, or a named custom `.ctl`): pass `controlStyle:
-"fuse"` to `lvai_generate_vi` - every terminal is replaced from `vi.lib\NXG_controls` by type and
-direction (step `controlLook`; arrays and clusters keep LabVIEW's look, listed under `skipped`) -
-or put `ctl="<path to .ctl>"` on one Control/Indicator. Never hand-write the replacement and never
-bind an NXG control as a typedef: they are plain custom controls. Read `controlLook`'s `typeKept`.
+into the image with the IMAQ Overlay VIs - never a 2D Picture as a stand-in. **A CONTROL PALETTE
+/ STYLE** (the user asks for Fuse, NXG, Silver, a vendor's palette or a named custom `.ctl`): pass
+`controlStyle` to `lvai_generate_vi` - `"fuse"`, `"silver"`, or the path of the palette's FOLDER of
+`.ctl` files - and every terminal is built from that palette's control by type and direction
+(step `customControlsComposed`; what it could not build is under `leftToReplace` and replaced in
+`controlLook`; arrays and clusters without a `.ctl` of exactly their type keep LabVIEW's look,
+listed under `skipped`) - or put `ctl="<path to .ctl>"` on one Control/Indicator. "system" and
+"classic" are refused: report that to the user, never substitute another style. Never hand-write
+the replacement and never bind a palette control as a typedef: they are plain custom controls.
 
 ### Phase 3 — Take the template
 

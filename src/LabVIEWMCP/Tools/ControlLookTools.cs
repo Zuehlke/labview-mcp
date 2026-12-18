@@ -22,18 +22,21 @@ internal sealed class ControlLookTools(LvaiConnection connection)
     [Description("""
         Edit: replaces front-panel controls of an EXISTING VI with a CUSTOM CONTROL (.ctl) - also
         one that is NOT a typedef, such as the Fuse Design System's vi.lib\NXG_controls - and saves
-        the VI in place, no regeneration. Each control is found by its LABEL and replaced through
-        {LV.Control} Replace, which keeps label, data type, connector-pane slot, wiring and default
-        value (measured on numerics, Booleans, strings, enums and error clusters). Name them in
-        replacementsJson, or pass controlStyle "fuse" for every control the palette has a type
-        for. Verified from the FILE: `typeKept` per control (pylabview reader before and after) and
-        `lookColoursArrived` (the .ctl's own colours found in the saved panel). A label the panel
-        lacks is reported per control. A PALETTE LOOK of the control's own class - a Push Button
-        made a Vertical Slide Switch, a Round LED a Square LED - is a `look` entry instead: for a
-        Boolean written into the FILE with no LabVIEW (save version kept, diagram and types
-        byte-identical, as LabVIEW's Replace saves it); a ring, or a VI LabVIEW holds, through
-        LabVIEW (`fileRouteSkipped`). For a VI you are generating, pass controlStyle, ctl= or look=
-        to lvai_generate_vi instead. Close any project holding the VI first.
+        the VI in place, no regeneration. Each control is found by its LABEL. By default it is BUILT
+        IN THE FILE from the .ctl's own front-panel object, with no LabVIEW: colours, sizes, text
+        modes and a cluster's layout as a palette drop gives them; label, type, pane slot, default,
+        wiring and save version kept, block diagram and type table checked unchanged (route
+        "file"). A typedef instance or .ctl, a constant, an array element, an object the file
+        route cannot build, or a VI LabVIEW holds goes to {LV.Control} Replace (route "labview",
+        `fileRouteSkipped` says why) - which keeps the old control's own colours, sizes and text
+        modes. Name the controls in replacementsJson, or pass a controlStyle ("fuse", "silver", or
+        a folder of .ctl files) for every control the palette has a type for. Verified from the
+        FILE per control: `typeKept`, and `foreignColours` - colours it is drawn in that its .ctl
+        does not carry, empty when the look is the .ctl's. A PALETTE LOOK of the control's own
+        class - a Push Button made a Vertical Slide Switch, a Round LED a Square LED - is a `look`
+        entry instead: for a Boolean written into the FILE as LabVIEW's Replace saves it; a ring,
+        or a VI LabVIEW holds, through LabVIEW. For a VI you are generating, pass controlStyle,
+        ctl= or look= to lvai_generate_vi instead. Close any project holding the VI first.
         """)]
     public async Task<string> ReplaceControlsAsync(
         [Description(@"Absolute path to the .vi - it is saved in place")] string viPath,
@@ -57,7 +60,7 @@ internal sealed class ControlLookTools(LvaiConnection connection)
             if (!File.Exists(vi))
                 return Json.Error("fileNotFound", $"No VI at '{vi}'.", new { viPath });
             if (string.IsNullOrWhiteSpace(replacementsJson) && string.IsNullOrWhiteSpace(controlStyle))
-                return Json.Error("badArguments", "Name the controls in replacementsJson, or pass controlStyle \"fuse\".");
+                return Json.Error("badArguments", "Name the controls in replacementsJson, or pass a controlStyle (\"fuse\", \"silver\" or a folder of .ctl files).");
             var root = LabViewContext.Resolve(vi).Root;
             var routeKey = route?.Trim().ToLowerInvariant();
             if (routeKey is not (null or "" or "file" or "labview"))
@@ -73,8 +76,6 @@ internal sealed class ControlLookTools(LvaiConnection connection)
                 wanted.AddRange(parsed);
                 looks.AddRange(parsedLooks);
             }
-            if (routeKey is not null && looks.Count == 0)
-                return Json.Error("badArguments", "route applies to `look` entries only; a .ctl replacement always runs through LabVIEW.");
 
             var skipped = new List<JsonObject>();
             if (!string.IsNullOrWhiteSpace(controlStyle))
@@ -96,7 +97,14 @@ internal sealed class ControlLookTools(LvaiConnection connection)
                 {
                     try { File.Delete(export); } catch (IOException) { }
                 }
-                var plan = ControlLook.Rewrite(text, controlStyle, root);
+                IReadOnlyList<ControlLook.CtlEntry>? catalogue = null;
+                if (ControlLook.ResolveStyle(controlStyle, root) is ({ Suffix: null } folderStyle, null))
+                {
+                    var (entries, problem) = await ControlLook.CatalogueAsync(folderStyle.Folder, timeoutSeconds, ct);
+                    if (entries is null) return Json.Error("controlLookRefused", problem!);
+                    catalogue = entries;
+                }
+                var plan = ControlLook.Rewrite(text, controlStyle, root, catalogue: catalogue);
                 if (plan.Refusal is not null) return Json.Error("controlLookRefused", plan.Refusal);
                 bool Named(string? l) => wanted.Any(w => w.Label == l) || looks.Any(k => k.Label == l);
                 wanted.AddRange(plan.Replacements.Where(r => !Named(r.Label)));
@@ -115,7 +123,20 @@ internal sealed class ControlLookTools(LvaiConnection connection)
                 lookStep["note"] = LookNote(lookStep);
                 return Json.Document(lookStep);
             }
-            var step = await ControlLook.RunAsync(connection, vi, BackendRoute.Current, wanted, timeoutSeconds, ct);
+            // THE .ctl FILE ROUTE FIRST (issue #259): each control built anew from its .ctl's object in
+            // the file, as a palette drop builds it; LabVIEW's Replace only for what it refuses
+            var byFile = routeKey == "labview" || wanted.Count == 0 ? null
+                : await CtlFileReplace.RunAsync(connection, vi, wanted, timeoutSeconds, ct);
+            var byLabview = byFile is null ? wanted
+                : routeKey == "file" ? []
+                : [.. byFile.ToLabview.Select(t => t.Replacement)];
+            var step = await ControlLook.RunAsync(connection, vi, BackendRoute.Current, byLabview, timeoutSeconds, ct);
+            if (byFile is not null) MergeFileRoute(step, byFile, routeKey == "file");
+            else if (step["replacements"] is JsonArray viaLabview)
+            {
+                foreach (var r in viaLabview.OfType<JsonObject>()) r["route"] = "labview";
+                step["route"] = "labview";
+            }
             if (skipped.Count > 0) step["skipped"] = new JsonArray([.. skipped.Select(s => (JsonNode)s)]);
             step.Remove("step");
             step["viPath"] = vi;
@@ -127,6 +148,51 @@ internal sealed class ControlLookTools(LvaiConnection connection)
             }
             return Json.Document(step);
         }));
+
+    /// <summary>The file route's results into the `controlLook` step: its replacements first, what went
+    /// to LabVIEW under `fileRouteSkipped` (or refused, with route "file"), `ok` and the note over both.</summary>
+    internal static void MergeFileRoute(JsonObject step, CtlFileReplace.Outcome byFile, bool fileOnly)
+    {
+        var labview = step["replacements"] as JsonArray ?? [];
+        step.Remove("replacements");
+        foreach (var r in labview.OfType<JsonObject>()) r["route"] = "labview";
+        var all = new JsonArray([.. byFile.Results.Select(r => r.DeepClone())]);
+        if (fileOnly)
+            foreach (var (r, kind, detail) in byFile.ToLabview)
+                all.Add(new JsonObject
+                {
+                    ["control"] = r.Label, ["ctl"] = r.Ctl, ["origin"] = r.Origin, ["replaced"] = false,
+                    ["route"] = "file", ["refused"] = kind, ["detail"] = detail,
+                });
+        foreach (var r in labview.OfType<JsonObject>()) all.Add(r.DeepClone());
+        step["replacements"] = all;
+        if (!fileOnly && byFile.ToLabview.Count > 0)
+            step["fileRouteSkipped"] = new JsonArray([.. byFile.ToLabview.Select(t => (JsonNode)new JsonObject
+            {
+                ["control"] = t.Replacement.Label, ["kind"] = t.Kind, ["detail"] = t.Detail,
+            })]);
+        if (byFile.Backup is not null) step["backupPath"] = byFile.Backup;
+        var notReplaced = all.OfType<JsonObject>().Count(r => r["replaced"]?.GetValue<bool>() != true);
+        var foreign = all.OfType<JsonObject>().Count(r => r["foreignColours"] is JsonArray { Count: > 0 });
+        var typeChanged = all.OfType<JsonObject>().Count(r => r["typeKept"]?.GetValue<bool>() == false);
+        var routes = all.OfType<JsonObject>().Select(r => r["route"]?.GetValue<string>()).Distinct().ToList();
+        step["route"] = routes.Count == 1 ? routes[0] : "mixed";
+        step["ok"] = notReplaced == 0 && typeChanged == 0 && step["ok"]?.GetValue<bool>() == true;
+        var fileCount = byFile.Results.Count(r => r["replaced"]?.GetValue<bool>() == true);
+        var parts = new List<string>();
+        if (fileCount > 0)
+            parts.Add($"{fileCount} control(s) built from their .ctl's own object IN THE FILE, as a palette drop builds them - " +
+                      "colours, sizes, text modes and a cluster's layout the .ctl's, label, type, pane slot, default and " +
+                      "wiring kept, no LabVIEW save (route \"file\"; the block diagram and type table checked unchanged)");
+        if (labview.Count > 0)
+            parts.Add($"{labview.Count} through LabVIEW's {{LV.Control}} Replace (route \"labview\"; `fileRouteSkipped` says why) - " +
+                      "Replace keeps the replaced control's own colours, sizes and text modes where the .ctl does not set them: " +
+                      "`foreignColours` lists the colours left that the .ctl does not carry");
+        if (notReplaced > 0) parts.Add($"{notReplaced} NOT replaced - read `replacements`");
+        if (foreign > 0) parts.Add($"{foreign} replaced control(s) still draw in colours not from their .ctl (`foreignColours`)");
+        if (typeChanged > 0) parts.Add($"{typeChanged} CHANGED DATA TYPE (`typeKept: false`)");
+        step["note"] = string.Join(". ", parts) + ".";
+    }
 
     /// <summary>replacementsJson -> .ctl replacements (every .ctl resolved) and palette looks; or why not.</summary>
     internal static (List<ControlLook.Replacement> Replacements, List<PaletteLookReplace.Look> Looks, string? Problem) Parse(

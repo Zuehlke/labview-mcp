@@ -27,10 +27,11 @@ internal static class PaletteLookReplace
     internal sealed record Look(string Label, string Name, string Class, int StyleId);
 
     internal const string RouteParameterDescription = """
-        For `look` entries only. Omit it: the FILE route for a Boolean (no LabVIEW, save version
-        kept, as LabVIEW's Replace saves it); a ring, or a VI LabVIEW holds, goes through LabVIEW
-        and `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
-        "labview": {LV.Control} Replace with the style id, then saved by LabVIEW
+        Omit it: the FILE route - a .ctl entry built from the .ctl's own object, a Boolean `look`
+        written as LabVIEW's Replace saves it; no LabVIEW, save version kept - and LabVIEW for what
+        it does not take (a ring look, a typedef, a VI LabVIEW holds; `fileRouteSkipped` says why).
+        "file": that route only, refused where it does not fit. "labview": {LV.Control} Replace
+        (the .ctl or the style id), then saved by LabVIEW
         """;
 
     /// <summary>A `look` value as (canonical name, class, style id), or null.</summary>
@@ -306,10 +307,10 @@ internal static class PaletteLookReplace
             : ("scriptFailed", (stderr ?? "").Length > 400 ? stderr![^400..] : stderr ?? "");
     }
 
-    private static string Heap(string mainXml, string tag) =>
+    internal static string Heap(string mainXml, string tag) =>
         Path.Combine(Path.GetDirectoryName(mainXml)!, Path.GetFileNameWithoutExtension(mainXml) + "_" + tag + ".xml");
 
-    private static string? ReadOrNull(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
+    internal static string? ReadOrNull(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
 
     /// <summary>The main XML's type table (VCTP block), the text that names every data type.</summary>
     internal static string? TypeTable(string mainXml)

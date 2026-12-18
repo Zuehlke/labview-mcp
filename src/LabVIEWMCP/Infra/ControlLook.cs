@@ -23,24 +23,82 @@ namespace LabVIEWMcp.Infra;
 ///
 /// Two ways to ask: a <c>ctl="…"</c> attribute on a Control or Indicator (any custom control; a
 /// path, absolute or relative to the LabVIEW installation), stripped before the document reaches
-/// either backend - NI's schema is closed - and <c>controlStyle: "fuse"</c>, which maps each
-/// terminal by type and direction to its NXG control (<see cref="FuseCtl"/>).
+/// either backend - NI's schema is closed - and <c>controlStyle</c>, which maps each terminal by type
+/// and direction to a control of a PALETTE: Fuse or Silver by role (<see cref="RoleCtl"/>), any folder
+/// of .ctl files by what its files hold (<see cref="PickFromCatalogue"/>). On pylabview the composer
+/// BUILDS such a control from the .ctl's own object since 2026-12-18 (issue #259: a Replace kept the
+/// classic control's colours, sizes and layout); the Replace below is the fallback and grpc's route.
 /// </summary>
 internal static class ControlLook
 {
-    /// <summary>The one palette <c>controlStyle</c> knows; "nxg" and the palette's own name are aliases.</summary>
+    /// <summary>The Fuse Design System style; "nxg" and the palette's own name are aliases.</summary>
     internal const string Fuse = "fuse";
+    internal const string Silver = "silver";
 
     internal const string StyleParameterDescription = """
-        Give every Control and Indicator the look of a control PALETTE. "fuse" (alias "nxg"): the
-        Fuse Design System controls in vi.lib\NXG_controls, chosen per type and direction (error
-        in/out, numerics, Booleans - a control named stop gets the Stop Button -, strings, paths,
-        enums, timestamps; not arrays or clusters, whose content a Replace changes). Each control is composed as usual and
-        then REPLACED from its .ctl, which keeps label, type, pane slot and wiring (step
-        `controlLook`, which names any it skipped). A single control takes ctl="<path to .ctl>" in
-        the AIXML instead (absolute, or relative to the LabVIEW folder: vi.lib\5CNXG_controls\5C...);
-        an explicit ctl wins over the style. Omit for LabVIEW's default controls.
+        Give every Control and Indicator the look of a control PALETTE, chosen per type and direction
+        (error in/out, numerics, Booleans - a control named stop gets the Stop Button -, strings,
+        paths, enums, timestamps; arrays and clusters only from a .ctl of exactly their type).
+        "fuse" (alias "nxg"): Fuse Design System, vi.lib\NXG_controls. "silver": vi.lib\silver_ctls.
+        ANY OTHER PALETTE: the path of a folder of .ctl files (absolute, or relative to the LabVIEW
+        folder or its vi.lib/user.lib) - a vendor's palette or your own; each .ctl is read for its
+        type and object, and the best one per terminal is taken. "modern"/"default": LabVIEW's
+        default controls (as omitted). lvai_generate_vi on pylabview BUILDS each control from its .ctl's own object,
+        as a palette drop builds it (no classic colours, sizes or layout carried over; step
+        `customControlsComposed`); what cannot be built so, and every control on grpc, is composed
+        plain and REPLACED from its .ctl (step `controlLook`). A single control takes
+        ctl="<path to .ctl>" in the AIXML instead; an explicit ctl wins over the style.
         """;
+
+    /// <summary>
+    /// A control style: a FOLDER of .ctl files. A NAMED palette (Fuse, Silver) carries the suffix of
+    /// its file names and is mapped by role (<see cref="RoleCtl"/>, the measured choices); any other
+    /// folder is mapped from its catalogue (<see cref="PickFromCatalogue"/>).
+    /// </summary>
+    internal sealed record ControlStyle(string Name, string Folder, string? Suffix);
+
+    /// <summary>One .ctl of a palette folder, read by ctl_catalogue.py.</summary>
+    internal sealed record CtlEntry(string Path, string Name, bool Indicator, string? Type, string? Class, bool Typedef);
+
+    /// <summary>
+    /// The style a controlStyle value names, or null for LabVIEW's default; a refusal for a name it
+    /// does not know. LabVIEW's built-in Modern, System and Classic palettes hold no .ctl files: their
+    /// objects are style ids LabVIEW draws (look= carries some of them), so "system" and "classic"
+    /// are refused by name rather than mapped to something else.
+    /// </summary>
+    internal static (ControlStyle? Style, string? Refusal) ResolveStyle(string? style, string? labviewRoot)
+    {
+        if (string.IsNullOrWhiteSpace(style)) return (null, null);
+        var s = style.Trim();
+        var k = s.ToLowerInvariant();
+        if (k is "default" or "none" or "modern") return (null, null);
+        (string Name, string Sub, string Suffix)? named =
+            k is "fuse" or "nxg" or "fuse design system" or "nxg style" ? (Fuse, "NXG_controls", "NI_NXG")
+            : k is "silver" ? (Silver, "silver_ctls", "NI_Silver")
+            : null;
+        if (named is { } n)
+        {
+            var folder = labviewRoot is null ? null : Path.Combine(labviewRoot, "vi.lib", n.Sub);
+            return folder is not null && Directory.Exists(folder)
+                ? (new ControlStyle(n.Name, folder, n.Suffix), null)
+                : (null, $"controlStyle \"{n.Name}\" needs vi.lib\\{n.Sub} in the LabVIEW in use" +
+                         (labviewRoot is null ? ", and no LabVIEW installation was found." : $"; '{labviewRoot}' has none."));
+        }
+        if (k is "system" or "classic")
+            return (null, $"controlStyle \"{s}\": LabVIEW's {s} palette holds no .ctl files - its objects are " +
+                          "built into LabVIEW - so it cannot be mapped yet. Known: \"fuse\", \"silver\", \"modern\", " +
+                          "or the path of a folder of .ctl files.");
+        var dir = s.Replace('/', '\\');
+        var candidates = Path.IsPathRooted(dir) ? [dir]
+            : labviewRoot is null ? Array.Empty<string>()
+            : new[] { Path.Combine(labviewRoot, dir), Path.Combine(labviewRoot, "vi.lib", dir), Path.Combine(labviewRoot, "user.lib", dir) };
+        var found = candidates.Select(Path.GetFullPath).FirstOrDefault(Directory.Exists);
+        if (found is not null && Directory.EnumerateFiles(found, "*.ctl", SearchOption.AllDirectories).Any())
+            return (new ControlStyle(Path.GetFileName(found.TrimEnd('\\')), found, null), null);
+        return (null, $"controlStyle '{s}' is not known: \"fuse\" (alias \"nxg\"), \"silver\", \"modern\" (the " +
+                      "default), or the path of a folder of .ctl files" +
+                      (found is not null ? $" - '{found}' holds no .ctl file." : "."));
+    }
 
     /// <summary>One control to replace: its label, the .ctl, and what asked for it.</summary>
     internal sealed record Replacement(string Label, string Ctl, string Origin, bool IsIndicator,
@@ -76,26 +134,6 @@ internal static class ControlLook
     internal sealed record Plan(string Aixml, IReadOnlyList<Replacement> Replacements,
                                 IReadOnlyList<JsonObject> Skipped, string? Refusal);
 
-    /// <summary>"fuse" for any spelling of it, null for none; throws for a style it does not know.</summary>
-    internal static string? NormalizeStyle(string? style)
-    {
-        if (string.IsNullOrWhiteSpace(style)) return null;
-        var s = style.Trim().ToLowerInvariant();
-        return s is "fuse" or "nxg" or "fuse design system" or "nxg style" ? Fuse
-            : s is "default" or "none" or "modern" ? null
-            : throw new ArgumentException(
-                $"controlStyle '{style}' is not known: \"fuse\" (Fuse Design System, vi.lib\\NXG_controls) " +
-                "is the one palette it maps; omit it for LabVIEW's default controls.");
-    }
-
-    /// <summary>vi.lib\NXG_controls of the LabVIEW in use, or null.</summary>
-    internal static string? NxgFolder(string? labviewRoot)
-    {
-        if (labviewRoot is null) return null;
-        var folder = Path.Combine(labviewRoot, "vi.lib", "NXG_controls");
-        return Directory.Exists(folder) ? folder : null;
-    }
-
     private static readonly Regex Tag = new(@"<(Control|Indicator|Constant)\b(?<attrs>[^>]*?)(?<end>/?>)",
                                             RegexOptions.Compiled);
     private static readonly Regex Attr = new(@"\s(?<name>[A-Za-z_][\w.\-]*)\s*=\s*""(?<value>[^""]*)""",
@@ -108,20 +146,16 @@ internal static class ControlLook
     /// is rewritten in place, attribute by attribute - nothing else in it changes.
     /// </summary>
     /// <param name="keepTypedefCtl">On pylabview: keep each scalar's ctl= in the document, as the
-    /// resolved absolute path, so the COMPOSER binds a typedef in the file (TypedefBoundPrefix) -
-    /// a replacement is still listed, and dropped once the composer's report names it bound.</param>
-    internal static Plan Rewrite(string aixml, string? controlStyle, string? labviewRoot, bool keepTypedefCtl = false)
+    /// resolved absolute path, so the COMPOSER binds a typedef in the file (TypedefBoundPrefix) or
+    /// builds a custom control from its .ctl (CustomComposedPrefix) - and WRITE one for every control
+    /// the style maps; a replacement is still listed, and dropped once the composer's report names it.</param>
+    /// <param name="catalogue">The .ctl files of a style folder that is no named palette
+    /// (<see cref="CatalogueAsync"/>); unused for Fuse and Silver.</param>
+    internal static Plan Rewrite(string aixml, string? controlStyle, string? labviewRoot, bool keepTypedefCtl = false,
+                                 IReadOnlyList<CtlEntry>? catalogue = null)
     {
-        string? style;
-        try { style = NormalizeStyle(controlStyle); }
-        catch (ArgumentException bad) { return new Plan(aixml, [], [], bad.Message); }
-
-        var nxg = NxgFolder(labviewRoot);
-        if (style == Fuse && nxg is null)
-            return new Plan(aixml, [], [],
-                "controlStyle \"fuse\" needs vi.lib\\NXG_controls (the Fuse Design System controls, " +
-                "LabVIEW 2020 and later) in the LabVIEW in use" +
-                (labviewRoot is null ? ", and no LabVIEW installation was found." : $"; '{labviewRoot}' has none."));
+        var (style, styleRefusal) = ResolveStyle(controlStyle, labviewRoot);
+        if (styleRefusal is not null) return new Plan(aixml, [], [], styleRefusal);
 
         var replacements = new List<Replacement>();
         var skipped = new List<JsonObject>();
@@ -157,18 +191,29 @@ internal static class ControlLook
                                                      ArrayElement: !constant && IsArrayType(attrs.GetValueOrDefault("type"))));
                 var keep = keepTypedefCtl && resolved is not null && label.Length > 0
                            && !IsArrayType(attrs.GetValueOrDefault("type"));
-                return m.Value.Replace(CtlAttr.Match(m.Value).Value,
-                    keep ? $" ctl=\"{resolved!.Replace("\\", "\\5C")}\"" : "", StringComparison.Ordinal);
+                return m.Value.Replace(CtlAttr.Match(m.Value).Value, keep ? CtlAttribute(resolved!) : "",
+                                       StringComparison.Ordinal);
             }
-            if (style == Fuse && label.Length > 0 && !constant)
+            if (style is not null && label.Length > 0 && !constant)
             {
                 var type = attrs.GetValueOrDefault("type") ?? "";
+                var file = style.Suffix is not null
+                    ? RoleCtl(style, type, indicator, label)
+                    : PickFromCatalogue(catalogue ?? [], type, indicator, label, containers: keepTypedefCtl);
                 if (attrs.TryGetValue("style", out var own) && own.Length > 0 && !MechanicalAction.IsAction(own))
                     skipped.Add(new JsonObject { ["control"] = label, ["reason"] = $"it has style \"{own}\", which is kept" });
-                else if (FuseCtl(type, indicator, label) is { } file)
-                    replacements.Add(new Replacement(label, Path.Combine(nxg!, file), "controlStyle", indicator));
+                else if (attrs.ContainsKey("look"))
+                    skipped.Add(new JsonObject { ["control"] = label, ["reason"] = $"it has look \"{attrs["look"]}\", which is kept" });
+                else if (file is not null)
+                {
+                    replacements.Add(new Replacement(label, file, "controlStyle", indicator));
+                    // on pylabview the COMPOSER builds it from the .ctl's own object (issue #259)
+                    if (keepTypedefCtl)
+                        return m.Value[..(m.Groups["end"].Index - m.Index)].TrimEnd() + CtlAttribute(file) + m.Groups["end"].Value;
+                }
                 else
-                    skipped.Add(new JsonObject { ["control"] = label, ["type"] = type, ["reason"] = "no Fuse control for this type" });
+                    skipped.Add(new JsonObject { ["control"] = label, ["type"] = type,
+                                                 ["reason"] = $"no {style.Name} control for this type" });
             }
             return m.Value;
         });
@@ -220,39 +265,140 @@ internal static class ControlLook
 
     private const string ErrorCluster = "cluster{bool.status,int32.code,string.source}";
 
+    /// <summary>A ctl attribute naming <paramref name="path"/> as AIXML spells it (a backslash is \5C).</summary>
+    private static string CtlAttribute(string path) =>
+        $" ctl=\"{path.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\\", "\\5C", StringComparison.Ordinal)}\"";
+
+    private static string Squeezed(string type) => Regex.Replace(type.Trim(), @"\s+", "");
+
+    private static bool IsEnum(string t) => Regex.IsMatch(t, @"^u?int(8|16|32)\{.*\}$");
+
     /// <summary>
-    /// The Fuse Design System control for an AIXML type, relative to vi.lib\NXG_controls, or null
-    /// where the palette has none that keeps the type (an array, a cluster, a refnum). Every
-    /// mapping here was measured to keep type, direction, label and pane slot (2026-11-19).
+    /// The control of a NAMED palette (Fuse, Silver: the same folders, file names ending in the
+    /// palette's suffix) for an AIXML type, as a full path, or null where it has none that keeps the
+    /// type (an array, a cluster, a refnum). An indicator the palette has no file for takes the
+    /// control's (Silver has no File Path Indicator) - the composer flips it, as a part of the other
+    /// direction is flipped. The Fuse choices were measured to keep type, direction, label and pane
+    /// slot (2026-11-19).
     /// </summary>
-    internal static string? FuseCtl(string type, bool indicator, string label)
+    internal static string? RoleCtl(ControlStyle style, string type, bool indicator, string label)
     {
-        var t = Regex.Replace(type.Trim(), @"\s+", "");
-        if (t == ErrorCluster)
-            return indicator ? @"ArrayMatrixCluster\Error Out NI_NXG.ctl" : @"ArrayMatrixCluster\Error In NI_NXG.ctl";
-        if (Numerics.Contains(t))
-            return indicator ? @"Numeric\Numeric Indicator NI_NXG.ctl" : @"Numeric\Numeric Control NI_NXG.ctl";
-        if (Regex.IsMatch(t, @"^u?int(8|16|32)\{.+\}$"))
-            return @"RingEnum\Enum NI_NXG.ctl";
-        switch (t)
-        {
-            case "bool":
-                return indicator ? @"Boolean\LED NI_NXG.ctl"
-                    : Regex.IsMatch(label.Trim(), "^stop$", RegexOptions.IgnoreCase) ? @"Boolean\Stop Button NI_NXG.ctl"
-                    : @"Boolean\Push Button NI_NXG.ctl";
-            case "string":
-                return indicator ? @"String\String Indicator NI_NXG.ctl" : @"String\String Control NI_NXG.ctl";
-            case "path":
-                return indicator ? @"String\File Path Indicator NI_NXG.ctl" : @"String\File Path Control NI_NXG.ctl";
-            case "timestamp":
-                return @"Numeric\Time Stamp Control NI_NXG.ctl";
-        }
-        // NO ARRAYS: Replace takes the ELEMENT from the .ctl - measured 2026-11-19, an array{int32}
-        // replaced from Array - Numeric NI_NXG.ctl became array{double.Numeric}, and an
-        // array{string} gained the element label String. Clusters and graphs likewise hold their
-        // own content. They keep LabVIEW's default look and are listed under `skipped`.
-        return null;
+        var t = Squeezed(type);
+        string[] names = t == ErrorCluster ? [indicator ? @"ArrayMatrixCluster\Error Out" : @"ArrayMatrixCluster\Error In"]
+            : Numerics.Contains(t) ? (indicator ? [@"Numeric\Numeric Indicator", @"Numeric\Numeric Control"] : [@"Numeric\Numeric Control"])
+            : IsEnum(t) ? [@"RingEnum\Enum"]
+            : t == "bool" ? (indicator ? [@"Boolean\LED"]
+                : Regex.IsMatch(label.Trim(), "^stop$", RegexOptions.IgnoreCase) ? [@"Boolean\Stop Button", @"Boolean\Push Button"]
+                : [@"Boolean\Push Button"])
+            : t == "string" ? (indicator ? [@"String\String Indicator", @"String\String Control"] : [@"String\String Control"])
+            : t == "path" ? (indicator ? [@"String\File Path Indicator", @"String\File Path Control"] : [@"String\File Path Control"])
+            : t == "timestamp" ? (indicator ? [@"Numeric\Time Stamp Indicator", @"Numeric\Time Stamp Control"] : [@"Numeric\Time Stamp Control"])
+            : [];
+        // NO ARRAYS OR OTHER CLUSTERS: a palette's Array or Cluster holds content of its own (an
+        // array{double.Numeric}); on Replace it became the terminal's type (measured 2026-11-19)
+        return names.Select(n => Path.Combine(style.Folder, $"{n} {style.Suffix}.ctl")).FirstOrDefault(File.Exists);
     }
+
+    /// <summary>
+    /// The best .ctl of a palette CATALOGUE for an AIXML type: one whose object is of the type's own
+    /// class (a numeric field is a stdNum - never a knob, slide or listbox), then of the terminal's
+    /// direction, then whose name says its role (Numeric Control, LED, Stop Button, Error Out ...),
+    /// then the shortest name. A cluster or array only of EXACTLY its type, and only where
+    /// <paramref name="containers"/> (the composer builds it from the .ctl, which a Replace does not).
+    /// </summary>
+    internal static string? PickFromCatalogue(IReadOnlyList<CtlEntry> catalogue, string type, bool indicator, string label,
+                                              bool containers)
+    {
+        var t = Squeezed(type);
+        var stop = Regex.IsMatch(label.Trim(), "^stop$", RegexOptions.IgnoreCase);
+        var dir = indicator ? "indicator" : "control";
+        (Func<CtlEntry, bool> Fits, string[] Words)? role =
+            t == ErrorCluster ? (e => e.Class == "stdClust" && Squeezed(e.Type!) == ErrorCluster, [indicator ? "error out" : "error in", "error"])
+            : Numerics.Contains(t) ? (e => e.Class == "stdNum" && Numerics.Contains(Squeezed(e.Type!)), ["numeric " + dir, dir, "numeric"])
+            : IsEnum(t) ? (e => e.Class == "stdRing" && IsEnum(Squeezed(e.Type!)), ["enum"])
+            : t == "bool" ? (e => e.Class == "stdBool" && e.Type == "bool",
+                             indicator ? ["led", "indicator", "lamp", "light"] : stop ? ["stop button", "stop"] : ["push button", "button"])
+            : t == "string" ? (e => e.Class == "stdString" && e.Type == "string", ["string " + dir, "string"])
+            : t == "path" ? (e => e.Class == "stdPath" && e.Type == "path", ["path " + dir, "path"])
+            : t == "timestamp" ? (e => e.Class == "absTime" && e.Type == "timestamp", ["time stamp", "timestamp"])
+            : containers && (t.StartsWith("cluster{", StringComparison.Ordinal) || t.StartsWith("array", StringComparison.Ordinal))
+                ? (e => e.Class is "stdClust" or "indArr" && Squeezed(e.Type!) == t, [dir])
+            : null;
+        if (role is not { } r) return null;
+        int Words(CtlEntry e)
+        {
+            var name = e.Name.ToLowerInvariant();
+            var i = Array.FindIndex(r.Words, w => name.Contains(w, StringComparison.Ordinal));
+            // a Boolean that is not the stop button is no Stop button, and frameless is a variant
+            return (i < 0 ? r.Words.Length : i) + (!stop && t == "bool" && name.Contains("stop", StringComparison.Ordinal) ? 5 : 0)
+                   + (name.Contains("frameless", StringComparison.Ordinal) ? 2 : 0);
+        }
+        return catalogue.Where(e => e.Type is not null && r.Fits(e))
+            .OrderBy(e => e.Indicator == indicator ? 0 : 1).ThenBy(Words).ThenBy(e => e.Name.Length)
+            .ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(e => e.Path).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The .ctl files of a palette folder with their types, read by ctl_catalogue.py (no LabVIEW) and
+    /// kept under the cache folder, keyed by the folder and the count, sizes and times of its .ctl
+    /// files - a sweep of Silver's 120 files takes about 30 s, a cached one nothing.
+    /// </summary>
+    internal static async Task<(IReadOnlyList<CtlEntry>? Entries, string? Problem)> CatalogueAsync(
+        string folder, int timeoutSeconds, CancellationToken ct)
+    {
+        var files = Directory.EnumerateFiles(folder, "*.ctl", SearchOption.AllDirectories).ToList();
+        var stamp = string.Join("|", files.Order(StringComparer.OrdinalIgnoreCase).Select(f =>
+        {
+            var i = File.Info(f);
+            return $"{f}:{i.Length}:{i.LastWriteTimeUtc.Ticks}";
+        }));
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(folder).ToLowerInvariant() + "\n" + stamp)))[..24];
+        var cache = Path.Combine(CacheDirectory.Root, "ctl-catalogue", hash + ".json");
+        if (File.Exists(cache))
+        {
+            try { return (Parse(JsonNode.Parse(File.ReadAllText(cache)) as JsonArray), null); }
+            catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+        }
+        if (AixmlComposer.Locate(out var missing) is not { } setup)
+            return (null, "The pylabview bundle that reads the .ctl files is missing: " + missing);
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "ctl_catalogue.py"),
+                                           [folder], timeoutSeconds, ct);
+        var json = run.StdOut.Split('\n').LastOrDefault(l => l.TrimStart().StartsWith('{'));
+        if (run.ExitCode != 0 || json is null || JsonNode.Parse(json) is not JsonObject o || o.FirstOrDefault().Value is not JsonArray list)
+            return (null, "ctl_catalogue.py could not read the folder: " + (run.StdErr.Length > 0 ? run.StdErr.Trim() : "no answer"));
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+            File.WriteAllText(cache, list.ToJsonString());
+        }
+        catch (IOException) { }
+        return (Parse(list), null);
+
+        static List<CtlEntry> Parse(JsonArray? list) =>
+            [.. (list ?? []).OfType<JsonObject>().Select(e => new CtlEntry(
+                e["path"]!.GetValue<string>().Replace('/', '\\'), e["name"]?.GetValue<string>() ?? "",
+                e["indicator"]?.GetValue<bool>() ?? false, e["type"]?.GetValue<string>(), e["class"]?.GetValue<string>(),
+                e["typedef"]?.GetValue<bool>() ?? false))];
+    }
+
+    /// <summary>
+    /// The composer's report line for a control it BUILT from its .ctl's own object
+    /// (<c>customControl control|label|path</c>, issue #259) - no Replace follows for it;
+    /// <c>customControlNotComposed control|label|why</c> names one left to LabVIEW's Replace.
+    /// </summary>
+    internal const string CustomComposedPrefix = "customControl ";
+    internal const string CustomNotComposedPrefix = "customControlNotComposed ";
+
+    /// <summary>(label, .ctl or why) of every line of the report starting with <paramref name="prefix"/>.</summary>
+    internal static List<(string Label, string Detail)> CustomByComposer(JsonArray? report, string prefix = CustomComposedPrefix) =>
+        report is null ? [] :
+        [.. report.Select(r => r?.GetValue<string>() ?? "")
+                  .Where(r => r.StartsWith(prefix, StringComparison.Ordinal))
+                  .Select(r => r[prefix.Length..].Split('|', 3))
+                  .Where(p => p.Length == 3 && p[1].Length > 0)
+                  .Select(p => (p[1], p[2]))];
 
     /// <summary>
     /// The `controlLook` step: each control of <paramref name="replacements"/> replaced from its .ctl
@@ -379,7 +525,27 @@ internal static class ControlLook
                     : $"{distinctive.Count(coloursAfter.Contains)}/{distinctive.Count}";
             }
         }
+        // WHAT THE CONTROL KEPT OF ITS OWN LOOK: the colours it is drawn in that its .ctl does not
+        // carry. `lookColoursArrived` saw only that the .ctl's colours came; Replace keeping an NXG
+        // indicator's classic grey fill (D2D2D2) passed it (issue #259, measured 2026-12-18)
+        var controlsDone = results.OfType<JsonObject>()
+            .Where(e => e["control"] is not null && e["replaced"]?.GetValue<bool>() == true && e["arrayElement"] is null)
+            .Select(e => (e["control"]!.GetValue<string>(), e["ctl"]!.GetValue<string>())).ToList();
+        var foreign = controlsDone.Count == 0 ? null
+            : await CtlFileReplace.ForeignColoursAsync(setup, full, controlsDone, timeoutSeconds, ct);
+        var withForeign = 0;
+        foreach (var entry in results.OfType<JsonObject>())
+            if (entry["control"]?.GetValue<string>() is { } label && foreign?.GetValueOrDefault(label) is { } left)
+            {
+                entry["foreignColours"] = new JsonArray([.. left.Select(c => (JsonNode)c)]);
+                if (left.Count > 0) withForeign++;
+            }
         step["replacements"] = results;
+        if (withForeign > 0)
+            step["foreignColoursNote"] = $"{withForeign} replaced control(s) still draw in colours their .ctl does not carry " +
+                                         "(`foreignColours`): LabVIEW's Replace keeps the replaced control's own colours, sizes " +
+                                         "and text modes where the .ctl does not set them. lvai_replace_controls builds the " +
+                                         "control from its .ctl in the file instead (route \"file\", the default).";
         if (typesBefore is null || typesAfter is null)
             step["typesNotRead"] = "The pylabview reader could not read the VI, so `typeKept` was not measured.";
         if (!compiledBefore && BulkTools.ContainsCompiledCode(full))

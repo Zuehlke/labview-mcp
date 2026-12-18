@@ -34,7 +34,8 @@ internal sealed record ExecStateReading(int State, string LinkerErrors, int Code
                                         IReadOnlyList<ErrorListTools.ErrorLine>? Errors = null,
                                         int? GetErrorsCode = null,
                                         string? Instance = null,
-                                        string? ErrorsInstance = null)
+                                        string? ErrorsInstance = null,
+                                        bool ErrorsDerived = false)
 {
     /// <summary>The VI is not executable. Only 0 means this.</summary>
     internal bool Broken => State == 0;
@@ -356,8 +357,9 @@ internal sealed class ExecStateTools(LvaiConnection connection)
             linkerErrors = reading.LinkerErrors,
             linkerErrorsAvailable = true,
             errors = ErrorsJson(reading),
-            errorsRead = reading.Errors is not null,
+            errorsRead = reading.Errors is not null && !reading.ErrorsDerived,
             errorsNotReadBecause = ErrorsNotReadBecause(reading),
+            errorsDerivedBecause = ErrorsDerivedBecause(reading),
             errorsFromInstance = reading.ErrorsInstance,
             errorsInstanceNote = ErrorsInstanceNote(reading),
             code = reading.Code,
@@ -474,8 +476,9 @@ internal sealed class ExecStateTools(LvaiConnection connection)
             linkerErrors = r.LinkerErrorsRead ? r.LinkerErrors : null,
             linkerErrorsAvailable = r.LinkerErrorsRead,
             errors = ErrorsJson(r),
-            errorsRead = r.Errors is not null,
+            errorsRead = r.Errors is not null && !r.ErrorsDerived,
             errorsNotReadBecause = r.LinkerErrorsRead ? ErrorsNotReadBecause(r) : read.WhyNoHelper,
+            errorsDerivedBecause = ErrorsDerivedBecause(r),
             errorsFromInstance = r.ErrorsInstance,
             errorsInstanceNote = ErrorsInstanceNote(r),
             linkerErrorsUnavailableBecause = read.WhyNoHelper,
@@ -582,6 +585,26 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     internal static bool NeedsErrorsRetry(ExecStateReading? r) =>
         r is { Errors: null, GetErrorsCode: 1026 } and { CouldNotOpen: false }
         || r is { Broken: true, Errors: null, GetErrorsCode: not null and not 0 };
+
+    /// <summary>
+    /// An EXECUTABLE VI whose lines Get Errors refused also after the retries: its Error List is
+    /// empty, since LabVIEW runs no VI with an error line (warnings are not read), so `errors` is
+    /// [] - marked `ErrorsDerived` - instead of null. Issue #261: a field run on LabVIEW 2026
+    /// 64-bit got 1026 for an executable library member with its project active (the project
+    /// instance refuses the lines persistently, docs/error-list.md §6), and its acceptance gate
+    /// took the null for a failure. A broken VI or one that never opened keeps null. Pure.
+    /// </summary>
+    internal static ExecStateReading? WithDerivedErrors(ExecStateReading? r) =>
+        r is { State: > 0, Errors: null, GetErrorsCode: not null and not 0 }
+            ? r with { Errors = [], ErrorsDerived = true }
+            : r;
+
+    /// <summary>Said beside `errors` when they were derived from the VI being executable, or null.</summary>
+    internal static string? ErrorsDerivedBecause(ExecStateReading r) =>
+        r.ErrorsDerived
+            ? $"Get Errors answered error {r.GetErrorsCode} instead of the lines; the VI is executable, and " +
+              "LabVIEW runs no VI with an Error List error, so `errors` is empty without being read"
+            : null;
 
     /// <summary>The helper's boolean input that forces its own application instance.</summary>
     internal const string OwnInstanceInput = "own instance";
@@ -692,6 +715,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
                         ComReadBack, timeoutSeconds, ct);
                     reading = WithOwnInstanceErrors(reading!, FromHelperRun(own, full).Reading);
                 }
+                reading = WithDerivedErrors(reading);
                 if (reading is not null) return new ComReading(reading, "helper", helper, null);
                 why = notTrusted!;
             }
@@ -1059,7 +1083,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
             var reading = await RunOnce();
             if (NeedsErrorsRetry(reading) && await RunOnce() is { Errors: not null } retried)
                 reading = retried;
-            return reading;
+            return WithDerivedErrors(reading);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

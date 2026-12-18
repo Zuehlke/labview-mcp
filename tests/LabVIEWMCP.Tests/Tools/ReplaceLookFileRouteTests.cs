@@ -187,11 +187,11 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
     }
 
     [Fact]
-    public async Task Route_is_for_look_entries_only()
+    public async Task An_unknown_route_is_refused()
     {
         var vi = Copy("replace-primitive", "Prim File 20.vi");
         var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
-            vi, controlStyle: "fuse", route: "file"))!;
+            vi, controlStyle: "fuse", route: "vi server"))!;
         Assert.Equal("badArguments", answer["errorKind"]?.GetValue<string>());
     }
 }

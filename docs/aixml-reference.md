@@ -2954,7 +2954,7 @@ an `input parameter` by its number, counted from 1 in the order of `inputs`, or 
 The reader writes them; until that day an export dropped them in silence (issue #245). A number
 past the last parameter is refused. NI's converter knows neither attribute. `docs/aixml-backends.md`.
 
-### Any custom control, and the Fuse Design System: `ctl="..."` and `controlStyle`
+### Any custom control, and control palettes (Fuse, Silver, any folder): `ctl="..."` and `controlStyle`
 
 A Control or Indicator may name a CUSTOM CONTROL file - also one that is NOT a typedef, such as
 the Fuse Design System's `vi.lib\NXG_controls` (issue #139):
@@ -2964,15 +2964,26 @@ the Fuse Design System's `vi.lib\NXG_controls` (issue #139):
          type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" .../>
 ```
 
-The path is absolute or relative to the LabVIEW folder (backslashes as `\5C`). `lvai_generate_vi`
-removes the attribute before either backend sees it (NI's schema is closed), composes the plain
-control and then REPLACES it from the `.ctl` in LabVIEW (step `controlLook`). `controlStyle:
-"fuse"` on `lvai_generate_vi` / `lvai_generate_vis` does the same for every terminal by type and
-direction; `lvai_replace_controls` does it for a VI that already exists. Measured 2026-11-19 on
+The path is absolute or relative to the LabVIEW folder (backslashes as `\5C`). **On pylabview the
+composer BUILDS a plain custom control from the `.ctl`'s own front-panel object** (since 2026-12-18,
+issue #259; report `customControl`, step `customControlsComposed`): its colours, sizes, text
+alignment and a cluster's field layout are the palette's, nothing of a classic control is left.
+Label, type (a numeric of another representation, an enum's items), value, pane slot and wiring are
+the AIXML's; a cluster or array only from a `.ctl` of exactly its type. What it cannot build so is
+reported `customControlNotComposed` (step `leftToReplace`) and, like every control on grpc, composed
+plain and REPLACED from the `.ctl` in LabVIEW (step `controlLook`) - the route of 2026-11-19, which
+kept the classic control's colours and layout. `controlStyle` on `lvai_generate_vi` /
+`lvai_generate_vis` maps every terminal by type and direction to a control of a PALETTE: `"fuse"`
+(`nxg`, vi.lib\NXG_controls), `"silver"` (vi.lib\silver_ctls), or the PATH OF ANY FOLDER of `.ctl`
+files (absolute, or relative to the LabVIEW folder, vi.lib or user.lib - a vendor palette or one's
+own: its files are read for type, object class and direction, `ctl_catalogue.py`, cached);
+`"modern"`/`"default"` is LabVIEW's own; `"system"` and `"classic"` are refused (built-in objects,
+no `.ctl`). `lvai_replace_controls` takes the same styles for a VI that exists - built in the file from each `.ctl`
+since 2026-12-18, Replace only for what that route refuses (docs/custom-controls.md). Measured 2026-11-19 on
 LabVIEW 2026: `{LV.Control} Replace` keeps label, data type (an int32 stays I32 against the NXG
 numeric, a DBL), direction, pane slot, enum items, latch and default value, and the NXG colours
 arrive in the saved panel - EXCEPT for arrays, whose element comes from the `.ctl`
-(`array{int32}` became `array{double}`), so arrays and clusters are not mapped. The step checks
+(`array{int32}` became `array{double}`), so a named palette maps no arrays and clusters. The step checks
 every replaced control's type before and after and refuses a change (`typeKept: false`).
 docs/custom-controls.md.
 
