@@ -25,8 +25,8 @@ internal sealed class ControlLookTools(LvaiConnection connection)
         the VI in place, no regeneration. Each control is found by its LABEL and replaced through
         {LV.Control} Replace, which keeps label, data type, connector-pane slot, wiring and default
         value (measured on numerics, Booleans, strings, enums and error clusters). Name them in
-        replacementsJson, or pass controlStyle "fuse" for every control the palette has a type
-        for. Verified from the FILE: `typeKept` per control (pylabview reader before and after) and
+        replacementsJson, or pass a controlStyle ("fuse", "silver", or a folder of .ctl files)
+        for every control the palette has a type for. Verified from the FILE: `typeKept` per control (pylabview reader before and after) and
         `lookColoursArrived` (the .ctl's own colours found in the saved panel). A label the panel
         lacks is reported per control. A PALETTE LOOK of the control's own class - a Push Button
         made a Vertical Slide Switch, a Round LED a Square LED - is a `look` entry instead: for a
@@ -57,7 +57,7 @@ internal sealed class ControlLookTools(LvaiConnection connection)
             if (!File.Exists(vi))
                 return Json.Error("fileNotFound", $"No VI at '{vi}'.", new { viPath });
             if (string.IsNullOrWhiteSpace(replacementsJson) && string.IsNullOrWhiteSpace(controlStyle))
-                return Json.Error("badArguments", "Name the controls in replacementsJson, or pass controlStyle \"fuse\".");
+                return Json.Error("badArguments", "Name the controls in replacementsJson, or pass a controlStyle (\"fuse\", \"silver\" or a folder of .ctl files).");
             var root = LabViewContext.Resolve(vi).Root;
             var routeKey = route?.Trim().ToLowerInvariant();
             if (routeKey is not (null or "" or "file" or "labview"))
@@ -96,7 +96,14 @@ internal sealed class ControlLookTools(LvaiConnection connection)
                 {
                     try { File.Delete(export); } catch (IOException) { }
                 }
-                var plan = ControlLook.Rewrite(text, controlStyle, root);
+                IReadOnlyList<ControlLook.CtlEntry>? catalogue = null;
+                if (ControlLook.ResolveStyle(controlStyle, root) is ({ Suffix: null } folderStyle, null))
+                {
+                    var (entries, problem) = await ControlLook.CatalogueAsync(folderStyle.Folder, timeoutSeconds, ct);
+                    if (entries is null) return Json.Error("controlLookRefused", problem!);
+                    catalogue = entries;
+                }
+                var plan = ControlLook.Rewrite(text, controlStyle, root, catalogue: catalogue);
                 if (plan.Refusal is not null) return Json.Error("controlLookRefused", plan.Refusal);
                 bool Named(string? l) => wanted.Any(w => w.Label == l) || looks.Any(k => k.Label == l);
                 wanted.AddRange(plan.Replacements.Where(r => !Named(r.Label)));

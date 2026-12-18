@@ -159,8 +159,9 @@ internal sealed class BulkTools(LvaiConnection connection)
         if (xnodeRefusal is not null)
             return AixmlTools.WithBackend(Json.Error("xnodeCallRefused", xnodeRefusal,
                 new { aiXmlFilePath, nothingWritten = true }), choice);
-        var (looked, look) = ControlLookPlan(source, controlStyle,
-                                             keepTypedefCtl: choice.Name == AixmlBackend.PyLabview);
+        var (looked, look) = await ControlLookPlanAsync(source, controlStyle,
+                                                        keepTypedefCtl: choice.Name == AixmlBackend.PyLabview,
+                                                        timeoutSeconds, ct);
         if (look?.Refusal is { } lookRefusal)
         {
             if (source != aiXmlFilePath && File.Exists(source)) File.Delete(source);
@@ -510,8 +511,9 @@ internal sealed class BulkTools(LvaiConnection connection)
     /// schema is closed and the composer knows none - and the replacements to make afterwards
     /// (issue #139, <see cref="ControlLook"/>). Neither asked: the document itself and no plan.
     /// </summary>
-    internal static (string Source, ControlLook.Plan? Plan) ControlLookPlan(string aiXmlFilePath, string? controlStyle,
-                                                                            bool keepTypedefCtl = false)
+    internal static async Task<(string Source, ControlLook.Plan? Plan)> ControlLookPlanAsync(
+        string aiXmlFilePath, string? controlStyle, bool keepTypedefCtl = false, int timeoutSeconds = 120,
+        CancellationToken ct = default)
     {
         string text;
         try { text = File.ReadAllText(aiXmlFilePath); }
@@ -521,7 +523,18 @@ internal sealed class BulkTools(LvaiConnection connection)
             // left the constant unbound, in silence (found 2026-11-29 on a queue's element type)
             && !System.Text.RegularExpressions.Regex.IsMatch(text, @"<(Control|Indicator|Constant)\b[^>]*\sctl\s*="))
             return (aiXmlFilePath, null);
-        var plan = ControlLook.Rewrite(text, controlStyle, LabViewContext.Resolve(aiXmlFilePath).Root, keepTypedefCtl);
+        var root = LabViewContext.Resolve(aiXmlFilePath).Root;
+        // A STYLE THAT IS A FOLDER of .ctl files (no named palette) is mapped from what its files hold
+        IReadOnlyList<ControlLook.CtlEntry>? catalogue = null;
+        if (ControlLook.ResolveStyle(controlStyle, root) is ({ Suffix: null } folderStyle, null))
+        {
+            var (entries, problem) = await ControlLook.CatalogueAsync(folderStyle.Folder, timeoutSeconds, ct);
+            if (entries is null)
+                return (aiXmlFilePath, new ControlLook.Plan(text, [], [],
+                    $"controlStyle '{controlStyle}': the .ctl files of {folderStyle.Folder} could not be read - {problem}"));
+            catalogue = entries;
+        }
+        var plan = ControlLook.Rewrite(text, controlStyle, root, keepTypedefCtl, catalogue);
         if (plan.Refusal is not null || plan.Aixml == text) return (aiXmlFilePath, plan);
         var copy = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(aiXmlFilePath))!,
                                 Path.GetFileNameWithoutExtension(aiXmlFilePath) + $".ctl-standin-{Guid.NewGuid():N}.xml");
@@ -1158,6 +1171,38 @@ internal sealed class BulkTools(LvaiConnection connection)
                     })]),
                     ["note"] = "Composed as bound typedef instances in the file (TDCC links, as LabVIEW " +
                                "writes them) - no LabVIEW Replace and no save through LabVIEW.",
+                });
+            }
+            // A CUSTOM CONTROL THE COMPOSER BUILT FROM ITS .ctl (issue #259): the palette's own object,
+            // nothing of a classic control left - no Replace and no LabVIEW save for it either
+            var builtByComposer = composed
+                ? ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray)
+                : [];
+            var leftToReplace = composed
+                ? ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray,
+                                               ControlLook.CustomNotComposedPrefix)
+                : [];
+            if (look is not null && (builtByComposer.Count > 0 || leftToReplace.Count > 0))
+            {
+                look = look with
+                {
+                    Replacements = [.. look.Replacements.Where(r => r.IsConstant || r.ArrayElement
+                        || !builtByComposer.Any(b => b.Label == r.Label))],
+                };
+                steps.Add(new JsonObject
+                {
+                    ["step"] = "customControlsComposed",
+                    ["by"] = "composer",
+                    ["ok"] = true,
+                    ["composed"] = new JsonArray([.. builtByComposer.Select(b => (JsonNode)new JsonObject
+                    {
+                        ["control"] = b.Label, ["ctl"] = b.Detail,
+                    })]),
+                    ["leftToReplace"] = leftToReplace.Count == 0 ? null : new JsonArray([.. leftToReplace.Select(b =>
+                        (JsonNode)new JsonObject { ["control"] = b.Label, ["why"] = b.Detail })]),
+                    ["note"] = "Built from each .ctl's own front-panel object, as a palette drop builds it - its " +
+                               "colours, sizes, text alignment and a cluster's layout - with no LabVIEW Replace and no " +
+                               "save through LabVIEW. Label, type, value, pane slot and wiring are the AIXML's.",
                 });
             }
             var customControls = look is { Replacements.Count: > 0 };

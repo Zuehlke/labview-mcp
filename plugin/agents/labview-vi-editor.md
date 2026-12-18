@@ -353,9 +353,9 @@ answer, and start no other LabVIEW work meanwhile.
 ### Phase 0c — Only the LOOK of controls changes? Replace them, regenerate nothing
 
 A request to give an existing VI's controls another look - the Fuse Design System / NXG style
-("use the Fuse controls", "NXG style"), or a named custom `.ctl` for one control - changes no
-behaviour. ONE call to `lvai_replace_controls`: `controlStyle: "fuse"` for every control the
-palette has a type for, or `replacementsJson` `[{"control":"<label>","ctl":"<path>"}]` (absolute,
+("use the Fuse controls", "NXG style"), Silver, a vendor's palette, or a named custom `.ctl` for one
+control - changes no behaviour. ONE call to `lvai_replace_controls`: `controlStyle` (`"fuse"`,
+`"silver"`, or the palette's folder of `.ctl` files) for every control the palette has a type for, or `replacementsJson` `[{"control":"<label>","ctl":"<path>"}]` (absolute,
 or relative to the LabVIEW folder: `vi.lib\NXG_controls\...`). The NXG controls are NOT typedefs:
 never bind them with `lvai_bind_pane_typedef` - it looks for a typedef link and answers
 `verified: false`. Read `typeKept` (false = the `.ctl` changed the control's type; arrays do) and

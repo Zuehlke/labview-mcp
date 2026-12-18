@@ -175,3 +175,51 @@ The answer lists each control under `looks` with `route`, `lookBefore`/`styleBef
 and `diagramUnchanged`; a call that also replaces `.ctl` controls carries the looks under
 `paletteLooks`. Tests: `ReplaceLookFileRouteTests` (the file route against LabVIEW's six saved
 results, a 20.0 file, the refusals, the argument checks).
+
+## Built from the .ctl, and any palette (issue #259, 2026-12-18)
+
+**The report.** With `controlStyle: "fuse"` the panel did not look like the same controls dropped
+from the Fuse palette (LabVIEW 2020 SP1 and 2026): indicators kept the classic grey fill, numerics
+stayed left-aligned, strings kept 100 px instead of the `.ctl`'s 72, `error in`/`error out` kept the
+classic field layout (`code` past the frame), and on 2020 two labels came back as the `.ctl`'s own.
+`lookColoursArrived` passed every control: it counted the `.ctl`'s colours, never the classic ones
+that stayed. The cause is the measurement above for palette looks: on Replace every part of the same
+part id except the body keeps the old part's colours - and its geometry.
+
+**What changed.** On pylabview the composer no longer writes a classic control to be replaced. A
+`ctl=` naming a PLAIN custom control is cut off its file - the `.ctl`'s one fPDCO with its types,
+embedded images and STR sections, by `harvest_parts` in the composer's process, no LabVIEW, cached
+under `%TEMP%\LabVIEWMCP\ctlparts` - and the control is built from that part as any control is built
+from a part (`aixml2vi.custom_control_parts`, `_custom_control`): retyped (an int32 on the NXG DBL
+numeric, an enum's items), flipped where the palette has only the other direction, labelled,
+valued and wired from the AIXML. A cluster or array is taken only from a `.ctl` of exactly its type
+and labels. The report line `customControl control|<label>|<path>` removes it from the Replace list
+(step `customControlsComposed`); `customControlNotComposed control|<label>|<why>` leaves it to the
+Replace as before (`leftToReplace`). A typedef `.ctl` keeps its own route (bound in the file).
+
+**Measured** (LabVIEW 2026, 26.3.3f3): the issue's probe with `controlStyle` `fuse`, `silver` and
+the folder `vi.lib\silver_ctls` - all twelve terminals built from the `.ctl` (`leftToReplace` empty),
+every VI executable, run with the inputs coming out unchanged (int32 and double, enum by name, path,
+error cluster). Read from the saved files: String 72 x 42, File Path Control 153 x 43, Enum 72 x 42,
+Error Out 180 x 162 - each exactly its `.ctl`'s object; the panel's colours are the `.ctl` files'
+plus the panel background (`ControlStyleTests`). **Not checked:** a picture of the panel side by side
+with a palette drop, as the issue's screenshots; LabVIEW 2020's own load of such a VI (only 2026 is
+installed here); an existing VI's controls (`lvai_replace_controls` still replaces).
+
+**The styles.** `controlStyle` names a PALETTE - a folder of `.ctl` files:
+
+- `"fuse"` (`nxg`): `vi.lib\NXG_controls`; `"silver"`: `vi.lib\silver_ctls` - the same sub-folders and
+  names with the suffix `NI_NXG` / `NI_Silver`, mapped by role (`ControlLook.RoleCtl`); an indicator
+  the palette has no file for takes the control's (Silver has no File Path Indicator);
+- ANY OTHER FOLDER, absolute or relative to the LabVIEW folder, `vi.lib` or `user.lib`: its `.ctl`
+  files are read for data type, object class and direction (`scripts/aixml-pylabview/ctl_catalogue.py`,
+  about 30 s for Silver's 120 files, then cached under the cache folder by the files' sizes and times)
+  and each terminal takes the best one (`ControlLook.PickFromCatalogue`): an object of the type's own
+  class first (a numeric field is a `stdNum`, never a knob, slide or listbox), then the direction, then
+  a name saying the role (Numeric Control, LED, Stop Button, Error Out), then the shortest. Over the
+  NXG folder it picks what the Fuse role table picks;
+- `"modern"`/`"default"`: LabVIEW's own controls, as omitted;
+- `"system"`, `"classic"`: refused by name. Those palettes, like Modern, are objects built into
+  LabVIEW (style ids, `menus\Controls\System`, `Low Color`), with no `.ctl` to build from; `look=`
+  carries a few Modern ones. Making them composable means donors drawn by LabVIEW
+  (`make_look_donor.py`) for every class, not only Booleans and rings - not done.

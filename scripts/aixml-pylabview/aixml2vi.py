@@ -332,6 +332,69 @@ TYPEDEF_NOT_BOUND_REPORT = "typedefNotBound "
 _CTL_TYPEDEFS = {}
 
 
+# A CUSTOM CONTROL COMPOSED FROM ITS OWN .ctl (`ctl=` naming a plain custom control - Fuse Design
+# System's vi.lib\NXG_controls, vi.lib\silver_ctls, any palette of .ctl files; issue #259,
+# 2026-12-18). Until that day the composer wrote the CLASSIC control and lvai_generate_vi replaced it
+# through LabVIEW ({LV.Control} Replace): every part with the same part id except the body kept the
+# classic control's colours, and sizes, text alignment and a cluster's field layout stayed the
+# classic ones (docs/custom-controls.md). Now the .ctl's own front-panel object is cut off the file
+# (harvest_parts, no LabVIEW) into an overlay part `fpdco/<CUSTOM_PREFIX><hash>/<ctl|ind>/<type>` and
+# the control is built FROM it, as a palette drop builds it: nothing of a classic control is in it.
+# The part is retyped as any part is (a numeric of another representation, an enum's items, the
+# other direction flipped); a cluster or an array only of exactly its own type. What cannot be built
+# so is reported CUSTOM_NOT_COMPOSED_REPORT and left to LabVIEW's Replace as before.
+CUSTOM_PREFIX = "ctlfile-"
+CUSTOM_COMPOSED_REPORT = "customControl "
+CUSTOM_NOT_COMPOSED_REPORT = "customControlNotComposed "
+_CUSTOM_PARTS = {}
+# bumped when what custom_control_parts writes changes, so no stale cut is read back
+CUSTOM_PARTS_FORMAT = "f1"
+
+
+def custom_control_parts(path):
+    """(overlay folder, class key, [part keys], None) for the front-panel object of a .ctl, cut off
+    the file on first use and cached by path, time and size - or (None, None, [], why not)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None, None, [], "the file does not exist"
+    norm = os.path.normcase(os.path.abspath(path))
+    key = (norm, st.st_mtime_ns, st.st_size)
+    if key in _CUSTOM_PARTS:
+        return _CUSTOM_PARTS[key]
+    import hashlib
+    digest = hashlib.sha1(("%s|%d|%d" % key).encode("utf-8")).hexdigest()[:16]
+    cls = CUSTOM_PREFIX + digest
+    root = os.path.join(tempfile.gettempdir(), "LabVIEWMCP", "ctlparts", CUSTOM_PARTS_FORMAT, digest)
+    tmp = tempfile.mkdtemp(prefix="ctlx_")
+    try:
+        sys.modules.setdefault("aixml2vi", sys.modules[__name__])   # harvest_parts imports us back
+        import harvest_parts
+        b = lvheap.Bundle(lvheap.extract(path, tmp))
+        fpdco = next((e for e in (b.fp.iter("SL__arrayElement") if b.fp is not None else [])
+                      if e.get("class") == "fPDCO"), None)
+        if fpdco is None:
+            result = (None, None, [], "the .ctl holds no front-panel object")
+        else:
+            types = harvest_parts.resolve_types(b, fpdco)
+            if not types:
+                result = (None, None, [], "its front-panel object names no type")
+            else:
+                ind = "ind" if int(fpdco.findtext("objFlags") or 0) & 1 else "ctl"
+                part = "fpdco/%s/%s/%s" % (cls, ind, lvheap.type_key(types[0]))
+                os.makedirs(root, exist_ok=True)
+                h = harvest_parts.Harvester(root, replace=True, clean=True)
+                h.bundle = b
+                h.save("fpdco", part, lvheap.portable_source(path), fpdco, types)
+                result = (root, cls, [part], None)
+    except Exception as ex:      # an unreadable .ctl is left to LabVIEW's Replace, never a failed VI
+        result = (None, None, [], "%s: %s" % (type(ex).__name__, str(ex)[:200]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    _CUSTOM_PARTS[key] = result
+    return result
+
+
 def ctl_typedef(path):
     """(the TypeDef a .ctl defines, its owner libraries, None) or (None, [], why not)."""
     try:
@@ -3015,10 +3078,29 @@ def load_pane_geometry():
 class Parts:
     def __init__(self, d):
         self.d = d
+        # OVERLAY folders searched after d: the parts cut on the fly off a custom control's .ctl
+        # (custom_control_parts, issue #259) - kept apart from the shipped set, never written into it
+        self.extra = []
+
+    def path(self, key):
+        """The part file of a key, in d or an overlay, or None."""
+        name = key.replace("/", "__").replace(".", "_") + ".xml"
+        for d in [self.d] + self.extra:
+            p = os.path.join(d, name)
+            if os.path.exists(p):
+                return p
+        return None
+
+    def keys(self, pre):
+        """Every key whose file name starts with `pre` (already in file-name spelling)."""
+        out = set()
+        for d in [self.d] + self.extra:
+            out.update(f[:-4].replace("__", "/") for f in os.listdir(d) if f.startswith(pre) and f.endswith(".xml"))
+        return sorted(out)
 
     def get(self, key):
-        p = os.path.join(self.d, key.replace("/", "__").replace(".", "_") + ".xml")
-        if not os.path.exists(p):
+        p = self.path(key)
+        if p is None:
             return None
         root = ET.parse(p).getroot()
         types = list(root.find("types"))
@@ -3051,7 +3133,7 @@ class Parts:
         return heap, types, root.get("source")
 
     def clean(self, key):
-        p = os.path.join(self.d, key.replace("/", "__").replace(".", "_") + ".xml")
+        p = self.path(key)
         with open(p, encoding="utf-8") as f:
             head = f.read(600)
         return 'clean="1"' in head
@@ -4438,6 +4520,13 @@ class Composer:
                 else:
                     self.graph_styles = getattr(self, "graph_styles", {})
                     self.graph_styles[name] = "fpclass:" + force
+        custom = None
+        if force is None and not xctl and look_key is None and el.get("ctl") \
+                and style in (None, "", *MECHANICAL_ACTIONS):
+            # ctl= naming a PLAIN custom control: built from the .ctl's own object
+            # (CUSTOM_COMPOSED_REPORT says why), so no classic control is left for a Replace
+            custom = self._custom_control(el, name, tree, is_ind)
+            force = custom
         if force is None and not xctl and style in (None, "") and not el.get("ctl") \
                 and (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE \
                 and self.parts.get("fpdco/errClust/%s/Cluster" % want) is not None:
@@ -4452,8 +4541,8 @@ class Composer:
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
         fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=look_key or force)
         # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
-        bound = self._typedef_binding(el, tree, name, "control",
-                                      plain_look=force is None and not xctl and look_key is None)
+        bound = None if custom else self._typedef_binding(el, tree, name, "control",
+                                                          plain_look=force is None and not xctl and look_key is None)
         if bound is not None:
             self.typedef_binds.append(("fp", fpdco, fpdco.find("ddo"), bound, el.get("ctl")))
         self._listbox_rsrc = None
@@ -4492,7 +4581,7 @@ class Composer:
                 f = ET.Element("objFlags")
                 ddo.insert(0, f)
             f.text = str((int(f.text or 0) & ~MECHANICAL_ACTION_MASK) | MECHANICAL_ACTIONS[style])
-        elif look_key and ddo.get("class") == "stdBool" and ddo.find("objFlags") is not None:
+        elif (look_key or custom) and ddo.get("class") == "stdBool" and ddo.find("objFlags") is not None:
             # a look's part keeps its PALETTE action (a Stop Button latches when released); the
             # action is style='s alone, absent being Switch When Pressed, as the reader writes it
             f = ddo.find("objFlags")
@@ -11262,6 +11351,45 @@ class Composer:
         self.subpanel_uid[name] = sp.get("uid")
         self.report.append("Sub panel %r <- %s" % (name, src))
 
+    def _custom_control(self, el, name, tree, is_ind):
+        """The force_class build_ddo takes for a ctl= naming a PLAIN custom control - its overlay
+        part's class (custom_control_parts) - or None: a typedef keeps its own route
+        (_typedef_binding), and one whose object cannot hold this type is reported
+        CUSTOM_NOT_COMPOSED_REPORT and left to LabVIEW's Replace."""
+        path = unescape(el.get("ctl"))
+
+        def no(why):
+            self.report.append(CUSTOM_NOT_COMPOSED_REPORT + "control|%s|%s" % (name, why))
+            return None
+        if not os.path.isabs(path):
+            return no("the .ctl path is not absolute")
+        td, _, why = ctl_typedef(path)
+        if td is not None:
+            return None          # a typedef: bound in the file or replaced, as before
+        if why != "it is no typedef (a plain custom control)":
+            return no(why)
+        root, cls, keys, why = custom_control_parts(path)
+        if root is None:
+            return no(why)
+        if root not in self.parts.extra:
+            self.parts.extra.append(root)
+        want, other = ("ind", "ctl") if is_ind else ("ctl", "ind")
+        tk = lvheap.type_key(tree)
+        key, _ = self.pick("fpdco/%s/" % cls, want, other, tk)
+        if key is None and is_enum(tree):
+            key, _ = self.pick("fpdco/%s/" % cls, want, other, "UnitUInt16")
+        if key is None:
+            have = keys[0].split("/")[-1] if keys else "?"
+            return no("its object holds %s, which is not the terminal's %s" % (have, tk))
+        if tree.get("Type") in ("Cluster", "Array"):
+            # a container keeps the .ctl's fields or element as they are: only of exactly its type
+            donor = self.parts.get(key)[1][0]
+            labels = lambda t: [e.get("Label") for e in list(t.iter())[1:]]
+            if type_sig(donor) != type_sig(tree) or labels(donor) != labels(tree):
+                return no("a %s is built from a .ctl only of exactly its own type" % tree.get("Type").lower())
+        self.report.append(CUSTOM_COMPOSED_REPORT + "control|%s|%s" % (name, path))
+        return cls
+
     def _look_part(self, el, name, tree, is_ind, force):
         """The force_class build_ddo takes for `look=` (CONTROL_LOOKS): `<class>@<style id>`, whose
         parts harvest_parts.py cut from real panel objects - or None for no look, the class's
@@ -14898,9 +15026,7 @@ class Composer:
         return (best[1], best[2]) if best else (None, False)
 
     def _keys(self, prefix):
-        pre = prefix.replace("/", "__").replace(".", "_")
-        return sorted(f[:-4].replace("__", "/") for f in os.listdir(self.parts.d)
-                      if f.startswith(pre) and f.endswith(".xml"))
+        return self.parts.keys(prefix.replace("/", "__").replace(".", "_"))
 
     # A FRONT-PANEL label is as wide as LabVIEW draws its text plus 3-4 px - 296 labels of NI's
     # examples, the panel font being the diagram's (LabVIEW.ini FPFont "0" 13, Segoe UI). The donor's
