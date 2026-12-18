@@ -162,6 +162,21 @@ with its Error List line, `errorsNotReadBecause: null` throughout. Over the five
 the unread-lines case occurred 4 times in about 40 parallel calls, always with another call in
 flight, never on a call alone, and not once since both routes retry.
 
+### 6e. An executable VI whose lines stay refused: an empty list, derived (issue #261, 2026-12-18)
+
+A field report (LabVIEW 2026 64-bit, v3.9.6, a generated caller that is a LIBRARY member, its project
+active) got `Get Errors` 1026 on an EXECUTABLE VI, also after the retry of §6b, and its acceptance gate
+took `errors: null` for a failure. On this station the same VIs read cleanly - an executable VI open in
+an active project, a 20.0 and a 26.3 file - so the case was not reproduced here; the project instance
+refusing the lines persistently is the behaviour measured for broken VIs on 2026-11-19
+(`NeedsOwnInstanceRead`). The answer no longer depends on it: LabVIEW runs no VI with an Error List
+error (warnings are not read), so an executable VI (state 1, 2 or 3) whose lines are still refused
+answers `errors: []` with `errorsDerivedBecause` naming the refused code, `errorsRead: false` and
+`errorsNotReadBecause: null` (`ExecStateTools.WithDerivedErrors`, both routes). Until then it answered
+`errors: null` with "harmless here" in `errorsNotReadBecause`. A broken VI keeps `null` and the
+reason - its lines are what is missing - and so does one that never opened. Tests:
+`ExecStateErrorsTests.An_executable_VI_whose_lines_stay_refused_has_an_empty_list`.
+
 ## 7. A batch's `failed` entry names the load error (2026-12-07)
 
 An `lvai_exec_state` batch lists a VI whose reference never opened under `couldNotOpenVis` and

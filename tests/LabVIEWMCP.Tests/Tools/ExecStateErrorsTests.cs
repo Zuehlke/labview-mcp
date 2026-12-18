@@ -114,6 +114,41 @@ public sealed class ExecStateErrorsTests
         Assert.DoesNotContain("harmless", ExecStateTools.ErrorsNotReadBecause(broken!));
     }
 
+    /// <summary>Issue #261: 1026 on an executable library member with its project active, also after
+    /// the retry - an executable VI has no Error List line, so `errors` is [] and says why.</summary>
+    [Theory]
+    [InlineData("1", "1026", true)]
+    [InlineData("2", "1073", true)]    // running: executable as well
+    [InlineData("0", "1026", false)]   // broken: the lines are what is missing, null stays
+    [InlineData("-1", "1026", false)]  // never opened: nothing is known
+    public void An_executable_VI_whose_lines_stay_refused_has_an_empty_list(string state, string code, bool derived)
+    {
+        var (reading, _) = ExecStateTools.FromHelperRun(Ran(state, NoErrors, NoErrors, code), Vi);
+
+        var after = ExecStateTools.WithDerivedErrors(reading)!;
+
+        Assert.Equal(derived, after.ErrorsDerived);
+        if (derived)
+        {
+            Assert.Empty(after.Errors!);
+            Assert.Null(ExecStateTools.ErrorsNotReadBecause(after));
+            Assert.Contains(code, ExecStateTools.ErrorsDerivedBecause(after));
+        }
+        else
+        {
+            Assert.Null(after.Errors);
+            Assert.Null(ExecStateTools.ErrorsDerivedBecause(after));
+        }
+    }
+
+    [Fact]
+    public void Lines_that_were_read_are_never_replaced()
+    {
+        var (reading, _) = ExecStateTools.FromHelperRun(Ran("1", Errors, Details), Vi);
+
+        Assert.Same(reading, ExecStateTools.WithDerivedErrors(reading));
+    }
+
     [Fact]
     public void A_helper_without_Get_Errors_is_not_retried()
     {
