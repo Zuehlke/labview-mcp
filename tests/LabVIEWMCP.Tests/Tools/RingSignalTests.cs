@@ -24,17 +24,59 @@ public sealed class RingSignalTests
     public void Both_signal_helpers_convert_a_ring_and_an_enum_by_item_name_or_number(string helper)
     {
         var root = XElement.Load(Path.Combine(RepoTree.Root, "scripts", helper));
-        foreach (var cls in new[] { "Ring", "Enum" })
+        foreach (var (cls, property) in new[] { ("Ring", "read+Strings And Values []"), ("Enum", "read+Strings []") })
         {
-            var frame = root.Descendants("CaseFrame").SingleOrDefault(f => (string?)f.Attribute("selector") == $"\"{cls}\"");
+            var frame = SignalFrame(root, cls);
             Assert.True(frame is not null, $"{helper}: no \"{cls}\" frame");
             var nodes = frame!.Descendants("Node").Select(n => (string?)n.Attribute("_name")).ToList();
             Assert.Contains("Search 1D Array", nodes);
-            Assert.Contains("Fract/Exp String To Number", nodes);
-            Assert.Contains(frame.Descendants("Node"), n => (string?)n.Attribute("fields") == "read+Strings []"
+            Assert.Contains(frame.Descendants("Node"), n => (string?)n.Attribute("fields") == property
                                                           && (string?)n.Attribute("type") == $"{{LV.{cls}}}");
             Assert.Null(frame.Descendants("Node").FirstOrDefault(n => (string?)n.Attribute("_name") == "Unflatten From XML"));
         }
+    }
+
+    private static XElement? SignalFrame(XElement root, string cls) =>
+        root.Descendants("CaseFrame").SingleOrDefault(f => (string?)f.Attribute("selector") == $"\"{cls}\""
+                                                           && (string?)f.Attribute("uid_parent") == "6120");
+
+    /// <summary>
+    /// Issue #263: a ring's item name was written as the item's INDEX, and text that is no item
+    /// as Fract/Exp String To Number of it - 0 for a word, with no error. Measured on LabVIEW 2026
+    /// before the fix, ring Int16 = 1, Int32 = 2, Float = 3: "Float" wrote 2, "Int16" 0, "Flaot" 0.
+    /// Now the Ring frame indexes the VALUES of Strings And Values [], and every frame that takes an
+    /// item name refuses text that is neither an item nor a whole number with error 1.
+    /// </summary>
+    [Theory]
+    [InlineData(RunTools.TimedHelperAixmlFileName)]
+    [InlineData(RunningViTools.SignalHelperFileName)]
+    public void A_ring_item_writes_its_value_and_unknown_text_is_refused(string helper)
+    {
+        var root = XElement.Load(Path.Combine(RepoTree.Root, "scripts", helper));
+        var ring = SignalFrame(root, "Ring")!;
+        var index = Assert.Single(ring.Elements("Node"), n => (string?)n.Attribute("_name") == "Index Array");
+        Assert.Contains(".values,", (string?)index.Attribute("inputs"));
+        foreach (var cls in new[] { "Ring", "Enum", "TabControl" })
+        {
+            var frame = SignalFrame(root, cls)!;
+            var nodes = frame.Descendants("Node").Select(n => (string?)n.Attribute("_name")).ToList();
+            Assert.DoesNotContain("Fract/Exp String To Number", nodes);
+            Assert.Contains("Decimal String To Number", nodes);
+            Assert.Contains(frame.Descendants("Call"), c => (string?)c.Attribute("target") == "Error Cluster From Error Code.vi");
+        }
+    }
+
+    /// <summary>The refusal as the helper answered it on LabVIEW 2026 (issue #263), named in the answer.</summary>
+    [Fact]
+    public void A_refused_ring_signal_names_the_text()
+    {
+        const string xml = "<Cluster>\r\n<Name>error out</Name>\r\n<NumElts>3</NumElts>\r\n<Boolean>\r\n<Name>status</Name>\r\n" +
+                           "<Val>1</Val>\r\n</Boolean>\r\n<I32>\r\n<Name>code</Name>\r\n<Val>1</Val>\r\n</I32>\r\n<String>\r\n" +
+                           "<Name>source</Name>\r\n<Val>lvai_run_for_ms.vi&lt;ERR&gt;\n'Flaot' is neither an item of this control " +
+                           "nor a whole number</Val>\r\n</String>\r\n</Cluster>\r\n";
+        Assert.Equal("'Flaot' is neither an item of this control nor a whole number", RunTools.HelperErrorReason(xml));
+        Assert.Contains("REFUSED: 'Flaot'", (string?)RunTools.SignalsAnswer([new("Data Type", "Flaot")], 0, xml)["note"]);
+        Assert.Null(RunTools.HelperErrorReason(null));
     }
 
     private static XElement Ring(string items, string? values) =>
@@ -44,19 +86,44 @@ public sealed class RingSignalTests
     public void A_ring_whose_values_are_its_indices_takes_its_item_names_as_input()
     {
         var type = AixmlComposer.RingInputType(Ring("Off,Slow,Medium,Fast", "[0,1,2,3]"));
-        Assert.Equal("uint16{Off,Slow,Medium,Fast}", type);
+        Assert.Equal("ring uint16{Off=0,Slow=1,Medium=2,Fast=3}", type);
         Assert.Equal(3, Convert.ToInt32(ComValues.FromText("Fast", type!, out _)));
         Assert.Equal(2, Convert.ToInt32(ComValues.FromText("2", type!, out _)));
         Assert.Null(ComValues.FromText("Turbo", type!, out var problem));
         Assert.Contains("neither an item", problem);
-        Assert.Equal("uint16{On,Off}", AixmlComposer.RingInputType(Ring("On,Off", null)));
+        Assert.Equal("ring uint16{On=0,Off=1}", AixmlComposer.RingInputType(Ring("On,Off", null)));
     }
 
-    /// <summary>The control arm: where an index is not the value, a name would set the wrong value.</summary>
+    /// <summary>
+    /// Issue #263: a ring with values of its own took no item name (an index is not its value), and
+    /// a ring saved with one item - a list filled at run time - refused every number past it, where
+    /// LabVIEW and the signal step take it.
+    /// </summary>
     [Fact]
-    public void A_ring_with_other_values_and_anything_else_keeps_its_type()
+    public void A_ring_takes_an_item_name_as_its_value_and_any_number_of_its_type()
     {
-        Assert.Null(AixmlComposer.RingInputType(Ring("Low,High", "[10,20]")));
+        var type = AixmlComposer.RingInputType(Ring("Int16,Int32,Float", "[1,2,3]"));
+        Assert.Equal("ring uint16{Int16=1,Int32=2,Float=3}", type);
+        Assert.Equal(3, Convert.ToInt32(ComValues.FromText("Float", type!, out _)));
+        Assert.Equal(1, Convert.ToInt32(ComValues.FromText("Int16", type!, out _)));
+        Assert.Equal(7, Convert.ToInt32(ComValues.FromText("7", type!, out _)));
+        Assert.Null(ComValues.FromText("Flaot", type!, out var typo));
+        Assert.Contains("neither an item", typo);
+        Assert.Null(ComValues.FromText("70000", type!, out _));   // past uint16
+
+        var port = AixmlComposer.RingInputType(Ring("Off", "[0]"));
+        Assert.Equal(3, Convert.ToInt32(ComValues.FromText("3", port!, out _)));
+        Assert.Equal(0, Convert.ToInt32(ComValues.FromText("Off", port!, out _)));
+
+        var levels = AixmlComposer.RingInputType(Ring("Low,High", "[10,20]"));
+        Assert.Equal(20, Convert.ToInt32(ComValues.FromText("High", levels!, out _)));
+    }
+
+    /// <summary>The control arm: what is no ring keeps its type, and so does a ring whose values do not match its items.</summary>
+    [Fact]
+    public void Anything_else_keeps_its_type()
+    {
+        Assert.Null(AixmlComposer.RingInputType(Ring("Low,High", "[10]")));
         Assert.Null(AixmlComposer.RingInputType(XElement.Parse("""<Control _name="n" type="uint16" value="0" outputs="value:"/>""")));
         Assert.Null(AixmlComposer.RingInputType(XElement.Parse("""<Control _name="e" type="uint16{A,B}" value="0" outputs="value:"/>""")));
     }

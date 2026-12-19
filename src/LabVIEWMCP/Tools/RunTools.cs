@@ -57,8 +57,8 @@ internal sealed class RunTools(LvaiConnection connection)
         whenever any output is not a string - that tool returns them empty with errorCode 91.
         INPUTS are text and converted to each control's type: path, numeric, boolean, string, a
         timestamp as ISO 8601 (2026-11-29T12:34:56.5Z) or LabVIEW seconds - read back as ISO UTC; an
-        enum or text ring takes an exact item NAME or an index (anything else is refused before the
-        run); an array or cluster takes a JSON array or LabVIEW XML - the `xml` this tool returns with includeXml.
+        enum takes an exact item NAME or an index, a text ring an item NAME (written as that item's
+        VALUE) or any number of its type (anything else is refused before the run); an array or cluster takes a JSON array or LabVIEW XML - the `xml` this tool returns with includeXml.
         An EMPTY array needs one element as type template (else `emptyArrayWithoutTemplate`). Do
         not write a line break as &#10; in XML; a real line break in a value is fine with the
         default helper (`lineBreaksEncoded`), refused with runForMs; never in a control NAME.
@@ -103,7 +103,7 @@ internal sealed class RunTools(LvaiConnection connection)
             [{"control":"Card Simulator","value":"true"},{"control":"User Input","value":"23456"}].
             Each is written with Value (Signaling) after runForMs, signalGapMs apart; the snapshot
             follows the last. A LATCHED boolean is PRESSED (key focus + space bar on its panel) on
-            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring or enum an item name or its number, a tab control a page label or its number. A failed signal makes
+            pylabview; on grpc it is refused (Error 1193). A path takes its text; a ring an item name (its VALUE is written) or a whole number, an enum an item name or its number, a tab control a page label or its number - other text is refused. A failed signal makes
             `ok` false (`signals.errorCode`).
             """)]
         string? signalsJson = null,
@@ -612,6 +612,10 @@ internal sealed class RunTools(LvaiConnection connection)
                                 "(top-level or on a tab control's page; a cluster's element is signalled " +
                                 "through its whole cluster). " +
                                 "The signals from there on were NOT sent; the snapshot was still taken.",
+                1 when HelperErrorReason(signalErrorXml) is { } reason
+                        && reason.Contains("neither an item", StringComparison.Ordinal) =>
+                    $"A signal was REFUSED: {reason}. Nothing was written to it, the signals after it " +
+                    "were NOT sent; the snapshot was still taken.",
                 _ => $"Error {signalCode} stopped the signals at that point; the snapshot was " +
                      "still taken. errorXml names the source.",
             },
@@ -1353,6 +1357,21 @@ internal sealed class RunTools(LvaiConnection connection)
     /// </summary>
     internal static bool TargetEndedBeforeAbort(bool timed, int? helperCode, string? errorXml) =>
         timed && helperCode == 1000 && (errorXml ?? "").Contains("Abort", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The text a helper put after `&lt;ERR&gt;` in its error's source - what Error Cluster From
+    /// Error Code writes as the message - or null.
+    /// </summary>
+    internal static string? HelperErrorReason(string? errorXml)
+    {
+        if (errorXml is not { Length: > 0 }) return null;
+        var match = Regex.Match(errorXml, @"<Name>source</Name>\s*<Val>(.*?)</Val>", RegexOptions.Singleline);
+        if (!match.Success) return null;
+        var source = System.Net.WebUtility.HtmlDecode(match.Groups[1].Value);
+        var at = source.IndexOf("<ERR>", StringComparison.Ordinal);
+        var text = (at < 0 ? source : source[(at + 5)..]).Trim();
+        return text.Length == 0 ? null : text;
+    }
 
     internal static int? HelperErrorCode(string? errorXml)
     {

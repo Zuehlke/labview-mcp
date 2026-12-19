@@ -90,6 +90,23 @@ internal static class ComValues
             return null;
         }
 
+        // A RING as AixmlComposer.RingInputType folds it, `ring uint16{Int16=1,Int32=2,Float=3}`: an
+        // item NAME is written as that item's VALUE, anything else must be a number of the base type -
+        // the item list is what the FILE saved, and a list filled at run time holds more (issue #263).
+        if (type.StartsWith("ring ", StringComparison.Ordinal) && Braces(type[5..]) is { } ring)
+        {
+            foreach (var item in SplitTop(ring.Body))
+            {
+                var eq = item.LastIndexOf('=');
+                if (eq > 0 && string.Equals(item[..eq], text, StringComparison.Ordinal))
+                    return FromText(item[(eq + 1)..], ring.Head, out problem);
+            }
+            var number = FromText(text, ring.Head, out problem);
+            if (number is null)
+                problem = $"'{text}' is neither an item of the ring ({ring.Body}) nor a number of its type {ring.Head}";
+            return number;
+        }
+
         // An enum or ring: the base type with its item names, `uint16{Off,On,Auto}`. An item name
         // is matched exactly, an index is taken as it is - and text that is neither is refused,
         // because falling back to item 0 turns a typo into a valid-looking run.
