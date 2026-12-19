@@ -236,12 +236,10 @@
             <Tunnel _id="In1" outputs="value:" uid="9021" uid_parent="9020"/>
             <Tunnel _id="In2" outputs="value:9022.t" uid="9022" uid_parent="9020"/>
             <Tunnel _id="In3" outputs="value:9023.err" uid="9023" uid_parent="9020"/>
-            <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:9022.t,location (both):" outputs="trimmed string:9024.tr" uid="9024" uid_parent="9020"/>
-            <Node _name="Decimal String To Number" inputs="string:9024.tr,offset:,default (0L):" outputs="offset past number:9025.off,number:9025.num" uid="9025" uid_parent="9020"/>
-            <Node _name="String Length" inputs="string:9024.tr" outputs="length:9026.len" uid="9026" uid_parent="9020"/>
-            <Node _name="Equal?" inputs="x:9025.off,y:9026.len" outputs="x = y?:9027.eq" uid="9027" uid_parent="9020"/>
-            <Node _name="Greater Than 0?" inputs="x:9026.len" outputs="x &gt; 0?:9028.pos" uid="9028" uid_parent="9020"/>
-            <Node _name="And" inputs="x:9027.eq,y:9028.pos" outputs="x .and. y?:9029.whole" uid="9029" uid_parent="9020"/>
+            <Constant _name="whole number pattern" outputs="value:9033.value" type="string" uid="9033" uid_parent="9020" value="^[ \5Ct]*[-+]?[0-9]+[ \5Ct]*$"/>
+            <Node _name="Match Pattern" inputs="string:9022.t,regular expression:9033.value,offset (0):" outputs="before substring:,match substring:,after substring:,offset past match:9024.off" uid="9024" uid_parent="9020"/>
+            <Node _name="Decimal String To Number" inputs="string:9022.t,offset:,default (0L):" outputs="offset past number:,number:9025.num" uid="9025" uid_parent="9020"/>
+            <Node _name="Greater Or Equal To 0?" inputs="x:9024.off" outputs="x &gt;= 0?:9029.whole" uid="9029" uid_parent="9020"/>
             <Node _name="To Double Precision Float" inputs="number:9025.num" outputs="double precision float:9030.d" uid="9030" uid_parent="9020"/>
             <Structure _name="Case Structure" selectin="9029.whole" uid="9040" uid_parent="9020">
               <Tunnel _id="In1" inputs="value:9030.d" uid="9041" uid_parent="9040"/>
@@ -264,7 +262,8 @@
                 <Constant _name="refusal" outputs="value:9065.value" type="string" uid="9065" uid_parent="9060" value="' is neither an item of this control nor a whole number"/>
                 <Node _name="Concatenate Strings" inputs="string:9064.value,string:9062.t,string:9065.value" outputs="concatenated string:9066.msg" uid="9066" uid_parent="9060"/>
                 <Constant _name="error code" outputs="value:9067.value" type="int32" uid="9067" uid_parent="9060" value="1"/>
-                <Call target="Error Cluster From Error Code.vi" inputs="error code (0):9067.value,error in (no error):9063.err,error message (&quot;&quot;):9066.msg,is warning? (False):,show call chain? (False):" outputs="error out:9068.err" uid="9068" uid_parent="9060"/>
+                <Constant _name="error status" outputs="value:9072.value" type="bool" uid="9072" uid_parent="9060" value="true"/>
+                <Node _name="Bundle By Name" fields="status,code,source" inputs="status:9072.value,code:9067.value,source:9066.msg,input cluster:9063.err" outputs="output cluster:9068.err" uid="9068" uid_parent="9060"/>
                 <Constant _name="nothing written" outputs="value:9069.value" type="double" uid="9069" uid_parent="9060" value="0"/>
                 <Tunnel _id="Out1" inputs="value:9069.value" uid="9070" uid_parent="9060"/>
                 <Tunnel _id="Out2" inputs="value:9068.err" uid="9071" uid_parent="9060"/>
@@ -305,12 +304,10 @@
             <Tunnel _id="In1" outputs="value:" uid="9221" uid_parent="9220"/>
             <Tunnel _id="In2" outputs="value:9222.t" uid="9222" uid_parent="9220"/>
             <Tunnel _id="In3" outputs="value:9223.err" uid="9223" uid_parent="9220"/>
-            <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:9222.t,location (both):" outputs="trimmed string:9224.tr" uid="9224" uid_parent="9220"/>
-            <Node _name="Decimal String To Number" inputs="string:9224.tr,offset:,default (0L):" outputs="offset past number:9225.off,number:9225.num" uid="9225" uid_parent="9220"/>
-            <Node _name="String Length" inputs="string:9224.tr" outputs="length:9226.len" uid="9226" uid_parent="9220"/>
-            <Node _name="Equal?" inputs="x:9225.off,y:9226.len" outputs="x = y?:9227.eq" uid="9227" uid_parent="9220"/>
-            <Node _name="Greater Than 0?" inputs="x:9226.len" outputs="x &gt; 0?:9228.pos" uid="9228" uid_parent="9220"/>
-            <Node _name="And" inputs="x:9227.eq,y:9228.pos" outputs="x .and. y?:9229.whole" uid="9229" uid_parent="9220"/>
+            <Constant _name="whole number pattern" outputs="value:9233.value" type="string" uid="9233" uid_parent="9220" value="^[ \5Ct]*[-+]?[0-9]+[ \5Ct]*$"/>
+            <Node _name="Match Pattern" inputs="string:9222.t,regular expression:9233.value,offset (0):" outputs="before substring:,match substring:,after substring:,offset past match:9224.off" uid="9224" uid_parent="9220"/>
+            <Node _name="Decimal String To Number" inputs="string:9222.t,offset:,default (0L):" outputs="offset past number:,number:9225.num" uid="9225" uid_parent="9220"/>
+            <Node _name="Greater Or Equal To 0?" inputs="x:9224.off" outputs="x &gt;= 0?:9229.whole" uid="9229" uid_parent="9220"/>
             <Node _name="To Double Precision Float" inputs="number:9225.num" outputs="double precision float:9230.d" uid="9230" uid_parent="9220"/>
             <Structure _name="Case Structure" selectin="9229.whole" uid="9240" uid_parent="9220">
               <Tunnel _id="In1" inputs="value:9230.d" uid="9241" uid_parent="9240"/>
@@ -333,7 +330,8 @@
                 <Constant _name="refusal" outputs="value:9265.value" type="string" uid="9265" uid_parent="9260" value="' is neither an item of this control nor a whole number"/>
                 <Node _name="Concatenate Strings" inputs="string:9264.value,string:9262.t,string:9265.value" outputs="concatenated string:9266.msg" uid="9266" uid_parent="9260"/>
                 <Constant _name="error code" outputs="value:9267.value" type="int32" uid="9267" uid_parent="9260" value="1"/>
-                <Call target="Error Cluster From Error Code.vi" inputs="error code (0):9267.value,error in (no error):9263.err,error message (&quot;&quot;):9266.msg,is warning? (False):,show call chain? (False):" outputs="error out:9268.err" uid="9268" uid_parent="9260"/>
+                <Constant _name="error status" outputs="value:9272.value" type="bool" uid="9272" uid_parent="9260" value="true"/>
+                <Node _name="Bundle By Name" fields="status,code,source" inputs="status:9272.value,code:9267.value,source:9266.msg,input cluster:9263.err" outputs="output cluster:9268.err" uid="9268" uid_parent="9260"/>
                 <Constant _name="nothing written" outputs="value:9269.value" type="double" uid="9269" uid_parent="9260" value="0"/>
                 <Tunnel _id="Out1" inputs="value:9269.value" uid="9270" uid_parent="9260"/>
                 <Tunnel _id="Out2" inputs="value:9268.err" uid="9271" uid_parent="9260"/>
@@ -379,12 +377,10 @@
             <Tunnel _id="In1" outputs="value:" uid="9421" uid_parent="9420"/>
             <Tunnel _id="In2" outputs="value:9422.t" uid="9422" uid_parent="9420"/>
             <Tunnel _id="In3" outputs="value:9423.err" uid="9423" uid_parent="9420"/>
-            <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:9422.t,location (both):" outputs="trimmed string:9424.tr" uid="9424" uid_parent="9420"/>
-            <Node _name="Decimal String To Number" inputs="string:9424.tr,offset:,default (0L):" outputs="offset past number:9425.off,number:9425.num" uid="9425" uid_parent="9420"/>
-            <Node _name="String Length" inputs="string:9424.tr" outputs="length:9426.len" uid="9426" uid_parent="9420"/>
-            <Node _name="Equal?" inputs="x:9425.off,y:9426.len" outputs="x = y?:9427.eq" uid="9427" uid_parent="9420"/>
-            <Node _name="Greater Than 0?" inputs="x:9426.len" outputs="x &gt; 0?:9428.pos" uid="9428" uid_parent="9420"/>
-            <Node _name="And" inputs="x:9427.eq,y:9428.pos" outputs="x .and. y?:9429.whole" uid="9429" uid_parent="9420"/>
+            <Constant _name="whole number pattern" outputs="value:9433.value" type="string" uid="9433" uid_parent="9420" value="^[ \5Ct]*[-+]?[0-9]+[ \5Ct]*$"/>
+            <Node _name="Match Pattern" inputs="string:9422.t,regular expression:9433.value,offset (0):" outputs="before substring:,match substring:,after substring:,offset past match:9424.off" uid="9424" uid_parent="9420"/>
+            <Node _name="Decimal String To Number" inputs="string:9422.t,offset:,default (0L):" outputs="offset past number:,number:9425.num" uid="9425" uid_parent="9420"/>
+            <Node _name="Greater Or Equal To 0?" inputs="x:9424.off" outputs="x &gt;= 0?:9429.whole" uid="9429" uid_parent="9420"/>
             <Node _name="To Double Precision Float" inputs="number:9425.num" outputs="double precision float:9430.d" uid="9430" uid_parent="9420"/>
             <Structure _name="Case Structure" selectin="9429.whole" uid="9440" uid_parent="9420">
               <Tunnel _id="In1" inputs="value:9430.d" uid="9441" uid_parent="9440"/>
@@ -407,7 +403,8 @@
                 <Constant _name="refusal" outputs="value:9465.value" type="string" uid="9465" uid_parent="9460" value="' is neither an item of this control nor a whole number"/>
                 <Node _name="Concatenate Strings" inputs="string:9464.value,string:9462.t,string:9465.value" outputs="concatenated string:9466.msg" uid="9466" uid_parent="9460"/>
                 <Constant _name="error code" outputs="value:9467.value" type="int32" uid="9467" uid_parent="9460" value="1"/>
-                <Call target="Error Cluster From Error Code.vi" inputs="error code (0):9467.value,error in (no error):9463.err,error message (&quot;&quot;):9466.msg,is warning? (False):,show call chain? (False):" outputs="error out:9468.err" uid="9468" uid_parent="9460"/>
+                <Constant _name="error status" outputs="value:9472.value" type="bool" uid="9472" uid_parent="9460" value="true"/>
+                <Node _name="Bundle By Name" fields="status,code,source" inputs="status:9472.value,code:9467.value,source:9466.msg,input cluster:9463.err" outputs="output cluster:9468.err" uid="9468" uid_parent="9460"/>
                 <Constant _name="nothing written" outputs="value:9469.value" type="double" uid="9469" uid_parent="9460" value="0"/>
                 <Tunnel _id="Out1" inputs="value:9469.value" uid="9470" uid_parent="9460"/>
                 <Tunnel _id="Out2" inputs="value:9468.err" uid="9471" uid_parent="9460"/>

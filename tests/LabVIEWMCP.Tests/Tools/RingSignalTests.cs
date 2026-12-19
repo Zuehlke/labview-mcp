@@ -62,7 +62,11 @@ public sealed class RingSignalTests
             var nodes = frame.Descendants("Node").Select(n => (string?)n.Attribute("_name")).ToList();
             Assert.DoesNotContain("Fract/Exp String To Number", nodes);
             Assert.Contains("Decimal String To Number", nodes);
-            Assert.Contains(frame.Descendants("Call"), c => (string?)c.Attribute("target") == "Error Cluster From Error Code.vi");
+            Assert.Contains("Match Pattern", nodes);     // a whole number, the whole text
+            Assert.Contains("Bundle By Name", nodes);    // error 1, built on the incoming error
+            // no vi.lib Call: the composer on a station without LabVIEW resolves none, and the
+            // GitHub gate composes this helper there (Trim Whitespace failed it, 2026-12-19)
+            Assert.Empty(frame.Descendants("Call"));
         }
     }
 
