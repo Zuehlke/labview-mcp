@@ -110,11 +110,11 @@ internal sealed class TypedefTools(LvaiConnection connection)
             labels differ from the terminal names.
             """)]
         string? constantLabels = null,
-        [Description("Where to keep the generated helper VI (default: a per-user temp directory)")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("The helper's AIXML source (default: lvbd_bind_constant.xml in scriptsDirectory)")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description("""
@@ -873,11 +873,11 @@ internal sealed class TypedefTools(LvaiConnection connection)
             refused with the diagram's names. Omit to sweep every call.
             """)]
         string? subViName = null,
-        [Description("Where to keep the generated helper VI (default: a per-user temp directory)")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("The helper's AIXML source (default: lvbd_coercion_dots.xml in scriptsDirectory)")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
@@ -1614,10 +1614,10 @@ internal sealed class TypedefTools(LvaiConnection connection)
             (`projectPathNeeded` names why) a VI that is no class member needs this.
             """)]
         string? projectPath = null,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(PaneBindRouteDescription)] string? route = null,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
@@ -2037,10 +2037,10 @@ internal sealed class TypedefTools(LvaiConnection connection)
             Omit only when you have opened one yourself.
             """)]
         string? projectPath = null,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>

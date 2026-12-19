@@ -3,6 +3,7 @@ name: labview-vitester-unit-test
 description: >-
   MUST BE USED whenever the user asks for VI Tester tests - delegate to this agent instead of writing them directly in the main session. Writes and runs JKI VI Tester unit tests for LabVIEW code - a test case class derived from VI Tester's TestCase.lvclass, one static `test ...` member VI per case with a REAL body (subject called as a static subVI, asserted with TestCase.lvclass:passIfEqual.vi and kin), run headless through VI Tester's own API by lvai_run_vitester_tests. Use ONLY when the user explicitly asked for VI Tester, e.g. "schreib VI Tester Tests", "teste das mit VI Tester", "add VI Tester test cases" — the default unit-test framework in this repository is Caraya, and `labview-caraya-unit-test` is the agent for it. The route is MEASURED end to end on LabVIEW 2026 (2026-11-11): a passing method read `ok`, a deliberately wrong one `FAIL ... 42.000000 != 43.000000`. MUTATING — it writes .lvclass and .vi files, edits a .lvproj and RUNS the code under test. IMPORTANT for the orchestrator, pass in the task prompt (a) what is to be tested, as .vi paths or a .lvclass path, (b) the target directory, (c) the .lvproj path if one exists, (d) any cases the user named. This agent NEVER invents an expectation it cannot justify from the code — where a correct value is genuinely unknown it returns a NEEDS CLARIFICATION block; put it to the user verbatim and continue THIS agent via SendMessage.
 tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_vitester_tests, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_job_status
+omitClaudeMd: true
 ---
 
 <!-- Keep `description:` a folded block scalar (>-). An unquoted YAML plain scalar cannot contain ": "
@@ -89,16 +90,14 @@ one; if it does, add a method with a wrong expectation, run, see it named in `fa
 
 ## Rules that carry over from the Caraya and LUnit routes
 
-**`errorKind: stillRunning` IS NOT A FAILURE** (issue #163, 2026-11-28). A call past 50 s answers
-it and goes on in the server. Collect it with `lvai_job_status` and its `jobId` - nothing else to
-send - until the answer comes; `progress` (`done` of `total`, `current`, `updatedSecondsAgo`) tells
-a slow call from a stuck one. Start no other LabVIEW work meanwhile.
+**`errorKind: stillRunning` IS NOT A FAILURE**: a call past 50 s goes on in the server. Collect it
+with `lvai_job_status` and its `jobId` until it answers; `progress` tells a slow call from a stuck
+one. Start no other LabVIEW work meanwhile.
 
-**A `Call` REFUSED AS `neither near the caller nor in the installation` (or `no X.lvlib ... near the
-caller`) for code THE PROJECT HOLDS** means the callee sits farther away than the composer looks:
-pass `projectPath` (or `searchDirs`) to lvai_generate_vi / lvai_generate_vis /
-lvai_convert_aixml_to_vi / lvai_lunit_add_test_method. Never run `aixml2vi.py` by hand and never
-build directory junctions - both skip the tool's pane, layout and checks.
+**A `Call` REFUSED AS `neither near the caller nor in the installation`** (or `no X.lvlib ... near
+the caller`) for code THE PROJECT HOLDS: pass `projectPath` (or `searchDirs`) to the generating
+tool. Never run `aixml2vi.py` by hand and never build directory junctions - both skip the tool's
+pane, layout and checks.
 
 **`errorKind: staleInMemory`**: LabVIEW holds the VI you are regenerating, and nothing was written.
 Where you may close projects, close it with `lvai_close_active_project` and call again; when other
@@ -116,68 +115,41 @@ The class path, each method with what it asserts, the run's `tests`/`failures`/`
 `NEEDS CLARIFICATION` you raised, and every fact you had to establish that this file does not state
 - that belongs in `docs/labview-unit-testing.md` §5.
 
-## The AIXML backend - grpc or pylabview - a standing rule
+## The AIXML backend - pylabview by default, a standing rule
 
-The server converts AIXML two ways: NI's gRPC service (`grpc`) and our own pylabview
-composer (`pylabview`, no NI service at all). The user switches the SERVER DEFAULT
-(pylabview unless `LABVIEWMCP_AIXML_BACKEND` or `--aixml-backend` names another); you do not pick one on your own. **A LabVIEW
-OLDER than 2026 in use makes `pylabview` the default by itself** - and there every compose WARNS
-(`versionWarning`): the VI carries the composer's LabVIEW 2026 version stamp, which an older
-LabVIEW may refuse to open - not measured. It is still written; quote the warning in your
-report, and if the VI does not load there, stop and say so - do not switch to
-`backend: "grpc"` on your own. **Read which one is in force once, at the start**: `pylv_status` answers `aixmlBackend.serverDefault` and
-`pylabviewAvailable` without LabVIEW, and every answer of a backend-aware tool names `backend` and
-`backendSource`.
+The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
+when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
+never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
+LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+(`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-- **58 tools follow the switch** when you call them - since 2026-10-13 every tool that reaches
-  LabVIEW, with these exceptions: `lvai_convert_vis_to_aixml` (its cache is NI's output),
-  `pylv_route` (its check IS NI's validation), `lvai_run_vi_as_top_level` (use
-  `lvai_run_vi_and_read_values`), the three-step gRPC event route below, and NI's own assistant
-  features (Discuss, the monitors, the info cache, the search filters, palette find/drop, build
-  specifications). A tool that runs a whole route (a class, a test, a runner, a DQMH module) hands
-  its choice to every inner step.
-- **The exceptions go through NI's service** - with it down they fail: say so, do not retry them.
-  `lvai_generate_vi_with_events`, `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` are
-  not needed on `pylabview` at all (point 1 below).
+**On `pylabview`:**
 
-**On `pylabview` five things change for you:**
+1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
+   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
+   the parent two, the grandparent one), in the installation, and - with `projectPath` on
+   `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
+   (`searchDirs` for loose folders). NOTHING is opened, so the project may stay CLOSED; a callee on
+   disk needs no open, no placeholder and no swap. `lvai_open_file` opens a PROJECT only.
+3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
+   can be built; executability and a run stay the verdict.
+4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
+   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
+   event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-1. **An Event Structure composes in ONE `lvai_generate_vi` call** - its registrations, a user
-   event's payload and the wire onto the dynamic event terminal included. Do not take the
-   three-step gRPC route (`lvai_generate_vi_with_events`, `lvai_wire_dynamic_events`,
-   `lvai_set_event_data_fields`); those tools would reach NI's service.
-2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
-   beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
-   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
-   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
-   loaded project: in a parallel build do not wait for anyone to open a project, and use no
-   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
-   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
-   a VI.
-3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
-   `errorCode 0` means the composer CAN build the document; executability and a run stay the
-   verdict, as always.
-4. **A refusal names a gap of the composer, not of your AIXML**: `errorKind: composerRefused`
-   with an `UNSUPPORTED: ...` line. Quote it verbatim in your report and STOP that
-   step. Do NOT repeat the call with `backend: "grpc"`: NI's service is used only when the USER
-   asked for it (the user's decision of 2026-11-27), and then your task prompt names the backend.
-5. **A running LabVIEW is reached over ActiveX, which never STARTS LabVIEW** - it must already be
-   running. `signalsJson` works here too since 2026-10-15 - ActiveX has no `Value (Signaling)`,
-   so the server runs its timed helper COMPOSED, over ActiveX - and an event-driven VI is driven
-   on this route; a 2D array input is set as `[[a,b],[c,d]]`. `lvai_exec_state` names linker
-   errors on this route too.
+Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
+`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
+features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
 
-**A BROKEN VI COMES WITH ITS CAUSE - since 2026-10-14, on both backends.** Every executability
-check - `lvai_exec_state`, the `execState` step of `lvai_generate_vi` and the test generators,
-`lvai_convert_aixml_to_vi`'s `executable` - answers `errors`: the lines LabVIEW's Error List
-shows for that VI (`Add: Contains unwired or bad terminal`, `Wire: Wire has loose ends.`), each
-with its explanation. **Read them before changing anything** and fix what they name - a loose
-wire, an unwired required input, a type conflict - instead of regenerating blind; quote them in
-your report. `linkerErrors` only ever says "The VI is not executable" for a fault in the VI's own
-diagram. `errorsRead: false` means the lines were NOT read, not that there are none; an empty
-list on a broken VI means the cause is in a subVI or a link. `lvai_error_list` lists every broken
-VI open in LabVIEW, with the same lines.
+**A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
+`execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
+the Error List lines for that VI. **Read them before changing anything**, fix what they name
+instead of regenerating blind, and quote them in your report. `errorsRead: false` means they were
+NOT read; an empty list on a broken VI means the cause is in a subVI or a link. `lvai_error_list`
+lists every broken VI open in LabVIEW.
 
 ## Related agents
 

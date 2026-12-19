@@ -92,7 +92,7 @@ public sealed class TabPageControlsTests
                                                             && f.Descendants("Node").Any(n => (string?)n.Attribute("fields") == "read+Page Label"));
         var nodes = frame.Descendants("Node").Select(n => (string?)n.Attribute("_name")).ToList();
         Assert.Contains("Search 1D Array", nodes);
-        Assert.Contains("Fract/Exp String To Number", nodes);
+        Assert.Contains("Decimal String To Number", nodes);   // a whole number, else error 1 (issue #263)
         Assert.Contains("To Variant", nodes);
         Assert.DoesNotContain("Unflatten From XML", nodes);
     }

@@ -113,7 +113,7 @@ public class PluginAgentTests
         foreach (var name in Names(source))
         {
             var text = File.ReadAllText(Path.Combine(source, name));
-            Assert.True(text.Contains("## The AIXML backend - grpc or pylabview", StringComparison.Ordinal),
+            Assert.True(text.Contains("## The AIXML backend - pylabview by default", StringComparison.Ordinal),
                 $".claude/agents/{name} has no AIXML backend section");
             var tools = text.Split('\n').First(l => l.StartsWith("tools:", StringComparison.Ordinal));
             Assert.True(tools.Contains(LocalPrefix + "pylv_status", StringComparison.Ordinal),

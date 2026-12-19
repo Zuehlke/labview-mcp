@@ -108,10 +108,10 @@ internal sealed class SwapTools(LvaiConnection connection)
             Keep every sub-answer whole (large); a failed step is reported whole regardless.
             """)]
         bool verbose = false,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description($"The helper's AIXML source; defaults to {HelperAixmlFileName} in scriptsDirectory")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("""
             Several VIs in one call; then viPath, swapsJson and constantsJson are ignored and the

@@ -115,9 +115,7 @@ internal sealed class ClassTools(LvaiConnection connection)
         bool keepCarrier = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview no step uses NI's service; LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null)
     {
         if (!AixmlBackend.TryResolve(backend, "lvai_create_class", out var choice, out var badBackend))
@@ -688,9 +686,7 @@ internal sealed class ClassTools(LvaiConnection connection)
         int settleMs = 400,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview no step uses NI's service; LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null)
     {
         if (!AixmlBackend.TryResolve(backend, "lvai_create_interface", out var choice, out var badBackend))
@@ -1910,7 +1906,7 @@ internal sealed class ClassTools(LvaiConnection connection)
         string accessUi = "R/W",
         [Description("Give the accessors error in / error out terminals")]
         bool includeErrorTerminals = true,
-        [Description("LVOOP properties: each field becomes a `Property Definition` holding its Read and Write VI\n(in virtualFolderName's folder when given - NI names it `Properties`), so a Property Node on\nthe class wire reads and writes it. Measured 2026-11-24.")]
+        [Description("LVOOP properties: each field becomes a `Property Definition` holding its Read and Write VI\n(in virtualFolderName's folder when given - NI names it `Properties`), so a Property Node on\nthe class wire reads and writes it.")]
         bool makeAvailableThroughPropertyNodes = false,
         [Description("Virtual folder inside the class to put them in; empty for the class root")]
         string virtualFolderName = "",
@@ -1940,16 +1936,11 @@ internal sealed class ClassTools(LvaiConnection connection)
             (`projectPathFrom`).
             """)]
         string? projectPath = null,
-        [Description("""
-            Where to keep the generated helper VI (per-user temp by default); reused until
-            regenerateHelper.
-            """)]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source; defaults to lvai_create_accessors.xml in scriptsDirectory.
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("""
             Seconds this call may keep starting slices before answering with moreToDo; checked
@@ -1958,10 +1949,7 @@ internal sealed class ClassTools(LvaiConnection connection)
         int budgetSeconds = 45,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview no step uses NI's service and helperViPath is ignored; LabVIEW must already
-            be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         [Description("""
             Draw an icon on each new accessor (class word banner, READ/WRITE and the field). A class

@@ -81,14 +81,11 @@ internal sealed class MockTools(LvaiConnection connection)
         string? projectPath = null,
         [Description("Replace an existing destination .lvclass. Refused by default.")]
         bool overwrite = false,
-        [Description("Where to keep the generated helper VI; defaults to a per-user temp directory.")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source; defaults to lmock_generate_mock.xml in lvai_status's
-            scriptsDirectory.
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds - LMock costs about 31 s on a cold session")]
         int timeoutSeconds = 300,

@@ -110,41 +110,149 @@
         <Tunnel _id="Out1" inputs="value:6164.v" uid="6165" uid_parent="6160"/>
         <Tunnel _id="Out2" inputs="value:6162.err" uid="6166" uid_parent="6160"/>
       </CaseFrame>
-      <CaseFrame selector="&quot;Ring&quot;" selectout="" uid="6510" uid_parent="6120" label="An item name or a number">
+      <CaseFrame selector="&quot;Ring&quot;" selectout="" uid="6510" uid_parent="6120" label="An item name (its value) or a whole number">
         <Tunnel _id="In1" outputs="value:6511.value" uid="6511" uid_parent="6510"/>
         <Tunnel _id="In2" outputs="value:6512.err" uid="6512" uid_parent="6510"/>
         <Tunnel _id="In3" outputs="value:6513.ctl" uid="6513" uid_parent="6510"/>
         <Constant _name="ring class" outputs="value:6514.value" type="ref{LV.Ring}" uid="6514" uid_parent="6510" value=""/>
         <Node _name="To More Specific Class" inputs="reference:6513.ctl,error in:6512.err,target class:6514.value" outputs="specific class reference:6515.ref,error out:6515.err" uid="6515" uid_parent="6510"/>
-        <Node _name="Property Node" fields="read+Strings []" type="{LV.Ring}" inputs="reference:6515.ref,error in (no error):6515.err" outputs="Strings []:6516.items,reference out:,error out:6516.err" uid="6516" uid_parent="6510"/>
-        <Node _name="Search 1D Array" inputs="1D array:6516.items,element:6511.value,start index (0):" outputs="index of element:6517.idx" uid="6517" uid_parent="6510"/>
-        <Node _name="Greater Or Equal To 0?" inputs="x:6517.idx" outputs="x &gt;= 0?:6518.found" uid="6518" uid_parent="6510"/>
-        <Node _name="To Double Precision Float" inputs="number:6517.idx" outputs="double precision float:6519.d" uid="6519" uid_parent="6510"/>
-        <Constant _name="use system decimal point" outputs="value:8429.value" type="bool" uid="8429" uid_parent="6510" value="false"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:6511.value,use system decimal point (T):8429.value" outputs="number:6520.number" uid="6520" uid_parent="6510"/>
-        <Node _name="Select" inputs="t:6519.d,s:6518.found,f:6520.number" outputs="s? t\3Af:6521.n" uid="6521" uid_parent="6510"/>
-        <Node _name="To Variant" inputs="anything:6521.n" outputs="Variant:6522.v" uid="6522" uid_parent="6510"/>
-        <Tunnel _id="Out1" inputs="value:6522.v" uid="6523" uid_parent="6510"/>
-        <Tunnel _id="Out2" inputs="value:6516.err" uid="6524" uid_parent="6510"/>
+        <Node _name="Property Node" fields="read+Strings And Values []" type="{LV.Ring}" inputs="reference:6515.ref,error in (no error):6515.err" outputs="Strings And Values []:6516.sv,reference out:,error out:6516.err" uid="6516" uid_parent="6510"/>
+        <Structure _name="For Loop" count="" maxin="" maxout="" label="Each item's text and value" uid="9100" uid_parent="6510">
+          <Tunnel _id="In1" inputs="value:6516.sv" mode="index" outputs="value:9101.item" uid="9101" uid_parent="9100"/>
+          <Node _name="Unbundle" inputs="cluster:9101.item" outputs="element:9102.text,element:9102.value" uid="9102" uid_parent="9100"/>
+          <Tunnel _id="Out1" inputs="value:9102.text" mode="index" outputs="value:9103.texts" uid="9103" uid_parent="9100"/>
+          <Tunnel _id="Out2" inputs="value:9102.value" mode="index" outputs="value:9104.values" uid="9104" uid_parent="9100"/>
+        </Structure>
+        <Node _name="Search 1D Array" inputs="1D array:9103.texts,element:6511.value,start index (0):" outputs="index of element:9120.idx" uid="9120" uid_parent="6510"/>
+        <Node _name="Greater Or Equal To 0?" inputs="x:9120.idx" outputs="x &gt;= 0?:9121.found" uid="9121" uid_parent="6510"/>
+        <Node _name="Index Array" inputs="array:9104.values,index:9120.idx" outputs="element:9122.v" uid="9122" uid_parent="6510"/>
+        <Structure _name="Case Structure" selectin="9121.found" uid="9000" uid_parent="6510">
+          <Tunnel _id="In1" inputs="value:9122.v" uid="9001" uid_parent="9000"/>
+          <Tunnel _id="In2" inputs="value:6511.value" uid="9002" uid_parent="9000"/>
+          <Tunnel _id="In3" inputs="value:6516.err" uid="9003" uid_parent="9000"/>
+          <Tunnel _id="Out1" outputs="value:9004.n" uid="9004" uid_parent="9000"/>
+          <Tunnel _id="Out2" outputs="value:9005.err" uid="9005" uid_parent="9000"/>
+          <CaseFrame selector="True" selectout="" uid="9010" uid_parent="9000">
+            <Tunnel _id="In1" outputs="value:9011.v" uid="9011" uid_parent="9010"/>
+            <Tunnel _id="In2" outputs="value:" uid="9012" uid_parent="9010"/>
+            <Tunnel _id="In3" outputs="value:9013.err" uid="9013" uid_parent="9010"/>
+            <Tunnel _id="Out1" inputs="value:9011.v" uid="9014" uid_parent="9010"/>
+            <Tunnel _id="Out2" inputs="value:9013.err" uid="9015" uid_parent="9010"/>
+          </CaseFrame>
+          <CaseFrame selector="False" selectout="" uid="9020" uid_parent="9000">
+            <Tunnel _id="In1" outputs="value:" uid="9021" uid_parent="9020"/>
+            <Tunnel _id="In2" outputs="value:9022.t" uid="9022" uid_parent="9020"/>
+            <Tunnel _id="In3" outputs="value:9023.err" uid="9023" uid_parent="9020"/>
+            <Constant _name="whole number pattern" outputs="value:9033.value" type="string" uid="9033" uid_parent="9020" value="^[ \5Ct]*[-+]?[0-9]+[ \5Ct]*$"/>
+            <Node _name="Match Pattern" inputs="string:9022.t,regular expression:9033.value,offset (0):" outputs="before substring:,match substring:,after substring:,offset past match:9024.off" uid="9024" uid_parent="9020"/>
+            <Node _name="Decimal String To Number" inputs="string:9022.t,offset:,default (0L):" outputs="offset past number:,number:9025.num" uid="9025" uid_parent="9020"/>
+            <Node _name="Greater Or Equal To 0?" inputs="x:9024.off" outputs="x &gt;= 0?:9029.whole" uid="9029" uid_parent="9020"/>
+            <Node _name="To Double Precision Float" inputs="number:9025.num" outputs="double precision float:9030.d" uid="9030" uid_parent="9020"/>
+            <Structure _name="Case Structure" selectin="9029.whole" uid="9040" uid_parent="9020">
+              <Tunnel _id="In1" inputs="value:9030.d" uid="9041" uid_parent="9040"/>
+              <Tunnel _id="In2" inputs="value:9022.t" uid="9042" uid_parent="9040"/>
+              <Tunnel _id="In3" inputs="value:9023.err" uid="9043" uid_parent="9040"/>
+              <Tunnel _id="Out1" outputs="value:9044.n" uid="9044" uid_parent="9040"/>
+              <Tunnel _id="Out2" outputs="value:9045.err" uid="9045" uid_parent="9040"/>
+              <CaseFrame selector="True" selectout="" uid="9050" uid_parent="9040">
+                <Tunnel _id="In1" outputs="value:9051.d" uid="9051" uid_parent="9050"/>
+                <Tunnel _id="In2" outputs="value:" uid="9052" uid_parent="9050"/>
+                <Tunnel _id="In3" outputs="value:9053.err" uid="9053" uid_parent="9050"/>
+                <Tunnel _id="Out1" inputs="value:9051.d" uid="9054" uid_parent="9050"/>
+                <Tunnel _id="Out2" inputs="value:9053.err" uid="9055" uid_parent="9050"/>
+              </CaseFrame>
+              <CaseFrame selector="False" selectout="" uid="9060" uid_parent="9040">
+                <Tunnel _id="In1" outputs="value:" uid="9061" uid_parent="9060"/>
+                <Tunnel _id="In2" outputs="value:9062.t" uid="9062" uid_parent="9060"/>
+                <Tunnel _id="In3" outputs="value:9063.err" uid="9063" uid_parent="9060"/>
+                <Constant _name="quote" outputs="value:9064.value" type="string" uid="9064" uid_parent="9060" value="'"/>
+                <Constant _name="refusal" outputs="value:9065.value" type="string" uid="9065" uid_parent="9060" value="' is neither an item of this control nor a whole number"/>
+                <Node _name="Concatenate Strings" inputs="string:9064.value,string:9062.t,string:9065.value" outputs="concatenated string:9066.msg" uid="9066" uid_parent="9060"/>
+                <Constant _name="error code" outputs="value:9067.value" type="int32" uid="9067" uid_parent="9060" value="1"/>
+                <Constant _name="error status" outputs="value:9072.value" type="bool" uid="9072" uid_parent="9060" value="true"/>
+                <Node _name="Bundle By Name" fields="status,code,source" inputs="status:9072.value,code:9067.value,source:9066.msg,input cluster:9063.err" outputs="output cluster:9068.err" uid="9068" uid_parent="9060"/>
+                <Constant _name="nothing written" outputs="value:9069.value" type="double" uid="9069" uid_parent="9060" value="0"/>
+                <Tunnel _id="Out1" inputs="value:9069.value" uid="9070" uid_parent="9060"/>
+                <Tunnel _id="Out2" inputs="value:9068.err" uid="9071" uid_parent="9060"/>
+              </CaseFrame>
+            </Structure>
+            <Tunnel _id="Out1" inputs="value:9044.n" uid="9031" uid_parent="9020"/>
+            <Tunnel _id="Out2" inputs="value:9045.err" uid="9032" uid_parent="9020"/>
+          </CaseFrame>
+        </Structure>
+        <Node _name="To Variant" inputs="anything:9004.n" outputs="Variant:9006.v" uid="9006" uid_parent="6510"/>
+        <Tunnel _id="Out1" inputs="value:9006.v" uid="6523" uid_parent="6510"/>
+        <Tunnel _id="Out2" inputs="value:9005.err" uid="6524" uid_parent="6510"/>
       </CaseFrame>
-      <CaseFrame selector="&quot;Enum&quot;" selectout="" uid="6530" uid_parent="6120" label="An item name or a number">
+      <CaseFrame selector="&quot;Enum&quot;" selectout="" uid="6530" uid_parent="6120" label="An item name or a whole number">
         <Tunnel _id="In1" outputs="value:6531.value" uid="6531" uid_parent="6530"/>
         <Tunnel _id="In2" outputs="value:6532.err" uid="6532" uid_parent="6530"/>
         <Tunnel _id="In3" outputs="value:6533.ctl" uid="6533" uid_parent="6530"/>
         <Constant _name="enum class" outputs="value:6534.value" type="ref{LV.Enum}" uid="6534" uid_parent="6530" value=""/>
         <Node _name="To More Specific Class" inputs="reference:6533.ctl,error in:6532.err,target class:6534.value" outputs="specific class reference:6535.ref,error out:6535.err" uid="6535" uid_parent="6530"/>
         <Node _name="Property Node" fields="read+Strings []" type="{LV.Enum}" inputs="reference:6535.ref,error in (no error):6535.err" outputs="Strings []:6536.items,reference out:,error out:6536.err" uid="6536" uid_parent="6530"/>
-        <Node _name="Search 1D Array" inputs="1D array:6536.items,element:6531.value,start index (0):" outputs="index of element:6537.idx" uid="6537" uid_parent="6530"/>
-        <Node _name="Greater Or Equal To 0?" inputs="x:6537.idx" outputs="x &gt;= 0?:6538.found" uid="6538" uid_parent="6530"/>
-        <Node _name="To Double Precision Float" inputs="number:6537.idx" outputs="double precision float:6539.d" uid="6539" uid_parent="6530"/>
-        <Constant _name="use system decimal point" outputs="value:8430.value" type="bool" uid="8430" uid_parent="6530" value="false"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:6531.value,use system decimal point (T):8430.value" outputs="number:6540.number" uid="6540" uid_parent="6530"/>
-        <Node _name="Select" inputs="t:6539.d,s:6538.found,f:6540.number" outputs="s? t\3Af:6541.n" uid="6541" uid_parent="6530"/>
-        <Node _name="To Variant" inputs="anything:6541.n" outputs="Variant:6542.v" uid="6542" uid_parent="6530"/>
-        <Tunnel _id="Out1" inputs="value:6542.v" uid="6543" uid_parent="6530"/>
-        <Tunnel _id="Out2" inputs="value:6536.err" uid="6544" uid_parent="6530"/>
+        <Node _name="Search 1D Array" inputs="1D array:6536.items,element:6531.value,start index (0):" outputs="index of element:9320.idx" uid="9320" uid_parent="6530"/>
+        <Node _name="Greater Or Equal To 0?" inputs="x:9320.idx" outputs="x &gt;= 0?:9321.found" uid="9321" uid_parent="6530"/>
+        <Node _name="To Double Precision Float" inputs="number:9320.idx" outputs="double precision float:9322.d" uid="9322" uid_parent="6530"/>
+        <Structure _name="Case Structure" selectin="9321.found" uid="9200" uid_parent="6530">
+          <Tunnel _id="In1" inputs="value:9322.d" uid="9201" uid_parent="9200"/>
+          <Tunnel _id="In2" inputs="value:6531.value" uid="9202" uid_parent="9200"/>
+          <Tunnel _id="In3" inputs="value:6536.err" uid="9203" uid_parent="9200"/>
+          <Tunnel _id="Out1" outputs="value:9204.n" uid="9204" uid_parent="9200"/>
+          <Tunnel _id="Out2" outputs="value:9205.err" uid="9205" uid_parent="9200"/>
+          <CaseFrame selector="True" selectout="" uid="9210" uid_parent="9200">
+            <Tunnel _id="In1" outputs="value:9211.v" uid="9211" uid_parent="9210"/>
+            <Tunnel _id="In2" outputs="value:" uid="9212" uid_parent="9210"/>
+            <Tunnel _id="In3" outputs="value:9213.err" uid="9213" uid_parent="9210"/>
+            <Tunnel _id="Out1" inputs="value:9211.v" uid="9214" uid_parent="9210"/>
+            <Tunnel _id="Out2" inputs="value:9213.err" uid="9215" uid_parent="9210"/>
+          </CaseFrame>
+          <CaseFrame selector="False" selectout="" uid="9220" uid_parent="9200">
+            <Tunnel _id="In1" outputs="value:" uid="9221" uid_parent="9220"/>
+            <Tunnel _id="In2" outputs="value:9222.t" uid="9222" uid_parent="9220"/>
+            <Tunnel _id="In3" outputs="value:9223.err" uid="9223" uid_parent="9220"/>
+            <Constant _name="whole number pattern" outputs="value:9233.value" type="string" uid="9233" uid_parent="9220" value="^[ \5Ct]*[-+]?[0-9]+[ \5Ct]*$"/>
+            <Node _name="Match Pattern" inputs="string:9222.t,regular expression:9233.value,offset (0):" outputs="before substring:,match substring:,after substring:,offset past match:9224.off" uid="9224" uid_parent="9220"/>
+            <Node _name="Decimal String To Number" inputs="string:9222.t,offset:,default (0L):" outputs="offset past number:,number:9225.num" uid="9225" uid_parent="9220"/>
+            <Node _name="Greater Or Equal To 0?" inputs="x:9224.off" outputs="x &gt;= 0?:9229.whole" uid="9229" uid_parent="9220"/>
+            <Node _name="To Double Precision Float" inputs="number:9225.num" outputs="double precision float:9230.d" uid="9230" uid_parent="9220"/>
+            <Structure _name="Case Structure" selectin="9229.whole" uid="9240" uid_parent="9220">
+              <Tunnel _id="In1" inputs="value:9230.d" uid="9241" uid_parent="9240"/>
+              <Tunnel _id="In2" inputs="value:9222.t" uid="9242" uid_parent="9240"/>
+              <Tunnel _id="In3" inputs="value:9223.err" uid="9243" uid_parent="9240"/>
+              <Tunnel _id="Out1" outputs="value:9244.n" uid="9244" uid_parent="9240"/>
+              <Tunnel _id="Out2" outputs="value:9245.err" uid="9245" uid_parent="9240"/>
+              <CaseFrame selector="True" selectout="" uid="9250" uid_parent="9240">
+                <Tunnel _id="In1" outputs="value:9251.d" uid="9251" uid_parent="9250"/>
+                <Tunnel _id="In2" outputs="value:" uid="9252" uid_parent="9250"/>
+                <Tunnel _id="In3" outputs="value:9253.err" uid="9253" uid_parent="9250"/>
+                <Tunnel _id="Out1" inputs="value:9251.d" uid="9254" uid_parent="9250"/>
+                <Tunnel _id="Out2" inputs="value:9253.err" uid="9255" uid_parent="9250"/>
+              </CaseFrame>
+              <CaseFrame selector="False" selectout="" uid="9260" uid_parent="9240">
+                <Tunnel _id="In1" outputs="value:" uid="9261" uid_parent="9260"/>
+                <Tunnel _id="In2" outputs="value:9262.t" uid="9262" uid_parent="9260"/>
+                <Tunnel _id="In3" outputs="value:9263.err" uid="9263" uid_parent="9260"/>
+                <Constant _name="quote" outputs="value:9264.value" type="string" uid="9264" uid_parent="9260" value="'"/>
+                <Constant _name="refusal" outputs="value:9265.value" type="string" uid="9265" uid_parent="9260" value="' is neither an item of this control nor a whole number"/>
+                <Node _name="Concatenate Strings" inputs="string:9264.value,string:9262.t,string:9265.value" outputs="concatenated string:9266.msg" uid="9266" uid_parent="9260"/>
+                <Constant _name="error code" outputs="value:9267.value" type="int32" uid="9267" uid_parent="9260" value="1"/>
+                <Constant _name="error status" outputs="value:9272.value" type="bool" uid="9272" uid_parent="9260" value="true"/>
+                <Node _name="Bundle By Name" fields="status,code,source" inputs="status:9272.value,code:9267.value,source:9266.msg,input cluster:9263.err" outputs="output cluster:9268.err" uid="9268" uid_parent="9260"/>
+                <Constant _name="nothing written" outputs="value:9269.value" type="double" uid="9269" uid_parent="9260" value="0"/>
+                <Tunnel _id="Out1" inputs="value:9269.value" uid="9270" uid_parent="9260"/>
+                <Tunnel _id="Out2" inputs="value:9268.err" uid="9271" uid_parent="9260"/>
+              </CaseFrame>
+            </Structure>
+            <Tunnel _id="Out1" inputs="value:9244.n" uid="9231" uid_parent="9220"/>
+            <Tunnel _id="Out2" inputs="value:9245.err" uid="9232" uid_parent="9220"/>
+          </CaseFrame>
+        </Structure>
+        <Node _name="To Variant" inputs="anything:9204.n" outputs="Variant:9206.v" uid="9206" uid_parent="6530"/>
+        <Tunnel _id="Out1" inputs="value:9206.v" uid="6543" uid_parent="6530"/>
+        <Tunnel _id="Out2" inputs="value:9205.err" uid="6544" uid_parent="6530"/>
       </CaseFrame>
-      <CaseFrame selector="&quot;TabControl&quot;" selectout="" uid="8400" uid_parent="6120" label="A page label or a number">
+      <CaseFrame selector="&quot;TabControl&quot;" selectout="" uid="8400" uid_parent="6120" label="An item name or a whole number">
         <Tunnel _id="In1" outputs="value:8401.value" uid="8401" uid_parent="8400"/>
         <Tunnel _id="In2" outputs="value:8402.err" uid="8402" uid_parent="8400"/>
         <Tunnel _id="In3" outputs="value:8403.ctl" uid="8403" uid_parent="8400"/>
@@ -156,15 +264,66 @@
           <Node _name="Property Node" fields="read+Page Label" type="{LV.Page}" inputs="reference:8411.page,error in (no error):" outputs="Page Label:8412.label,reference out:,error out:" uid="8412" uid_parent="8410"/>
           <Tunnel _id="Out1" inputs="value:8412.label" mode="index" outputs="value:8413.labels" uid="8413" uid_parent="8410"/>
         </Structure>
-        <Node _name="Search 1D Array" inputs="1D array:8413.labels,element:8401.value,start index (0):" outputs="index of element:8420.idx" uid="8420" uid_parent="8400"/>
-        <Node _name="Greater Or Equal To 0?" inputs="x:8420.idx" outputs="x &gt;= 0?:8421.found" uid="8421" uid_parent="8400"/>
-        <Node _name="To Double Precision Float" inputs="number:8420.idx" outputs="double precision float:8422.d" uid="8422" uid_parent="8400"/>
-        <Constant _name="use system decimal point" outputs="value:8431.value" type="bool" uid="8431" uid_parent="8400" value="false"/>
-        <Node _name="Fract/Exp String To Number" inputs="string:8401.value,use system decimal point (T):8431.value" outputs="number:8423.number" uid="8423" uid_parent="8400"/>
-        <Node _name="Select" inputs="t:8422.d,s:8421.found,f:8423.number" outputs="s? t\3Af:8424.n" uid="8424" uid_parent="8400"/>
-        <Node _name="To Variant" inputs="anything:8424.n" outputs="Variant:8425.v" uid="8425" uid_parent="8400"/>
-        <Tunnel _id="Out1" inputs="value:8425.v" uid="8426" uid_parent="8400"/>
-        <Tunnel _id="Out2" inputs="value:8406.err" uid="8427" uid_parent="8400"/>
+        <Node _name="Search 1D Array" inputs="1D array:8413.labels,element:8401.value,start index (0):" outputs="index of element:9520.idx" uid="9520" uid_parent="8400"/>
+        <Node _name="Greater Or Equal To 0?" inputs="x:9520.idx" outputs="x &gt;= 0?:9521.found" uid="9521" uid_parent="8400"/>
+        <Node _name="To Double Precision Float" inputs="number:9520.idx" outputs="double precision float:9522.d" uid="9522" uid_parent="8400"/>
+        <Structure _name="Case Structure" selectin="9521.found" uid="9400" uid_parent="8400">
+          <Tunnel _id="In1" inputs="value:9522.d" uid="9401" uid_parent="9400"/>
+          <Tunnel _id="In2" inputs="value:8401.value" uid="9402" uid_parent="9400"/>
+          <Tunnel _id="In3" inputs="value:8406.err" uid="9403" uid_parent="9400"/>
+          <Tunnel _id="Out1" outputs="value:9404.n" uid="9404" uid_parent="9400"/>
+          <Tunnel _id="Out2" outputs="value:9405.err" uid="9405" uid_parent="9400"/>
+          <CaseFrame selector="True" selectout="" uid="9410" uid_parent="9400">
+            <Tunnel _id="In1" outputs="value:9411.v" uid="9411" uid_parent="9410"/>
+            <Tunnel _id="In2" outputs="value:" uid="9412" uid_parent="9410"/>
+            <Tunnel _id="In3" outputs="value:9413.err" uid="9413" uid_parent="9410"/>
+            <Tunnel _id="Out1" inputs="value:9411.v" uid="9414" uid_parent="9410"/>
+            <Tunnel _id="Out2" inputs="value:9413.err" uid="9415" uid_parent="9410"/>
+          </CaseFrame>
+          <CaseFrame selector="False" selectout="" uid="9420" uid_parent="9400">
+            <Tunnel _id="In1" outputs="value:" uid="9421" uid_parent="9420"/>
+            <Tunnel _id="In2" outputs="value:9422.t" uid="9422" uid_parent="9420"/>
+            <Tunnel _id="In3" outputs="value:9423.err" uid="9423" uid_parent="9420"/>
+            <Constant _name="whole number pattern" outputs="value:9433.value" type="string" uid="9433" uid_parent="9420" value="^[ \5Ct]*[-+]?[0-9]+[ \5Ct]*$"/>
+            <Node _name="Match Pattern" inputs="string:9422.t,regular expression:9433.value,offset (0):" outputs="before substring:,match substring:,after substring:,offset past match:9424.off" uid="9424" uid_parent="9420"/>
+            <Node _name="Decimal String To Number" inputs="string:9422.t,offset:,default (0L):" outputs="offset past number:,number:9425.num" uid="9425" uid_parent="9420"/>
+            <Node _name="Greater Or Equal To 0?" inputs="x:9424.off" outputs="x &gt;= 0?:9429.whole" uid="9429" uid_parent="9420"/>
+            <Node _name="To Double Precision Float" inputs="number:9425.num" outputs="double precision float:9430.d" uid="9430" uid_parent="9420"/>
+            <Structure _name="Case Structure" selectin="9429.whole" uid="9440" uid_parent="9420">
+              <Tunnel _id="In1" inputs="value:9430.d" uid="9441" uid_parent="9440"/>
+              <Tunnel _id="In2" inputs="value:9422.t" uid="9442" uid_parent="9440"/>
+              <Tunnel _id="In3" inputs="value:9423.err" uid="9443" uid_parent="9440"/>
+              <Tunnel _id="Out1" outputs="value:9444.n" uid="9444" uid_parent="9440"/>
+              <Tunnel _id="Out2" outputs="value:9445.err" uid="9445" uid_parent="9440"/>
+              <CaseFrame selector="True" selectout="" uid="9450" uid_parent="9440">
+                <Tunnel _id="In1" outputs="value:9451.d" uid="9451" uid_parent="9450"/>
+                <Tunnel _id="In2" outputs="value:" uid="9452" uid_parent="9450"/>
+                <Tunnel _id="In3" outputs="value:9453.err" uid="9453" uid_parent="9450"/>
+                <Tunnel _id="Out1" inputs="value:9451.d" uid="9454" uid_parent="9450"/>
+                <Tunnel _id="Out2" inputs="value:9453.err" uid="9455" uid_parent="9450"/>
+              </CaseFrame>
+              <CaseFrame selector="False" selectout="" uid="9460" uid_parent="9440">
+                <Tunnel _id="In1" outputs="value:" uid="9461" uid_parent="9460"/>
+                <Tunnel _id="In2" outputs="value:9462.t" uid="9462" uid_parent="9460"/>
+                <Tunnel _id="In3" outputs="value:9463.err" uid="9463" uid_parent="9460"/>
+                <Constant _name="quote" outputs="value:9464.value" type="string" uid="9464" uid_parent="9460" value="'"/>
+                <Constant _name="refusal" outputs="value:9465.value" type="string" uid="9465" uid_parent="9460" value="' is neither an item of this control nor a whole number"/>
+                <Node _name="Concatenate Strings" inputs="string:9464.value,string:9462.t,string:9465.value" outputs="concatenated string:9466.msg" uid="9466" uid_parent="9460"/>
+                <Constant _name="error code" outputs="value:9467.value" type="int32" uid="9467" uid_parent="9460" value="1"/>
+                <Constant _name="error status" outputs="value:9472.value" type="bool" uid="9472" uid_parent="9460" value="true"/>
+                <Node _name="Bundle By Name" fields="status,code,source" inputs="status:9472.value,code:9467.value,source:9466.msg,input cluster:9463.err" outputs="output cluster:9468.err" uid="9468" uid_parent="9460"/>
+                <Constant _name="nothing written" outputs="value:9469.value" type="double" uid="9469" uid_parent="9460" value="0"/>
+                <Tunnel _id="Out1" inputs="value:9469.value" uid="9470" uid_parent="9460"/>
+                <Tunnel _id="Out2" inputs="value:9468.err" uid="9471" uid_parent="9460"/>
+              </CaseFrame>
+            </Structure>
+            <Tunnel _id="Out1" inputs="value:9444.n" uid="9431" uid_parent="9420"/>
+            <Tunnel _id="Out2" inputs="value:9445.err" uid="9432" uid_parent="9420"/>
+          </CaseFrame>
+        </Structure>
+        <Node _name="To Variant" inputs="anything:9404.n" outputs="Variant:9406.v" uid="9406" uid_parent="8400"/>
+        <Tunnel _id="Out1" inputs="value:9406.v" uid="8426" uid_parent="8400"/>
+        <Tunnel _id="Out2" inputs="value:9405.err" uid="8427" uid_parent="8400"/>
       </CaseFrame>
       <CaseFrame selector="Default" selectout="" uid="6170" uid_parent="6120">
         <Tunnel _id="In1" outputs="value:6171.value" uid="6171" uid_parent="6170"/>

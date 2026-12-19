@@ -127,7 +127,7 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
     public async Task<string> VisInMemoryAsync(
         [Description("main, project, addon or all (default all). See the description.")] string? context = null,
         [Description("With context project or all: the .lvproj that must be the ACTIVE one. Another active project is refused, nothing is opened.")] string? projectPath = null,
-        [Description("Regenerate the helper VIs even when they already exist")] bool regenerateHelper = false,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per instance")] int timeoutSeconds = 60,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>

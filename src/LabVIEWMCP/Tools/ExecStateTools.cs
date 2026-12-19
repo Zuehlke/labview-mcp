@@ -110,11 +110,11 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     public async Task<string> ExecStateAsync(
         [Description("Absolute path to the .vi to interrogate. Optional when viPaths is given.")]
         string? viPath = null,
-        [Description("The helper's AIXML source. Defaults to lvai_exec_state.xml in scriptsDirectory.")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Where to keep the generated helper VI. Defaults to a per-user temp directory.")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.ParameterDescription + """

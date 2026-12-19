@@ -286,16 +286,13 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
             off only when a class-wire refusal is misclassified - and report it.
             """)]
         bool validateFirst = true,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview no step touches NI's service; validation is a scratch compose, not NI's
-            wiring check, helperViPath is ignored, and LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         [Description("Lay out each verified method's diagram (lvai_layout_diagram's engine) and save it; never gates `ok`.")]
         bool cleanUpDiagram = true,

@@ -49,11 +49,11 @@ internal sealed class IconTools(LvaiConnection connection)
         string? iconImagePath = null,
         [Description("Where to write the icon read back out of the VI; defaults to a temp file, directory created.")]
         string? readBackPath = null,
-        [Description("Where to keep the generated helper VI; defaults to a per-user cache directory.")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to lvdoc_set_icon.xml in lvai_status's scriptsDirectory.")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("""
             Banner text of a drawn icon, e.g. "DAQ": up to 5 characters of A-Z, 0-9, space and

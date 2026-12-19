@@ -63,7 +63,7 @@ internal sealed class ErrorListTools(LvaiConnection connection)
     public async Task<string> ErrorListAsync(
         [Description("Only this VI: a VI name or a path - its file name is matched, case-insensitively")]
         string? viName = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         CancellationToken ct = default)

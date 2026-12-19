@@ -61,17 +61,15 @@ internal sealed class RenderTools(LvaiConnection connection)
             directory).
             """)]
         string? outputDirectory = null,
-        [Description("Where to keep the generated helper VI (default: a per-user cache directory)")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("The helper's AIXML source (default: lvdoc_print.xml in scriptsDirectory)")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds, per VI")]
         int timeoutSeconds = 300,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview the helper arguments are unused and LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         CancellationToken ct = default)
     {

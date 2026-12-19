@@ -118,6 +118,25 @@ by Class Name and had no Ring or Enum frame, so both fell to Unflatten From XML.
 now look the text up in the control's `Strings []` and otherwise read it as a number. A `start` or
 `set` value for a ring whose values are its indices takes an item name too (`PanelItem.InputType`).
 
+**A ring item is written as its VALUE, and unknown text is refused (2026-12-19, issue #263).** The
+lookup above wrote the item's POSITION in `Strings []`, and text that is no item as Fract/Exp String
+To Number of it - 0 for a word. A text ring with values of its own (Edit Items, "Sequential values"
+off) got the wrong number with `ok: true`; the issue's GUI sent 0 and 2 to an instrument instead of
+1 and 3. Measured before the fix on LabVIEW 2026 with ring `Data Type` (Int16 = 1, Int32 = 2,
+Float = 3): `"Float"` wrote 2, `"Int16"` 0, `"Flaot"` 0 and fired the Value Change event. Both
+signal helpers now read `Strings And Values []` in the Ring frame and write the found item's
+VALUE; the Ring, Enum and TabControl frames take other text only as a WHOLE number (`Match
+Pattern` `^[ \t]*[-+]?[0-9]+[ \t]*$`, then `Decimal String To Number`) and otherwise raise error 1, "'<text>' is neither
+an item of this control nor a whole number", so nothing is written, later signals are skipped and
+the answer is `ok: false`. An enum's and a tab control's index IS its value, so only their typo
+case changed. A `start` or `set` value for ANY ring with saved items now takes an item name as that
+item's value or any number of the ring's base type (`ring uint16{Int16=1,Int32=2,Float=3}`): it
+refused every number past the last saved item, and a ring whose list is filled at run time (a port
+list) is saved with one. The frames call NO vi.lib VI: a first version used `Trim Whitespace` and
+`Error Cluster From Error Code`, and the pre-push gate, which composes `lvai_run_for_ms` on a
+station without LabVIEW, refused it (`'Trim Whitespace (string).vi' is neither near the caller nor
+in the installation`). The error is a `Bundle By Name` of status, code and source instead.
+
 A `read` - and so an `expect` - answered an ENUM by its index, which ActiveX hands over
 (`Direction shown` read `1`); `lvai_run_vi_and_read_values` answers the item name. The read now
 names the item too, from the panel's types read from the file (`ComValues.EnumItemName`), so an

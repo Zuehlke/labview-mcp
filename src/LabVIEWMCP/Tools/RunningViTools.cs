@@ -56,7 +56,7 @@ internal sealed class RunningViTools
         brings it to the front; a button that is disabled does not react, as for a person. Only
         a TOP-LEVEL latched boolean: one inside a cluster is driven by signalling the whole cluster.
         signal - signalsJson, a JSON array of {"control":..,"value":..} in order, each written with
-        Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring or enum an item name or its number, a tab control a page label, a string its text, a cluster or
+        Value (Signaling) (a boolean TRUE/1, a numeric its number, a ring an item name (its VALUE is written) or a whole number, an enum an item name or its number, a tab control a page label - other text is refused, a string its text, a cluster or
         array WHOLE as a bracket literal [false,true,false] or LabVIEW XML), signalGapMs between.
         stop - press `stopControl` if given, wait up to waitMs for the VI to end, then ABORT it if
         it still runs (abort: false to leave it) - Abort runs no cleanup - and close its panel.
@@ -342,6 +342,7 @@ internal sealed class RunningViTools
         var notSent = signals.Zip(asWritten).Skip(written.Count + 1).Select(p => $"{p.First.Key} = {p.Second}").ToList();
         var (state, _) = await LabViewCom.ReadRunningAsync(vi, [], timeoutSeconds, ct);
         var wasRunning = stateBefore is 2 or 3;
+        var reason = RunTools.HelperErrorReason(errorXml);
         return Answer(vi, act, state, code == 0, new JsonObject
         {
             ["signalled"] = Strings(written),
@@ -366,6 +367,9 @@ internal sealed class RunningViTools
                             : "It was to be pressed by key, and that did not work: " + keyProblem + ".") +
                         " `signalled` took; `notSent` was not written.",
                 null => "The helper's error could not be read; see its answer. `signalled` took.",
+                // a ring, enum or tab control given text that is no item and no whole number (issue #263)
+                1 when reason is not null && reason.Contains("neither an item", StringComparison.Ordinal) =>
+                    $"`failed` was REFUSED: {reason}. Nothing was written to it. `signalled` took; `notSent` was not written.",
                 _ => $"The helper answered error {code} on `failed`: a name that is not a control on the panel " +
                      "(top-level or on a tab control's page; a cluster's element is signalled through its whole " +
                      "cluster), or a value that does not convert to its type. `signalled` took; `notSent` was not written." +

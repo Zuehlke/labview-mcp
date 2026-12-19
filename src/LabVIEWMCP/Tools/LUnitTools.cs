@@ -101,10 +101,10 @@ internal sealed class LUnitTools(LvaiConnection connection)
         bool verify = true,
         [Description("Keep every sub-answer whole (very large); a FAILED step is always reported whole.")]
         bool verbose = false,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description($"The helper's AIXML source; defaults to {AddMethodHelperFileName} in scriptsDirectory")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
@@ -969,10 +969,10 @@ internal sealed class LUnitTools(LvaiConnection connection)
         bool parallel = false,
         [Description("Delete the report path and its numbered siblings first")]
         bool freshReport = true,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description($"The helper's AIXML source; defaults to {RunTestsHelperFileName} in scriptsDirectory")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,

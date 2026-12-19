@@ -80,15 +80,11 @@ internal sealed class WireEventTools(LvaiConnection connection)
     public async Task<string> WireDynamicEventsAsync(
         [Description("Absolute path of the .vi to wire. It is SAVED in place on success.")]
         string viPath,
-        [Description("""
-            Where to keep the generated helper VI (default: a per-user temp directory)
-            """)]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source (default: lvai_wire_dyn_events.xml in scriptsDirectory)
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists and is current")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("""
             Rewrite the user-event EventSpecs after wiring and rebuild; false leaves such a VI eBad.

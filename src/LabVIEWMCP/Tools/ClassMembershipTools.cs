@@ -144,7 +144,7 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
         that links to them written with no LabVIEW (a pinned save version kept, callerPaths not
         needed); LabVIEW's route where LabVIEW holds the class or one of those files, and the answer
         says why. "file": that route only, refused where it does not fit. "labview": NI's AddItem
-        and a library save, as before 2026-12-06
+        and a library save
         """;
 
     /// <summary>LabVIEW's route: NI's AddItem on the class, a library save, the callers saved.</summary>

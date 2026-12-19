@@ -462,11 +462,14 @@ internal static class AixmlComposer
 
     /// <summary>
     /// The type a value written INTO a ring converts by, or null. A RING's items are not in its type - the reader
-    /// writes <c>type="uint16" style="Ring" items="Off,Slow" values="[0,1]"</c> - so a ring whose
-    /// values are its indices gets them folded in, <c>uint16{Off,Slow}</c>, and takes an item NAME
-    /// or an index like an enum (<see cref="ComValues.FromText"/>); what is READ from it stays a number. Until 2026-12-08 a ring input
-    /// named by its item was refused as "not a whole number" (found on the issue #186 demo VI).
-    /// A ring with other values keeps its bare type: there an index is not the value.
+    /// writes <c>type="uint16" style="Ring" items="Int16,Int32,Float" values="[1,2,3]"</c> - so they are
+    /// folded into a RING spelling, <c>ring uint16{Int16=1,Int32=2,Float=3}</c> (no `values`: the indices),
+    /// which <see cref="ComValues.FromText"/> takes as an item NAME, written as that item's VALUE, or as any
+    /// number of the ring's base type; what is READ from it stays a number.
+    /// Until 2026-12-19 only a ring whose values are its indices was folded, as <c>uint16{Off,Slow}</c>
+    /// like an enum: it then refused every number past its last saved item - a ring whose list is filled
+    /// at run time (a port list) is saved with one item - and a ring with other values took no name
+    /// (issue #263).
     /// </summary>
     internal static string? RingInputType(System.Xml.Linq.XElement e)
     {
@@ -474,12 +477,15 @@ internal static class AixmlComposer
         if ((string?)e.Attribute("style") != "Ring" || (string?)e.Attribute("items") is not { Length: > 0 } items
             || type.Contains('{', StringComparison.Ordinal))
             return null;
-        var count = items.Split(',').Length;
-        if ((string?)e.Attribute("values") is { } values
-            && values.Replace(" ", "", StringComparison.Ordinal) !=
-               "[" + string.Join(",", Enumerable.Range(0, count)) + "]")
-            return null;
-        return $"{type}{{{items}}}";
+        var names = items.Split(',');
+        var values = Enumerable.Range(0, names.Length).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        if ((string?)e.Attribute("values") is { } listed)
+        {
+            var parts = listed.Trim().TrimStart('[').TrimEnd(']').Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length != names.Length) return null;
+            values = parts;
+        }
+        return $"ring {type}{{{string.Join(",", names.Select((n, i) => $"{n}={values[i]}"))}}}";
     }
 
     /// <summary>
@@ -495,10 +501,11 @@ internal static class AixmlComposer
         // the panel's types come from the reader, which resolves typedef links in the LabVIEW in
         // use - so that LabVIEW is part of the entry (since 2026-12-07, after issue #178)
         // `|ring` since 2026-12-08: entries made before that day carry a ring's bare integer type
+        // `|ring2` since 2026-12-19: entries made before that day fold a ring like an enum (issue #263)
         // `|ctl` since 2026-12-15: entries made before that day did not watch the typedefs they read
         // `|drift` the same day: entries before it carry no EmbeddedType
         var stamp = AixmlExportStore.ReaderStamp() is { } reader
-            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring|ctl|drift"
+            ? reader + "|lv@" + LabViewContext.Current().CacheKey + "|ring2|ctl|drift"
             : null;
         if (PanelCache.TryGet(viPath, stamp) is { } cached) return (cached, null);
         var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "panel-read",

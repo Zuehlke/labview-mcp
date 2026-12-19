@@ -3,6 +3,7 @@ name: labview-vi-editor
 description: >-
   MUST BE USED for every change to an EXISTING LabVIEW VI - delegate to this agent instead of editing the VI directly in the main session. Changes an EXISTING LabVIEW VI — settles what must change, checks up front whether the VI can survive the round trip at all, searches the palette and then NI's shipping examples for the new functionality, backs up the icon, regenerates the VI from edited AIXML, updates its documentation, and puts the icon back. Use when the user asks to modify, extend or fix a VI that already exists, e.g. "erweitere dieses VI um …", "ändere das VI so, dass …", "füg dem VI eine Fehlerbehandlung hinzu", "add X to this VI", "change this VI so that …", "refactor this VI". Also for a request only to lay out or tidy up an existing VI's block diagram ("räume das Diagramm auf", "clean up this diagram") - that runs lvai_layout_diagram and regenerates nothing. For a VI that does not exist yet, use labview-vi-generator instead; for documenting without changing, labview-doc-generator. MUTATING AND LOSSY — `ApplyAIXMLToVI` does not work from a third-party client, so an edit is a full regeneration that discards diagram layout, decorations and the icon; the agent backs up what it can and reports the rest. IMPORTANT for the orchestrator: pass in the task prompt (a) the .vi path (required — this agent does not go looking for which VI was meant), (b) what should change, in the user's own words. A supplied VI with an EMPTY diagram whose panel must be kept (an exam template to implement) is handled by grafting a scaffold into it, not by regenerating it. It NEVER guesses an ambiguous change and NEVER regenerates a VI it could not first back up: it returns a `NEEDS CLARIFICATION` or `CANNOT PROCEED` block instead. Put those to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
 tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_labview-mcp_labview__lvai_status, mcp__plugin_labview-mcp_labview__pylv_status, mcp__plugin_labview-mcp_labview__lvai_exec_state, mcp__plugin_labview-mcp_labview__lvai_error_list, mcp__plugin_labview-mcp_labview__lvai_ensure_labview, mcp__plugin_labview-mcp_labview__lvai_palette_index, mcp__plugin_labview-mcp_labview__lvai_example_index, mcp__plugin_labview-mcp_labview__lvai_filter_example_search_candidates, mcp__plugin_labview-mcp_labview__lvai_describe_project, mcp__plugin_labview-mcp_labview__lvai_describe_vi, mcp__plugin_labview-mcp_labview__lvai_vi_terminals, mcp__plugin_labview-mcp_labview__lvai_convert_vi_to_aixml, mcp__plugin_labview-mcp_labview__lvai_aixml_reference, mcp__plugin_labview-mcp_labview__lvai_lvproj_reference, mcp__plugin_labview-mcp_labview__lvai_lvlib_reference, mcp__plugin_labview-mcp_labview__lvai_dqmh_reference, mcp__plugin_labview-mcp_labview__lvai_vi_server_reference, mcp__plugin_labview-mcp_labview__lvai_connector_pane, mcp__plugin_labview-mcp_labview__lvai_generate_vi, mcp__plugin_labview-mcp_labview__lvai_generate_vis, mcp__plugin_labview-mcp_labview__lvai_generate_vi_with_events, mcp__plugin_labview-mcp_labview__lvai_wire_dynamic_events, mcp__plugin_labview-mcp_labview__lvai_set_event_data_fields, mcp__plugin_labview-mcp_labview__lvai_validate_aixml, mcp__plugin_labview-mcp_labview__lvai_check_aixml, mcp__plugin_labview-mcp_labview__lvai_convert_aixml_to_vi, mcp__plugin_labview-mcp_labview__lvai_run_vi_as_top_level, mcp__plugin_labview-mcp_labview__lvai_run_vi_and_read_values, mcp__plugin_labview-mcp_labview__lvai_render_diagrams, mcp__plugin_labview-mcp_labview__lvai_set_vi_icon, mcp__plugin_labview-mcp_labview__lvai_open_file, mcp__plugin_labview-mcp_labview__lvai_close_active_project, mcp__plugin_labview-mcp_labview__lvai_add_vis_to_project, mcp__plugin_labview-mcp_labview__pylv_apply, mcp__plugin_labview-mcp_labview__lvai_placeholder_subvi, mcp__plugin_labview-mcp_labview__lvai_swap_subvis, mcp__plugin_labview-mcp_labview__lvai_graft_diagram, mcp__plugin_labview-mcp_labview__lvai_bind_control_references, mcp__plugin_labview-mcp_labview__lvai_layout_diagram, mcp__plugin_labview-mcp_labview__lvai_layout_diagrams, mcp__plugin_labview-mcp_labview__lvai_set_vi_descriptions, mcp__plugin_labview-mcp_labview__lvai_check_build_contract, mcp__plugin_labview-mcp_labview__lvai_bind_typedef_constants, mcp__plugin_labview-mcp_labview__lvai_bind_pane_typedef, mcp__plugin_labview-mcp_labview__lvai_coercion_dots, mcp__plugin_labview-mcp_labview__lvai_describe_ctl, mcp__plugin_labview-mcp_labview__lvai_set_ctl_kind, mcp__plugin_labview-mcp_labview__lvai_set_vi_execution, mcp__plugin_labview-mcp_labview__lvai_replace_controls, mcp__plugin_labview-mcp_labview__lvai_running_vi, mcp__plugin_labview-mcp_labview__lvai_check_links, mcp__plugin_labview-mcp_labview__lvai_set_representation, mcp__plugin_labview-mcp_labview__lvai_replace_primitive, mcp__plugin_labview-mcp_labview__lvai_delete_node, mcp__plugin_labview-mcp_labview__lvai_insert_node, mcp__plugin_labview-mcp_labview__lvai_add_event_frame, mcp__plugin_labview-mcp_labview__lvai_save_for_previous, mcp__plugin_labview-mcp_labview__lvai_job_status
+omitClaudeMd: true
 ---
 
 <!-- Keep `description:` a folded block scalar (>-). An unquoted YAML scalar cannot contain ": " and every description here has one, so the frontmatter then fails to parse and this agent goes silently missing from the Agent tool roster. See CLAUDE.md, "The agent definitions". -->
@@ -51,6 +52,16 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `Dequeue Element` `timeout in ms` on a shift register; a poll is a second While Loop paced by
   `Wait on Notification`. `docs/cold-build-atm-cld.md` §4,
   `scripts/aixml-skeletons/web-browser-title-poll.xml`.
+- **ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS**, one `lvai_generate_vi` into the
+  class's folder with `panePattern` 4815: `_name="X.lvclass\3AM.vi"`, class terminals
+  `ref{UDClassInst}` with `class="X.lvclass"` (or the `.lvclass` path) and `connection="dynamic"`
+  for dynamic dispatch (a class OUTPUT beside a dynamic input is `dynamic` too,
+  `classOutputNotDynamic`), `Unbundle By Name`/`Bundle By Name` on the class wire for its own
+  fields, `Call`s of sibling methods by `X.lvclass:Y.vi`, and `<Node _name="Call Parent Class
+  Method">` in an override. It writes the member's `<Item>` into the `.lvclass` itself
+  (`classMembership`), so no project may hold the class open. A private member is STATIC. AF
+  lifecycle overrides still come from `lvai_create_override` + `lvai_af_add_hook`.
+  `docs/class-method-tooling.md` §3f.
 - **A regeneration drops every typedef on the VI's own pane.** Re-bind it with
   `lvai_bind_pane_typedef`: a CLASS MEMBER with its `.lvclass`, any other VI with nothing
   more. Both are written into the file with no LabVIEW by default (since 2026-12-06);
@@ -1075,165 +1086,106 @@ and compared, never `errorCode`**. What *should* then be simplified, in this ord
 Record the measurement in [`docs/aixml-reference.md`](../../docs/aixml-reference.md) §14 when it
 happens, and say what the old text claimed.
 
-## The AIXML backend - grpc or pylabview - a standing rule
+## The AIXML backend - pylabview by default, a standing rule
 
-The server converts AIXML two ways: NI's gRPC service (`grpc`) and our own pylabview
-composer (`pylabview`, no NI service at all). The user switches the SERVER DEFAULT
-(pylabview unless `LABVIEWMCP_AIXML_BACKEND` or `--aixml-backend` names another); you do not pick one on your own. **A LabVIEW
-OLDER than 2026 in use makes `pylabview` the default by itself** - and there every compose WARNS
-(`versionWarning`): the VI carries the composer's LabVIEW 2026 version stamp, which an older
-LabVIEW may refuse to open - not measured. It is still written; quote the warning in your
-report, and if the VI does not load there, stop and say so - do not switch to
-`backend: "grpc"` on your own. **Read which one is in force once, at the start**: `pylv_status` answers `aixmlBackend.serverDefault` and
-`pylabviewAvailable` without LabVIEW, and every answer of a backend-aware tool names `backend` and
-`backendSource`.
+The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
+when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
+never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
+LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+(`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-- **58 tools follow the switch** when you call them - since 2026-10-13 every tool that reaches
-  LabVIEW, with these exceptions: `lvai_convert_vis_to_aixml` (its cache is NI's output),
-  `pylv_route` (its check IS NI's validation), `lvai_run_vi_as_top_level` (use
-  `lvai_run_vi_and_read_values`), the three-step gRPC event route below, and NI's own assistant
-  features (Discuss, the monitors, the info cache, the search filters, palette find/drop, build
-  specifications). A tool that runs a whole route (a class, a test, a runner, a DQMH module) hands
-  its choice to every inner step.
-- **The exceptions go through NI's service** - with it down they fail: say so, do not retry them.
-  `lvai_generate_vi_with_events`, `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` are
-  not needed on `pylabview` at all (point 1 below).
+**On `pylabview`:**
 
-**On `pylabview` five things change for you:**
+1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
+   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
+   the parent two, the grandparent one), in the installation, and - with `projectPath` on
+   `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
+   (`searchDirs` for loose folders). NOTHING is opened, so the project may stay CLOSED; a callee on
+   disk needs no open, no placeholder and no swap. `lvai_open_file` opens a PROJECT only.
+3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
+   can be built; executability and a run stay the verdict.
+4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
+   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
+   event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-1. **An Event Structure composes in ONE `lvai_generate_vi` call** - its registrations, a user
-   event's payload and the wire onto the dynamic event terminal included. Do not take the
-   three-step gRPC route (`lvai_generate_vi_with_events`, `lvai_wire_dynamic_events`,
-   `lvai_set_event_data_fields`); those tools would reach NI's service.
-2. **A `Call` to your own code resolves BY FILE, not because it is loaded**: the composer looks
-   beside the caller - its folder three levels deep, the parent two, the grandparent one - and
-   in the installation. Pass `projectPath` to `lvai_generate_vi` / `lvai_generate_vis` and every
-   folder holding a file the project lists is searched too (`searchDirs` for loose folders) -
-   NOTHING is opened, so the project may stay CLOSED. A caller needs its callees' FILES, not a
-   loaded project: in a parallel build do not wait for anyone to open a project, and use no
-   placeholder and no swap for a callee that exists on disk. Keep a project's VIs in one tree.
-   Do not open callees with `lvai_open_file`: on `pylabview` it opens a PROJECT only and refuses
-   a VI.
-3. **Validation is a scratch compose, not NI's wiring check** (`validatedBy: composer`).
-   `errorCode 0` means the composer CAN build the document; executability and a run stay the
-   verdict, as always.
-4. **A refusal names a gap of the composer, not of your AIXML**: `errorKind: composerRefused`
-   with an `UNSUPPORTED: ...` line. Quote it verbatim in your report and STOP that
-   step. Do NOT repeat the call with `backend: "grpc"`: NI's service is used only when the USER
-   asked for it (the user's decision of 2026-11-27), and then your task prompt names the backend.
-5. **A running LabVIEW is reached over ActiveX, which never STARTS LabVIEW** - it must already be
-   running. `signalsJson` works here too since 2026-10-15 - ActiveX has no `Value (Signaling)`,
-   so the server runs its timed helper COMPOSED, over ActiveX - and an event-driven VI is driven
-   on this route; a 2D array input is set as `[[a,b],[c,d]]`. `lvai_exec_state` names linker
-   errors on this route too.
+Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
+`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
+features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
 
-**A BROKEN VI COMES WITH ITS CAUSE - since 2026-10-14, on both backends.** Every executability
-check - `lvai_exec_state`, the `execState` step of `lvai_generate_vi` and the test generators,
-`lvai_convert_aixml_to_vi`'s `executable` - answers `errors`: the lines LabVIEW's Error List
-shows for that VI (`Add: Contains unwired or bad terminal`, `Wire: Wire has loose ends.`), each
-with its explanation. **Read them before changing anything** and fix what they name - a loose
-wire, an unwired required input, a type conflict - instead of regenerating blind; quote them in
-your report. `linkerErrors` only ever says "The VI is not executable" for a fault in the VI's own
-diagram. `errorsRead: false` means the lines were NOT read, not that there are none; an empty
-list on a broken VI means the cause is in a subVI or a link. `lvai_error_list` lists every broken
-VI open in LabVIEW, with the same lines.
+**A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
+`execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
+the Error List lines for that VI. **Read them before changing anything**, fix what they name
+instead of regenerating blind, and quote them in your report. `errorsRead: false` means they were
+NOT read; an empty list on a broken VI means the cause is in a subVI or a link. `lvai_error_list`
+lists every broken VI open in LabVIEW.
 
 ## Diagram size and cohesion — a standing user rule
 
-**THE BLOCK DIAGRAM HAS A SIZE BUDGET - 1920 x 1080 px - AND IT IS MEASURED NOW.** The user's
-rule, restated 2026-09-25 after three agent builds in a row shipped the ATM main VI at 3306, 3456
-and 4152 px wide with every other check green. A rule nobody measured was advice; it is a budget
-now, with two numbers and a fixed procedure:
+**THE BLOCK DIAGRAM HAS A SIZE BUDGET - 1920 x 1080 px - AND IT IS MEASURED** (the user's rule;
+three agent builds shipped the ATM main VI 3306-4152 px wide with every other check green):
 
 1. **Before generating**, `lvai_check_aixml` answers `diagramChain`: the longest dependency chain in
-   STAGES (a Node or a Call is one stage, a structure is one plus the longest chain inside it) and
-   the elements along it. **The budget is 10 stages** - one stage renders about 145-185 px, so 10
-   leaves room for long constants and labels. Over budget: restructure BEFORE you generate.
-2. **After generating**, `lvai_generate_vi` and `lvai_generate_vi_with_events` answer `diagramSize`
-   - the RENDERED top-level diagram in px - which is the verdict. **`withinBudget: false` means the
-   VI is not done**: fold a stretch of `longestChain` into a new subVI, regenerate, and read
-   `diagramSize` again. Only when a contract genuinely forbids it may a VI stay over, and then your
-   report gives the measured size and the reason.
-3. **Plan the hierarchy up front.** A caller that orchestrates more than about eight steps is two
-   levels, not one: group consecutive steps that belong together (initialise the panel, update the
-   display, run a transaction) into a subVI each, and let the top level call those.
-4. **A generated TEST VI has the same budget.** `lvai_generate_test`, `lvai_generate_class_test`,
-   `lvai_generate_method_test` and the Caraya runner answer `diagramSize` for the test VI they
-   wrote. Every case adds its own row of calls and assertions - measured 2026-09-26, a thirteen-case
-   method test came out 4345 x 4084 px, about 310 px of height per case - so plan about THREE cases
-   per test VI and list them all in one runner. `withinBudget: false` on a test VI means split it.
-5. **The clean-ups run inside `lvai_generate_vi`** (the user's rules of 2026-10-12):
-   `cleanUpDiagram` on every deliverable, BEFORE `diagramSize` is measured, and `cleanUpPanel` (the
-   algorithm behind Edit - Clean Up Panel) on every VI that is NOT the application's MAIN VI.
-   **Since 2026-10-16 `cleanUpDiagram` is OUR layout engine, the pipeline of `lvai_layout_diagram`**,
-   no longer LabVIEW's Clean Up Diagram (the user's decision). The step says so in `engine`. **Read `laidOut` at the top of
-   the answer (since 2026-12-08): `false` comes with `notLaidOut.reason` - `layoutFailed`, `notAsked`,
-   `skipped`, `openVI`, `dqmhMain` - and a deliverable that is not laid out is not done: run
-   `lvai_layout_diagram` on it. `ok` stays true either way.** What it
-   does:
-   - parallel loops stacked in one column;
-   - one straight error rail along the bottom;
-   - constants stacked in front of the terminals they feed;
-   - comments kept with their node;
-   - every structure sized to its contents.
+   STAGES (a Node or Call is one, a structure one plus its longest inner chain). **The budget is 10
+   stages** (one renders about 145-185 px). Over budget: restructure BEFORE you generate.
+2. **After generating**, `diagramSize` - the RENDERED top-level diagram - is the verdict.
+   **`withinBudget: false` means the VI is not done**: fold a stretch of `longestChain` into a new
+   subVI and regenerate. Only a contract that forbids it lets a VI stay over; then report the size
+   and the reason.
+3. **Plan the hierarchy up front.** A caller orchestrating more than about eight steps is two
+   levels: group consecutive steps that belong together into one subVI each.
+4. **A generated TEST VI has the same budget**; the test generators and the Caraya runner answer
+   `diagramSize`. A case costs about 310 px of height, so plan about THREE cases per test VI, all in
+   one runner; `withinBudget: false` on a test VI means split it.
+5. **The clean-ups run inside `lvai_generate_vi`** (the user's rules): `cleanUpDiagram` - OUR
+   layout engine, `lvai_layout_diagram`'s (parallel loops in one column, one error rail along the
+   bottom, constants before the terminals they feed, comments with their node, structures sized to
+   their contents) - on every deliverable before `diagramSize` is measured, and `cleanUpPanel` on
+   every VI that is NOT the application's MAIN VI. **Read `laidOut` at the top of the answer**:
+   `false` comes with `notLaidOut.reason` (`layoutFailed`, `notAsked`, `skipped`, `openVI`,
+   `dqmhMain`), and a deliverable that is not laid out is not done - run `lvai_layout_diagram` on
+   it; `ok` stays true either way. **Pass `cleanUpPanel: false` for the main VI**, and run neither
+   on a GRAFTED supplied panel. Helpers skip both (they follow `measureDiagram`). A panel with a
+   tab control or a splitter is skipped by design; a layout that does not finish leaves the VI as
+   generated and is no reason to regenerate. `lvai_swap_subvis`, `lvai_add_class_method` and
+   `lvai_lunit_add_test_method` clean up the same way; a DQMH `Main.vi` never automatically.
 
-   **Pass `cleanUpPanel: false` when you generate the main VI** - its panel is the user interface
-   and laid out on purpose - and never run either on a GRAFTED supplied panel. Both default from
-   `measureDiagram`, so helpers skip them. A panel with a tab control or a splitter is skipped by
-   design (the algorithm would open a modal dialog). A layout that does not finish puts the VI back
-   as generated and is named in the note; it is not a reason to regenerate. `lvai_swap_subvis`,
-   `lvai_add_class_method` and `lvai_lunit_add_test_method` clean up the same way. A DQMH module's
-   `Main.vi` is never cleaned up automatically, on any route.
+**A repeated operation becomes ONE generic subVI taking an ARRAY** (six property nodes that differ
+only in their control: one call taking the group and one value). It knows **nothing about the
+application** - references and names, not application concepts - or it is rewritten, not reused.
 
-**A repeated operation becomes ONE generic subVI taking an ARRAY.** Six property nodes that differ
-only in which control they point at is the canonical case: one call taking the group and one value
-replaces them. The generic VI must know **nothing about the application** — pass it references and
-names, not application concepts — or it gets rewritten instead of reused.
-
-**To act on the caller's own controls, take a BOUND REFERENCE to each one.** Until 2026-10-20
-this paragraph said such a reference cannot be authored and sent you to an array of control NAMES
-plus a lookup VI. That was wrong: it works on both backends, measured by running.
-`<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>` is the
-reference. Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
-`{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or pass it to a subVI
-whose pane terminal is a refnum: `ref{LV.Control}` for any control, `ref{LV.String}`, or STRICTLY
-typed with the control's data type - `ref{LV.Boolean}{bool}`, `ref{LV.Digital}{double}`,
-`ref{LV.WaveformChart}{double}` (NI's own spelling). Everything in this paragraph runs on BOTH backends, measured. A GROUP is
-`Build Array` over the references into a generic subVI taking `array{ref{LV.Control}}` that indexes
-them in a For Loop - no names, so a renamed control stays in its group. Worked examples to copy
-spellings from, in the source tree: `experiments\aixml-without-grpc\tests\t153`, `t165`-`t170`
-(a typed chart reference into a subVI, two references merged by a Case tunnel into one
-`{LV.Control}` node, an Invoke Node `Reinit To Dflt` through `ref{LV.Control}`, a reference group).
-NOT for a Web Browser control, which AIXML writes as a string: use a stand-in and
-`lvai_bind_control_references`. To read the WHOLE panel, the pair with an UNWIRED `reference`
-(*this VI*) still applies:
+**To act on the caller's own controls, take a BOUND REFERENCE to each one** (both backends,
+measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
+Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
+`{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or into a subVI refnum
+terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
+`ref{LV.Digital}{double}`, `ref{LV.WaveformChart}{double}`. A GROUP is `Build Array` over the
+references into a subVI taking `array{ref{LV.Control}}` - no names, so a renamed control stays in
+its group (skeleton `control-group-disable.xml`; examples `experiments\aixml-without-grpc\tests\t153`,
+`t165`-`t170`). NOT for a Web Browser control, which AIXML writes as a string: a stand-in plus
+`lvai_bind_control_references`. The WHOLE panel: an UNWIRED `reference` (*this VI*),
 `{LV.VI}` `read+Front Panel` -> `{LV.Panel}` `read+Controls[]` -> `array{ref{LV.Control}}`.
 
-**Know what factoring buys.** Width follows the longest data-dependency CHAIN, height follows what
-sits in PARALLEL — measured, 1094 -> 880 px of height for ten nodes pulled out, with the width
-unmoved. **So width comes down by folding a SEQUENTIAL stretch of the chain into ONE new subVI**: a
-subVI that performs four consecutive stages puts one call where four were, and the caller's chain is
-three stages shorter. This paragraph used to read "getting the width down means merging sequential
-subVIs, the opposite of this rule" - it is not the opposite, it is the same rule one level up: the
-new subVI is the merge. Pulling out PARALLEL groups buys height. AIXML carries no coordinates, so a
-long pipeline cannot be wrapped onto a second row - only shortened.
+**Width follows the longest dependency CHAIN, height what sits in PARALLEL** (measured). Width comes
+down by folding a SEQUENTIAL stretch of the chain into ONE new subVI - four stages become one call;
+pulling out PARALLEL groups buys height. AIXML carries no coordinates, so a long pipeline cannot be
+wrapped onto a second row - only shortened.
 
-**Do not regenerate a subVI for a documentation change.** A regeneration restores its placeholder
-sockets and destroys its icon, so a one-sentence edit costs the whole swap cycle. Batch it into a
-regeneration you are making anyway.
+**Do not regenerate a subVI for a documentation change**: it costs the whole swap cycle (sockets
+back, icon gone). Batch it into a regeneration you make anyway.
 
 ## Diagram comments, event data, and sharing one LabVIEW - standing rules
 
-**`errorKind: stillRunning` IS NOT A FAILURE** (issue #163, 2026-11-28). A call past 50 s answers
-it and goes on in the server. Collect it with `lvai_job_status` and its `jobId` - nothing else to
-send - until the answer comes; `progress` (`done` of `total`, `current`, `updatedSecondsAgo`) tells
-a slow call from a stuck one. Start no other LabVIEW work meanwhile.
+**`errorKind: stillRunning` IS NOT A FAILURE**: a call past 50 s goes on in the server. Collect it
+with `lvai_job_status` and its `jobId` until it answers; `progress` tells a slow call from a stuck
+one. Start no other LabVIEW work meanwhile.
 
-**A `Call` REFUSED AS `neither near the caller nor in the installation` (or `no X.lvlib ... near the
-caller`) for code THE PROJECT HOLDS** means the callee sits farther away than the composer looks:
-pass `projectPath` (or `searchDirs`) to lvai_generate_vi / lvai_generate_vis /
-lvai_convert_aixml_to_vi / lvai_lunit_add_test_method. Never run `aixml2vi.py` by hand and never
-build directory junctions - both skip the tool's pane, layout and checks.
+**A `Call` REFUSED AS `neither near the caller nor in the installation`** (or `no X.lvlib ... near
+the caller`) for code THE PROJECT HOLDS: pass `projectPath` (or `searchDirs`) to the generating
+tool. Never run `aixml2vi.py` by hand and never build directory junctions - both skip the tool's
+pane, layout and checks.
 
 **`errorKind: staleInMemory`**: LabVIEW holds the VI you are regenerating, and nothing was written.
 Where you may close projects, close it with `lvai_close_active_project` and call again; when other
@@ -1247,55 +1199,34 @@ it is drawn across the top of exactly that structure, with no placement step. On
 converter clips a label wider than its structure; the pylabview composer widens the structure.
 `lvai_aixml_reference` §7, "Subdiagram labels".
 
-**KEEP A DIAGRAM COMMENT UNDER ABOUT 45 CHARACTERS.** A `<FreeLabel>` box does not auto-grow, and
-LabVIEW sizes it from the space it happens to find rather than from your text, so a long caption is
-cut off MID-SENTENCE in silence. Measured 2026-09-16: a 79-character comment landed in a five-line
-box and shipped as `... it reports which control the user`, losing its last word - through
-`lvai_check_aixml`, `lvai_validate_aixml`, the convert, nine subVI swaps and `execState 1`. **Only
-the rendered picture sees it**, and the repair is a full regeneration plus the whole swap cycle plus
-the icon. The same three comments cut to 30, 43 and 44 characters all rendered complete. Fewer and
-shorter wins twice.
+**KEEP A DIAGRAM COMMENT UNDER ABOUT 45 CHARACTERS.** A `<FreeLabel>` box does not grow: a longer
+text is cut off mid-sentence in silence, through every check - only the rendered picture shows it,
+and the repair is a full regeneration. Fewer and shorter comments win twice.
 
-**FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL RATHER THAN AN `Event Data Node`.** A
-control terminal placed inside its event frame already carries the value the event just produced, so
-a `Not` on the control does the work with no data node at all. That matters because
-`ConvertAIXMLToVI` DROPS an `Event Data Node`'s field selection: measured 2026-09-16, wiring
-`NewVal` into a subVI `Call` came back as `dataFieldsDroppedAndWired: ["NewVal","OldVal"]` with
-validation answering `required input 'new value' is not wired`. Reading the terminal removes the
-third build step entirely.
+**FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
+`Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the
+user's correction of 2026-09-16): its data comes from the `Event Data Node` - composed in the same
+`lvai_generate_vi` on pylabview; on grpc a labelled placeholder constant into a PRIM input plus
+`lvai_set_event_data_fields`.
 
-**THAT HOLDS ONLY WHERE A CONTROL EXISTS, AND FOR A USER EVENT IT DOES NOT.** The user's correction
-of 2026-09-16. A user event's payload has no front-panel control behind it - the data exists only in
-the `Event Data Node` - so there the documented route stands: a labelled placeholder constant wired
-into a PRIM input, plus `lvai_set_event_data_fields` as a third build step. Do not generalise the
-shortcut past front-panel events; the two cases look alike on a diagram and are not.
+**ON `grpc` ONLY, A REGENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS
+LOADED** (on `pylabview` a callee on disk resolves BY FILE - no open, no placeholder, no swap). Open
+each callee through its project (`lvai_open_file`), write the `Call` and regenerate with
+`lvai_generate_vi`: it converts past `ValidateAIXML`'s `Unsupported SubVI` and gates on `execState`
+(`loadedSubVIs`). **Whoever opened a project closes it** (`lvai_close_active_project` with
+`projectPath`), or the next file edit of the `.lvproj` is lost to LabVIEW's save.
 
-**A REGENERATED VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED - no stub.** On `pylabview`, the default, this paragraph and the placeholder fallback below are NI's converter's route (`grpc`): there a callee resolves BY FILE ("On `pylabview`" point 2), and a callee that exists on disk needs no open, no placeholder and no swap. Never opening or closing a project while other agents run still holds on both.
-This paragraph said until 2026-09-25 that `lvai_placeholder_subvi` plus `lvai_swap_subvis` was the
-ONLY route; that is superseded. Open each callee through its project with `lvai_open_file`, write
-`<Call target="Find Account.vi" .../>`, and regenerate with `lvai_generate_vi`: `ValidateAIXML`
-refuses it with `Unsupported SubVI` in every state, and the tool converts past exactly that refusal
-and gates on `execState` - read `loadedSubVIs` in its answer. Measured over a whole CLD build,
-2026-09-25: every caller executable on the first generate, zero stubs
-(`docs/cold-build-atm-no-stubs.md`). **When you opened a project, close it when you are done** -
-`lvai_close_active_project` with `projectPath` - or the next file edit of the `.lvproj` is lost to
-LabVIEW's save.
+**THE PLACEHOLDER ROUTE IS THE FALLBACK** when a callee cannot be loaded or resolved - most often
+because other agents share the LabVIEW (below), or a tool converts with the project CLOSED
+(`lvai_add_class_method`, `lvai_lunit_add_test_method`). Use `lvai_placeholder_subvi` plus
+`lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
+nothing in the message about panes.
 
-**THE PLACEHOLDER ROUTE IS THE FALLBACK**, for when the callee cannot be loaded - most often because
-other agents share the LabVIEW (below). Do not hand-build a stand-in: the clone must match the subject's pane
-terminal for terminal, and an inexact one is `Error 7, Bad Linkage` with nothing in the message
-about panes. Measured 2026-09-16 - an agent whose roster lacked the tool built its own socket VI
-from AIXML, correctly but by luck, with no way to know the rule it was re-deriving.
-
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** One
-LabVIEW serves every agent at once, and `lvai_open_file` / `lvai_close_active_project` change state
-the others depend on - a close SAVES LabVIEW's in-memory copy over the `.lvproj`, which is how two
-class entries were lost in one measured build. `lvai_swap_subvis` needs an ACTIVE project, because
-`{LV.SubVI}` `Replace` is a silent no-op outside the IDE's own application instance, so it cannot be
-shared either. When the task prompt says other agents are running: author the `Call` against its
-placeholder, STOP, and report the socket name for the orchestrator to swap centrally. Measured
-2026-09-16 - four agents built ten subVIs in about 11 minutes of wall clock against about 32 minutes
-of summed agent time, with no project contention at all.
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
+`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
+author the `Call` against the callee's file (pylabview) or its placeholder, and report any socket
+for the orchestrator to swap centrally.
 
 ## Related agents
 

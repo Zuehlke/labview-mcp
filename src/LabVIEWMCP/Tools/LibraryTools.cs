@@ -91,10 +91,10 @@ internal sealed class LibraryTools(LvaiConnection connection)
         string? folder = null,
         [Description("The .lvproj to open first; omit only when one is already active. Never edited.")]
         string? projectPath = null,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per item")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
@@ -673,7 +673,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         save version kept, the items' own project entries dropped); LabVIEW's route for a class item,
         with no projectPath, or where LabVIEW holds the library or one of those files, and the answer
         says why (`fileRouteSkipped`). "file": that route only, refused where it does not fit.
-        "labview": NI's AddItem and saves, as before 2026-12-06
+        "labview": NI's AddItem and saves
         """;
 
     /// <summary>
@@ -918,8 +918,8 @@ internal sealed class LibraryTools(LvaiConnection connection)
         string? projectFolder = null,
         [Description("Remove a library folder this call left EMPTY (default: true); a folder empty before is kept")]
         bool removeEmptyFolders = true,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
-        [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
@@ -1284,7 +1284,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         Omit it: the FILE route - each VI and the library written with no LabVIEW (a pinned save
         version kept); LabVIEW's route where LabVIEW holds the library or a VI, and the answer says
         why (`fileRouteSkipped`). "file": that route only, refused where it does not fit. "labview":
-        NI's DisconnectFromLibrary and a save, as before 2026-12-06
+        NI's DisconnectFromLibrary and a save
         """;
 
     /// <summary>
