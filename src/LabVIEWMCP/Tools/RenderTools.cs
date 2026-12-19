@@ -69,9 +69,7 @@ internal sealed class RenderTools(LvaiConnection connection)
         bool regenerateHelper = false,
         [Description("Local budget in seconds, per VI")]
         int timeoutSeconds = 300,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview the helper arguments are unused and LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         CancellationToken ct = default)
     {

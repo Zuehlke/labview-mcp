@@ -292,10 +292,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview no step touches NI's service; validation is a scratch compose, not NI's
-            wiring check, helperViPath is ignored, and LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         [Description("Lay out each verified method's diagram (lvai_layout_diagram's engine) and save it; never gates `ok`.")]
         bool cleanUpDiagram = true,

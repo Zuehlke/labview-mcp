@@ -257,7 +257,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         Omit it: the FILE route - the .lvlib and the project entry written with no LabVIEW, in the
         project's pinned save version; LabVIEW's route where LabVIEW holds the project, and the
         answer says why (`fileRouteSkipped`). "file": that route only, refused where it does not
-        fit. "labview": NI's Library.Create and Save, as before 2026-12-14
+        fit. "labview": NI's Library.Create and Save
         """;
 
     /// <summary>For tests: whether LabVIEW holds the project (a reason) in place of the live reading.</summary>

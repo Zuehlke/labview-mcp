@@ -114,7 +114,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         write saves it; where it cannot judge the edit - a wire into a primitive or structure, a
         typedef .ctl, callers to save, a VI LabVIEW holds - LabVIEW's route runs and
         `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
-        "labview": VI Server, as before 2026-12-06
+        "labview": VI Server
         """;
 
     /// <summary>True: the file route only; false: the file route where it fits, else LabVIEW's
@@ -863,7 +863,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         Omit it: the FILE route, written with no LabVIEW (pinned save version kept), as LabVIEW's
         Replace saves it, for a same-family pair replacing every match; anything else runs through
         LabVIEW and `fileRouteSkipped` says why. "file": that route only, refused where it does not
-        fit. "labview": VI Server, as before 2026-12-06
+        fit. "labview": VI Server
         """;
 
     /// <summary>Why the file route cannot take a replace before the file is read, or null. The

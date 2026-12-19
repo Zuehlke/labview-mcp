@@ -344,9 +344,7 @@ internal sealed class ActionTools(LvaiConnection connection)
             the first stands in for an empty viPath. `alsoOpened` reports each one's error code.
             """)]
         string? viPaths = null,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview LabVIEW must already be running.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null)
     {
         if (!AixmlBackend.TryResolve(backend, "lvai_open_file", out var choice, out var badBackend))

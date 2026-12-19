@@ -60,9 +60,7 @@ internal sealed class PaneTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.ParameterDescription + """
-             Only viPath uses a backend; on pylabview the helper arguments are unused.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         CancellationToken ct = default)
     {

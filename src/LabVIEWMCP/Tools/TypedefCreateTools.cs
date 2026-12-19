@@ -316,7 +316,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         kept) for a plain typedef with no element typedefs and no class object; a strict typedef,
         elementTypedefsJson, a refnum's element or classesJson run through LabVIEW and
         `fileRouteSkipped` says why. "file": that route only, refused where it does not fit.
-        "labview": VI Server, as before 2026-12-06
+        "labview": VI Server
         """;
 
     /// <summary>Why this call's typedef went to LabVIEW, read into the LabVIEW route's answer.</summary>

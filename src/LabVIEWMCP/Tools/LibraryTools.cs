@@ -673,7 +673,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         save version kept, the items' own project entries dropped); LabVIEW's route for a class item,
         with no projectPath, or where LabVIEW holds the library or one of those files, and the answer
         says why (`fileRouteSkipped`). "file": that route only, refused where it does not fit.
-        "labview": NI's AddItem and saves, as before 2026-12-06
+        "labview": NI's AddItem and saves
         """;
 
     /// <summary>
@@ -1284,7 +1284,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         Omit it: the FILE route - each VI and the library written with no LabVIEW (a pinned save
         version kept); LabVIEW's route where LabVIEW holds the library or a VI, and the answer says
         why (`fileRouteSkipped`). "file": that route only, refused where it does not fit. "labview":
-        NI's DisconnectFromLibrary and a save, as before 2026-12-06
+        NI's DisconnectFromLibrary and a save
         """;
 
     /// <summary>

@@ -150,9 +150,7 @@ internal sealed class CloseTools(LvaiConnection connection)
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             helperViPath and regenerateHelper apply to the grpc helper only.
-            """)]
+        [Description(AixmlBackend.ParameterDescription)]
         string? backend = null,
         [Description("""
             Put the .lvproj back as it was before LabVIEW's save when the save changed it

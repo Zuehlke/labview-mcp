@@ -109,7 +109,18 @@ The low-risk cuts, done the same day:
 | **together** | | | **about -10 k characters, ~3 k tokens (~2 %)** |
 
 The estimate before the cut was 8-10 k tokens; it counted whole lines that mention a date, but
-most of those lines carry the rule itself, and only the history clause could go. What remains
+most of those lines carry the rule itself, and only the history clause could go. Second round, the same day: the four sections every agent carries (AIXML backend, diagram size,
+comments and one shared LabVIEW, the grpc-only call route) rewritten to their rules - all eight
+agents 531 k -> 481 k characters, vi-generator 108.2 k -> 100.7 k; eight `backend` appendices that
+only named helper arguments or "LabVIEW must be running" removed; the last "as before <date>"
+remnants gone. Tool texts of the vi-generator roster 154.9 k -> 147.5 k. Together with the first
+round about -18 k characters, ~6 k tokens (~4 %) per vi-generator agent. The tool descriptions
+themselves hold only 5.8 k characters of history across all 139 tools; the rest is operative.
+
+**Subagents DO receive `CLAUDE.md` and `MEMORY.md`** (measured the same day): a
+`labview-vitester-unit-test` probe told to call no tool - its transcript has none - quoted
+`CLAUDE.md`'s first heading, its `allowedNetworkHosts` rule, the restart call, and the title of a
+`MEMORY.md` entry. It started at 78 k tokens, of which `CLAUDE.md` is about 20 k. What remains
 large is what was left alone on purpose: tool-specific text appended to `backend` (up to 430
 characters on some tools), the tool descriptions themselves, the conditional phases of the agent
 files, and `CLAUDE.md` reaching subagents at all.
