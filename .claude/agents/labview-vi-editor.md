@@ -52,6 +52,16 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `Dequeue Element` `timeout in ms` on a shift register; a poll is a second While Loop paced by
   `Wait on Notification`. `docs/cold-build-atm-cld.md` §4,
   `scripts/aixml-skeletons/web-browser-title-poll.xml`.
+- **ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS**, one `lvai_generate_vi` into the
+  class's folder with `panePattern` 4815: `_name="X.lvclass\3AM.vi"`, class terminals
+  `ref{UDClassInst}` with `class="X.lvclass"` (or the `.lvclass` path) and `connection="dynamic"`
+  for dynamic dispatch (a class OUTPUT beside a dynamic input is `dynamic` too,
+  `classOutputNotDynamic`), `Unbundle By Name`/`Bundle By Name` on the class wire for its own
+  fields, `Call`s of sibling methods by `X.lvclass:Y.vi`, and `<Node _name="Call Parent Class
+  Method">` in an override. It writes the member's `<Item>` into the `.lvclass` itself
+  (`classMembership`), so no project may hold the class open. A private member is STATIC. AF
+  lifecycle overrides still come from `lvai_create_override` + `lvai_af_add_hook`.
+  `docs/class-method-tooling.md` §3f.
 - **A regeneration drops every typedef on the VI's own pane.** Re-bind it with
   `lvai_bind_pane_typedef`: a CLASS MEMBER with its `.lvclass`, any other VI with nothing
   more. Both are written into the file with no LabVIEW by default (since 2026-12-06);

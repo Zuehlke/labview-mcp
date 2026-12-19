@@ -76,8 +76,12 @@ green run can be meaningless.
 - **A DYNAMIC DISPATCH INPUT IS A REQUIRED TERMINAL.** This is the trap that decides whether a class
   test runs at all. Leave the first accessor's class input unwired and you get `Error 1003, VI is not
   executable` — *after* the file generated, the swap succeeded and the export looked right. Every
-  chain needs a class value: author it as a **path constant**, convert it with `{LV.Constant}`
-  `Replace` **after** the nodes, never before.
+  chain needs a class value. On pylabview write it directly:
+  `<Constant type="ref{UDClassInst}" class="<.lvclass path>">` - `class=` takes the qualified name
+  or the `.lvclass` path (prefer the path for a class of your own); with no `class=` the class is
+  taken from the `Call` the constant feeds (also behind a `To More Specific Class`). Otherwise
+  author a **path constant** and convert it with `{LV.Constant}` `Replace` **after** the nodes,
+  never before. `docs/labview-unit-testing.md` §3d.
 
 - **Never read anything back off a node you have just `Replace`d.** The reference does not survive —
   `Error 1055` — and because that error travels down the wire it also **stops `Save.Instrument`**, so
