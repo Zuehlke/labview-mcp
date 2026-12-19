@@ -34,11 +34,14 @@ public sealed class LayoutFileRouteRulesTests(ITestOutputHelper output)
     }
 
     /// <summary>The Queue Element constant stood 110 px left of and 120 px under its Obtain Queue.
-    /// A constant far from the one node it feeds goes just before it, level with the input.</summary>
+    /// A constant far from the one node it feeds goes just before it, level with the input. Since the
+    /// producer stands on top (2026-12-19) the test runs on the real dump of that day: the tool views
+    /// the old cluster constant as an icon before it plans (8s), and the older dump, without that,
+    /// put the 20 x 40 constant level with the producer's tunnel instead.</summary>
     [Fact]
     public void A_constant_far_from_its_node_goes_just_before_it()
     {
-        var plan = DiagramLayout.Plan(Load("cold10-atm-main-original.txt"));
+        var plan = DiagramLayout.Plan(Load("cold10-atm-main-2026-12-19.txt"));
         var constant = plan.Predicted["0#30"];
         var node = plan.Predicted["0#20"];
         output.WriteLine($"constant {constant}, node {node}");

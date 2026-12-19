@@ -218,6 +218,11 @@ internal static class DiagramLayout
         public DiagramModel Model { get; } = model;
         public LayoutPlan Plan { get; } = plan;
         public Dictionary<DObject, StructShape> Shapes { get; } = [];
+        /// <summary>Parallel loops by the CONVENTION, not by where the author drew them: the top
+        /// and bottom each one would have with a producer above the rest (<see cref="StackOrder"/>).</summary>
+        public Dictionary<DObject, (int T, int B)> StackY { get; } = [];
+        public int Top(DObject n) => StackY.TryGetValue(n, out var v) ? v.T : n.Box.T;
+        public int Bottom(DObject n) => StackY.TryGetValue(n, out var v) ? v.B : n.Box.B;
         public Dictionary<DObject, Box> Final { get; } = [];
         /// <summary>Comments placed at another size than they had (7z).</summary>
         public Dictionary<DObject, (int W, int H)> TextSizes { get; } = [];
@@ -306,6 +311,11 @@ internal static class DiagramLayout
         }
         // last of the passes that move code: what it sets level and apart stays so
         if (LeftPart == 1) ArrangeLeftPart(ctx, model.Top, top);
+        if (RefsLeft == 1)
+        {
+            ReferencesColumn(ctx, model.Top, top.Pos);
+            CollectorBesideColumn(ctx, model.Top, top.Pos);
+        }
         if (LooseIndicatorsColumn == 1)
         {
             IndicatorsInColumn(ctx, model.Top, top.Pos);
@@ -415,6 +425,7 @@ internal static class DiagramLayout
             return a;
 
         var graph = Graph.Build(d, nodes);
+        StackOrder(ctx, graph, nodes);
 
         // constants that feed exactly one node hang on it
         var attached = new Dictionary<DObject, List<(DObject C, Term? To)>>();
@@ -476,7 +487,7 @@ internal static class DiagramLayout
         // on the rail, and Release Queue's error ran under Stop Module into Merge Errors' second
         // input, 18 px down (the user's review, 2026-12-01, docs/diagram-layout.md 7p). With one
         // structure the column choice stands: DQMH's Close Module lost Module Did Stop off its rail
-        var railPath = d.Owner is null ? RailPath(graph, mainChain) : null;
+        var railPath = d.Owner is null ? RailPath(ctx, graph, mainChain) : null;
         // in a FRAME the rail is the error wire from the left port: only what it reaches goes on
         // it. By column, Error Reported's Error frame put Broadcast Error Reported and the node
         // after it on the rail - both with their error in unwired - and the wire from the port ran
@@ -564,7 +575,7 @@ internal static class DiagramLayout
         if (isTop) Trace?.Invoke("LAYERS " + string.Join(" ", layoutNodes.OrderBy(n => layer[n]).Select(n => $"{n.Key}:{layer[n]}{(n.IsConstant ? "c" : "")}")) + " hanging " + string.Join(",", hanging.Select(h => h.Key)));
         var columns =layoutNodes.GroupBy(n => layer[n]).OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
         if (railPath is not null)
-            railFrom = layer[railPath.Where(n => n.IsStructure).OrderByDescending(n => n.Box.B).First()];
+            railFrom = layer[railPath.Where(n => n.IsStructure).OrderByDescending(ctx.Bottom).First()];
 
         // ---- the rail
         var railOf = new Dictionary<DObject, int>();
@@ -586,10 +597,10 @@ internal static class DiagramLayout
                                             // Main's event structure fell off its rail, 26 px higher
                                             && (frameRail is null || n.IsStructure || frameRail.Contains(n))).ToList();
             var onRail = candidates.OrderByDescending(n => graph.ErrorDegree(n))
-                                   .ThenByDescending(n => n.Box.T).FirstOrDefault();
+                                   .ThenByDescending(ctx.Top).FirstOrDefault();
             var above = col.Where(n => n != onRail)
                            .OrderBy(n => band?.GetValueOrDefault(n) ?? 0)
-                           .ThenBy(n => n.Box.T + n.Box.H / 2).ToList();
+                           .ThenBy(n => (ctx.Top(n) + ctx.Bottom(n)) / 2).ToList();
             return (above, onRail);
         }
         foreach (var col in columns)
@@ -2483,6 +2494,11 @@ internal static class DiagramLayout
         return n;
     }
 
+    private static int OrthCrossings(Context ctx, Graph g, List<DObject> code, Dictionary<DObject, (int X, int Y)> p) =>
+        OrthogonalCrossings(code.SelectMany(n => g.Out(n)).Where(e => !e.Error && e.From != e.To && p.ContainsKey(e.To))
+            .Select(e => (((double)p[e.From].X + Size(ctx, e.From).W, (double)p[e.From].Y + TermY(ctx, e.From, e.FromTerm)),
+                          ((double)p[e.To].X, (double)p[e.To].Y + TermY(ctx, e.To, e.ToTerm)), (object)e.From, (object)e.To)).ToList());
+
     private static bool SegmentsCross((double X, double Y) p1, (double X, double Y) p2, (double X, double Y) q1, (double X, double Y) q2)
     {
         static double Cr((double X, double Y) o, (double X, double Y) a, (double X, double Y) b) =>
@@ -2535,6 +2551,133 @@ internal static class DiagramLayout
         }
     }
 
+    /// <summary>THE REFERENCES THAT STILL STAND STAGGERED after <see cref="ReferencesLeft"/> and
+    /// <see cref="ArrangeLeftPart"/> - one blocked another's row, so neither reached the edge - are
+    /// stacked into one column at the left edge, where nothing then lies on anything.</summary>
+    private static void ReferencesColumn(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        Box Ext(DObject o) => Extent(ctx, o, pos[o].X, pos[o].Y);
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        var structures = code.Where(o => o.IsStructure).ToList();
+        if (structures.Count == 0) return;
+        var wall = structures.Min(o => Ext(o).L);
+        var refs = code.Where(o => o.Class == "ControlReferenceConstant" && Ext(o).R <= wall).ToList();
+        if (refs.Count < 2) return;
+        var g = Graph.Build(d, code);
+        var left = code.Min(o => Ext(o).L);
+        var moved = new List<DObject>();
+        // where one blocks another's row the column is stacked whole instead, each as high as it stood
+        // or just under the one above (the user's review of 2026-12-19: with
+        // the producer on top, the ATM's User Input reference came up between the cluster references,
+        // and three of them stayed 67 px right of the edge, a staggered column)
+        // a staggered one stands within a reference's width of the edge; one further in stands by
+        // what it feeds (the ATM's Card Simulator, by the loop) and stays
+        var reach = left + refs.Max(r => Ext(r).W) + ColumnGap;
+        var astray = refs.Where(r => Ext(r).L != left && Ext(r).L < reach
+                                     && !g.Out(r).Any(ed => pos.ContainsKey(ed.To) && Ext(ed.To).L < Ext(r).R)).ToList();
+        if (astray.Count == 0) return;
+        // in the order of the inputs they feed - one that feeds several by its highest or by its lowest -
+        // or in the order they stand: of these the one whose data wires cross least, and no more than
+        // before, where nothing lies on anything (run 12's User Input feeds the Enter bundle at the top
+        // and Register For Events at the bottom: by the lowest, 23 -> 21; Cold_10's stood by the Build
+        // Array it feeds, and every column crossed more, so it stays)
+        IEnumerable<int> Fed(DObject r) => g.Out(r).Where(ed => pos.ContainsKey(ed.To)).Select(ed => pos[ed.To].Y + TermY(ctx, ed.To, ed.ToTerm))
+            .DefaultIfEmpty(pos[r].Y);
+        var members = refs.Where(r => Ext(r).L == left || astray.Contains(r)).ToList();
+        var others = code.Where(q => !members.Contains(q)).ToList();
+        var start = members.Min(r => Ext(r).T);
+        var ceiling = code.Min(q => Ext(q).T);
+        var before = Crossings(ctx, g, code, pos);
+        var orthBefore = OrthCrossings(ctx, g, code, pos);
+        Dictionary<DObject, (int X, int Y)>? best = null;
+        List<DObject>? bestColumn = null;
+        var bestCross = int.MaxValue;
+        foreach (var column in new[] { members.OrderBy(r => Fed(r).Min()).ToList(), members.OrderBy(r => Fed(r).Max()).ToList(), members.OrderBy(r => Ext(r).T).ToList() })
+        {
+            // a column taller than the room it had rises, up to the top of the diagram
+            Dictionary<DObject, (int X, int Y)>? found = null;
+            for (var up = 0; found is null && start - up >= ceiling; up += 4)
+            {
+                var stacked = new Dictionary<DObject, (int X, int Y)>(pos);
+                var floor = start - up;
+                foreach (var r in column)
+                {
+                    var e = Ext(r);
+                    var t = Math.Max(e.T - up, floor);
+                    stacked[r] = (pos[r].X + left - e.L, pos[r].Y + t - e.T);
+                    floor = t + e.H + StackGap;
+                }
+                var clear = column.All(r =>
+                {
+                    var bx = Extent(ctx, r, stacked[r].X, stacked[r].Y);
+                    return !others.Any(q => Ext(q).Overlaps(bx, RowGap / 2))
+                           && !g.Out(r).Any(ed => stacked.ContainsKey(ed.To) && Extent(ctx, ed.To, stacked[ed.To].X, stacked[ed.To].Y).L < bx.R);
+                });
+                if (clear) found = stacked;
+            }
+            var after = found is null ? -1 : Crossings(ctx, g, code, found);
+            var orthAfter = found is null ? -1 : OrthCrossings(ctx, g, code, found);
+            Trace?.Invoke($"REFCOLUMN {column.Count} astray={astray.Count} placed={found is not null} cross {before} -> {after} orth {orthBefore} -> {orthAfter}");
+            // straight segments and wires with one bend in the middle both only estimate how
+            // LabVIEW routes them, and here they disagree: run 12's column is 23 -> 21 straight and
+            // 17 -> 26 bent, Cold_10's Enter 14 -> 15 straight and 19 -> 19 bent. The column stands
+            // where one of the two does not rise (the user's preference for the column, 2026-12-19)
+            if (found is null || (after > before && orthAfter > orthBefore) || (best is not null && after >= bestCross)) continue;
+            (best, bestCross, bestColumn) = (found, after, column);
+        }
+        if (best is null) return;
+        foreach (var r in bestColumn!)
+        {
+            pos[r] = best[r];
+            moved.Add(r);
+        }
+        foreach (var t in pos.Keys.Where(o => o.IsText).ToList())
+        {
+            var te = Ext(t);
+            if (!moved.Any(r => Ext(r).Overlaps(te, 4))) continue;
+            var top = pos.Keys.Where(o => o != t && Ext(o).L < te.R && Ext(o).R > te.L).Min(o => Ext(o).T);
+            var ny = top - RowGap - te.H;
+            if (ny < pos.Keys.Where(o => o != t).Min(o => Ext(o).T)) continue;
+            Trace?.Invoke($"REFCOLUMN note {t.Key} y {pos[t].Y} -> {pos[t].Y + ny - te.T}");
+            pos[t] = (pos[t].X, pos[t].Y + ny - te.T);
+        }
+    }
+
+    /// <summary>THE NODE THAT COLLECTS THE REFERENCES STANDS BESIDE THEIR COLUMN. Compacted towards
+    /// the loops, Cold_10's Build Array of four references slid to 494 px, 430 px right of the column,
+    /// once the producer stood on top and nothing stood in its row any more, and four reference wires
+    /// ran across the left part instead of one (2026-12-19). It comes back at its height, its inputs'
+    /// lanes before it, where nothing lies on anything and one of the two crossing counts does not rise.</summary>
+    private static void CollectorBesideColumn(Context ctx, Diagram d, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        Box Ext(DObject o, Dictionary<DObject, (int X, int Y)> p) => Extent(ctx, o, p[o].X, p[o].Y);
+        var code = pos.Keys.Where(o => !o.IsText).ToList();
+        var structures = code.Where(o => o.IsStructure).ToList();
+        if (structures.Count == 0) return;
+        var wall = structures.Min(o => Ext(o, pos).L);
+        var left = code.Min(o => Ext(o, pos).L);
+        var column = code.Where(o => o.Class == "ControlReferenceConstant" && Ext(o, pos).L == left).ToList();
+        if (column.Count < 3) return;
+        var g = Graph.Build(d, code);
+        var collector = code.Where(o => !o.IsConstant && !o.IsStructure && !o.IsControlTerminal && Ext(o, pos).R <= wall)
+            .Select(o => (Node: o, Refs: g.In(o).Where(e => column.Contains(e.From)).Select(e => e.From).Distinct().ToList()))
+            .Where(x => x.Refs.Count >= 3 && g.In(x.Node).All(e => e.From == x.Node || column.Contains(e.From) || e.From.IsConstant))
+            .OrderByDescending(x => x.Refs.Count).FirstOrDefault();
+        if (collector.Node is not { } n) return;
+        var columnRight = column.Max(o => Ext(o, pos).R);
+        var x0 = columnRight + ColumnGap + ChannelPitch * (collector.Refs.Count - 1);
+        var e0 = Ext(n, pos);
+        if (e0.L <= x0) return;
+        var moved = new Dictionary<DObject, (int X, int Y)>(pos) { [n] = (pos[n].X + x0 - e0.L, pos[n].Y) };
+        var nb = Ext(n, moved);
+        var hit = code.FirstOrDefault(q => q != n && Ext(q, pos).Overlaps(nb, RowGap / 2));
+        var (before, after) = (Crossings(ctx, g, code, pos), Crossings(ctx, g, code, moved));
+        var (orthBefore, orthAfter) = (OrthCrossings(ctx, g, code, pos), OrthCrossings(ctx, g, code, moved));
+        Trace?.Invoke($"COLLECTOR {n.Key} x {e0.L} -> {x0} hit={hit?.Key} cross {before} -> {after} orth {orthBefore} -> {orthAfter}");
+        if (hit is not null || (after > before && orthAfter > orthBefore)) return;
+        pos[n] = moved[n];
+    }
+
     /// <summary>The distance of two reference wires' verticals, px (MIN_STEP of the router is 4).</summary>
     private const int LanePitch = 6;
 
@@ -2565,8 +2708,11 @@ internal static class DiagramLayout
         List<Edge> Outs(DObject o) => g.Out(o).Where(e => e.To != o && pos.ContainsKey(e.To)).ToList();
         List<Edge> Ins(DObject o) => g.In(o).Where(e => e.From != o && pos.ContainsKey(e.From)).ToList();
 
-        var refs = code.Where(o => o.Class == "ControlReferenceConstant" && Left(o) && Outs(o).Count > 0
-                                   && Outs(o).All(e => Left(e.To))).ToList();
+        // a reference may also run on into a structure: Cold_10's Left and Right Buttons feed the
+        // Build Array and the producer, and with them left out the collector had two references and
+        // the left part stayed as the columns left it (2026-12-19)
+        var refs = code.Where(o => o.Class == "ControlReferenceConstant" && Left(o) && Outs(o).Any(e => Left(e.To))
+                                   && Outs(o).All(e => Left(e.To) || e.To.IsStructure)).ToList();
         var collector = code.Where(o => Left(o) && !o.IsConstant)
             .Select(o => (Node: o, Refs: Ins(o).Where(e => refs.Contains(e.From) && e.ToTerm is { } t
                                                            && t.Box.L - o.Box.L <= 2 && !IsTopEntered(o, t))
@@ -2946,7 +3092,12 @@ internal static class DiagramLayout
                 foreach (var q in group) c.Pos[q] = (olds[q].X, olds[q].Y + y - old.Y);
                 var nb = Box.Union(group.Select(q => Ext(c, q)));
                 var after = Quality(ctx, g, c);
-                var hit = c.Pos.Keys.FirstOrDefault(q => !group.Contains(q) && group.Any(m => Ext(c, q).Overlaps(Ext(c, m), RowGap)));
+                // a free comment does not hold code back: it steps aside once the code stands (the
+                // comments off code below). LayoutCheck's "Producer sends blocks" kept Register For
+                // Events at the bottom, 280 px under the event loop it registers for, 7 crossings
+                // where 3 were possible (2026-12-19)
+                var hit = c.Pos.Keys.FirstOrDefault(q => !group.Contains(q) && !(q.IsText && !c.Pinned.Contains(q) && !c.Notes.Contains(q))
+                                                         && group.Any(m => Ext(c, q).Overlaps(Ext(c, m), RowGap)));
                 if (nb.T < sx.T || nb.B > sx.B || after.Crossings > before.Crossings || hit is not null)
                 {
                     foreach (var q in group) c.Pos[q] = olds[q];
@@ -3214,7 +3365,7 @@ internal static class DiagramLayout
             foreach (var t in c.Pos.Keys.Where(o => o.IsText && !c.Pinned.Contains(o) && !c.Notes.Contains(o)).ToList())
             {
                 var te = Ext(c, t);
-                if (!wires.Any(w => w.Overlaps(te))) continue;
+                if (!wires.Any(w => w.Overlaps(te)) && !nodesW.Any(o => Ext(c, o).Overlaps(te, 4))) continue;
                 var rest = c.Pos.Keys.Where(o => o != t).Select(o => Ext(c, o)).ToList();
                 var box = Box.Union(rest);
                 bool Clear(Box b) => !rest.Any(r => r.Overlaps(b, 6)) && !wires.Any(w => w.Overlaps(b));
@@ -3397,6 +3548,20 @@ internal static class DiagramLayout
                                 var y = band.T - RowGap - e.H;
                                 foreach (var q in placed.Where(q => q.L < minX + e.W + ColumnGap && q.R > minX - ColumnGap))
                                     y = Math.Min(y, q.T - RowGap - e.H);
+                                // and clear of what stays where it was: with the producer on top, wider
+                                // than the consumer under it, Stop Module's constant was stacked at the
+                                // side's left edge 1 px after Card Simulator's property node, which
+                                // stands beside the consumer, under the producer (2026-12-19)
+                                for (var k = 0; k < 20; k++)
+                                {
+                                    var at = new Box(minX, y, e.W, e.H);
+                                    var hit = rest.Where(q => !q.IsText && !q.IsStructure && Ext(c, q).Overlaps(at, StackGap)).Select(q => Ext(c, q)).ToList();
+                                    if (hit.Count == 0) break;
+                                    minX = hit.Max(q => q.R) + (o.IsConstant ? ConstantGap : ColumnGap);
+                                    y = band.T - RowGap - e.H;
+                                    foreach (var q in placed.Where(q => q.L < minX + e.W + ColumnGap && q.R > minX - ColumnGap))
+                                        y = Math.Min(y, q.T - RowGap - e.H);
+                                }
                                 // a FREE comment - one that hangs on no node - goes to the top,
                                 // level with the structure, where a reader starts: in the stack
                                 // it stood between the row and what the row feeds
@@ -4600,13 +4765,16 @@ internal static class DiagramLayout
                               .Select(t => (t.N, Y: t.W?.Y ?? pos[t.N].Y, X: t.W?.SrcX)).OrderBy(t => t.Y).ToList();
             // parallel loops stacked in one column keep the order their author gave them: which
             // loop is read first is a convention, not a matter of wires - a DQMH Main has its
-            // event handling loop on top (the user's review, 2026-12-03)
+            // event handling loop on top (the user's review, 2026-12-03). The convention first: a
+            // loop holding an Event Structure - the producer - goes above the loops without one,
+            // as in DQMH. The ATM's main VI of run 12 had its consumer authored on top and kept
+            // it there, the producer below (the user's review, 2026-12-19)
             void KeepLoops(List<(DObject N, int Y, int? X)> list)
             {
                 if (LoopOrder != 1) return;
                 var slots = Enumerable.Range(0, list.Count).Where(i => list[i].N.Class == "WhileLoop").ToList();
                 if (slots.Count < 2) return;
-                var loops = slots.Select(i => list[i]).OrderBy(t => t.N.Box.T).ToList();
+                var loops = slots.Select(i => list[i]).OrderBy(t => ctx.Top(t.N)).ToList();
                 for (var i = 0; i < slots.Count; i++) list[slots[i]] = (loops[i].N, list[slots[i]].Y, loops[i].X);
             }
             KeepLoops(target);
@@ -4655,6 +4823,29 @@ internal static class DiagramLayout
             Settle(c, n => g.Out(n).Any(e => colOf.TryGetValue(e.To, out var oc) && oc > c) ? null : Desired(n, downstream: false),
                    upstream: true);
     }
+
+    /// <summary>
+    /// Parallel loops stack by CONVENTION: a loop holding an Event Structure - the producer - goes
+    /// above the loops without one, as in a DQMH Main; otherwise the author's order stands. Every
+    /// decision that reads which loop is higher reads <see cref="Context.Top"/> and
+    /// <see cref="Context.Bottom"/> instead of the drawn box - the rail through the lowest
+    /// structure included, or the producer drawn below kept the rail and stayed below. Run 12 of
+    /// the ATM came out with its consumer on top (the user's review, 2026-12-19).
+    /// </summary>
+    private static void StackOrder(Context ctx, Graph g, List<DObject> nodes)
+    {
+        var byX = nodes.ToDictionary(n => n, n => n.Box.L);
+        foreach (var group in ParallelLoops(g, nodes, byX))
+        {
+            var slots = group.Select(n => (n.Box.T, n.Box.B)).OrderBy(s => s.T).ToList();
+            var ranked = group.OrderBy(n => HoldsEventStructure(n) ? 0 : 1).ThenBy(n => n.Box.T).ToList();
+            for (var i = 0; i < ranked.Count; i++) ctx.StackY[ranked[i]] = slots[i];
+        }
+    }
+
+    /// <summary>A structure with an Event Structure anywhere inside it: a producer loop.</summary>
+    private static bool HoldsEventStructure(DObject s) =>
+        s.Frames.SelectMany(f => f.Objects).Any(o => o.Class == "EventStructure" || HoldsEventStructure(o));
 
     /// <summary>
     /// An Event Data Node on the left border of an event frame, or a filter event's Event Filter
@@ -5619,10 +5810,10 @@ internal static class DiagramLayout
     /// follows it - when two structures or more are on the chain and it holds more than that one
     /// path; null otherwise.
     /// </summary>
-    private static HashSet<DObject>? RailPath(Graph g, HashSet<DObject> chain)
+    private static HashSet<DObject>? RailPath(Context ctx, Graph g, HashSet<DObject> chain)
     {
         if (chain.Count(n => n.IsStructure) < 2) return null;
-        var lowest = chain.Where(n => n.IsStructure).OrderByDescending(n => n.Box.B).First();
+        var lowest = chain.Where(n => n.IsStructure).OrderByDescending(ctx.Bottom).First();
         var path = Reach(lowest, forward: false);
         path.UnionWith(Reach(lowest, forward: true));
         path.Add(lowest);

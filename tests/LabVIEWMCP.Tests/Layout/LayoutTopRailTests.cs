@@ -10,7 +10,9 @@ namespace LabVIEWMcp.Tests.Layout;
 /// five error chains that meet only in Merge Errors. The rail went to whichever node of each column
 /// had the most error wires (the font property nodes): a rail at the very bottom, both loops
 /// floating above it, Release Queue at the top right. The user chose "the rail at the lower loop"
-/// (review of 2026-12-01, docs/diagram-layout.md 7l). Fixture: the REAL dump of
+/// (review of 2026-12-01, docs/diagram-layout.md 7l). Since the producer stands on top (the user's
+/// review of 2026-12-19, docs/diagram-layout.md 8y) the lower loop is the consumer, and the rail runs Obtain Queue ->
+/// consumer -> Merge Errors; this test pinned the producer as the rail before. Fixture: the REAL dump of
 /// `Automatic Teller Machine (ATM).vi` as our layout left it.
 /// </summary>
 public sealed class LayoutTopRailTests(ITestOutputHelper output)
@@ -30,27 +32,28 @@ public sealed class LayoutTopRailTests(ITestOutputHelper output)
             var t = o.Terms.First(x => x.Name == term);
             return plan.Predicted[o.Key].T + t.Box.T - o.Box.T + t.Box.H / 2;
         }
-        int MergeInputFedBy(int source)
-        {
-            var src = top.Objects.Single(o => o.Index == source);
-            var merge = top.Objects.Single(o => o.Index == 8);
-            var wire = top.Wires.Single(w => w.Ends.Any(e => src.Terms.Any(t => t.Name == "error out" && t.Box.L == e.X && t.Box.T == e.Y)));
-            var t = merge.Terms.Single(t => !t.Source && wire.Ends.Any(e => e.X == t.Box.L && e.Y == t.Box.T));
-            return plan.Predicted[merge.Key].T + t.Box.T - merge.Box.T + t.Box.H / 2;
-        }
+        // the producer with its event structure stands on top (the user's review of 2026-12-19), so
+        // the lower loop - the rail's - is the consumer
         var producer = top.Objects.Single(o => o.Index == 36);
-        var register = plan.Tunnels.Single(t => t.ApplyPath == "T" && t.Index == 36 && t.ShiftRegister);
+        var consumer = top.Objects.Single(o => o.Index == 35);
+        var merge = top.Objects.Single(o => o.Index == 8);
+        // the input the consumer feeds: the one whose wire starts at no node's terminal
+        var fromLoop = merge.Terms.Single(t => !t.Source && top.Wires.Any(w => w.Ends.Any(e => e.X == t.Box.L && e.Y == t.Box.T)
+            && !w.Ends.Any(e => top.Objects.Any(o => o != merge && !o.IsStructure && o.Terms.Any(q => q.Box.L == e.X && q.Box.T == e.Y)))));
         var ys = new Dictionary<string, int>
         {
             ["Obtain Queue"] = ErrorY(21, "error out"),
-            ["producer loop"] = register.Y + producer.ShiftRegs[register.Tunnel].H / 2,
-            ["Release Queue"] = ErrorY(9, "error out"),
-            // the input Release Queue feeds - Merge Errors' second (7p)
-            ["Merge Errors"] = MergeInputFedBy(9),
+            ["Merge Errors"] = plan.Predicted[merge.Key].T + fromLoop.Box.T - merge.Box.T + fromLoop.Box.H / 2,
         };
         foreach (var (k, v) in ys) output.WriteLine($"{k}: {v}");
         Assert.True(ys.Values.Max() - ys.Values.Min() <= 2, string.Join(", ", ys.Select(kv => $"{kv.Key} {kv.Value}")));
-        // and the loops keep their order: the consumer over the producer
-        Assert.True(plan.Predicted[top.Objects.Single(o => o.Index == 35).Key].B <= plan.Predicted[producer.Key].T);
+        // the consumer's error register on the same line
+        var rail = ys["Obtain Queue"];
+        var registers = plan.Tunnels.Where(t => t.ApplyPath == "T" && t.Index == 35 && t.ShiftRegister)
+            .Select(t => t.Y + consumer.ShiftRegs[t.Tunnel].H / 2).ToList();
+        output.WriteLine("consumer registers: " + string.Join(", ", registers));
+        Assert.Contains(registers, y => Math.Abs(y - rail) <= 2);
+        // and the producer stands over the consumer
+        Assert.True(plan.Predicted[producer.Key].B <= plan.Predicted[consumer.Key].T);
     }
 }

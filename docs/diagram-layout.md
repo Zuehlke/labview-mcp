@@ -1904,7 +1904,8 @@ it would get for a named one.
 **Measured.**
 - Test `LayoutTopRailTests` on the real dump: `Obtain Queue`, the producer loop's shift
   register, `Release Queue` and `Merge Errors` all at 477; the consumer loop stays over the
-  producer. Negative control: without `OuterIsError` they spread from 149 to 865.
+  producer (since 2026-12-19 the producer stands on top and the rail runs through the consumer,
+  8y). Negative control: without `OuterIsError` they spread from 149 to 865.
 - Live on a fresh copy: 1535 x 521 instead of 1503 x 889, our layout kept (252 bends, 1 backward;
   NI's Clean Up 151 and 0).
 - Over all six projects (126 VIs) the only one falling back to NI is the scratch VI
@@ -3741,3 +3742,135 @@ fixtures only the two of this VI change. Not adopted: the user moved Register Fo
 40 px and spaced the references 58 px apart; ours stand 52 px apart.
 
 Tests: `LeftPartTests`, `ReferenceFanTests`.
+
+### 8y. The producer on top; the references in one column again, 2026-12-19
+
+**Symptom** (the user's review of run 12 of the ATM build): in `Automatic Teller Machine (ATM).vi`
+the producer loop with its Event Structure stood under the consumer, because the author had drawn
+it there. The user's rule: the producer belongs on top, as in a DQMH Main.
+
+**Before**, parallel loops kept the author's order (`KeepLoops`), and 7l and 7p were measured on
+that order: "the consumer loop stays over the producer", and the rail ran through the producer,
+`Release Queue` and `Merge Errors`' second input.
+
+**Now** `StackOrder` hands the loops of one stack their slots again, the loop holding an Event
+Structure first. It only says which loop counts as higher (`Context.Top`/`Bottom`): every rule that
+reads which loop is higher reads that instead of the drawn box. That includes the rail through the
+lowest structure (7p), which now runs through the consumer: `Obtain Queue` -> consumer ->
+`Merge Errors`' first input, all at one height. `Release Queue` hangs on the producer's error and
+stands above the rail. `LayoutTopRailTests` and `LayoutMergeRailTests` assert that now; they pinned
+the producer as the rail before.
+
+**Two consequences fixed:**
+- With the producer on top, the run-12 `User Input` reference came up between the cluster references.
+  `ReferencesLeft` then found no free row at the edge for three of them, and `ArrangeLeftPart`
+  refused because of an overlap, so `Left Menu`, `Right Menu` and `Left Buttons` stood 67 px right of
+  the edge. `ReferencesColumn` runs after `ArrangeLeftPart` and stacks the references within one
+  reference width of the edge into one column. It tries three orders: by the highest input each
+  feeds, by the lowest, and as they stand. It keeps the one whose data wires cross least, and never
+  more than before. A reference further in, standing by what it feeds, stays where it is
+  (`Card Simulator`). Run 12: 23 -> 21 crossings, in the order Enter, Left Menu, Right Menu,
+  Left Buttons, Right Buttons, User Input. Live on run 12: executable, the column as planned.
+- `FoldSides` stacked what stands above the rail row on the right side from that side's left edge,
+  and checked it only against what it had stacked itself. With the wider producer on top,
+  `Card Simulator`'s property node, which stands beside the consumer and under the producer, reached
+  that edge, and `Stop Module`'s Boolean constant stood 1 px after it (`LayoutDensityTests`). The
+  stack now keeps clear of what stays where it was.
+
+**What the convention costs, measured** as `DataCrossings` counts on the fixtures (the old order ->
+the producer on top):
+- `cold10-atm-main-original`: 17 -> 35;
+- `layoutcheck-main-raw`: 7 -> 12;
+- `atm3-main-casts`: 25 -> 26.
+
+The engine's own straight-segment count goes 23 -> 14 for Cold_10, so the two measures disagree
+there. The tunnels move with their loop in `DataCrossings` but are placed anew by the plan.
+In LayoutCheck the Event Structure sits in the TDMS logger, the loop that RECEIVES the user events;
+the acquisition loop that generates them has none, so the rule puts the logger on top. The user
+decided on 2026-12-19 that the rule stays as it is: the loop holding the Event Structure stands on
+top, whether it sends or receives (a narrower rule, "the loop that writes the queue or generates the
+event", was offered and declined).
+
+Two attempts were measured and not adopted:
+- moving what feeds only one loop with that loop: in Cold_10 almost everything feeds both loops, and
+  nothing changed;
+- mirroring everything round two swapped loops: Cold_10 25, but LayoutCheck 15, and
+  `atm3-update-balance` and a note-room test got worse.
+
+**Cold_10 rendered in LabVIEW**, the original laid out on two copies (HEAD -> producer on top):
+planned crossings 18 -> 18, bends 215 -> 195, width 1834 -> 1923. The two crossing counts above
+disagreed, and the picture explained it. The loops were the right way round, but the left part was
+untidier:
+- Enter stood 67 px in from the column;
+- the Build Array of four references had slid to x 494, beside the loops;
+- four reference wires ran across the left part.
+
+The fixture `cold10-atm-main-original.txt` comes from an older dump and does not show this. The
+tool turns the old cluster constants into icons before it plans (8s), and with them the plan is the
+render, so the new fixture `cold10-atm-main-2026-12-19.txt` is the real dump of that day with its
+two cluster constants at icon size.
+
+Three changes followed:
+- **References that also feed a structure count.** `ArrangeLeftPart` took a reference only when
+  every wire of it stayed in the left part. Cold_10's Left and Right Buttons feed the Build Array and
+  the producer, so the collector had two references and the pass gave up. A reference may now also
+  run into a structure. There the pass still refuses: 14 -> 18 crossings, and Left Buttons on ATM
+  Messages.
+- **The column gate counts twice.** `ReferencesColumn` accepts a column where the straight-segment
+  count OR the count with one bend in the middle (`OrthCrossings`, as `DataCrossings` draws them)
+  does not rise. Both only estimate LabVIEW's routing, and they disagree:
+  - run 12: 23 -> 21 straight, 17 -> 26 bent;
+  - Cold_10's Enter: 14 -> 15 straight, 19 -> 19 bent.
+- **`CollectorBesideColumn`.** A node fed by three references or more of the column, and by nothing
+  else but constants, comes back beside the column at its height, one `ChannelPitch` lane per
+  reference before it. It moves where nothing lies on anything and one of the two counts does not
+  rise. When the left part was compacted towards the loops, nothing stood in the Build Array's row
+  any more.
+
+Measured on the plan:
+
+| VI | collector moves | straight | bent |
+|---|---|---|---|
+| Cold_10 | 494 -> 130 | 15 -> 7 | 19 -> 9 |
+| Run 12, its Build Array | 327 -> 127 | 21 -> 14 | 26 -> 22 |
+
+Live in LabVIEW (`plannedCrossings`, executable):
+- Cold_10: 18 -> 12, all five references in one column, the Build Array beside it; still 1923 px
+  wide;
+- run 12: 27 -> 23, 1455 x 499.
+
+The `ATM PC OO.lvproj` close before the run-12 layout (`lvai_close_active_project` with
+`projectPath`) removed `Automatic Teller Machine (ATM).vi` from the project (`projectRewrite.changed`).
+It was put back from the close's own backup. This is a finding about that close, not about the
+layout.
+
+**LayoutCheck, with the event loop on top as the user wants it** (the user's decision of 2026-12-19,
+after seeing the render). Register For Events stood at the bottom on the rail, 280 px under the
+event loop it registers for. The ALIGN step in `CompactSides` would have taken it up level with the
+loop's input, 7 -> 3 crossings, but the free comment "Producer sends blocks" stood there and counted
+as a hit. A free comment no longer holds code back. It steps aside afterwards, because the pass that
+takes a comment off wires now also takes one off code.
+
+In LabVIEW, `plannedCrossings` for LayoutCheck went 8 (old order) -> 11 (event loop on top) -> 3.
+In the older dump `layoutcheck-main-raw`, a version with four indicators fewer, TDMS File Path
+wants the same height by the loop as Register For Events, and 12 stay. Aligning both was tried and
+did not fit.
+
+**The tests that pinned the old order**, and what became of them:
+- `A_control_stands_before_the_node_that_reads_it` now runs on the real dump of that day,
+  `layoutcheck-main-2026-12-19`, and allows at most 3 crossings (it allowed 7 before).
+- `A_constant_far_from_its_node_goes_just_before_it` now runs on the real Cold_10 dump with icons:
+  the Queue Element stands before Obtain Queue.
+- `Pin_order_crosses_fewer_data_wires_than_the_layout_before_it` allows the layout before pin
+  order plus one (26 against 25). Rendered in LabVIEW, both layouts of `ATM_PC_Cold_3` plan 29
+  crossings, and the new one is 1415 instead of 1592 px wide with 1 backward wire instead of 4.
+
+Planned tunnel positions in `DataCrossings` were measured twice and not adopted. They changed
+little, and in both directions: atm3 26 -> 27, Cold_10 12 -> 10, atm-main 19 -> 23.
+
+Tests: `LayoutLoopOrderTests` covers:
+- the producer on top, on three real dumps;
+- the run-12 references in one column, red without `ReferencesColumn`;
+- Cold_10's collector beside the column, red without `CollectorBesideColumn` (432 px off).
+
+Also `LayoutTopRailTests`, `LayoutMergeRailTests` and `LayoutDensityTests`.
