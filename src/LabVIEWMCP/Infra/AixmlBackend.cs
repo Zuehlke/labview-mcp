@@ -266,21 +266,14 @@ internal static class AixmlBackend
     /// The parameter text for a tool that runs a whole ROUTE - a test generator, a swap, a runner -
     /// whose inner conversions, runs and helpers all follow the one choice.
     ///
-    /// SHORT ON PURPOSE (2026-11-01): this text is served once per tool that takes `backend`, about
+    /// SHORT ON PURPOSE: this text is served once per tool that takes `backend`, about
     /// sixty times in every request, and almost every caller should omit the argument. The full
     /// explanation is in docs/aixml-backends.md and docs/tool-descriptions-archive.md.
     /// </summary>
-    public const string RouteParameterDescription = """
-        Omit it: the server's default applies. "grpc" (NI's service, refused unless the user's
-        settings file enables it) or "pylabview" (no NI service); every step inside the call follows the choice, and a step with no pylabview
-        route is refused by name. LabVIEW must be running. docs/aixml-backends.md.
-        """;
+    public const string RouteParameterDescription =
+        "Omit it: pylabview, the default. \"grpc\" only when the user asks and their settings file enables it; every step of the call follows it. docs/aixml-backends.md.";
 
     /// <summary>The parameter text, shared so the tools describe it alike - short, see above.</summary>
-    public const string ParameterDescription = """
-        Omit it: the server's default applies (pylabview). "grpc" is NI's service, refused
-        unless the user's settings file enables it; "pylabview" our own composer and reader, with no NI service (a run, an
-        executability check or a render then goes over LabVIEW's ActiveX server). The answer names
-        the route under `backend`. docs/aixml-backends.md.
-        """;
+    public const string ParameterDescription =
+        "Omit it: pylabview, the default. \"grpc\" only when the user asks and their settings file enables it. docs/aixml-backends.md.";
 }

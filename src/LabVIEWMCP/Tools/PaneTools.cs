@@ -53,16 +53,11 @@ internal sealed class PaneTools(LvaiConnection connection)
             A pattern id, 4800-4835, looked up without LabVIEW; ignored when viPath is given.
             """)]
         int? pattern = null,
-        [Description("""
-            Where to keep the generated helper VI (per-user temp by default); reused until
-            regenerateHelper.
-            """)]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source; defaults to lvpane_probe.xml in scriptsDirectory.
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.ParameterDescription + """

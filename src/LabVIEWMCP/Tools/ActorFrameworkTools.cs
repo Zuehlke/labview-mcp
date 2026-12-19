@@ -95,10 +95,10 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
         string? templatePath = null,
         [Description("Parent of the new class. Defaults to Actor Framework's Message.lvclass")]
         string? parentClassPath = null,
-        [Description("Where to keep the generated helper VI")] string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to the scripts folder's copy")]
+        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it exists")] bool regenerateHelper = false,
+        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>

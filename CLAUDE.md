@@ -2,9 +2,10 @@
 
 Rules that came out of building this server. Each one exists because ignoring it cost real work.
 This file holds the RULES; the measurements, the history and the wrong turns behind them are in
-`docs/` (the pointer after each rule) and, verbatim as of 2026-11-01, in
+`docs/` (the pointer after each rule) and, verbatim as of 2026-11-01 and 2026-12-19, in
 `docs/claude-md-archive.md`. Read those when a rule's reason matters. Rules are stated as
-measured: if a measurement contradicts one, fix the rule here and say what it claimed before.
+measured: if a measurement contradicts one, fix the rule here, and write what it claimed before
+into the topic's document in `docs/` - never here.
 
 ## Agents first
 
@@ -37,15 +38,14 @@ agent** (the user's decision of 2026-11-01). `build-contract.json` in the build 
 VI with its path, owner, builder, connector pane and callees; `lvai_check_build_contract mode=plan`
 checks it without LabVIEW and answers the build WAVES. Every builder gets the contract path and
 its `builder` name, asks for its own part with `forBuilder` (never reads the whole file) and
-implements against it, and `mode=verify` gates each VI before its callers rely on it. Since
-2026-12-07 `lvai_generate_contract_stubs` writes a stub with the contract's pane for every
+implements against it, and `mode=verify` gates each VI before its callers rely on it.
+`lvai_generate_contract_stubs` writes a stub with the contract's pane for every
 called VI first, so EVERY builder starts at once: a caller composed against a stub keeps its
-link when the real VI replaces it (measured; until then the waves ran one after another and the
-main-VI agent only authored its scaffold in parallel). A caller's run waits for real callees.
+link when the real VI replaces it (measured). A caller's run waits for real callees.
 A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a). A CLASS
-MEMBER is stubbed as the member and listed in its class since 2026-12-08: create the classes
+MEMBER is stubbed as the member and listed in its class: create the classes
 before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a
-class inside one, the same day (§9g); a nested library is still skipped.
+class inside one (§9g); a nested library is still skipped.
 Test agents are spawned WITH the builders: a test VI generated against a stub keeps its link
 (measured), expectations come from the spec, and the suite runs once its subject is real (§9c).
 `docs/build-contract.md` §9.
@@ -53,16 +53,14 @@ Test agents are spawned WITH the builders: a test VI generated against a stub ke
 **TWO OR MORE RELATED NEW VIs GO INTO ONE NEW LIBRARY** (the user's rule of 2026-11-11). A single
 standalone VI stays loose; existing code is never moved into or out of a library unasked. The
 orchestrator does it after the last wave (a contract `owner` naming that library before it exists
-builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`; refused a stub until
-2026-12-07): `lvai_create_library` with the API VIs,
+builds the VI LOOSE - stubbed, called by bare name, `ownerCreatedLater`): `lvai_create_library` with the API VIs,
 `lvai_add_to_library scope=private` for subVIs only the library calls, `lvai_move_to_folder` per
 function folder (never flat), then `lvai_exec_state` over the members. EVERY VI that must keep
 working - tests included - is listed in the project BEFORE the library: LabVIEW's route (any class
 item) relinks only listed callers, and an unlisted caller of a class member stays broken
 (`callersLeftBroken`, measured 2026-12-11: 8 Caraya test VIs, `docs/cold-build-atm-pc-oo-1.md`) and `lvai_bind_pane_typedef`
 only for a typedef pane a builder reported unbound. A builder binds its own VI's pane in the file,
-with no project, since 2026-12-06; until then this rule said "a builder cannot: it needs the
-project", and the orchestrator bound every such pane. One whose bind answered `route: "labview"`
+with no project. One whose bind answered `route: "labview"`
 needed the project, so in a parallel build the builder reports it instead. The VI agents search the
 PROJECT's own VIs before the palette. `docs/orchestrator-brief.md`.
 
@@ -97,9 +95,7 @@ is global to the instance, and a close SAVES LabVIEW's copy over the `.lvproj`. 
 orchestrator opens projects, SWAPS and lists VIs (`lvai_add_vis_to_project`, never by hand).
 Build by DEPENDENCY with NO project open, between waves too: on pylabview a caller resolves its
 callees BY FILE (`projectPath`/`searchDirs` on the generating call, nothing opened; issue #163),
-so a builder starts as soon as ITS callees exist and are verified - until 2026-12-07 this said
-"then one agent for the callers", and the brief had the orchestrator open the project after each
-wave, which the gRPC converter needed (a callee LOADED) and the composer does not.
+so a builder starts as soon as ITS callees exist and are verified.
 The server ENFORCES it: `lvai_open_file` with a project and `lvai_close_active_project` are
 refused (`projectChangeWhileParallel`) while top-level tool calls overlap or overlapped in the last
 60 s (`ParallelCalls`; an agent's project open crashed LabVIEW on 2026-11-11). A tool's INTERNAL close
@@ -109,7 +105,7 @@ obeys it too (`ProjectChangeRefusalFromInside`): `lvai_graft_diagram` is refused
 four other agents raised a modal dialog that stalled them all on 2026-11-18. A tool's INTERNAL
 open through `projectPath` (the housekeeping tools, `lvai_set_representation`) obeys it unless
 that project is ACTIVE already; an overlap made only of READ calls (`ParallelCalls.ReadOnly`:
-exec_state, coercion_dots, describe_*) does not arm the window (both since 2026-11-27).
+exec_state, coercion_dots, describe_*) does not arm the window.
 The ORCHESTRATOR's own calls count too: its Caraya run beside a builder's graft got the graft
 refused three times (2026-12-11) - run a suite before a graft phase or after it.
 Restart LabVIEW between two builds of the same application: a same-named VI of the earlier build,
@@ -117,8 +113,7 @@ still in memory, captures a bare-name `Call` in silence, and the earlier build's
 in the IDE - not active, so `lvai_vis_in_memory` and `lvai_close_active_project` do not see it,
 only `lvai_labview_state` - made the class add of the new same-named library answer 56003
 (2026-12-11, `docs/cold-build-atm-pc-oo-2.md`). A clean `lvai_vis_in_memory` is no reason to skip it.
-The restart is `lvai_ensure_labview restart: "ifNeeded"` (since 2026-12-11; nothing could do it
-before - ActiveX Quit is ignored): it quits only when LabVIEW holds something of an earlier build,
+The restart is `lvai_ensure_labview restart: "ifNeeded"` (ActiveX Quit is ignored): it quits only when LabVIEW holds something of an earlier build,
 by WM_CLOSE to its frame, never a kill, refuses unsaved changes and dialogs, and starts the same
 LabVIEW again. `docs/labview-state.md` §5.
 
@@ -140,8 +135,7 @@ never palette functions.
 **Check whether NI already built it** with `lvai_example_index`, and read the hit with
 `lvai_convert_vi_to_aixml`. Do this first for anything pattern-shaped. Toolkit-only examples
 (FPGA, RT) are held back unless `includeSpecialised`; the index is cached per installation and
-rebuilds itself once when a folder under its trees moves - an install or update, since 2026-12-07
-(until then it needed `refresh=true` after every install); a file replaced in place still needs
+rebuilds itself once when a folder under its trees moves - an install or update; a file replaced in place still needs
 `refresh=true`. A hit may be a `.lvproj` - use
 `lvai_describe_project` then. `docs/example-corpus.md`.
 
@@ -207,13 +201,12 @@ to be written.
 `Less Than 0?` and kin, +1/-1 is `Increment`/`Decrement` (`primitiveForConstant`); an error cluster
 goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle By Name status`
 (`errorStatusUnbundled`). `lvai_generate_vi` hides every constant's LABEL (`tidyConstants`; the
-text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview since
-2026-12-15, `label=` on a Constant is no attribute and was dropped in silence), shows white-space strings as codes and array constants at
-full size, and since 2026-12-08 EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
-LabVIEW 2026 saves View Cluster as Icon, frame colour kept; a typedef-bound one too, 38 x 38 with the `.ctl`'s icon, since 2026-12-17 - it
-stayed expanded from 2026-12-13; arrays not - the flag did nothing on them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
-to LabVIEW's Set VI Icon), so neither saves through LabVIEW (2026-12-04; both were LabVIEW saves
-until then). The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
+text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview;
+`label=` on a Constant is no attribute and is dropped in silence), shows white-space strings as codes and array constants at
+full size, and EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
+LabVIEW 2026 saves View Cluster as Icon, frame colour kept; a typedef-bound one too, 38 x 38 with the `.ctl`'s icon;
+arrays not - the flag does nothing on them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
+to LabVIEW's Set VI Icon), so neither saves through LabVIEW. The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
 
 **Wire a constant only where the callee marks the input `required`.** Validation enforces
 `required` and says nothing about the rest. **Write `connection=` on every terminal that has a
@@ -266,9 +259,9 @@ cannot see the IDE's windows, so a window measurement from it proves nothing.
 It validates, converts, measures the pane and the diagram size, lays out the diagram with our own
 engine (`cleanUpDiagram`; never on a DQMH Main.vi) and cleans up the panel of every VI that is not
 the main GUI (`cleanUpPanel` false for the main VI) - NI's Arrange FP PORTED and written into the
-file since 2026-12-06 (columns and rows from the connector pane, `error in`/`error out` on the
+file (columns and rows from the connector pane, `error in`/`error out` on the
 bottom row; LabVIEW's route for a VI it holds, `fileRouteSkipped`; `docs/panel-layout.md`). `ok: false` with `failedAtStep: connectorPane`
-still wrote the VI. **Every answer that wrote a VI says `laidOut` at the TOP** (2026-12-08): `false`
+still wrote the VI. **Every answer that wrote a VI says `laidOut` at the TOP**: `false`
 carries `notLaidOut.reason` - `layoutFailed`, `notAsked`, `skipped`, `openVI`, `dqmhMain`, and
 `convertOnly` on a client's own `lvai_convert_aixml_to_vi` - while `ok` stays as it was. A user's
 diagram with the composer's tidy and none of our layout showed why: a failed layout and a skipped
@@ -279,8 +272,7 @@ it is STRICTER than conversion (convert writes, validate refuses). Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
 boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
 by name or index; an array as a JSON array, a cluster as one in element order, or either as
-LabVIEW's XML - until 2026-12-17 a JSON array of text arrived as garbage with `ok: true`, issue
-#250; a JSON object is refused); a value must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
+LabVIEW's XML; a JSON object is refused); a value must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
 call per set. A VI that does not end runs only with `runForMs` - the untimed
 helper blocks the whole gRPC service. An event-driven VI is verified by DRIVING its events
 (`signalsJson`), not by a start-up snapshot. Never report success from an empty answer.
@@ -292,9 +284,7 @@ press, signal, wait, read with `expect`, and stop in one call and checks the exp
 A `press` on a TOP-LEVEL LATCHED boolean is a key press - key focus, then a space bar posted to
 the panel window (`pressedByKey`) - so the VI is never changed and no test copy is built; a
 disabled button does not react, and a latch inside a cluster is driven by signalling the whole
-cluster. Until 2026-11-27 the tool switched the latches to switch actions in memory
-(`latchedAsSwitch`, from the fork): run with the VI's project open, LabVIEW went on serving the
-switched actions for that path, in silence. A read name may be
+cluster. A read name may be
 `Cluster.Element` or `Control@Disabled` / `@Blinking` / `@Visible` / `@Key Focus`. It works over
 ActiveX in LabVIEW's main instance. `lvai_describe_vi` `booleanActions` names which booleans
 latch. `docs/running-vi.md`.
@@ -306,8 +296,8 @@ rule of 2026-09-12):
 - the type is `cluster{bool.status,int32.code,string.source}` on both;
 - on the panel both are NI's palette objects, `vi.lib\errclust.llb\Error In 3D.ctl` and
   `Error Out 3D.ctl` (the user's rule of 2026-12-07): the pylabview composer builds every
-  error-cluster Control and Indicator from them with no `ctl=` or `style` (`errClust` parts; a
-  slide switch and LED until then), `docs/aixml-reference.md` "Error clusters on the panel";
+  error-cluster Control and Indicator from them with no `ctl=` or `style` (`errClust` parts),
+  `docs/aixml-reference.md` "Error clusters on the panel";
 - `error out` is ONE output carrying every error path - join forks with `Merge Errors`, carry the
   chain through a loop in a SHIFT REGISTER (a For Loop tunnel indexes);
 - a VI generated NEW has `error in` `required` (without `error in`: its most important input);
@@ -320,8 +310,8 @@ rule of 2026-09-12):
 POSITION and its meaning depends on the pattern. A new VI gets the station's `DefaultConPane` from
 `LabVIEW.ini` (4833 here) - **that file is read-only to us**. A VI naming a conIdx the default
 lacks is put on a larger pattern by the generator (4834 for up to 19). **An OVERWRITTEN VI keeps its own pattern** when no `panePattern` is given
-(`panePatternKept`, pylabview, 2026-12-17; the station default until then, which broke every caller
-with no conIdx moved, issue #251); a change all the same is `panePatternChanged` with
+(`panePatternKept`, pylabview; the station default broke every caller with no conIdx moved,
+issue #251); a change all the same is `panePatternChanged` with
 `possibleCallers`. Never re-index an existing VI's terminals for the style guide: callers bind by
 slot. **A class member is
 authored against 4815** (class in 11, more inputs 10/9, `error in` 8, class out 3, more outputs
@@ -329,11 +319,10 @@ authored against 4815** (class in 11, more inputs 10/9, `error in` 8, class out 
 not the assignment - fixing the pattern moves no terminal, but every caller is "Bad linkage to
 subVI" until it is regenerated (measured 2026-12-02). A wrong assignment is fixed by
 regenerating, or IN PLACE on an explicit request with `pylv_apply` `{"op":"move"}` - wrapper
-`conNum`, `cons` and both pane copies, as LabVIEW's own save writes them (measured 2026-12-02;
-"moving terminals through the heap kills LabVIEW" until then: the old move never rewrote
-`conNum`). Every caller wiring a moved terminal is BROKEN until rewired - it binds by slot. A pane code is
-`((conId - 4800) << 3) | orientation`, the orientation mirrored by conPane `permutation` (since
-2026-12-02; "the low field is not the orientation" until then). `docs/connector-pane-repair.md`.
+`conNum`, `cons` and both pane copies, as LabVIEW's own save writes them (measured 2026-12-02).
+Every caller wiring a moved terminal is BROKEN until rewired - it binds by slot. A pane code is
+`((conId - 4800) << 3) | orientation`, the orientation mirrored by conPane `permutation`.
+`docs/connector-pane-repair.md`.
 
 **Every generated VI carries at least one diagram comment, POSITION-INDEPENDENT and under ~45
 characters** ("One iteration per element of Values", never "Scale by 9/5"). A box does not grow,
@@ -449,8 +438,7 @@ puts it back byte for byte, for a session that changed nothing in the project on
 **Order:** an interface and EVERY method it declares, before the first class that implements it
 (a declared method breaks every implementer until its override exists - a missing override makes
 EVERY member of the class eBad, which only `lvai_exec_state` sees). An EXISTING class takes or
-loses an interface with `lvai_set_class_interfaces` (VI Server `Write Parent Interfaces`; this rule
-said "the link is creation-time only" until 2026-11-27) - never delete and recreate it for that.
+loses an interface with `lvai_set_class_interfaces` (VI Server `Write Parent Interfaces`) - never delete and recreate it for that.
 An override of ANY inherited method - a parent's, an interface's, `Message.lvclass:Do.vi` - comes
 from `lvai_create_override` by name. A message for an INTERFACE method comes from
 `lvai_create_message_class` with the interface as `actorClassPath`.
@@ -465,8 +453,7 @@ dialog that stopped every call for 601 s (2026-11-27, `docs/library-creation.md`
 **`lvai_add_class_method`** converts with `path` stand-ins, retypes the class terminals, adds the
 member, sets wire rules and saves VI and class. It VALIDATES first and converts through only the
 documented class-wire strictness. A re-run drops the class entry first and needs `projectPath`.
-**ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS** (measured 2026-11-29; this paragraph said
-`Call Parent Class Method` was not authorable until then): `_name="X.lvclass\3AM.vi"`,
+**ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS** (measured 2026-11-29): `_name="X.lvclass\3AM.vi"`,
 `ref{UDClassInst}` terminals with `class="X.lvclass"` (or the `.lvclass` path) and
 `connection="dynamic"`, Unbundle/Bundle By Name on the class wire, `Call`s of sibling methods, and
 `<Node _name="Call Parent Class Method">` in an override - one `lvai_generate_vi` with `panePattern`
@@ -493,58 +480,55 @@ the project close, and the next child is created with NO parent and no error. Re
 from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` link in the file,
 value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
 `Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
-the value through the queue). Until that day this rule said "AIXML cannot express a typedef
-binding" and constants had no route. ON pylabview THE COMPOSER BINDS a scalar typedef outside any
-library IN THE FILE (2026-12-05: holder, TDCC and VICC as LabVIEW writes them; step
+the value through the queue). ON pylabview THE COMPOSER BINDS a scalar typedef outside any
+library IN THE FILE (holder, TDCC and VICC as LabVIEW writes them; step
 `typedefsBound`), with no LabVIEW save, so a PINNED project keeps it. A library's typedef, an array,
 a nested typedef or a non-typedef `.ctl` still goes to LabVIEW's Replace (`typedefNotBound`).
 `docs/aixml-reference.md`, "On pylabview the composer binds it in the file". An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
-them since 2026-11-29: the reader writes `ctl=` for every bound instance (from the file's TDCC
+them: the reader writes `ctl=` for every bound instance (from the file's TDCC
 links), the replace keeps each control's description, and the VI's icon is carried over
 (`keptFromPreviousVi`; `docs/in-place-edits.md` §10). An AIXML written by hand without `ctl=`
 still de-links in silence - check with `pylv_extract` first. On an ARRAY control or indicator
-`ctl=` names the ELEMENT's typedef (since 2026-11-30; it replaced the whole array with the scalar
-typedef and answered ok on a broken VI until then); a replace that changes a terminal's type now
+`ctl=` names the ELEMENT's typedef; a replace that changes a terminal's type now
 fails the call (`failedAtStep: controlLook`). For EXISTING code,
 bind with `{LV.Control}` `Replace`:
 - class fields: `lvai_bind_class_fields`, after `lvai_describe_ctl` says the source IS a typedef -
   a bind against an ordinary control succeeds and binds nothing; written INTO THE `.lvclass` with
-  no LabVIEW and no project by default (2026-12-06; the private data control's data space is
+  no LabVIEW and no project by default (the private data control's data space is
   dropped, and LabVIEW derives it on load; the last Geneology entry is rewritten and `Flag1`
-  moved as LabVIEW's bind does, the history kept where it cannot be read; the project open and
-  active until then, and still where LabVIEW holds the class, `fileRouteSkipped`,
+  moved as LabVIEW's bind does; LabVIEW's route where it holds the class, `fileRouteSkipped`,
   `docs/lvclass-creation.md` §10h);
 - constants: `lvai_bind_typedef_constants` for one feeding a subVI call - written INTO THE FILE
-  with no LabVIEW and no project by default (2026-12-06; LabVIEW's helper with an active project
-  until then, and still where the file route refuses, `fileRouteSkipped`; a BDEx count left
+  with no LabVIEW and no project by default (LabVIEW's helper with an active project
+  where the file route refuses, `fileRouteSkipped`; a BDEx count left
   stale broke the load as "error of type 200", `docs/typedef-constants.md` §3c); any other (into
   `Bundle By Name`, a queue's element type) `lvai_swap_subvis constantsJson` with the `.ctl`;
 - a VI's own pane: `lvai_bind_pane_typedef` - with the `.lvclass` for a class member - bound
   INTO THE FILE with no LabVIEW and no project by default, a class member included and its
-  `.lvclass` untouched (2026-12-06; LabVIEW's route with `projectPath` until then, and for class
-  members until later that day; still where the file route refuses; LabVIEW's Replace drops the
+  `.lvclass` untouched (LabVIEW's route with `projectPath` where the file route refuses;
+  LabVIEW's Replace drops the
   controls' descriptions, the file route keeps them, `docs/typedef-constants.md` §3d). A
   control whose wire feeds a primitive is refused by the file route (`typePropagates`); a VI
   that is no class member then needs `projectPath`, and without one the answer is
-  `projectPathNeeded` with the refusal (2026-12-07; a bare "needs projectPath" until then). A BOUND pane follows its typedef: one edit of the `.ctl` then
+  `projectPathNeeded` with the refusal. A BOUND pane follows its typedef: one edit of the `.ctl` then
   reaches every caller, where an unbound copy keeps the old type in silence.
 
 A `.ctl`'s KIND - Control, Type Def, Strict Type Def - changes IN THE FILE with `lvai_set_ctl_kind`
-(2026-12-14, as LabVIEW 2026's own kind change writes it; users update on their next load;
+(as LabVIEW 2026's own kind change writes it; users update on their next load;
 `docs/typedef-disconnect.md` §15). Create a typedef with `lvai_create_typedef` (a plain one COMPOSED IN THE FILE with no LabVIEW, in
-the project's pinned version, since 2026-12-06, `docs/typedef-disconnect.md` §14; VI Server for a
+the project's pinned version, `docs/typedef-disconnect.md` §14; VI Server for a
 strict one and the rest, `fileRouteSkipped`; nested typedefs in ONE run; a queue,
 notifier, user-event or DVR REFNUM whose element is a typedef, `docs/typedef-disconnect.md` §7a0; a class
 object inside it names its `.lvclass` in `classesJson` - measured 2026-11-29 with control refnums
 beside it, placed by `ctl=` and nested with no 1154, `docs/typedef-disconnect.md` §7a1). A class field
 can carry a default (`double.Gain=1`) and may be a `path`, or an OBJECT - a class or an array
-of it - with `lvai_add_class_field` `classFieldsJson` (2026-11-29; it was "not authorable" until then). `docs/typedef-disconnect.md`.
+of it - with `lvai_add_class_field` `classFieldsJson`. `docs/typedef-disconnect.md`.
 `lvai_add_class_field` writes SCALAR fields on a class of scalar fields INTO THE `.lvclass` with no
-LabVIEW and no project (2026-12-06): control, `NI.Lib.Version` and a `Geneology` entry as LabVIEW's add
+LabVIEW and no project: control, `NI.Lib.Version` and a `Geneology` entry as LabVIEW's add
 writes them, and the TypeDef's `Flag1` - the type's MODIFICATION TIME, kept unchanged LabVIEW took the
 grown type for the old one and built a new string field's accessor on the first field. Object fields
 and the rest go to the provider (`fileRouteSkipped`). `docs/lvclass-creation.md` §10i.
-A field LEAVES with `lvai_remove_class_field` (2026-12-15: the file route writes LabVIEW's delete -
+A field LEAVES with `lvai_remove_class_field` (the file route writes LabVIEW's delete -
 version up, a history entry mapping kept fields to their old indices - and takes the field's
 accessors and Property Definition with it; a member still using the field is `fieldInUse`) and is
 RENAMED with `lvai_rename_class_field` - LabVIEW's route only: LabVIEW renames the members'
@@ -559,15 +543,15 @@ and listed callers saved). Callers of a changed typedef keep the old type on dis
 |---|---|
 | create a NEW VI | AIXML (`lvai_generate_vi`) |
 | edit an EXISTING VI | `pylv_route` first; an AIXML edit is a FULL REGENERATION |
-| widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated; a representation is written into the FILE by default (2026-12-06; LabVIEW's route until then) where its wire reaches only indicators and subVI inputs - byte for byte LabVIEW's save, the pin kept - and goes to LabVIEW otherwise (`fileRouteSkipped`, `docs/in-place-edits.md` §12); a primitive likewise for a same-family pair replacing every match (Add/Subtract, Greater?/Less?, And/Exclusive Or, ...; §13) |
-| a Boolean's palette look in EXISTING code (Push Button -> Vertical Slide Switch, Round LED -> Square LED) | `lvai_replace_controls` `{"control","look"}` - written into the FILE by default (2026-12-14), as LabVIEW 2026's Replace saves it: diagram and type table byte-identical, the body's top-left kept (NOT centred, as a 2025 hand-over said), same-part colours carried; a ring or a held VI goes to LabVIEW (`fileRouteSkipped`), `docs/custom-controls.md` "Palette looks in the file" |
-| a custom `.ctl`'s or a palette's look (Fuse, Silver, a folder) for EXISTING controls | `lvai_replace_controls` `ctl`/`controlStyle` - each control BUILT IN THE FILE from its `.ctl`'s object by default (2026-12-18, issue #259), as a palette drop builds it; LabVIEW's Replace kept classic colours, widths and text modes and renamed labels, so it is the fallback only (a typedef, a constant, a held VI: `fileRouteSkipped`), `docs/custom-controls.md` "Existing VIs" |
+| widen or change a numeric's type, or swap a primitive of the same shape, in EXISTING code | `lvai_set_representation`, `lvai_replace_primitive` - in place, nothing regenerated; a representation is written into the FILE by default where its wire reaches only indicators and subVI inputs - byte for byte LabVIEW's save, the pin kept - and goes to LabVIEW otherwise (`fileRouteSkipped`, `docs/in-place-edits.md` §12); a primitive likewise for a same-family pair replacing every match (Add/Subtract, Greater?/Less?, And/Exclusive Or, ...; §13) |
+| a Boolean's palette look in EXISTING code (Push Button -> Vertical Slide Switch, Round LED -> Square LED) | `lvai_replace_controls` `{"control","look"}` - written into the FILE by default, as LabVIEW 2026's Replace saves it: diagram and type table byte-identical, the body's top-left kept (NOT centred, as a 2025 hand-over said), same-part colours carried; a ring or a held VI goes to LabVIEW (`fileRouteSkipped`), `docs/custom-controls.md` "Palette looks in the file" |
+| a custom `.ctl`'s or a palette's look (Fuse, Silver, a folder) for EXISTING controls | `lvai_replace_controls` `ctl`/`controlStyle` - each control BUILT IN THE FILE from its `.ctl`'s object by default (issue #259), as a palette drop builds it; LabVIEW's Replace kept classic colours, widths and text modes and renamed labels, so it is the fallback only (a typedef, a constant, a held VI: `fileRouteSkipped`), `docs/custom-controls.md` "Existing VIs" |
 | a terminal's required/recommended/optional in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"connection"}` - in place; LabVIEW reads the wrapper flag; callers named (`docs/connector-pane-repair.md`) |
 | a terminal's SLOT in EXISTING code - ONLY when the user asks for exactly that | `pylv_apply` `{"op":"move"}` - in place; callers that wire a moved terminal break and are named (`docs/connector-pane-repair.md`) |
-| delete ONE node of EXISTING code (a loose call, a DQMH `#CodeNeeded` leftover), or put ONE subVI or primitive into an existing wire (an error chain) | `lvai_delete_node` (`bypass` keeps the chain closed) / `lvai_insert_node` - in the FILE, every other uid, place and wire kept, the pin kept, verified from the rebuilt file and by `execState` (2026-12-15; until then only a whole-diagram graft did either, `docs/in-place-edits.md` §14, §15) |
-| lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` - the FILE route is the default since 2026-12-05 (it was LabVIEW's until then); a VI LabVIEW holds goes to LabVIEW's route (`fileRouteSkipped`), `route: "file"` refuses it instead (`viInMemory`); `verify` is the load check in a RUNNING LabVIEW (`loadCheck`). A tool that scripted into the loaded VI lays it out on `route: "labview"` (`docs/diagram-layout.md` 8l) |
+| delete ONE node of EXISTING code (a loose call, a DQMH `#CodeNeeded` leftover), or put ONE subVI or primitive into an existing wire (an error chain) | `lvai_delete_node` (`bypass` keeps the chain closed) / `lvai_insert_node` - in the FILE, every other uid, place and wire kept, the pin kept, verified from the rebuilt file and by `execState` (`docs/in-place-edits.md` §14, §15) |
+| lay out an EXISTING VI or a whole project with LabVIEW taking no part (pinned save version kept, no LabVIEW needed, 82 VIs in 9 s) | `lvai_layout_diagram(s)` - the FILE route is the default; a VI LabVIEW holds goes to LabVIEW's route (`fileRouteSkipped`), `route: "file"` refuses it instead (`viInMemory`); `verify` is the load check in a RUNNING LabVIEW (`loadCheck`). A tool that scripted into the loaded VI lays it out on `route: "labview"` (`docs/diagram-layout.md` 8l) |
 | handle one MORE event in an existing Event Structure - a front-panel one (`"Send": Value Change`, `<This VI>: Panel Close?`, 2026-12-16) or a user event already registered | `lvai_add_event_frame` - in place through VI Server, nothing regenerated, `docs/labview-vit-templates.md` §5 |
-| coercion dots on subVI calls | `lvai_coercion_dots` reads the dots LabVIEW SAVED from the FILE by default (the composer writes them as LabVIEW does, since 2026-12-05) and names each one's repair; LabVIEW's sweep where a callee changed since the save or the VI has unsaved changes (`fileRouteSkipped`), `docs/typedef-constants.md` §4a |
+| coercion dots on subVI calls | `lvai_coercion_dots` reads the dots LabVIEW SAVED from the FILE by default (the composer writes them as LabVIEW does) and names each one's repair; LabVIEW's sweep where a callee changed since the save or the VI has unsaved changes (`fileRouteSkipped`), `docs/typedef-constants.md` §4a |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
 | a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |
@@ -580,21 +564,18 @@ feature is not held back because gRPC cannot do it (LVOOP class property nodes, 
 only there). gRPC code is not removed unasked - it is no longer invested in.
 **NI's SERVICE IS USED ONLY WHEN THE USER ASKS FOR IT** (the user's decision of 2026-11-27): no
 tool, agent or message switches to `backend: "grpc"` on its own or advises it. A `composerRefused`
-is reported with its `UNSUPPORTED` line and the step stops; until that day every agent repeated
-such a call once on grpc and several tool messages advised it. `docs/aixml-backends.md`.
+is reported with its `UNSUPPORTED` line and the step stops. `docs/aixml-backends.md`.
 **AND IT IS DISABLED UNLESS THE USER'S SETTINGS FILE SAYS `"gRPC_enabled": true`** (the user's
 decision of 2026-12-04; absent means false). The entry permits grpc and selects nothing: disabled,
 `backend: "grpc"`, the flag and the variable are all refused (`grpcDisabled`), and so is every
-tool that is NI's service (`GrpcGate`). Until that day a prompt could switch a call to grpc. Never
+tool that is NI's service (`GrpcGate`). Never
 write the entry for the user.
 
 **The AIXML tools have two backends**, NI's gRPC service and our pylabview composer, chosen by
 the call's `backend`, `--aixml-backend` or `LABVIEWMCP_AIXML_BACKEND`; with none of them,
-**pylabview** (the user's decision of 2026-11-05; it was grpc, pylabview only below LabVIEW 2026) -
-ALWAYS, for a tool's internal calls too (the user's rule of 2026-11-22; they fell back to grpc
-before). A test against the fake gRPC service says so with `FakeGrpcBackend.Use()`.
-`"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json` chooses NOTHING any more (removed
-2026-11-17; the server strips both retired keys from an old file at start, `.bak` kept); that
+**pylabview** (the user's decision of 2026-11-05) -
+ALWAYS, for a tool's internal calls too (the user's rule of 2026-11-22). A test against the fake gRPC service says so with `FakeGrpcBackend.Use()`.
+`"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json` chooses NOTHING (the server strips both retired keys from an old file at start, `.bak` kept); that
 file is optional and holds only `labviewExe`/`labviewPref`, `gRPC_enabled` and `allowedNetworkHosts`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
 only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
 `docs/aixml-backends.md`.
@@ -602,8 +583,7 @@ only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
 **`lvai_apply_aixml_to_vi` IS NOT CALLED. EVER - unless the user asks for it by name.** It answers
 `errorCode 0` and changes nothing. So an edit is a full regeneration, and **a VI whose existing
 front panel must survive cannot be edited**: say so and let the user choose - EXCEPT two edits
-made in place through VI Server, which keep panel, layout, icon and typedef links (this rule
-named no exception until 2026-11-27): a numeric's representation (`lvai_set_representation`, on a
+made in place through VI Server, which keep panel, layout, icon and typedef links: a numeric's representation (`lvai_set_representation`, on a
 VI or a typedef `.ctl`, whose callers are backed up and saved with `projectPath`) and a primitive
 of the SAME SHAPE (`lvai_replace_primitive`). Both refuse a VI that is broken before the edit; a
 primitive of another shape is saved BROKEN and reported, with a backup - never repaired by
@@ -631,22 +611,21 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
 
 `docs/pylabview-stale-compiled-code.md`.
 
-**A BOOLEAN'S MECHANICAL ACTION AND A VI'S WINDOW BEHAVIOR ARE AUTHORED** (measured 2026-11-29;
-"AIXML cannot carry them" until then): `style` names all six actions on pylabview
+**A BOOLEAN'S MECHANICAL ACTION AND A VI'S WINDOW BEHAVIOR ARE AUTHORED** (measured 2026-11-29): `style` names all six actions on pylabview
 (`switchWhenReleased`, `latchWhenReleased`, ...; `latched` is NI's Latch When Pressed), and
 `<?lvmcp window behavior="modal"?>` after `</VI>` makes a dialog. An existing VI:
 `lvai_set_vi_execution windowBehavior` - VI Server's write of the behavior changes nothing.
-A control's state is authored too (2026-12-01): `visible="false"`, `disabled="true"|"grayed"` on
+A control's state is authored too: `visible="false"`, `disabled="true"|"grayed"` on
 Control/Indicator, the ddo's own objFlags (a typedef: 0x8 on the holder, disable bits on its body);
 so is a CAPTION: `caption="text"` shows it and hides the label, `captionVisible="false"` keeps it
 hidden - a caption part (partID 82) before the label part, a typedef holder grown to contain it;
 so is a numeric's DISPLAY FORMAT: `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) is the number label's
 format string, from which LabVIEW derives Format and Precision - a STRICT `ctl=` typedef takes its
 `.ctl`'s on Replace (`formatKept: false`), a plain one keeps it;
-so is a Boolean's or ring's PALETTE LOOK (2026-12-08, issue #186): `look="Stop Button"`,
+so is a Boolean's or ring's PALETTE LOOK (issue #186): `look="Stop Button"`,
 `"Menu Ring"`, `"Round LED"`, ... - the annex part's style id, from parts LabVIEW drew; a look
 outside the catalogue is named by the reader (`lookNotCarried`), never dropped in silence;
-stripped and reported on grpc (`frontPanelStateIgnored`). The panel WINDOW too (2026-12-01):
+stripped and reported on grpc (`frontPanelStateIgnored`). The panel WINDOW too:
 `<?lvmcp window left= top= width= height= scrollBars="false"?>` beside `behavior=`, VI Server's
 Panel Bounds (the content area) - the composer writes origin, pBounds, the pane's bounds, flags and
 four parts (with hidden scroll bars LabVIEW sizes from part 28); `lvai_generate_vi` skips the panel
@@ -662,7 +641,7 @@ clean-up for it (Arrange FP moves and resizes the window); ignored and reported 
   then wires the dynamic terminal itself, SHOWS both dynamic terminals, drops a tunnel no frame
   reads, and feeds what reads the registration after the structure from the RIGHT terminal, as
   LabVIEW code passes it on (`dynout` after `</VI>` in an export); `lvai_wire_dynamic_events` does it
-  for a VI it did not write (until 2026-12-13 this rule named only the tool).
+  for a VI it did not write.
 - A front-panel event can read the control terminal inside its own frame instead of an Event Data
   Node; a user event cannot.
 - `lvai_generate_vi_with_events` registers front-panel events.
@@ -695,11 +674,10 @@ LabVIEW dialogs yourself with the least-change button and report it.
 
 **A PROJECT KEPT FOR AN OLDER LabVIEW PINS ITS SAVE VERSION** (`NI.LV.All.SaveVersion`;
 `lvai_describe_project` answers `saveVersion`). The composer writes the pinned version (LabVIEW
-2015 at the oldest, 2019 until 2026-12-07; below 2019 checked against LabVIEW's own save, not loaded) - for a VI no project lists yet the pin of the `projectPath` the call names,
-else of the NEAREST folder holding a project (since 2026-11-30; a VI generated before the
-orchestrator listed it came out in the running version until then) and `lvai_generate_vi` then skips the steps that would save through the
+2015 at the oldest; below 2019 checked against LabVIEW's own save, not loaded) - for a VI no project lists yet the pin of the `projectPath` the call names,
+else of the NEAREST folder holding a project, and `lvai_generate_vi` then skips the steps that would save through the
 running LabVIEW (`savingStepsSkipped`: the clean-ups; on grpc also tidy and icon, which the
-composer writes itself since 2026-12-04). Every tool answer gets
+composer writes itself). Every tool answer gets
 `saveVersionCheck` when the call saved a file NEWER than it was or than its pin - report-only,
 read from the files. `lvai_save_for_previous` saves such files back in place (project CLOSED;
 it does not cover `.lvlib`, `.lvclass` and `.lvproj`), and `lvai_check_links` names the
@@ -708,17 +686,15 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 `lvai_layout_diagram` wrote 26.0 into a 20.0 project with the project active (2026-11-27), and
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
-since 2026-12-05 and keep the pin, `lvai_set_representation`'s, `lvai_replace_primitive`'s and `lvai_create_typedef`'s file routes since 2026-12-06, and so do `lvai_set_class_description` and `lvai_move_to_folder`
+and keep the pin, `lvai_set_representation`'s, `lvai_replace_primitive`'s and `lvai_create_typedef`'s file routes too, and so do `lvai_set_class_description` and `lvai_move_to_folder`
 when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers`, `lvai_add_to_class`, `lvai_add_class_field`, `lvai_add_to_library` and `lvai_remove_from_library` likewise
-(2026-12-06; LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
+(LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
 `cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
 `lvai_add_to_library`, `lvai_remove_from_library`, and `lvai_create_class` and `lvai_create_interface`
-since 2026-12-07 (their scratch project carries the pin; a class created into a 25.0 project came
-out 26.0 until then, and LabVIEW 2025 refused it with 0x465). The route does not tell - `saveVersionCheck`
+(their scratch project carries the pin). The route does not tell - `saveVersionCheck`
 does, and NO `saveVersionCheck` means every file the call named or wrote is at or below its pin.
-This rule said until that day that a save in the project's instance keeps it, which an agent
-read as "project open is enough". Not measured: such files
+An open project does NOT keep the pin. Not measured: such files
 loaded by the older LabVIEW itself - only 2026 is installed here. `docs/save-version.md`.
 
 ## When a tool call fails

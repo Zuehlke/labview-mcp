@@ -83,16 +83,11 @@ internal sealed class RunTools(LvaiConnection connection)
             yields nothing).
             """)]
         bool includeRawXml = false,
-        [Description("""
-            Where to keep the generated helper VI (per-user cache by default); reused until
-            regenerateHelper.
-            """)]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source; defaults to lvai_run_and_read.xml in scriptsDirectory.
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds - raise it for long-running VIs")]
         int timeoutSeconds = 300,

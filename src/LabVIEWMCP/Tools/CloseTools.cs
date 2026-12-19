@@ -62,11 +62,11 @@ internal sealed class CloseTools(LvaiConnection connection)
         """)]
     public async Task<string> CloseViAsync(
         [Description(@"Absolute path to the .vi to release from memory")] string viPath,
-        [Description("Where to keep the generated helper VI; defaults to a per-user temp directory.")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to lvai_close_vi.xml in lvai_status's scriptsDirectory.")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
@@ -135,14 +135,11 @@ internal sealed class CloseTools(LvaiConnection connection)
         LabVIEW (`deferredSourceOnly`: DQMH Main.vi after place_handler, AF overrides).
         """)]
     public async Task<string> CloseActiveProjectAsync(
-        [Description("Where to keep the generated helper VI; defaults to a per-user temp directory.")]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source; defaults to lvai_close_active_project.xml in lvai_status's
-            scriptsDirectory.
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("""
             The .lvproj being closed; optional - otherwise the active project's path is read first

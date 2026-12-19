@@ -76,14 +76,11 @@ internal sealed class DiscussTools(LvaiConnection connection)
         string? targetName = null,
         [Description("'VI' or 'PROJECT', case-insensitive; must agree with the file's extension.")]
         string fileType = "VI",
-        [Description("""
-            Where to keep the generated helper VI; defaults to a per-user temp directory.
-            Regenerated automatically when the shipped AIXML is newer.
-            """)]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("The helper's AIXML source; defaults to lvai_discuss.xml in lvai_status's scriptsDirectory.")]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists and is current")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")]
         int timeoutSeconds = 300,

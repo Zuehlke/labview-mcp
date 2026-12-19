@@ -1940,16 +1940,11 @@ internal sealed class ClassTools(LvaiConnection connection)
             (`projectPathFrom`).
             """)]
         string? projectPath = null,
-        [Description("""
-            Where to keep the generated helper VI (per-user temp by default); reused until
-            regenerateHelper.
-            """)]
+        [Description("Internal: where the helper VI is kept. Omit it.")]
         string? helperViPath = null,
-        [Description("""
-            The helper's AIXML source; defaults to lvai_create_accessors.xml in scriptsDirectory.
-            """)]
+        [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Regenerate the helper VI even when it already exists")]
+        [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("""
             Seconds this call may keep starting slices before answering with moreToDo; checked
