@@ -120,7 +120,12 @@ themselves hold only 5.8 k characters of history across all 139 tools; the rest 
 **Subagents DO receive `CLAUDE.md` and `MEMORY.md`** (measured the same day): a
 `labview-vitester-unit-test` probe told to call no tool - its transcript has none - quoted
 `CLAUDE.md`'s first heading, its `allowedNetworkHosts` rule, the restart call, and the title of a
-`MEMORY.md` entry. It started at 78 k tokens, of which `CLAUDE.md` is about 20 k. What remains
-large is what was left alone on purpose: tool-specific text appended to `backend` (up to 430
-characters on some tools), the tool descriptions themselves, the conditional phases of the agent
-files, and `CLAUDE.md` reaching subagents at all.
+`MEMORY.md` entry. It started at 78 k tokens, of which `CLAUDE.md` is about 20 k.
+
+**`omitClaudeMd: true` in every agent's frontmatter removes BOTH** (measured after a client
+restart, same probe, same questions, again no tool call): `CLAUDE.md` and `MEMORY.md` were
+"NOT IN CONTEXT", the agent's own sections still there, and the probe started at 41.7 k tokens
+instead of 78 k - 36 k less, more than the ~22 k the two files were estimated at. The rest is not
+attributed: the restarted server also served round two's shorter tool texts. What remains
+large is what was left alone on purpose: the tool descriptions themselves and the conditional phases of the agent
+files.
