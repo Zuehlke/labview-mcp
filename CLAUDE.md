@@ -820,7 +820,10 @@ is copied beside the exe as well.
 ## The agent definitions
 
 The `labview-*` agents in `.claude/agents/` are read at SESSION START: a change needs a client
-restart. `plugin/agents/` is GENERATED - run `scripts/Sync-PluginAgents.ps1`, never edit it by
+restart. **Every agent carries `omitClaudeMd: true`** (2026-12-19; Claude Code v2.1.271 or later):
+it starts WITHOUT this file - about 20 k tokens a subagent - exactly as a plugin user's agent
+always has. So a rule an agent must follow belongs in its agent file or a served document, never
+only here. `docs/cold-build-atm-pc-oo-10.md` §6. `plugin/agents/` is GENERATED - run `scripts/Sync-PluginAgents.ps1`, never edit it by
 hand (`PluginAgentTests` fails on drift). Keep `description:` a folded block scalar
 (`description: >-`): an unquoted `: ` in it makes the agent vanish with "Agent type not found". A
 tool a phase needs must be in the agent's roster, AND a phase must say when to use it. LUnit is
