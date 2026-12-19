@@ -3874,3 +3874,16 @@ Tests: `LayoutLoopOrderTests` covers:
 - Cold_10's collector beside the column, red without `CollectorBesideColumn` (432 px off).
 
 Also `LayoutTopRailTests`, `LayoutMergeRailTests` and `LayoutDensityTests`.
+
+**Two cold builds on this layout, 2026-12-19**, run with the same agent prompts as before:
+- ATM run 13, `C:\Temp\ATM_19_12_2026_PC_OO_3`: 26/26 VIs executable after the library step,
+  Caraya 25 + 24 green, driven 24/24, 4/4, and 4/4 again after the library step.
+- Sprinkler run 3, `C:\Temp\Sprinkler_19_12_2026`: 18/18 executable, Caraya 30/30, driven
+  12/12, 5/5, and 4/4 after the library step.
+
+Both grafted main VIs have the event loop on top. The Sprinkler graft still plans 5 crossings:
+- some start-up wires cross;
+- the consumer loop's comment lies over its queue and event wires;
+- the Zone Setup Array reference wire runs long.
+
+Not done yet.
