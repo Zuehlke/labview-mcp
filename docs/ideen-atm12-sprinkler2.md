@@ -53,7 +53,12 @@ ablehnt, stillschweigend einen gültigen. Beim Prüfen gegen den Composer gefund
 jetzt nur für Unbundle und Index Array. Im Lauf gemessen (ATM Lauf 13,
 `docs/cold-build-atm-pc-oo-13.md`): `uid_parent` liessen die Agenten ganz weg, die selbstbenannten
 `outputs` aber zu 88 % nicht, weil jedes Beispiel, das sie kopieren, sie zeigt - Gewinn -8 %
-AIXML pro Element, -2 % Output-Tokens, Zeit im Rauschen.*
+AIXML pro Element, -2 % Output-Tokens, Zeit im Rauschen. Danach (84efe03f) die Beispiele selbst
+kurz geschrieben - Call-Skelette ohne `outputs` mit separater `outputTerminals`-Liste, Skelette,
+Referenz-Beispiele, Agent-Beispiele - und erneut gemessen (ATM Lauf 14,
+`docs/cold-build-atm-pc-oo-14.md`): 20 statt 1 620 `outputs`, alle übrigen nötig; -25 % AIXML pro
+Element gegenüber Lauf 12; 11.0 statt 12.0 min, jeder Agent schneller; Output-Tokens unverändert
+168 k (die ~11 k Tokens weniger AIXML gehen im Rauschen unter).*
 
 Vorschlag: ein deterministischer Expansionsschritt vor `lvai_check_aixml`/Composer, der diese
 drei Teile ergänzt; der Reader exportiert weiter vollständig. Kein zweites Format (das verwarf
