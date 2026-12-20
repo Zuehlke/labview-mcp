@@ -232,13 +232,20 @@ specification, not a suggestion:
   the test VIs and the runner against it at once, `leaveProjectOpen: true` on both (a shared
   LabVIEW: nothing is opened on pylabview, nothing is closed or listed). The link holds when the
   real VI replaces the stub - measured, the test VI unchanged and green afterwards
-  (docs/build-contract.md §9c). Two things change:
+  (docs/build-contract.md §9c). Three things change:
   - expectations come from `spec.txt` and the entry's `purpose`, never from the subject's code -
     a stub has none; what the spec does not settle is a NEEDS CLARIFICATION as always;
   - do NOT run against a stub: every case expecting a non-default value fails and proves
     nothing. Run once the subject's description no longer begins `Contract stub of`; if it still
     does when your suite is written, report it as GENERATED, NOT RUN, with the runner path - the
     orchestrator runs it when the subject is real.
+  - CHECK ONCE, THEN RUN OR REPORT - NEVER WAIT. When the suite is written, read every subject's
+    description once: all real, run now (a builder's file being written at that moment is not
+    your concern - its builder verifies it); any still a stub, report NOT RUN at once. No
+    background watcher, no polling loop, no "unchanged for N s" window: the orchestrator holds
+    its next phase (a graft) until EVERY agent has reported, so your wait is everyone's wait
+    (ATM run 16, 2026-12-20: a 90 s quiet window held the graft 1.6 min,
+    `docs/cold-build-atm-pc-oo-16.md`).
 - **When you are done, run `lvai_check_build_contract mode=verify vis=<your VIs>`** and report
   its answer. `ok: false` is not done: fix the VI. If the contract itself is wrong (a type that
   cannot work, a missing terminal), STOP and say so in your report - never change an interface

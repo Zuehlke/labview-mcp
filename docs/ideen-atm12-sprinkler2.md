@@ -61,7 +61,10 @@ Element gegenüber Lauf 12; 11.0 statt 12.0 min, jeder Agent schneller; Output-T
 168 k (die ~11 k Tokens weniger AIXML gehen im Rauschen unter). Wiederholt (ATM Lauf 15,
 `docs/cold-build-atm-pc-oo-15.md`, LabVIEW kalt gestartet): 16 `outputs`, 116 Zeichen pro
 Element, 10.5 min ohne LabVIEW-Start, paralleler Teil 5.4 min, Output-Tokens 155 k - zwei Läufe
-auf der Kurzform, beide bei oder unter Lauf 12, ohne Stufe.*
+auf der Kurzform, beide bei oder unter Lauf 12, ohne Stufe. Lauf 16
+(`docs/cold-build-atm-pc-oo-16.md`): 112 Zeichen pro Element, 154 k Output-Tokens; 11.6 min, weil
+der Session-Testagent 90 s Ruhe auf den Subjekt-Dateien abwartete und den Graft 1.6 min aufhielt;
+sechs Agenten in EINER Nachricht gestartet kosteten +47 % Cache-Write ohne Zeitgewinn.*
 
 Vorschlag: ein deterministischer Expansionsschritt vor `lvai_check_aixml`/Composer, der diese
 drei Teile ergänzt; der Reader exportiert weiter vollständig. Kein zweites Format (das verwarf
