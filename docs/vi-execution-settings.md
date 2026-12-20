@@ -25,7 +25,7 @@ The experiments are in `experiments/exec-settings-2026-11-11/`.
 | Dialog setting | LVSR field(s) | file values | LabVIEW reads it via |
 |---|---|---|---|
 | Allow debugging | `Instrument.DebugCapable` | 0/1 | COM `AllowDebugging` |
-| Reentrancy: non-reentrant | `Execution.IsReentrant`, `PooledReentrancy` | 0, 0 | COM `IsReentrant` |
+| Reentrancy: non-reentrant | `Execution.IsReentrant`, `PooledReentrancy`, `SaveParallel` | 0, 0, 0 | COM `IsReentrant` |
 | Reentrancy: shared clones | same | 1, 1 | COM `ReentrancyType` 0 |
 | Reentrancy: preallocated clones | same, plus `Execution.SaveParallel` 1 | 1, 0 | COM `ReentrancyType` 1 |
 | Inline subVI into calling VIs | `Unknown.InlineStg` (2 on, 1 off), plus `Execution2.ShouldInline` | 2/1, 1/0 | the Error List (below) |
@@ -48,6 +48,15 @@ How each row was settled:
   `ShouldInline=1` alone left the same VI executable. With `ShouldInline=1`, `InlineStg=2`,
   preallocated reentrancy and debugging off, the VI is eIdle. Of 600 vi.lib VIs scanned, the 77
   with inlining on all carry `ShouldInline=1 InlineStg=2 SaveParallel=1 DebugCapable=0`.
+- **Reentrancy, a VI LabVIEW saved itself** (2026-12-20, a user report: "thinks my VI is
+  non-reentrant while it is preallocated"). LabVIEW 2026's own save of a composed VI kept
+  `IsReentrant=1`. Its Save for Previous to 2015, 2019, 2020 and 2023 wrote `IsReentrant=0` with
+  `SaveParallel=1` instead, and so do 40 of 160 vi.lib VIs sampled; every such VI checked over COM
+  read `IsReentrant` True (5 vi.lib VIs, the 8 saved copies), `PooledReentrancy` deciding shared (1)
+  or preallocated (0). No sampled file had `SaveParallel=1` on a VI COM reads as not reentrant.
+  So reentrant is `IsReentrant` OR `SaveParallel`, and "none" clears all three bits. Reading
+  `IsReentrant` alone, the tool's read answered `reentrancy: "none"` for a preallocated VI, and
+  "none" would have left such a VI reentrant. Fixtures: `tests/.../Fixtures/reader/reentrancy`.
 - **Suspend when called.** `HasSetBP=1` alone read `SuspendOnCall=True` over COM; `InStBit13=1`
   alone read False. A VI Server write of the property had set both fields.
 - **Priority.** A plain VI reads file 1 / COM 2 (normal). NI's 92 subroutine VIs in vi.lib read

@@ -3672,7 +3672,13 @@ type.
 | 1 | 0 | reentrant, **preallocated** clones (`ReentrancyType` 1) |
 | 1 | 1 | reentrant, **shared** clones (`ReentrancyType` 0 - what AF's `Actor Core.vi` reads) |
 
-LabVIEW kept both bits when it saved the composed VI. The other keys the composer writes are
+LabVIEW 2026 kept both bits when it saved the composed VI. **A VI LabVIEW saved itself may say
+reentrant in another bit** (measured 2026-12-20): a Save for Previous to 2015, 2019, 2020 and 2023,
+and most of vi.lib (`Actor Core.vi` included), carry `IsReentrant="0"` with `SaveParallel="1"`, and
+LabVIEW reads them over COM as reentrant - `PooledReentrancy` still tells shared from preallocated.
+The reader therefore writes `IsReentrant="1"` in the trailer whenever `SaveParallel` is 1, so an
+export reads as LabVIEW reads the VI; recomposed, either bit is enough. Until then the trailer
+copied the raw bits, and an agent told a user their preallocated VI was not reentrant. The other keys the composer writes are
 `IsSubroutine`, `Priority`, `PrefExecSyst`, `SaveParallel`, `InStBit4` - the reader emits all of
 them on every export, so a regenerated export keeps its VI's settings. Values are INTEGERS: the
 composer skips anything else without a word, so `lvai_check_aixml` refuses a non-integer value

@@ -180,6 +180,9 @@ internal static class ViExecutionSettings
             case NotReentrant:
                 fields.Add(new("Execution", "IsReentrant", "0"));
                 fields.Add(new("Execution", "PooledReentrancy", "0"));
+                // LabVIEW reads SaveParallel 1 as reentrant too: left set, a VI saved for an older
+                // version stayed reentrant
+                fields.Add(new("Execution", "SaveParallel", "0"));
                 break;
             case Shared:
                 fields.Add(new("Execution", "IsReentrant", "1"));
@@ -278,7 +281,11 @@ internal static class ViExecutionSettings
         static bool? Bit(string? v) => v is null ? null : v != "0";
         static int? Int(string? v) => int.TryParse(v, out var i) ? i : null;
 
-        var reentrant = Bit(A("Execution", "IsReentrant"));
+        // either bit: LabVIEW 2026's own save keeps IsReentrant, a Save for Previous (2015-2023) and
+        // most of vi.lib carry IsReentrant 0 with SaveParallel 1 - both read over COM as reentrant
+        // (2026-12-20; reading IsReentrant alone called such a preallocated VI "none")
+        var reentrant = Bit(A("Execution", "IsReentrant")) is { } r
+            ? r || Bit(A("Execution", "SaveParallel")) == true : (bool?)null;
         var pooled = Bit(A("Execution", "PooledReentrancy"));
         var priority = Int(A("Execution", "Priority"));
         var system = Int(A("Execution", "PrefExecSyst"));

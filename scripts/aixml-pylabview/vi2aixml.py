@@ -5342,6 +5342,13 @@ def main(argv):
         keep = [(k, exe.get(k)) for k in EXEC_KEPT if exe.get(k) is not None]
         if ins is not None and ins.get("InStBit4") is not None:
             keep.append(("InStBit4", ins.get("InStBit4")))
+        # LabVIEW marks a reentrant VI with EITHER bit: its 2026 save keeps IsReentrant, while a Save
+        # for Previous (2015-2023 measured) and most of vi.lib carry IsReentrant 0 and SaveParallel 1 -
+        # both read over COM as reentrant, PooledReentrancy telling shared from preallocated
+        # (2026-12-20, docs/vi-execution-settings.md). The trailer says IsReentrant="1" for both, so
+        # whoever reads the export reads the VI as LabVIEW does; recomposed, either bit is enough.
+        if exe.get("SaveParallel") == "1" and exe.get("IsReentrant") == "0":
+            keep = [(k, "1" if k == "IsReentrant" else v) for k, v in keep]
         if keep:
             text += '\n<?lvmcp exec %s?>' % " ".join('%s="%s"' % kv for kv in keep)
     # the front panel WINDOW: behavior (LVSR Flags12) and its place, size and scroll bars (VI Server's

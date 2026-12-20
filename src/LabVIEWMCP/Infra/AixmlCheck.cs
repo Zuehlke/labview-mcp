@@ -1462,7 +1462,8 @@ internal static class AixmlCheck
     /// The execution-settings trailer is the AUTHORED way to make a VI reentrant on the pylabview
     /// backend (docs/aixml-reference.md, "Execution settings"). Measured 2026-11-11 over COM
     /// (<c>IsReentrant</c>, <c>ReentrancyType</c>), and kept by LabVIEW's own save: IsReentrant 0 /
-    /// PooledReentrancy 0 is not reentrant, 1/0 preallocated clones, 1/1 shared clones.
+    /// PooledReentrancy 0 is not reentrant, 1/0 preallocated clones, 1/1 shared clones. LabVIEW also
+    /// reads SaveParallel 1 as reentrant - what its Save for Previous writes (2026-12-20).
     /// </summary>
     private static void CheckExecTrailer(string xml, List<Finding> findings)
     {
