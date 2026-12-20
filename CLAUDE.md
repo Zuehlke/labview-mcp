@@ -225,6 +225,11 @@ tool that reads it writes `uid_parent` back from the nesting and, for an element
 the ones others read (`AixmlShorthand`, before the check, the composer and NI's service). A written
 attribute wins; a repeating `element` is refused (`outputsNotDerivable`). A document that leaves
 nothing out is not touched. `docs/aixml-reference.md` §3, "What the server writes back".
+WHAT AGENTS COPY IS WRITTEN SHORT, or the rule loses (ATM run 13: no `uid_parent` left, but 88 %
+of the `outputs` still self-named, `docs/cold-build-atm-pc-oo-13.md`): skeletons, the reference's
+authoring examples, agent examples, and every `<Call>` skeleton - which carries no `outputs`; the
+names come apart (`outputTerminals`). Exports stay full. A test composing a skeleton directly
+expands it first.
 
 **Author AIXML by writing the file directly** - a shell eats `\3A` and `\5C`. Put NO XML comment
 and no processing instruction before or inside `<VI>`: before it, the VI comes out EMPTY with

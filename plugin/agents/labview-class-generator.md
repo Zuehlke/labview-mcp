@@ -1268,8 +1268,8 @@ the VI in the class's folder) - no stand-ins, no retype, no `lvai_add_class_meth
 
 ```xml
 <VI _name="Root Actor.lvclass\3AAdd One.vi" description="...">
-  <Control _name="Root Actor in" class="Root Actor.lvclass" conIdx="11" connection="dynamic" type="ref{UDClassInst}" value="" outputs="value:4200.value" .../>
-  <Node _name="Unbundle By Name" fields="Count" inputs="input cluster:4200.value" outputs="Count:4210.Count" .../>
+  <Control _name="Root Actor in" class="Root Actor.lvclass" conIdx="11" connection="dynamic" type="ref{UDClassInst}" value="" uid="4200" .../>
+  <Node _name="Unbundle By Name" fields="Count" inputs="input cluster:4200.value" uid="4210" .../>  <!-- read as 4210.Count -->
   <Call target="Root Actor.lvclass\3ARead Enqueuer.vi" .../>          <!-- a sibling method -->
   <Node _name="Call Parent Class Method" inputs="..." outputs="..." .../> <!-- in an override -->
   <Indicator _name="Root Actor out" class="Root Actor.lvclass" conIdx="3" connection="dynamic" type="ref{UDClassInst}" .../>

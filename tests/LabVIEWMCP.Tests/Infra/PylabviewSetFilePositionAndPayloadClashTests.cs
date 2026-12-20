@@ -86,12 +86,12 @@ public sealed class PylabviewSetFilePositionAndPayloadClashTests
         if (!ComposerHere()) return;
         var skeleton = await File.ReadAllTextAsync(RepoTree.Path("scripts", "aixml-skeletons", "user-event-two-loops.xml"));
         var doc = skeleton
-            .Replace("""<Constant _name="Tick" outputs="value:4201.value" type="bool" uid="4201" uid_parent="root" value="false"/>""",
-                     """<Constant _name="Tick" outputs="value:4201.value" type="cluster{string.Source,bool.Last}" uid="4201" uid_parent="root" value="[,false]"/>""")
+            .Replace("""<Constant _name="Tick" type="bool" uid="4201" value="false"/>""",
+                     """<Constant _name="Tick" type="cluster{string.Source,bool.Last}" uid="4201" value="[,false]"/>""")
             .Replace("event data cluster:4218.x &gt;= y?", "event data cluster:4211.value")
-            .Replace("""<Node _name="Event Data Node" fields="Source,Type,Time" outputs="Source:,Type:,Time:" uid="4244" uid_parent="4240"/>""",
-                     """<Node _name="Event Data Node" fields="Source,Last" outputs="Source:4244.Source,Last:4244.Last" uid="4244" uid_parent="4240"/>""")
-            .Replace("""<Constant _name="Payload Placeholder" outputs="value:4280.value" type="bool" uid="4280" uid_parent="4240" value="false"/>""", "")
+            .Replace("""<Node _name="Event Data Node" fields="Source,Type,Time" uid="4244"/>""",
+                     """<Node _name="Event Data Node" fields="Source,Last" outputs="Source:4244.Source,Last:4244.Last" uid="4244"/>""")
+            .Replace("""<Constant _name="Payload Placeholder" type="bool" uid="4280" value="false"/>""", "")
             .Replace("y:4280.value", "y:4244.Last");
         Assert.DoesNotContain("4280", doc);
 

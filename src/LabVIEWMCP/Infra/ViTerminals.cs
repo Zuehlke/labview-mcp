@@ -283,19 +283,48 @@ internal static class ViTerminals
     /// conIdx is left out: a Call naming it is refused (see <see cref="Result.PaneInputs"/>), and
     /// this skeleton listed it until 2026-10-12.
     /// </summary>
+    /// <remarks>
+    /// The skeleton carries NO `outputs=` and no `uid_parent` (2026-12-20): the server writes
+    /// both back (<see cref="AixmlShorthand"/>), and every `outputs` this skeleton printed was
+    /// copied into the authored file - in ATM run 13, 88 % of the outputs the agents wrote were
+    /// self-named ones the server would have derived, while the rule said to leave them out
+    /// (`docs/cold-build-atm-pc-oo-13.md`). The output NAMES are still needed, so they come
+    /// separately: <see cref="OutputNames"/>.
+    /// </remarks>
     public static string CallSkeleton(Result result, Instance? instance = null)
     {
         if (instance is { } inst)
             return $"<Call adapt=\"true\" instance=\"{inst.Name}\" target=\"{result.ViName}\"" +
-                   TerminalList("inputs", inst.Inputs) +
-                   TerminalList("outputs", inst.Outputs) + " uid=\"NN\" uid_parent=\"root\"/>";
+                   TerminalList("inputs", inst.Inputs) + " uid=\"NN\"/>";
 
         var inputs = string.Join(",", result.PaneInputs.Select(t => t.Name + ":"));
-        var outputs = string.Join(",", result.PaneOutputs.Select(t => t.Name + ":"));
         return $"<Call target=\"{TargetSpelling(result.ViName)}\"" +
-               TerminalList("inputs", inputs) +
-               TerminalList("outputs", outputs) + " uid=\"NN\" uid_parent=\"root\"/>";
+               TerminalList("inputs", inputs) + " uid=\"NN\"/>";
     }
+
+    /// <summary>
+    /// The output terminal names a Call of this VI (or of this instance) can read, exactly as
+    /// spelled - read one as `&lt;uid&gt;.&lt;name&gt;` and the server writes the Call's `outputs`.
+    /// </summary>
+    public static IReadOnlyList<string> OutputNames(Result result, Instance? instance = null) =>
+        instance is { } inst
+            ? [.. inst.Outputs.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                   .Select(p => p.LastIndexOf(':') is var c and >= 0 ? p[..c] : p)]
+            : [.. result.PaneOutputs.Select(t => t.Name)];
+
+    /// <summary>The line printed under a skeleton: which outputs exist and how to read one.</summary>
+    internal static string OutputsLine(IReadOnlyList<string> names) =>
+        names.Count == 0
+            ? "No outputs."
+            : "Outputs - read one as `NN.<name>`; leave `outputs=` out, the server writes it: " +
+              string.Join(", ", names.Select(n => $"`{n}`"));
+
+    /// <summary>A contract's call skeleton: the Call and, apart, the outputs it has.</summary>
+    internal static JsonObject SkeletonJson(Result result) => new()
+    {
+        ["call"] = CallSkeleton(result),
+        ["outputTerminals"] = new JsonArray([.. OutputNames(result).Select(n => (JsonNode?)n)]),
+    };
 
     /// <summary>
     /// `inputs=`/`outputs=` on its own line - or NOTHING when the list is empty. An empty
@@ -331,6 +360,7 @@ internal static class ViTerminals
                 sb.AppendLine();
                 sb.AppendLine($"  instance=\"{instance.Name}\"");
                 sb.AppendLine(CallSkeleton(result, instance));
+                sb.AppendLine(OutputsLine(OutputNames(result, instance)));
             }
             return sb.ToString().TrimEnd();
         }
@@ -345,7 +375,7 @@ internal static class ViTerminals
         sb.AppendLine();
         Append(sb, "INPUTS  (Controls - these are the Call's `inputs`)", result.PaneInputs);
         sb.AppendLine();
-        Append(sb, "OUTPUTS (Indicators - these are the Call's `outputs`)", result.PaneOutputs);
+        Append(sb, "OUTPUTS (Indicators - read as `<uid>.<name>`)", result.PaneOutputs);
         sb.AppendLine();
         if (offPane > 0)
         {
@@ -357,8 +387,9 @@ internal static class ViTerminals
                    [.. result.OffPaneInputs, .. result.OffPaneOutputs]);
             sb.AppendLine();
         }
-        sb.AppendLine("Ready to paste - fill in the nets you need, leave the rest as `name:`:");
+        sb.AppendLine("Ready to paste - fill in the input nets you need, leave the rest as `name:`:");
         sb.AppendLine(CallSkeleton(result));
+        sb.AppendLine(OutputsLine(OutputNames(result)));
         sb.AppendLine();
         sb.AppendLine(ConstantsRule(result));
         sb.AppendLine();

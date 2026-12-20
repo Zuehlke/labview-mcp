@@ -311,7 +311,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `lvai_example_index`: that one says whether NI already built this diagram, this one says how the
   shape is **spelled**.
 
-  `uid` may be a **symbol** — `uid="read"`, `outputs="value:read.data"` — and the server assigns
+  `uid` may be a **symbol** — `uid="read"`, read elsewhere as `inputs="x:read.data"` — and the server assigns
   numbers before LabVIEW sees the file. Measured: one generation spent a single 47 s turn planning
   uid numbers, which is notation overhead and nothing else. Symbols also make copying out of a
   skeleton free, because there is nothing to renumber.

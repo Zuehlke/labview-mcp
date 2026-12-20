@@ -33,6 +33,11 @@ public sealed class ComposerDynamicEventTerminalTests : IDisposable
     private static readonly string Skeleton =
         Path.Combine(RepoTree.Root, "scripts", "aixml-skeletons", "user-event-two-loops.xml");
 
+    /// <summary>The skeleton as the server hands it to the composer: written in the short form
+    /// (no uid_parent, no self-named outputs), expanded first.</summary>
+    private static async Task<string> SkeletonAsync() =>
+        AixmlShorthand.Expand(await File.ReadAllTextAsync(Skeleton)).Xml;
+
     /// <summary>Compose the document, extract it again, answer the composer's stdout and the
     /// block diagram heap's Event Structure.</summary>
     private async Task<(string Report, XElement Event)?> ComposedEventAsync(string document, string name)
@@ -61,7 +66,7 @@ public sealed class ComposerDynamicEventTerminalTests : IDisposable
     [Fact]
     public async Task The_dynamic_terminals_are_shown_and_the_unread_registration_tunnel_is_folded()
     {
-        if (await ComposedEventAsync(await File.ReadAllTextAsync(Skeleton), "skeleton") is not { } composed) return;
+        if (await ComposedEventAsync(await SkeletonAsync(), "skeleton") is not { } composed) return;
         var (report, ev) = composed;
         var flags = DynamicTermFlags(ev);
         Assert.Equal(2, flags.Count);
@@ -82,7 +87,7 @@ public sealed class ComposerDynamicEventTerminalTests : IDisposable
     [Fact]
     public async Task Export_and_recompose_keep_the_right_terminal_wired()
     {
-        if (await ComposedEventAsync(await File.ReadAllTextAsync(Skeleton), "first") is null) return;
+        if (await ComposedEventAsync(await SkeletonAsync(), "first") is null) return;
         var setup = AixmlComposer.Locate(out _)!;
         var export = Path.Combine(_dir, "export.xml");
         var read = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
@@ -97,8 +102,8 @@ public sealed class ComposerDynamicEventTerminalTests : IDisposable
     [Fact]
     public async Task A_registration_tunnel_a_frame_reads_is_kept()
     {
-        var document = (await File.ReadAllTextAsync(Skeleton))
-            .Replace("<Tunnel _id=\"In1\" outputs=\"value:\" uid=\"4241\"", "<Tunnel _id=\"In1\" outputs=\"value:4241.value\" uid=\"4241\"");
+        var document = AixmlShorthand.Expand((await File.ReadAllTextAsync(Skeleton))
+            .Replace("<Tunnel _id=\"In1\" uid=\"4241\"", "<Tunnel _id=\"In1\" outputs=\"value:4241.value\" uid=\"4241\"")).Xml;
         Assert.Contains("value:4241.value", document);
         if (await ComposedEventAsync(document, "read") is not { } composed) return;
         var (report, ev) = composed;

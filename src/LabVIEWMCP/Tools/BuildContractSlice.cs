@@ -68,7 +68,7 @@ internal static class BuildContractSlice
         {
             var hit = BuildContract.Resolve(doc, byQualified, call);
             skeletons[call] = hit is { Count: 1 }
-                ? ViTerminals.CallSkeleton(BuildContractTools.ToResult(hit[0]))
+                ? ViTerminals.SkeletonJson(BuildContractTools.ToResult(hit[0]))
                 : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(call);
         }
 

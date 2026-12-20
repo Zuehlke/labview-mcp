@@ -50,7 +50,10 @@ werden (rund 20 Requests pro Agent):
 automatischer Tunnel machte aus einem Draht über eine Diagrammgrenze, den der Composer heute
 ablehnt, stillschweigend einen gültigen. Beim Prüfen gegen den Composer gefunden: eine Regel
 "`element` nie ableiten" brach `Dequeue Element` (`deq.xml`), das nur EIN `element` hat; sie gilt
-jetzt nur für Unbundle und Index Array. Gemessen ist bisher die Dateigrösse, nicht ein Lauf.*
+jetzt nur für Unbundle und Index Array. Im Lauf gemessen (ATM Lauf 13,
+`docs/cold-build-atm-pc-oo-13.md`): `uid_parent` liessen die Agenten ganz weg, die selbstbenannten
+`outputs` aber zu 88 % nicht, weil jedes Beispiel, das sie kopieren, sie zeigt - Gewinn -8 %
+AIXML pro Element, -2 % Output-Tokens, Zeit im Rauschen.*
 
 Vorschlag: ein deterministischer Expansionsschritt vor `lvai_check_aixml`/Composer, der diese
 drei Teile ergänzt; der Reader exportiert weiter vollständig. Kein zweites Format (das verwarf

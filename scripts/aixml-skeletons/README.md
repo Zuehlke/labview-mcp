@@ -4,6 +4,13 @@ Read THIS index first and then only the one file that fits. Each `.xml` is a who
 generated on BOTH backends and RUN; copying an element out of it costs no lookup. One read of a
 skeleton replaces the `lvai_aixml_reference` lookups for every node in it.
 
+**Written in the SHORT form (2026-12-20)**: no `uid_parent` and no self-named `outputs` - the
+server writes both back (`lvai_aixml_reference section="What the server writes back"`). Copy them
+that way. Each file composed to the same VI as its earlier full form (17/17, compared as reader
+exports). An `outputs=` still written is one the server cannot derive: a net not named
+`uid.Terminal`, or an empty one a schema needs. The `.md` notes quote LabVIEW's exports, which stay
+in the full form.
+
 **Why these six (2026-11-18).** Counted over the 762 AIXML files that 148 agent runs wrote since
 2026-11-01: fields by name in 376 files, a For Loop in 218, a Case Structure in 184, a file read in
 46, a queue in 40, a key search in 38, a control property in 94. And the terms agents looked up

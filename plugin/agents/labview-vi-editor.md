@@ -258,7 +258,7 @@ instance holds its own copy of the VI.
   breaks the guide is named in the report and NOT re-indexed unless the user asks, because callers
   bind by slot and every one would have to be rewired (`paneCallers` names them). Detail in `lvai_aixml_reference` §2, "The
   connector pane".
-- **`uid` may be a symbol rather than a number** — `uid="read"`, `outputs="value:read.data"`. The
+- **`uid` may be a symbol rather than a number** — `uid="read"`, read elsewhere as `inputs="x:read.data"`. The
   server assigns numbers before LabVIEW sees the file, and `symbolicUids` in the response maps each
   one back. In an edit this matters most for elements you ADD to an exported diagram: name them
   instead of hunting for numbers that are still free. Existing numbers in the export stay as they

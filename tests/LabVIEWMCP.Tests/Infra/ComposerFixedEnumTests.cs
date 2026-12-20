@@ -167,7 +167,7 @@ public sealed class ComposerFixedEnumTests : IDisposable
     [Fact]
     public async Task The_log_append_skeleton_keeps_every_mode()
     {
-        var skeleton = await File.ReadAllTextAsync(Path.Combine(RepoTree.Root, "scripts", "aixml-skeletons", "log-append.xml"));
+        var skeleton = AixmlShorthand.Expand(await File.ReadAllTextAsync(Path.Combine(RepoTree.Root, "scripts", "aixml-skeletons", "log-append.xml"))).Xml;
         if (await TerminalsAsync(skeleton, "log") is not { } terms) return;
         Assert.Equal(3, Slot(terms, "9").Items.Count);
         Assert.Contains(terms, t => t.Slot == "5" && t.Items.SequenceEqual(["start", "end", "current"]));

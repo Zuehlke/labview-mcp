@@ -643,9 +643,9 @@ State, in this order:
   nodes afterwards, including one never touched. The file on disk was untouched — generate under a
   fresh name and start over.
 - **Three AIXML authoring facts, each of which validated for one type and not another** — which is
-  what made them expensive. `outputs` is REQUIRED on a `Control` and a `Constant` even when nothing
-  consumes the net (`Error -2628 ... missing required attribute 'outputs'`, which reads like
-  malformed XML). `type="double" value=""` is refused where `value=""` is fine for a string
+  what made them expensive. NI's schema REQUIRES `outputs` on a `Control` and a `Constant` even when
+  nothing consumes the net (`Error -2628 ... missing required attribute 'outputs'`) - our tools
+  write it back (`outputs="value:"` for one nobody reads), so leave it out. `type="double" value=""` is refused where `value=""` is fine for a string
   (`Error 53 - Unrecognized or unsupported attribute set in Constant with UID 11`, naming the object
   and not the attribute). And `type="bool" value="TRUE"` is accepted and silently becomes `false`.
 - **`Error 1562` at `AddVIToClass.vi` means the class LIBRARY is locked in LabVIEW's memory**, and a

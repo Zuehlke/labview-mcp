@@ -145,7 +145,34 @@ public sealed class AixmlSkeletonTests
         Assert.Equal("Event Structure", ev.Attribute("_name")!.Value);
         Assert.Contains(ev.Elements("CaseFrame"), f => f.Attribute("selector")!.Value == " Timeout ");
         var net = ev.Attribute("timeoutin")!.Value;
-        Assert.Contains(vi.Elements("Control"), c => c.Attribute("outputs")!.Value == "value:" + net);
+        var expanded = XDocument.Parse(AixmlShorthand.Expand(Text("event-timeout")).Xml).Root!;
+        Assert.Contains(expanded.Elements("Control"), c => c.Attribute("outputs")!.Value == "value:" + net);
+    }
+
+    public static TheoryData<string> EverySkeleton =>
+        new(Directory.GetFiles(Folder, "*.xml").Select(Path.GetFileNameWithoutExtension).Order()!);
+
+    /// <summary>
+    /// Every skeleton is written in the SHORT form agents are told to write (2026-12-20): no
+    /// `uid_parent` and no self-named `outputs`, both of which the server writes back. Written in
+    /// full, they taught the long form - in ATM run 13 the agents still wrote 88 % of their
+    /// outputs self-named (docs/cold-build-atm-pc-oo-13.md). And the server can expand each one:
+    /// nothing is left it cannot derive.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EverySkeleton))]
+    public void A_skeleton_is_written_in_the_short_form_and_expands_completely(string name)
+    {
+        var text = Text(name);
+        Assert.DoesNotContain("uid_parent=", text);
+        foreach (var e in XDocument.Parse(text).Descendants().Where(e => e.Attribute("outputs") is not null))
+        {
+            var uid = e.Attribute("uid")!.Value;
+            var pairs = e.Attribute("outputs")!.Value.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            Assert.False(pairs.Length > 0 && pairs.All(p => p.EndsWith(':') || p == $"{p[..p.LastIndexOf(':')]}:{uid}.{p[..p.LastIndexOf(':')]}"),
+                         $"{name}: uid {uid} writes outputs the server derives: {e.Attribute("outputs")!.Value}");
+        }
+        Assert.Empty(AixmlShorthand.Expand(text).NotDerived);
     }
 
     [Fact]

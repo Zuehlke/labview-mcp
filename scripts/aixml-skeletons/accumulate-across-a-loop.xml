@@ -3,96 +3,89 @@
     description="Skeleton. Appends one block per iteration to an accumulator carried on a shift register\2C so the whole run is returned rather than the last block. Not meant to be shipped\3A copy the shapes\2C not the file.">
 
   <Control _name="block" connection="required"
-           description="One block\2C as a real loop would receive it from an acquisition node."
-           outputs="value:block.value" type="array{doublewaveform.Waveform}"
-           uid="block" uid_parent="root" value=""/>
+           description="One block\2C as a real loop would receive it from an acquisition node." type="array{doublewaveform.Waveform}"
+           uid="block" value=""/>
 
-  <Constant _name="blocks to accumulate" outputs="value:n.value" type="int32"
-            uid="n" uid_parent="root" value="5"/>
+  <Constant _name="blocks to accumulate" type="int32"
+            uid="n" value="5"/>
 
-  <Constant _name="empty accumulator" outputs="value:seed.value"
-            type="array{doublewaveform.Waveform}" uid="seed" uid_parent="root" value="[]"/>
+  <Constant _name="empty accumulator"
+            type="array{doublewaveform.Waveform}" uid="seed" value="[]"/>
 
-  <Structure _name="For Loop" count="" maxin="n.value" maxout="" uid="loop" uid_parent="root">
+  <Structure _name="For Loop" count="" maxin="n.value" maxout="" uid="loop">
 
-    <Tunnel _id="In1" inputs="value:block.value" outputs="value:blockIn.value"
-            uid="blockIn" uid_parent="loop"/>
+    <Tunnel _id="In1" inputs="value:block.value"
+            uid="blockIn"/>
 
-    <ShiftReg uid="acc" uid_parent="loop">
-      <Left  inputs="value:seed.value"     outputs="value:accL.value" uid="accL" uid_parent="acc"/>
-      <Right inputs="value:outerOut.value" outputs="value:accR.value" uid="accR" uid_parent="acc"/>
+    <ShiftReg uid="acc">
+      <Left  inputs="value:seed.value" uid="accL"/>
+      <Right inputs="value:outerOut.value" uid="accR"/>
     </ShiftReg>
 
-    <Node _name="Empty Array?" inputs="array:accL.value"
-          outputs="empty?:accEmpty.empty?" uid="accEmpty" uid_parent="loop"/>
-    <Node _name="Empty Array?" inputs="array:blockIn.value"
-          outputs="empty?:blockEmpty.empty?" uid="blockEmpty" uid_parent="loop"/>
+    <Node _name="Empty Array?" inputs="array:accL.value" uid="accEmpty"/>
+    <Node _name="Empty Array?" inputs="array:blockIn.value" uid="blockEmpty"/>
 
-    <Structure _name="Case Structure" selectin="blockEmpty.empty?" uid="outer" uid_parent="loop">
-      <Tunnel _id="In1" inputs="value:accL.value"          uid="oIn1" uid_parent="outer"/>
-      <Tunnel _id="In2" inputs="value:blockIn.value"       uid="oIn2" uid_parent="outer"/>
-      <Tunnel _id="In3" inputs="value:accEmpty.empty?"     uid="oIn3" uid_parent="outer"/>
+    <Structure _name="Case Structure" selectin="blockEmpty.empty?" uid="outer">
+      <Tunnel _id="In1" inputs="value:accL.value"          uid="oIn1"/>
+      <Tunnel _id="In2" inputs="value:blockIn.value"       uid="oIn2"/>
+      <Tunnel _id="In3" inputs="value:accEmpty.empty?"     uid="oIn3"/>
 
-      <CaseFrame selector="True" selectout="" uid="keep" uid_parent="outer">
+      <CaseFrame selector="True" selectout="" uid="keep">
         <FreeLabel comment="No data: keep the accumulated array."
-                   uid="keepLabel" uid_parent="keep"/>
-        <Tunnel _id="In1"  outputs="value:kIn1.value" uid="kIn1" uid_parent="keep"/>
-        <Tunnel _id="In2"  outputs="value:"           uid="kIn2" uid_parent="keep"/>
-        <Tunnel _id="In3"  outputs="value:"           uid="kIn3" uid_parent="keep"/>
-        <Tunnel _id="Out1" inputs="value:kIn1.value"  uid="kOut" uid_parent="keep"/>
+                   uid="keepLabel"/>
+        <Tunnel _id="In1" uid="kIn1"/>
+        <Tunnel _id="In2"           uid="kIn2"/>
+        <Tunnel _id="In3"           uid="kIn3"/>
+        <Tunnel _id="Out1" inputs="value:kIn1.value"  uid="kOut"/>
       </CaseFrame>
 
-      <CaseFrame selector="False" selectout="" uid="work" uid_parent="outer">
-        <Tunnel _id="In1" outputs="value:wIn1.value" uid="wIn1" uid_parent="work"/>
-        <Tunnel _id="In2" outputs="value:wIn2.value" uid="wIn2" uid_parent="work"/>
-        <Tunnel _id="In3" outputs="value:wIn3.value" uid="wIn3" uid_parent="work"/>
+      <CaseFrame selector="False" selectout="" uid="work">
+        <Tunnel _id="In1" uid="wIn1"/>
+        <Tunnel _id="In2" uid="wIn2"/>
+        <Tunnel _id="In3" uid="wIn3"/>
 
-        <Structure _name="Case Structure" selectin="wIn3.value" uid="inner" uid_parent="work">
-          <Tunnel _id="In1" inputs="value:wIn1.value" uid="iIn1" uid_parent="inner"/>
-          <Tunnel _id="In2" inputs="value:wIn2.value" uid="iIn2" uid_parent="inner"/>
+        <Structure _name="Case Structure" selectin="wIn3.value" uid="inner">
+          <Tunnel _id="In1" inputs="value:wIn1.value" uid="iIn1"/>
+          <Tunnel _id="In2" inputs="value:wIn2.value" uid="iIn2"/>
 
-          <CaseFrame selector="True" selectout="" uid="seedFrame" uid_parent="inner">
+          <CaseFrame selector="True" selectout="" uid="seedFrame">
             <FreeLabel comment="Empty accumulator: this block is the seed."
-                       uid="seedLabel" uid_parent="seedFrame"/>
-            <Tunnel _id="In1"  outputs="value:"           uid="sIn1" uid_parent="seedFrame"/>
-            <Tunnel _id="In2"  outputs="value:sIn2.value" uid="sIn2" uid_parent="seedFrame"/>
-            <Tunnel _id="Out1" inputs="value:sIn2.value"  uid="sOut" uid_parent="seedFrame"/>
+                       uid="seedLabel"/>
+            <Tunnel _id="In1"           uid="sIn1"/>
+            <Tunnel _id="In2" uid="sIn2"/>
+            <Tunnel _id="Out1" inputs="value:sIn2.value"  uid="sOut"/>
           </CaseFrame>
 
-          <CaseFrame selector="False" selectout="" uid="appendFrame" uid_parent="inner">
-            <Tunnel _id="In1" outputs="value:aIn1.value" uid="aIn1" uid_parent="appendFrame"/>
-            <Tunnel _id="In2" outputs="value:aIn2.value" uid="aIn2" uid_parent="appendFrame"/>
+          <CaseFrame selector="False" selectout="" uid="appendFrame">
+            <Tunnel _id="In1" uid="aIn1"/>
+            <Tunnel _id="In2" uid="aIn2"/>
 
             <Structure _name="For Loop" count="" maxin="" maxout=""
-                       uid="perChannel" uid_parent="appendFrame">
-              <Tunnel _id="In1" inputs="value:aIn1.value" mode="index"
-                      outputs="value:pIn1.value" uid="pIn1" uid_parent="perChannel"/>
-              <Tunnel _id="In2" inputs="value:aIn2.value" mode="index"
-                      outputs="value:pIn2.value" uid="pIn2" uid_parent="perChannel"/>
+                       uid="perChannel">
+              <Tunnel _id="In1" inputs="value:aIn1.value" mode="index" uid="pIn1"/>
+              <Tunnel _id="In2" inputs="value:aIn2.value" mode="index" uid="pIn2"/>
               <Call adapt="true"
                     inputs="waveform A:pIn1.value,waveform B:pIn2.value,error in (no error):"
                     instance="WDT Append Waveforms DBL.vi"
-                    outputs="waveform out:appendCall.waveform out,error out:"
-                    target="Append Waveforms.vi" uid="appendCall" uid_parent="perChannel"/>
-              <Tunnel _id="Out1" inputs="value:appendCall.waveform out" mode="index"
-                      outputs="value:pOut.value" uid="pOut" uid_parent="perChannel"/>
+                    target="Append Waveforms.vi" uid="appendCall"/>
+              <Tunnel _id="Out1" inputs="value:appendCall.waveform out" mode="index" uid="pOut"/>
             </Structure>
 
-            <Tunnel _id="Out1" inputs="value:pOut.value" uid="aOut" uid_parent="appendFrame"/>
+            <Tunnel _id="Out1" inputs="value:pOut.value" uid="aOut"/>
           </CaseFrame>
 
-          <Tunnel _id="Out1" outputs="value:iOut.value" uid="iOut" uid_parent="inner"/>
+          <Tunnel _id="Out1" uid="iOut"/>
         </Structure>
 
-        <Tunnel _id="Out1" inputs="value:iOut.value" uid="wOut" uid_parent="work"/>
+        <Tunnel _id="Out1" inputs="value:iOut.value" uid="wOut"/>
       </CaseFrame>
 
-      <Tunnel _id="Out1" outputs="value:outerOut.value" uid="outerOut" uid_parent="outer"/>
+      <Tunnel _id="Out1" uid="outerOut"/>
     </Structure>
   </Structure>
 
   <Indicator _name="accumulated" connection="recommended"
              description="Every block appended per channel\2C not just the last one."
              inputs="value:accR.value" type="array{doublewaveform.Waveform}"
-             uid="out" uid_parent="root" value=""/>
+             uid="out" value=""/>
 </VI>
