@@ -58,7 +58,10 @@ kurz geschrieben - Call-Skelette ohne `outputs` mit separater `outputTerminals`-
 Referenz-Beispiele, Agent-Beispiele - und erneut gemessen (ATM Lauf 14,
 `docs/cold-build-atm-pc-oo-14.md`): 20 statt 1 620 `outputs`, alle übrigen nötig; -25 % AIXML pro
 Element gegenüber Lauf 12; 11.0 statt 12.0 min, jeder Agent schneller; Output-Tokens unverändert
-168 k (die ~11 k Tokens weniger AIXML gehen im Rauschen unter).*
+168 k (die ~11 k Tokens weniger AIXML gehen im Rauschen unter). Wiederholt (ATM Lauf 15,
+`docs/cold-build-atm-pc-oo-15.md`, LabVIEW kalt gestartet): 16 `outputs`, 116 Zeichen pro
+Element, 10.5 min ohne LabVIEW-Start, paralleler Teil 5.4 min, Output-Tokens 155 k - zwei Läufe
+auf der Kurzform, beide bei oder unter Lauf 12, ohne Stufe.*
 
 Vorschlag: ein deterministischer Expansionsschritt vor `lvai_check_aixml`/Composer, der diese
 drei Teile ergänzt; der Reader exportiert weiter vollständig. Kein zweites Format (das verwarf
