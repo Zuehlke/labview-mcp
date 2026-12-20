@@ -155,6 +155,10 @@ internal sealed class BulkTools(LvaiConnection connection)
     {
         if (!AixmlBackend.TryResolve(backend, "lvai_generate_vi", out var choice, out var badBackend))
             return AixmlBackend.Refusal(badBackend);
+        // WHAT THE AUTHOR LEFT OUT - uid_parent, self-named outputs - is written back into a copy
+        // FIRST, so every step below reads the full document (AixmlShorthand). A file that leaves
+        // nothing out is used as it is.
+        aiXmlFilePath = AixmlShorthand.ExpandedPath(aiXmlFilePath);
         var (source, xnodes, xnodeRefusal) = XNodeStandIn(aiXmlFilePath);
         if (xnodeRefusal is not null)
             return AixmlTools.WithBackend(Json.Error("xnodeCallRefused", xnodeRefusal,

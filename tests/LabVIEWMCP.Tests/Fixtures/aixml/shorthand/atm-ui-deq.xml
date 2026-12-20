@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Dequeue ATM Command.vi" description="Waits up to Timeout ms (-1 forever) for the next ATM Command. On a timeout answers Command Timeout with empty Data and no error.">
+  <Control _name="Queue" conIdx="0" connection="required" description="The ATM command queue." outputs="value:q.value" type="ref{Queue}{cluster{string.Command,string.Data}}" uid="q" uid_parent="root" value=""/>
+  <Control _name="Timeout ms" conIdx="5" connection="recommended" description="How long to wait for a command, in ms; -1 waits forever." outputs="value:to.value" type="int32" uid="to" uid_parent="root" value="-1"/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code." outputs="value:ei.value" type="cluster{bool.status,int32.code,string.source}" uid="ei" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="A timeout becomes the command Timeout" uid="lbl" uid_parent="root"/>
+  <Node _name="Dequeue Element" inputs="queue:q.value,timeout in ms (-1):to.value,error in (no error):ei.value" outputs="queue out:dq.queue out,element:dq.element,timed out?:dq.timed out?,error out:dq.error out" uid="dq" uid_parent="root"/>
+  <Constant _name="Timeout command" outputs="value:tc.value" type="cluster{string.Command,string.Data}" uid="tc" uid_parent="root" value="[Timeout,]"/>
+  <Node _name="Select" inputs="t:tc.value,s:dq.timed out?,f:dq.element" outputs="s? t\3Af:sel.s? t\3Af" uid="sel" uid_parent="root"/>
+  <Indicator _name="Queue out" conIdx="4" connection="recommended" description="The same queue." inputs="value:dq.queue out" type="ref{Queue}{cluster{string.Command,string.Data}}" uid="qo" uid_parent="root" value=""/>
+  <Indicator _name="Command" conIdx="6" connection="recommended" description="The command dequeued, or Command Timeout with empty Data." inputs="value:sel.s? t\3Af" type="cluster{string.Command,string.Data}" uid="co" uid_parent="root" value="[,]"/>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the error of the dequeue. A timeout is no error." inputs="value:dq.error out" type="cluster{bool.status,int32.code,string.source}" uid="eo" uid_parent="root" value="[false,0,]"/>
+</VI>

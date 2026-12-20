@@ -1,0 +1,210 @@
+<VI _name="Sprinkler Controller.lvclass\3AHandle Command.vi" description="Executes one command: Initialize, Setup, Start, Run Selector, Rain, Pressure, Stop or Tick. Any other command changes nothing. With an incoming error the object stays unchanged and the error is passed on.">
+<FreeLabel comment="One command in, the changed object out" uid="note" uid_parent="root"/>
+<Control _name="Sprinkler Controller in" conIdx="11" connection="required" description="The controller object." outputs="value:c1.v" type="ref{UDClassInst}" value="" class="Sprinkler Controller.lvclass" uid="c1" uid_parent="root"/>
+<Control _name="error in" conIdx="8" connection="required" description="Error from earlier code." outputs="value:c2.v" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" uid="c2" uid_parent="root"/>
+<Control _name="Command" conIdx="10" connection="required" description="The command and its data." outputs="value:c3.v" type="cluster{string.Command,double.Value,array{cluster{string.Zone Selector,double.Timing}}.Zones}" value="[,0,[]]" ctl="C:\5CTemp\5CSprinkler_17_12_2026_Run2\5CTypedefs\5CSprinkler Command.ctl" uid="c3" uid_parent="root"/>
+<Control _name="Now" conIdx="9" connection="required" description="Current time in seconds." outputs="value:c4.v" type="double" value="0" uid="c4" uid_parent="root"/>
+<Structure _name="Case Structure" selectin="c2.v" uid="s5" uid_parent="root">
+<Tunnel _id="In1" inputs="value:c2.v" uid="n6" uid_parent="s5"/>
+<Tunnel _id="In2" inputs="value:c1.v" uid="n7" uid_parent="s5"/>
+<Tunnel _id="In3" inputs="value:c3.v" uid="n8" uid_parent="s5"/>
+<Tunnel _id="In4" inputs="value:c4.v" uid="n9" uid_parent="s5"/>
+<CaseFrame selector="No Error" label="Execute the command" selectout="" uid="f10" uid_parent="s5">
+<Tunnel _id="In1" outputs="value:t11.v" uid="t11" uid_parent="f10"/>
+<Tunnel _id="In2" outputs="value:t12.v" uid="t12" uid_parent="f10"/>
+<Tunnel _id="In3" outputs="value:t13.v" uid="t13" uid_parent="f10"/>
+<Tunnel _id="In4" outputs="value:t14.v" uid="t14" uid_parent="f10"/>
+<Constant _name="Write Zones" outputs="value:k15.v" type="bool" value="false" uid="k15" uid_parent="f10"/>
+<Node _name="Bundle By Name" fields="Write Zones" inputs="Write Zones:k15.v,input cluster:t12.v" outputs="output cluster:n16.o" uid="n16" uid_parent="f10"/>
+<Node _name="Unbundle By Name" fields="Command,Value,Zones" inputs="input cluster:t13.v" outputs="Command:n17.0,Value:n17.1,Zones:n17.2" uid="n17" uid_parent="f10"/>
+<Structure _name="Case Structure" selectin="n17.0" uid="s18" uid_parent="f10">
+<Tunnel _id="In1" inputs="value:n16.o" uid="n19" uid_parent="s18"/>
+<Tunnel _id="In2" inputs="value:n17.1" uid="n20" uid_parent="s18"/>
+<Tunnel _id="In3" inputs="value:n17.2" uid="n21" uid_parent="s18"/>
+<Tunnel _id="In4" inputs="value:t14.v" uid="n22" uid_parent="s18"/>
+<Tunnel _id="In5" inputs="value:t11.v" uid="n23" uid_parent="s18"/>
+<CaseFrame selector='"Initialize"' label="All defaults (State Initialized), with the zones" selectout="" uid="f24" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:" uid="t25" uid_parent="f24"/>
+<Tunnel _id="In2" outputs="value:" uid="t26" uid_parent="f24"/>
+<Tunnel _id="In3" outputs="value:t27.v" uid="t27" uid_parent="f24"/>
+<Tunnel _id="In4" outputs="value:" uid="t28" uid_parent="f24"/>
+<Tunnel _id="In5" outputs="value:t29.v" uid="t29" uid_parent="f24"/>
+<Constant _name="default controller" outputs="value:k30.v" type="ref{UDClassInst}" value="" class="C:\5CTemp\5CSprinkler_17_12_2026_Run2\5CClasses\5CSprinkler Controller\5CSprinkler Controller.lvclass" uid="k30" uid_parent="f24"/>
+<Constant _name="TRUE" outputs="value:k31.v" type="bool" value="true" uid="k31" uid_parent="f24"/>
+<Node _name="Bundle By Name" fields="Zones,Write Zones" inputs="Zones:t27.v,Write Zones:k31.v,input cluster:k30.v" outputs="output cluster:n32.o" uid="n32" uid_parent="f24"/>
+<Tunnel _id="Out1" inputs="value:n32.o" uid="n33" uid_parent="f24"/>
+<Tunnel _id="Out2" inputs="value:t29.v" uid="n34" uid_parent="f24"/>
+</CaseFrame>
+<CaseFrame selector='"Setup"' label="Setup from every state" selectout="" uid="f35" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t36.v" uid="t36" uid_parent="f35"/>
+<Tunnel _id="In2" outputs="value:" uid="t37" uid_parent="f35"/>
+<Tunnel _id="In3" outputs="value:" uid="t38" uid_parent="f35"/>
+<Tunnel _id="In4" outputs="value:" uid="t39" uid_parent="f35"/>
+<Tunnel _id="In5" outputs="value:t40.v" uid="t40" uid_parent="f35"/>
+<Constant _name="State Setup" outputs="value:k41.v" type="uint16{Initialized,Setup,Servicing,Completed,Rain,Low Pressure,Stopped}" value="1" ctl="C:\5CTemp\5CSprinkler_17_12_2026_Run2\5CTypedefs\5CController State.ctl" uid="k41" uid_parent="f35"/>
+<Constant _name="Elapsed" outputs="value:k42.v" type="uint32" value="0" uid="k42" uid_parent="f35"/>
+<Node _name="Bundle By Name" fields="State,Elapsed" inputs="State:k41.v,Elapsed:k42.v,input cluster:t36.v" outputs="output cluster:n43.o" uid="n43" uid_parent="f35"/>
+<Tunnel _id="Out1" inputs="value:n43.o" uid="n44" uid_parent="f35"/>
+<Tunnel _id="Out2" inputs="value:t40.v" uid="n45" uid_parent="f35"/>
+</CaseFrame>
+<CaseFrame selector='"Start"' label="Start a run" selectout="" uid="f46" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t47.v" uid="t47" uid_parent="f46"/>
+<Tunnel _id="In2" outputs="value:" uid="t48" uid_parent="f46"/>
+<Tunnel _id="In3" outputs="value:t49.v" uid="t49" uid_parent="f46"/>
+<Tunnel _id="In4" outputs="value:t50.v" uid="t50" uid_parent="f46"/>
+<Tunnel _id="In5" outputs="value:t51.v" uid="t51" uid_parent="f46"/>
+<Node _name="Unbundle By Name" fields="State" inputs="input cluster:t47.v" outputs="State:n52.0" uid="n52" uid_parent="f46"/>
+<Structure _name="Case Structure" selectin="n52.0" uid="s53" uid_parent="f46">
+<Tunnel _id="In1" inputs="value:t47.v" uid="n54" uid_parent="s53"/>
+<Tunnel _id="In2" inputs="value:t49.v" uid="n55" uid_parent="s53"/>
+<Tunnel _id="In3" inputs="value:t50.v" uid="n56" uid_parent="s53"/>
+<Tunnel _id="In4" inputs="value:t51.v" uid="n57" uid_parent="s53"/>
+<CaseFrame selector='"Servicing"' label="A run is in progress: ignore Start" selectout="" uid="f58" uid_parent="s53">
+<Tunnel _id="In1" outputs="value:t59.v" uid="t59" uid_parent="f58"/>
+<Tunnel _id="In2" outputs="value:" uid="t60" uid_parent="f58"/>
+<Tunnel _id="In3" outputs="value:" uid="t61" uid_parent="f58"/>
+<Tunnel _id="In4" outputs="value:t62.v" uid="t62" uid_parent="f58"/>
+<Tunnel _id="Out1" inputs="value:t59.v" uid="n63" uid_parent="f58"/>
+<Tunnel _id="Out2" inputs="value:t62.v" uid="n64" uid_parent="f58"/>
+</CaseFrame>
+<CaseFrame selector="Default" label="Take the zones over and start" selectout="" uid="f65" uid_parent="s53">
+<Tunnel _id="In1" outputs="value:t66.v" uid="t66" uid_parent="f65"/>
+<Tunnel _id="In2" outputs="value:t67.v" uid="t67" uid_parent="f65"/>
+<Tunnel _id="In3" outputs="value:t68.v" uid="t68" uid_parent="f65"/>
+<Tunnel _id="In4" outputs="value:t69.v" uid="t69" uid_parent="f65"/>
+<Node _name="Bundle By Name" fields="Zones" inputs="Zones:t67.v,input cluster:t66.v" outputs="output cluster:n70.o" uid="n70" uid_parent="f65"/>
+<Constant _name="Start Run" outputs="value:k71.v" type="bool" value="true" uid="k71" uid_parent="f65"/>
+<Call target="Sprinkler Controller.lvclass\3AApply Interlocks.vi" inputs="Sprinkler Controller in:n70.o,Start Run:k71.v,Now:t68.v,error in:t69.v" outputs="Sprinkler Controller out:n72.0,error out:n72.1" uid="n72" uid_parent="f65"/>
+<Tunnel _id="Out1" inputs="value:n72.0" uid="n73" uid_parent="f65"/>
+<Tunnel _id="Out2" inputs="value:n72.1" uid="n74" uid_parent="f65"/>
+</CaseFrame>
+<Tunnel _id="Out1" outputs="value:t75.v" uid="t75" uid_parent="s53"/>
+<Tunnel _id="Out2" outputs="value:t76.v" uid="t76" uid_parent="s53"/>
+</Structure>
+<Tunnel _id="Out1" inputs="value:t75.v" uid="n77" uid_parent="f46"/>
+<Tunnel _id="Out2" inputs="value:t76.v" uid="n78" uid_parent="f46"/>
+</CaseFrame>
+<CaseFrame selector='"Run Selector"' label="1 is Continuous, 0 is Single" selectout="" uid="f79" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t80.v" uid="t80" uid_parent="f79"/>
+<Tunnel _id="In2" outputs="value:t81.v" uid="t81" uid_parent="f79"/>
+<Tunnel _id="In3" outputs="value:" uid="t82" uid_parent="f79"/>
+<Tunnel _id="In4" outputs="value:" uid="t83" uid_parent="f79"/>
+<Tunnel _id="In5" outputs="value:t84.v" uid="t84" uid_parent="f79"/>
+<Node _name="Not Equal To 0?" inputs="x:t81.v" outputs="x != 0?:n85.o" uid="n85" uid_parent="f79"/>
+<Node _name="Bundle By Name" fields="Continuous" inputs="Continuous:n85.o,input cluster:t80.v" outputs="output cluster:n86.o" uid="n86" uid_parent="f79"/>
+<Tunnel _id="Out1" inputs="value:n86.o" uid="n87" uid_parent="f79"/>
+<Tunnel _id="Out2" inputs="value:t84.v" uid="n88" uid_parent="f79"/>
+</CaseFrame>
+<CaseFrame selector='"Rain"' label="Rain sensor changed" selectout="" uid="f89" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t90.v" uid="t90" uid_parent="f89"/>
+<Tunnel _id="In2" outputs="value:t91.v" uid="t91" uid_parent="f89"/>
+<Tunnel _id="In3" outputs="value:" uid="t92" uid_parent="f89"/>
+<Tunnel _id="In4" outputs="value:t93.v" uid="t93" uid_parent="f89"/>
+<Tunnel _id="In5" outputs="value:t94.v" uid="t94" uid_parent="f89"/>
+<Node _name="Not Equal To 0?" inputs="x:t91.v" outputs="x != 0?:n95.o" uid="n95" uid_parent="f89"/>
+<Node _name="Bundle By Name" fields="Rain" inputs="Rain:n95.o,input cluster:t90.v" outputs="output cluster:n96.o" uid="n96" uid_parent="f89"/>
+<Constant _name="Start Run" outputs="value:k97.v" type="bool" value="false" uid="k97" uid_parent="f89"/>
+<Call target="Sprinkler Controller.lvclass\3AApply Interlocks.vi" inputs="Sprinkler Controller in:n96.o,Start Run:k97.v,Now:t93.v,error in:t94.v" outputs="Sprinkler Controller out:n98.0,error out:n98.1" uid="n98" uid_parent="f89"/>
+<Tunnel _id="Out1" inputs="value:n98.0" uid="n99" uid_parent="f89"/>
+<Tunnel _id="Out2" inputs="value:n98.1" uid="n100" uid_parent="f89"/>
+</CaseFrame>
+<CaseFrame selector='"Pressure"' label="Water pressure changed" selectout="" uid="f101" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t102.v" uid="t102" uid_parent="f101"/>
+<Tunnel _id="In2" outputs="value:t103.v" uid="t103" uid_parent="f101"/>
+<Tunnel _id="In3" outputs="value:" uid="t104" uid_parent="f101"/>
+<Tunnel _id="In4" outputs="value:t105.v" uid="t105" uid_parent="f101"/>
+<Tunnel _id="In5" outputs="value:t106.v" uid="t106" uid_parent="f101"/>
+<Node _name="Bundle By Name" fields="Pressure" inputs="Pressure:t103.v,input cluster:t102.v" outputs="output cluster:n107.o" uid="n107" uid_parent="f101"/>
+<Constant _name="Start Run" outputs="value:k108.v" type="bool" value="false" uid="k108" uid_parent="f101"/>
+<Call target="Sprinkler Controller.lvclass\3AApply Interlocks.vi" inputs="Sprinkler Controller in:n107.o,Start Run:k108.v,Now:t105.v,error in:t106.v" outputs="Sprinkler Controller out:n109.0,error out:n109.1" uid="n109" uid_parent="f101"/>
+<Tunnel _id="Out1" inputs="value:n109.0" uid="n110" uid_parent="f101"/>
+<Tunnel _id="Out2" inputs="value:n109.1" uid="n111" uid_parent="f101"/>
+</CaseFrame>
+<CaseFrame selector='"Stop"' label="Stop the application" selectout="" uid="f112" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t113.v" uid="t113" uid_parent="f112"/>
+<Tunnel _id="In2" outputs="value:" uid="t114" uid_parent="f112"/>
+<Tunnel _id="In3" outputs="value:" uid="t115" uid_parent="f112"/>
+<Tunnel _id="In4" outputs="value:" uid="t116" uid_parent="f112"/>
+<Tunnel _id="In5" outputs="value:t117.v" uid="t117" uid_parent="f112"/>
+<Constant _name="State Stopped" outputs="value:k118.v" type="uint16{Initialized,Setup,Servicing,Completed,Rain,Low Pressure,Stopped}" value="6" ctl="C:\5CTemp\5CSprinkler_17_12_2026_Run2\5CTypedefs\5CController State.ctl" uid="k118" uid_parent="f112"/>
+<Constant _name="Elapsed" outputs="value:k119.v" type="uint32" value="0" uid="k119" uid_parent="f112"/>
+<Node _name="Bundle By Name" fields="State,Elapsed" inputs="State:k118.v,Elapsed:k119.v,input cluster:t113.v" outputs="output cluster:n120.o" uid="n120" uid_parent="f112"/>
+<Tunnel _id="Out1" inputs="value:n120.o" uid="n121" uid_parent="f112"/>
+<Tunnel _id="Out2" inputs="value:t117.v" uid="n122" uid_parent="f112"/>
+</CaseFrame>
+<CaseFrame selector='"Tick"' label="Time passed" selectout="" uid="f123" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t124.v" uid="t124" uid_parent="f123"/>
+<Tunnel _id="In2" outputs="value:" uid="t125" uid_parent="f123"/>
+<Tunnel _id="In3" outputs="value:" uid="t126" uid_parent="f123"/>
+<Tunnel _id="In4" outputs="value:t127.v" uid="t127" uid_parent="f123"/>
+<Tunnel _id="In5" outputs="value:t128.v" uid="t128" uid_parent="f123"/>
+<Node _name="Unbundle By Name" fields="State,Zones,Zone Index,Zone Start,Elapsed" inputs="input cluster:t124.v" outputs="State:n129.0,Zones:n129.1,Zone Index:n129.2,Zone Start:n129.3,Elapsed:n129.4" uid="n129" uid_parent="f123"/>
+<Constant _name="State Servicing" outputs="value:k130.v" type="uint16{Initialized,Setup,Servicing,Completed,Rain,Low Pressure,Stopped}" value="2" ctl="C:\5CTemp\5CSprinkler_17_12_2026_Run2\5CTypedefs\5CController State.ctl" uid="k130" uid_parent="f123"/>
+<Node _name="Equal?" inputs="x:n129.0,y:k130.v" outputs="x = y?:n131.o" uid="n131" uid_parent="f123"/>
+<Node _name="Subtract" inputs="x:t127.v,y:n129.3" outputs="x-y:n132.o" uid="n132" uid_parent="f123"/>
+<Node _name="Index Array" inputs="array:n129.1,index:n129.2" outputs="element:n133.o" uid="n133" uid_parent="f123"/>
+<Node _name="Unbundle By Name" fields="Timing" inputs="input cluster:n133.o" outputs="Timing:n134.0" uid="n134" uid_parent="f123"/>
+<Node _name="Greater Or Equal?" inputs="x:n132.o,y:n134.0" outputs="x &gt;= y?:n135.o" uid="n135" uid_parent="f123"/>
+<Node _name="And" inputs="x:n131.o,y:n135.o" outputs="x .and. y?:n136.o" uid="n136" uid_parent="f123"/>
+<Node _name="Round Toward -Infinity" inputs="x:n132.o" outputs="floor(x)\3A largest int &lt;= x:n137.o" uid="n137" uid_parent="f123"/>
+<Node _name="To Unsigned Long Integer" inputs="number:n137.o" outputs="unsigned 32bit integer:n138.o" uid="n138" uid_parent="f123"/>
+<Node _name="Select" inputs="t:n138.o,s:n131.o,f:n129.4" outputs="s? t\3Af:n139.o" uid="n139" uid_parent="f123"/>
+<Node _name="Bundle By Name" fields="Elapsed" inputs="Elapsed:n139.o,input cluster:t124.v" outputs="output cluster:n140.o" uid="n140" uid_parent="f123"/>
+<Structure _name="Case Structure" selectin="n136.o" uid="s141" uid_parent="f123">
+<Tunnel _id="In1" inputs="value:n140.o" uid="n142" uid_parent="s141"/>
+<Tunnel _id="In2" inputs="value:n129.2" uid="n143" uid_parent="s141"/>
+<Tunnel _id="In3" inputs="value:t127.v" uid="n144" uid_parent="s141"/>
+<Tunnel _id="In4" inputs="value:t128.v" uid="n145" uid_parent="s141"/>
+<CaseFrame selector="True" label="The time of the zone is over" selectout="" uid="f146" uid_parent="s141">
+<Tunnel _id="In1" outputs="value:t147.v" uid="t147" uid_parent="f146"/>
+<Tunnel _id="In2" outputs="value:t148.v" uid="t148" uid_parent="f146"/>
+<Tunnel _id="In3" outputs="value:t149.v" uid="t149" uid_parent="f146"/>
+<Tunnel _id="In4" outputs="value:t150.v" uid="t150" uid_parent="f146"/>
+<Node _name="Increment" inputs="x:t148.v" outputs="x+1:n151.o" uid="n151" uid_parent="f146"/>
+<Call target="Sprinkler Controller.lvclass\3ASelect Next Zone.vi" inputs="Sprinkler Controller in:t147.v,From Index:n151.o,Now:t149.v,error in:t150.v" outputs="Sprinkler Controller out:n152.0,error out:n152.1" uid="n152" uid_parent="f146"/>
+<Tunnel _id="Out1" inputs="value:n152.0" uid="n153" uid_parent="f146"/>
+<Tunnel _id="Out2" inputs="value:n152.1" uid="n154" uid_parent="f146"/>
+</CaseFrame>
+<CaseFrame selector="False" label="Zone still running, or no run" selectout="" uid="f155" uid_parent="s141">
+<Tunnel _id="In1" outputs="value:t156.v" uid="t156" uid_parent="f155"/>
+<Tunnel _id="In2" outputs="value:" uid="t157" uid_parent="f155"/>
+<Tunnel _id="In3" outputs="value:" uid="t158" uid_parent="f155"/>
+<Tunnel _id="In4" outputs="value:t159.v" uid="t159" uid_parent="f155"/>
+<Tunnel _id="Out1" inputs="value:t156.v" uid="n160" uid_parent="f155"/>
+<Tunnel _id="Out2" inputs="value:t159.v" uid="n161" uid_parent="f155"/>
+</CaseFrame>
+<Tunnel _id="Out1" outputs="value:t162.v" uid="t162" uid_parent="s141"/>
+<Tunnel _id="Out2" outputs="value:t163.v" uid="t163" uid_parent="s141"/>
+</Structure>
+<Tunnel _id="Out1" inputs="value:t162.v" uid="n164" uid_parent="f123"/>
+<Tunnel _id="Out2" inputs="value:t163.v" uid="n165" uid_parent="f123"/>
+</CaseFrame>
+<CaseFrame selector="Default" label="Unknown command: no change" selectout="" uid="f166" uid_parent="s18">
+<Tunnel _id="In1" outputs="value:t167.v" uid="t167" uid_parent="f166"/>
+<Tunnel _id="In2" outputs="value:" uid="t168" uid_parent="f166"/>
+<Tunnel _id="In3" outputs="value:" uid="t169" uid_parent="f166"/>
+<Tunnel _id="In4" outputs="value:" uid="t170" uid_parent="f166"/>
+<Tunnel _id="In5" outputs="value:t171.v" uid="t171" uid_parent="f166"/>
+<Tunnel _id="Out1" inputs="value:t167.v" uid="n172" uid_parent="f166"/>
+<Tunnel _id="Out2" inputs="value:t171.v" uid="n173" uid_parent="f166"/>
+</CaseFrame>
+<Tunnel _id="Out1" outputs="value:t174.v" uid="t174" uid_parent="s18"/>
+<Tunnel _id="Out2" outputs="value:t175.v" uid="t175" uid_parent="s18"/>
+</Structure>
+<Tunnel _id="Out1" inputs="value:t174.v" uid="n176" uid_parent="f10"/>
+<Tunnel _id="Out2" inputs="value:t175.v" uid="n177" uid_parent="f10"/>
+</CaseFrame>
+<CaseFrame selector="Error" label="Pass the error on, object unchanged" selectout="" uid="f178" uid_parent="s5">
+<Tunnel _id="In1" outputs="value:t179.v" uid="t179" uid_parent="f178"/>
+<Tunnel _id="In2" outputs="value:t180.v" uid="t180" uid_parent="f178"/>
+<Tunnel _id="In3" outputs="value:" uid="t181" uid_parent="f178"/>
+<Tunnel _id="In4" outputs="value:" uid="t182" uid_parent="f178"/>
+<Tunnel _id="Out1" inputs="value:t180.v" uid="n183" uid_parent="f178"/>
+<Tunnel _id="Out2" inputs="value:t179.v" uid="n184" uid_parent="f178"/>
+</CaseFrame>
+<Tunnel _id="Out1" outputs="value:t185.v" uid="t185" uid_parent="s5"/>
+<Tunnel _id="Out2" outputs="value:t186.v" uid="t186" uid_parent="s5"/>
+</Structure>
+<Indicator _name="Sprinkler Controller out" conIdx="3" connection="recommended" description="The controller object after this call." inputs="value:t185.v" type="ref{UDClassInst}" value="" class="Sprinkler Controller.lvclass" uid="n187" uid_parent="root"/>
+<Indicator _name="error out" conIdx="0" connection="recommended" description="error in, or the first error of this VI." inputs="value:t186.v" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" uid="n188" uid_parent="root"/>
+</VI>

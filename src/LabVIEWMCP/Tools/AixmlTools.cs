@@ -454,6 +454,8 @@ internal sealed class AixmlTools(LvaiConnection connection)
 
         answer["written"] = true;
         answer["writtenTo"] = Path.GetFullPath(target);
+        if (AixmlShorthand.Expand(text).Changed)
+            answer["writtenInFull"] = "uid_parent and outputs you left out are written out in this file.";
         answer["writeNote"] = "Re-read the file before editing it further: repairing renumbers "
                             + "elements, so uids in your notes may be stale. No wire name changed - "
                             + "a wire name is a token, not a reference to a uid.";
@@ -468,6 +470,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
     /// </summary>
     internal static JsonObject? ChainEstimate(string text)
     {
+        text = AixmlShorthand.Expand(text).Xml;
         if (DiagramSize.Chain(text) is not { } chain) return null;
         var over = chain.Stages > DiagramSize.MaxChainStages;
         // AT the budget is not safely within it: measured 2026-10-02, ten stages rendered 1797 px

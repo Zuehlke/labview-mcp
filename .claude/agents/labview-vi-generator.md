@@ -316,6 +316,13 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   uid numbers, which is notation overhead and nothing else. Symbols also make copying out of a
   skeleton free, because there is nothing to renumber.
 
+  **Leave `uid_parent` and self-named `outputs` out** - the server writes them back before
+  anything reads the file: `uid_parent` from the nesting, and for an element that writes NO
+  `outputs` the ones the others read (`find.Found` read anywhere makes `Found` an output of
+  `uid="find"`). About a fifth of what an AIXML file used to cost to write. Write `outputs` only
+  where a net is not named `uid.Terminal`, or for an Unbundle or a multi-index Index Array `element` (refused as
+  `outputsNotDerivable`). `lvai_aixml_reference section="What the server writes back"`.
+
   **A skeleton does not replace the lookups that produced it — it replaces the typing.** It carries
   no `conIdx`, because that is a station setting: still call `lvai_connector_pane`. Its polymorphic
   `instance=` is a measurement with a date in the file header: still confirm it with

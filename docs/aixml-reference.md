@@ -387,7 +387,8 @@ pane is not the 12-terminal one you assumed.
 
 Every element carries a **`uid`** (unique within the document) and a **`uid_parent`**
 naming its container — `root` for the top-level diagram, otherwise the `uid` of the
-enclosing `Structure` or `CaseFrame`.
+enclosing `Structure` or `CaseFrame`. **You may leave `uid_parent` out**: see "What the
+server writes back" below.
 
 Wires are not separate elements. Instead:
 
@@ -421,12 +422,51 @@ Consequences for authoring:
    it is not always the driver — so do not try to derive the name from the source. What
    must hold is **consistency**: every terminal on a net spells it identically.
 2. **An empty right-hand side means unwired** — `outputs="floor(x/y):"` says the terminal
-   exists but carries no wire. Omitting the terminal entirely is not the same thing.
+   exists but carries no wire. Omitting the terminal entirely is not the same thing - but an
+   element that writes no `outputs` at all gets the ones others read (below).
 3. Exactly one output terminal should drive a net; several inputs may read it.
 
 Terminal names are the literal LabVIEW terminal labels, symbols included. Real examples
 from the corpus: `x+y`, `x-y*floor(x/y)`, `size(s)`, `error out`, `dup Message Queue`.
 Get one wrong and validation reports `Object terminal not found for input: ...`.
+
+### What the server writes back: `uid_parent` and self-named `outputs` may be left out
+
+Since 2026-12-20 every tool that reads authored AIXML (`lvai_check_aixml`, `lvai_generate_vi(s)`,
+`lvai_generate_vi_with_events`, convert, validate) first writes back two things the document
+already says elsewhere (`AixmlShorthand`):
+
+- **`uid_parent`** from the nesting: an element directly under `<VI>` gets `root`, any other the
+  `uid` of the element it is written in. The nesting decided already; the attribute only repeated it.
+- **`outputs`** of an element that writes NONE, from what the others read: a net `find.Found` in
+  anyone's `inputs` (or `selectin`, `cond`, `count`, `maxin`, `timeoutin`) is output `Found` of
+  `uid="find"`. A Control or Constant nobody reads gets `outputs="value:"`.
+
+```xml
+<Control _name="User Input" type="string" uid="ui" value="" conIdx="10" connection="required"/>
+<Call target="Account Store.lvclass\3AFind Account.vi" uid="find"
+      inputs="Account Store in:sin.value,Account Number:ui.value,error in:ein.value"/>
+<Indicator _name="Found" type="bool" uid="fo" inputs="value:find.Found" conIdx="2" connection="recommended"/>
+```
+
+is the same document as the one with every `uid_parent` and both `outputs` written out. Rules:
+
+1. **What you write wins.** An element with an `outputs` attribute keeps exactly that list;
+   nothing is added to it. Write `outputs` in full whenever a net is NOT named `uid.Terminal`.
+2. **A repeating terminal is not guessed**: `u.element` read from an Unbundle, or from an Index
+   Array with more than one `index`, with no `outputs` is `outputsNotDerivable` (an error in
+   `lvai_check_aixml`) - which `element` was meant is not in the document. Write that element's
+   `outputs`. An Index Array with ONE index and a `Dequeue Element` have one `element` and are
+   derived.
+3. **Tunnels** get theirs on the side the data leaves: an `In` tunnel inside a `CaseFrame`, an
+   `Out` tunnel at its Case or Event Structure; a loop tunnel carries both on one element.
+4. An output nobody reads is not created. On a Property Node that means an unread property is
+   not on the node - write `outputs` if the node needs it for its own sake.
+5. The nets the reader's trailer names count too: `<?lvmcp dynreg ... net=?>` reads one,
+   `dynout` drives one.
+6. Measured 2026-12-20: 52 AIXML files - written by agents in ATM run 12 and Sprinkler run 2, a
+   reader export and the 17 skeletons - shortened this way and composed: the same VI, export for
+   export, as the files as written; 25 % fewer characters (`docs/ideen-atm12-sprinkler2.md` §3.1).
 
 uids you author are **symbolic** — treat them as local labels. In one generation they were
 renumbered (10, 11, 12, 13 came back as 43, 57, 71, 88); in another, widely spaced values

@@ -60,6 +60,9 @@ internal static class AixmlCheck
 
     internal enum Severity { Error, Warning, Info }
 
+    /// <summary>An element with no outputs whose referenced terminal repeats (AixmlShorthand).</summary>
+    internal const string OutputsNotDerivable = "outputsNotDerivable";
+
     internal sealed record Finding(Severity Severity, string Code, string Message, string? Uid = null)
     {
         internal JsonObject ToJson() => new()
@@ -106,6 +109,13 @@ internal static class AixmlCheck
     internal static List<Finding> Check(string xml, PanePolicy policy = PanePolicy.Authored)
     {
         var findings = new List<Finding>();
+
+        // WHAT THE AUTHOR LEFT OUT IS WRITTEN BACK FIRST (AixmlShorthand): uid_parent from the
+        // nesting, self-named outputs from the references. Every rule below sees the full document.
+        var shorthand = AixmlShorthand.Expand(xml);
+        xml = shorthand.Xml;
+        foreach (var message in shorthand.NotDerived)
+            findings.Add(new Finding(Severity.Error, OutputsNotDerivable, message));
 
         XElement root;
         try
@@ -1979,6 +1989,7 @@ internal static class AixmlCheck
     internal static Fixed Fix(string xml, PanePolicy policy = PanePolicy.Authored)
     {
         var repairs = new List<Repair>();
+        xml = AixmlShorthand.Expand(xml).Xml;   // repairs work on, and return, the full document
 
         XDocument document;
         try { document = XDocument.Parse(xml, LoadOptions.PreserveWhitespace); }

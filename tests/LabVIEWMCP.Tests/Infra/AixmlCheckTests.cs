@@ -1155,15 +1155,21 @@ public sealed class ShippedHelperAixmlTests
         </VI>
         """;
 
+    /// <summary>
+    /// Since 2026-12-20 a Control or Constant may leave `outputs` out: AixmlShorthand writes
+    /// `outputs="value:"` back before the check (and before any converter) reads the document, so
+    /// the whole-document refusal this rule guarded against cannot happen for them any more. An
+    /// Indicator's missing `inputs` is still the error it was.
+    /// </summary>
     [Fact]
-    public void AMissingNetAttributeIsAnERROR_onAllThreeElementKinds()
+    public void AMissingNetAttributeIsAnERROR_onAnIndicator_andWrittenBackOnAControlOrConstant()
     {
         var findings = AixmlCheck.Check(TerminalsWithoutNetAttributes)
             .Where(f => f.Code == "terminalWithoutNetAttribute").ToList();
 
-        Assert.Equal(3, findings.Count);
-        Assert.All(findings, f => Assert.Equal(AixmlCheck.Severity.Error, f.Severity));
-        Assert.Equal(["4210", "4220", "4230"], findings.Select(f => f.Uid).Order());
+        var finding = Assert.Single(findings);
+        Assert.Equal(AixmlCheck.Severity.Error, finding.Severity);
+        Assert.Equal("4230", finding.Uid);
     }
 
     /// <summary>
@@ -1199,9 +1205,10 @@ public sealed class ShippedHelperAixmlTests
             </VI>
             """;
 
-        var finding = Assert.Single(AixmlCheck.Check(xml),
-                                    f => f.Code == "terminalWithoutNetAttribute");
-        Assert.Contains("outputs=\"value:4200.value\"", finding.Message);
+        // since 2026-12-20 the document determines it, so it is WRITTEN BACK (AixmlShorthand)
+        // instead of reported: the check finds nothing, and the expanded document carries the net
+        Assert.DoesNotContain(AixmlCheck.Check(xml), f => f.Code == "terminalWithoutNetAttribute");
+        Assert.Contains("outputs=\"value:4200.value\"", AixmlShorthand.Expand(xml).Xml);
     }
 
     [Fact]
@@ -1209,7 +1216,8 @@ public sealed class ShippedHelperAixmlTests
     {
         var fixedUp = AixmlCheck.Fix(TerminalsWithoutNetAttributes);
 
-        Assert.Equal(3, fixedUp.Repairs.Count(r => r.Code == "terminalWithoutNetAttribute"));
+        // the Control and the Constant are written back before Fix runs; the Indicator is repaired
+        Assert.Equal(1, fixedUp.Repairs.Count(r => r.Code == "terminalWithoutNetAttribute"));
         Assert.Contains("outputs=\"value:\"", fixedUp.Xml);
         Assert.Contains("inputs=\"value:\"", fixedUp.Xml);
         Assert.DoesNotContain(fixedUp.Remaining, f => f.Code == "terminalWithoutNetAttribute");

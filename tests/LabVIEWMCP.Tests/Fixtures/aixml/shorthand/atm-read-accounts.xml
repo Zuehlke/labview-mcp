@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Account Store.lvclass\3ARead Accounts.vi"
+    description="Reads every record of the accounts file (CSV lines Account Number,First Name,Last Name,Balance; no header). Fields are trimmed, blank lines are skipped, the balance is read with a decimal point. A missing file or an empty path gives a file error and no records.">
+  <Control _name="Account Store in" type="ref{UDClassInst}" class="Account Store.lvclass" conIdx="11" connection="required" description="The Account Store object holding the file path." outputs="value:4200.value" uid="4200" uid_parent="root" value=""/>
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" conIdx="8" connection="required" description="Error from earlier code." outputs="value:4201.value" uid="4201" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="One record per non-blank line of the file" uid="4290" uid_parent="root"/>
+
+  <Node _name="Unbundle By Name" fields="Accounts File" inputs="input cluster:4200.value" outputs="Accounts File:4202.Accounts File" uid="4202" uid_parent="root"/>
+  <Node _name="Empty String/Path?" inputs="string/path:4202.Accounts File" outputs="empty?:4203.empty?" uid="4203" uid_parent="root"/>
+  <Constant _name="relative path (no dialog)" outputs="value:4204.value" type="path" uid="4204" uid_parent="root" value="Accounts file is empty"/>
+  <Node _name="Select" inputs="t:4204.value,s:4203.empty?,f:4202.Accounts File" outputs="s? t\3Af:4205.s? t\3Af" uid="4205" uid_parent="root"/>
+  <Node _name="Read from Text File"
+        inputs="file (use dialog):4205.s? t\3Af,count:,error in:4201.value,prompt (Open existing file):"
+        outputs="refnum out:,text:4210.text,cancelled:,error out:4210.error out" uid="4210" uid_parent="root"/>
+
+  <Constant _name="format" outputs="value:4211.value" type="string" uid="4211" uid_parent="root" value="%s"/>
+  <Constant _name="comma" outputs="value:4212.value" type="string" uid="4212" uid_parent="root" value="\2C"/>
+  <Constant _name="2D string type" outputs="value:4213.value" type="array.2{string}" uid="4213" uid_parent="root" value="[]"/>
+  <Node _name="Spreadsheet String To Array"
+        inputs="format string:4211.value,spreadsheet string:4210.text,array type (2D Dbl):4213.value,delimiter (Tab):4212.value"
+        outputs="array:4214.array" uid="4214" uid_parent="root"/>
+  <Constant _name="empty account" outputs="value:4215.value" type="cluster{string.Account Number,string.First Name,string.Last Name,double.Balance}" uid="4215" uid_parent="root" value="[,,,0]"/>
+  <Constant _name="use system decimal point" outputs="value:4216.value" type="bool" uid="4216" uid_parent="root" value="false"/>
+
+  <Structure _name="For Loop" count="" maxin="" maxout="" uid="4220" uid_parent="root" label="One non-blank row becomes one record">
+    <Tunnel _id="In1" inputs="value:4214.array" mode="index" outputs="value:4221.value" uid="4221" uid_parent="4220"/>
+    <Tunnel _id="In2" inputs="value:4215.value" outputs="value:4222.value" uid="4222" uid_parent="4220"/>
+    <Tunnel _id="In3" inputs="value:4216.value" outputs="value:4229.value" uid="4229" uid_parent="4220"/>
+    <Node _name="Index Array" inputs="array:4221.value,index:,index:,index:,index:" outputs="element:4223.e0,element:4223.e1,element:4223.e2,element:4223.e3" uid="4223" uid_parent="4220"/>
+    <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:4223.e0,location (both):" outputs="trimmed string:4230.trimmed string" uid="4230" uid_parent="4220"/>
+    <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:4223.e1,location (both):" outputs="trimmed string:4231.trimmed string" uid="4231" uid_parent="4220"/>
+    <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:4223.e2,location (both):" outputs="trimmed string:4232.trimmed string" uid="4232" uid_parent="4220"/>
+    <Call adapt="true" instance="Trim Whitespace (string).vi" target="Trim Whitespace.vi" inputs="string:4223.e3,location (both):" outputs="trimmed string:4233.trimmed string" uid="4233" uid_parent="4220"/>
+    <Node _name="Fract/Exp String To Number" inputs="string:4233.trimmed string,offset:,default (0 dbl):,use system decimal point (T):4229.value"
+          outputs="offset past number:,number:4234.number" uid="4234" uid_parent="4220"/>
+    <Node _name="Empty String/Path?" inputs="string/path:4230.trimmed string" outputs="empty?:4235.empty?" uid="4235" uid_parent="4220"/>
+    <Node _name="Not" inputs="x:4235.empty?" outputs=".not. x?:4236..not. x?" uid="4236" uid_parent="4220"/>
+    <Node _name="Bundle By Name" fields="Account Number,First Name,Last Name,Balance"
+          inputs="Account Number:4230.trimmed string,First Name:4231.trimmed string,Last Name:4232.trimmed string,Balance:4234.number,input cluster:4222.value"
+          outputs="output cluster:4237.output cluster" uid="4237" uid_parent="4220"/>
+    <Tunnel _id="Out1" cond="4236..not. x?" inputs="value:4237.output cluster" mode="index" outputs="value:4238.value" uid="4238" uid_parent="4220"/>
+  </Structure>
+
+  <Indicator _name="Account Store out" type="ref{UDClassInst}" class="Account Store.lvclass" conIdx="3" connection="recommended" description="The Account Store object, unchanged." inputs="value:4200.value" uid="4249" uid_parent="root" value=""/>
+  <Indicator _name="Accounts" conIdx="2" connection="recommended" description="Every record of the file, in file order; empty on an error."
+             inputs="value:4238.value" type="array{cluster{string.Account Number,string.First Name,string.Last Name,double.Balance}}" uid="4250" uid_parent="root" value="[]"/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" conIdx="0" connection="recommended" description="error in, or the file error of this VI." inputs="value:4210.error out" uid="4299" uid_parent="root" value="[false,0,]"/>
+</VI>

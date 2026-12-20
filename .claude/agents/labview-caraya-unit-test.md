@@ -132,6 +132,10 @@ green run can be meaningless.
   **labels** are the exception worth thinking about: they appear in the report the user reads, so
   follow whatever the surrounding code does.
 
+- **Leave `uid_parent` and self-named `outputs` out of the AIXML you write**: the server writes
+  `uid_parent` back from the nesting, and an element with NO `outputs` gets the ones others read
+  (`run.error out` read anywhere makes `error out` an output of `uid="run"`). Write `outputs` only
+  where a net is not named `uid.Terminal`. `lvai_aixml_reference section="What the server writes back"`.
 - **Author AIXML by writing the file directly.** Passing it through a shell or a language whose
   escapes overlap eats `\2C` and `\3A` — measured 2026-08-29, a Python heredoc turned `\2C` into
   `chr(2)` + `C` and `ValidateAIXML` reported `Error -2628, an error occurred while parsing the

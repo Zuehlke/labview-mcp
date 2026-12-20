@@ -80,9 +80,18 @@ internal static class SymbolicUids
     internal static Result Prepare(string aixmlPath)
     {
         XDocument document;
+        var expanded = false;
         try
         {
             document = XmlFile.Load(aixmlPath, LoadOptions.PreserveWhitespace);
+            // What the author left out (uid_parent, self-named outputs) is written back here too,
+            // so every route to LabVIEW or the composer reads the full document (AixmlShorthand).
+            var shorthand = AixmlShorthand.Expand(File.ReadAllText(aixmlPath));
+            if (shorthand.Changed)
+            {
+                document = XDocument.Parse(shorthand.Xml, LoadOptions.PreserveWhitespace);
+                expanded = true;
+            }
         }
         catch (Exception e) when (e is System.Xml.XmlException or IOException
                                     or UnauthorizedAccessException or NotSupportedException
@@ -135,7 +144,7 @@ internal static class SymbolicUids
 
         if (symbols.Count == 0)
         {
-            if (escaped == 0)
+            if (escaped == 0 && !expanded)
                 return new Result(aixmlPath, new Dictionary<string, int>(), false);
             var copy = RewrittenPath(aixmlPath);
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);

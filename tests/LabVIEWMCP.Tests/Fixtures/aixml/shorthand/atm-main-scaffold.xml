@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="ATM Main Scaffold.vi" description="Automatic Teller Machine (ATM) main VI, producer/consumer. The producer loop handles the panel events (Card Simulator, Enter, Left Buttons, Right Buttons, User Input) and enqueues one ATM command each; the consumer loop dequeues a command (with the inactivity timeout of the last display), lets the ATM Session object handle it and publishes the resulting display through the user event Display, which the producer writes to the panel. Accounts.txt beside this VI holds the accounts. Both loops stop after a display whose Stop is TRUE; errors of setup, both loops and teardown are merged and reported by Simple Error Handler.">
+
+  <FreeLabel comment="Panel events in, Display user event back" uid="note" uid_parent="root"/>
+
+  <Control _name="User Input Ref" type="ref{LV.String}" value="" outputs="value:uiRef.value" uid="uiRef" uid_parent="root" description="Stand-in for a reference to User Input, bound after the graft."/>
+  <Control _name="Enter Ref" type="ref{LV.Control}" value="" outputs="value:enRef.value" uid="enRef" uid_parent="root" description="Stand-in for a reference to Enter, bound after the graft."/>
+  <Control _name="Left Menu Ref" type="ref{LV.Control}" value="" outputs="value:lmRef.value" uid="lmRef" uid_parent="root" description="Stand-in for a reference to Left Menu, bound after the graft."/>
+  <Control _name="Right Menu Ref" type="ref{LV.Control}" value="" outputs="value:rmRef.value" uid="rmRef" uid_parent="root" description="Stand-in for a reference to Right Menu, bound after the graft."/>
+  <Control _name="Left Buttons Ref" type="ref{LV.Control}" value="" outputs="value:lbRef.value" uid="lbRef" uid_parent="root" description="Stand-in for a reference to Left Buttons, bound after the graft."/>
+  <Control _name="Right Buttons Ref" type="ref{LV.Control}" value="" outputs="value:rbRef.value" uid="rbRef" uid_parent="root" description="Stand-in for a reference to Right Buttons, bound after the graft."/>
+  <Control _name="Card Simulator Ref" type="ref{LV.Boolean}" value="" outputs="value:csRef.value" uid="csRef" uid_parent="root" description="Stand-in for a reference to Card Simulator, bound after the graft."/>
+
+  <Node _name="Build Array" inputs="element:uiRef.value,element:enRef.value" outputs="appended array:inArr.appended array" uid="inArr" uid_parent="root"/>
+  <Node _name="Build Array" inputs="element:lmRef.value,element:rmRef.value,element:lbRef.value,element:rbRef.value" outputs="appended array:mnArr.appended array" uid="mnArr" uid_parent="root"/>
+
+  <Constant _name="No Error" type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" outputs="value:e0.value" uid="e0" uid_parent="root"/>
+
+  <Node _name="Current VI's Path" outputs="path:cvp.path" uid="cvp" uid_parent="root"/>
+  <Node _name="Strip Path" inputs="path:cvp.path" outputs="stripped path:sp.stripped path,name:" uid="sp" uid_parent="root"/>
+  <Constant _name="name or relative path" type="string" value="Accounts.txt" outputs="value:acName.value" uid="acName" uid_parent="root"/>
+  <Node _name="Build Path" inputs="base path:sp.stripped path,name or relative path:acName.value" outputs="appended path:bp.appended path" uid="bp" uid_parent="root"/>
+
+  <Constant _name="element data type" type="cluster{string.Command,string.Data}" value="[,]" outputs="value:qType.value" uid="qType" uid_parent="root"/>
+  <Node _name="Obtain Queue" inputs="element data type:qType.value,error in (no error):e0.value" outputs="queue out:oq.queue out,error out:oq.error out" uid="oq" uid_parent="root"/>
+
+  <Constant _name="Display" type="cluster{cluster{string.Message,cluster{string.RFS String,string.RFS String 2,string.RFS String 3}.Left Menu,cluster{string.RFS String,string.RFS String 2,string.RFS String 3}.Right Menu,bool.Card Inserted,bool.Input Enabled,bool.Menus Enabled,bool.Focus Input,bool.Clear Input,bool.Stop,int32.Timeout ms}.Display}" value="[[,[,,],[,,],false,false,false,false,false,false,0]]" outputs="value:ueType.value" uid="ueType" uid_parent="root"/>
+  <Node _name="Create User Event" inputs="user event datatype:ueType.value,error in:e0.value" outputs="user event:cue.user event,error out:cue.error out" uid="cue" uid_parent="root"/>
+  <Node _name="Register For Events" inputs="event registration refnum:,error in (no error):cue.error out,event source:cue.user event" outputs="event registration refnum:reg.event registration refnum,error out:reg.error out" uid="reg" uid_parent="root"/>
+
+  <Constant _name="Command" type="string" value="Initialize" outputs="value:cInit.value" uid="cInit" uid_parent="root"/>
+  <Call target="Enqueue ATM Command.vi" inputs="Queue:oq.queue out,Command:cInit.value,Data:,error in:reg.error out" outputs="Queue out:,error out:eqInit.error out" uid="eqInit" uid_parent="root"/>
+
+  <Constant _name="ATM Session in" type="ref{UDClassInst}" class="C:\5CTemp\5CATM_19_12_2026_PC_OO_2\5CClasses\5CATM Session\5CATM Session.lvclass" value="" outputs="value:sess0.value" uid="sess0" uid_parent="root"/>
+  <Call target="ATM Session.lvclass\3AInitialize.vi" inputs="ATM Session in:sess0.value,Accounts File:bp.appended path,error in:eqInit.error out" outputs="ATM Session out:sInit.ATM Session out,error out:sInit.error out" uid="sInit" uid_parent="root"/>
+
+  <Constant _name="Update While Typing?" type="bool" value="true" outputs="value:uwt.value" uid="uwt" uid_parent="root"/>
+  <Node _name="Property Node" type="{LV.String}" fields="write+Update While Typing?" inputs="reference:uiRef.value,error in (no error):oq.error out,Update While Typing?:uwt.value" outputs="reference out:,error out:pnUwt.error out" uid="pnUwt" uid_parent="root"/>
+
+  <Constant _name="Timeout ms" type="int32" value="-1" outputs="value:to0.value" uid="to0" uid_parent="root"/>
+
+  <Structure _name="While Loop" count="" label="Producer: panel events in, Display out" uid="prod" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:oq.queue out" outputs="value:pQ.value" uid="pQ" uid_parent="prod"/>
+    <Tunnel _id="In2" inputs="value:uiRef.value" outputs="value:pUi.value" uid="pUi" uid_parent="prod"/>
+    <Tunnel _id="In3" inputs="value:inArr.appended array" outputs="value:pIn.value" uid="pIn" uid_parent="prod"/>
+    <Tunnel _id="In4" inputs="value:mnArr.appended array" outputs="value:pMn.value" uid="pMn" uid_parent="prod"/>
+    <Tunnel _id="In5" inputs="value:csRef.value" outputs="value:pCs.value" uid="pCs" uid_parent="prod"/>
+    <Tunnel _id="In6" inputs="value:reg.event registration refnum" outputs="value:pReg.value" uid="pReg" uid_parent="prod"/>
+    <ShiftReg uid="pSr" uid_parent="prod">
+      <Left inputs="value:pnUwt.error out" outputs="value:pErrL.value" uid="pErrL" uid_parent="pSr"/>
+      <Right inputs="value:evErr.value" outputs="value:pErrR.value" uid="pErrR" uid_parent="pSr"/>
+    </ShiftReg>
+
+    <Structure _name="Event Structure" uid="ev" uid_parent="prod">
+      <Tunnel _id="In1" inputs="value:pQ.value" uid="evQ" uid_parent="ev"/>
+      <Tunnel _id="In2" inputs="value:pErrL.value" uid="evE" uid_parent="ev"/>
+      <Tunnel _id="In3" inputs="value:pUi.value" uid="evUi" uid_parent="ev"/>
+      <Tunnel _id="In4" inputs="value:pIn.value" uid="evIn" uid_parent="ev"/>
+      <Tunnel _id="In5" inputs="value:pMn.value" uid="evMn" uid_parent="ev"/>
+      <Tunnel _id="In6" inputs="value:pCs.value" uid="evCs" uid_parent="ev"/>
+      <Tunnel _id="In7" inputs="value:pReg.value" uid="evReg" uid_parent="ev"/>
+
+      <CaseFrame selector=" &lt;Display&gt;\3A User Event " label="Display: write the panel" uid="fD" uid_parent="ev">
+        <Tunnel _id="In1" outputs="value:" uid="fDq" uid_parent="fD"/>
+        <Tunnel _id="In2" outputs="value:fDe.value" uid="fDe" uid_parent="fD"/>
+        <Tunnel _id="In3" outputs="value:fDui.value" uid="fDui" uid_parent="fD"/>
+        <Tunnel _id="In4" outputs="value:fDin.value" uid="fDin" uid_parent="fD"/>
+        <Tunnel _id="In5" outputs="value:fDmn.value" uid="fDmn" uid_parent="fD"/>
+        <Tunnel _id="In6" outputs="value:fDcs.value" uid="fDcs" uid_parent="fD"/>
+        <Tunnel _id="In7" outputs="value:" uid="fDreg" uid_parent="fD"/>
+        <Node _name="Event Data Node" fields="Source,Display,Time" outputs="Source:,Display:edD.Display,Time:" uid="edD" uid_parent="fD"/>
+        <Node _name="Unbundle By Name" fields="Message,Left Menu,Right Menu,Stop" inputs="input cluster:edD.Display" outputs="Message:ubD.Message,Left Menu:ubD.Left Menu,Right Menu:ubD.Right Menu,Stop:ubD.Stop" uid="ubD" uid_parent="fD"/>
+        <Indicator _name="ATM Messages" type="string" value="" inputs="value:ubD.Message" uid="iMsg" uid_parent="fD" description="Message of the ATM to the customer."/>
+        <Indicator _name="Left Menu" type="cluster{string.RFS String,string.RFS String 2,string.RFS String 3}" value="[,,]" inputs="value:ubD.Left Menu" uid="iLm" uid_parent="fD" description="Texts beside the left buttons."/>
+        <Indicator _name="Right Menu" type="cluster{string.RFS String,string.RFS String 2,string.RFS String 3}" value="[,,]" inputs="value:ubD.Right Menu" uid="iRm" uid_parent="fD" description="Texts beside the right buttons."/>
+        <Call target="Update ATM Panel.vi" inputs="Display:edD.Display,Input Controls:fDin.value,Menu Controls:fDmn.value,Card Simulator:fDcs.value,User Input:fDui.value,error in:fDe.value" outputs="error out:uap.error out" uid="uap" uid_parent="fD"/>
+        <Tunnel _id="Out1" inputs="value:uap.error out" uid="fDo1" uid_parent="fD"/>
+        <Tunnel _id="Out2" inputs="value:ubD.Stop" uid="fDo2" uid_parent="fD"/>
+      </CaseFrame>
+
+      <CaseFrame selector=" &quot;Card Simulator&quot;\3A Value Change " label="Card inserted (TRUE only)" uid="fC" uid_parent="ev">
+        <Tunnel _id="In1" outputs="value:fCq.value" uid="fCq" uid_parent="fC"/>
+        <Tunnel _id="In2" outputs="value:fCe.value" uid="fCe" uid_parent="fC"/>
+        <Tunnel _id="In3" outputs="value:" uid="fCui" uid_parent="fC"/>
+        <Tunnel _id="In4" outputs="value:" uid="fCin" uid_parent="fC"/>
+        <Tunnel _id="In5" outputs="value:" uid="fCmn" uid_parent="fC"/>
+        <Tunnel _id="In6" outputs="value:" uid="fCcs" uid_parent="fC"/>
+        <Tunnel _id="In7" outputs="value:" uid="fCreg" uid_parent="fC"/>
+        <Control _name="Card Simulator" type="bool" value="false" outputs="value:cCard.value" uid="cCard" uid_parent="fC" description="Simulates inserting the card."/>
+        <Structure _name="Case Structure" selectin="cCard.value" uid="kC" uid_parent="fC">
+          <Tunnel _id="In1" inputs="value:fCq.value" uid="kCq" uid_parent="kC"/>
+          <Tunnel _id="In2" inputs="value:fCe.value" uid="kCe" uid_parent="kC"/>
+          <CaseFrame selector="True" selectout="" label="Send Card Inserted" uid="kCt" uid_parent="kC">
+            <Tunnel _id="In1" outputs="value:kCtq.value" uid="kCtq" uid_parent="kCt"/>
+            <Tunnel _id="In2" outputs="value:kCte.value" uid="kCte" uid_parent="kCt"/>
+            <Constant _name="Command" type="string" value="Card Inserted" outputs="value:cmdCard.value" uid="cmdCard" uid_parent="kCt"/>
+            <Call target="Enqueue ATM Command.vi" inputs="Queue:kCtq.value,Command:cmdCard.value,Data:,error in:kCte.value" outputs="Queue out:,error out:eqCard.error out" uid="eqCard" uid_parent="kCt"/>
+            <Tunnel _id="Out1" inputs="value:eqCard.error out" uid="kCto" uid_parent="kCt"/>
+          </CaseFrame>
+          <CaseFrame selector="False" selectout="" label="Card removed: nothing" uid="kCf" uid_parent="kC">
+            <Tunnel _id="In1" outputs="value:" uid="kCfq" uid_parent="kCf"/>
+            <Tunnel _id="In2" outputs="value:kCfe.value" uid="kCfe" uid_parent="kCf"/>
+            <Tunnel _id="Out1" inputs="value:kCfe.value" uid="kCfo" uid_parent="kCf"/>
+          </CaseFrame>
+          <Tunnel _id="Out1" outputs="value:kCo.value" uid="kCo" uid_parent="kC"/>
+        </Structure>
+        <Constant _name="stop" type="bool" value="false" outputs="value:fCs.value" uid="fCs" uid_parent="fC"/>
+        <Tunnel _id="Out1" inputs="value:kCo.value" uid="fCo1" uid_parent="fC"/>
+        <Tunnel _id="Out2" inputs="value:fCs.value" uid="fCo2" uid_parent="fC"/>
+      </CaseFrame>
+
+      <CaseFrame selector=" &quot;Enter&quot;\3A Value Change " label="Enter: send the User Input" uid="fE" uid_parent="ev">
+        <Tunnel _id="In1" outputs="value:fEq.value" uid="fEq" uid_parent="fE"/>
+        <Tunnel _id="In2" outputs="value:fEe.value" uid="fEe" uid_parent="fE"/>
+        <Tunnel _id="In3" outputs="value:" uid="fEui" uid_parent="fE"/>
+        <Tunnel _id="In4" outputs="value:" uid="fEin" uid_parent="fE"/>
+        <Tunnel _id="In5" outputs="value:" uid="fEmn" uid_parent="fE"/>
+        <Tunnel _id="In6" outputs="value:" uid="fEcs" uid_parent="fE"/>
+        <Tunnel _id="In7" outputs="value:" uid="fEreg" uid_parent="fE"/>
+        <Control _name="Enter" type="bool" style="latchWhenReleased" value="false" outputs="value:cEnter.value" uid="cEnter" uid_parent="fE" description="Confirms the User Input."/>
+        <Control _name="User Input" type="string" value="" outputs="value:cUi.value" uid="cUi" uid_parent="fE" description="Account number or amount typed by the customer."/>
+        <Structure _name="Case Structure" selectin="cEnter.value" uid="kE" uid_parent="fE">
+          <Tunnel _id="In1" inputs="value:fEq.value" uid="kEq" uid_parent="kE"/>
+          <Tunnel _id="In2" inputs="value:fEe.value" uid="kEe" uid_parent="kE"/>
+          <Tunnel _id="In3" inputs="value:cUi.value" uid="kEui" uid_parent="kE"/>
+          <CaseFrame selector="True" selectout="" label="Send Enter with the input" uid="kEt" uid_parent="kE">
+            <Tunnel _id="In1" outputs="value:kEtq.value" uid="kEtq" uid_parent="kEt"/>
+            <Tunnel _id="In2" outputs="value:kEte.value" uid="kEte" uid_parent="kEt"/>
+            <Tunnel _id="In3" outputs="value:kEtui.value" uid="kEtui" uid_parent="kEt"/>
+            <Constant _name="Command" type="string" value="Enter" outputs="value:cmdEnter.value" uid="cmdEnter" uid_parent="kEt"/>
+            <Call target="Enqueue ATM Command.vi" inputs="Queue:kEtq.value,Command:cmdEnter.value,Data:kEtui.value,error in:kEte.value" outputs="Queue out:,error out:eqEnter.error out" uid="eqEnter" uid_parent="kEt"/>
+            <Tunnel _id="Out1" inputs="value:eqEnter.error out" uid="kEto" uid_parent="kEt"/>
+          </CaseFrame>
+          <CaseFrame selector="False" selectout="" label="Released: nothing" uid="kEf" uid_parent="kE">
+            <Tunnel _id="In1" outputs="value:" uid="kEfq" uid_parent="kEf"/>
+            <Tunnel _id="In2" outputs="value:kEfe.value" uid="kEfe" uid_parent="kEf"/>
+            <Tunnel _id="In3" outputs="value:" uid="kEfui" uid_parent="kEf"/>
+            <Tunnel _id="Out1" inputs="value:kEfe.value" uid="kEfo" uid_parent="kEf"/>
+          </CaseFrame>
+          <Tunnel _id="Out1" outputs="value:kEo.value" uid="kEo" uid_parent="kE"/>
+        </Structure>
+        <Constant _name="stop" type="bool" value="false" outputs="value:fEs.value" uid="fEs" uid_parent="fE"/>
+        <Tunnel _id="Out1" inputs="value:kEo.value" uid="fEo1" uid_parent="fE"/>
+        <Tunnel _id="Out2" inputs="value:fEs.value" uid="fEo2" uid_parent="fE"/>
+      </CaseFrame>
+
+      <CaseFrame selector=" &quot;Left Buttons&quot;\3A Value Change " label="Left button: send its row" uid="fL" uid_parent="ev">
+        <Tunnel _id="In1" outputs="value:fLq.value" uid="fLq" uid_parent="fL"/>
+        <Tunnel _id="In2" outputs="value:fLe.value" uid="fLe" uid_parent="fL"/>
+        <Tunnel _id="In3" outputs="value:" uid="fLui" uid_parent="fL"/>
+        <Tunnel _id="In4" outputs="value:" uid="fLin" uid_parent="fL"/>
+        <Tunnel _id="In5" outputs="value:" uid="fLmn" uid_parent="fL"/>
+        <Tunnel _id="In6" outputs="value:" uid="fLcs" uid_parent="fL"/>
+        <Tunnel _id="In7" outputs="value:" uid="fLreg" uid_parent="fL"/>
+        <Control _name="Left Buttons" type="cluster{bool.Func Button,bool.Func Button 2,bool.Func Button 3}" value="[false,false,false]" outputs="value:cLb.value" uid="cLb" uid_parent="fL" description="Buttons beside the left menu."/>
+        <Call target="Get Pressed Button Row.vi" inputs="Buttons:cLb.value,error in:fLe.value" outputs="Row:gL.Row,error out:gL.error out" uid="gL" uid_parent="fL"/>
+        <Node _name="Number To Decimal String" inputs="number:gL.Row" outputs="decimal integer string:nL.decimal integer string" uid="nL" uid_parent="fL"/>
+        <Structure _name="Case Structure" selectin="gL.Row" uid="kL" uid_parent="fL">
+          <Tunnel _id="In1" inputs="value:fLq.value" uid="kLq" uid_parent="kL"/>
+          <Tunnel _id="In2" inputs="value:gL.error out" uid="kLe" uid_parent="kL"/>
+          <Tunnel _id="In3" inputs="value:nL.decimal integer string" uid="kLr" uid_parent="kL"/>
+          <CaseFrame selector="-1" selectout="" label="No row pressed: nothing" uid="kLf" uid_parent="kL">
+            <Tunnel _id="In1" outputs="value:" uid="kLfq" uid_parent="kLf"/>
+            <Tunnel _id="In2" outputs="value:kLfe.value" uid="kLfe" uid_parent="kLf"/>
+            <Tunnel _id="In3" outputs="value:" uid="kLfr" uid_parent="kLf"/>
+            <Tunnel _id="Out1" inputs="value:kLfe.value" uid="kLfo" uid_parent="kLf"/>
+          </CaseFrame>
+          <CaseFrame selector="Default" selectout="" label="Send Left Button with the row" uid="kLt" uid_parent="kL">
+            <Tunnel _id="In1" outputs="value:kLtq.value" uid="kLtq" uid_parent="kLt"/>
+            <Tunnel _id="In2" outputs="value:kLte.value" uid="kLte" uid_parent="kLt"/>
+            <Tunnel _id="In3" outputs="value:kLtr.value" uid="kLtr" uid_parent="kLt"/>
+            <Constant _name="Command" type="string" value="Left Button" outputs="value:cmdL.value" uid="cmdL" uid_parent="kLt"/>
+            <Call target="Enqueue ATM Command.vi" inputs="Queue:kLtq.value,Command:cmdL.value,Data:kLtr.value,error in:kLte.value" outputs="Queue out:,error out:eqL.error out" uid="eqL" uid_parent="kLt"/>
+            <Tunnel _id="Out1" inputs="value:eqL.error out" uid="kLto" uid_parent="kLt"/>
+          </CaseFrame>
+          <Tunnel _id="Out1" outputs="value:kLo.value" uid="kLo" uid_parent="kL"/>
+        </Structure>
+        <Constant _name="stop" type="bool" value="false" outputs="value:fLs.value" uid="fLs" uid_parent="fL"/>
+        <Tunnel _id="Out1" inputs="value:kLo.value" uid="fLo1" uid_parent="fL"/>
+        <Tunnel _id="Out2" inputs="value:fLs.value" uid="fLo2" uid_parent="fL"/>
+      </CaseFrame>
+
+      <CaseFrame selector=" &quot;Right Buttons&quot;\3A Value Change " label="Right button: send its row" uid="fR" uid_parent="ev">
+        <Tunnel _id="In1" outputs="value:fRq.value" uid="fRq" uid_parent="fR"/>
+        <Tunnel _id="In2" outputs="value:fRe.value" uid="fRe" uid_parent="fR"/>
+        <Tunnel _id="In3" outputs="value:" uid="fRui" uid_parent="fR"/>
+        <Tunnel _id="In4" outputs="value:" uid="fRin" uid_parent="fR"/>
+        <Tunnel _id="In5" outputs="value:" uid="fRmn" uid_parent="fR"/>
+        <Tunnel _id="In6" outputs="value:" uid="fRcs" uid_parent="fR"/>
+        <Tunnel _id="In7" outputs="value:" uid="fRreg" uid_parent="fR"/>
+        <Control _name="Right Buttons" type="cluster{bool.Func Button,bool.Func Button 2,bool.Func Button 3}" value="[false,false,false]" outputs="value:cRb.value" uid="cRb" uid_parent="fR" description="Buttons beside the right menu."/>
+        <Call target="Get Pressed Button Row.vi" inputs="Buttons:cRb.value,error in:fRe.value" outputs="Row:gR.Row,error out:gR.error out" uid="gR" uid_parent="fR"/>
+        <Node _name="Number To Decimal String" inputs="number:gR.Row" outputs="decimal integer string:nR.decimal integer string" uid="nR" uid_parent="fR"/>
+        <Structure _name="Case Structure" selectin="gR.Row" uid="kR" uid_parent="fR">
+          <Tunnel _id="In1" inputs="value:fRq.value" uid="kRq" uid_parent="kR"/>
+          <Tunnel _id="In2" inputs="value:gR.error out" uid="kRe" uid_parent="kR"/>
+          <Tunnel _id="In3" inputs="value:nR.decimal integer string" uid="kRr" uid_parent="kR"/>
+          <CaseFrame selector="-1" selectout="" label="No row pressed: nothing" uid="kRf" uid_parent="kR">
+            <Tunnel _id="In1" outputs="value:" uid="kRfq" uid_parent="kRf"/>
+            <Tunnel _id="In2" outputs="value:kRfe.value" uid="kRfe" uid_parent="kRf"/>
+            <Tunnel _id="In3" outputs="value:" uid="kRfr" uid_parent="kRf"/>
+            <Tunnel _id="Out1" inputs="value:kRfe.value" uid="kRfo" uid_parent="kRf"/>
+          </CaseFrame>
+          <CaseFrame selector="Default" selectout="" label="Send Right Button with the row" uid="kRt" uid_parent="kR">
+            <Tunnel _id="In1" outputs="value:kRtq.value" uid="kRtq" uid_parent="kRt"/>
+            <Tunnel _id="In2" outputs="value:kRte.value" uid="kRte" uid_parent="kRt"/>
+            <Tunnel _id="In3" outputs="value:kRtr.value" uid="kRtr" uid_parent="kRt"/>
+            <Constant _name="Command" type="string" value="Right Button" outputs="value:cmdR.value" uid="cmdR" uid_parent="kRt"/>
+            <Call target="Enqueue ATM Command.vi" inputs="Queue:kRtq.value,Command:cmdR.value,Data:kRtr.value,error in:kRte.value" outputs="Queue out:,error out:eqR.error out" uid="eqR" uid_parent="kRt"/>
+            <Tunnel _id="Out1" inputs="value:eqR.error out" uid="kRto" uid_parent="kRt"/>
+          </CaseFrame>
+          <Tunnel _id="Out1" outputs="value:kRo.value" uid="kRo" uid_parent="kR"/>
+        </Structure>
+        <Constant _name="stop" type="bool" value="false" outputs="value:fRs.value" uid="fRs" uid_parent="fR"/>
+        <Tunnel _id="Out1" inputs="value:kRo.value" uid="fRo1" uid_parent="fR"/>
+        <Tunnel _id="Out2" inputs="value:fRs.value" uid="fRo2" uid_parent="fR"/>
+      </CaseFrame>
+
+      <CaseFrame selector=" &quot;User Input&quot;\3A Value Change " label="Typing: send Activity" uid="fU" uid_parent="ev">
+        <Tunnel _id="In1" outputs="value:fUq.value" uid="fUq" uid_parent="fU"/>
+        <Tunnel _id="In2" outputs="value:fUe.value" uid="fUe" uid_parent="fU"/>
+        <Tunnel _id="In3" outputs="value:" uid="fUui" uid_parent="fU"/>
+        <Tunnel _id="In4" outputs="value:" uid="fUin" uid_parent="fU"/>
+        <Tunnel _id="In5" outputs="value:" uid="fUmn" uid_parent="fU"/>
+        <Tunnel _id="In6" outputs="value:" uid="fUcs" uid_parent="fU"/>
+        <Tunnel _id="In7" outputs="value:" uid="fUreg" uid_parent="fU"/>
+        <Constant _name="Command" type="string" value="Activity" outputs="value:cmdA.value" uid="cmdA" uid_parent="fU"/>
+        <Call target="Enqueue ATM Command.vi" inputs="Queue:fUq.value,Command:cmdA.value,Data:,error in:fUe.value" outputs="Queue out:,error out:eqA.error out" uid="eqA" uid_parent="fU"/>
+        <Constant _name="stop" type="bool" value="false" outputs="value:fUs.value" uid="fUs" uid_parent="fU"/>
+        <Tunnel _id="Out1" inputs="value:eqA.error out" uid="fUo1" uid_parent="fU"/>
+        <Tunnel _id="Out2" inputs="value:fUs.value" uid="fUo2" uid_parent="fU"/>
+      </CaseFrame>
+
+      <Tunnel _id="Out1" outputs="value:evErr.value" uid="evErr" uid_parent="ev"/>
+      <Tunnel _id="Out2" outputs="value:evStop.value" uid="evStop" uid_parent="ev"/>
+    </Structure>
+
+    <Node _name="Or" inputs="x:evStop.value,y:evErr.value" outputs="x .or. y?:pOr.x .or. y?" uid="pOr" uid_parent="prod"/>
+    <Condition inputs="value:pOr.x .or. y?" uid="pCond" uid_parent="prod" value="stop"/>
+    <Tunnel _id="Out1" inputs="value:pReg.value" outputs="value:pRegO.value" uid="pRegO" uid_parent="prod"/>
+  </Structure>
+
+  <Structure _name="While Loop" count="" label="Consumer: one command, one Display" uid="cons" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:oq.queue out" outputs="value:cQ.value" uid="cQ" uid_parent="cons"/>
+    <Tunnel _id="In2" inputs="value:cue.user event" outputs="value:cUe.value" uid="cUe" uid_parent="cons"/>
+    <ShiftReg uid="cSrS" uid_parent="cons">
+      <Left inputs="value:sInit.ATM Session out" outputs="value:cSL.value" uid="cSL" uid_parent="cSrS"/>
+      <Right inputs="value:gd.ATM Session out" outputs="value:cSR.value" uid="cSR" uid_parent="cSrS"/>
+    </ShiftReg>
+    <ShiftReg uid="cSrT" uid_parent="cons">
+      <Left inputs="value:to0.value" outputs="value:cTL.value" uid="cTL" uid_parent="cSrT"/>
+      <Right inputs="value:ubC.Timeout ms" outputs="value:cTR.value" uid="cTR" uid_parent="cSrT"/>
+    </ShiftReg>
+    <ShiftReg uid="cSrE" uid_parent="cons">
+      <Left inputs="value:sInit.error out" outputs="value:cEL.value" uid="cEL" uid_parent="cSrE"/>
+      <Right inputs="value:gue.error out" outputs="value:cER.value" uid="cER" uid_parent="cSrE"/>
+    </ShiftReg>
+    <Call target="Dequeue ATM Command.vi" inputs="Queue:cQ.value,Timeout ms:cTL.value,error in:cEL.value" outputs="Queue out:dq.Queue out,Command:dq.Command,error out:dq.error out" uid="dq" uid_parent="cons"/>
+    <Call target="ATM Session.lvclass\3AHandle ATM Command.vi" inputs="ATM Session in:cSL.value,Command:dq.Command,error in:dq.error out" outputs="ATM Session out:hc.ATM Session out,error out:hc.error out" uid="hc" uid_parent="cons"/>
+    <Call target="ATM Session.lvclass\3AGet Display.vi" inputs="ATM Session in:hc.ATM Session out,error in:hc.error out" outputs="ATM Session out:gd.ATM Session out,Display:gd.Display,error out:gd.error out" uid="gd" uid_parent="cons"/>
+    <Node _name="Unbundle By Name" fields="Stop,Timeout ms" inputs="input cluster:gd.Display" outputs="Stop:ubC.Stop,Timeout ms:ubC.Timeout ms" uid="ubC" uid_parent="cons"/>
+    <Constant _name="Display Event Data" type="cluster{cluster{string.Message,cluster{string.RFS String,string.RFS String 2,string.RFS String 3}.Left Menu,cluster{string.RFS String,string.RFS String 2,string.RFS String 3}.Right Menu,bool.Card Inserted,bool.Input Enabled,bool.Menus Enabled,bool.Focus Input,bool.Clear Input,bool.Stop,int32.Timeout ms}.Display}" value="[[,[,,],[,,],false,false,false,false,false,false,0]]" outputs="value:ueData.value" uid="ueData" uid_parent="cons"/>
+    <Node _name="Bundle By Name" fields="Display" inputs="Display:gd.Display,input cluster:ueData.value" outputs="output cluster:bD.output cluster" uid="bD" uid_parent="cons"/>
+    <Node _name="Generate User Event" inputs="user event:cUe.value,event data cluster:bD.output cluster,error in:gd.error out,priority (normal):" outputs="user event out:,error out:gue.error out" uid="gue" uid_parent="cons"/>
+    <Node _name="Or" inputs="x:ubC.Stop,y:gd.error out" outputs="x .or. y?:cOr.x .or. y?" uid="cOr" uid_parent="cons"/>
+    <Condition inputs="value:cOr.x .or. y?" uid="cCond" uid_parent="cons" value="stop"/>
+    <Tunnel _id="Out1" inputs="value:dq.Queue out" outputs="value:cQo.value" uid="cQo" uid_parent="cons"/>
+    <Tunnel _id="Out2" inputs="value:cUe.value" outputs="value:cUeo.value" uid="cUeo" uid_parent="cons"/>
+  </Structure>
+
+  <Node _name="Release Queue" inputs="queue:cQo.value,error in (no error):cER.value" outputs="error out:rq.error out" uid="rq" uid_parent="root"/>
+  <Node _name="Unregister For Events" inputs="event registration refnum:pRegO.value,error in:pErrR.value" outputs="error out:ur.error out" uid="ur" uid_parent="root"/>
+  <Node _name="Destroy User Event" inputs="user event:cUeo.value,error in:ur.error out" outputs="error out:du.error out" uid="du" uid_parent="root"/>
+  <Node _name="Merge Errors" inputs="error in:rq.error out,error in:du.error out" outputs="error out:me.error out" uid="me" uid_parent="root"/>
+  <Call target="Simple Error Handler.vi" inputs="error in (no error):me.error out,error code (no error\3A0):,error source (&quot; &quot;):,type of dialog (OK msg\3A1):" outputs="message:,source out:,error?:,code out:,error out:" uid="seh" uid_parent="root"/>
+</VI>

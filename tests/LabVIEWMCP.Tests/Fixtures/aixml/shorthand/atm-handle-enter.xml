@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="ATM Session.lvclass\3AHandle Enter.vi"
+    description="The Enter key. Mode Account: the account number in User Input is looked up - found shows the Main menu (Mode Menu), not found asks again. Mode Deposit or Withdraw: User Input is the amount (decimal point) - a positive amount is applied to the account and reported, a withdrawal beyond the balance fails with its message, both return to Mode Menu; no positive number shows the prompt again and writes nothing. Other modes: nothing changes.">
+  <Control _name="ATM Session in" type="ref{UDClassInst}" class="ATM Session.lvclass" conIdx="11" connection="required" description="The session." outputs="value:sin.value" uid="sin" uid_parent="root" value=""/>
+  <Control _name="User Input" type="string" conIdx="10" connection="required" description="The text the user typed: an account number or an amount." outputs="value:ui.value" uid="ui" uid_parent="root" value=""/>
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" conIdx="8" connection="required" description="Error from earlier code." outputs="value:ein.value" uid="ein" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="What Enter means depends on the Mode" uid="lbl" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="Mode,Account Store,Account Number" inputs="input cluster:sin.value"
+        outputs="Mode:ub.Mode,Account Store:ub.Account Store,Account Number:ub.Account Number" uid="ub" uid_parent="root"/>
+  <Structure _name="Case Structure" selectin="ub.Mode" uid="cs" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:sin.value" uid="ci1" uid_parent="cs"/>
+    <Tunnel _id="In2" inputs="value:ui.value" uid="ci2" uid_parent="cs"/>
+    <Tunnel _id="In3" inputs="value:ein.value" uid="ci3" uid_parent="cs"/>
+    <Tunnel _id="In4" inputs="value:ub.Account Store" uid="ci4" uid_parent="cs"/>
+    <Tunnel _id="In5" inputs="value:ub.Account Number" uid="ci5" uid_parent="cs"/>
+    <Tunnel _id="In6" inputs="value:ub.Mode" uid="ci6" uid_parent="cs"/>
+
+    <CaseFrame label="Verify the account number" selector="&quot;Account&quot;" selectout="" uid="fa" uid_parent="cs">
+      <Tunnel _id="In1" outputs="value:fa1.value" uid="fa1" uid_parent="fa"/>
+      <Tunnel _id="In2" outputs="value:fa2.value" uid="fa2" uid_parent="fa"/>
+      <Tunnel _id="In3" outputs="value:fa3.value" uid="fa3" uid_parent="fa"/>
+      <Tunnel _id="In4" outputs="value:fa4.value" uid="fa4" uid_parent="fa"/>
+      <Tunnel _id="In5" outputs="value:" uid="fa5" uid_parent="fa"/>
+      <Tunnel _id="In6" outputs="value:" uid="fa6" uid_parent="fa"/>
+      <Call target="Account Store.lvclass\3AFind Account.vi"
+            inputs="Account Store in:fa4.value,Account Number:fa2.value,error in:fa3.value"
+            outputs="Account Store out:find.Account Store out,Found:find.Found,Account:find.Account,error out:find.error out" uid="find" uid_parent="fa"/>
+      <Node _name="Unbundle By Name" fields="First Name,Last Name" inputs="input cluster:find.Account"
+            outputs="First Name:acc.First Name,Last Name:acc.Last Name" uid="acc" uid_parent="fa"/>
+      <Constant _name="main head" type="string" outputs="value:mh.value" uid="mh" uid_parent="fa" value="Welcome to Acme Bank&#10;"/>
+      <Constant _name="space" type="string" outputs="value:sp.value" uid="sp" uid_parent="fa" value=" "/>
+      <Constant _name="main tail" type="string" outputs="value:mt.value" uid="mt" uid_parent="fa" value="&#10;Please select transaction&#10;by using the buttons."/>
+      <Node _name="Concatenate Strings" inputs="string:mh.value,string:acc.First Name,string:sp.value,string:acc.Last Name,string:mt.value"
+            outputs="concatenated string:cat.concatenated string" uid="cat" uid_parent="fa"/>
+      <Constant _name="Menu Main" type="string" outputs="value:mm.value" uid="mm" uid_parent="fa" value="Main"/>
+      <Constant _name="Mode Menu" type="string" outputs="value:mdm.value" uid="mdm" uid_parent="fa" value="Menu"/>
+      <Constant _name="Mode Account" type="string" outputs="value:mda.value" uid="mda" uid_parent="fa" value="Account"/>
+      <Constant _name="on" type="bool" outputs="value:on.value" uid="on" uid_parent="fa" value="true"/>
+      <Constant _name="Verification Failed" type="string" outputs="value:vf.value" uid="vf" uid_parent="fa" value="Account Information Incorrect&#10;Please Re-Enter Account Number.&#10;Press Enter (E) when done"/>
+      <Node _name="Bundle By Name" fields="Account Store,Account Number,First Name,Last Name,Menu,Menus Enabled,Message,Mode,Clear Input"
+            inputs="Account Store:find.Account Store out,Account Number:fa2.value,First Name:acc.First Name,Last Name:acc.Last Name,Menu:mm.value,Menus Enabled:on.value,Message:cat.concatenated string,Mode:mdm.value,Clear Input:on.value,input cluster:fa1.value"
+            outputs="output cluster:bf.output cluster" uid="bf" uid_parent="fa"/>
+      <Node _name="Bundle By Name" fields="Account Store,Message,Mode,Focus Input,Clear Input"
+            inputs="Account Store:find.Account Store out,Message:vf.value,Mode:mda.value,Focus Input:on.value,Clear Input:on.value,input cluster:fa1.value"
+            outputs="output cluster:bn.output cluster" uid="bn" uid_parent="fa"/>
+      <Node _name="Select" inputs="t:bf.output cluster,s:find.Found,f:bn.output cluster" outputs="s? t\3Af:sf.s? t\3Af" uid="sf" uid_parent="fa"/>
+      <Tunnel _id="Out1" inputs="value:sf.s? t\3Af" uid="fao1" uid_parent="fa"/>
+      <Tunnel _id="Out2" inputs="value:find.error out" uid="fao2" uid_parent="fa"/>
+    </CaseFrame>
+
+    <CaseFrame label="Apply the amount" selector="&quot;Deposit&quot;,&quot;Withdraw&quot;" selectout="" uid="fd" uid_parent="cs">
+      <Tunnel _id="In1" outputs="value:fd1.value" uid="fd1" uid_parent="fd"/>
+      <Tunnel _id="In2" outputs="value:fd2.value" uid="fd2" uid_parent="fd"/>
+      <Tunnel _id="In3" outputs="value:fd3.value" uid="fd3" uid_parent="fd"/>
+      <Tunnel _id="In4" outputs="value:fd4.value" uid="fd4" uid_parent="fd"/>
+      <Tunnel _id="In5" outputs="value:fd5.value" uid="fd5" uid_parent="fd"/>
+      <Tunnel _id="In6" outputs="value:fd6.value" uid="fd6" uid_parent="fd"/>
+      <Constant _name="use system decimal point (T)" type="bool" outputs="value:dp.value" uid="dp" uid_parent="fd" value="false"/>
+      <Node _name="Fract/Exp String To Number" inputs="string:fd2.value,offset:,default (0 dbl):,use system decimal point (T):dp.value"
+            outputs="offset past number:,number:num.number" uid="num" uid_parent="fd"/>
+      <Node _name="Greater Than 0?" inputs="x:num.number" outputs="x &gt; 0?:pos.x &gt; 0?" uid="pos" uid_parent="fd"/>
+      <Constant _name="Withdraw" type="string" outputs="value:wd.value" uid="wd" uid_parent="fd" value="Withdraw"/>
+      <Node _name="Equal?" inputs="x:fd6.value,y:wd.value" outputs="x = y?:isw.x = y?" uid="isw" uid_parent="fd"/>
+      <Structure _name="Case Structure" selectin="pos.x &gt; 0?" uid="ic" uid_parent="fd">
+        <Tunnel _id="In1" inputs="value:num.number" uid="ii1" uid_parent="ic"/>
+        <Tunnel _id="In2" inputs="value:isw.x = y?" uid="ii2" uid_parent="ic"/>
+        <Tunnel _id="In3" inputs="value:fd4.value" uid="ii3" uid_parent="ic"/>
+        <Tunnel _id="In4" inputs="value:fd5.value" uid="ii4" uid_parent="ic"/>
+        <Tunnel _id="In5" inputs="value:fd3.value" uid="ii5" uid_parent="ic"/>
+        <Tunnel _id="In6" inputs="value:fd6.value" uid="ii6" uid_parent="ic"/>
+        <CaseFrame label="Positive amount: apply it" selector="True" selectout="" uid="it" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:it1.value" uid="it1" uid_parent="it"/>
+          <Tunnel _id="In2" outputs="value:it2.value" uid="it2" uid_parent="it"/>
+          <Tunnel _id="In3" outputs="value:it3.value" uid="it3" uid_parent="it"/>
+          <Tunnel _id="In4" outputs="value:it4.value" uid="it4" uid_parent="it"/>
+          <Tunnel _id="In5" outputs="value:it5.value" uid="it5" uid_parent="it"/>
+          <Tunnel _id="In6" outputs="value:" uid="it6" uid_parent="it"/>
+          <Node _name="Negate" inputs="x:it1.value" outputs="-x:neg.-x" uid="neg" uid_parent="it"/>
+          <Node _name="Select" inputs="t:neg.-x,s:it2.value,f:it1.value" outputs="s? t\3Af:sgn.s? t\3Af" uid="sgn" uid_parent="it"/>
+          <Call target="Account Store.lvclass\3AApply Amount.vi"
+                inputs="Account Store in:it3.value,Account Number:it4.value,Amount:sgn.s? t\3Af,error in:it5.value"
+                outputs="Account Store out:app.Account Store out,Applied:app.Applied,New Balance:,error out:app.error out" uid="app" uid_parent="it"/>
+          <Constant _name="amount format" type="string" outputs="value:af.value" uid="af" uid_parent="it" value="%.;$%.2f"/>
+          <Node _name="Format Into String" inputs="initial string:,error in:,input 1:it1.value,format string:af.value"
+                outputs="resulting string:fmt.resulting string,error out:" uid="fmt" uid_parent="it"/>
+          <Constant _name="withdrawn" type="string" outputs="value:sw.value" uid="sw" uid_parent="it" value=" Withdrawn"/>
+          <Constant _name="deposited" type="string" outputs="value:sd.value" uid="sd" uid_parent="it" value=" Deposited"/>
+          <Node _name="Select" inputs="t:sw.value,s:it2.value,f:sd.value" outputs="s? t\3Af:suf.s? t\3Af" uid="suf" uid_parent="it"/>
+          <Node _name="Concatenate Strings" inputs="string:fmt.resulting string,string:suf.s? t\3Af"
+                outputs="concatenated string:okm.concatenated string" uid="okm" uid_parent="it"/>
+          <Constant _name="Withdrawal Failed" type="string" outputs="value:wf.value" uid="wf" uid_parent="it" value="Insufficient funds in account&#10;Please check your balance and try again"/>
+          <Node _name="Select" inputs="t:okm.concatenated string,s:app.Applied,f:wf.value" outputs="s? t\3Af:msg.s? t\3Af" uid="msg" uid_parent="it"/>
+          <Constant _name="Mode Menu" type="string" outputs="value:tmm.value" uid="tmm" uid_parent="it" value="Menu"/>
+          <Constant _name="no focus" type="bool" outputs="value:nf.value" uid="nf" uid_parent="it" value="false"/>
+          <Tunnel _id="Out1" inputs="value:app.Account Store out" uid="ito1" uid_parent="it"/>
+          <Tunnel _id="Out2" inputs="value:msg.s? t\3Af" uid="ito2" uid_parent="it"/>
+          <Tunnel _id="Out3" inputs="value:tmm.value" uid="ito3" uid_parent="it"/>
+          <Tunnel _id="Out4" inputs="value:nf.value" uid="ito4" uid_parent="it"/>
+          <Tunnel _id="Out5" inputs="value:app.error out" uid="ito5" uid_parent="it"/>
+        </CaseFrame>
+        <CaseFrame label="No positive number: prompt again" selector="False" selectout="" uid="if" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:" uid="if1" uid_parent="if"/>
+          <Tunnel _id="In2" outputs="value:if2.value" uid="if2" uid_parent="if"/>
+          <Tunnel _id="In3" outputs="value:if3.value" uid="if3" uid_parent="if"/>
+          <Tunnel _id="In4" outputs="value:" uid="if4" uid_parent="if"/>
+          <Tunnel _id="In5" outputs="value:if5.value" uid="if5" uid_parent="if"/>
+          <Tunnel _id="In6" outputs="value:if6.value" uid="if6" uid_parent="if"/>
+          <Constant _name="Withdrawal" type="string" outputs="value:pw.value" uid="pw" uid_parent="if" value="Please enter amount to withdraw and&#10;press Enter (E) when done"/>
+          <Constant _name="Deposit" type="string" outputs="value:pd.value" uid="pd" uid_parent="if" value="Please enter amount to deposit and&#10;press Enter (E) when done"/>
+          <Node _name="Select" inputs="t:pw.value,s:if2.value,f:pd.value" outputs="s? t\3Af:pm.s? t\3Af" uid="pm" uid_parent="if"/>
+          <Constant _name="focus" type="bool" outputs="value:fo.value" uid="fo" uid_parent="if" value="true"/>
+          <Tunnel _id="Out1" inputs="value:if3.value" uid="ifo1" uid_parent="if"/>
+          <Tunnel _id="Out2" inputs="value:pm.s? t\3Af" uid="ifo2" uid_parent="if"/>
+          <Tunnel _id="Out3" inputs="value:if6.value" uid="ifo3" uid_parent="if"/>
+          <Tunnel _id="Out4" inputs="value:fo.value" uid="ifo4" uid_parent="if"/>
+          <Tunnel _id="Out5" inputs="value:if5.value" uid="ifo5" uid_parent="if"/>
+        </CaseFrame>
+        <Tunnel _id="Out1" outputs="value:io1.value" uid="io1" uid_parent="ic"/>
+        <Tunnel _id="Out2" outputs="value:io2.value" uid="io2" uid_parent="ic"/>
+        <Tunnel _id="Out3" outputs="value:io3.value" uid="io3" uid_parent="ic"/>
+        <Tunnel _id="Out4" outputs="value:io4.value" uid="io4" uid_parent="ic"/>
+        <Tunnel _id="Out5" outputs="value:io5.value" uid="io5" uid_parent="ic"/>
+      </Structure>
+      <Constant _name="clear" type="bool" outputs="value:cl.value" uid="cl" uid_parent="fd" value="true"/>
+      <Node _name="Bundle By Name" fields="Account Store,Message,Mode,Focus Input,Clear Input"
+            inputs="Account Store:io1.value,Message:io2.value,Mode:io3.value,Focus Input:io4.value,Clear Input:cl.value,input cluster:fd1.value"
+            outputs="output cluster:bd.output cluster" uid="bd" uid_parent="fd"/>
+      <Tunnel _id="Out1" inputs="value:bd.output cluster" uid="fdo1" uid_parent="fd"/>
+      <Tunnel _id="Out2" inputs="value:io5.value" uid="fdo2" uid_parent="fd"/>
+    </CaseFrame>
+
+    <CaseFrame label="Other modes: nothing" selector="Default" selectout="" uid="fx" uid_parent="cs">
+      <Tunnel _id="In1" outputs="value:fx1.value" uid="fx1" uid_parent="fx"/>
+      <Tunnel _id="In2" outputs="value:" uid="fx2" uid_parent="fx"/>
+      <Tunnel _id="In3" outputs="value:fx3.value" uid="fx3" uid_parent="fx"/>
+      <Tunnel _id="In4" outputs="value:" uid="fx4" uid_parent="fx"/>
+      <Tunnel _id="In5" outputs="value:" uid="fx5" uid_parent="fx"/>
+      <Tunnel _id="In6" outputs="value:" uid="fx6" uid_parent="fx"/>
+      <Tunnel _id="Out1" inputs="value:fx1.value" uid="fxo1" uid_parent="fx"/>
+      <Tunnel _id="Out2" inputs="value:fx3.value" uid="fxo2" uid_parent="fx"/>
+    </CaseFrame>
+    <Tunnel _id="Out1" outputs="value:co1.value" uid="co1" uid_parent="cs"/>
+    <Tunnel _id="Out2" outputs="value:co2.value" uid="co2" uid_parent="cs"/>
+  </Structure>
+  <Indicator _name="ATM Session out" type="ref{UDClassInst}" class="ATM Session.lvclass" conIdx="3" connection="recommended" description="The session after Enter." inputs="value:co1.value" uid="sout" uid_parent="root" value=""/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" conIdx="0" connection="recommended" description="error in, or the error of the Account Store." inputs="value:co2.value" uid="eout" uid_parent="root" value="[false,0,]"/>
+</VI>

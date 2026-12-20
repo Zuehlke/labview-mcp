@@ -117,7 +117,8 @@ internal sealed class EventStructureTools(LvaiConnection connection)
                               "registers the events itself";
             return AixmlTools.WithBackend(Json.Document(answer), choice);
         }
-        return AixmlTools.WithBackend(await GenerateWithEventsGrpcAsync(aiXmlFilePath, viPath, verify,
+        return AixmlTools.WithBackend(await GenerateWithEventsGrpcAsync(
+            AixmlShorthand.ExpandedPath(aiXmlFilePath), viPath, verify,
             bundleDirectory, timeoutSeconds, ct), choice);
     }
 
