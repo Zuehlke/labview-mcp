@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="ATM Session.lvclass\3AHandle Menu Selection.vi"
+    description="A menu button: Side Left or Right, Row 0..2 of the current menu's items. Acts only in Mode Menu, Deposit or Withdraw. None: nothing; Balance Inquiry: the balance read from the file; Return Card and Terminate: Terminate Session; Deposit and Withdraw: their prompt and Mode; Fast Cash $50: withdraws 50 at once (or Insufficient funds) and stays in Mode Menu. A row without an item changes nothing.">
+  <Control _name="ATM Session in" type="ref{UDClassInst}" class="ATM Session.lvclass" conIdx="11" connection="required" description="The session." outputs="value:sin.value" uid="sin" uid_parent="root" value=""/>
+  <Control _name="Side" type="string" conIdx="10" connection="required" description="Left or Right: which column of buttons was pressed." outputs="value:side.value" uid="side" uid_parent="root" value=""/>
+  <Control _name="Row" type="int32" conIdx="9" connection="required" description="The pressed button's row, 0 (top) to 2." outputs="value:row.value" uid="row" uid_parent="root" value="0"/>
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" conIdx="8" connection="required" description="Error from earlier code." outputs="value:ein.value" uid="ein" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="The pressed item's text selects the action" uid="lbl" uid_parent="root"/>
+  <Node _name="Unbundle By Name" fields="Mode" inputs="input cluster:sin.value" outputs="Mode:ub.Mode" uid="ub" uid_parent="root"/>
+    <Call target="ATM Session.lvclass\3AGet Menu Items.vi"
+          inputs="ATM Session in:sin.value,error in:ein.value"
+          outputs="ATM Session out:gm.ATM Session out,Left Menu:gm.Left Menu,Right Menu:gm.Right Menu,error out:gm.error out" uid="gm" uid_parent="root"/>
+    <Node _name="Cluster To Array" inputs="cluster:gm.Left Menu" outputs="array:la.array" uid="la" uid_parent="root"/>
+    <Node _name="Cluster To Array" inputs="cluster:gm.Right Menu" outputs="array:ra.array" uid="ra" uid_parent="root"/>
+    <Constant _name="Left" type="string" outputs="value:lft.value" uid="lft" uid_parent="root" value="Left"/>
+    <Node _name="Equal?" inputs="x:side.value,y:lft.value" outputs="x = y?:isl.x = y?" uid="isl" uid_parent="root"/>
+    <Node _name="Select" inputs="t:la.array,s:isl.x = y?,f:ra.array" outputs="s? t\3Af:arr.s? t\3Af" uid="arr" uid_parent="root"/>
+    <Node _name="Index Array" inputs="array:arr.s? t\3Af,index:row.value" outputs="element:item.element" uid="item" uid_parent="root"/>
+    <Node _name="Unbundle By Name" fields="Account Store,Account Number" inputs="input cluster:gm.ATM Session out"
+          outputs="Account Store:us.Account Store,Account Number:us.Account Number" uid="us" uid_parent="root"/>
+  <Structure _name="Case Structure" selectin="ub.Mode" uid="cs" uid_parent="root">
+    <Tunnel _id="In1" inputs="value:gm.ATM Session out" uid="ci1" uid_parent="cs"/>
+    <Tunnel _id="In2" inputs="value:us.Account Store" uid="ci2" uid_parent="cs"/>
+    <Tunnel _id="In3" inputs="value:us.Account Number" uid="ci3" uid_parent="cs"/>
+    <Tunnel _id="In4" inputs="value:gm.error out" uid="ci4" uid_parent="cs"/>
+    <Tunnel _id="In5" inputs="value:item.element" uid="ci5" uid_parent="cs"/>
+    <CaseFrame label="Menus active: act on the item" selector="&quot;Menu&quot;,&quot;Deposit&quot;,&quot;Withdraw&quot;" selectout="" uid="fm" uid_parent="cs">
+      <Tunnel _id="In1" outputs="value:fm1.value" uid="fm1" uid_parent="fm"/>
+      <Tunnel _id="In2" outputs="value:fm2.value" uid="fm2" uid_parent="fm"/>
+      <Tunnel _id="In3" outputs="value:fm3.value" uid="fm3" uid_parent="fm"/>
+      <Tunnel _id="In4" outputs="value:fm4.value" uid="fm4" uid_parent="fm"/>
+      <Tunnel _id="In5" outputs="value:fm5.value" uid="fm5" uid_parent="fm"/>
+      <Structure _name="Case Structure" selectin="fm5.value" uid="ic" uid_parent="fm">
+        <Tunnel _id="In1" inputs="value:fm1.value" uid="ii1" uid_parent="ic"/>
+        <Tunnel _id="In2" inputs="value:fm2.value" uid="ii2" uid_parent="ic"/>
+        <Tunnel _id="In3" inputs="value:fm3.value" uid="ii3" uid_parent="ic"/>
+        <Tunnel _id="In4" inputs="value:fm4.value" uid="ii4" uid_parent="ic"/>
+
+        <CaseFrame label="Balance read from the file" selector="&quot;Balance Inquiry&quot;" selectout="" uid="fb" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:fb1.value" uid="fb1" uid_parent="fb"/>
+          <Tunnel _id="In2" outputs="value:fb2.value" uid="fb2" uid_parent="fb"/>
+          <Tunnel _id="In3" outputs="value:fb3.value" uid="fb3" uid_parent="fb"/>
+          <Tunnel _id="In4" outputs="value:fb4.value" uid="fb4" uid_parent="fb"/>
+          <Call target="Account Store.lvclass\3AFind Account.vi"
+                inputs="Account Store in:fb2.value,Account Number:fb3.value,error in:fb4.value"
+                outputs="Account Store out:find.Account Store out,Found:,Account:find.Account,error out:find.error out" uid="find" uid_parent="fb"/>
+          <Node _name="Unbundle By Name" fields="Balance" inputs="input cluster:find.Account" outputs="Balance:bal.Balance" uid="bal" uid_parent="fb"/>
+          <Constant _name="balance format" type="string" outputs="value:bfm.value" uid="bfm" uid_parent="fb" value="%.;Your Balance Is:&#10;$%.2f"/>
+          <Node _name="Format Into String" inputs="initial string:,error in:,input 1:bal.Balance,format string:bfm.value"
+                outputs="resulting string:bmsg.resulting string,error out:" uid="bmsg" uid_parent="fb"/>
+          <Node _name="Bundle By Name" fields="Account Store,Message" inputs="Account Store:find.Account Store out,Message:bmsg.resulting string,input cluster:fb1.value"
+                outputs="output cluster:bb.output cluster" uid="bb" uid_parent="fb"/>
+          <Tunnel _id="Out1" inputs="value:bb.output cluster" uid="fbo1" uid_parent="fb"/>
+          <Tunnel _id="Out2" inputs="value:find.error out" uid="fbo2" uid_parent="fb"/>
+        </CaseFrame>
+
+        <CaseFrame label="Return card: terminate" selector="&quot;Return Card and Terminate&quot;" selectout="" uid="ft" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:ft1.value" uid="ft1" uid_parent="ft"/>
+          <Tunnel _id="In2" outputs="value:" uid="ft2" uid_parent="ft"/>
+          <Tunnel _id="In3" outputs="value:" uid="ft3" uid_parent="ft"/>
+          <Tunnel _id="In4" outputs="value:ft4.value" uid="ft4" uid_parent="ft"/>
+          <Call target="ATM Session.lvclass\3ATerminate Session.vi"
+                inputs="ATM Session in:ft1.value,error in:ft4.value"
+                outputs="ATM Session out:term.ATM Session out,error out:term.error out" uid="term" uid_parent="ft"/>
+          <Tunnel _id="Out1" inputs="value:term.ATM Session out" uid="fto1" uid_parent="ft"/>
+          <Tunnel _id="Out2" inputs="value:term.error out" uid="fto2" uid_parent="ft"/>
+        </CaseFrame>
+
+        <CaseFrame label="Deposit: prompt for the amount" selector="&quot;Deposit&quot;" selectout="" uid="fd" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:fd1.value" uid="fd1" uid_parent="fd"/>
+          <Tunnel _id="In2" outputs="value:" uid="fd2" uid_parent="fd"/>
+          <Tunnel _id="In3" outputs="value:" uid="fd3" uid_parent="fd"/>
+          <Tunnel _id="In4" outputs="value:fd4.value" uid="fd4" uid_parent="fd"/>
+          <Constant _name="Deposit message" type="string" outputs="value:dm.value" uid="dm" uid_parent="fd" value="Please enter amount to deposit and&#10;press Enter (E) when done"/>
+          <Constant _name="Mode Deposit" type="string" outputs="value:dmo.value" uid="dmo" uid_parent="fd" value="Deposit"/>
+          <Constant _name="on" type="bool" outputs="value:don.value" uid="don" uid_parent="fd" value="true"/>
+          <Node _name="Bundle By Name" fields="Message,Mode,Focus Input,Clear Input" inputs="Message:dm.value,Mode:dmo.value,Focus Input:don.value,Clear Input:don.value,input cluster:fd1.value"
+                outputs="output cluster:bd.output cluster" uid="bd" uid_parent="fd"/>
+          <Tunnel _id="Out1" inputs="value:bd.output cluster" uid="fdo1" uid_parent="fd"/>
+          <Tunnel _id="Out2" inputs="value:fd4.value" uid="fdo2" uid_parent="fd"/>
+        </CaseFrame>
+
+        <CaseFrame label="Withdraw: prompt for the amount" selector="&quot;Withdraw&quot;" selectout="" uid="fw" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:fw1.value" uid="fw1" uid_parent="fw"/>
+          <Tunnel _id="In2" outputs="value:" uid="fw2" uid_parent="fw"/>
+          <Tunnel _id="In3" outputs="value:" uid="fw3" uid_parent="fw"/>
+          <Tunnel _id="In4" outputs="value:fw4.value" uid="fw4" uid_parent="fw"/>
+          <Constant _name="Withdrawal message" type="string" outputs="value:wm.value" uid="wm" uid_parent="fw" value="Please enter amount to withdraw and&#10;press Enter (E) when done"/>
+          <Constant _name="Mode Withdraw" type="string" outputs="value:wmo.value" uid="wmo" uid_parent="fw" value="Withdraw"/>
+          <Constant _name="on" type="bool" outputs="value:won.value" uid="won" uid_parent="fw" value="true"/>
+          <Node _name="Bundle By Name" fields="Message,Mode,Focus Input,Clear Input" inputs="Message:wm.value,Mode:wmo.value,Focus Input:won.value,Clear Input:won.value,input cluster:fw1.value"
+                outputs="output cluster:bw.output cluster" uid="bw" uid_parent="fw"/>
+          <Tunnel _id="Out1" inputs="value:bw.output cluster" uid="fwo1" uid_parent="fw"/>
+          <Tunnel _id="Out2" inputs="value:fw4.value" uid="fwo2" uid_parent="fw"/>
+        </CaseFrame>
+
+        <CaseFrame label="Fast cash: withdraw 50 now" selector="&quot;Fast Cash $50&quot;" selectout="" uid="fc" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:fc1.value" uid="fc1" uid_parent="fc"/>
+          <Tunnel _id="In2" outputs="value:fc2.value" uid="fc2" uid_parent="fc"/>
+          <Tunnel _id="In3" outputs="value:fc3.value" uid="fc3" uid_parent="fc"/>
+          <Tunnel _id="In4" outputs="value:fc4.value" uid="fc4" uid_parent="fc"/>
+          <Constant _name="Amount" type="double" outputs="value:m50.value" uid="m50" uid_parent="fc" value="-50"/>
+          <Call target="Account Store.lvclass\3AApply Amount.vi"
+                inputs="Account Store in:fc2.value,Account Number:fc3.value,Amount:m50.value,error in:fc4.value"
+                outputs="Account Store out:app.Account Store out,Applied:app.Applied,New Balance:,error out:app.error out" uid="app" uid_parent="fc"/>
+          <Constant _name="Withdrawal Complete" type="string" outputs="value:wc.value" uid="wc" uid_parent="fc" value="$50.00 Withdrawn"/>
+          <Constant _name="Withdrawal Failed" type="string" outputs="value:wf.value" uid="wf" uid_parent="fc" value="Insufficient funds in account&#10;Please check your balance and try again"/>
+          <Node _name="Select" inputs="t:wc.value,s:app.Applied,f:wf.value" outputs="s? t\3Af:cm.s? t\3Af" uid="cm" uid_parent="fc"/>
+          <Constant _name="Mode Menu" type="string" outputs="value:cmo.value" uid="cmo" uid_parent="fc" value="Menu"/>
+          <Constant _name="Clear Input" type="bool" outputs="value:con.value" uid="con" uid_parent="fc" value="true"/>
+          <Node _name="Bundle By Name" fields="Account Store,Message,Mode,Clear Input" inputs="Account Store:app.Account Store out,Message:cm.s? t\3Af,Mode:cmo.value,Clear Input:con.value,input cluster:fc1.value"
+                outputs="output cluster:bc.output cluster" uid="bc" uid_parent="fc"/>
+          <Tunnel _id="Out1" inputs="value:bc.output cluster" uid="fco1" uid_parent="fc"/>
+          <Tunnel _id="Out2" inputs="value:app.error out" uid="fco2" uid_parent="fc"/>
+        </CaseFrame>
+
+        <CaseFrame label="None or empty: nothing" selector="Default" selectout="" uid="fn" uid_parent="ic">
+          <Tunnel _id="In1" outputs="value:fn1.value" uid="fn1" uid_parent="fn"/>
+          <Tunnel _id="In2" outputs="value:" uid="fn2" uid_parent="fn"/>
+          <Tunnel _id="In3" outputs="value:" uid="fn3" uid_parent="fn"/>
+          <Tunnel _id="In4" outputs="value:fn4.value" uid="fn4" uid_parent="fn"/>
+          <Tunnel _id="Out1" inputs="value:fn1.value" uid="fno1" uid_parent="fn"/>
+          <Tunnel _id="Out2" inputs="value:fn4.value" uid="fno2" uid_parent="fn"/>
+        </CaseFrame>
+        <Tunnel _id="Out1" outputs="value:io1.value" uid="io1" uid_parent="ic"/>
+        <Tunnel _id="Out2" outputs="value:io2.value" uid="io2" uid_parent="ic"/>
+      </Structure>
+      <Tunnel _id="Out1" inputs="value:io1.value" uid="fmo1" uid_parent="fm"/>
+      <Tunnel _id="Out2" inputs="value:io2.value" uid="fmo2" uid_parent="fm"/>
+    </CaseFrame>
+    <CaseFrame label="Menus inactive: nothing" selector="Default" selectout="" uid="fx" uid_parent="cs">
+      <Tunnel _id="In1" outputs="value:fx1.value" uid="fx1" uid_parent="fx"/>
+      <Tunnel _id="In2" outputs="value:" uid="fx2" uid_parent="fx"/>
+      <Tunnel _id="In3" outputs="value:" uid="fx3" uid_parent="fx"/>
+      <Tunnel _id="In4" outputs="value:fx4.value" uid="fx4" uid_parent="fx"/>
+      <Tunnel _id="In5" outputs="value:" uid="fx5" uid_parent="fx"/>
+      <Tunnel _id="Out1" inputs="value:fx1.value" uid="fxo1" uid_parent="fx"/>
+      <Tunnel _id="Out2" inputs="value:fx4.value" uid="fxo2" uid_parent="fx"/>
+    </CaseFrame>
+    <Tunnel _id="Out1" outputs="value:co1.value" uid="co1" uid_parent="cs"/>
+    <Tunnel _id="Out2" outputs="value:co2.value" uid="co2" uid_parent="cs"/>
+  </Structure>
+  <Indicator _name="ATM Session out" type="ref{UDClassInst}" class="ATM Session.lvclass" conIdx="3" connection="recommended" description="The session after the button." inputs="value:co1.value" uid="sout" uid_parent="root" value=""/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" conIdx="0" connection="recommended" description="error in, or the error of the Account Store." inputs="value:co2.value" uid="eout" uid_parent="root" value="[false,0,]"/>
+</VI>

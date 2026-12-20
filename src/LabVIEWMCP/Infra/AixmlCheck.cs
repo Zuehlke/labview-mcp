@@ -60,6 +60,9 @@ internal static class AixmlCheck
 
     internal enum Severity { Error, Warning, Info }
 
+    /// <summary>An element with no outputs whose referenced terminal repeats (AixmlShorthand).</summary>
+    internal const string OutputsNotDerivable = "outputsNotDerivable";
+
     internal sealed record Finding(Severity Severity, string Code, string Message, string? Uid = null)
     {
         internal JsonObject ToJson() => new()
@@ -106,6 +109,13 @@ internal static class AixmlCheck
     internal static List<Finding> Check(string xml, PanePolicy policy = PanePolicy.Authored)
     {
         var findings = new List<Finding>();
+
+        // WHAT THE AUTHOR LEFT OUT IS WRITTEN BACK FIRST (AixmlShorthand): uid_parent from the
+        // nesting, self-named outputs from the references. Every rule below sees the full document.
+        var shorthand = AixmlShorthand.Expand(xml);
+        xml = shorthand.Xml;
+        foreach (var message in shorthand.NotDerived)
+            findings.Add(new Finding(Severity.Error, OutputsNotDerivable, message));
 
         XElement root;
         try
@@ -1452,7 +1462,8 @@ internal static class AixmlCheck
     /// The execution-settings trailer is the AUTHORED way to make a VI reentrant on the pylabview
     /// backend (docs/aixml-reference.md, "Execution settings"). Measured 2026-11-11 over COM
     /// (<c>IsReentrant</c>, <c>ReentrancyType</c>), and kept by LabVIEW's own save: IsReentrant 0 /
-    /// PooledReentrancy 0 is not reentrant, 1/0 preallocated clones, 1/1 shared clones.
+    /// PooledReentrancy 0 is not reentrant, 1/0 preallocated clones, 1/1 shared clones. LabVIEW also
+    /// reads SaveParallel 1 as reentrant - what its Save for Previous writes (2026-12-20).
     /// </summary>
     private static void CheckExecTrailer(string xml, List<Finding> findings)
     {
@@ -1979,6 +1990,7 @@ internal static class AixmlCheck
     internal static Fixed Fix(string xml, PanePolicy policy = PanePolicy.Authored)
     {
         var repairs = new List<Repair>();
+        xml = AixmlShorthand.Expand(xml).Xml;   // repairs work on, and return, the full document
 
         XDocument document;
         try { document = XDocument.Parse(xml, LoadOptions.PreserveWhitespace); }

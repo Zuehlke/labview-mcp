@@ -69,8 +69,11 @@ public sealed class ComposerLv2015ReferenceTests : IDisposable
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
         var vi = Path.Combine(_dir, name + ".vi");
+        // the skeleton is in the short form; the composer reads what the server hands it, expanded
+        var xml = Path.Combine(_dir, name + ".xml");
+        await File.WriteAllTextAsync(xml, AixmlShorthand.Expand(await File.ReadAllTextAsync(Path.Combine(Skeletons, name + ".xml"))).Xml);
         var compose = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
-            ["--parts", setup.PartsDirectory, "--lv-version", "15", Path.Combine(Skeletons, name + ".xml"), vi], 300, default);
+            ["--parts", setup.PartsDirectory, "--lv-version", "15", xml, vi], 300, default);
         if (compose.StdErr.Contains("neither near the caller nor in the installation", StringComparison.Ordinal)) return;
         Assert.True(compose.ExitCode == 0, compose.StdErr);
 

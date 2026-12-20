@@ -118,12 +118,43 @@ public sealed class ViTerminalsTests
     }
 
     [Fact]
-    public void ThePlainCallSkeletonListsEveryTerminalWithAnEmptyNet()
+    public void ThePlainCallSkeletonListsEveryInputWithAnEmptyNet()
     {
         var call = ViTerminals.CallSkeleton(ViTerminals.Parse(PlainVi)!);
 
         Assert.Contains(@"inputs=""file name:,error in (no error):""", call);
-        Assert.Contains(@"outputs=""waveform:,loaded?:""", call);
+    }
+
+    /// <summary>
+    /// The skeleton carries no `outputs=` and no `uid_parent`, which the server writes back: in
+    /// ATM run 13 the agents copied the skeleton's `outputs` and wrote 88 % of their outputs as
+    /// self-named ones (docs/cold-build-atm-pc-oo-13.md). The NAMES come apart, and the rendered
+    /// answer says how to read one.
+    /// </summary>
+    [Fact]
+    public void TheSkeletonLeavesOutputsOut_AndTheNamesComeApart()
+    {
+        var result = ViTerminals.Parse(PlainVi)!;
+        var call = ViTerminals.CallSkeleton(result);
+
+        Assert.DoesNotContain("outputs=", call);
+        Assert.DoesNotContain("uid_parent", call);
+        Assert.Equal(["waveform", "loaded?"], ViTerminals.OutputNames(result));
+        Assert.Contains("`waveform`, `loaded?`", ViTerminals.Render(result));
+        var json = ViTerminals.SkeletonJson(result);
+        Assert.Equal(call, json["call"]!.GetValue<string>());
+        Assert.Equal(["waveform", "loaded?"], json["outputTerminals"]!.AsArray().Select(n => n!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void APolymorphicInstanceNamesItsOwnOutputs()
+    {
+        var result = ViTerminals.Parse(PolymorphicWrapper)!;
+        var instance = result.Instances[0];
+
+        Assert.DoesNotContain("outputs=", ViTerminals.CallSkeleton(result, instance));
+        Assert.NotEmpty(ViTerminals.OutputNames(result, instance));
+        Assert.All(ViTerminals.OutputNames(result, instance), n => Assert.DoesNotContain(":", n));
     }
 
     /// <summary>
@@ -140,7 +171,7 @@ public sealed class ViTerminalsTests
         var call = ViTerminals.CallSkeleton(ViTerminals.Parse(outputsOnly)!);
 
         Assert.DoesNotContain("inputs=", call);
-        Assert.Contains(@"outputs=""waveform:,loaded?:""", call);
+        Assert.Equal(@"<Call target=""SignalLoader.vi"" uid=""NN""/>", call);
     }
 
     /// <summary>

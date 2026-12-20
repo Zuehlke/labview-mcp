@@ -109,7 +109,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             {
                 var hit = BuildContract.Resolve(doc, byQualified, name);
                 skeletons[name] = hit is { Count: 1 }
-                    ? ViTerminals.CallSkeleton(ToResult(hit[0]))
+                    ? ViTerminals.SkeletonJson(ToResult(hit[0]))
                     : hit is null ? "not a VI of this contract" : BuildContract.AmbiguityHint(name);
             }
             answer["callSkeletons"] = skeletons;
@@ -134,7 +134,9 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             if (kept.Count < all) answer["warningsAboutOtherVis"] = all - kept.Count;
             answer["slice"] = slice.Json;
             answer["note"] = "`slice` is your whole part of the contract - build from it and do not read the " +
-                             "contract file. `callSkeletons` holds a ready <Call> for every VI yours call. When " +
+                             "contract file. `callSkeletons` holds, for every VI yours call, a ready <Call> " +
+                             "(`call`, no `outputs` - the server writes them) and its `outputTerminals`, " +
+                             "read as `<uid>.<name>`. When " +
                              "done, run mode=verify with your VIs.";
             return Json.Document(answer);
         }

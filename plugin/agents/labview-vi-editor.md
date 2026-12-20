@@ -258,11 +258,18 @@ instance holds its own copy of the VI.
   breaks the guide is named in the report and NOT re-indexed unless the user asks, because callers
   bind by slot and every one would have to be rewired (`paneCallers` names them). Detail in `lvai_aixml_reference` §2, "The
   connector pane".
-- **`uid` may be a symbol rather than a number** — `uid="read"`, `outputs="value:read.data"`. The
+- **`uid` may be a symbol rather than a number** — `uid="read"`, read elsewhere as `inputs="x:read.data"`. The
   server assigns numbers before LabVIEW sees the file, and `symbolicUids` in the response maps each
   one back. In an edit this matters most for elements you ADD to an exported diagram: name them
   instead of hunting for numbers that are still free. Existing numbers in the export stay as they
   are — the two spellings mix in one file, and a file with no symbol is not rewritten at all.
+
+  **Leave `uid_parent` and self-named `outputs` out** - the server writes them back before
+  anything reads the file: `uid_parent` from the nesting, and for an element that writes NO
+  `outputs` the ones the others read (`find.Found` read anywhere makes `Found` an output of
+  `uid="find"`). About a fifth of what an AIXML file used to cost to write. Write `outputs` only
+  where a net is not named `uid.Terminal`, or for an Unbundle or a multi-index Index Array `element` (refused as
+  `outputsNotDerivable`). `lvai_aixml_reference section="What the server writes back"`.
   `scripts/aixml-skeletons/` holds validated shapes worth copying from, and its header says what in
   it is a station-specific measurement rather than a fact.
   **Read `scripts/aixml-skeletons/README.md` FIRST - one small index - and then the ONE file that

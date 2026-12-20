@@ -157,6 +157,36 @@ public sealed class ViExecutionSettingsTests
         Assert.Single(ViExecutionSettings.Resolve(new(WindowBehavior: "dialog")).Problems);
     }
 
+    /// <summary>
+    /// A VI LabVIEW saved itself marks reentrancy with SaveParallel, not IsReentrant: the two
+    /// Execution records are pylv_extract's of VIs LabVIEW 2026 saved for 2023 (Fixtures\reader\
+    /// reentrancy), which LabVIEW reads over COM as preallocated and as shared clones. Reading
+    /// IsReentrant alone called both "none" (a user report, 2026-12-20).
+    /// </summary>
+    [Theory]
+    [InlineData("""IsReentrant="0" CloseAfterCall="0" PooledReentrancy="0" LoadFP="0" SaveParallel="1" """, "preallocated")]
+    [InlineData("""IsReentrant="0" CloseAfterCall="0" PooledReentrancy="1" LoadFP="0" SaveParallel="1" """, "shared")]
+    public void A_VI_LabVIEW_saved_reentrant_reads_reentrant(string bits, string reads)
+    {
+        var record = Bundle.Replace("""IsReentrant="0" PooledReentrancy="0" HasSetBP="0" RunOnOpen="0" IsSubroutine="0" SaveParallel="0" """,
+                                    bits + """HasSetBP="0" RunOnOpen="0" IsSubroutine="0" """);
+        Assert.NotEqual(Bundle, record);
+        Assert.Equal(reads, (string?)ViExecutionSettings.Read(record)["reentrancy"]);
+    }
+
+    [Fact]
+    public void Non_reentrant_clears_the_bit_LabVIEW_saved_reentrancy_in()
+    {
+        var saved = Bundle.Replace("""IsReentrant="0" PooledReentrancy="0" """, """IsReentrant="0" PooledReentrancy="1" """)
+                          .Replace("""SaveParallel="0" """, """SaveParallel="1" """);
+        Assert.Equal("shared", (string?)ViExecutionSettings.Read(saved)["reentrancy"]);
+        var plan = ViExecutionSettings.Resolve(new(Reentrancy: "none"));
+        var (text, _, notFound) = ViExecutionSettings.PatchText(saved, plan.Fields);
+        Assert.Empty(notFound);
+        Assert.Contains("""SaveParallel="0" """, text);
+        Assert.Equal("none", (string?)ViExecutionSettings.Read(text)["reentrancy"]);
+    }
+
     [Fact]
     public void A_record_without_the_field_is_reported_not_half_patched()
     {

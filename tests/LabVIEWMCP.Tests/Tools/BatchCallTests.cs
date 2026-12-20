@@ -374,9 +374,12 @@ public sealed class BatchCallTests
         var slice = Slice("MAIN")["slice"]!;   // the builder is matched without regard to case
 
         Assert.Equal(@"Main\Main.vi", slice["vis"]!.AsArray().Single()!["path"]!.GetValue<string>());
-        var call = slice["callSkeletons"]!["Read.vi"]!.GetValue<string>();
+        var skeleton = slice["callSkeletons"]!["Read.vi"]!;
+        var call = skeleton["call"]!.GetValue<string>();
         Assert.Contains("Read.vi", call);
-        Assert.Contains("Accounts", call);
+        Assert.DoesNotContain("outputs=", call);
+        Assert.Contains((skeleton["outputTerminals"]!.AsArray().Select(n => n!.GetValue<string>())
+                         .Concat([call])), t => t.Contains("Accounts"));
         Assert.Equal(1, slice["waves"]![0]!["wave"]!.GetValue<int>());
         Assert.Empty(slice["types"]!.AsObject());
     }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Set Controls Disabled.vi" description="Generic: writes Disabled on every control reference - Disabled and Grayed Out when Disabled is TRUE, Enabled otherwise. The references are not closed.">
+  <Control _name="Controls" conIdx="0" connection="required" description="References of the controls to change. Not closed by this VI." outputs="value:c.value" type="array{ref{LV.Control}}" uid="c" uid_parent="root" value="[]"/>
+  <Control _name="Disabled" conIdx="5" connection="required" description="TRUE disables and greys out the controls; FALSE enables them." outputs="value:d.value" type="bool" uid="d" uid_parent="root" value="false"/>
+  <Control _name="error in" conIdx="11" connection="required" description="Error from earlier code." outputs="value:ei.value" type="cluster{bool.status,int32.code,string.source}" uid="ei" uid_parent="root" value="[false,0,]"/>
+  <FreeLabel comment="One iteration per control reference" uid="lbl" uid_parent="root"/>
+  <Constant _name="Disabled and greyed" outputs="value:k2.value" type="uint8" uid="k2" uid_parent="root" value="2"/>
+  <Constant _name="Enabled" outputs="value:k0.value" type="uint8" uid="k0" uid_parent="root" value="0"/>
+  <Node _name="Select" inputs="t:k2.value,s:d.value,f:k0.value" outputs="s? t\3Af:sel.s? t\3Af" uid="sel" uid_parent="root"/>
+  <Structure _name="For Loop" count="" maxin="" maxout="" uid="fl" uid_parent="root" label="Write Disabled on one control">
+    <Tunnel _id="In1" inputs="value:c.value" mode="index" outputs="value:t1.value" uid="t1" uid_parent="fl"/>
+    <Tunnel _id="In2" inputs="value:sel.s? t\3Af" outputs="value:t2.value" uid="t2" uid_parent="fl"/>
+    <ShiftReg uid="sr" uid_parent="fl">
+      <Left inputs="value:ei.value" outputs="value:sl.value" uid="sl" uid_parent="sr"/>
+      <Right inputs="value:pn.error out" outputs="value:srr.value" uid="srr" uid_parent="sr"/>
+    </ShiftReg>
+    <Node _name="Property Node" fields="write+Disabled" inputs="reference:t1.value,error in (no error):sl.value,Disabled:t2.value" outputs="reference out:,error out:pn.error out" type="{LV.Control}" uid="pn" uid_parent="fl"/>
+  </Structure>
+  <Indicator _name="error out" conIdx="15" connection="recommended" description="error in, or the first error of this VI." inputs="value:srr.value" type="cluster{bool.status,int32.code,string.source}" uid="eo" uid_parent="root" value="[false,0,]"/>
+</VI>

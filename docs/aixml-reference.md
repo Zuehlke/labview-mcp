@@ -131,13 +131,11 @@ layout: `conIdx=` contains the characters `x=`.
 
 ```xml
 <VI _name="Example.vi" description="One line, then details.">
-  <FreeLabel comment="Free-standing comment" uid="9001" uid_parent="root"/>
-  <Control _name="a" conIdx="0" connection="required"
-           outputs="value:43.value" type="double" uid="43" uid_parent="root" value="0"/>
-  <Node _name="Add" inputs="x:43.value,y:57.value"
-        outputs="x+y:71.x+y" uid="71" uid_parent="root"/>
+  <FreeLabel comment="Free-standing comment" uid="9001"/>
+  <Control _name="a" conIdx="0" connection="required" type="double" uid="43" value="0"/>
+  <Node _name="Add" inputs="x:43.value,y:57.value" uid="71"/>
   <Indicator _name="sum" conIdx="4" connection="recommended"
-             inputs="value:71.x+y" type="double" uid="88" uid_parent="root" value="0"/>
+             inputs="value:71.x+y" type="double" uid="88" value="0"/>
 </VI>
 ```
 
@@ -387,7 +385,8 @@ pane is not the 12-terminal one you assumed.
 
 Every element carries a **`uid`** (unique within the document) and a **`uid_parent`**
 naming its container — `root` for the top-level diagram, otherwise the `uid` of the
-enclosing `Structure` or `CaseFrame`.
+enclosing `Structure` or `CaseFrame`. **You may leave `uid_parent` out**: see "What the
+server writes back" below.
 
 Wires are not separate elements. Instead:
 
@@ -421,12 +420,57 @@ Consequences for authoring:
    it is not always the driver — so do not try to derive the name from the source. What
    must hold is **consistency**: every terminal on a net spells it identically.
 2. **An empty right-hand side means unwired** — `outputs="floor(x/y):"` says the terminal
-   exists but carries no wire. Omitting the terminal entirely is not the same thing.
+   exists but carries no wire. Omitting the terminal entirely is not the same thing - but an
+   element that writes no `outputs` at all gets the ones others read (below).
 3. Exactly one output terminal should drive a net; several inputs may read it.
 
 Terminal names are the literal LabVIEW terminal labels, symbols included. Real examples
 from the corpus: `x+y`, `x-y*floor(x/y)`, `size(s)`, `error out`, `dup Message Queue`.
 Get one wrong and validation reports `Object terminal not found for input: ...`.
+
+### What the server writes back: `uid_parent` and self-named `outputs` may be left out
+
+Since 2026-12-20 every tool that reads authored AIXML (`lvai_check_aixml`, `lvai_generate_vi(s)`,
+`lvai_generate_vi_with_events`, convert, validate) first writes back two things the document
+already says elsewhere (`AixmlShorthand`):
+
+- **`uid_parent`** from the nesting: an element directly under `<VI>` gets `root`, any other the
+  `uid` of the element it is written in. The nesting decided already; the attribute only repeated it.
+- **`outputs`** of an element that writes NONE, from what the others read: a net `find.Found` in
+  anyone's `inputs` (or `selectin`, `cond`, `count`, `maxin`, `timeoutin`) is output `Found` of
+  `uid="find"`. A Control or Constant nobody reads gets `outputs="value:"`.
+
+```xml
+<Control _name="User Input" type="string" uid="ui" value="" conIdx="10" connection="required"/>
+<Call target="Account Store.lvclass\3AFind Account.vi" uid="find"
+      inputs="Account Store in:sin.value,Account Number:ui.value,error in:ein.value"/>
+<Indicator _name="Found" type="bool" uid="fo" inputs="value:find.Found" conIdx="2" connection="recommended"/>
+```
+
+is the same document as the one with every `uid_parent` and both `outputs` written out. Rules:
+
+1. **What you write wins.** An element with an `outputs` attribute keeps exactly that list;
+   nothing is added to it. Write `outputs` in full whenever a net is NOT named `uid.Terminal`.
+2. **A repeating terminal is not guessed**: `u.element` read from an Unbundle, or from an Index
+   Array with more than one `index`, with no `outputs` is `outputsNotDerivable` (an error in
+   `lvai_check_aixml`) - which `element` was meant is not in the document. Write that element's
+   `outputs`. An Index Array with ONE index and a `Dequeue Element` have one `element` and are
+   derived.
+3. **Tunnels** get theirs on the side the data leaves: an `In` tunnel inside a `CaseFrame`, an
+   `Out` tunnel at its Case or Event Structure; a loop tunnel carries both on one element.
+4. An output nobody reads is not created. On a Property Node that means an unread property is
+   not on the node - write `outputs` if the node needs it for its own sake.
+5. The nets the reader's trailer names count too: `<?lvmcp dynreg ... net=?>` reads one,
+   `dynout` drives one.
+6. Measured 2026-12-20: 52 AIXML files - written by agents in ATM run 12 and Sprinkler run 2, a
+   reader export and the 17 skeletons - shortened this way and composed: the same VI, export for
+   export, as the files as written; 25 % fewer characters (`docs/ideen-atm12-sprinkler2.md` §3.1).
+7. **The examples in this document and the skeletons are written in the short form** (2026-12-20)
+   - copy them that way. Left in full: what is quoted as an export (LabVIEW's or our reader's,
+   which always writes both attributes), and the two examples that explain nets themselves (the
+   shift register above, the Case Structure tunnel halves in §7). In ATM run 13 the agents left out every
+   `uid_parent` but still wrote 88 % of their `outputs` self-named, copied from examples that
+   showed them (`docs/cold-build-atm-pc-oo-13.md`).
 
 uids you author are **symbolic** — treat them as local labels. In one generation they were
 renumbered (10, 11, 12, 13 came back as 43, 57, 71, 88); in another, widely spaced values
@@ -491,14 +535,14 @@ An easy trap when walking the tree: the two disable structures do **not** use
 `Structure`/`CaseFrame`. They appear as a `Node` whose children are `Diagram` elements.
 
 ```xml
-<Node _name="Diagram Disable Structure" uid="19338" uid_parent="root">
-  <Diagram selector=" Disabled " uid="19361" uid_parent="19338"> ... </Diagram>
-  <Diagram selector=" Enabled "  uid="19372" uid_parent="19338"> ... </Diagram>
+<Node _name="Diagram Disable Structure" uid="19338">
+  <Diagram selector=" Disabled " uid="19361"> ... </Diagram>
+  <Diagram selector=" Enabled "  uid="19372"> ... </Diagram>
 </Node>
-<Node _name="Conditional Disable Structure" uid="1184" uid_parent="root">
+<Node _name="Conditional Disable Structure" uid="1184">
   <Diagram label="functionality not available in exe"
-           selector=" RUN_TIME_ENGINE==False " uid="2425" uid_parent="1184"> ... </Diagram>
-  <Diagram label="" selector=" Default " uid="12071" uid_parent="1184"> ... </Diagram>
+           selector=" RUN_TIME_ENGINE==False " uid="2425"> ... </Diagram>
+  <Diagram label="" selector=" Default " uid="12071"> ... </Diagram>
 </Node>
 ```
 
@@ -799,14 +843,14 @@ on a frame under a selector (Case, Disable, Event) the text sits below the selec
 ### While Loop
 
 ```xml
-<Structure _name="While Loop" count="" uid="85" uid_parent="root">
-  <Tunnel _id="In1" inputs="value:52.value" outputs="value:91.value" uid="91" uid_parent="85"/>
-  <Condition inputs="value:136.value" uid="131" uid_parent="85" value="stop"/>
-  <ShiftReg uid="104" uid_parent="85">
-    <Left  inputs="value:"                outputs="value:154.x" uid="100" uid_parent="104"/>
-    <Right inputs="value:162.x-y*floor(x/y)" outputs="value:"   uid="106" uid_parent="104"/>
+<Structure _name="While Loop" count="" uid="85">
+  <Tunnel _id="In1" inputs="value:52.value" uid="91"/>
+  <Condition inputs="value:136.value" uid="131" value="stop"/>
+  <ShiftReg uid="104">
+    <Left  inputs="value:"                outputs="value:154.x" uid="100"/>
+    <Right inputs="value:162.x-y*floor(x/y)"   uid="106"/>
   </ShiftReg>
-  <Tunnel _id="Out1" inputs="value:142.element" outputs="value:95.value" uid="95" uid_parent="85"/>
+  <Tunnel _id="Out1" inputs="value:142.element" uid="95"/>
 </Structure>
 ```
 
@@ -950,14 +994,13 @@ Measured from OpenG's
 idiom:
 
 ```xml
-<Structure _name="For Loop" count="" maxin="" maxout="" uid="124" uid_parent="root">
-  <Tunnel _id="In1" inputs="value:341.Output Array" mode="index" outputs="value:131.value" uid="131" uid_parent="124"/>
-  <Tunnel _id="In2" inputs="value:4.value" outputs="value:205.value" uid="205" uid_parent="124"/>
-  <Node _name="Build Array" concat="true" inputs="array:195.array,array:256.Indices"
-        outputs="appended array:195.appended array" uid="195" uid_parent="124"/>
-  <ShiftReg uid="144" uid_parent="124">
-    <Left  inputs="value:160.value"          outputs="value:195.array" uid="148" uid_parent="144"/>
-    <Right inputs="value:195.appended array" outputs="value:146.value" uid="146" uid_parent="144"/>
+<Structure _name="For Loop" count="" maxin="" maxout="" uid="124">
+  <Tunnel _id="In1" inputs="value:341.Output Array" mode="index" uid="131"/>
+  <Tunnel _id="In2" inputs="value:4.value" uid="205"/>
+  <Node _name="Build Array" concat="true" inputs="array:195.array,array:256.Indices" uid="195"/>
+  <ShiftReg uid="144">
+    <Left  inputs="value:160.value"          outputs="value:195.array" uid="148"/>
+    <Right inputs="value:195.appended array" uid="146"/>
   </ShiftReg>
 </Structure>
 ```
@@ -1055,14 +1098,14 @@ spurious differences on every shift register.
 ### Case Structure
 
 ```xml
-<Structure _name="Case Structure" selectin="439.value" uid="350" uid_parent="root">
-  <CaseFrame selector="No Error" selectout="410.value" uid="410" uid_parent="350">
+<Structure _name="Case Structure" selectin="439.value" uid="350">
+  <CaseFrame selector="No Error" selectout="410.value" uid="410">
     ...
   </CaseFrame>
-  <CaseFrame selector="Error" selectout="364.value" uid="364" uid_parent="350">
-    <Structure _name="Case Structure" selectin="1745.code" uid="3080" uid_parent="364">
-      <CaseFrame selector="0"       selectout="" uid="3104" uid_parent="3080"/>
-      <CaseFrame selector="Default" selectout="" uid="3144" uid_parent="3080"/>
+  <CaseFrame selector="Error" selectout="364.value" uid="364">
+    <Structure _name="Case Structure" selectin="1745.code" uid="3080">
+      <CaseFrame selector="0"       selectout="" uid="3104"/>
+      <CaseFrame selector="Default" selectout="" uid="3144"/>
     </Structure>
   </CaseFrame>
 </Structure>
@@ -1179,13 +1222,13 @@ event structure, nothing extra" sent agents on long detours (a user's report).
 
 ```xml
 <Structure _name="Event Structure" uid="615" uid_parent="1390">
-  <Tunnel _id="In1" cond="true" inputs="value:1480.value" uid="269" uid_parent="615"/>
-  <CaseFrame selector=" &quot;Start&quot;\3A Value Change " uid="3202" uid_parent="615">
-    <FreeLabel comment="Start button was pressed." uid="2988" uid_parent="3202"/>
-    <Control _name="Start" outputs="value:" style="latched" type="bool"
-             uid="2645" uid_parent="3202" value="false"/>
-    <Node _name="Event Data Node" fields="NewVal" outputs="NewVal:"
-          uid="3228" uid_parent="3202"/>
+  <Tunnel _id="In1" cond="true" inputs="value:1480.value" uid="269"/>
+  <CaseFrame selector=" &quot;Start&quot;\3A Value Change " uid="3202">
+    <FreeLabel comment="Start button was pressed." uid="2988"/>
+    <Control _name="Start" style="latched" type="bool"
+             uid="2645" value="false"/>
+    <Node _name="Event Data Node" fields="NewVal"
+          uid="3228"/>
   </CaseFrame>
 </Structure>
 ```
@@ -1217,8 +1260,8 @@ document (`Error -2628`, closed schema) - `lvai_check_aixml` warns `eventTimeout
 
 ```xml
 <Structure _name="Event Structure" timeoutin="4211.value" uid="4220" uid_parent="4210">
-  <CaseFrame selector=" Timeout " uid="4222" uid_parent="4220">
-    <Node _name="Event Data Node" fields="Source,Type,Time" outputs="Source:,Type:,Time:" uid="4224" uid_parent="4222"/>
+  <CaseFrame selector=" Timeout " uid="4222">
+    <Node _name="Event Data Node" fields="Source,Type,Time" uid="4224"/>
   </CaseFrame>
 </Structure>
 ```
@@ -1256,8 +1299,7 @@ property, a DOT, and the sub-object's property; the terminal carries the same na
 
 ```xml
 <Node _name="Property Node" fields="write+Active Plot,write+Plot.Plot Name,write+Y Scale.Range\3AMaximum"
-      inputs="reference:4206.Graph,error in (no error):,Active Plot:4310.value,Plot.Plot Name:4311.value,Y Scale.Range\3AMaximum:4312.value"
-      outputs="reference out:,error out:4316.error out" type="{LV.WaveformGraph}" uid="4316" uid_parent="4300"/>
+      inputs="reference:4206.Graph,error in (no error):,Active Plot:4310.value,Plot.Plot Name:4311.value,Y Scale.Range\3AMaximum:4312.value" type="{LV.WaveformGraph}" uid="4316" uid_parent="4300"/>
 ```
 
 - `lvai_vi_server_reference query='Plot Name' cls='LV.WaveformGraph'` answers the dotted field
@@ -1937,12 +1979,10 @@ listed in.
 
 ```xml
 <!-- validates, generates, and re-exports unchanged -->
-<Node _name="Bundle By Name" fields="code" inputs="code:11.value,input cluster:10.value"
-      outputs="output cluster:20.output cluster" uid="20" uid_parent="root"/>
+<Node _name="Bundle By Name" fields="code" inputs="code:11.value,input cluster:10.value" uid="20"/>
 
 <!-- same nets, same names, cluster listed first: rejected -->
-<Node _name="Bundle By Name" fields="code" inputs="input cluster:10.value,code:11.value"
-      outputs="output cluster:20.output cluster" uid="20" uid_parent="root"/>
+<Node _name="Bundle By Name" fields="code" inputs="input cluster:10.value,code:11.value" uid="20"/>
 ```
 
 The rejection is the misleading part, because it complains about a **type** and never mentions
@@ -2050,7 +2090,7 @@ diagram: `{LV.Diagram} All Objects[]` order is not stable across VIs, so an inde
 regeneration. So when a constant feeds a **subVI call**, name it after the terminal it feeds:
 
 ```xml
-<Constant _name="Borkenkaefer" type="bool" value="false" outputs="value:60.value" uid="60" uid_parent="root"/>
+<Constant _name="Borkenkaefer" type="bool" value="false" uid="60"/>
 ```
 
 That is what lets `lvai_bind_typedef_constants` find it later and re-point it at the typedef the
@@ -2132,7 +2172,7 @@ class calls - a method inside a loop, an accessor chain in a test - needs an obj
 Author it as a labelled `path` constant on the class input:
 
 ```xml
-<Constant _name="Accumulator seed" outputs="value:4290.value" type="path" uid="4290" uid_parent="root" value=""/>
+<Constant _name="Accumulator seed" type="path" uid="4290" value=""/>
 ```
 
 then, after generating, `lvai_swap_subvis` with
@@ -2152,12 +2192,12 @@ Definition`s, and a Property Node on its wire reads and writes them (issue #153,
 2026-11-24 by write-then-read):
 
 ```xml
-<Constant _name="motor" type="ref{UDClassInst}" value="" outputs="value:4203.value" uid="4203" uid_parent="root"/>
-<Node _name="Property Node" type="{Motor.lvclass}" fields="write+Speed,write+Name" uid="4204" uid_parent="root"
+<Constant _name="motor" type="ref{UDClassInst}" value="" uid="4203"/>
+<Node _name="Property Node" type="{Motor.lvclass}" fields="write+Speed,write+Name" uid="4204"
       inputs="reference:4203.value,error in (no error):4202.value,Speed:4200.value,Name:4201.value"
       outputs="reference out:4204.ref,error out:4204.error out"/>
-<Node _name="Property Node" type="{Motor.lvclass}" fields="read+Speed" uid="4205" uid_parent="root"
-      inputs="reference:4204.ref,error in (no error):4204.error out" outputs="error out:4205.error out,Speed:4205.Speed"/>
+<Node _name="Property Node" type="{Motor.lvclass}" fields="read+Speed" uid="4205"
+      inputs="reference:4204.ref,error in (no error):4204.error out"/>
 ```
 
 - `type` names the class (`{Lib.lvlib:Motor.lvclass}` inside a library); NI's export writes
@@ -2336,8 +2376,7 @@ A `Call` to a **polymorphic** VI names the concrete instance in a separate attri
       instance="DAQmx Create Channel (AI-Voltage-Basic).vi"
       target="DAQmx Create Virtual Channel.vi"
       inputs="task in:,physical channels:100.value,minimum value:110.value,…"
-      outputs="task out:200.task out,error out:200.error out"
-      uid="200" uid_parent="root"/>
+      uid="200"/>
 ```
 
 - `target` is the polymorphic VI, `instance` the selected member. Without `instance` the
@@ -2358,10 +2397,9 @@ Some nodes carry boolean attributes for their right-click modes — `Read from T
 `array{string.String}` once `count` is wired, e.g. a `-1` constant for "the whole file":
 
 ```xml
-<Constant _name="count" outputs="value:15.value" type="int32" uid="15" uid_parent="root" value="-1"/>
+<Constant _name="count" type="int32" uid="15" value="-1"/>
 <Node _name="Read from Text File" convertEol="true" readLines="true"
-      inputs="file (use dialog):10.value,count:15.value,error in:,prompt (Open existing file):"
-      outputs="refnum out:,text:20.text,cancelled:,error out:20.error out" uid="20" uid_parent="root"/>
+      inputs="file (use dialog):10.value,count:15.value,error in:,prompt (Open existing file):" uid="20"/>
 ```
 
 Wire the scalar form to an array indicator and `ValidateAIXML` says
@@ -2720,8 +2758,7 @@ unexplained example in this document. Two forms occur:
 | a wire or inline expression — `cond="973.value"`, `cond="529..not. x?"`, `cond="51.x > 0?"` | 7 | a condition computed on the diagram |
 
 ```xml
-<Tunnel _id="Out1" cond="421..not. x?" inputs="value:365.value" mode="index"
-        outputs="value:383.value" uid="383" uid_parent="358"/>
+<Tunnel _id="Out1" cond="421..not. x?" inputs="value:365.value" mode="index" uid="383" uid_parent="358"/>
 ```
 
 A conditional output tunnel adds an element only on the iterations where the condition holds, which
@@ -2754,7 +2791,7 @@ A `Ring` carries its items and their numeric values as two parallel attributes:
 <Control _name="Terminal Configuration" style="Ring" type="int32"
          items="default,RSE,NRSE,Differential,Pseudodifferential"
          values="[-1,10083,10078,10106,12529]"
-         value="-1" outputs="value:2154.value" uid="2154" uid_parent="root"/>
+         value="-1" uid="2154"/>
 ```
 
 Note the difference from an enum, which encodes its labels inside the *type*
@@ -2796,7 +2833,7 @@ Image Display (zoom, ROI tools, overlays drawn by IMAQ Overlay ...) add the styl
 
 ```xml
 <Indicator _name="Image" inputs="value:4203.Image Out" style="Image Display"
-           type="ref{GenClassTagFlatten.IMAQImage.IMAQImage}" uid="4205" uid_parent="root" value=""/>
+           type="ref{GenClassTagFlatten.IMAQImage.IMAQImage}" uid="4205" value=""/>
 ```
 
 `Image Display (Classic)` and `Image Display (Silver)` are NI's other two looks. **pylabview only**:
@@ -3071,7 +3108,7 @@ three fields. To get a Waveform Graph the indicator needs `style="graph21703"`:
 
 ```xml
 <Indicator _name="waveform" style="graph21703" type="doublewaveform"
-           inputs="value:61.output waveform" uid="80" uid_parent="root" value="[0,0,[]]"/>
+           inputs="value:61.output waveform" uid="80" value="[0,0,[]]"/>
 ```
 
 **An empty waveform-array CONSTANT is legal, and it is how you type an accumulator.**
@@ -3357,8 +3394,7 @@ polymorphic wrapper's. Measured 2026-08-07 generating `SinusFFT.vi` against
       target="NI_MAPro.lvlib\3AExtract Single Tone Information.vi"
       instance="NI_MAPro.lvlib\3AExtract Single Tone Information 1 Chan.vi"
       inputs="time signal in:40.output waveform,export mode:,error in (no error):12.value,advanced search:"
-      outputs="exported signals:,measurement info:,detected frequency:50.detected frequency,detected amplitude:,detected phase (deg):,error out:50.error out"
-      uid="50" uid_parent="root"/>
+      uid="50"/>
 ```
 
 Two details that are easy to get wrong:
@@ -3636,7 +3672,13 @@ type.
 | 1 | 0 | reentrant, **preallocated** clones (`ReentrancyType` 1) |
 | 1 | 1 | reentrant, **shared** clones (`ReentrancyType` 0 - what AF's `Actor Core.vi` reads) |
 
-LabVIEW kept both bits when it saved the composed VI. The other keys the composer writes are
+LabVIEW 2026 kept both bits when it saved the composed VI. **A VI LabVIEW saved itself may say
+reentrant in another bit** (measured 2026-12-20): a Save for Previous to 2015, 2019, 2020 and 2023,
+and most of vi.lib (`Actor Core.vi` included), carry `IsReentrant="0"` with `SaveParallel="1"`, and
+LabVIEW reads them over COM as reentrant - `PooledReentrancy` still tells shared from preallocated.
+The reader therefore writes `IsReentrant="1"` in the trailer whenever `SaveParallel` is 1, so an
+export reads as LabVIEW reads the VI; recomposed, either bit is enough. Until then the trailer
+copied the raw bits, and an agent told a user their preallocated VI was not reentrant. The other keys the composer writes are
 `IsSubroutine`, `Priority`, `PrefExecSyst`, `SaveParallel`, `InStBit4` - the reader emits all of
 them on every export, so a regenerated export keeps its VI's settings. Values are INTEGERS: the
 composer skips anything else without a word, so `lvai_check_aixml` refuses a non-integer value

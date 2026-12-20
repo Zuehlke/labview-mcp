@@ -220,6 +220,17 @@ a `FreeLabel`'s `comment`, a structure's `label` - take a RAW comma and colon on
 node's output type only together with its wiring (`Read from Text File` `readLines` needs `count`)
 - copy a variant already in the state you want.
 
+**`uid_parent` and self-named `outputs` may be left out of authored AIXML** (2026-12-20): every
+tool that reads it writes `uid_parent` back from the nesting and, for an element with NO `outputs`,
+the ones others read (`AixmlShorthand`, before the check, the composer and NI's service). A written
+attribute wins; a repeating `element` is refused (`outputsNotDerivable`). A document that leaves
+nothing out is not touched. `docs/aixml-reference.md` §3, "What the server writes back".
+WHAT AGENTS COPY IS WRITTEN SHORT, or the rule loses (ATM run 13: no `uid_parent` left, but 88 %
+of the `outputs` still self-named, `docs/cold-build-atm-pc-oo-13.md`): skeletons, the reference's
+authoring examples, agent examples, and every `<Call>` skeleton - which carries no `outputs`; the
+names come apart (`outputTerminals`). Exports stay full. A test composing a skeleton directly
+expands it first.
+
 **Author AIXML by writing the file directly** - a shell eats `\3A` and `\5C`. Put NO XML comment
 and no processing instruction before or inside `<VI>`: before it, the VI comes out EMPTY with
 `errorCode 0` (a VI of ~3 170 bytes is empty); inside it, `Error 42`. Only after `</VI>` is ignored.

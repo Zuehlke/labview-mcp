@@ -116,7 +116,7 @@ public sealed class ComposerEventTypeOlderReleaseTests : IDisposable
     [InlineData("userevent")]
     public async Task The_event_type_enum_is_the_targets(string probe)
     {
-        var document = probe == "set" ? SetHandledEvents : await File.ReadAllTextAsync(UserEventSkeleton);
+        var document = probe == "set" ? SetHandledEvents : AixmlShorthand.Expand(await File.ReadAllTextAsync(UserEventSkeleton)).Xml;
         if (await EventTypeListsAsync(document, probe, 25) is not { } for25) return;
         var for26 = (await EventTypeListsAsync(document, probe, 26))!;
 

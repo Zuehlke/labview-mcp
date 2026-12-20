@@ -88,7 +88,7 @@ public sealed class ComposerCaseSelectorLabelTests : IDisposable
         if (AixmlComposer.Locate(out _) is not { } setup) return;
         var xml = Path.Combine(_dir, "ev.xml");
         var vi = Path.Combine(_dir, "ev.vi");
-        File.Copy(RepoTree.Path("scripts", "aixml-skeletons", "event-timeout.xml"), xml);
+        File.WriteAllText(xml, AixmlShorthand.Expand(File.ReadAllText(RepoTree.Path("scripts", "aixml-skeletons", "event-timeout.xml"))).Xml);
         var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "aixml2vi.py"),
             ["--parts", setup.PartsDirectory, xml, vi], 300, default);
         Assert.True(run.ExitCode == 0, run.StdErr);
