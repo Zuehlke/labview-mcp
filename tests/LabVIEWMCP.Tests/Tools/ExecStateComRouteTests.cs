@@ -11,11 +11,11 @@ namespace LabVIEWMcp.Tests.Tools;
 /// <summary>
 /// lvai_exec_state on the pylabview backend names LINKER ERRORS since 2026-10-12. Until then it read
 /// <c>ExecState</c> directly over ActiveX and answered <c>linkerErrors: null</c> for every VI,
-/// because ActiveX has no linker-error property - while the grpc route named the cause. It now runs
+/// because ActiveX has no linker-error property - while NI's retired gRPC route named the cause. It now runs
 /// the SAME helper, lvai_exec_state.xml, composed by our composer and run over ActiveX; the direct
 /// read is the fallback and says so.
 ///
-/// Measured that day on a caller whose subVI file had been removed, both backends: execState 0 and
+/// Measured that day on a caller whose subVI file had been removed, on both backends of the time: execState 0 and
 /// <c>Missing subVI ESA Gone 7f3a.vi in VI ESA Orphan 7f3a.vi.</c> in linkerErrors; on the intact
 /// caller execState 1 and an empty <c>&lt;Val&gt;</c> on both. The strings below are those answers.
 /// Every route test uses fakes for the composer and LabVIEW, so the rules - when to trust the
@@ -30,8 +30,8 @@ public sealed class ExecStateComRouteTests
         "<String>\r\n<Name>VILoadErr</Name>\r\n<Val>Missing subVI ESA Gone 7f3a.vi in VI ESA Orphan 7f3a.vi.\r\n" +
         "</Val>\r\n</String>\r\n";
 
-    /// <summary>The same VI over grpc - LF.</summary>
-    private const string MissingSubViOverGrpc =
+    /// <summary>The same answer with LF line ends, as the reading normalises it.</summary>
+    private const string MissingSubViLf =
         "<String>\n<Name>VILoadErr</Name>\n<Val>Missing subVI ESA Gone 7f3a.vi in VI ESA Orphan 7f3a.vi.\n" +
         "</Val>\n</String>\n";
 
@@ -49,7 +49,7 @@ public sealed class ExecStateComRouteTests
     // ------------------------------------------------------------ reading the helper's answer
 
     [Fact]
-    public void A_missing_subVI_is_read_from_the_helper_with_the_grpc_line_ends()
+    public void A_missing_subVI_is_read_from_the_helper_with_LF_line_ends()
     {
         var (reading, why) = ExecStateTools.FromHelperRun(Ran("0", MissingSubViOverCom), Vi);
 
@@ -57,7 +57,7 @@ public sealed class ExecStateComRouteTests
         Assert.NotNull(reading);
         Assert.True(reading!.Broken);
         Assert.True(reading.LinkerErrorsRead);
-        Assert.Equal(MissingSubViOverGrpc, reading.LinkerErrors);
+        Assert.Equal(MissingSubViLf, reading.LinkerErrors);
     }
 
     [Fact]
@@ -232,20 +232,14 @@ public sealed class ExecStateComRouteTests
     public async Task A_pylabview_route_reads_linker_errors_through_the_helper_too()
     {
         var fake = new Fake { Run = () => Ran("0", MissingSubViOverCom) };
-        var before = AixmlBackend.Inherited.Value;
-        AixmlBackend.Inherited.Value = new AixmlBackend.Choice(AixmlBackend.PyLabview, "inherited from a test");
-        try
-        {
-            var reading = await new ExecStateTools(null!) { ComRouteOverride = fake.Route }.ReadAsync(
-                Vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, 30, default);
+        var reading = await new ExecStateTools() { ComRouteOverride = fake.Route }.ReadAsync(
+            Vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, 30, default);
 
-            Assert.True(reading!.Broken);
-            Assert.True(reading.LinkerErrorsRead);
-            Assert.Equal(MissingSubViOverGrpc, reading.LinkerErrors);
-            Assert.Equal(1, fake.RunCalls);
-            Assert.Equal(0, fake.DirectCalls);
-        }
-        finally { AixmlBackend.Inherited.Value = before; }
+        Assert.True(reading!.Broken);
+        Assert.True(reading.LinkerErrorsRead);
+        Assert.Equal(MissingSubViLf, reading.LinkerErrors);
+        Assert.Equal(1, fake.RunCalls);
+        Assert.Equal(0, fake.DirectCalls);
     }
 
     /// <summary>On a route a fallback is still a reading - marked as one whose linker errors nobody read.</summary>
@@ -253,18 +247,12 @@ public sealed class ExecStateComRouteTests
     public async Task A_pylabview_route_falls_back_and_marks_the_linker_errors_unread()
     {
         var fake = new Fake { Composed = (null, "not composable"), Direct = () => 1 };
-        var before = AixmlBackend.Inherited.Value;
-        AixmlBackend.Inherited.Value = new AixmlBackend.Choice(AixmlBackend.PyLabview, "inherited from a test");
-        try
-        {
-            var reading = await new ExecStateTools(null!) { ComRouteOverride = fake.Route }.ReadAsync(
-                Vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, 30, default);
+        var reading = await new ExecStateTools() { ComRouteOverride = fake.Route }.ReadAsync(
+            Vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, 30, default);
 
-            Assert.Equal(1, reading!.State);
-            Assert.False(reading.LinkerErrorsRead);
-            Assert.Equal("", reading.LinkerErrors);
-        }
-        finally { AixmlBackend.Inherited.Value = before; }
+        Assert.Equal(1, reading!.State);
+        Assert.False(reading.LinkerErrorsRead);
+        Assert.Equal("", reading.LinkerErrors);
     }
 
     // ------------------------------------------------------------ the answer
@@ -273,8 +261,8 @@ public sealed class ExecStateComRouteTests
     public void The_answer_names_linker_errors_when_read_and_says_why_not_when_not()
     {
         var helper = JsonNode.Parse(ExecStateTools.ComAnswer(Vi, new ExecStateTools.ComReading(
-            new ExecStateReading(0, MissingSubViOverGrpc, 0, ""), "helper", @"C:\h.vi", null)))!;
-        Assert.Equal(MissingSubViOverGrpc, helper["linkerErrors"]!.GetValue<string>());
+            new ExecStateReading(0, MissingSubViLf, 0, ""), "helper", @"C:\h.vi", null)))!;
+        Assert.Equal(MissingSubViLf, helper["linkerErrors"]!.GetValue<string>());
         Assert.True(helper["linkerErrorsAvailable"]!.GetValue<bool>());
         Assert.Equal("helper", helper["route"]!.GetValue<string>());
         Assert.True(helper["broken"]!.GetValue<bool>());
@@ -355,17 +343,16 @@ public sealed class ExecStateComRouteTests
         }
     }
 
-    /// <summary>The descriptions said "no linker errors" on pylabview; they must not any more.</summary>
+    /// <summary>The description said "no linker errors" on pylabview; it must not any more.</summary>
     [Fact]
-    public void The_descriptions_no_longer_promise_no_linker_errors_on_pylabview()
+    public void The_description_no_longer_promises_no_linker_errors()
     {
         var method = typeof(ExecStateTools).GetMethod(nameof(ExecStateTools.ExecStateAsync))!;
-        var backend = method.GetParameters().Single(p => p.Name == "backend")
-                            .GetCustomAttribute<DescriptionAttribute>()!.Description;
+        var description = method.GetCustomAttribute<DescriptionAttribute>()!.Description;
 
-        // The helper's folder (helpers-pylabview) is no longer named: since 2026-11-01 a
-        // description carries what the caller acts on, and that is the field.
-        Assert.DoesNotContain("no linker errors", backend);
-        Assert.Contains("linkerErrorsAvailable", backend);
+        // The helper's folder (helpers-pylabview) is not named: since 2026-11-01 a description
+        // carries what the caller acts on, and that is the field.
+        Assert.DoesNotContain("no linker errors", description);
+        Assert.Contains("linkerErrorsAvailable", description);
     }
 }

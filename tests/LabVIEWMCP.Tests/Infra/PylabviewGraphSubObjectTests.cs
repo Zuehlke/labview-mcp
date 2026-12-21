@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -36,13 +35,13 @@ public sealed class PylabviewGraphSubObjectTests
     public async Task Nested_fields_compose_and_read_back_by_name(string style, string type, string cls, string fields)
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("graphsub.xml");
-        var vi = server.TempPath("graphsub.vi");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("graphsub.xml");
+        var vi = tree.PathOf("graphsub.vi");
         await File.WriteAllTextAsync(xml, Probe(style, type, cls, fields));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var setup = AixmlComposer.Locate(out _);

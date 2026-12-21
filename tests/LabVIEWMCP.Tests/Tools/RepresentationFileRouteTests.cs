@@ -41,7 +41,7 @@ public sealed class RepresentationFileRouteTests : IDisposable
     private async Task<List<string>> Normalised(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var main = answer["mainXml"]!.GetValue<string>();
         var stem = Path.Combine(dir, Path.GetFileNameWithoutExtension(main));
         var name = Path.GetFileNameWithoutExtension(main);   // sidecar files are named after the VI
@@ -77,7 +77,7 @@ public sealed class RepresentationFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy(from, "Edited.vi");
         var version = SaveVersions.Of(vi);
-        var answer = JsonNode.Parse(await new InPlaceEditTools(null!).SetRepresentationAsync(
+        var answer = JsonNode.Parse(await new InPlaceEditTools().SetRepresentationAsync(
             vi, controls, constants))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
@@ -94,7 +94,7 @@ public sealed class RepresentationFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("Rep Base.vi", "Edited.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new InPlaceEditTools(null!).SetRepresentationAsync(
+        var answer = JsonNode.Parse(await new InPlaceEditTools().SetRepresentationAsync(
             vi, """{"p":"DBL"}""", route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("typePropagates", answer.ToJsonString());

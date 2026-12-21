@@ -64,7 +64,7 @@ public sealed class DiagramEditToolsTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("ChainC.vi");
         var version = SaveVersions.Of(vi);
-        var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi", bypass: "auto"))!;
+        var answer = JsonNode.Parse(await new DiagramEditTools().DeleteNodeAsync(vi, nodeName: "C.vi", bypass: "auto"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.True(answer["verified"]!.GetValue<bool>());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
@@ -79,7 +79,7 @@ public sealed class DiagramEditToolsTests : IDisposable
     {
         if (!Ready()) return;
         var vi = Copy("Chain.vi");
-        var tools = new DiagramEditTools(null!);
+        var tools = new DiagramEditTools();
         var plan = JsonNode.Parse(await tools.DeleteNodeAsync(vi, nodeName: "B.vi", dryRun: true))!;
         var bUid = plan["node"]!["uid"]!.GetValue<string>();
         var aUid = JsonNode.Parse(await tools.DeleteNodeAsync(vi, nodeName: "A.vi", dryRun: true))!["node"]!["uid"]!.GetValue<string>();
@@ -95,7 +95,7 @@ public sealed class DiagramEditToolsTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("ChainC.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var tools = new DiagramEditTools(null!);
+        var tools = new DiagramEditTools();
 
         var plan = JsonNode.Parse(await tools.DeleteNodeAsync(vi, nodeName: "C.vi", bypass: "auto", dryRun: true))!;
         Assert.True(plan["dryRun"]!.GetValue<bool>(), plan.ToJsonString());
@@ -113,7 +113,7 @@ public sealed class DiagramEditToolsTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("ChainC.vi");
         _held[vi] = ("main", false);
-        var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi"))!;
+        var answer = JsonNode.Parse(await new DiagramEditTools().DeleteNodeAsync(vi, nodeName: "C.vi"))!;
         Assert.Equal("viInMemory", answer["errorKind"]!.GetValue<string>());
     }
 
@@ -123,7 +123,7 @@ public sealed class DiagramEditToolsTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("ChainC.vi");
         DiagramEditTools.ReadExecState = _ => Task.FromResult<ExecStateReading?>(new ExecStateReading(0, "", 0, ""));
-        var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi"))!;
+        var answer = JsonNode.Parse(await new DiagramEditTools().DeleteNodeAsync(vi, nodeName: "C.vi"))!;
         Assert.False(answer["ok"]!.GetValue<bool>());
         Assert.True(answer["saved"]!.GetValue<bool>());
         Assert.Equal(0, answer["execState"]!.GetValue<int>());
@@ -144,7 +144,7 @@ public sealed class DiagramEditToolsTests : IDisposable
             loaded = File.ReadAllBytes(p);
             return Task.FromResult<ExecStateReading?>(new ExecStateReading(-1, "", 42, "LabVIEW load error code 6"));
         };
-        var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi", bypass: "auto"))!;
+        var answer = JsonNode.Parse(await new DiagramEditTools().DeleteNodeAsync(vi, nodeName: "C.vi", bypass: "auto"))!;
         Assert.False(answer["ok"]!.GetValue<bool>());
         Assert.Equal("viDoesNotLoad", answer["errorKind"]!.GetValue<string>());
         Assert.Null(answer["executable"]);
@@ -168,7 +168,7 @@ public sealed class DiagramEditToolsTests : IDisposable
         DiagramEditTools.ReadExecState = _ => { pids = []; return Task.FromResult<ExecStateReading?>(null); };
         try
         {
-            var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi"))!;
+            var answer = JsonNode.Parse(await new DiagramEditTools().DeleteNodeAsync(vi, nodeName: "C.vi"))!;
             Assert.False(answer["ok"]!.GetValue<bool>());
             Assert.Equal("labviewVanished", answer["errorKind"]!.GetValue<string>());
             Assert.Equal(4711, answer["labviewPidsGone"]![0]!.GetValue<int>());
@@ -185,7 +185,7 @@ public sealed class DiagramEditToolsTests : IDisposable
         DiagramEditTools.LabViewPids = () => [];
         try
         {
-            var answer = JsonNode.Parse(await new DiagramEditTools(null!).DeleteNodeAsync(vi, nodeName: "C.vi"))!;
+            var answer = JsonNode.Parse(await new DiagramEditTools().DeleteNodeAsync(vi, nodeName: "C.vi"))!;
             Assert.True(answer["ok"]!.GetValue<bool>());
             Assert.Null(answer["errorKind"]);
             Assert.NotNull(answer["execStateNote"]);
@@ -211,7 +211,7 @@ public sealed class DiagramEditToolsTests : IDisposable
     [Fact]
     public async Task Arguments_that_ask_for_nothing_are_refused()
     {
-        var tools = new DiagramEditTools(null!);
+        var tools = new DiagramEditTools();
         var vi = Copy("Chain.vi");
         Assert.Equal("badArguments", JsonNode.Parse(await tools.DeleteNodeAsync(vi))!["errorKind"]!.GetValue<string>());
         Assert.Equal("badArguments", JsonNode.Parse(await tools.InsertNodeAsync(vi, "1"))!["errorKind"]!.GetValue<string>());

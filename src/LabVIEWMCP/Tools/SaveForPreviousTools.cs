@@ -5,7 +5,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -24,7 +23,7 @@ namespace LabVIEWMcp.Tools;
 /// with the same string wrote 20.0. The read-back after each save catches a route that misses.
 /// </summary>
 [McpServerToolType]
-internal sealed class SaveForPreviousTools(LvaiConnection connection)
+internal sealed class SaveForPreviousTools
 {
     /// <summary>The helper's AIXML in the scripts folder, without its extension.</summary>
     internal const string Helper = "lvai_save_for_previous";
@@ -104,7 +103,7 @@ internal sealed class SaveForPreviousTools(LvaiConnection connection)
             {
                 if (helperVi is null)
                 {
-                    helpers = new HousekeepingHelpers(connection);
+                    helpers = new HousekeepingHelpers();
                     var (vi, _, failure) = await helpers.EnsureAsync(Helper, timeoutSeconds, cancellationToken);
                     if (failure is not null) return failure;
                     helperVi = vi!;

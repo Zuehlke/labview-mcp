@@ -49,7 +49,7 @@ public sealed class ReplacePrimitiveFileRouteTests : IDisposable
     private async Task<List<string>> Diagram(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var main = answer["mainXml"]!.GetValue<string>();
         var bd = XDocument.Load(Path.Combine(dir, Path.GetFileNameWithoutExtension(main) + "_BDHb.xml"));
         var owner = new Dictionary<string, string>();   // term uid -> its node's bounds
@@ -78,7 +78,7 @@ public sealed class ReplacePrimitiveFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("Base.vi");
         var version = SaveVersions.Of(vi);
-        var answer = JsonNode.Parse(await new InPlaceEditTools(null!).ReplacePrimitiveAsync(vi, from, to))!;
+        var answer = JsonNode.Parse(await new InPlaceEditTools().ReplacePrimitiveAsync(vi, from, to))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
         Assert.Equal(1, answer["replaced"]!.GetValue<int>());
@@ -94,7 +94,7 @@ public sealed class ReplacePrimitiveFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("Prim File 20.vi");
         Assert.Equal("20.0", SaveVersions.Of(vi));
-        var answer = JsonNode.Parse(await new InPlaceEditTools(null!).ReplacePrimitiveAsync(vi, "And", "Exclusive Or"))!;
+        var answer = JsonNode.Parse(await new InPlaceEditTools().ReplacePrimitiveAsync(vi, "And", "Exclusive Or"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal(2, answer["replaced"]!.GetValue<int>());
         Assert.Equal(0, answer["fromAfter"]!.GetValue<int>());
@@ -116,7 +116,7 @@ public sealed class ReplacePrimitiveFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy(fixture);
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new InPlaceEditTools(null!).ReplacePrimitiveAsync(
+        var answer = JsonNode.Parse(await new InPlaceEditTools().ReplacePrimitiveAsync(
             vi, from, to, occurrences, route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
         Assert.Equal(reason, answer["detail"]!["reason"]!.GetValue<string>());

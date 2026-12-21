@@ -5,9 +5,7 @@
 using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 
 namespace LabVIEWMcp.Tools;
 
@@ -37,21 +35,13 @@ namespace LabVIEWMcp.Tools;
 /// clean diagram left unsaved (CLAUDE.md, "A VI AT STATE 0"). Through lvai_add_class_method and on
 /// a class member it is not measured yet.
 /// </summary>
-internal sealed class BadWireCleanup(LvaiConnection connection)
+internal sealed class BadWireCleanup
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvbd_remove_bad_wires.xml";
 
     /// <summary>The calling tool's <c>errorKind</c> when the cleanup took a connection away.</summary>
     internal const string LostConnectionKind = "badWireCleanupLostConnection";
-
-    /// <summary>
-    /// Where NI's converter writes the helper - the grpc folder of
-    /// <see cref="AixmlBackend.HelperFolder"/>; on pylabview the helper is COMPOSED into
-    /// <see cref="ComposedHelpers.Folder"/> instead, so neither route runs the other's VI.
-    /// </summary>
-    internal static string DefaultHelperViPath() =>
-        Path.Combine(AixmlBackend.HelperFolder(), "lvbd_remove_bad_wires.vi");
 
     /// <summary>
     /// Clear the broken wires on <paramref name="viPath"/> and describe the result. Never throws
@@ -85,48 +75,27 @@ internal sealed class BadWireCleanup(LvaiConnection connection)
             if (!File.Exists(aixml))
                 return NotRun("helperMissing", $"No {HelperAixmlFileName} in '{scripts}'.");
 
-            // THE BACKEND OF THE CALLING TOOL, both for building the helper and for running it:
-            // on pylabview no step may reach NI's service, so the helper is COMPOSED and run over
-            // ActiveX - the pattern DiagramCleanup uses. The fork this came from built it with
-            // NI's converter on every route.
-            var backend = BackendRoute.Current;
-            string helperVi;
-            var generated = false;
-            if (backend == AixmlBackend.PyLabview)
-            {
-                var (composed, problem) = await ComposedHelpers.EnsureAsync(HelperAixmlFileName, timeoutSeconds, ct);
-                if (composed is null) return NotRun("helperNotGenerated", "Could not compose the helper: " + problem);
-                helperVi = composed;
-            }
-            else
-            {
-                helperVi = DefaultHelperViPath();
-                Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-                if (HelperCache.NeedsRebuild(aixml, helperVi))
-                {
-                    if (await GenerateAsync(aixml, helperVi, timeoutSeconds, ct) is { } failure)
-                        return NotRun("helperNotGenerated", failure);
-                    generated = true;
-                }
-            }
+            // The helper is COMPOSED and run over ActiveX - the pattern DiagramCleanup uses.
+            var (helperVi, problem) = await ComposedHelpers.EnsureAsync(HelperAixmlFileName, timeoutSeconds, ct);
+            if (helperVi is null) return NotRun("helperNotGenerated", "Could not compose the helper: " + problem);
 
             var full = Path.GetFullPath(viPath);
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
+            var answer = await new RunTools().RunViAndReadValuesAsync(
                 helperVi, new JsonObject { ["vi path"] = full }.ToJsonString(),
                 includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, backend: backend, ct: ct);
+                regenerateHelper: false, timeoutSeconds, ct: ct);
             var values = (Parse(answer) as JsonObject)?["values"] as JsonObject;
 
             // THE STATE AFTER is read only when something was removed: it is the question this
             // step exists to answer, and on a VI with no broken wire nothing here changed it.
             ExecStateReading? after = null;
             if (values is not null && Scalar(values, "code") == "0" && Lines(values, "Broken Wires").Count > 0)
-                after = await new ExecStateTools(connection).ReadAsync(
+                after = await new ExecStateTools().ReadAsync(
                     full, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
                     timeoutSeconds, ct);
 
             var result = Describe(values, after);
-            result["helperGenerated"] = generated;
+            result["helperGenerated"] = false;
             result["elapsedMs"] = elapsed.ElapsedMilliseconds;
             return result;
         }
@@ -292,27 +261,5 @@ internal sealed class BadWireCleanup(LvaiConnection connection)
     {
         try { return JsonNode.Parse(answer); }
         catch (System.Text.Json.JsonException) { return null; }
-    }
-
-    /// <summary>Validate, then convert - the same two steps every cached helper here takes.</summary>
-    private async Task<string?> GenerateAsync(string aixml, string helperVi, int timeoutSeconds,
-                                              CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
-            return $"The helper AIXML does not validate: {validation.ErrorMessage}";
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        return generation.ErrorCode == 0 && File.Exists(helperVi)
-            ? null
-            : $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}";
     }
 }

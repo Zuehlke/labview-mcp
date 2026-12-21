@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using LabVIEWMcp.Grpc;
+
+using LabVIEWMcp.Infra;
 
 namespace LabVIEWMcp.Cli;
 

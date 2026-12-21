@@ -42,12 +42,11 @@ public sealed class GenerateViOnPylabviewTests : IDisposable
             return PyLabviewStandIn.Written();
         };
         var stripped = new List<string>();
-        var tools = new BulkTools(PyLabviewStandIn.NoService())
+        var tools = new BulkTools()
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>((null, null)),
             CleanUp = NoCleanUp,
             CleanUpPanel = NoCleanUp,
-            TidyConstants = NoCleanUp,
             StripCompiled = (vi, _, _) =>
             {
                 stripped.Add(vi);
@@ -68,12 +67,11 @@ public sealed class GenerateViOnPylabviewTests : IDisposable
     [Fact]
     public async Task Skipping_the_pane_measurement_says_so_instead_of_implying_it_passed()
     {
-        var tools = new BulkTools(PyLabviewStandIn.NoService())
+        var tools = new BulkTools()
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>((null, null)),
             CleanUp = NoCleanUp,
             CleanUpPanel = NoCleanUp,
-            TidyConstants = NoCleanUp,
         };
 
         var result = await tools.GenerateViAsync(CallerAixml(), _dir.PathOf("Out.vi"), measurePane: false);

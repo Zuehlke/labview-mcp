@@ -1,4 +1,3 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 
 namespace LabVIEWMcp.Tools;
@@ -7,19 +6,18 @@ namespace LabVIEWMcp.Tools;
 /// Refuses to regenerate a VI whose path LabVIEW holds in memory (<c>staleInMemory</c>), before
 /// anything is written.
 ///
-/// WHY. Issue #163 (2026-11-28): on the pylabview backend the composer writes the file without
+/// WHY. Issue #163 (2026-11-28): the pylabview composer writes the file without
 /// LabVIEW, and every later step of lvai_generate_vi - executability, layout, panel clean-up, icon -
 /// opens the VI BY PATH through LabVIEW. With the old VI of that path still in memory LabVIEW hands
 /// out that copy, and the saving steps wrote it over the file just regenerated: twice in one build,
-/// repaired by a hand-built `Revert VI` helper or a LabVIEW restart. NI's converter refuses the same
-/// case itself (Error 1357), so only the composer route needs this.
+/// repaired by a hand-built `Revert VI` helper or a LabVIEW restart.
 ///
 /// It applies where a CLIENT asks to generate (lvai_generate_vi, lvai_generate_vis,
 /// lvai_convert_aixml_to_vi called directly). Server tools that regenerate a VI inside their own
 /// close-and-reopen choreography are not checked here. Nothing can be in memory when no LabVIEW
 /// runs, and a reading that fails does not block: the guard is a protection, not a precondition.
 /// </summary>
-internal sealed class StaleInMemoryGuard(LvaiConnection connection)
+internal sealed class StaleInMemoryGuard
 {
     /// <summary>For tests: what LabVIEW holds, by path, in place of the helper run.</summary>
     internal static Func<Task<Dictionary<string, (string Context, bool Modified)>?>>? Override { get; set; }
@@ -44,7 +42,7 @@ internal sealed class StaleInMemoryGuard(LvaiConnection connection)
         try
         {
             var reading = Override?.Invoke()
-                          ?? new LabViewStateTools(connection).PathsInMemoryAsync(withinSeconds, ct);
+                          ?? new LabViewStateTools().PathsInMemoryAsync(withinSeconds, ct);
             var done = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(withinSeconds), ct));
             if (done != reading) return Reading.Unknown;
             return await reading is { } held ? new Reading(true, held) : Reading.Unknown;
@@ -64,7 +62,7 @@ internal sealed class StaleInMemoryGuard(LvaiConnection connection)
         if (Override is null && LabViewCom.NotReady() is not null) return null;
 
         var held = await (Override?.Invoke()
-                          ?? new LabViewStateTools(connection).PathsInMemoryAsync(Math.Min(timeoutSeconds, 60), ct));
+                          ?? new LabViewStateTools().PathsInMemoryAsync(Math.Min(timeoutSeconds, 60), ct));
         if (held is null) return null;
         var stale = existing.Where(held.ContainsKey).ToList();
         if (stale.Count == 0) return null;

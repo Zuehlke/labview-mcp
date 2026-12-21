@@ -53,7 +53,7 @@ public sealed class InspectToolsTests : IDisposable
 
     public InspectToolsTests() => _lv.ReadXml = Aixml;
 
-    private static InspectTools Tool() => new(PyLabviewStandIn.NoService());
+    private static InspectTools Tool() => new();
 
     [Fact]
     public async Task CodeOutsideTheInstallationIsReportedAsNotCached()

@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -18,21 +16,11 @@ namespace LabVIEWMcp.Tools;
 /// middle column and top-left corner. Two of its inputs sat on the output edge and `error out` sat
 /// top left. Validation was clean and the VI ran; only the person who asked for it could see the
 /// defect. A remembered table cannot fix that class of bug - a measurement can, which is why the
-/// answer here is computed from `Terminal Bounds[]` rather than looked up.
-///
-/// THE ROUTE, and why it is two calls into LabVIEW. Nothing in the lvai RPC surface reports a
-/// connector pane, so the geometry comes through a generated helper over VI Server
-/// (`scripts/lvpane_probe.xml`, the same composition <see cref="IconTools"/> and
-/// <see cref="CloseTools"/> use). Which terminal owns which slot is a different question, and that
-/// one the RPCs do answer: an AIXML export lists every Control and Indicator with its `conIdx`. The
-/// tool joins the two.
+/// pattern is read from the VI's own file (<see cref="MeasureFromFileAsync"/>).
 /// </summary>
 [McpServerToolType]
-internal sealed class PaneTools(LvaiConnection connection)
+internal sealed class PaneTools
 {
-    /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
-    internal const string HelperAixmlFileName = "lvpane_probe.xml";
-
     [McpServerTool(Name = "lvai_connector_pane", ReadOnly = true, OpenWorld = true,
                    Title = "Measure a VI's connector pane and say which conIdx each terminal needs")]
     [Description("""
@@ -53,15 +41,7 @@ internal sealed class PaneTools(LvaiConnection connection)
             A pattern id, 4800-4835, looked up without LabVIEW; ignored when viPath is given.
             """)]
         int? pattern = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null,
         CancellationToken ct = default)
     {
         // A pattern lookup and the full list read a table; no backend runs, so none is named.
@@ -69,14 +49,8 @@ internal sealed class PaneTools(LvaiConnection connection)
             return await Rpc.GuardAsync(() =>
                 Task.FromResult(pattern is { } id ? DescribePattern(id) : DescribeAll()));
 
-        if (!AixmlBackend.TryResolve(backend, "lvai_connector_pane", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
-
         return AixmlBackend.Named(await Rpc.GuardAsync(async () =>
-            choice.Name == AixmlBackend.PyLabview
-                ? (await MeasureFromFileAsync(viPath, timeoutSeconds, ct)).Text
-                : (await MeasureViAsync(viPath, helperViPath, helperAixmlPath, regenerateHelper,
-                                        timeoutSeconds, ct: ct)).Text), choice);
+            (await MeasureFromFileAsync(viPath, timeoutSeconds, ct)).Text), AixmlBackend.Current);
     }
 
     /// <summary>
@@ -95,82 +69,7 @@ internal sealed class PaneTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// Measure one VI's pane and review it. The body of <see cref="ConnectorPaneAsync"/>'s viPath
-    /// branch, lifted out so a composite tool can read the verdict rather than the prose.
-    /// </summary>
-    internal async Task<PaneVerdict> MeasureViAsync(
-        string viPath, string? helperViPath, string? helperAixmlPath, bool regenerateHelper,
-        int timeoutSeconds, CancellationToken ct)
-        {
-            if (!File.Exists(viPath))
-                throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
-
-            var aixmlSource = helperAixmlPath ?? DefaultHelperAixmlPath()
-                ?? throw new FileNotFoundException(
-                    "The helper's AIXML source could not be located: no scripts folder next to the " +
-                    "exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                    $"explicitly, pointing at {HelperAixmlFileName}.");
-            if (!File.Exists(aixmlSource))
-                throw new FileNotFoundException($"No helper AIXML at '{aixmlSource}'.", aixmlSource);
-
-            var helperVi = Path.GetFullPath(helperViPath ?? DefaultHelperViPath());
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
-
-            if (regenerateHelper || !File.Exists(helperVi))
-                if (await GenerateHelperAsync(aixmlSource, helperVi, timeoutSeconds, ct: ct)
-                    is { } failure) return new PaneVerdict(failure, 0, -1, 0);
-
-            // 1. the geometry, over VI Server
-            var inputs = new JsonObject { ["VI Path"] = Path.GetFullPath(viPath) }.ToJsonString();
-            var runner = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
-
-            if (Measurement(runner) is not { } measurement)
-                return new PaneVerdict(Json.Error("paneNotMeasured",
-                    "The probe helper returned no pattern, so the pane could not be measured.",
-                    new { viPath = Path.GetFullPath(viPath), helperViPath = helperVi, runner }),
-                    0, -1, 0);
-
-            // 2. which terminal owns which slot, out of the VI's own export
-            var terminals = await TerminalsAsync(viPath, timeoutSeconds, ct: ct);
-
-            // 3. THE TWO READINGS MUST DESCRIBE THE SAME VI. A saved VI cannot carry a conIdx its
-            // own pane has no slot for, so an export naming one the probe's pattern lacks means
-            // one of the readings is not of this VI as saved. Measured 2026-10-05, inside
-            // lvai_generate_class_test on a LabVIEW four minutes old: the probe answered 4815 and
-            // `error out (conIdx 15): not a slot on pattern 4815`, while lvai_connector_pane on the
-            // same saved file minutes later read 4833 and "Nothing to change". The cause is not
-            // established, so the probe is asked ONCE more, and a contradiction that survives is
-            // reported as not measured rather than as two violations nobody committed.
-            if (ContradictsExport(measurement.Pattern, measurement.Bounds, terminals))
-            {
-                var again = await new RunTools(connection).RunViAndReadValuesAsync(
-                    helperVi, inputs, includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
-                if (Measurement(again) is { } second
-                    && !ContradictsExport(second.Pattern, second.Bounds, terminals))
-                    measurement = second;
-                else
-                    return new PaneVerdict(Json.Error("paneMeasurementContradictsExport",
-                        $"The probe read pattern {measurement.Pattern}, which has no slot for a " +
-                        "conIdx the VI's own export carries - so the two readings are not of the " +
-                        "same VI, and asking again did not settle it. Nothing here says the pane " +
-                        "is wrong. Call lvai_connector_pane with viPath once the VI is closed and " +
-                        "saved, and believe that.",
-                        new { viPath = Path.GetFullPath(viPath), measurement.Pattern,
-                              exportConIdx = terminals.Select(t => t.ConIdx).ToArray() }),
-                        measurement.Pattern, -1, 0);
-            }
-
-            return RenderVerdict(Path.GetFullPath(viPath), measurement.Pattern,
-                measurement.Bounds, terminals);
-        }
-
-    /// <summary>
-    /// The pane read from the FILE by pylabview (scripts/pylv-conpane.py) - no LabVIEW, no NI
-    /// service, so the pylabview backend's verdict. Measured 2026-10-10 on a composed VI against
+    /// The pane read from the FILE by pylabview (scripts/pylv-conpane.py) - no LabVIEW. Measured 2026-10-10 on a composed VI against
     /// this tool's own probe: same pattern (4833), 0 violations and 1 warning on both, the same
     /// corrected assignment. A failure is reported as not measured, never as a clean pane.
     /// </summary>
@@ -233,8 +132,8 @@ internal sealed class PaneTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// lvai_connector_pane's viPath answer on the pylabview backend - no LabVIEW, no NI service -
-    /// in the SAME shape as the probe's. Three readings joined, each from the one place that has
+    /// lvai_connector_pane's viPath answer - no LabVIEW - in the shape the former VI Server probe
+    /// gave. Three readings joined, each from the one place that has
     /// it without LabVIEW:
     ///   - the PATTERN, read from the file by <see cref="MeasureWithPylabviewAsync"/> - the route
     ///     lvai_generate_vi's pane step takes on pylabview, reused as it stands, including its
@@ -278,7 +177,7 @@ internal sealed class PaneTools(LvaiConnection connection)
             "(vi2aixml.py), and no LabVIEW was asked." +
             (row.OrientationVaries
                 ? $" CAUTION: pattern {row.Pattern} was found in {row.Variants} orientations, and " +
-                  "the table holds the majority one - the probe (backend grpc) measures this VI's own."
+                  "the table holds the majority one, not necessarily this VI's own."
                 : ""));
 
         // Two readings of one file - pylv-conpane.py's and the reader's - must agree. They were
@@ -320,75 +219,6 @@ internal sealed class PaneTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// Does the probe's pane lack a slot the export assigns? Only then are the two readings of
-    /// different VIs; an unparsable bounds payload is left to <see cref="RenderVerdict"/>, which
-    /// names that failure itself.
-    /// </summary>
-    internal static bool ContradictsExport(int pattern, string boundsXml,
-                                           IReadOnlyList<ConnectorPane.Terminal> terminals) =>
-        ConnectorPane.ParseBounds(pattern, boundsXml) is { } geometry
-        && terminals.Any(t => geometry.Find(t.ConIdx) is null);
-
-    /// <summary>
-    /// `pattern` and `bounds` out of the runner's payload. Null when the answer is not a runner
-    /// answer at all, or when the helper reported no pattern - both of which the caller turns into a
-    /// named failure rather than an empty pane.
-    /// </summary>
-    internal static (int Pattern, string Bounds)? Measurement(string runnerAnswer)
-    {
-        JsonNode? root;
-        try { root = JsonNode.Parse(runnerAnswer); }
-        catch (System.Text.Json.JsonException) { return null; }
-
-        if (root is not JsonObject payload) return null;
-        if (payload.TryGetPropertyValue("ok", out var ok) && ok?.GetValue<bool>() == false)
-            return null;
-
-        var values = payload["values"] as JsonObject;
-        var pattern = Value(values, "pattern");
-        var bounds = Value(values, "bounds");
-
-        return int.TryParse(pattern, out var id) && bounds is { Length: > 0 }
-            ? (id, bounds)
-            : null;
-    }
-
-    private static string? Value(JsonObject? values, string name) =>
-        values?[name] is JsonObject entry ? entry["value"]?.GetValue<string>() : null;
-
-    /// <summary>
-    /// The VI's terminals, from an AIXML export. Only the ones with a `conIdx` are on the pane - a
-    /// control without one is front-panel-only, and counting it as a pane terminal would invent a
-    /// defect.
-    /// </summary>
-    private async Task<IReadOnlyList<ConnectorPane.Terminal>> TerminalsAsync(
-        string viPath, int timeoutSeconds, CancellationToken ct)
-    {
-        var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-            $"pane-{Guid.NewGuid():N}.xml");
-        Directory.CreateDirectory(Path.GetDirectoryName(scratch)!);
-
-        try
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.ConvertVIToAIXMLAsync(new ConvertVIToAIXMLRequest
-                {
-                    ViPath = Path.GetFullPath(viPath),
-                    AiXMLFilePath = scratch,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-            if (response.ErrorCode != 0 || !File.Exists(scratch)) return [];
-
-            var parsed = ViTerminals.Parse(await File.ReadAllTextAsync(scratch, ct));
-            return parsed is null ? [] : PaneTerminals(parsed);
-        }
-        finally
-        {
-            try { if (File.Exists(scratch)) File.Delete(scratch); } catch (IOException) { }
-        }
-    }
-
-    /// <summary>
     /// The terminals of an export that sit on the pane - those with a conIdx - whichever converter
     /// wrote the export.
     /// </summary>
@@ -402,7 +232,7 @@ internal sealed class PaneTools(LvaiConnection connection)
     // ---------------------------------------------------------------- rendering
 
     /// <summary>
-    /// The whole answer for one measured VI. Kept static and free of gRPC so the interesting half -
+    /// The whole answer for one measured VI. Kept static so the interesting half -
     /// the verdict and the suggested assignment - is unit-testable without LabVIEW.
     /// </summary>
     internal static string Render(
@@ -427,8 +257,8 @@ internal sealed class PaneTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The verdict over a pane whose slot geometry is already in hand - measured by the probe, or
-    /// taken from the pattern table on the pylabview backend. <paramref name="slotMapSource"/>
+    /// The verdict over a pane whose slot geometry is already in hand - parsed from Terminal Bounds[],
+    /// or taken from the pattern table. <paramref name="slotMapSource"/>
     /// says which, when it is not the probe's measurement.
     /// </summary>
     internal static PaneVerdict RenderVerdict(
@@ -661,61 +491,4 @@ internal sealed class PaneTools(LvaiConnection connection)
                   "`Pattern` is read-only in VI Server, there is no way to set one.");
         return sb.ToString();
     }
-
-    // ---------------------------------------------------------------- helper plumbing
-
-    /// <summary>
-    /// Validate then generate the probe helper. The third copy of this shape in the code base
-    /// (<see cref="IconTools"/> and <see cref="CloseTools"/> have the others) and deliberately not
-    /// factored out yet: the three differ in which failures they explain, and a shared version that
-    /// explained none of them would be worse than the duplication.
-    /// </summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = helperVi,
-                errorCode = generation.ErrorCode,
-                viExistsNow = File.Exists(helperVi),
-                hint = generation.ErrorCode == 1051
-                    ? "Error 1051 means a VI of that name is already in LabVIEW's memory, and a " +
-                      "failed generation keeps the name for the rest of the session. Pass a " +
-                      "different helperViPath, or restart LabVIEW."
-                    : null,
-            });
-    }
-
-    private static string? DefaultHelperAixmlPath() =>
-        StatusTools.ScriptsDirectory() is { } scripts
-            ? Path.Combine(scripts, HelperAixmlFileName)
-            : null;
-
-    /// <summary>
-    /// Under TEMP for the reason IconTools measured: LabVIEW's Save:Instrument fails with Error 7
-    /// when saving a generated VI under %LOCALAPPDATA%, while %TEMP% accepts it.
-    /// </summary>
-    private static string DefaultHelperViPath() =>
-        Path.Combine(AixmlBackend.HelperFolder(), "lvpane_probe.vi");
 }

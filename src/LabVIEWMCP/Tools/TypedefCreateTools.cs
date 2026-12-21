@@ -4,9 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -44,7 +42,7 @@ namespace LabVIEWMcp.Tools;
 /// is checked for the element typedefs' names only, and the answer says so.
 /// </summary>
 [McpServerToolType]
-internal sealed class TypedefCreateTools(LvaiConnection connection)
+internal sealed class TypedefCreateTools
 {
     internal const string MakerAixmlFileName = "lvtd_make_typedef.xml";
     internal const string BindAixmlFileName = "lvtd_bind_elements.xml";
@@ -94,7 +92,6 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         [Description("""
             JSON array of absolute .lvclass paths, one per ref{UDClassInst} in `type`, in order:
             the class each OBJECT in the typedef holds, e.g. ["C:\\p\\Engine.lvclass"].
-            pylabview backend only.
             """)]
         string? classesJson = null,
         [Description("""
@@ -105,10 +102,9 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         [Description("Project folder to list the .ctl under")] string folderName = "Typedefs",
         [Description("Replace an existing .ctl at ctlPath. Off by default. Callers keep the old type on disk (the reader reports drift) until lvai_resave_callers saves them")] bool overwrite = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(TypedefRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_create_typedef", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_typedef", async () =>
         {
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
@@ -120,10 +116,6 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                                                    elementTypedefsJson, projectPath, overwrite);
             if (refusal is not null) return refusal;
             var req = request!;
-            if (req.Refnum is not null && !BackendRoute.OnPyLabview)
-                return Json.Error("refnumElementNeedsPyLabview",
-                    "A refnum's element is bound through a typedef constant (ctl=), which the pylabview " +
-                    "route places.", new { type });
 
             // OBJECTS IN THE TYPEDEF (2026-11-29): a cluster holding a class object was refused
             // as "ref{UDClassInst} is not composable" - the carrier had no way to name the class.
@@ -132,10 +124,6 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             List<string> classFolders;
             try { (classNames, classFolders) = ParseClasses(classesJson, req.Type); }
             catch (ArgumentException e) { return Json.Error("badArguments", e.Message, new { classesJson, type }); }
-            if (classNames.Count > 0 && !BackendRoute.OnPyLabview)
-                return Json.Error("classesNeedPyLabview",
-                    "A typedef holding a class object is composed with its class named, which only the " +
-                    "pylabview composer does - NI's converter refuses ref{UDClassInst}.", new { type });
 
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("noScriptsDirectory",
@@ -195,7 +183,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 var maker = await HelperAsync(scripts, MakerAixmlFileName, timeoutSeconds, ct);
                 if (maker.Failure is not null) return maker.Failure;
                 var kind = strict ? ViServerStrictTypedef : ViServerTypedef;
-                var made = Values(await new RunTools(connection).RunViAndReadValuesAsync(
+                var made = Values(await new RunTools().RunViAndReadValuesAsync(
                     maker.Vi!, new JsonObject
                     {
                         ["carrier path"] = carrierVi,
@@ -220,7 +208,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 //      element is bound already, in the carrier)
                 if (req.Elements.Count > 0 && req.Refnum is null)
                 {
-                    var opened = await EnsureProjectActiveAsync(connection, req.ProjectPath!, timeoutSeconds, ct);
+                    var opened = await EnsureProjectActiveAsync(req.ProjectPath!, timeoutSeconds, ct);
                     steps.Add(opened.Step);
                     if (!opened.Active)
                         return Outcome(false, "openProject", steps, total, req,
@@ -233,7 +221,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                     // .ctl's type list - measured 2026-09-25 as an A/B, the single run clean.
                     var binder = await HelperAsync(scripts, BindAixmlFileName, timeoutSeconds, ct);
                     if (binder.Failure is not null) return binder.Failure;
-                    var bound = await new RunTools(connection).RunViAndReadValuesAsync(
+                    var bound = await new RunTools().RunViAndReadValuesAsync(
                         binder.Vi!, new JsonObject
                         {
                             ["ctl path"] = req.CtlPath,
@@ -274,7 +262,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                     });
                     if (!allBound)
                     {
-                        await new CloseTools(connection).CloseActiveProjectAsync(
+                        await new CloseTools().CloseActiveProjectAsync(
                             projectPath: req.ProjectPath, timeoutSeconds: timeoutSeconds, ct: ct);
                         return Outcome(false, "bindElements", steps, total, req,
                             "At least one element did not become a typedef instance with its label " +
@@ -288,7 +276,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 //      showed only under Dependencies - measured 2026-09-25 on the second cold
                 //      build, where the agent had no tool left to list them with.
                 if (req.ProjectPath is { } project)
-                    steps.Add(await new TestTools(connection).ListInProjectAsync(
+                    steps.Add(await new TestTools().ListInProjectAsync(
                         project, folderName, [req.CtlPath, .. ElementsToList(req)], timeoutSeconds, ct,
                         reopen: false, moveTargetLevel: true));
 
@@ -325,8 +313,6 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
     /// <summary>Why the file route cannot compose this typedef before anything is written, or null.</summary>
     internal static (string Kind, string Detail)? TypedefFileUnfit(Request req, int classObjects)
     {
-        if (!BackendRoute.OnPyLabview)
-            return ("backend", "the file route is the pylabview composer's");
         if (req.Strict)
             return ("strict", "a strict typedef carries a TypeDef flag LabVIEW derives in a way not measured");
         if (req.Refnum is not null)
@@ -353,7 +339,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
         if (File.Exists(req.CtlPath))
         {
-            var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             if (memory.Held.ContainsKey(req.CtlPath))
                 return (null, "ctlInMemory", "LabVIEW holds a .ctl of that path in memory");
         }
@@ -377,7 +363,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
                 "fault - the message below names what it objected to.", new { type = req.Type, detail = bad }), null, null);
         steps.Add(new JsonObject { ["step"] = "carrier", ["carrierVi"] = carrierVi });
 
-        var py = new PyLabviewTools(connection);
+        var py = new PyLabviewTools();
         var extract = JsonNode.Parse(await py.ExtractAsync(carrierVi, Path.Combine(work, "ctl"), annotate: false, timeoutSeconds, ct));
         var mainXml = extract?["mainXml"]?.GetValue<string>();
         if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the carrier");
@@ -406,7 +392,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         }
 
         if (req.ProjectPath is { } project)
-            steps.Add(await new TestTools(connection).ListInProjectAsync(
+            steps.Add(await new TestTools().ListInProjectAsync(
                 project, folderName, [req.CtlPath], timeoutSeconds, ct, reopen: false, moveTargetLevel: true));
         return (Outcome(true, null, steps, total, req,
             $"Created typedef '{Path.GetFileName(req.CtlPath)}' in the file with no LabVIEW, as LabVIEW saves " +
@@ -637,7 +623,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
         }
         steps.Add(new JsonObject { ["step"] = "carrier", ["carrierVi"] = carrierVi, ["node"] = maker.Node });
 
-        var looked = await ControlLook.RunAsync(connection, carrierVi, "pylabview", plan.Replacements, timeoutSeconds, ct);
+        var looked = await ControlLook.RunAsync(carrierVi, plan.Replacements, timeoutSeconds, ct);
         looked["step"] = "bindElement";
         steps.Add(looked);
         if (looked["ok"]?.GetValue<bool>() != true) return "bindElement";
@@ -648,7 +634,7 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
             steps.Add(new JsonObject { ["step"] = "createIndicator", ["helper"] = JsonNode.Parse(helper.Failure) });
             return "createIndicator";
         }
-        var made = Values(await new RunTools(connection).RunViAndReadValuesAsync(
+        var made = Values(await new RunTools().RunViAndReadValuesAsync(
             helper.Vi!, new JsonObject
             {
                 ["vi path"] = carrierVi,
@@ -727,9 +713,9 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
     /// through lvai_open_file with its read-back. Shared with lvai_graft_diagram.
     /// </summary>
     internal static async Task<(bool Active, JsonObject Step)> EnsureProjectActiveAsync(
-        LvaiConnection lvai, string project, int timeoutSeconds, CancellationToken ct)
+        string project, int timeoutSeconds, CancellationToken ct)
     {
-        var actions = new ActionTools(lvai);
+        var actions = new ActionTools();
         var (active, _, path) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct: ct);
         if (active == true && path is not null &&
             string.Equals(Path.GetFullPath(path), project, StringComparison.OrdinalIgnoreCase))
@@ -820,51 +806,21 @@ internal sealed class TypedefCreateTools(LvaiConnection connection)
 
     // ------------------------------------------------------------------ plumbing
 
-    private async Task<(string? Vi, string? Failure)> HelperAsync(
+    private static async Task<(string? Vi, string? Failure)> HelperAsync(
         string scripts, string fileName, int timeoutSeconds, CancellationToken ct)
     {
         var aixml = Path.Combine(scripts, fileName);
         if (!File.Exists(aixml))
             return (null, Json.Error("helperMissing", $"No helper AIXML at '{aixml}'."));
-        if (BackendRoute.OnPyLabview)
-            return (await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct), null);
-        var vi = Path.Combine(AixmlBackend.HelperFolder(),
-                              Path.ChangeExtension(fileName, ".vi"));
-        Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
-        // Rebuilt whenever the AIXML is newer, so a changed helper cannot be shadowed by a stale VI.
-        if (!File.Exists(vi) || File.GetLastWriteTimeUtc(aixml) > File.GetLastWriteTimeUtc(vi))
-            if (await GenerateAsync(aixml, vi, "helper", timeoutSeconds, ct) is { } bad)
-                return (null, Json.Error("helperGenerationFailed",
-                    $"The helper '{fileName}' could not be generated.", bad));
-        return (vi, null);
+        return (await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct), null);
     }
 
-    /// <summary>Validate, then convert. Null on success, the refusal otherwise.</summary>
-    private async Task<object?> GenerateAsync(string aixml, string vi, string what,
-                                              int timeoutSeconds, CancellationToken ct)
-    {
-        if (BackendRoute.OnPyLabview)
-            return await BackendRoute.ConvertAsync(connection, aixml, vi, timeoutSeconds, ct) is { } refused
-                ? new { what, step = "compose", ErrorCode = 1, ErrorMessage = refused }
-                : null;
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
-            return new { what, step = "validate", validation.ErrorCode, validation.ErrorMessage };
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = vi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        return generation.ErrorCode == 0 && File.Exists(vi)
-            ? null
-            : new { what, step = "convert", generation.ErrorCode, generation.ErrorMessage };
-    }
+    /// <summary>Compose. Null on success, the refusal otherwise.</summary>
+    private static async Task<object?> GenerateAsync(string aixml, string vi, string what,
+                                                     int timeoutSeconds, CancellationToken ct) =>
+        await BackendRoute.ConvertAsync(aixml, vi, timeoutSeconds, ct) is { } refused
+            ? new { what, step = "compose", ErrorCode = 1, ErrorMessage = refused }
+            : null;
 
     private static string Outcome(bool ok, string? failedAtStep, JsonArray steps, Stopwatch total,
                                   Request req, string note, string route = "labview") =>

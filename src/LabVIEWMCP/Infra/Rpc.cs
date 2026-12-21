@@ -1,11 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Google.Protobuf;
-using Grpc.Core;
 
 namespace LabVIEWMcp.Infra;
 
-/// <summary>Shared plumbing so each tool stays a thin, readable wrapper over one RPC.</summary>
+/// <summary>Shared plumbing of the tools: the answer guard and the argument parsers.</summary>
 internal static class Rpc
 {
     /// <summary>
@@ -18,41 +16,15 @@ internal static class Rpc
         {
             return await body();
         }
-        catch (RpcException e)
-        {
-            return Json.Error("rpc", $"{e.StatusCode}: {e.Status.Detail}", new
-            {
-                statusCode = e.StatusCode.ToString(),
-                detail = e.Status.Detail,
-                hint = e.StatusCode switch
-                {
-                    StatusCode.Unavailable =>
-                        "LabVIEW's gRPC server is not reachable. Is LabVIEW running?",
-                    StatusCode.DeadlineExceeded =>
-                        "The RPC exceeded its deadline. Raise timeoutSeconds; note that a cold " +
-                        "VI/module load inside LabVIEW can be slow on first touch.",
-                    StatusCode.Unimplemented =>
-                        "This LabVIEW version does not implement that RPC.",
-                    _ => null,
-                },
-            });
-        }
         catch (OperationCanceledException)
         {
             return Json.Error("cancelled", "The call was cancelled or timed out locally.");
-        }
-        catch (GrpcDisabledException)
-        {
-            return GrpcGate.Refusal();
         }
         catch (Exception e)
         {
             return Json.Error(e.GetType().Name, e.Message);
         }
     }
-
-    public static DateTime Deadline(int timeoutSeconds) =>
-        DateTime.UtcNow.AddSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
 
     /// <summary>
     /// Longest a tool may block before the MCP CLIENT gives up on it.
@@ -73,54 +45,6 @@ internal static class Rpc
     /// <summary>Clamp a caller-supplied wait to what the MCP client will actually await.</summary>
     public static int ClampToolWait(int timeoutSeconds) =>
         Math.Clamp(timeoutSeconds, 1, MaxToolWaitSeconds);
-
-    /// <summary>
-    /// Drain a server stream up to <paramref name="limit"/> messages or until the local
-    /// budget expires, whichever comes first. Partial results are a legitimate outcome —
-    /// several of these streams are open-ended by design.
-    /// </summary>
-    public static async Task<(List<T> Items, string StopReason)> CollectAsync<T>(
-        IAsyncStreamReader<T> reader, int limit, int timeoutSeconds, CancellationToken ct)
-        where T : IMessage
-    {
-        var items = new List<T>();
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600)));
-
-        try
-        {
-            while (items.Count < limit && await reader.MoveNext(budget.Token))
-                items.Add(reader.Current);
-
-            return (items, items.Count >= limit ? "limit reached" : "stream completed");
-        }
-        catch (OperationCanceledException)
-        {
-            return (items, "timeout");
-        }
-        catch (RpcException e) when (e.StatusCode is StatusCode.Cancelled or StatusCode.DeadlineExceeded)
-        {
-            return (items, "timeout");
-        }
-    }
-
-    /// <summary>Parse an optional protobuf-JSON blob into a request message.</summary>
-    public static T ParseJson<T>(string? json) where T : IMessage<T>, new()
-    {
-        if (string.IsNullOrWhiteSpace(json)) return new T();
-        try
-        {
-            return JsonParser.Default.Parse<T>(json);
-        }
-        // Two distinct families: InvalidJsonException for a tokenizer failure (malformed JSON),
-        // InvalidProtocolBufferException for a schema failure (unknown or mistyped field).
-        // Catching only the latter let malformed input escape as an opaque protobuf exception.
-        catch (Exception e) when (e is InvalidProtocolBufferException or InvalidJsonException)
-        {
-            throw new ArgumentException(
-                $"Not valid protobuf-JSON for {typeof(T).Name}: {e.Message}", nameof(json));
-        }
-    }
 
     /// <summary>Split a comma/newline separated list, trimming blanks.</summary>
     public static string[] SplitList(string? value) =>

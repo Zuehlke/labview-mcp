@@ -2,10 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Grpc.Core;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 
 namespace LabVIEWMcp.Tools;
 
@@ -23,7 +20,7 @@ namespace LabVIEWMcp.Tools;
 /// under a throwaway name, matching names the way Delacor spells them, and reading back what the
 /// scripting wrote and what LabVIEW adopted into the project when Delacor saved it.
 /// </summary>
-internal sealed class DqmhHeadless(LvaiConnection connection)
+internal sealed class DqmhHeadless
 {
     // ------------------------------------------------------------------ the wrapper
 
@@ -35,139 +32,36 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
     internal static string[]? TargetPaths(IReadOnlyList<string> relative) => DqmhLayout.TargetPaths(relative);
 
     /// <summary>
-    /// Generate the wrapper when its AIXML is newer than the cached VI. Null on success, otherwise
-    /// the error answer. The targets are opened first because the converter resolves a `Call` to
-    /// them only while they are loaded.
+    /// Compose the wrapper and its sub-helpers when an AIXML is newer than the cached VI. Null on
+    /// success, otherwise the error answer.
     /// </summary>
     internal async Task<string?> EnsureWrapperAsync(
         string scripts, string helperName, string[] targets, string? projectPath,
         JsonArray steps, int timeoutSeconds, CancellationToken ct, string[]? subHelpers = null)
     {
         // THE WRAPPER MAY CALL HELPERS OF OUR OWN - the edit wrappers share `lvdqmh_pick_event`
-        // and `lvdqmh_close_modules`, folded out to keep each diagram inside the size budget. A
-        // Call to one of them resolves only once IT is loaded too, so the order is: Delacor's VIs
-        // through the project, then each sub-helper generated and opened, then the wrapper.
+        // and `lvdqmh_close_modules`, folded out to keep each diagram inside the size budget.
         var chain = (subHelpers ?? []).Append(helperName)
-            .Select(h => (Name: h, Aixml: Path.Combine(scripts, h + ".xml"),
-                          Vi: Path.Combine(DqmhTools.HelperDirectory(), h + ".vi")))
+            .Select(h => (Name: h, Aixml: Path.Combine(scripts, h + ".xml")))
             .ToList();
         if (chain.FirstOrDefault(h => !File.Exists(h.Aixml)) is { Name: { } missing })
             return Json.Error("scriptsMissing", $"{missing}.xml was not found in the scripts folder.");
 
-        if (DqmhTools.OnPyLabview)
+        // NOTHING IS OPENED: the composer resolves a Call by FILE - Delacor's VIs under
+        // LabVIEW's project\ folder, our sub-helpers in the folder they are composed into - so
+        // composing the sub-helpers first is the whole of the ordering. Measured 2026-10-13:
+        // all 17 lvdqmh_*.xml compose that way and load executable over ActiveX.
+        foreach (var (name, _) in chain)
         {
-            // NOTHING IS OPENED: the composer resolves a Call by FILE - Delacor's VIs under
-            // LabVIEW's project\ folder, our sub-helpers in the folder they are composed into - so
-            // composing the sub-helpers first is the whole of the ordering. Measured 2026-10-13:
-            // all 17 lvdqmh_*.xml compose that way and load executable over ActiveX.
-            foreach (var (name, _, _) in chain)
-            {
-                // Delacor's VIs stamp the wrapper: a DQMH update in the same LabVIEW recomposes it
-                var (vi, problem) = await ComposedHelpers.EnsureAsync(name + ".xml", timeoutSeconds, ct, targets);
-                steps.Add(new JsonObject { ["step"] = "composeWrapper", ["helper"] = name, ["helperVi"] = vi,
-                                           ["problem"] = problem });
-                if (vi is null)
-                    return Json.Error("wrapperGenerationFailed",
-                        $"{name} could not be composed: {problem}", new { steps });
-            }
-            return null;
-        }
-
-        if (!chain.Any(h => HelperCache.NeedsRebuild(h.Aixml, h.Vi))) return null;
-
-        var opened = await OpenTargetsAsync(targets, projectPath, timeoutSeconds, ct);
-        steps.Add(new JsonObject { ["step"] = "openDelacorVIs", ["opened"] = opened });
-
-        foreach (var (name, aixml, vi) in chain)
-        {
-            if (HelperCache.NeedsRebuild(aixml, vi))
-            {
-                var generated = await GenerateAsync(name, aixml, vi, timeoutSeconds, ct);
-                steps.Add(generated);
-                if (generated["errorCode"]?.GetValue<int>() is not 0 || !File.Exists(vi))
-                    return Json.Error("wrapperGenerationFailed",
-                        $"{name} could not be generated. Error 53 naming a VI means it was not " +
-                        "loaded in the context the wrapper is generated in - see `opened` for each " +
-                        "open's own error code.",
-                        new { steps, helperVi = vi });
-            }
-            if (name != helperName)
-                steps.Add(new JsonObject
-                {
-                    ["step"] = "openHelper",
-                    ["opened"] = await OpenTargetsAsync([vi], projectPath, timeoutSeconds, ct),
-                });
+            // Delacor's VIs stamp the wrapper: a DQMH update in the same LabVIEW recomposes it
+            var (vi, problem) = await ComposedHelpers.EnsureAsync(name + ".xml", timeoutSeconds, ct, targets);
+            steps.Add(new JsonObject { ["step"] = "composeWrapper", ["helper"] = name, ["helperVi"] = vi,
+                                       ["problem"] = problem });
+            if (vi is null)
+                return Json.Error("wrapperGenerationFailed",
+                    $"{name} could not be composed: {problem}", new { steps });
         }
         return null;
-    }
-
-    /// <summary>
-    /// Open the wrapper's targets THROUGH THE ACTIVE PROJECT. Measured 2026-10-06 as an A/B on one
-    /// project: opened loose while the project was active, the conversion answered Error 53 three
-    /// times; opened with the project pair, the same document converted clean. A VI generated with
-    /// a project active lives in the PROJECT's application instance (docs/aixml-call-loaded-vi.md
-    /// section 3), so its subVIs have to be resolvable there.
-    /// </summary>
-    private async Task<JsonArray> OpenTargetsAsync(
-        string[] targets, string? projectPath, int timeoutSeconds, CancellationToken ct)
-    {
-        var project = projectPath is { Length: > 0 } && File.Exists(projectPath) ? projectPath : "";
-        var opened = new JsonArray();
-        foreach (var target in targets)
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.OpenFileAsync(new OpenFileRequest
-                {
-                    ViPath = target,
-                    ViName = Path.GetFileName(target),
-                    ProjectPath = project,
-                    ProjectName = project.Length > 0 ? Path.GetFileName(project) : "",
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            opened.Add(new JsonObject
-            {
-                ["viPath"] = target,
-                ["errorCode"] = response.ErrorCode,
-                ["errorMessage"] = response.ErrorMessage,
-            });
-        }
-        return opened;
-    }
-
-    /// <summary>
-    /// Convert the wrapper under a THROWAWAY VI name. A failed convert burns the name it was
-    /// given for the rest of the session (Error 1051 on the next try, docs/aixml-call-loaded-vi.md
-    /// section 3), and the saved VI is named after its file anyway.
-    /// </summary>
-    private async Task<JsonObject> GenerateAsync(
-        string helperName, string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-        var scratch = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
-            $"{helperName}.{Guid.NewGuid():N}.xml");
-        var throwaway = $"LVMCP DQMH {Guid.NewGuid().ToString("N")[..8]}.vi";
-        File.WriteAllText(scratch, File.ReadAllText(aixml).Replace(
-            $"_name=\"{helperName}.vi\"", $"_name=\"{throwaway}\""));
-        try
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-                {
-                    AiXMLFilePath = scratch,
-                    ViPath = helperVi,
-                    OpenVI = false,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return new JsonObject
-            {
-                ["step"] = "generateWrapper",
-                ["errorCode"] = response.ErrorCode,
-                ["errorMessage"] = response.ErrorMessage,
-                ["helperVi"] = helperVi,
-            };
-        }
-        finally
-        {
-            File.Delete(scratch);
-        }
     }
 
     // ------------------------------------------------------------------ names
@@ -311,7 +205,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
     }
 
     internal async Task<int?> ExecStateAsync(string vi, int timeoutSeconds, CancellationToken ct) =>
-        (JsonNode.Parse(await new ExecStateTools(connection)
+        (JsonNode.Parse(await new ExecStateTools()
             .ExecStateAsync(vi, timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject)?
             ["execState"] is JsonValue value && value.TryGetValue<int>(out var state)
             ? state : null;
@@ -327,7 +221,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
 
     /// <summary>
     /// The checks Delacor's dialog makes before it scripts, made here instead - because each of its
-    /// own checks answers a failure with a MODAL dialog, and a modal stops the gRPC service.
+    /// own checks answers a failure with a MODAL dialog, and a modal stops every call.
     /// `Check if OK to Proceed.vi`: names not blank, valid file names, argument labels unique and
     /// not reserved. `Verify Event Names.vi`: a Round Trip's two names differ. Null when clean.
     /// </summary>
@@ -453,7 +347,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
         var stopwatch = Stopwatch.StartNew();
         var steps = new JsonArray();
         var (active, activeNote, projectPath) =
-            await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+            await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
         if (active is false)
             return Json.Error("noActiveProject",
                 "No project is active. Delacor's scripting works on the ACTIVE project - open it " +
@@ -884,15 +778,14 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
     }
 
     /// <summary>
-    /// A VI's AIXML, as text - NI's ConvertVIToAIXML on grpc, our reader (vi2aixml.py) on
-    /// pylabview. The reader writes a case frame's selector in NI's spelling
-    /// (`&amp;quot;Initialize&amp;quot;`), measured 2026-10-13 on a DQMH Main.vi, and reads
-    /// Delacor's locked VIs as well, constants included. Null text with the error code and message
+    /// A VI's AIXML, as text, read by our reader (vi2aixml.py). The reader writes a case
+    /// frame's selector in NI's spelling (`&amp;quot;Initialize&amp;quot;`), measured 2026-10-13
+    /// on a DQMH Main.vi, and reads Delacor's locked VIs as well, constants included. Null text with the error code and message
     /// when the export failed.
     /// </summary>
     internal Task<(string? Aixml, int ErrorCode, string Message)> ExportAsync(
         string vi, string tag, int timeoutSeconds, CancellationToken ct) =>
-        BackendRoute.ExportAsync(connection, vi, tag, timeoutSeconds, ct);
+        BackendRoute.ExportAsync(vi, tag, timeoutSeconds, ct);
 
     internal const string ProjectHygieneNote =
         "This call's helpers stay in memory in the project's application instance, and LabVIEW " +
@@ -940,8 +833,6 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
         JsonArray steps, int timeoutSeconds, CancellationToken ct)
     {
         static JsonObject NotRun(string reason) => new() { ["ran"] = false, ["reason"] = reason };
-        if (!DqmhTools.OnPyLabview)
-            return NotRun("the helper is composed, on the pylabview backend only");
         if (await EnsureWrapperAsync(scripts, TesterBroadcastHelper, [], projectPath, steps, timeoutSeconds, ct,
                 subHelpers: [ConnectHelper]) is { } failure)
             return NotRun($"{TesterBroadcastHelper} could not be composed - {failure}");
@@ -986,7 +877,7 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
     {
         var stale = StaleTypedefCallers(projectPath, moduleFolder, created, modified);
         if (stale.Count == 0) return null;
-        var helpers = new HousekeepingHelpers(connection);
+        var helpers = new HousekeepingHelpers();
         var (saveVi, _, failure) = await helpers.EnsureAsync(ClassMembershipTools.SaveHelper, timeoutSeconds, ct);
         if (failure is not null)
             return new JsonObject { ["saved"] = new JsonArray(), ["notSaved"] = Array(stale), ["reason"] = failure };
@@ -1023,33 +914,18 @@ internal sealed class DqmhHeadless(LvaiConnection connection)
     /// <summary>
     /// The tester helper is TWO VIs - the DQMH-specific traversal and a generic
     /// `lvbd_fill_unwired_inputs.vi` it calls per node, split because one VI came out at 28
-    /// dependency stages. The caller's `Call` resolves only once the subVI is LOADED, so the
-    /// order is: generate the subVI, open it through the active project, generate the caller.
-    /// Null when both are ready.
+    /// dependency stages. The fill helper is composed first, so the caller's `Call` finds it by
+    /// file. Null when both are ready.
     /// </summary>
     private async Task<string?> EnsureTesterHelperAsync(
         string scripts, string? projectPath, JsonArray steps, int timeoutSeconds, CancellationToken ct)
     {
         var fillXml = Path.Combine(scripts, FillHelper + ".xml");
-        var fillVi = Path.Combine(DqmhTools.HelperDirectory(), FillHelper + ".vi");
         if (!File.Exists(fillXml) || !File.Exists(Path.Combine(scripts, TesterHelper + ".xml")))
             return $"{FillHelper}.xml or {TesterHelper}.xml is missing from the scripts folder";
-        if (DqmhTools.OnPyLabview)
-            // the fill helper composed first, so the tester helper's Call finds it by file
-            return await EnsureWrapperAsync(scripts, TesterHelper, [], projectPath, steps,
-                timeoutSeconds, ct, subHelpers: [FillHelper]) is { } composeFailure
-                ? $"{TesterHelper} could not be composed - {composeFailure}"
-                : null;
-        if (HelperCache.NeedsRebuild(fillXml, fillVi))
-        {
-            var generated = await GenerateAsync(FillHelper, fillXml, fillVi, timeoutSeconds, ct);
-            steps.Add(generated);
-            if (generated["errorCode"]?.GetValue<int>() is not 0 || !File.Exists(fillVi))
-                return $"{FillHelper} could not be generated: {generated["errorMessage"]}";
-        }
-        return await EnsureWrapperAsync(scripts, TesterHelper, [fillVi], projectPath, steps,
-            timeoutSeconds, ct) is { } failure
-            ? $"{TesterHelper} could not be generated - {failure}"
+        return await EnsureWrapperAsync(scripts, TesterHelper, [], projectPath, steps,
+            timeoutSeconds, ct, subHelpers: [FillHelper]) is { } composeFailure
+            ? $"{TesterHelper} could not be composed - {composeFailure}"
             : null;
     }
     private const string DirtyHelper = "lvdqmh_dirty_members";

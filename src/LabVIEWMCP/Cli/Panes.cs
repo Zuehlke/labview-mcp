@@ -1,7 +1,5 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabVIEWMcp.Cli;
 
@@ -36,7 +34,7 @@ internal static class Panes
     /// composition that has only ever been unit-tested is not something to hand over: this is how the
     /// whole chain gets exercised against a real LabVIEW.
     /// </summary>
-    public static async Task<int> RunOneAsync(int? port, string? viPath)
+    public static async Task<int> RunOneAsync(string? viPath)
     {
         // No path: the listing, which leads with the pattern a new VI gets on this station. Needs no
         // LabVIEW - it is the embedded table plus one ini read - so it also works while LabVIEW is
@@ -53,10 +51,7 @@ internal static class Panes
             return 1;
         }
 
-        var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
-        await using var _ = connection;
-
-        var answer = await new PaneTools(connection).ConnectorPaneAsync(Path.GetFullPath(viPath));
+        var answer = await new PaneTools().ConnectorPaneAsync(Path.GetFullPath(viPath));
         Console.WriteLine(answer);
         return answer.Contains("\"ok\": false") ? 1 : 0;
     }

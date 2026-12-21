@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Tools;
 
 namespace LabVIEWMcp.Infra;
@@ -27,7 +26,7 @@ internal static class CtlFileReplace
     internal sealed record Outcome(List<JsonObject> Results, List<(ControlLook.Replacement Replacement, string Kind, string Detail)> ToLabview,
                                    string? Backup);
 
-    internal static async Task<Outcome> RunAsync(LvaiConnection connection, string vi, IReadOnlyList<ControlLook.Replacement> replacements,
+    internal static async Task<Outcome> RunAsync(string vi, IReadOnlyList<ControlLook.Replacement> replacements,
                                                  int timeoutSeconds, CancellationToken ct)
     {
         var results = new List<JsonObject>();
@@ -44,7 +43,7 @@ internal static class CtlFileReplace
             || AixmlComposer.Locate(out _) is not { } setup)
             return new(results, [.. toLabview, .. take.Select(r => (r, "noPylabview", "the pylabview bundle is not provisioned"))], null);
 
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(vi, out var where))
         {
             var held = $"LabVIEW holds the VI in memory ({where.Context} instance{(where.Modified ? ", with UNSAVED changes" : "")})";
@@ -54,7 +53,7 @@ internal static class CtlFileReplace
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "restyle", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))

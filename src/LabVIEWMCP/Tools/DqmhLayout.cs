@@ -1,4 +1,3 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 
 namespace LabVIEWMcp.Tools;

@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LabVIEWMcp.Grpc;
 
 namespace LabVIEWMcp.Infra;
 
@@ -373,12 +372,6 @@ internal sealed record LabViewContext(
                 notes.Add($"{running.Count} LabVIEWs run; chose pid {scored[0].r.Pid}, whose command line is nearest {hintPath}.");
                 return scored[0].r;
             }
-        }
-        if (connectedPort is { } port && PortDiscovery.PidOwningPort(port) is { } owner &&
-            running.FirstOrDefault(r => r.Pid == owner) is { } connected)
-        {
-            notes.Add($"{running.Count} LabVIEWs run; chose pid {owner}, which serves gRPC port {port}.");
-            return connected;
         }
         var newest = running.OrderByDescending(r => LabViewLocator.TryParseRelease(
             Path.GetFileName(Path.GetDirectoryName(r.Exe) ?? ""), out var y) ? y : 0).ThenBy(r => r.Pid).First();

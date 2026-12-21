@@ -9,7 +9,7 @@ namespace LabVIEWMcp.Tests.Tools;
 /// <summary>
 /// The findings of the fourth TypedefAfterGDevCon build (docs/cold-build-typedef-gdevcon.md §8),
 /// offline: a typedef field's POSITION in lvai_create_class, variant dots in lvai_coercion_dots,
-/// dispatch in lvai_describe_class, the icon's dropped 91 and the runner's pane. Each with a control.
+/// dispatch in lvai_describe_class and the runner's pane. Each with a control.
 /// </summary>
 public sealed class TypedefBuild4FindingsTests
 {
@@ -164,20 +164,7 @@ public sealed class TypedefBuild4FindingsTests
         Assert.Null(PaneDispatch.FromMainXml(XElement.Parse("<RSRC><VCTP /></RSRC>")));
     }
 
-    // ------------------------------------------------------------------ 5. icon and runner
-
-    [Fact]
-    public void AVerifiedIconDropsTheKnown91AndKeepsAnyOtherRunnerCode()
-    {
-        var known = JsonNode.Parse(IconTools.Verdict("""{"errorCode":91,"errorMessage":"x"}""", verified: true))!;
-        Assert.True(known["ok"]!.GetValue<bool>());
-        Assert.Equal(0, known["errorCode"]!.GetValue<int>());
-        Assert.Null(known["runnerErrorCode"]);
-
-        // control: an unexpected code on a verified run stays visible
-        var other = JsonNode.Parse(IconTools.Verdict("""{"errorCode":1,"errorMessage":"x"}""", verified: true))!;
-        Assert.Equal(1, other["runnerErrorCode"]!.GetValue<int>());
-    }
+    // ------------------------------------------------------------------ 5. runner
 
     [Fact]
     public void TheRunnerCarriesErrorInAndErrorOutOnTheBottomRowOf4815()

@@ -140,12 +140,11 @@ public sealed class DiagramSizeTests : IDisposable
     [Fact]
     public async Task GenerateViReportsTheSizeAtTopLevel_AndSaysSoWhenItIsOver()
     {
-        var tools = new BulkTools(PyLabviewStandIn.NoService())
+        var tools = new BulkTools()
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>(((4152, 1023), @"C:\x\d.png")),
             CleanUp = LabVIEWMcp.Tests.Tools.GenerateViOnPylabviewTests.NoCleanUp,
             CleanUpPanel = LabVIEWMcp.Tests.Tools.GenerateViOnPylabviewTests.NoCleanUp,
-            TidyConstants = LabVIEWMcp.Tests.Tools.GenerateViOnPylabviewTests.NoCleanUp,
         };
 
         var result = await tools.GenerateViAsync(Aixml(), _dir.PathOf("Out.vi"), measurePane: false);
@@ -161,7 +160,7 @@ public sealed class DiagramSizeTests : IDisposable
     public async Task AnInternalCallerTurnsTheMeasurementOff()
     {
         var asked = 0;
-        var tools = new BulkTools(PyLabviewStandIn.NoService())
+        var tools = new BulkTools()
         {
             MeasureDiagram = (_, _, _) => { asked++; return Task.FromResult<((int, int)?, string?)>((null, null)); },
         };
@@ -179,7 +178,7 @@ public sealed class DiagramSizeTests : IDisposable
         bool ok = true, List<string>? panels = null)
     {
         var asked = new List<(string, string)>();
-        var tools = new BulkTools(PyLabviewStandIn.NoService())
+        var tools = new BulkTools()
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>(((900, 400), @"C:\x\d.png")),
             CleanUp = (vi, backend, _, _) =>
@@ -197,8 +196,6 @@ public sealed class DiagramSizeTests : IDisposable
                 panels?.Add(vi);
                 return Task.FromResult(new JsonObject { ["step"] = "cleanUpPanel", ["ok"] = true });
             },
-            TidyConstants = (_, _, _, _) =>
-                Task.FromResult(new JsonObject { ["step"] = "tidyConstants", ["ok"] = true }),
         };
         return (tools, asked);
     }

@@ -4,7 +4,6 @@
 // =============================================================================
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 

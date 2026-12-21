@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -169,7 +168,7 @@ public sealed class ControlStyleTests
         """;
 
     [Fact]
-    public void On_the_composer_a_style_writes_ctl_into_the_document_and_on_grpc_it_does_not()
+    public void On_the_composer_a_style_writes_ctl_into_the_document_and_without_keepTypedefCtl_it_does_not()
     {
         using var lv = FakeLabView();
         var composer = ControlLook.Rewrite(Probe, "silver", lv.Root, keepTypedefCtl: true);
@@ -184,9 +183,9 @@ public sealed class ControlStyleTests
         Assert.Equal(5, composer.Replacements.Count);
         Assert.Equal(["Lamp", "Values"], composer.Skipped.Select(s => s["control"]!.GetValue<string>()));
 
-        var grpc = ControlLook.Rewrite(Probe, "silver", lv.Root);
-        Assert.Equal(Probe, grpc.Aixml);
-        Assert.Equal(5, grpc.Replacements.Count);
+        var unchanged = ControlLook.Rewrite(Probe, "silver", lv.Root);
+        Assert.Equal(Probe, unchanged.Aixml);
+        Assert.Equal(5, unchanged.Replacements.Count);
     }
 
     [Fact]
@@ -208,23 +207,23 @@ public sealed class ControlStyleTests
     public async Task The_issues_probe_is_built_from_the_fuse_files_with_types_and_labels_kept()
     {
         if (AixmlComposer.Locate(out _) is not { } setup || NxgFolder() is not { } nxg) return;
-        await using var server = await LvaiTestServer.StartAsync();
+        using var dir = new TempTree("lvai-control-style");
         // the two controls the style leaves alone (a look=, an array) are LabVIEW's own: not in this probe
         var styledOnly = string.Join("\n", Probe.Split('\n').Where(l => !l.Contains("\"Lamp\"", StringComparison.Ordinal)
                                                                         && !l.Contains("\"Values\"", StringComparison.Ordinal)));
         var plan = ControlLook.Rewrite(styledOnly, "fuse", Path.GetDirectoryName(Path.GetDirectoryName(nxg)), keepTypedefCtl: true);
-        var xml = server.TempPath("styled.xml");
-        var vi = server.TempPath("styled.vi");
+        var xml = dir.PathOf("styled.xml");
+        var vi = dir.PathOf("styled.vi");
         await File.WriteAllTextAsync(xml, plan.Aixml);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
         var report = JsonNode.Parse(composed)!["composerReport"] as JsonArray;
         var built = ControlLook.CustomByComposer(report).Select(b => b.Label).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(["Numeric", "Numeric Out", "error in", "error out", "stop"], built);
 
-        var back = server.TempPath("styled-back.xml");
+        var back = dir.PathOf("styled-back.xml");
         Assert.True((await AixmlComposer.ReadAsync(setup, vi, back, 120, default)).Written);
         var types = ControlLook.TypesOf(XElement.Load(back));
         Assert.Equal("int32", types["Numeric"]);

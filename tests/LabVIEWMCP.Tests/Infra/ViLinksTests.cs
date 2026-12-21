@@ -4,7 +4,6 @@
 // =============================================================================
 using System.Text;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
 using Xunit;

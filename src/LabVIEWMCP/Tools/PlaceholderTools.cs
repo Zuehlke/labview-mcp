@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -39,7 +38,7 @@ namespace LabVIEWMcp.Tools;
 /// and lvai_swap_subvis, matching by VI name, could not tell their nodes apart.
 /// </summary>
 [McpServerToolType]
-internal sealed class PlaceholderTools(LvaiConnection connection)
+internal sealed class PlaceholderTools
 {
     /// <summary>Where the stubs live. A plain folder - deliberately NOT a library.</summary>
     private const string FolderName = "LV_MCP";
@@ -84,11 +83,8 @@ internal sealed class PlaceholderTools(LvaiConnection connection)
             """)]
         string typedefRoute = "flag",
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null)
+        CancellationToken ct = default)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_placeholder_subvi", out _, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         if (viPaths is { Length: > 0 })
             return await ManyAsync(viPaths, refresh, flattenTypedefs, typedefRoute, timeoutSeconds, ct: ct);
 
@@ -172,7 +168,7 @@ internal sealed class PlaceholderTools(LvaiConnection connection)
 
             // The subject's own export is the only honest source for the pane: names, types and
             // conIdx all have to come back byte-identical or the retarget will not bind.
-            var aixml = new AixmlTools(connection);
+            var aixml = new AixmlTools();
             var exportPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
                                           $"placeholder-subject-{Environment.ProcessId}.xml");
             Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
@@ -213,7 +209,7 @@ internal sealed class PlaceholderTools(LvaiConnection connection)
             // The one thing the export cannot tell us, and the one that silently costs the caller
             // a coercion dot per terminal. Fails soft: a probe that cannot run leaves the answer
             // exactly as it was before this existed rather than failing a working placeholder.
-            var typedefs = await new TypedefTools(connection)
+            var typedefs = await new TypedefTools()
                 .PaneTypedefsAsync(viPath, timeoutSeconds, ct: ct);
 
             // A CLASS TERMINAL IS NOT A TYPEDEF ANYONE BINDS, and it looks like one to the probe.
@@ -391,7 +387,7 @@ internal sealed class PlaceholderTools(LvaiConnection connection)
                           ["reason"] = $"typedefRoute '{typedefRoute}' is not one of " +
                                        "\"flag\" or \"disconnect\".",
                       }
-                    : await new TypedefFlattenTools(connection)
+                    : await new TypedefFlattenTools()
                         .FlattenIntoAsync(stubPath, viPath, chosen, timeoutSeconds, ct);
                 answer["typedefFlatten"] = flatten;
 

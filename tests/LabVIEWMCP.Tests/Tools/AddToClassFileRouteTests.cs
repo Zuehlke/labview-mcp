@@ -56,7 +56,7 @@ public sealed class AddToClassFileRouteTests : IDisposable
     private async Task<List<string>> MembershipFacts(string file)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(file, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(file, dir, annotate: false, 120, default))!;
         var main = XElement.Load(answer["mainXml"]!.GetValue<string>());
         var facts = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var lib in main.Elements("LIBN").Elements("Section").Elements("Library"))
@@ -96,7 +96,7 @@ public sealed class AddToClassFileRouteTests : IDisposable
         var versions = new[] { mode, helper, use }.Select(SaveVersions.Of).ToList();
 
         // no callerPaths: the offline scan finds Use.vi, and the file route rewrites it
-        var answer = JsonNode.Parse(await new ClassMembershipTools(null!).AddToClassAsync(
+        var answer = JsonNode.Parse(await new ClassMembershipTools().AddToClassAsync(
             classPath, new JsonArray(mode, helper).ToJsonString(), Path.Combine(root, "P.lvproj"), folder: "Types"))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -138,7 +138,7 @@ public sealed class AddToClassFileRouteTests : IDisposable
         var helper = Path.Combine(root, "Classes", "Rack", "Rack Helper.vi");
         Assert.Equal(["Lab.lvlib", "Rack.lvclass"], OwnerMembershipFileRoute.OwnerChain(classPath));
 
-        var answer = JsonNode.Parse(await new ClassMembershipTools(null!).AddToClassAsync(
+        var answer = JsonNode.Parse(await new ClassMembershipTools().AddToClassAsync(
             classPath, new JsonArray(helper).ToJsonString(), Path.Combine(root, "P.lvproj")))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -162,7 +162,7 @@ public sealed class AddToClassFileRouteTests : IDisposable
     [Fact]
     public async Task An_unknown_route_is_refused_before_anything_is_read()
     {
-        var answer = JsonNode.Parse(await new ClassMembershipTools(null!).AddToClassAsync(
+        var answer = JsonNode.Parse(await new ClassMembershipTools().AddToClassAsync(
             @"C:\nowhere\X.lvclass", "[]", @"C:\nowhere\P.lvproj", route: "files"))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
     }

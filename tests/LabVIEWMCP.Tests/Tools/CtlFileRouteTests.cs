@@ -50,7 +50,7 @@ public sealed class CtlFileRouteTests : IDisposable
     private async Task<(string Main, string Bd)> Extract(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var main = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!["mainXml"]!.GetValue<string>();
+        var main = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!["mainXml"]!.GetValue<string>();
         return (await File.ReadAllTextAsync(main), await File.ReadAllTextAsync(PaletteLookReplace.Heap(main, "BDHb")));
     }
 
@@ -64,7 +64,7 @@ public sealed class CtlFileRouteTests : IDisposable
         var version = SaveVersions.Of(vi);
         var (_, bdBefore) = await Extract(vi);
 
-        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(vi, controlStyle: style, route: "file"))!;
+        var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(vi, controlStyle: style, route: "file"))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());

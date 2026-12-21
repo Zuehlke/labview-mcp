@@ -3,9 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -38,7 +36,7 @@ namespace LabVIEWMcp.Tools;
 /// rather than editing it behind a call that cannot safely do both.
 /// </summary>
 [McpServerToolType]
-internal sealed class LibraryTools(LvaiConnection connection)
+internal sealed class LibraryTools
 {
     private const string HelperAixmlFileName = "lvai_add_one_to_library.xml";
 
@@ -96,7 +94,6 @@ internal sealed class LibraryTools(LvaiConnection connection)
         string? helperAixmlPath = null,
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per item")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("""
             "public" or "private" for every item of this call; omit to leave LabVIEW's default
@@ -122,7 +119,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             """)]
         bool listCallersOnly = false,
         [Description(AddRouteDescription)] string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_add_to_library", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_add_to_library", async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (!File.Exists(libraryPath))
@@ -298,21 +295,14 @@ internal sealed class LibraryTools(LvaiConnection connection)
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
-            var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
-                AixmlBackend.HelperFolder(), "lvai_add_one_to_library.vi"));
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } helperFolder)
-                Directory.CreateDirectory(helperFolder);
-
+            _ = regenerateHelper;   // the helper is composed from its AIXML on every call
             var steps = new JsonArray();
-            var (builtVi, failure, helperGenerated) = await BackendRoute.HelperAsync(aixml, helperVi,
-                regenerateHelper, () => GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct),
-                timeoutSeconds, ct);
-            if (failure is not null) return failure;
-            helperVi = builtVi;
+            var helperVi = await BackendRoute.HelperAsync(aixml,
+                helperViPath ?? "lvai_add_one_to_library.vi", timeoutSeconds, ct);
 
             if (projectPath is { Length: > 0 })
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
+                var opened = await new ActionTools().OpenFileAsync(
                     viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
                     projectName: Path.GetFileName(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
@@ -328,7 +318,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             // A folder whose every entry this call takes over is left EMPTY at the project's next
             // save; it is recorded so the close sweep removes it (ProjectFolderLedger).
             var ledgerProject = projectPath is { Length: > 0 } ? projectPath
-                : (await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct: ct)).Item3;
+                : (await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct: ct)).Item3;
             var foldersToEmpty = ledgerProject is { Length: > 0 } && File.Exists(ledgerProject)
                 ? ProjectFolderLedger.Record(ledgerProject, items.Select(i => i.Path)) : [];
 
@@ -344,7 +334,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             List<string> callers = [];
             List<string> leftBroken = [];
             string? saveHelperVi = null;
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             if (relinkCallers && ledgerProject is { Length: > 0 } && File.Exists(ledgerProject))
             {
                 CallProgress.Stage("find callers in the project's files");
@@ -393,7 +383,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 CallProgress.Item("add item", added.Count, items.Count, item.Name);
                 var inputs = HelperInputs(library, item.Name, item.Path, item.Type, libraryFolderForHelper, scopeCode);
 
-                var answer = await new RunTools(connection).RunViAndReadValuesAsync(
+                var answer = await new RunTools().RunViAndReadValuesAsync(
                     helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                     helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
 
@@ -589,7 +579,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 ["itemsAdded"] = added,
                 ["helperViPath"] = helperVi,
                 ["helperAixmlPath"] = Path.GetFullPath(aixml),
-                ["helperGenerated"] = helperGenerated,
+                ["helperGenerated"] = false,
                 ["verify"] = verify,
                 ["projectEntriesToRemove"] =
                     new JsonArray([.. items.Select(i => (JsonNode)i.Name)]),
@@ -695,7 +685,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         var project = Path.GetFullPath(projectPath);
         var scan = OutsideCallers(project, items.Select(i => i.Path));
         List<string> callers = relinkCallers ? [.. scan.InProject, .. scan.NotInProject] : [];
-        var (answer, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+        var (answer, why, detail) = await OwnerMembershipFileRoute.AddAsync(
             new OwnerMembershipFileRoute.Request(library, [.. items.Select(i => Path.GetFullPath(i.Path))], folder,
                 PrivateScope: scopeCode == 2, callers, project), timeoutSeconds, ct);
         if (answer is null) return (null, why, detail);
@@ -921,10 +911,9 @@ internal sealed class LibraryTools(LvaiConnection connection)
         [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description(RemoveRouteDescription)] string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_remove_from_library", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_remove_from_library", async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             var library = Path.GetFullPath(libraryPath);
@@ -1029,14 +1018,12 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var aixml = StatusTools.ScriptsDirectory() is { } scripts ? Path.Combine(scripts, RemoveHelperAixmlFileName) : null;
             if (aixml is null || !File.Exists(aixml))
                 throw new FileNotFoundException($"{RemoveHelperAixmlFileName} was not found beside the exe (scriptsDirectory).");
-            var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(AixmlBackend.HelperFolder(), "lvai_remove_one_from_library.vi"));
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } helperFolder) Directory.CreateDirectory(helperFolder);
-            var (builtVi, failure, helperGenerated) = await BackendRoute.HelperAsync(aixml, helperVi,
-                regenerateHelper, () => GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct), timeoutSeconds, ct);
-            if (failure is not null) return failure;
+            _ = regenerateHelper;   // the helper is composed from its AIXML on every call
+            var builtVi = await BackendRoute.HelperAsync(aixml,
+                helperViPath ?? "lvai_remove_one_from_library.vi", timeoutSeconds, ct);
 
             var steps = new JsonArray();
-            var opened = await new ActionTools(connection).OpenFileAsync(
+            var opened = await new ActionTools().OpenFileAsync(
                 viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
                 projectName: Path.GetFileName(projectPath), checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
@@ -1049,7 +1036,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             var failed = new JsonArray();
             foreach (var vi in vis)
             {
-                var answer = await new RunTools(connection).RunViAndReadValuesAsync(
+                var answer = await new RunTools().RunViAndReadValuesAsync(
                     builtVi, new JsonObject { ["vi path"] = vi }.ToJsonString(), includeRawXml: false,
                     helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "disconnect", ["vi"] = vi, ["answer"] = Read(answer) });
@@ -1070,8 +1057,8 @@ internal sealed class LibraryTools(LvaiConnection connection)
 
             // THE PROJECT CLOSED BEFORE THE FILE EDIT: a .lvlib this tool writes must not be open,
             // or LabVIEW's next save of its copy puts the Item back.
-            var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-                projectPath: Path.GetFullPath(projectPath), ct: ct, backend: BackendRoute.Current);
+            var closed = await new CloseTools().CloseActiveProjectAsync(
+                projectPath: Path.GetFullPath(projectPath), ct: ct);
             steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = Read(closed) });
 
             var removedItems = RemoveLibraryItems(library, disconnected);
@@ -1086,9 +1073,9 @@ internal sealed class LibraryTools(LvaiConnection connection)
             if (keepInProject && disconnected.Count > 0)
             {
                 var toFolder = projectFolder is { Length: > 0 };
-                var added = await new TestTools(connection).AddVisToProjectAsync(
+                var added = await new TestTools().AddVisToProjectAsync(
                     Path.GetFullPath(projectPath), string.Join("\n", disconnected), folderName: toFolder ? projectFolder! : "SubVIs",
-                    targetLevel: !toFolder, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+                    targetLevel: !toFolder, timeoutSeconds: timeoutSeconds, ct: ct);
                 listed = Read(added);
                 steps.Add(new JsonObject { ["step"] = "listInProject", ["answer"] = listed?.DeepClone() });
             }
@@ -1115,7 +1102,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                     ["source"] = "the VIs' own LIBN and the saved .lvlib, read from disk",
                 },
                 ["listedInProject"] = keepInProject ? (listed?["ok"]?.DeepClone() ?? JsonValue.Create(false)) : null,
-                ["helperGenerated"] = helperGenerated,
+                ["helperGenerated"] = false,
                 ["steps"] = steps,
                 ["note"] = ok
                     ? "Each VI is loose now. Run lvai_exec_state over its callers: one that named it by its " +
@@ -1171,7 +1158,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
                 "Nothing was changed. List them in the project first (lvai_add_vis_to_project) and call again.",
                 new JsonObject { ["callers"] = Array(scan.NotInProject) });
 
-        var helpers = new HousekeepingHelpers(connection);
+        var helpers = new HousekeepingHelpers();
         var (leaveVi, _, failure) = await helpers.EnsureAsync(ClassLeavesHelper, timeoutSeconds, ct);
         if (failure is not null) return failure;
         var (saveVi, _, saveFailure) = await helpers.EnsureAsync(ClassMembershipTools.SaveHelper, timeoutSeconds, ct);
@@ -1224,8 +1211,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
             notSaved = [.. toSave.Where(p => !savedPaths.Contains(p))];
             steps.Add(new JsonObject { ["step"] = "saveMembersAndCallers", ["notSaved"] = Array(notSaved), ["helperError"] = saveError });
         }
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(projectPath: project, ct: ct,
-            backend: BackendRoute.Current);
+        var closed = await new CloseTools().CloseActiveProjectAsync(projectPath: project, ct: ct);
         steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = Read(closed) });
 
         // ONLY AFTER THE CLOSE: an emptied library folder goes by a text edit of the .lvlib.
@@ -1298,13 +1284,12 @@ internal sealed class LibraryTools(LvaiConnection connection)
         string library, List<string> vis, Existing existing, string project, bool keepInProject,
         string? projectFolder, bool removeEmptyFolders, int timeoutSeconds, CancellationToken ct)
     {
-        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
         var owner = OwnerFile.Read(library);
-        var guard = await new OwnerMemoryGuard(connection).CheckAsync(owner, timeoutSeconds, ct);
+        var guard = await new OwnerMemoryGuard().CheckAsync(owner, timeoutSeconds, ct);
         if (guard.Held) return (null, "ownerInMemory", guard.Reason);
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (vis.FirstOrDefault(memory.Held.ContainsKey) is { } held)
             return (null, "viInMemory", $"LabVIEW holds '{held}' in memory ({memory.Held[held].Context} instance)");
 
@@ -1312,7 +1297,7 @@ internal sealed class LibraryTools(LvaiConnection connection)
         var staying = existing.Paths.Where(p => !leaving.Contains(p)).ToList();
         var libraryName = Path.GetFileName(library);
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "remove-from-library", Guid.NewGuid().ToString("N")[..12]);
-        var py = new PyLabviewTools(connection);
+        var py = new PyLabviewTools();
         var composed = new List<(string Path, string Rebuilt, JsonNode? Answer)>();
         try
         {
@@ -1363,9 +1348,9 @@ internal sealed class LibraryTools(LvaiConnection connection)
             if (verified && keepInProject)
             {
                 var toFolder = projectFolder is { Length: > 0 };
-                listed = Read(await new TestTools(connection).AddVisToProjectAsync(
+                listed = Read(await new TestTools().AddVisToProjectAsync(
                     project, string.Join("\n", vis), folderName: toFolder ? projectFolder! : "SubVIs",
-                    targetLevel: !toFolder, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current));
+                    targetLevel: !toFolder, timeoutSeconds: timeoutSeconds, ct: ct));
             }
 
             static JsonArray Paths(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
@@ -1608,33 +1593,6 @@ internal sealed class LibraryTools(LvaiConnection connection)
 
         Walk(root, null);
         return new Existing(names, paths, folders, parentOf);
-    }
-
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new { helperViPath = helperVi, errorCode = generation.ErrorCode });
     }
 
     private static JsonNode? Read(string answer)

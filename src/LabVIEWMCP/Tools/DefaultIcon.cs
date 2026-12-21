@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Grpc;
 
 namespace LabVIEWMcp.Tools;
 
@@ -129,8 +128,8 @@ internal static class DefaultIcon
     /// Draw and set the icon, never throwing: a failed icon is reported in the step and does not
     /// fail the tool - the VI is written and sound either way.
     /// </summary>
-    internal static async Task<JsonObject> ApplyAsync(LvaiConnection connection, string viPath,
-        string? requested, Kind kind, string? owner, string? backend, int timeoutSeconds,
+    internal static async Task<JsonObject> ApplyAsync(string viPath,
+        string? requested, Kind kind, string? owner, int timeoutSeconds,
         CancellationToken ct)
     {
         var step = new JsonObject { ["step"] = "icon", ["viPath"] = viPath };
@@ -162,9 +161,9 @@ internal static class DefaultIcon
         try
         {
             var compiledBefore = BulkTools.ContainsCompiledCode(viPath);
-            var answer = await (Apply?.Invoke(viPath, lines.L1, lines.L2, lines.L3, backend, timeoutSeconds, ct)
-                ?? new IconTools(connection).SetViIconAsync(viPath, line1: lines.L1, line2: lines.L2,
-                       line3: lines.L3, timeoutSeconds: timeoutSeconds, ct: ct, backend: backend));
+            var answer = await (Apply?.Invoke(viPath, lines.L1, lines.L2, lines.L3, timeoutSeconds, ct)
+                ?? new IconTools().SetViIconAsync(viPath, line1: lines.L1, line2: lines.L2,
+                       line3: lines.L3, timeoutSeconds: timeoutSeconds, ct: ct));
             var parsed = JsonNode.Parse(answer) as JsonObject;
             var ok = parsed?["ok"]?.GetValue<bool>() == true;
             step["ok"] = ok;
@@ -174,7 +173,7 @@ internal static class DefaultIcon
             if (ok && !compiledBefore && BulkTools.ContainsCompiledCode(viPath))
             {
                 var strip = await (Strip?.Invoke(viPath, timeoutSeconds, ct)
-                    ?? new DiagramCleanup(connection).StripCompiledAsync(viPath, timeoutSeconds, ct));
+                    ?? new DiagramCleanup().StripCompiledAsync(viPath, timeoutSeconds, ct));
                 step["stripCompiled"] = !BulkTools.ContainsCompiledCode(viPath);
                 if (step["stripCompiled"]!.GetValue<bool>() is false) step["stripAnswer"] = strip;
             }
@@ -195,22 +194,22 @@ internal static class DefaultIcon
     /// 2026-11-28 point 9): the 32x32 PNG read out of the old file before it was overwritten, set
     /// with lvai_set_vi_icon's image route; a VI that was source-only stays so.
     /// </summary>
-    internal static async Task<JsonObject> ApplyImageAsync(LvaiConnection connection, string viPath, string png,
-        string? backend, int timeoutSeconds, CancellationToken ct)
+    internal static async Task<JsonObject> ApplyImageAsync(string viPath, string png,
+        int timeoutSeconds, CancellationToken ct)
     {
         var step = new JsonObject { ["step"] = "icon", ["viPath"] = viPath, ["fromImage"] = png };
         try
         {
             var compiledBefore = BulkTools.ContainsCompiledCode(viPath);
-            var answer = await new IconTools(connection).SetViIconAsync(viPath, iconImagePath: png,
-                timeoutSeconds: timeoutSeconds, ct: ct, backend: backend);
+            var answer = await new IconTools().SetViIconAsync(viPath, iconImagePath: png,
+                timeoutSeconds: timeoutSeconds, ct: ct);
             var parsed = JsonNode.Parse(answer) as JsonObject;
             var ok = parsed?["ok"]?.GetValue<bool>() == true;
             step["ok"] = ok;
             if (!ok) step["answer"] = parsed;
             if (ok && !compiledBefore && BulkTools.ContainsCompiledCode(viPath))
             {
-                await new DiagramCleanup(connection).StripCompiledAsync(viPath, timeoutSeconds, ct);
+                await new DiagramCleanup().StripCompiledAsync(viPath, timeoutSeconds, ct);
                 step["stripCompiled"] = !BulkTools.ContainsCompiledCode(viPath);
             }
         }
@@ -249,8 +248,8 @@ internal static class DefaultIcon
         return Json.Document(o);
     }
 
-    /// <summary>Test seam for the icon set (viPath, l1, l2, l3, backend); null in production.</summary>
-    internal static Func<string, string, string?, string?, string?, int, CancellationToken, Task<string>>? Apply { get; set; }
+    /// <summary>Test seam for the icon set (viPath, l1, l2, l3); null in production.</summary>
+    internal static Func<string, string, string?, string?, int, CancellationToken, Task<string>>? Apply { get; set; }
 
     /// <summary>Test seam for the compiled-code strip; null in production.</summary>
     internal static Func<string, int, CancellationToken, Task<JsonObject>>? Strip { get; set; }

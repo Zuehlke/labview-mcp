@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -15,7 +14,7 @@ namespace LabVIEWMcp.Tools;
 /// panel. The mechanism and its measurement are in <see cref="ControlLook"/>.
 /// </summary>
 [McpServerToolType]
-internal sealed class ControlLookTools(LvaiConnection connection)
+internal sealed class ControlLookTools
 {
     [McpServerTool(Name = "lvai_replace_controls", Destructive = true, OpenWorld = true,
                    Title = "Replace front-panel controls of a VI with custom .ctl files")]
@@ -52,9 +51,8 @@ internal sealed class ControlLookTools(LvaiConnection connection)
         [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null,
         [Description(PaletteLookReplace.RouteParameterDescription)] string? route = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_replace_controls", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_replace_controls", async () =>
         {
             var vi = Path.GetFullPath(viPath);
             if (!File.Exists(vi))
@@ -114,7 +112,7 @@ internal sealed class ControlLookTools(LvaiConnection connection)
 
             // THE LOOKS FIRST: the file route edits the file before LabVIEW opens it for a .ctl
             JsonObject? lookStep = looks.Count == 0 ? null
-                : await PaletteLookReplace.RunAsync(connection, vi, looks, routeKey, BackendRoute.Current, timeoutSeconds, ct);
+                : await PaletteLookReplace.RunAsync(vi, looks, routeKey, timeoutSeconds, ct);
             if (wanted.Count == 0 && lookStep is not null)
             {
                 lookStep.Remove("step");
@@ -126,11 +124,11 @@ internal sealed class ControlLookTools(LvaiConnection connection)
             // THE .ctl FILE ROUTE FIRST (issue #259): each control built anew from its .ctl's object in
             // the file, as a palette drop builds it; LabVIEW's Replace only for what it refuses
             var byFile = routeKey == "labview" || wanted.Count == 0 ? null
-                : await CtlFileReplace.RunAsync(connection, vi, wanted, timeoutSeconds, ct);
+                : await CtlFileReplace.RunAsync(vi, wanted, timeoutSeconds, ct);
             var byLabview = byFile is null ? wanted
                 : routeKey == "file" ? []
                 : [.. byFile.ToLabview.Select(t => t.Replacement)];
-            var step = await ControlLook.RunAsync(connection, vi, BackendRoute.Current, byLabview, timeoutSeconds, ct);
+            var step = await ControlLook.RunAsync(vi, byLabview, timeoutSeconds, ct);
             if (byFile is not null) MergeFileRoute(step, byFile, routeKey == "file");
             else if (step["replacements"] is JsonArray viaLabview)
             {

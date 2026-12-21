@@ -19,9 +19,9 @@ public sealed class RenderToolsTests
     [Fact]
     public async Task AnEmptyPathListIsRefusedRatherThanRenderingNothingQuietly()
     {
-        // null! for the connection: the check runs before LabVIEW is touched, and a test that
-        // needed a live gRPC service to prove an argument check would prove nothing.
-        var answer = await new RenderTools(null!).RenderDiagramsAsync(viPaths: "   \n  \n");
+        // The check runs before LabVIEW is touched; a test that needed a live LabVIEW to prove
+        // an argument check would prove nothing.
+        var answer = await new RenderTools().RenderDiagramsAsync(viPaths: "   \n  \n");
 
         Assert.Contains("badArguments", answer);
     }
@@ -35,7 +35,7 @@ public sealed class RenderToolsTests
         // The FIRST path exists, so this only passes if the check scans every entry up front
         // rather than failing when it reaches the bad one.
         var real = Touch(FreshDirectory(), "Real.vi");
-        var answer = await new RenderTools(null!).RenderDiagramsAsync(
+        var answer = await new RenderTools().RenderDiagramsAsync(
             viPaths: $"{real}\ndoes-not-exist-{Guid.NewGuid():N}.vi");
 
         Assert.Contains("viNotFound", answer);

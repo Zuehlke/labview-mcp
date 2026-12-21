@@ -2,9 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -43,14 +41,14 @@ namespace LabVIEWMcp.Tools;
 /// from its file name loads and runs normally, so the check is sound.
 /// </summary>
 [McpServerToolType]
-internal sealed class EventDataFieldTools(LvaiConnection connection)
+internal sealed class EventDataFieldTools
 {
     [McpServerTool(Name = "lvai_set_event_data_fields", Destructive = true, OpenWorld = true,
                    Title = "Read a user event's payload in its handler frame")]
     [Description("""
         Edit: points an Event Structure frame's EVENT DATA NODE at the payload of the user event it
-        handles, so the handler READS what the event carried - the field selection the gRPC
-        converter discards. Not needed on the pylabview backend, whose composer writes it.
+        handles, so the handler READS what the event carried. Not needed on a VI the composer
+        wrote, which reads its payload already.
         CALL IT THIRD - after lvai_generate_vi_with_events and lvai_wire_dynamic_events (and the
         icon); a regeneration undoes it.
         AUTHOR A PLACEHOLDER FIRST: it takes over an EXISTING wire, so the AIXML must wire a
@@ -75,12 +73,8 @@ internal sealed class EventDataFieldTools(LvaiConnection connection)
             """)]
         string? bundleDirectory = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription + """
-             A VI the pylabview composer wrote reads its payload already and needs no call.
-            """)]
-        string? backend = null) =>
-        await BackendRoute.WithBackendAsync(backend, "lvai_set_event_data_fields", () => Rpc.GuardAsync(async () =>
+        CancellationToken ct = default) =>
+        await BackendRoute.WithBackendAsync("lvai_set_event_data_fields", () => Rpc.GuardAsync(async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
@@ -105,7 +99,7 @@ internal sealed class EventDataFieldTools(LvaiConnection connection)
                 Path.GetTempPath(), "LabVIEWMCP", "eventfields",
                 $"{Path.GetFileNameWithoutExtension(viPath)}-{Environment.ProcessId}-{total.GetHashCode():x}"));
 
-            var extract = await new PyLabviewTools(connection).ExtractAsync(
+            var extract = await new PyLabviewTools().ExtractAsync(
                 viPath, directory, annotate: false, timeoutSeconds, ct: ct);
             steps.Add(Step("extract", extract));
             if (Field(extract, "mainXml") is not { } mainXml)
@@ -142,7 +136,7 @@ internal sealed class EventDataFieldTools(LvaiConnection connection)
                         "front-panel terminal or a tunnel rather than a primitive input.");
             }
 
-            var rebuild = await new PyLabviewTools(connection).RebuildAsync(
+            var rebuild = await new PyLabviewTools().RebuildAsync(
                 mainXml, viPath, timeoutSeconds, ct: ct);
             steps.Add(Step("rebuild", rebuild));
             if (Field(rebuild, "ok") is not "true")
@@ -165,7 +159,7 @@ internal sealed class EventDataFieldTools(LvaiConnection connection)
             try
             {
                 File.Copy(viPath, copy, overwrite: true);
-                var answer = await new ExecStateTools(connection).ExecStateAsync(
+                var answer = await new ExecStateTools().ExecStateAsync(
                     copy, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
                     timeoutSeconds, ct: ct);
                 state = Parsed(answer);
@@ -178,14 +172,13 @@ internal sealed class EventDataFieldTools(LvaiConnection connection)
                 var export = Path.ChangeExtension(copy, ".xml");
                 try
                 {
-                    // NI's converter on grpc, our reader on pylabview
-                    var (text, code, _) = await BackendRoute.ExportAsync(connection, copy, "edf-verify",
+                    var (text, code, _) = await BackendRoute.ExportAsync(copy, "edf-verify",
                                                                          timeoutSeconds, ct);
                     steps.Add(new JsonObject
                     {
                         ["step"] = "read back the row names (on the copy)",
                         ["errorCode"] = code,
-                        ["readBy"] = BackendRoute.OnPyLabview ? "vi2aixml.py" : "NI's converter",
+                        ["readBy"] = "vi2aixml.py",
                     });
                     if (text is not null)
                         stale = UnrepointedRows(text);

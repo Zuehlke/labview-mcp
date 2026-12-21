@@ -166,7 +166,7 @@ public sealed class AfInterfaceMessageTests
 
         // template and parent are named so the answer does not depend on an installed LabVIEW;
         // `messageClassExists` is past the actor check, which is what this pins
-        var answer = Parse(await new ActorFrameworkTools(null!).CreateMessageClassAsync(
+        var answer = Parse(await new ActorFrameworkTools().CreateMessageClassAsync(
             tree.Interface, "RX Value", templatePath: tree.MessageClass, parentClassPath: tree.MessageClass));
 
         Assert.Equal("messageClassExists", answer["errorKind"]!.GetValue<string>());
@@ -176,12 +176,12 @@ public sealed class AfInterfaceMessageTests
     public async Task A_class_that_is_neither_actor_nor_interface_is_still_refused()
     {
         using var tree = new Tree();
-        var answer = Parse(await new ActorFrameworkTools(null!).CreateMessageClassAsync(tree.Implementer, "Keep"));
+        var answer = Parse(await new ActorFrameworkTools().CreateMessageClassAsync(tree.Implementer, "Keep"));
         // Keep.vi has no file here, so write one: the member checks come first
         Assert.Equal("methodFileMissing", answer["errorKind"]!.GetValue<string>());
 
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(tree.Implementer)!, "Keep.vi"), "vi");
-        answer = Parse(await new ActorFrameworkTools(null!).CreateMessageClassAsync(tree.Implementer, "Keep"));
+        answer = Parse(await new ActorFrameworkTools().CreateMessageClassAsync(tree.Implementer, "Keep"));
         Assert.Equal("notAnActor", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("interface", answer["error"]!.GetValue<string>());
     }
@@ -254,7 +254,7 @@ public sealed class AfInterfaceMessageTests
     public async Task The_tool_answers_an_unchanged_list_with_no_LabVIEW()
     {
         using var tree = new Tree();
-        var answer = Parse(await new ClassInterfaceTools(null!).SetClassInterfacesAsync(tree.Implementer, tree.Interface));
+        var answer = Parse(await new ClassInterfaceTools().SetClassInterfacesAsync(tree.Implementer, tree.Interface));
 
         Assert.True(answer["ok"]!.GetValue<bool>());
         Assert.False(answer["changed"]!.GetValue<bool>());

@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -118,13 +117,13 @@ public sealed class TankMonitorFindingsTests
     public async Task Index_Array_composes_on_a_transposed_2D_array()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("subarray.xml");
-        var vi = server.TempPath("subarray.vi");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("subarray.xml");
+        var vi = tree.PathOf("subarray.vi");
         await File.WriteAllTextAsync(xml, SubArrayProbe);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
         Assert.True(File.Exists(vi));
     }

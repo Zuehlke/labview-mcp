@@ -61,16 +61,4 @@ public sealed class LabelVisibleTests
         Assert.Contains("label-on-constant", lint);
     }
 
-    [Fact]
-    public void On_grpc_labelVisible_is_stripped_and_the_constant_named()
-    {
-        var (aixml, ignored, stripped) = FrontPanelState.Strip(Probe);
-
-        Assert.True(stripped);
-        Assert.DoesNotContain("labelVisible=", aixml);   // the description names it as text
-        Assert.Equal(["Gain"], ignored);
-
-        var (_, defaultOnly, _) = FrontPanelState.Strip(Probe.Replace("\"true\"", "\"false\"", StringComparison.Ordinal));
-        Assert.Empty(defaultOnly);
-    }
 }

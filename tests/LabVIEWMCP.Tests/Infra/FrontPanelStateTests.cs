@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -80,13 +79,13 @@ public sealed class FrontPanelStateTests
     public async Task A_composed_state_reads_back_as_written()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("state.xml");
-        var vi = server.TempPath("state.vi");
+        using var tree = new TempTree("fpstate-");
+        var xml = tree.PathOf("state.xml");
+        var vi = tree.PathOf("state.vi");
         await File.WriteAllTextAsync(xml, Probe);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var back = await ReadAsync(vi);
@@ -101,12 +100,12 @@ public sealed class FrontPanelStateTests
     public async Task The_composer_refuses_an_unknown_value_by_name()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("state-bad.xml");
+        using var tree = new TempTree("fpstate-");
+        var xml = tree.PathOf("state-bad.xml");
         await File.WriteAllTextAsync(xml, Probe.Replace("disabled=\"true\"", "disabled=\"yes\"", StringComparison.Ordinal));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("state-bad.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("state-bad.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("disabled='yes'", Res.Str(composed, "errorMessage"));
@@ -154,40 +153,5 @@ public sealed class FrontPanelStateTests
         Assert.Contains("""{"visible": ("true", "false"), "disabled": ("false", "true", "grayed"),""", lint);
         Assert.Equal(["true", "false"], FrontPanelState.Values["visible"]);
         Assert.Equal(["false", "true", "grayed"], FrontPanelState.Values["disabled"]);
-    }
-
-    [Fact]
-    public void On_grpc_the_attributes_are_stripped_and_the_controls_named()
-    {
-        var (aixml, ignored, stripped) = FrontPanelState.Strip(Probe);
-
-        Assert.True(stripped);
-        Assert.DoesNotContain("visible=", aixml);
-        Assert.DoesNotContain("disabled=", aixml);
-        // `plain` asks only for the defaults: stripped, and nothing lost
-        Assert.Equal(["hidden", "off", "gray", "shown"], ignored);
-        Assert.Contains("""<Control _name="plain" type="int32" outputs="value:" """, aixml);
-
-        var answer = BulkTools.WithFrontPanelStateIgnored("""{ "ok": true, "note": "Done." }""", ignored);
-        var o = JsonNode.Parse(answer)!.AsObject();
-        Assert.Equal(4, o["frontPanelStateIgnored"]!.AsArray().Count);
-        Assert.Contains("STRIPPED", (string?)o["note"]);
-        Assert.Equal("""{ "ok": true }""", BulkTools.WithFrontPanelStateIgnored("""{ "ok": true }""", []));
-    }
-
-    [Fact]
-    public void A_document_without_a_state_is_handed_on_unchanged()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "fpstate-none-" + Guid.NewGuid().ToString("n")[..8] + ".xml");
-        File.WriteAllText(path, Probe.Replace(" visible=\"false\"", "").Replace(" visible=\"true\"", "")
-                                     .Replace(" disabled=\"true\"", "").Replace(" disabled=\"false\"", "")
-                                     .Replace(" disabled=\"grayed\"", ""));
-        try
-        {
-            var (source, ignored) = BulkTools.FrontPanelStateStripped(path);
-            Assert.Equal(path, source);
-            Assert.Empty(ignored);
-        }
-        finally { File.Delete(path); }
     }
 }

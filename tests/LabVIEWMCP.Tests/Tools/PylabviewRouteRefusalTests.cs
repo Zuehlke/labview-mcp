@@ -27,7 +27,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     [Fact]
     public async Task A_run_through_a_missing_llb_is_refused()
     {
-        var answer = await new RunTools(PyLabviewStandIn.NoService()).RunViAndReadValuesAsync(
+        var answer = await new RunTools().RunViAndReadValuesAsync(
             Path.Combine(_dir.PathOf("Missing.llb"), "Member.vi"));
 
         Assert.Equal("viNotFound", Res.Str(answer, "errorKind"));
@@ -39,7 +39,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     {
         var vi = _dir.Write("Add.vi", "not really a VI");
 
-        var result = await new ActionTools(PyLabviewStandIn.NoService()).RunViAsTopLevelAsync(vi, "{not json");
+        var result = await new ActionTools().RunViAsTopLevelAsync(vi, "{not json");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("badArguments", Res.Str(result, "errorKind"));
@@ -50,7 +50,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     [Fact]
     public async Task Opening_with_no_arguments_at_all_is_refused_before_labview()
     {
-        var result = await new ActionTools(PyLabviewStandIn.NoService()).OpenFileAsync();
+        var result = await new ActionTools().OpenFileAsync();
 
         Assert.Equal("badArguments", Res.Str(result, "errorKind"));
         Assert.Contains("nothing to open", Res.Str(result, "error"));
@@ -66,7 +66,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     {
         var project = _dir.Write("Fahrzeuge.lvproj", "<Project/>");
 
-        var result = await new ActionTools(PyLabviewStandIn.NoService()).OpenFileAsync(project);
+        var result = await new ActionTools().OpenFileAsync(project);
 
         Assert.Equal("badArguments", Res.Str(result, "errorKind"));
         Assert.Contains("projectPath", Res.Str(result, "error"));
@@ -76,7 +76,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     [Fact]
     public async Task A_vi_passed_as_a_project_is_refused_the_same_way()
     {
-        var result = await new ActionTools(PyLabviewStandIn.NoService())
+        var result = await new ActionTools()
             .OpenFileAsync(projectPath: _dir.Write("My.vi", "not really a VI"));
 
         Assert.Equal("badArguments", Res.Str(result, "errorKind"));
@@ -98,7 +98,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     {
         var xml = _dir.Write("crash.xml", Crashing);
 
-        var result = await new AixmlTools(PyLabviewStandIn.NoService())
+        var result = await new AixmlTools()
             .ConvertAixmlToViAsync(xml, _dir.PathOf("crash.vi"));
 
         Assert.Equal("propertyNameWouldCrashLabview", Res.Str(result, "errorKind"));
@@ -109,7 +109,7 @@ public sealed class PylabviewRouteRefusalTests : IDisposable
     public async Task Validate_refuses_it_too_and_the_override_composes_it()
     {
         var xml = _dir.Write("crash.xml", Crashing);
-        var tools = new AixmlTools(PyLabviewStandIn.NoService());
+        var tools = new AixmlTools();
 
         var refused = await tools.ValidateAixmlAsync(xml);
         Assert.Equal("propertyNameWouldCrashLabview", Res.Str(refused, "errorKind"));

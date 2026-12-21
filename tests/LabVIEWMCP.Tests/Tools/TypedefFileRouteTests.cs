@@ -41,7 +41,7 @@ public sealed class TypedefFileRouteTests : IDisposable
     private async Task<List<string>> TypedefFacts(string ctl)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(ctl, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(ctl, dir, annotate: false, 120, default))!;
         var mainXml = answer["mainXml"]!.GetValue<string>();
         var stem = Path.Combine(dir, Path.GetFileNameWithoutExtension(mainXml));
         var main = XElement.Load(mainXml);
@@ -104,7 +104,7 @@ public sealed class TypedefFileRouteTests : IDisposable
     {
         if (!Ready()) return;
         var ctl = Path.Combine(_dir, name);
-        var answer = JsonNode.Parse(await new TypedefCreateTools(null!).CreateTypedefAsync(ctl, type))!;
+        var answer = JsonNode.Parse(await new TypedefCreateTools().CreateTypedefAsync(ctl, type))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
         Assert.False(BulkTools.ContainsCompiledCode(ctl));
@@ -121,7 +121,7 @@ public sealed class TypedefFileRouteTests : IDisposable
             <Project Type="Project" LVVersion="20008000"><Property Name="NI.LV.All.SaveVersion" Type="Str">20.0</Property><Item Name="My Computer" Type="My Computer"/></Project>
             """);
         var ctl = Path.Combine(_dir, "Gain.ctl");
-        var answer = JsonNode.Parse(await new TypedefCreateTools(null!).CreateTypedefAsync(ctl, "double"))!;
+        var answer = JsonNode.Parse(await new TypedefCreateTools().CreateTypedefAsync(ctl, "double"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("20.0", SaveVersions.Of(ctl));
         Assert.Equal("20.0", answer["savedAs"]!.GetValue<string>());
@@ -132,7 +132,7 @@ public sealed class TypedefFileRouteTests : IDisposable
     {
         if (!Ready()) return;
         var ctl = Path.Combine(_dir, "Strict.ctl");
-        var answer = JsonNode.Parse(await new TypedefCreateTools(null!).CreateTypedefAsync(
+        var answer = JsonNode.Parse(await new TypedefCreateTools().CreateTypedefAsync(
             ctl, "double", strict: true, route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
         Assert.Equal("strict", answer["detail"]!["reason"]!.GetValue<string>());

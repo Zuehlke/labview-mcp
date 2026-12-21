@@ -2,17 +2,12 @@ using System.Diagnostics;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Grpc.Core;
-using LabVIEWMcp.Grpc;
-using LabVIEWMcp.GrpcReflection;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
-using Pbr = Google.Protobuf.Reflection;
 
 namespace LabVIEWMcp.Tools;
 
-internal sealed class StatusTools(LvaiConnection connection)
+internal sealed class StatusTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
@@ -33,9 +28,6 @@ internal sealed class StatusTools(LvaiConnection connection)
         // looks like a slow VI rather than an invalidation that was supposed to happen.
         ["aiAddonFingerprint"] = LvaiVersion.Compute(),
         ["aiAddonRecorded"] = LvaiVersion.Recorded(),
-        // Whether NI's service may be used at all (GrpcGate): false unless the user's settings
-        // file says "gRPC_enabled": true. It permits a grpc choice and makes none.
-        ["grpcEnabled"] = GrpcGate.Enabled,
     };
 
     /// <summary>
@@ -49,22 +41,6 @@ internal sealed class StatusTools(LvaiConnection connection)
         return running.Count == 0 ? null
             : running.OrderByDescending(r => r.Release).Select(r => (r.Pid, r.Release)).First();
     }
-
-    /// <summary>
-    /// pylv_status's `grpcService`: NI's service is deliberately NOT asked. Finding its ephemeral
-    /// port means sending a gRPC call to every TCP listener of LabVIEW.exe, and those listeners
-    /// belong to whatever runs inside LabVIEW - NI GOOP Development Suite keeps an HTTP listener
-    /// there (port 58693) that opens its UML Modeller. Issue #157 reported that window popping up
-    /// while the MCP worked; pylv_status, the first call of every task, probed that port every
-    /// time (2026-11-26). A probe was not shown to open the Modeller, but on pylabview the scan
-    /// buys nothing: a gRPC call is only made when a tool is asked for backend grpc.
-    /// </summary>
-    internal static JsonObject ServiceNotProbed() => new()
-    {
-        ["probed"] = false,
-        ["note"] = "NI's gRPC service is not asked on the pylabview backend, and no port is " +
-                   "searched.",
-    };
 
     /// <summary>
     /// What NI's own crash log says about this LabVIEW instance, counted rather than parsed.
@@ -335,21 +311,6 @@ internal sealed class StatusTools(LvaiConnection connection)
         return Directory.Exists(path) ? path : null;
     }
 
-    /// <summary>
-    /// RPC GetApplicationConfiguration - NI's service's cheapest liveness probe. No longer a tool
-    /// (2026-12-21, docs/grpc-removal-plan.md); `--corpus` still settles LabVIEW with it until the
-    /// gRPC plumbing goes in stage 2.
-    /// </summary>
-    internal async Task<string> GetApplicationConfigurationAsync(CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.GetApplicationConfigurationAsync(
-                    new GetApplicationConfigurationRequest(),
-                    deadline: Rpc.Deadline(15), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
-
     // ---------- reflection plumbing ----------
 
 
@@ -388,9 +349,10 @@ internal sealed class StatusTools(LvaiConnection connection)
     /// </summary>
     private static (int? Pid, int? Release) ConnectedLabView(int? port)
     {
-        if (port is not { } p || PortDiscovery.PidOwningPort(p) is not { } owner) return (null, null);
-        var release = LabViewVersionStamp.RunningReleases().FirstOrDefault(r => r.Pid == owner).Release;
-        return (owner, release > 0 ? release : null);
+        // the port of NI's gRPC service named the connected LabVIEW until the service was removed
+        // (2026-12-21); no port names one any more
+        _ = port;
+        return (null, null);
     }
 
     /// <summary>

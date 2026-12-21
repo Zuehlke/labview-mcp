@@ -52,7 +52,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
     private async Task<(List<string> Links, byte[] BdEx, byte[] FpEx)> LinksOf(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var main = XDocument.Load(answer["mainXml"]!.GetValue<string>());
         var links = main.Descendants().Where(e => e.Name.LocalName is "TDCC" or "VICC")
             .Select(e => e.Parent!.Name.LocalName + " " + e.Name.LocalName + " " +
@@ -83,7 +83,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         var vi = Stage("PaneSub plain LV.vi");
         var version = SaveVersions.Of(vi);
         var types = Path.Combine(_dir, "Types");
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi, Bindings(
+        var answer = JsonNode.Parse(await new TypedefTools().BindPaneTypedefAsync(vi, Bindings(
             ("Config in", Path.Combine(types, "Config.ctl")), ("Gain", Path.Combine(types, "Gain.ctl")),
             ("Config out", Path.Combine(types, "Config.ctl")))))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -107,7 +107,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Stage("PaneSub bound LV.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+        var answer = JsonNode.Parse(await new TypedefTools().BindPaneTypedefAsync(vi,
             Bindings(("Gain", Path.Combine(_dir, "Types", "Gain.ctl"))), route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("alreadyBound", answer.ToJsonString());
@@ -134,7 +134,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         var classBefore = await File.ReadAllBytesAsync(cls);
         var version = SaveVersions.Of(vi);
 
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+        var answer = JsonNode.Parse(await new TypedefTools().BindPaneTypedefAsync(vi,
             Bindings(("Gain", Path.Combine(_dir, "Gain.ctl"))), lvclassPath: cls))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -159,7 +159,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Stage("Caller plain LV.vi");
         var version = SaveVersions.Of(vi);
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+        var answer = JsonNode.Parse(await new TypedefTools().BindTypedefConstantsAsync(
             vi, "Sub.vi", "Config in,Gain"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
@@ -187,7 +187,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Stage("PaneSub bound LV.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+        var answer = JsonNode.Parse(await new TypedefTools().BindPaneTypedefAsync(vi,
             Bindings(("Gain", Path.Combine(_dir, "Types", "Gain.ctl")))))!;
         Assert.Equal("projectPathNeeded", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("alreadyBound", answer["error"]!.GetValue<string>());
@@ -201,7 +201,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Stage("Caller bound LV.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+        var answer = JsonNode.Parse(await new TypedefTools().BindTypedefConstantsAsync(
             vi, "Sub.vi", "Gain", route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("alreadyBound", answer.ToJsonString());
@@ -231,7 +231,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         File.Copy(Comp("F", "Format Reading plain.vi"), vi, overwrite: true);
         Assert.Equal(0, Count((await LinksOf(vi)).BdEx));
 
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+        var answer = JsonNode.Parse(await new TypedefTools().BindTypedefConstantsAsync(
             vi, "Mode Name.vi", "Mode", route: "file"))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -260,7 +260,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         var vi = Path.Combine(cls, "Set Mode.vi");
         Assert.Equal(0, Count((await LinksOf(vi)).FpEx));
 
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindPaneTypedefAsync(vi,
+        var answer = JsonNode.Parse(await new TypedefTools().BindPaneTypedefAsync(vi,
             Bindings(("Mode", Path.Combine(_dir, "Types", "Mode.ctl"))),
             lvclassPath: Path.Combine(cls, "Sensor.lvclass"), route: "file"))!;
 
@@ -276,7 +276,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
     {
         if (!Ready()) return;
         var vi = Stage("Caller plain LV.vi");
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+        var answer = JsonNode.Parse(await new TypedefTools().BindTypedefConstantsAsync(
             vi, "Nope.vi", "Gain", route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("subViNotOnDiagram", answer.ToJsonString());
@@ -292,7 +292,7 @@ public sealed class BindTypedefFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Stage("Caller plain LV.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new TypedefTools(null!).BindTypedefConstantsAsync(
+        var answer = JsonNode.Parse(await new TypedefTools().BindTypedefConstantsAsync(
             vi, "Sub.vi", "Gain", projectPath: Path.Combine(Path.GetDirectoryName(vi)!, "nowhere.lvproj")))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
         Assert.Equal(before, await File.ReadAllBytesAsync(vi));

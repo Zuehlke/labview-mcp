@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -82,13 +81,13 @@ public sealed class PylabviewComboBoxTests
     public async Task A_composed_combo_box_reads_back_with_its_items()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("combo.xml");
-        var vi = server.TempPath("combo.vi");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("combo.xml");
+        var vi = tree.PathOf("combo.vi");
         await File.WriteAllTextAsync(xml, Probe());
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         AssertComboBoxes(await ReadAsync(vi));
@@ -100,12 +99,12 @@ public sealed class PylabviewComboBoxTests
     public async Task What_the_composer_cannot_build_is_refused_by_name(string extra, string type, string expected)
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("combo-bad.xml");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("combo-bad.xml");
         await File.WriteAllTextAsync(xml, Probe(extra, type));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("combo-bad.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("combo-bad.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains(expected, Res.Str(composed, "errorMessage"));

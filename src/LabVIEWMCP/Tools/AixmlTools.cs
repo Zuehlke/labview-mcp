@@ -2,9 +2,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -19,12 +17,12 @@ namespace LabVIEWMcp.Tools;
 /// the inputs/outputs attributes.
 /// </summary>
 [McpServerToolType]
-internal sealed class AixmlTools(LvaiConnection connection)
+internal sealed class AixmlTools
 {
     [McpServerTool(Name = "lvai_convert_vi_to_aixml", ReadOnly = true,
                    Title = "Convert a VI to AIXML")]
     [Description("""
-        Inspect: export an existing VI to AIXML text (RPC ConvertVIToAIXML) and write it to
+        Inspect: export an existing VI to AIXML text and write it to
         aiXmlFilePath; the VI is not modified. With returnContent the XML also comes back inline.
         The reference path for learning AIXML: export an NI example or palette VI and copy its shape.
         Exports of INSTALLATION VIs (examples, vi.lib, user.lib, LVAddons) are cached on disk, so a
@@ -33,8 +31,8 @@ internal sealed class AixmlTools(LvaiConnection connection)
         seconds to over a minute - the cost is LabVIEW loading the VI.
         A VI inside an `.llb` container file (every DAQmx VI) is read by its path THROUGH the `.llb`:
         `...\configure\task.llb\DAQmx Clear Task.vi`.
-        On pylabview a cached NI export is served first, then the reader's own; a reader entry is
-        never served to a grpc call. `exportBy` names whose export came back.
+        A cached NI export is served first, then the reader's own. `exportBy` names whose export
+        came back.
         """)]
     public async Task<string> ConvertViToAixmlAsync(
         [Description(@"Absolute path to the source .vi")] string viPath,
@@ -44,18 +42,11 @@ internal sealed class AixmlTools(LvaiConnection connection)
         int maxContentChars = 60000,
         [Description("Local budget in seconds")] int timeoutSeconds = 180,
         [Description("Ignore any cached export and ask LabVIEW again")] bool refresh = false,
-        [Description(AixmlBackend.ParameterDescription)] string? backend = null,
         CancellationToken ct = default)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_convert_vi_to_aixml", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         if (CtlRefusal(viPath) is { } ctl) return ctl;
-        return choice.Name == AixmlBackend.PyLabview
-            ? await ReadWithComposerAsync(viPath, aiXmlFilePath, returnContent, maxContentChars,
-                                          timeoutSeconds, choice, ct, refresh)
-            : WithBackend(await ConvertViToAixmlCoreAsync(viPath, aiXmlFilePath, returnContent,
-                                                          maxContentChars, timeoutSeconds, refresh,
-                                                          roots: null, ct), choice);
+        return await ReadWithComposerAsync(viPath, aiXmlFilePath, returnContent, maxContentChars,
+                                           timeoutSeconds, AixmlBackend.Current, ct, refresh);
     }
 
     /// <summary>
@@ -72,69 +63,6 @@ internal sealed class AixmlTools(LvaiConnection connection)
                 "(ctl= on a Control/Indicator, lvai_bind_typedef_constants for a constant).",
                 new { viPath })
             : null;
-
-    /// <summary>
-    /// The body of <see cref="ConvertViToAixmlAsync"/>, with the installation roots left open.
-    ///
-    /// The tool method cannot carry that parameter: every argument of an [McpServerTool] method
-    /// becomes part of the schema the client sees, and "which directories count as installed
-    /// LabVIEW" is not a question to put to a caller. Tests pass their own tree here, so the cache
-    /// behaviour is exercised on the code that ships rather than on a static someone has to
-    /// remember to reset.
-    /// </summary>
-    internal async Task<string> ConvertViToAixmlCoreAsync(
-        string viPath, string aiXmlFilePath, bool returnContent, int maxContentChars,
-        int timeoutSeconds, bool refresh, IReadOnlyList<string>? roots,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            if (StaleTargetRefusal(aiXmlFilePath) is { } locked) return locked;
-            // Before the connection is even touched: a hit is two file reads and a copy, so this
-            // answers on a machine where LabVIEW is closed or still coming up.
-            if (!refresh && AixmlExportStore.TryCopyTo(viPath, aiXmlFilePath, roots))
-            {
-                var taken = AixmlExportStore.CachedUtc(viPath);
-                return Json.Message(
-                    new ConvertVIToAIXMLResponse { ErrorCode = 0, ErrorMessage = "No Error" },
-                    [.. await FileFactsAsync(aiXmlFilePath, returnContent, maxContentChars, ct),
-                     ("fromCache", JsonValue.Create(true)),
-                     ("cacheNote", JsonValue.Create(
-                         $"served from the export cache, taken {taken:u}; pass refresh to " +
-                         "re-export"))]);
-            }
-
-            var response = await connection.InvokeAsync((c, t) =>
-                c.ConvertVIToAIXMLAsync(new ConvertVIToAIXMLRequest
-                {
-                    ViPath = viPath,
-                    AiXMLFilePath = aiXmlFilePath,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-            // Only a clean export is worth keeping. A failed one may still have left a partial
-            // file behind, and caching that would serve the failure back for as long as the VI
-            // sits untouched.
-            var stored = response.ErrorCode == 0 &&
-                         AixmlExportStore.Save(viPath, aiXmlFilePath, roots);
-
-            return Json.Message(response,
-                [.. await FileFactsAsync(aiXmlFilePath, returnContent, maxContentChars, ct),
-                 ("fromCache", JsonValue.Create(false)),
-                 ("cacheNote", JsonValue.Create(
-                     CacheNote(viPath, response.ErrorCode, stored, roots)))]);
-        });
-
-    /// <summary>
-    /// One line saying what became of this export, so a caller never has to guess whether the
-    /// cache was consulted, skipped or simply unable to help.
-    /// </summary>
-    private static string CacheNote(
-        string viPath, int errorCode, bool stored, IReadOnlyList<string>? roots) =>
-        stored ? "exported and written to the cache; the next read of this VI is a file copy"
-        : errorCode != 0 ? "not cached: the export failed"
-        : AixmlExportStore.IsCacheable(viPath, roots)
-            ? "not cached: the entry could not be written"
-            : "not cached: this VI is outside the LabVIEW installation, and an export depends on " +
-              "its subVIs too - your own code is always re-exported";
 
     [McpServerTool(Name = "lvai_convert_vis_to_aixml", ReadOnly = true,
                    Title = "Convert several VIs to AIXML in one call")]
@@ -155,29 +83,19 @@ internal sealed class AixmlTools(LvaiConnection connection)
         int maxContentChars = 20000,
         [Description("Local budget in seconds, per VI")] int timeoutSeconds = 180,
         [Description("Ignore cached exports and ask LabVIEW again")] bool refresh = false,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview no LabVIEW is asked; the cache is read as in lvai_convert_vi_to_aixml.
-            """)]
-        string? backend = null)
-    {
-        if (!AixmlBackend.TryResolve(backend, "lvai_convert_vis_to_aixml", out var choice, out var bad))
-            return AixmlBackend.Refusal(bad);
-        return WithBackend(await ConvertVisToAixmlCoreAsync(viPaths, outputDirectory, returnContent,
-            maxContentChars, timeoutSeconds, refresh, roots: null, ct,
-            composed: choice.Name == AixmlBackend.PyLabview), choice);
-    }
+        CancellationToken ct = default) =>
+        WithBackend(await ConvertVisToAixmlCoreAsync(viPaths, outputDirectory, returnContent,
+            maxContentChars, timeoutSeconds, refresh, roots: null, ct), AixmlBackend.Current);
 
-    /// <summary>The body of <see cref="ConvertVisToAixmlAsync"/>; see the single-VI core for why
-    /// the installation roots are a parameter here and not on the tool method.</summary>
+    /// <summary>The body of <see cref="ConvertVisToAixmlAsync"/>, with the installation roots
+    /// left open: tests pass their own tree, so the cache rules run on the code that ships.</summary>
     internal async Task<string> ConvertVisToAixmlCoreAsync(
         string viPaths, string outputDirectory, bool returnContent, int maxContentChars,
         int timeoutSeconds, bool refresh, IReadOnlyList<string>? roots,
-        CancellationToken ct = default, bool composed = false) =>
+        CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
-            AixmlComposer.Setup? setup = null;
-            if (composed && (setup = AixmlComposer.Locate(out var missing)) is null)
+            if (AixmlComposer.Locate(out var missing) is not { } setup)
                 return Json.Error("backendNotAvailable", missing);
             // NEWLINE separated, deliberately not Rpc.SplitList. That helper also splits on commas
             // and semicolons, and both are legal characters in a Windows path - a VI under
@@ -199,108 +117,40 @@ internal sealed class AixmlTools(LvaiConnection connection)
             var outputs = paths.Select(vi => Path.Combine(folder, ExportName(vi))).ToList();
             var stopwatch = Stopwatch.StartNew();
 
-            // Phase 1, CONCURRENT: everything already cached. No connection is touched, so this
-            // also answers while LabVIEW is closed or still starting.
-            var served = new bool[paths.Count];
-            if (setup is not null)
-            {
-                // the reader: each VI through the export cache, NI's cached export first - the
-                // single-VI tool's route; reads run in the resident Python workers, four at once
-                var rowsRead = new JsonNode?[paths.Count];
-                int fromCache = 0, readFresh = 0, readFailed = 0;
-                await Parallel.ForEachAsync(Enumerable.Range(0, paths.Count),
-                    new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-                    async (i, token) =>
-                    {
-                        var outcome = await CachedReader.ReadAsync(setup, paths[i], outputs[i],
-                            timeoutSeconds, token, refresh, roots);
-                        var ok = outcome.Result.Written;
-                        if (!ok) Interlocked.Increment(ref readFailed);
-                        else if (outcome.ServedFrom is not null) Interlocked.Increment(ref fromCache);
-                        else Interlocked.Increment(ref readFresh);
-                        var row = await RowAsync(i, outcome.ServedFrom is not null, ok ? 0 : -1,
-                                                 ok ? "No Error" : outcome.Result.Message);
-                        row["exportBy"] = outcome.ServedFrom == AixmlBackend.Grpc ? "NI's converter (cached)" : "vi2aixml.py";
-                        row["cacheNote"] = outcome.Note;
-                        if (ok && ControlLooks.NotCarriedIn(outputs[i]) is { } notCarried)
-                            row["lookNotCarried"] = notCarried;
-                        rowsRead[i] = row;
-                    });
-                stopwatch.Stop();
-                return Json.Document(new JsonObject
+            // the reader: each VI through the export cache, NI's cached export first - the
+            // single-VI tool's route; reads run in the resident Python workers, four at once
+            var rowsRead = new JsonNode?[paths.Count];
+            int cached = 0, readFresh = 0, readFailed = 0;
+            await Parallel.ForEachAsync(Enumerable.Range(0, paths.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+                async (i, token) =>
                 {
-                    ["requested"] = paths.Count,
-                    ["fromCache"] = fromCache,
-                    ["exported"] = readFresh,
-                    ["failed"] = readFailed,
-                    ["elapsedMs"] = stopwatch.ElapsedMilliseconds,
-                    ["outputDirectory"] = folder,
-                    ["note"] = "Read by the pylabview backend's reader through the export cache - " +
-                               "no LabVIEW asked. " + CachedReader.ReaderProvenance,
-                    ["results"] = new JsonArray([.. rowsRead]),
+                    var outcome = await CachedReader.ReadAsync(setup, paths[i], outputs[i],
+                        timeoutSeconds, token, refresh, roots);
+                    var ok = outcome.Result.Written;
+                    if (!ok) Interlocked.Increment(ref readFailed);
+                    else if (outcome.ServedFrom is not null) Interlocked.Increment(ref cached);
+                    else Interlocked.Increment(ref readFresh);
+                    var row = await RowAsync(i, outcome.ServedFrom is not null, ok ? 0 : -1,
+                                             ok ? "No Error" : outcome.Result.Message);
+                    row["exportBy"] = outcome.ServedFrom == AixmlBackend.Grpc ? "NI's converter (cached)" : "vi2aixml.py";
+                    row["cacheNote"] = outcome.Note;
+                    if (ok && ControlLooks.NotCarriedIn(outputs[i]) is { } notCarried)
+                        row["lookNotCarried"] = notCarried;
+                    rowsRead[i] = row;
                 });
-            }
-            if (!refresh)
-                Parallel.For(0, paths.Count,
-                    new ParallelOptions { MaxDegreeOfParallelism = ParallelScan.Degree },
-                    i => served[i] = TooLong(outputs[i])
-                        ? false
-                        : AixmlExportStore.TryCopyTo(paths[i], outputs[i], roots));
-
-            // Phase 2, SEQUENTIAL: the rest. LabVIEW serialises these whatever we do.
-            var rows = new JsonArray();
-            int cached = 0, exported = 0, failed = 0;
-
-            for (var i = 0; i < paths.Count; i++)
-            {
-                if (served[i]) { cached++; rows.Add(await RowAsync(i, true, 0, "No Error")); continue; }
-
-                if (TooLong(outputs[i]))
-                {
-                    failed++;
-                    rows.Add(await RowAsync(i, false, -1,
-                        $"Output path is {outputs[i].Length} characters. LabVIEW answers a long " +
-                        "path with a generic 'Error 1 occurred at Write to Text File', so this VI " +
-                        "was not attempted - pass a shorter outputDirectory."));
-                    continue;
-                }
-
-                var response = await connection.InvokeAsync((c, t) =>
-                    c.ConvertVIToAIXMLAsync(new ConvertVIToAIXMLRequest
-                    {
-                        ViPath = paths[i],
-                        AiXMLFilePath = outputs[i],
-                    }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync,
-                    ct);
-
-                if (response.ErrorCode == 0)
-                {
-                    exported++;
-                    AixmlExportStore.Save(paths[i], outputs[i], roots);
-                }
-                else failed++;
-
-                rows.Add(await RowAsync(i, false, response.ErrorCode, response.ErrorMessage));
-            }
-
             stopwatch.Stop();
-
             return Json.Document(new JsonObject
             {
                 ["requested"] = paths.Count,
                 ["fromCache"] = cached,
-                ["exported"] = exported,
-                ["failed"] = failed,
+                ["exported"] = readFresh,
+                ["failed"] = readFailed,
                 ["elapsedMs"] = stopwatch.ElapsedMilliseconds,
                 ["outputDirectory"] = folder,
-                ["note"] = cached > 0 && exported > 0
-                    ? $"{cached} served concurrently from the cache, {exported} exported " +
-                      "sequentially through LabVIEW"
-                    : cached > 0
-                        ? "all served concurrently from the cache; LabVIEW was not involved"
-                        : "nothing was cached yet, so every export went through LabVIEW one at a " +
-                          "time; a second call over the same VIs is served from disk",
-                ["results"] = rows,
+                ["note"] = "Read by the pylabview backend's reader through the export cache - " +
+                           "no LabVIEW asked. " + CachedReader.ReaderProvenance,
+                ["results"] = new JsonArray([.. rowsRead]),
             });
 
             async Task<JsonNode> RowAsync(int i, bool fromCache, int errorCode, string errorMessage)
@@ -342,13 +192,6 @@ internal sealed class AixmlTools(LvaiConnection connection)
 
         return $"{stem}.{hash}.xml";
     }
-
-    /// <summary>
-    /// MEASURED, and it arrives disguised: past the classic 260-character limit LabVIEW answers
-    /// every export with `Error 1 occurred at Write to Text File`, which reads like a broken RPC
-    /// rather than a path problem. Checked here so the answer says what is actually wrong.
-    /// </summary>
-    private static bool TooLong(string path) => path.Length > 250;
 
     [McpServerTool(Name = "lvai_check_aixml", ReadOnly = true,
                    Title = "Pre-check an AIXML file without LabVIEW")]
@@ -599,32 +442,6 @@ internal sealed class AixmlTools(LvaiConnection connection)
     /// The pre-check reduced to what belongs in another tool's answer: nothing at all when the file
     /// is clean, so a passing call is not made noisier by a check that found nothing.
     /// </summary>
-    /// <summary>
-    /// What to do about a <c>-2628</c>, said where it is read rather than in a document.
-    ///
-    /// MEASURED 2026-09-15 over eight one-element probes: <c>ValidateAIXML</c> answers this error
-    /// with an <c>Errors:</c> block naming the attribute, the line and the column - <c>missing
-    /// required attribute 'outputs'</c>, <c>attribute 'text' is not declared for element
-    /// 'FreeLabel'</c> - in 5 to 8 ms, and <c>ConvertAIXMLToVI</c> answers the SAME error code with
-    /// that block absent. So every <c>-2628</c> names its own cause on one path and none of them do
-    /// on the other, and a caller who converted without validating is left with "an error occurred
-    /// while parsing the document" over a file that is perfectly well-formed XML.
-    ///
-    /// That is not a hypothetical route: <c>lvai_add_class_method</c> converts without validating
-    /// ON PURPOSE, the validator being genuinely stricter for a class wire, and it is exactly where
-    /// docs/cold-build-datalogger.md §2 paid to diagnose a missing <c>value</c> by hand.
-    /// </summary>
-    private static JsonNode? SchemaHint(int errorCode) => errorCode != -2628 ? null
-        : JsonValue.Create(
-            "-2628 is a SCHEMA refusal, not a quoting or encoding problem: the whole document was "
-            + "rejected and nothing was written. This call cannot say which attribute, but "
-            + "lvai_validate_aixml on the same file answers in about 6 ms with the attribute, the "
-            + "line and the column. Run it before changing anything. The three commonest causes "
-            + "are a missing `value`, a missing `outputs` on a Control or Constant or `inputs` on "
-            + "an Indicator - required even when the terminal is unwired, spelled `outputs=\"value:\"` "
-            + "- and an attribute the schema does not declare at all, such as `text` on a FreeLabel "
-            + "where the name is `comment`.");
-
     internal static JsonNode? PreCheckIfInteresting(string aixmlPath)
     {
         var answer = PreCheck(aixmlPath);
@@ -673,57 +490,14 @@ internal sealed class AixmlTools(LvaiConnection connection)
             refusing it; that shape has killed LabVIEW. Only for measuring it.
             """)]
         bool allowUnknownPropertyNames = false,
-        [Description(AixmlBackend.ParameterDescription)] string? backend = null,
         CancellationToken ct = default)
     {
-        // Resolved OUTSIDE the guard, so an answer the guard writes - LabVIEW not
-        // reachable, say - still names the backend it was trying.
-        if (!AixmlBackend.TryResolve(backend, "lvai_validate_aixml", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
+        _ = preserveName;   // the composer validates into a scratch folder; no name is burnt
         return WithBackend(await Rpc.GuardAsync(async () =>
         {
             if (CrashGuard(aiXmlFilePath, allowUnknownPropertyNames) is { } refusal) return refusal;
-            if (choice.Name == AixmlBackend.PyLabview)
-                return await ValidateWithComposerAsync(aiXmlFilePath, timeoutSeconds, choice, ct);
-
-            // Timed for the same reason the batch export is: without it the only way to find out
-            // what a step costs is to bracket the call from outside, which in an agent loop
-            // measures model latency - about 7 s per turn - rather than LabVIEW. Measured that
-            // way, three calls read 30.4 s while the work was well under a second.
-            //
-            // THE SCRATCH COPY GOES FIRST, and the symbolic rewrite then works from it, so the two
-            // compose by chaining paths rather than by knowing about each other.
-            using var scratch = ValidationScratch.Create(aiXmlFilePath, preserveName);
-            var symbolic = SymbolicUids.Prepare(scratch.Path);
-
-            var stopwatch = Stopwatch.StartNew();
-            var response = await connection.InvokeAsync((c, t) =>
-                c.ValidateAIXMLAsync(
-                    new ValidateAIXMLRequest { AiXMLFilePath = symbolic.PathForLabview },
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            stopwatch.Stop();
-
-            response.ErrorMessage = SymbolicUids.Annotate(response.ErrorMessage, symbolic.Map);
-            return Json.Message(response,
-                [.. SymbolicFacts(symbolic),
-                 // Reported, never blocking: these are faults LabVIEW accepts, so a caller who
-                 // wants them accepted is not stopped. It is here because `errorCode 0` from this
-                 // RPC reads as "the file is fine", and for a dangling uid_parent it is not.
-                 ("preCheck", PreCheckIfInteresting(aiXmlFilePath)),
-                 ("validatedAs", scratch.Substituted ? JsonValue.Create(scratch.ValidatedAs) : null),
-                 ("nameNote", scratch.Substituted
-                     ? JsonValue.Create(
-                         "Validated under the scratch _name '" + scratch.ValidatedAs + "', so a "
-                         + "refusal here cannot burn the document's real name - a failed "
-                         + "validate has been measured registering a name so that a later "
-                         + "ConvertAIXMLToVI for it answered Error 1051 until a restart. It is "
-                         + "ONE fixed name for every validation since 2026-09-26: each call used "
-                         + "to mint its own, and NI's validator leaves a VI of that name in "
-                         + "memory, which piled up as dozens of unsaved 'LVMCP Validate' VIs in "
-                         + "LabVIEW's exit dialog. They are safe to discard there.")
-                     : null),
-                 ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds))]);
-        }), choice);
+            return await ValidateWithComposerAsync(aiXmlFilePath, timeoutSeconds, AixmlBackend.Current, ct);
+        }), AixmlBackend.Current);
     }
 
     [McpServerTool(Name = "lvai_convert_aixml_to_vi", Destructive = true, OpenWorld = true,
@@ -753,15 +527,11 @@ internal sealed class AixmlTools(LvaiConnection connection)
             refusing it; that shape KILLS LabVIEW here. lvai_check_aixml with fix repairs it.
             """)]
         bool allowUnknownPropertyNames = false,
-        [Description(AixmlBackend.ParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
         [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null)
     {
-        // Resolved OUTSIDE the guard, so an answer the guard writes - LabVIEW not
-        // reachable, say - still names the backend it was trying.
-        if (!AixmlBackend.TryResolve(backend, "lvai_convert_aixml_to_vi", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
+        var choice = AixmlBackend.Current;
         var (folders, searchProblem) = ComposerSearch.Resolve(projectPath, searchDirs);
         if (searchProblem is not null)
             return Json.Error("badArguments", searchProblem, new { projectPath, searchDirs, nothingWritten = true });
@@ -780,79 +550,13 @@ internal sealed class AixmlTools(LvaiConnection connection)
                 return Json.Error("malleableTarget", MalleableVi.Refusal,
                                   new { viPath = Path.GetFullPath(viPath) });
 
-            if (choice.Name == AixmlBackend.PyLabview)
-            {
-                // only for the CLIENT's own convert: the server's tools that convert onto an
-                // existing VI do it inside their own close-and-reopen sequence (StaleInMemoryGuard)
-                if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" &&
-                    await new StaleInMemoryGuard(connection).RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
-                    return stale;
-                return await ConvertWithComposerAsync(aiXmlFilePath, viPath, openVI, timeoutSeconds,
-                                                      checkExecutable, choice, ct);
-            }
-
-            var existedBefore = File.Exists(viPath);
-
-            // This is the number people actually ask for - "how long does generating a VI take" -
-            // and it is not obtainable from outside the server: bracketing the call in an agent
-            // loop measures the turn, not the generation.
-            var symbolic = SymbolicUids.Prepare(aiXmlFilePath);
-
-            var stopwatch = Stopwatch.StartNew();
-            var response = await connection.InvokeAsync((c, t) =>
-                c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-                {
-                    AiXMLFilePath = symbolic.PathForLabview,
-                    ViPath = viPath,
-                    OpenVI = openVI,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            stopwatch.Stop();
-
-            response.ErrorMessage = SymbolicUids.Annotate(response.ErrorMessage, symbolic.Map);
-
-            // A WRITTEN FILE IS NOT A WORKING ONE. The converter accepts what ValidateAIXML
-            // refuses - deliberately useful for a class method or a loaded subVI - and answers
-            // errorCode 0 for an eBad result. Measured 2026-10-01 on a Web Browser document: the
-            // validator said `Invalid method`, this wrote the VI, and only lvai_exec_state saw it.
-            int? execState = null;
-            JsonNode? errors = null;
-            string? errorsNotRead = null;
-            if (checkExecutable && response.ErrorCode == 0 && File.Exists(viPath))
-            {
-                var exec = JsonNode.Parse(await new ExecStateTools(connection).ExecStateAsync(
-                    Path.GetFullPath(viPath), timeoutSeconds: timeoutSeconds, ct: ct));
-                execState = (int?)exec?["execState"];
-                errors = exec?["errors"]?.DeepClone();
-                errorsNotRead = exec?["errorsNotReadBecause"]?.GetValue<string>();
-            }
-            var broken = execState == 0;
-            return Json.Message(response,
-                [.. SymbolicFacts(symbolic),
-                 ("viPath", JsonValue.Create(Path.GetFullPath(viPath))),
-                 ("viExisted", JsonValue.Create(existedBefore)),
-                 ("viExistsNow", JsonValue.Create(File.Exists(viPath))),
-                 ("viBytes", JsonValue.Create(File.Exists(viPath) ? File.Info(viPath).Length : 0)),
-                 ("execState", execState is null ? null : JsonValue.Create(execState.Value)),
-                 ("executable", execState is null or < 0 ? null : JsonValue.Create(execState.Value != 0)),
-                 ("ok", checkExecutable && response.ErrorCode == 0 && execState is >= 0
-                     ? JsonValue.Create(!broken) : null),
-                 ("warning", broken
-                     ? JsonValue.Create("The VI was WRITTEN but is BROKEN (execState 0). " +
-                         (errors is not null
-                             ? "`errors` holds the lines LabVIEW's Error List shows for it, each with its explanation; "
-                             : "Its Error List lines were NOT read (`errorsNotReadBecause`) - ask lvai_exec_state; ")
-                         + "lvai_validate_aixml on the same file names the node as well. For a class "
-                         + "method or a call to a loaded subVI a broken intermediate can be expected; "
-                         + "anywhere else it is not.")
-                     : null),
-                 ("errors", broken ? errors : null),
-                 ("errorsNotReadBecause", broken && errorsNotRead is not null ? JsonValue.Create(errorsNotRead) : null),
-                 // THIS PATH MATTERS MOST for the check: it is the documented route for a class
-                 // method - convert WITHOUT validating, because ValidateAIXML is stricter than the
-                 // converter for a class wire - so nothing else looks at the file at all.
-                 ("preCheck", PreCheckIfInteresting(aiXmlFilePath)),
-                 ("schemaHint", SchemaHint(response.ErrorCode)),
-                 ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds))]);
+            // only for the CLIENT's own convert: the server's tools that convert onto an
+            // existing VI do it inside their own close-and-reopen sequence (StaleInMemoryGuard)
+            if (AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" &&
+                await new StaleInMemoryGuard().RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
+                return stale;
+            return await ConvertWithComposerAsync(aiXmlFilePath, viPath, openVI, timeoutSeconds,
+                                                  checkExecutable, choice, ct);
         }), choice);
         return AixmlBackend.ClientTool.Value == "lvai_convert_aixml_to_vi" ? WithNotLaidOut(converted) : converted;
     }
@@ -886,7 +590,7 @@ internal sealed class AixmlTools(LvaiConnection connection)
 
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
-    /// <summary>An answer from the gRPC route, with the backend that produced it added.</summary>
+    /// <summary>An answer with the backend that produced it added.</summary>
     internal static string WithBackend(string answer, AixmlBackend.Choice choice)
     {
         if (JsonNode.Parse(answer) is not JsonObject o) return answer;
@@ -1020,9 +724,6 @@ internal sealed class AixmlTools(LvaiConnection connection)
         // LabVIEW reads it - otherwise it loads as "the library does not claim to own this VI"
         var classListing = result.Written ? ClassMemberListing.Ensure(viPath) : null;
 
-        // EXECUTABILITY NEEDS LabVIEW, and today the only road to it is NI's service. So it is
-        // attempted, and when it cannot be read the answer says why instead of guessing: the
-        // composer wrote a file, which is not the same as a working VI.
         // OVER ActiveX, NOT NI's SERVICE - the whole point of this backend is not to need it. The
         // COM route refuses to START LabVIEW (one started that way quits when the call ends and
         // leaves a dialog behind), so with no LabVIEW running the state is reported unmeasured.
@@ -1114,9 +815,8 @@ internal sealed class AixmlTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The pylabview read of <see cref="ConvertViToAixmlAsync"/> with the installation roots left
-    /// open, as <see cref="ConvertViToAixmlCoreAsync"/> leaves them for NI's route: tests pass
-    /// their own tree, so the cache rules run on the code that ships.
+    /// The read of <see cref="ConvertViToAixmlAsync"/> with the installation roots left open:
+    /// tests pass their own tree, so the cache rules run on the code that ships.
     /// </summary>
     internal static Task<string> ReadViCoreAsync(
         string viPath, string aixmlPath, bool returnContent, int maxContentChars, int timeoutSeconds,

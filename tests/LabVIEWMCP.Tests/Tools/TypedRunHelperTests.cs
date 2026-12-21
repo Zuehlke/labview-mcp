@@ -51,18 +51,6 @@ public sealed class TypedRunHelperTests
     }
 
     /// <summary>
-    /// The string-only predecessor still ships. It is the fallback if the typed helper ever
-    /// refuses to generate on some station, and it is reachable through <c>helperAixmlPath</c>;
-    /// deleting it would turn a recoverable problem into a dead tool.
-    /// </summary>
-    [Fact]
-    public void LegacyHelperStillShips()
-    {
-        Assert.Equal("lvai_run_and_read.xml", RunTools.LegacyHelperAixmlFileName);
-        Assert.True(File.Exists(Script(RunTools.LegacyHelperAixmlFileName)));
-    }
-
-    /// <summary>
     /// One case frame per class name LabVIEW was MEASURED to return, and a `Default` frame so an
     /// unrecognised class still reaches `Ctrl Val.Set` as a string rather than being dropped.
     /// </summary>
@@ -142,19 +130,6 @@ public sealed class TypedRunHelperTests
     }
 
     /// <summary>
-    /// THE CONTROL ARM, and the half that makes the rest mean anything: the LEGACY helper must
-    /// NOT branch on class name. A test that passed for both files would be asserting nothing
-    /// about the typed one.
-    /// </summary>
-    [Fact]
-    public void LegacyHelperDoesNotBranchOnClassName()
-    {
-        var legacy = File.ReadAllText(Script(RunTools.LegacyHelperAixmlFileName));
-        Assert.DoesNotContain("read+Class Name", legacy);
-        Assert.Equal(1, legacy.Split("target=\"Ctrl Val.Set\"").Length - 1);
-    }
-
-    /// <summary>
     /// The wire contract is unchanged, which is why no caller and no schema had to move: the
     /// server still sends two newline-separated lists paired by position.
     /// </summary>
@@ -167,17 +142,6 @@ public sealed class TypedRunHelperTests
         Assert.Contains("_name=\"VI Path\"", xml);
         Assert.Contains("_name=\"values xml\"", xml);
         Assert.Contains("_name=\"error xml\"", xml);
-    }
-
-    /// <summary>
-    /// The typed helper is not a timed runner, so <c>runForMs</c> must still reject it. This is
-    /// the pairing with <see cref="RunForMsHelperTests"/>: swapping the default must not have
-    /// re-opened the hole that wedged the service twice.
-    /// </summary>
-    [Fact]
-    public void TypedHelperIsStillRejectedForRunForMs()
-    {
-        Assert.False(RunTools.CanHonourRunForMs(Script(RunTools.HelperAixmlFileName)));
     }
 
     // ---- HelperErrorCode -------------------------------------------------------------------

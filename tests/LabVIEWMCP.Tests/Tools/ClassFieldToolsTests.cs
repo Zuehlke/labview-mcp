@@ -43,7 +43,7 @@ public class ClassFieldToolsTests
     }
 
     private static JsonObject Add(string lvclassPath, string fields) =>
-        (JsonObject)JsonNode.Parse(new ClassFieldTools(null!)
+        (JsonObject)JsonNode.Parse(new ClassFieldTools()
             .AddClassFieldAsync(lvclassPath, fields)
             .GetAwaiter().GetResult())!;
 

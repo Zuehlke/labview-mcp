@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -32,17 +31,17 @@ public sealed class PylabviewConvertEolTests
 
     private static async Task<XElement> ComposeAndReadAsync(string mode)
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("eol.xml");
-        var vi = server.TempPath("eol.vi");
+        using var tree = new TempTree("eol-");
+        var xml = tree.PathOf("eol.xml");
+        var vi = tree.PathOf("eol.vi");
         await File.WriteAllTextAsync(xml, Probe(mode));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var setup = AixmlComposer.Locate(out _)!;
-        var output = server.TempPath("eol.read.xml");
+        var output = tree.PathOf("eol.read.xml");
         var read = await AixmlComposer.ReadAsync(setup, vi, output, 120, default);
         Assert.True(read.Written, read.Message);
         return XElement.Load(output).Descendants("Node")

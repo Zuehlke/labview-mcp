@@ -68,7 +68,7 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
     {
         var ctl = Path.Combine(_dir, "c-" + Guid.NewGuid().ToString("n")[..6] + ".ctl");
         await File.WriteAllBytesAsync(ctl, LvClass.Unwrap(Property(lvclass, "NI.LVClass.FlattenedPrivateDataCTL")));
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(
             ctl, Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]), annotate: false, 120, default))!;
         var main = XElement.Load(answer["mainXml"]!.GetValue<string>());
         var facts = new List<string>();
@@ -112,7 +112,7 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
         var version = Property(lvclass, "NI.Lib.Version");
         var geneology = Property(lvclass, "NI.LVClass.Geneology");
 
-        var answer = JsonNode.Parse(await new ClassBindTools(null!).BindClassFieldsAsync(
+        var answer = JsonNode.Parse(await new ClassBindTools().BindClassFieldsAsync(
             lvclass, Bindings(root, ("Gain", "Gain.ctl"), ("Mode", "Mode.ctl"))))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -157,7 +157,7 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
         File.WriteAllText(lvclass, text);
         var geneology = Property(lvclass, "NI.LVClass.Geneology");
 
-        var answer = JsonNode.Parse(await new ClassBindTools(null!).BindClassFieldsAsync(
+        var answer = JsonNode.Parse(await new ClassBindTools().BindClassFieldsAsync(
             lvclass, Bindings(root, ("Gain", "Gain.ctl"))))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -176,7 +176,7 @@ public sealed class BindClassFieldsFileRouteTests : IDisposable
         var lvclass = Path.Combine(root, "Pump", "Pump.lvclass");
         var before = await File.ReadAllBytesAsync(lvclass);
 
-        var answer = JsonNode.Parse(await new ClassBindTools(null!).BindClassFieldsAsync(
+        var answer = JsonNode.Parse(await new ClassBindTools().BindClassFieldsAsync(
             lvclass, Bindings(root, ("Mode", "Gain.ctl")), route: "file"))!;
 
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());

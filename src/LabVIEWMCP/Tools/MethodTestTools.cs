@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -40,7 +39,7 @@ namespace LabVIEWMcp.Tools;
 /// adds the two case shapes, not a second pipeline.
 /// </summary>
 [McpServerToolType]
-internal sealed class MethodTestTools(LvaiConnection connection)
+internal sealed class MethodTestTools
 {
     private const string DefineTest = @"Caraya.lvlib\3ATest.lvclass\3ADefine Test.vi";
     private const string AssertEqual =
@@ -124,13 +123,10 @@ internal sealed class MethodTestTools(LvaiConnection connection)
         bool directCall = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(TestTools.MeasureTestDiagramDescription)] bool measureDiagram = true,
         [Description(TestTools.LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
         await TestTools.KeepingPreviousTestAsync(() => Rpc.GuardAsync(async () =>
         {
-            if (!AixmlBackend.TryResolve(backend, "lvai_generate_method_test", out _, out var badBackend))
-                return AixmlBackend.Refusal(badBackend);
             TestTools.LeaveProjectOpen.Value = leaveProjectOpen;
             if (!File.Exists(lvclassPath))
                 return Json.Error("badArguments", $"No .lvclass at '{lvclassPath}'.");
@@ -174,7 +170,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                 var warmExport = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
                     Path.ChangeExtension(Path.GetFileName(firstMethod), ".warm.xml"));
                 Directory.CreateDirectory(Path.GetDirectoryName(warmExport)!);
-                await new AixmlTools(connection).ConvertViToAixmlAsync(
+                await new AixmlTools().ConvertViToAixmlAsync(
                     firstMethod, warmExport, returnContent: false, maxContentChars: 1000,
                     timeoutSeconds: timeoutSeconds, refresh: true, ct: ct);
                 steps.Add(new JsonObject
@@ -242,7 +238,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                     dataType = request.Type;
                     if (dataType is null)
                     {
-                        var (found, note) = await new TestTools(connection)
+                        var (found, note) = await new TestTools()
                             .FieldTypeAsync(writeAccessor, field, timeoutSeconds, ct: ct);
                         if (found is null)
                             return Json.Error("fieldTypeUnknown",
@@ -266,7 +262,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                             $"'{seedField}' in \"seed\" has no Write accessor beside the class - " +
                             $"expected '{Path.GetFileName(seedAccessor)}'.",
                             new { field = seedField, write = seedAccessor });
-                    var (seedType, seedNote) = await new TestTools(connection)
+                    var (seedType, seedNote) = await new TestTools()
                         .FieldTypeAsync(seedAccessor, seedField, timeoutSeconds, ct: ct);
                     if (seedType is null)
                         return Json.Error("fieldTypeUnknown",
@@ -393,7 +389,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                 }
             }
 
-            var sockets = await new BulkTools(connection).GenerateVisAsync(
+            var sockets = await new BulkTools().GenerateVisAsync(
                 pairs.ToJsonString(), openVI: false, measurePane: false, keepAixml, timeoutSeconds,
                 ct: ct);
             steps.Add(new JsonObject { ["step"] = "sockets", ["answer"] = Read(sockets) });
@@ -406,9 +402,9 @@ internal sealed class MethodTestTools(LvaiConnection connection)
             var testAixml = Path.Combine(scratch,
                 Path.ChangeExtension(Path.GetFileName(testViPath), ".xml"));
             await File.WriteAllTextAsync(testAixml, await CarayaAssert.AdaptToInstalledAsync(
-                connection, MethodTestAixml(testViPath, className, cases), timeoutSeconds, ct), ct);
+                MethodTestAixml(testViPath, className, cases), timeoutSeconds, ct), ct);
 
-            var generated = await new BulkTools(connection).GenerateViAsync(
+            var generated = await new BulkTools().GenerateViAsync(
                 testAixml, testViPath, openVI: false, measurePane: true, panePattern: null,
                 timeoutSeconds, ct: ct, measureDiagram: measureDiagram);
             steps.Add(new JsonObject { ["step"] = "generate", ["answer"] = Read(generated) });
@@ -438,7 +434,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                 { ["label"] = test.SeedLabel, ["class"] = test.SeedClassPath });
             }
 
-            var swapped = await new SwapTools(connection).SwapSubVisAsync(
+            var swapped = await new SwapTools().SwapSubVisAsync(
                 testViPath, swaps.ToJsonString(), seeds.ToJsonString(), verify: true,
                 verbose: false, helperViPath: null, helperAixmlPath: null,
                 regenerateHelper: false, editsJson: null,
@@ -451,7 +447,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                     "THE TEST VI WAS WRITTEN and still calls the sockets, so it would test " +
                     "nothing. Read the swap step - `socketsNotOnDiagram` and `socketsLeft` say " +
                     "which half failed.", route: route);
-            await TestTools.AddFinalDiagramSizeAsync(connection, steps, testViPath, timeoutSeconds, ct);
+            await TestTools.AddFinalDiagramSizeAsync(steps, testViPath, timeoutSeconds, ct);
 
             if (!keepAixml)
             {
@@ -467,7 +463,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
             // fixed on 2026-09-07, and the miss showed up as `projectLeftOpen: true` on the very
             // first call that exercised the new output assertion.
             if (projectPath is { Length: > 0 })
-                steps.Add(await new TestTools(connection).ListInProjectAsync(
+                steps.Add(await new TestTools().ListInProjectAsync(
                     projectPath, testFolderName, [testViPath], timeoutSeconds, ct,
                     reopen: false));
 
@@ -663,7 +659,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
         route["projectPath"] = project;
 
         // 2. each wire-survival case's accessor pair as it really spells itself
-        var tests = new TestTools(connection);
+        var tests = new TestTools();
         var accessors = new List<TestTools.DirectAccessorCall?>();
         foreach (var test in cases)
         {
@@ -753,38 +749,19 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                 .SelectMany(a => new[] { (JsonNode)a!.WriteTarget, a.ReadTarget })]),
         });
 
-        // 3. load the class through its project - one member is enough for all of them
-        //    - and every setup VI with it, in the same call. ON PYLABVIEW NOTHING IS LOADED: the
-        //    composer resolves members and setup VIs by FILE, so their folders are searched
-        //    instead (2026-10-11)
-        var composed = AixmlBackend.InEffect == AixmlBackend.PyLabview;
-        if (composed)
+        // 3. NOTHING IS LOADED: the composer resolves the class's members and setup VIs by FILE,
+        //    so their folders are searched instead (2026-10-11)
+        AixmlComposer.ExtraSearch.Value =
+            [.. new[] { lvclassPath }.Concat(setups.Keys)
+                .Select(f => Path.GetDirectoryName(Path.GetFullPath(f))!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+        steps.Add(new JsonObject
         {
-            AixmlComposer.ExtraSearch.Value =
-                [.. new[] { lvclassPath }.Concat(setups.Keys)
-                    .Select(f => Path.GetDirectoryName(Path.GetFullPath(f))!)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)];
-            steps.Add(new JsonObject
-            {
-                ["step"] = "openClass",
-                ["skipped"] = true,
-                ["note"] = "pylabview backend: the composer finds the class and any setup VI by " +
-                           "FILE, so nothing is opened; their folders are searched instead.",
-            });
-        }
-        else
-        {
-            var open = await new ActionTools(connection).OpenFileAsync(
-                cases[0].MethodVi, Path.GetFileName(cases[0].MethodVi), project,
-                Path.GetFileName(project), checkActive: true, timeoutSeconds, ct,
-                viPaths: setups.Count > 0 ? string.Join("\n", setups.Keys) : null);
-            steps.Add(new JsonObject { ["step"] = "openClass", ["answer"] = Read(open) });
-            if (Read(open) is not JsonObject opened || opened["errorCode"]?.GetValue<int>() is not 0 ||
-                opened["projectBecameActive"]?.GetValue<bool>() is not true ||
-                opened["allOpened"]?.GetValue<bool>() is false)
-                return (null, "The class's project did not become active, or a setup VI did not open, " +
-                              "so they are not known to be loaded - read the openClass step.");
-        }
+            ["step"] = "openClass",
+            ["skipped"] = true,
+            ["note"] = "The composer finds the class and any setup VI by FILE, so nothing is " +
+                       "opened; their folders are searched instead.",
+        });
 
         async Task CloseAsync() =>
             steps.Add(await tests.ReleaseProjectAsync(project, timeoutSeconds, ct));
@@ -793,11 +770,11 @@ internal sealed class MethodTestTools(LvaiConnection connection)
         //    and is not a failure: the seeds are still paths wired into class inputs.
         var testAixml = Path.Combine(scratch,
             Path.ChangeExtension(Path.GetFileName(testViPath), ".xml"));
-        await File.WriteAllTextAsync(testAixml, await CarayaAssert.AdaptToInstalledAsync(connection,
+        await File.WriteAllTextAsync(testAixml, await CarayaAssert.AdaptToInstalledAsync(
             MethodTestAixml(testViPath, className, cases, methods, accessors, seedCalls, setups,
-                            classSeeds: composed),
+                            classSeeds: true),
             timeoutSeconds, ct), ct);
-        var generated = await new BulkTools(connection).GenerateViAsync(
+        var generated = await new BulkTools().GenerateViAsync(
             testAixml, testViPath, openVI: false, measurePane: true, panePattern: null,
             timeoutSeconds, ct: ct, measureDiagram: measureDiagram);
         steps.Add(TestTools.GenerateStepBeforeSeeds(Read(generated)));
@@ -817,40 +794,14 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                 route: Direct(route)), null);
         }
 
-        // 5. the seeds become the class - the one Replace this route cannot do without. NOT on
-        //    pylabview: the composer wrote them as class constants in the first place
-        JsonNode? callTargets;
-        if (composed)
+        // 5. the seeds need no Replace: the composer wrote them as class constants in the first place
+        var callTargets = await tests.ComposedCallTargetsAsync(testViPath, scratch, timeoutSeconds, ct);
+        steps.Add(new JsonObject
         {
-            callTargets = await tests.ComposedCallTargetsAsync(testViPath, scratch, timeoutSeconds, ct);
-            steps.Add(new JsonObject
-            {
-                ["step"] = "seeds",
-                ["skipped"] = true,
-                ["note"] = "pylabview backend: the seeds were composed as class constants, so " +
-                           "no Replace is needed.",
-            });
-        }
-        else
-        {
-            var seeds = new JsonArray([.. cases.Select(test => (JsonNode)new JsonObject
-            { ["label"] = test.SeedLabel, ["class"] = test.SeedClassPath })]);
-            var swapped = await new SwapTools(connection).SwapSubVisAsync(
-                testViPath, null, seeds.ToJsonString(), verify: true, verbose: false,
-                helperViPath: null, helperAixmlPath: null, regenerateHelper: false, editsJson: null,
-                timeoutSeconds, ct: ct);
-            steps.Add(new JsonObject { ["step"] = "seeds", ["answer"] = Read(swapped) });
-            var swapAnswer = Read(swapped) as JsonObject;
-            callTargets = swapAnswer?["callTargets"]?.DeepClone();
-            if (swapAnswer?["ok"]?.GetValue<bool>() is not true)
-            {
-                await CloseAsync();
-                return (Outcome(false, "seeds", steps, total, testViPath, testAixml,
-                    "THE TEST VI WAS WRITTEN and calls the real methods, but its seed constants are " +
-                    "still paths, so it cannot run. Read the seeds step.", route: Direct(route)), null);
-            }
-            await TestTools.AddFinalDiagramSizeAsync(connection, steps, testViPath, timeoutSeconds, ct);
-        }
+            ["step"] = "seeds",
+            ["skipped"] = true,
+            ["note"] = "The seeds were composed as class constants, so no Replace is needed.",
+        });
 
         // 5b. every generated constant that feeds a TYPEDEF terminal carries the typedef - seeds,
         //     the written value and the method's own inputs alike
@@ -873,7 +824,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
                                                             timeoutSeconds, ct));
 
         // 6. executable now, or the direct route produced something the socket route would not
-        var reading = await new ExecStateTools(connection).ReadAsync(
+        var reading = await new ExecStateTools().ReadAsync(
             testViPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
             timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
@@ -923,8 +874,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
         steps.Add(AssertionsStep(cases));
         return (Outcome(true, null, steps, total, testViPath, keepAixml ? testAixml : null,
             $"Generated. {Counts(cases)}, every method and accessor called DIRECTLY - no sockets, " +
-            "no node swaps; " + (composed ? "the seeds were composed as class constants. "
-                                          : "only the seed constants were replaced. ") +
+            "no node swaps; the seeds were composed as class constants. " +
             TestTools.ProjectLeftNote("THE PROJECT IS LEFT CLOSED, " +
                 "and lvai_run_caraya_tests runs the suite with it closed.") + " Read the JUnit report, and " +
             "break one " +
@@ -1424,7 +1374,7 @@ internal sealed class MethodTestTools(LvaiConnection connection)
             Path.ChangeExtension(Path.GetFileName(methodVi), ".terminals.xml"));
         Directory.CreateDirectory(Path.GetDirectoryName(export)!);
 
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(
             methodVi, export, returnContent: true, maxContentChars: 200000,
             timeoutSeconds: timeoutSeconds, refresh: true, ct: ct);
 

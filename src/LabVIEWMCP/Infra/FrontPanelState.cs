@@ -79,49 +79,4 @@ internal static class FrontPanelState
         if (!FormatTypes.Contains(bare, StringComparer.Ordinal)) return false;
         return brace < 0 || bare is "single" or "double" or "extended";
     }
-
-    private static readonly Regex Tag = new(@"<(Control|Indicator)\b[^>]*?/?>", RegexOptions.Compiled);
-    private static readonly Regex StateAttr = new(@"\s(visible|disabled|caption|captionVisible|format|look)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
-    private static readonly Regex ConstantTag = new(@"<Constant\b[^>]*?/?>", RegexOptions.Compiled);
-    private static readonly Regex ConstantAttr = new(@"\s(labelVisible)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
-    private static readonly Regex NameAttr = new(@"\s_name\s*=\s*""([^""]*)""", RegexOptions.Compiled);
-
-    /// <summary>
-    /// The document with every <c>visible</c>/<c>disabled</c>/<c>caption</c>/<c>captionVisible</c>/<c>format</c> attribute of a Control or Indicator
-    /// removed, and the labels that asked for a state other than the default - those are what NI's
-    /// converter would not write. Nothing else in the text changes.
-    /// </summary>
-    internal static (string Aixml, IReadOnlyList<string> NonDefault, bool Stripped) Strip(string aixml)
-    {
-        var asked = new List<string>();
-        var stripped = false;
-        var text = Tag.Replace(aixml, m =>
-        {
-            var attrs = StateAttr.Matches(m.Value);
-            if (attrs.Count == 0) return m.Value;
-            stripped = true;
-            if (attrs.Any(a => !IsDefault(a.Groups[1].Value, a.Groups[2].Value)))
-                asked.Add(NameAttr.Match(m.Value) is { Success: true } n ? n.Groups[1].Value : "(unnamed)");
-            return StateAttr.Replace(m.Value, "");
-        });
-        // a diagram constant's labelVisible (2026-12-15) - NI's schema has no such attribute either
-        text = ConstantTag.Replace(text, m =>
-        {
-            var attrs = ConstantAttr.Matches(m.Value);
-            if (attrs.Count == 0) return m.Value;
-            stripped = true;
-            if (attrs.Any(a => !IsDefault(a.Groups[1].Value, a.Groups[2].Value)))
-                asked.Add(NameAttr.Match(m.Value) is { Success: true } n ? n.Groups[1].Value : "(unnamed)");
-            return ConstantAttr.Replace(m.Value, "");
-        });
-        return (text, asked, stripped);
-    }
-
-    private static bool IsDefault(string attribute, string value) => attribute switch
-    {
-        "visible" or "captionVisible" => value == "true",
-        "labelVisible" => value == "false",
-        "caption" or "format" or "look" => false,   // always something NI's converter cannot write
-        _ => value == "false",
-    };
 }

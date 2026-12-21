@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace LabVIEWMcp.Grpc;
+namespace LabVIEWMcp.Infra;
 
 /// <summary>One launch strategy and what it achieved. Reported verbatim, so a failure is diagnosable.</summary>
 /// <param name="Method">Strategy name, as surfaced in the tool's JSON.</param>

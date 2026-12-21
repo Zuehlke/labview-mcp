@@ -163,17 +163,4 @@ public sealed class SensorMonitorFindingsTests
         Assert.Null(explicitChange["warnings"]);
         Assert.Contains("Gain = 2", explicitChange.ToJsonString());
     }
-
-    // ------------------------------------------------------------------ 5. runForMs
-
-    [Fact]
-    public void RunForMsReachesTheHelpersControl()
-    {
-        var timed = RunTools.HelperRequest(@"C:\h\timed.vi", @"C:\x\Main.vi", [], 2500);
-        Assert.Equal("2500", timed.Inputs[RunTools.RunForMsControlName]);
-
-        // control: an untimed run sends no such input to a helper that has no such control
-        var untimed = RunTools.HelperRequest(@"C:\h\plain.vi", @"C:\x\Main.vi", [], 0);
-        Assert.False(untimed.Inputs.ContainsKey(RunTools.RunForMsControlName));
-    }
 }

@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -18,7 +16,7 @@ namespace LabVIEWMcp.Tools;
 /// run; the index is matched here by name and handed to the scripted run.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
+internal sealed class DqmhDuplicateEventTools
 {
     private const string Helper = "lvdqmh_duplicate_event";
 
@@ -51,9 +49,8 @@ internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
         string roundTripBroadcastName = "",
         [Description("Description of the copy; empty copies the source event's own")] string description = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
-        [Description(DqmhTools.BackendDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(backend, "lvai_dqmh_duplicate_event", () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_duplicate_event", () =>
             DqmhTools.Routed(() => DuplicateAsync(moduleName, eventName, newEventName,
                 destinationModuleName, roundTripBroadcastName, description, timeoutSeconds, ct))));
 
@@ -82,15 +79,15 @@ internal sealed class DqmhDuplicateEventTools(LvaiConnection connection)
         var stopwatch = Stopwatch.StartNew();
         var steps = new JsonArray();
         var (active, activeNote, projectPath) =
-            await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+            await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
         if (active is false)
             return Json.Error("noActiveProject",
                 "No project is active. Delacor's scripting works on the ACTIVE project - open it " +
                 "with lvai_open_file (projectPath + projectName) first.",
                 new { activeProjectCheck = activeNote });
 
-        var headless = new DqmhHeadless(connection);
-        var dqmh = new DqmhTools(connection);
+        var headless = new DqmhHeadless();
+        var dqmh = new DqmhTools();
         if (await headless.EnsureWrapperAsync(scripts, route.Helper, route.Targets, projectPath, steps,
                 timeoutSeconds, ct, route.SubHelpers) is { } wrapperError)
             return wrapperError;

@@ -2,9 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -25,7 +23,7 @@ namespace LabVIEWMcp.Tools;
 /// why an interface link that cannot be opened refuses the call - it could not be kept.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassInterfaceTools(LvaiConnection connection)
+internal sealed class ClassInterfaceTools
 {
     internal const string Helper = "lvai_set_class_interfaces";
 
@@ -57,9 +55,8 @@ internal sealed class ClassInterfaceTools(LvaiConnection connection)
         [Description("The .lvproj to open first; omit only when the class's project is already open and active.")]
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_class_interfaces", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_class_interfaces", async () =>
         {
             var (plan, refusal) = Plan(classPath, addInterfaces, removeInterfaces);
             if (refusal is not null) return refusal;
@@ -80,15 +77,15 @@ internal sealed class ClassInterfaceTools(LvaiConnection connection)
 
             var stopwatch = Stopwatch.StartNew();
             var steps = new JsonArray();
-            var (project, projectError) = await new AfOverrideTools(connection)
+            var (project, projectError) = await new AfOverrideTools()
                 .EnsureProjectAsync(projectPath, steps, timeoutSeconds, ct);
             if (projectError is not null) return projectError;
 
-            if (await new DqmhHeadless(connection).EnsureWrapperAsync(scripts, Helper, [], project, steps,
+            if (await new DqmhHeadless().EnsureWrapperAsync(scripts, Helper, [], project, steps,
                     timeoutSeconds, ct) is { } wrapperError)
                 return wrapperError;
 
-            var (values, helperError) = await new DqmhTools(connection).RunDetailedAsync(scripts, Helper, new()
+            var (values, helperError) = await new DqmhTools().RunDetailedAsync(scripts, Helper, new()
             {
                 ["class path"] = plan.ClassPath,
                 // pipe-separated with a count, as lvai_create_class.xml takes them: the run helper

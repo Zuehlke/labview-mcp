@@ -49,7 +49,7 @@ public sealed class ViIconFileRouteTests : IDisposable
         var vi = Copy(Fixture("icons", "Palette.vi"), "Scale And Join.vi");
         var version = SaveVersions.Of(vi);
 
-        var answer = JsonNode.Parse(await new IconTools(null!).SetViIconAsync(
+        var answer = JsonNode.Parse(await new IconTools().SetViIconAsync(
             vi, line1: "SCALE", line2: "JOIN", bannerColor: "993366",
             readBackPath: Path.Combine(_dir, "readback.png")))!;
 
@@ -73,7 +73,7 @@ public sealed class ViIconFileRouteTests : IDisposable
         var vi = Copy(Fixture("layout", "hotpoints", "Deposit.vi"), "Deposit.vi");
         Assert.True(ViIconLayers.Read(vi).HasIconEditorData);
 
-        var answer = JsonNode.Parse(await new IconTools(null!).SetViIconAsync(
+        var answer = JsonNode.Parse(await new IconTools().SetViIconAsync(
             vi, line1: "DEP", readBackPath: Path.Combine(_dir, "readback.png")))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -92,7 +92,7 @@ public sealed class ViIconFileRouteTests : IDisposable
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
             new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [vi] = ("main", true) });
 
-        var answer = JsonNode.Parse(await new IconTools(null!).SetViIconAsync(vi, line1: "NO", route: "file"))!;
+        var answer = JsonNode.Parse(await new IconTools().SetViIconAsync(vi, line1: "NO", route: "file"))!;
 
         Assert.Equal("viInMemory", answer["errorKind"]!.GetValue<string>());
         Assert.Equal(before, File.ReadAllBytes(vi));
@@ -116,7 +116,7 @@ public sealed class ViIconFileRouteTests : IDisposable
     [Fact]
     public async Task An_unknown_route_is_refused()
     {
-        var answer = JsonNode.Parse(await new IconTools(null!).SetViIconAsync(
+        var answer = JsonNode.Parse(await new IconTools().SetViIconAsync(
             Fixture("icons", "Palette.vi"), line1: "X", route: "disk"))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
     }
@@ -125,7 +125,7 @@ public sealed class ViIconFileRouteTests : IDisposable
     public async Task Read_icons_reads_VIs_from_the_files_without_LabVIEW()
     {
         var outDir = Path.Combine(_dir, "out");
-        var answer = JsonNode.Parse(await new OwnerIconTools(null!).ReadIconsAsync(
+        var answer = JsonNode.Parse(await new OwnerIconTools().ReadIconsAsync(
             Fixture("icons", "Palette.vi") + "\n" + Fixture("icons", "ScaleAndJoin-set-by-labview.vi"), outDir))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());

@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -33,16 +32,16 @@ namespace LabVIEWMcp.Tools;
 /// wire has a class source and a path sink and simply breaks. The helper enforces it.
 /// </summary>
 [McpServerToolType]
-internal sealed class SwapTools(LvaiConnection connection)
+internal sealed class SwapTools
 {
     private readonly Func<string, string, int, CancellationToken, Task<string>>? _exportVi;
     private readonly Func<string, string, int, CancellationToken, Task<string>>? _runHelper;
 
+    public SwapTools() { }
+
     // Keep offline tests on the swap composition without generating or running native helpers.
-    internal SwapTools(LvaiConnection connection,
-                       Func<string, string, int, CancellationToken, Task<string>> exportVi,
+    internal SwapTools(Func<string, string, int, CancellationToken, Task<string>> exportVi,
                        Func<string, string, int, CancellationToken, Task<string>> runHelper)
-        : this(connection)
     {
         _exportVi = exportVi;
         _runHelper = runHelper;
@@ -50,12 +49,12 @@ internal sealed class SwapTools(LvaiConnection connection)
 
     private Task<string> ExportAsync(string viPath, string path, int timeout, CancellationToken ct) =>
         _exportVi?.Invoke(viPath, path, timeout, ct) ??
-        new AixmlTools(connection).ConvertViToAixmlAsync(
+        new AixmlTools().ConvertViToAixmlAsync(
             viPath, path, returnContent: true, maxContentChars: 0, timeout, refresh: true, ct: ct);
 
     private Task<string> RunHelperAsync(string viPath, string inputs, int timeout, CancellationToken ct) =>
         _runHelper?.Invoke(viPath, inputs, timeout, ct) ??
-        new RunTools(connection).RunViAndReadValuesAsync(viPath, inputs, includeRawXml: false,
+        new RunTools().RunViAndReadValuesAsync(viPath, inputs, includeRawXml: false,
             helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeout, ct: ct);
 
     /// <summary>Name of the swap helper's AIXML source inside the scripts folder.</summary>
@@ -123,7 +122,6 @@ internal sealed class SwapTools(LvaiConnection connection)
         string? editsJson = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description("""
             Lay out each block diagram (lvai_layout_diagram's engine) after a successful swap.
             Reported, never gating; a DQMH Main.vi is never touched.
@@ -136,8 +134,6 @@ internal sealed class SwapTools(LvaiConnection connection)
             """)]
         bool removeBadWires = true)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_swap_subvis", out _, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         if (editsJson is { Length: > 0 })
             return await ManyAsync(editsJson, verify, verbose, helperViPath, helperAixmlPath,
                                    regenerateHelper, timeoutSeconds, cleanUpDiagram, removeBadWires, ct: ct);
@@ -171,8 +167,8 @@ internal sealed class SwapTools(LvaiConnection connection)
         if (!cleanUpDiagram || Read(answer) is not JsonObject node
             || node["ok"]?.GetValue<bool>() is not true)
             return answer;
-        node["cleanUpDiagram"] = await new DiagramCleanup(connection).RunAsync(
-            viPath, BackendRoute.Current, timeoutSeconds, ct);
+        node["cleanUpDiagram"] = await new DiagramCleanup().RunAsync(
+            viPath, timeoutSeconds, ct);
         return Json.Document(node);
     }
 
@@ -325,7 +321,7 @@ internal sealed class SwapTools(LvaiConnection connection)
             var helperGenerated = false;
             if (regenerateHelper || HelperCache.NeedsRebuild(aixml, helperVi))
             {
-                var built = await new BulkTools(connection).GenerateViAsync(
+                var built = await new BulkTools().GenerateViAsync(
                     aixml, helperVi, openVI: false, measurePane: false, panePattern: null,
                     timeoutSeconds, ct: ct, measureDiagram: false);
                 steps.Add(new JsonObject { ["step"] = "helper", ["answer"] = Json.Slim(Parse(built), verbose) });
@@ -427,7 +423,7 @@ internal sealed class SwapTools(LvaiConnection connection)
                 ? BadWireCleanup.Skipped("removeBadWires was false.")
                 : !swapped
                     ? BadWireCleanup.Skipped("The swap did not save the VI, so this call left nothing to clean.")
-                    : await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct);
+                    : await new BadWireCleanup().RunAsync(viPath, timeoutSeconds, ct);
 
             JsonNode? targets = null;
             // What the diagram calls AFTER the swap, with repetition, read off the verify export.

@@ -17,7 +17,7 @@ public class AixmlConvertViToAixmlTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     private Task<string> ExportAsync(string xmlPath, bool returnContent = true, int maxContentChars = 60000) =>
-        new AixmlTools(PyLabviewStandIn.NoService())
+        new AixmlTools()
             .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath, returnContent, maxContentChars);
 
     [Fact]
@@ -339,7 +339,7 @@ public class AixmlBatchExportTests : IDisposable
                                     bool returnContent = false, bool refresh = false) =>
         tools.ConvertVisToAixmlCoreAsync(string.Join(Environment.NewLine, vis), _out,
                                          returnContent, maxContentChars: 20000,
-                                         timeoutSeconds: 180, refresh: refresh, roots: _roots, composed: true);
+                                         timeoutSeconds: 180, refresh: refresh, roots: _roots);
 
     /// <summary>The reader the batch runs on the pylabview route, answered by the test.</summary>
     private static PyLabviewStandIn Reader()
@@ -349,7 +349,7 @@ public class AixmlBatchExportTests : IDisposable
         return lv;
     }
 
-    private static AixmlTools Tools() => new(PyLabviewStandIn.NoService());
+    private static AixmlTools Tools() => new();
 
     private static JsonNode Parse(string result) => JsonNode.Parse(result)!;
     private static JsonArray Rows(string result) => Parse(result)["results"]!.AsArray();
@@ -514,7 +514,7 @@ public class AixmlValidateTests : IDisposable
     [Fact]
     public async Task It_composes_the_document_into_scratch_and_leaves_nothing_behind()
     {
-        var result = await new AixmlTools(PyLabviewStandIn.NoService()).ValidateAixmlAsync(Doc("ok.xml"));
+        var result = await new AixmlTools().ValidateAixmlAsync(Doc("ok.xml"));
 
         Assert.Equal(0, Res.Int(result, "errorCode"));
         Assert.Equal("No Error", Res.Str(result, "errorMessage"));
@@ -529,7 +529,7 @@ public class AixmlValidateTests : IDisposable
     {
         _lv.OnCompose = (_, _) => PyLabviewStandIn.Refused("UNSUPPORTED: node Bogus");
 
-        var result = await new AixmlTools(PyLabviewStandIn.NoService()).ValidateAixmlAsync(Doc("bad.xml"));
+        var result = await new AixmlTools().ValidateAixmlAsync(Doc("bad.xml"));
 
         Assert.Equal(2, Res.Int(result, "errorCode"));
         Assert.Equal("composerRefused", Res.Str(result, "errorKind"));
@@ -548,7 +548,7 @@ public class AixmlConvertAixmlToViTests : IDisposable
         _dir.Write("src.xml", """<VI _name="New.vi" description="d"><Node _name="Add" uid="4200"/></VI>""");
 
     private Task<string> ConvertAsync(string viPath) =>
-        new AixmlTools(PyLabviewStandIn.NoService()).ConvertAixmlToViAsync(Doc(), viPath);
+        new AixmlTools().ConvertAixmlToViAsync(Doc(), viPath);
 
     [Fact]
     public async Task Reports_that_a_new_vi_appeared_and_how_big_it_is()
@@ -595,7 +595,7 @@ public class AixmlConvertAixmlToViTests : IDisposable
 /// exercised here is everything between those and the client, which is where the 2026-09-04
 /// additions could still be wired up wrong while every unit test passes.
 ///
-/// No LabVIEW: this tool never touches gRPC, which is the point of it existing.
+/// No LabVIEW: this tool never touches it, which is the point of it existing.
 /// </summary>
 public sealed class AixmlCheckToolTests : IDisposable
 {
@@ -625,7 +625,7 @@ public sealed class AixmlCheckToolTests : IDisposable
     {
         var path = Write("probe.xml", Faulty);
 
-        var result = await new AixmlTools(null!).CheckAixmlAsync(path);
+        var result = await new AixmlTools().CheckAixmlAsync(path);
         var findings = JsonNode.Parse(result)!["findings"]!.AsArray()
                                .Select(f => (string)f!["code"]!).ToList();
 
@@ -640,7 +640,7 @@ public sealed class AixmlCheckToolTests : IDisposable
     {
         var path = Write("probe.xml", Faulty);
 
-        await new AixmlTools(null!).CheckAixmlAsync(path, fix: true);
+        await new AixmlTools().CheckAixmlAsync(path, fix: true);
 
         var repaired = File.ReadAllText(path);
         Assert.Contains("value=\"1\"", repaired, StringComparison.Ordinal);          // the enum index
@@ -654,7 +654,7 @@ public sealed class AixmlCheckToolTests : IDisposable
         var path = Write("probe.xml", Faulty);
         var target = Path.Combine(_dir, "repaired.xml");
 
-        await new AixmlTools(null!).CheckAixmlAsync(path, fix: true, fixedPath: target);
+        await new AixmlTools().CheckAixmlAsync(path, fix: true, fixedPath: target);
 
         Assert.Equal(Faulty, File.ReadAllText(path));
         Assert.Contains("value=\"1\"", File.ReadAllText(target), StringComparison.Ordinal);

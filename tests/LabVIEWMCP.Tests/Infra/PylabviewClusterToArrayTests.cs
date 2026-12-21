@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -43,12 +42,12 @@ public sealed class PylabviewClusterToArrayTests
     public async Task Cluster_To_Array_of_strings_feeds_a_string_case()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("c2a.xml");
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("c2a.xml");
         await File.WriteAllTextAsync(xml, Probe("string.A,string.B,string.C"));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("c2a.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("c2a.vi"), checkExecutable: false);
 
         Assert.Equal(0, Res.Int(composed, "errorCode"));
     }
@@ -57,12 +56,12 @@ public sealed class PylabviewClusterToArrayTests
     public async Task Cluster_To_Array_refuses_a_cluster_of_mixed_types()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("c2a-mixed.xml");
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("c2a-mixed.xml");
         await File.WriteAllTextAsync(xml, Probe("string.A,int32.B,string.C"));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("c2a-mixed.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("c2a-mixed.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("fields differ in type", Res.Str(composed, "errorMessage"));

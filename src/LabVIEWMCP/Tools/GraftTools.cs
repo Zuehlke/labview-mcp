@@ -4,9 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -31,7 +29,7 @@ namespace LabVIEWMcp.Tools;
 /// execution state, the saved bytes and a render, never from the helpers' own counts.
 /// </summary>
 [McpServerToolType]
-internal sealed class GraftTools(LvaiConnection connection)
+internal sealed class GraftTools
 {
     internal const string PasteHelperFileName = "lvbd_graft_paste.xml";
     internal const string RewireHelperFileName = "lvbd_graft_rewire.xml";
@@ -89,16 +87,15 @@ internal sealed class GraftTools(LvaiConnection connection)
         bool allowNewControls = false,
         [Description("Empty the supplied diagram first when it already holds code - the old code is DISCARDED in the output, every control is kept")]
         bool replaceDiagram = false,
-        [Description("Boolean controls to set to Switch When Pressed, ONE LABEL PER LINE - latched buttons a test must signal over grpc (Error 1193 otherwise; pylabview presses a latched button)")]
+        [Description("Boolean controls to set to Switch When Pressed, ONE LABEL PER LINE")]
         string? switchActionControls = null,
         [Description("Absolute path of the .lvproj to make active before the graft when it is not; empty requires an active project")]
         string? projectPath = null,
         [Description("Keep the supplied VI's Enable automatic error handling as it is. Default false: the graft clears it")]
         bool keepAutomaticErrorHandling = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_graft_diagram", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_graft_diagram", async () =>
         {
             // ---- 0. arguments
             if (string.IsNullOrWhiteSpace(panelViPath) || string.IsNullOrWhiteSpace(scaffoldViPath)
@@ -142,7 +139,7 @@ internal sealed class GraftTools(LvaiConnection connection)
             if (project is not null)
             {
                 var (active, step) = await TypedefCreateTools.EnsureProjectActiveAsync(
-                    connection, project, timeoutSeconds, ct);
+                    project, timeoutSeconds, ct);
                 projectStep = step;
                 if (!active)
                     return Json.Error("projectDidNotBecomeActive",
@@ -160,8 +157,8 @@ internal sealed class GraftTools(LvaiConnection connection)
             File.Copy(panel, output, overwrite: true);
             var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "graft",
                                     Guid.NewGuid().ToString("N")[..12]);
-            var panelExport = await ExportAsync(connection, output, Path.Combine(work, "panel.xml"), timeoutSeconds, ct);
-            var scaffoldExport = await ExportAsync(connection, scaffold, Path.Combine(work, "scaffold.xml"), timeoutSeconds, ct);
+            var panelExport = await ExportAsync(output, Path.Combine(work, "panel.xml"), timeoutSeconds, ct);
+            var scaffoldExport = await ExportAsync(scaffold, Path.Combine(work, "scaffold.xml"), timeoutSeconds, ct);
             if (panelExport is null || scaffoldExport is null)
                 return Json.Error("exportFailed",
                     $"'{Path.GetFileName(panelExport is null ? output : scaffold)}' could not be exported.");
@@ -183,10 +180,10 @@ internal sealed class GraftTools(LvaiConnection connection)
             {
                 if (StatusTools.ScriptsDirectory() is not { } clearScripts)
                     return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
-                var clearHelper = await HelperAsync(connection, Path.Combine(clearScripts, ClearHelperFileName),
+                var clearHelper = await HelperAsync(Path.Combine(clearScripts, ClearHelperFileName),
                                                     timeoutSeconds, ct);
                 if (clearHelper.Failure is not null) return clearHelper.Failure;
-                var cleared = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+                var cleared = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
                     clearHelper.Vi!, new JsonObject { ["Target Path"] = output }.ToJsonString(),
                     timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
                 var clearError = ReadHelperError(cleared);
@@ -207,7 +204,7 @@ internal sealed class GraftTools(LvaiConnection connection)
                     ["decorationsDeleted"] = (clearValues?["Decorations Deleted"] as JsonObject)?["value"]?.GetValue<string>(),
                     ["controlsKept"] = (clearValues?["Terminals Kept"] as JsonObject)?["value"]?.GetValue<string>(),
                 };
-                panelExport = await ExportAsync(connection, output, Path.Combine(work, "panel-cleared.xml"), timeoutSeconds, ct);
+                panelExport = await ExportAsync(output, Path.Combine(work, "panel-cleared.xml"), timeoutSeconds, ct);
                 if (panelExport is null)
                     return Json.Error("exportFailed", $"'{Path.GetFileName(output)}' could not be exported after clearing.");
                 replaced["elementsAfter"] = DiagramElements(panelExport);
@@ -250,11 +247,11 @@ internal sealed class GraftTools(LvaiConnection connection)
             // ---- 2. the helpers
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
-            var pasteHelper = await HelperAsync(connection, Path.Combine(scripts, PasteHelperFileName), timeoutSeconds, ct);
+            var pasteHelper = await HelperAsync(Path.Combine(scripts, PasteHelperFileName), timeoutSeconds, ct);
             if (pasteHelper.Failure is not null) return pasteHelper.Failure;
-            var rewireHelper = await HelperAsync(connection, Path.Combine(scripts, RewireHelperFileName), timeoutSeconds, ct);
+            var rewireHelper = await HelperAsync(Path.Combine(scripts, RewireHelperFileName), timeoutSeconds, ct);
             if (rewireHelper.Failure is not null) return rewireHelper.Failure;
-            var run = new RunTools(connection);
+            var run = new RunTools();
 
             // ---- 3. paste
             var pasted = JsonNode.Parse(await run.RunViAndReadValuesAsync(pasteHelper.Vi!,
@@ -342,13 +339,13 @@ internal sealed class GraftTools(LvaiConnection connection)
             // ---- 5c. SCRIPTED WIRES ARE ALWAYS FOLLOWED BY A LAYOUT (the user's rule of
             //      2026-11-12): the rewire leaves every wire where Connect Wire drew it. The panel
             //      is not touched; the verdict below reads the laid-out file.
-            var cleanUp = await new DiagramCleanup(connection).RunAsync(output, BackendRoute.Current, timeoutSeconds, ct);
+            var cleanUp = await new DiagramCleanup().RunAsync(output, timeoutSeconds, ct);
 
             // ---- 6. the verdict, from the file
-            var exec = JsonNode.Parse(await new ExecStateTools(connection).ExecStateAsync(
+            var exec = JsonNode.Parse(await new ExecStateTools().ExecStateAsync(
                 output, timeoutSeconds: timeoutSeconds, ct: ct));
             var execState = (int?)exec?["execState"];
-            var grafted = await ExportAsync(connection, output, Path.Combine(work, "grafted.xml"), timeoutSeconds, ct);
+            var grafted = await ExportAsync(output, Path.Combine(work, "grafted.xml"), timeoutSeconds, ct);
             var check = grafted is null ? null : Verify(panelExport, scaffoldExport, grafted, plan.New);
             var typedefs = TypedefReferences(typedefBaseline, File.ReadAllBytes(output));
 
@@ -1010,14 +1007,14 @@ internal sealed class GraftTools(LvaiConnection connection)
             return Result(false, "The scripts folder next to the exe is missing.");
 
         // Read BEFORE the close - afterwards nothing is active to read.
-        var (wasActive, _, activePath) = await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct: ct);
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+        var (wasActive, _, activePath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct: ct);
+        var closed = await new CloseTools().CloseActiveProjectAsync(
             helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
             timeoutSeconds: timeoutSeconds, ct: ct);
         steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = JsonNode.Parse(closed) });
 
         var directory = Path.Combine(work, "events");
-        var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(
+        var extract = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(
             output, directory, annotate: false, timeoutSeconds, ct: ct));
         steps.Add(new JsonObject { ["step"] = "extract", ["answer"] = extract?.DeepClone() });
         if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
@@ -1057,7 +1054,7 @@ internal sealed class GraftTools(LvaiConnection connection)
                                      "was not found or the heap had a shape the writer did not expect.");
         }
 
-        var rebuild = JsonNode.Parse(await new PyLabviewTools(connection).RebuildAsync(
+        var rebuild = JsonNode.Parse(await new PyLabviewTools().RebuildAsync(
             mainXml, output, timeoutSeconds, ct: ct));
         steps.Add(new JsonObject { ["step"] = "rebuild", ["answer"] = rebuild?.DeepClone() });
         var rebuilt = rebuild?["ok"]?.GetValue<bool>() == true;
@@ -1066,7 +1063,7 @@ internal sealed class GraftTools(LvaiConnection connection)
         // copy pylabview is replacing.
         if (wasActive is true && activePath is { Length: > 0 } && File.Exists(activePath))
         {
-            var open = JsonNode.Parse(await new ActionTools(connection).OpenFileAsync(
+            var open = JsonNode.Parse(await new ActionTools().OpenFileAsync(
                 projectPath: activePath, projectName: Path.GetFileName(activePath),
                 timeoutSeconds: timeoutSeconds, ct: ct));
             steps.Add(new JsonObject { ["step"] = "reopenProject", ["answer"] = open?.DeepClone() });
@@ -1086,10 +1083,10 @@ internal sealed class GraftTools(LvaiConnection connection)
             : Result(false, "Every spec was written but the rebuild failed." + projectNote);
     }
 
-    internal static async Task<XElement?> ExportAsync(LvaiConnection connection, string vi, string target, int timeoutSeconds, CancellationToken ct)
+    internal static async Task<XElement?> ExportAsync(string vi, string target, int timeoutSeconds, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(
             vi, target, returnContent: true, maxContentChars: 0, timeoutSeconds, refresh: true, ct: ct);
         try
         {
@@ -1105,7 +1102,7 @@ internal sealed class GraftTools(LvaiConnection connection)
     {
         try
         {
-            var answer = JsonNode.Parse(await new RenderTools(connection).RenderDiagramsAsync(
+            var answer = JsonNode.Parse(await new RenderTools().RenderDiagramsAsync(
                 vi, outputDirectory: folder, timeoutSeconds: timeoutSeconds, ct: ct));
             var result = answer?["results"]?[0];
             var html = result?["htmlPath"]?.GetValue<string>();
@@ -1117,39 +1114,12 @@ internal sealed class GraftTools(LvaiConnection connection)
         catch (Exception e) when (e is not OperationCanceledException) { return (null, null); }
     }
 
-    internal static async Task<(string? Vi, string? Failure)> HelperAsync(LvaiConnection connection,
+    /// <summary>The helper for <paramref name="aixml"/>, COMPOSED into helpers-pylabview and run over ActiveX.</summary>
+    internal static async Task<(string? Vi, string? Failure)> HelperAsync(
         string aixml, int timeoutSeconds, CancellationToken ct)
     {
         if (!File.Exists(aixml))
             return (null, Json.Error("helperMissing", $"No helper AIXML at '{aixml}'."));
-        // ON PYLABVIEW the helper is COMPOSED into helpers-pylabview and run over ActiveX
-        if (BackendRoute.OnPyLabview)
-            return (await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct), null);
-        // Under %TEMP%\LabVIEWMCP\helpers on purpose: LabVIEW adopts the helpers into the active
-        // project when it saves it, and that is the tree lvai_close_active_project's sweep removes.
-        // A probe helper kept in a folder of its own was measured staying listed in the project.
-        var vi = Path.Combine(AixmlBackend.HelperFolder(),
-                              Path.ChangeExtension(Path.GetFileName(aixml), ".vi"));
-        Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
-        if (File.Exists(vi) && File.GetLastWriteTimeUtc(aixml) <= File.GetLastWriteTimeUtc(vi))
-            return (vi, null);
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
-            return (null, Json.Error("helperAixmlInvalid",
-                $"The helper AIXML does not validate: {validation.ErrorMessage}"));
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = vi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        return generation.ErrorCode == 0 && File.Exists(vi)
-            ? (vi, null)
-            : (null, Json.Error("helperGenerationFailed",
-                $"The helper could not be generated: {generation.ErrorMessage}"));
+        return (await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct), null);
     }
 }

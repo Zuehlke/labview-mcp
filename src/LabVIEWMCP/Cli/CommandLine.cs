@@ -19,21 +19,16 @@ internal static class CommandLine
         ["-?"] = false,
         ["--version"] = false,
         ["--ensure-labview"] = false,
-        ["--diagram"] = true,
-        ["--corpus"] = true, // the root is optional; the value test below handles that
         ["--examples"] = true,
         ["--palette"] = true,
         ["--panes"] = true,
         ["--pane"] = true,
         ["--include-specialised"] = false,
         ["--refresh"] = false,
-        ["--port"] = true,
         ["--lvversion"] = true,
         ["--project"] = true,
         ["--timeout"] = true,
         ["--limit"] = true,
-        ["--skip"] = true,
-        ["--restart-every"] = true,
         ["--out"] = true,
         ["--pylv-status"] = false,
         ["--pylv-extract"] = true,
@@ -43,7 +38,6 @@ internal static class CommandLine
         ["--create-accessors"] = true,
         ["--keep-autosave"] = false,
         ["--tidy"] = false,
-        ["--validate"] = true,
         ["--finish-project"] = true,
         ["--static"] = false,
         ["--access"] = true,
@@ -64,7 +58,7 @@ internal static class CommandLine
     /// </summary>
     public const string Usage =
         """
-        LabVIEW MCP - exposes LabVIEW's private lvai.LVAI gRPC interface as MCP tools.
+        LabVIEW MCP - LabVIEW as MCP tools: our own AIXML composer and reader, LabVIEW over ActiveX.
 
           LabVIEWMCP                        run as an MCP server over stdio (default)
           LabVIEWMCP --call <tool>          run one tool once, with no MCP server, and print its
@@ -76,26 +70,20 @@ internal static class CommandLine
           LabVIEWMCP --tools [query]        list the tools --call can run
           LabVIEWMCP --describe-tool <tool> one tool's description and arguments, as JSON
           LabVIEWMCP --brief                the orchestrator brief a server hands its client
-          LabVIEWMCP --diagram <vi>         save a VI's rendered block diagram as a PNG
           LabVIEWMCP --examples [query]     search the shipping examples (no LabVIEW needed)
           LabVIEWMCP --palette [query]      search the palette-reachable VIs (no LabVIEW needed)
-          LabVIEWMCP --corpus [dir]         round-trip every VI in a tree through AIXML
           LabVIEWMCP --pane [vi]            measure one VI's connector pane and check it against
                                             NI's style guide; with no VI, print the pattern a new
                                             VI gets here (LabVIEW.ini DefaultConPane) and the table
           LabVIEWMCP --panes <files>        build the connector pane pattern table from one or
                                             more scripts/lvpane_sweep.xml outputs (no LabVIEW)
-          LabVIEWMCP --ensure-labview       start LabVIEW and wait for its gRPC service
+          LabVIEWMCP --ensure-labview       start LabVIEW and wait until ActiveX can attach to it
           LabVIEWMCP --pylv-status          is the bundled pylabview usable (no LabVIEW, no Python)
           LabVIEWMCP --pylv-extract <vi>    read a VI to annotated XML with pylabview, --out <dir>
           LabVIEWMCP --create-class <Name>  create a .lvclass with private data into --out <dir>;
                                             --fields "string.A,int32.B", --parent <parent.lvclass>,
                                             --project <p.lvproj>. Load-checked before it reports ok
           LabVIEWMCP --describe-class <p>   a .lvclass's ancestry, members and scope (no LabVIEW)
-          LabVIEWMCP --validate <file.xml>  ask LabVIEW whether one AIXML file is acceptable;
-                                            creates nothing. Chainable after --ensure-labview in
-                                            ONE process, which is the only way to hit a service
-                                            window shorter than a client round trip
           LabVIEWMCP --create-accessors <p>  Read/Write accessors for every private data
                                             field of a .lvclass, through LabVIEW's own
                                             wizard body. --static for static dispatch,
@@ -106,31 +94,19 @@ internal static class CommandLine
                                             .lvproj, restart LabVIEW so they leave memory too,
                                             and reopen the project. Does NOT save the project
 
-          --port <n>        pin LabVIEW's gRPC port instead of discovering it
-          --aixml-backend <b>  which route the tools that reach LabVIEW take when a call names none:
-                            grpc (NI's service in LabVIEW), pylabview (our own composer, no
-                            NI service needed; the default) or auto. Overrides
-                            LABVIEWMCP_AIXML_BACKEND. docs/aixml-backends.md
           --lvversion <v>   LVVersion stamped into NEW .lvproj/.lvclass/.lvlib files,
                             as a year (2025) or a stamp (25008000). Detected from the
                             running LabVIEW otherwise; may not be NEWER than it
-          --timeout <s>     how long --ensure-labview waits (default 300),
-                            and the per-VI budget for --corpus (default 90)
-          --limit <n>       stop --corpus after n VIs; rows returned by --examples/--palette
+          --timeout <s>     how long --ensure-labview waits (default 300)
+          --limit <n>       rows returned by --examples/--palette
           --include-specialised  let --examples list FPGA, Real-Time and toolkit examples too
           --keep-autosave   do NOT clear Documents\LabVIEW Data\LVAutoSave before starting
                             LabVIEW. It is cleared by default because leftover recovery data
                             makes LabVIEW raise a modal recovery dialog on start, and a modal
-                            dialog stops the gRPC service until a human dismisses it
+                            dialog stops every call until a human dismisses it
           --refresh         rebuild the example or palette index cache (--examples: about a
                             minute; --palette: see its own output for the measured cost)
-          --skip <a,b>      substrings of a path --corpus must not touch; they are still
-                            listed in the results, so the gap stays visible
-          --restart-every <n>  --corpus restarts LabVIEW once n projects are open (default 40,
-                            0 disables). Nothing in the lvai interface closes a project, so
-                            this is the only way to give back what the sweep opens.
-                            DESTRUCTIVE: it kills every LabVIEW on the machine.
-          --out <path>      output file for --diagram and --panes, output directory for --corpus
+          --out <path>      output file for --panes, output directory for --pylv-extract and --create-class
           --no-annotate     --pylv-extract leaves primResID/parmIndex numbers unnamed
           --fields <spec>   --create-class private data, as <type>.<name> comma separated
           --parent <path>   --create-class parent .lvclass to derive from
@@ -140,10 +116,8 @@ internal static class CommandLine
                             extracted zip - or an older copy of either from a current one
           --help            print this text
 
-        LABVIEW_GRPC_PORT works instead of --port, LABVIEWMCP_LVVERSION instead of
-        --lvversion, LABVIEWMCP_AIXML_BACKEND instead of --aixml-backend. The self-test needs the LabVIEW this server connects to running,
-        with its lvai gRPC service up: it comes up with LabVIEW itself, about 45 s after a cold
-        start (no Nigel chat needed); open Nigel only if it is still missing after two minutes.
+        LABVIEWMCP_LVVERSION works instead of --lvversion. --aixml-backend and LABVIEWMCP_AIXML_BACKEND
+        are accepted and ignored: NI's gRPC service was removed on 2026-12-21, every call runs on pylabview.
         """;
 
     public static bool HasFlag(string[] args, string name) =>

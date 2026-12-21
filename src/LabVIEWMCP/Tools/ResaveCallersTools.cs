@@ -4,9 +4,7 @@
 // ============================================================================================
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -17,7 +15,7 @@ namespace LabVIEWMcp.Tools;
 /// read DRIFT until something saves them. No tool saved a caller it had not changed itself.
 /// </summary>
 [McpServerToolType]
-internal sealed class ResaveCallersTools(LvaiConnection connection)
+internal sealed class ResaveCallersTools
 {
     [McpServerTool(Name = "lvai_resave_callers", Destructive = true, OpenWorld = true,
         Title = "Load and save every caller of a changed file")]
@@ -35,9 +33,8 @@ internal sealed class ResaveCallersTools(LvaiConnection connection)
         [Description("Absolute path to the changed .ctl, .vi or .vim")] string filePath,
         [Description("The .lvproj whose listed VIs are searched - opened, then closed")] string projectPath,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_resave_callers", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_resave_callers", async () =>
         {
             static JsonArray Array(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)
@@ -60,7 +57,7 @@ internal sealed class ResaveCallersTools(LvaiConnection connection)
                     ["note"] = "No VI the project lists links the file, so nothing was opened or saved.",
                 });
 
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var (saveVi, _, failure) = await helpers.EnsureAsync(ClassMembershipTools.SaveHelper, timeoutSeconds, ct);
             if (failure is not null) return failure;
             var steps = new JsonArray();
@@ -83,8 +80,7 @@ internal sealed class ResaveCallersTools(LvaiConnection connection)
             var notSaved = scan.InProject.Where(c => !savedPaths.Contains(c)).ToList();
             steps.Add(new JsonObject { ["step"] = "saveCallers", ["helperError"] = saveError });
 
-            var closed = await new CloseTools(connection).CloseActiveProjectAsync(projectPath: project, ct: ct,
-                backend: BackendRoute.Current);
+            var closed = await new CloseTools().CloseActiveProjectAsync(projectPath: project, ct: ct);
             steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = HousekeepingHelpers.Parse(closed) });
 
             var ok = notSaved.Count == 0;

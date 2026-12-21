@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -82,13 +81,13 @@ public sealed class PylabviewRingTextTests
     public async Task Composed_text_and_ring_values_read_back_as_authored()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("ring.xml");
-        var vi = server.TempPath("ring.vi");
+        using var dir = new TempTree("lvai-ring");
+        var xml = dir.PathOf("ring.xml");
+        var vi = dir.PathOf("ring.vi");
         await File.WriteAllTextAsync(xml, Source);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         AssertTextAsAuthored(await ReadAsync(vi));
@@ -98,12 +97,12 @@ public sealed class PylabviewRingTextTests
     public async Task A_ring_value_beyond_32_bits_is_refused_by_name()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("ring-wide.xml");
+        using var dir = new TempTree("lvai-ring");
+        var xml = dir.PathOf("ring-wide.xml");
         await File.WriteAllTextAsync(xml, Source.Replace(",4294967295]", ",4294967296]"));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("ring-wide.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, dir.PathOf("ring-wide.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("outside 32 bits", Res.Str(composed, "errorMessage"));

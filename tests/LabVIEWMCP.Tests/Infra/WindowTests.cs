@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
@@ -64,36 +63,14 @@ public sealed class WindowTests
     }
 
     [Theory]
-    [InlineData("<?lvmcp window left=\"1\" top=\"2\"?>", true, true, false)]
-    [InlineData("<?lvmcp window width=\"400\" behavior=\"modal\"?>", true, true, true)]
-    [InlineData("<?lvmcp window scrollBars=\"false\"?>", false, true, false)]
-    [InlineData("<?lvmcp window behavior=\"modal\"?>", false, false, true)]
-    [InlineData("<?lvmcp window behavior=\"default\" height=\"10\"?>", true, true, false)]
-    [InlineData("", false, false, false)]
-    public void What_a_trailer_asks_for(string trailer, bool geometry, bool layout, bool behavior)
-    {
-        var text = Body + "\n" + trailer;
-        Assert.Equal(geometry, BulkTools.AsksForWindowGeometry(text));
-        Assert.Equal(layout, BulkTools.AsksForWindowLayout(text));
-        Assert.Equal(behavior, BulkTools.AsksForWindowBehavior(text));
-    }
-
-    [Fact]
-    public void On_grpc_the_window_is_reported_ignored()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "window-" + Guid.NewGuid().ToString("n")[..8] + ".xml");
-        File.WriteAllText(path, Body + "\n<?lvmcp window left=\"300\" top=\"200\" width=\"503\" height=\"323\"?>\n");
-        try
-        {
-            var o = JsonNode.Parse(BulkTools.WithExecTrailerIgnored("""{ "ok": true, "note": "Done." }""", path))!.AsObject();
-            Assert.True((bool?)o["windowTrailerIgnored"]);
-            Assert.Contains("place, size or scroll bars", (string?)o["note"]);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
+    [InlineData("<?lvmcp window left=\"1\" top=\"2\"?>", true)]
+    [InlineData("<?lvmcp window width=\"400\" behavior=\"modal\"?>", true)]
+    [InlineData("<?lvmcp window scrollBars=\"false\"?>", false)]
+    [InlineData("<?lvmcp window behavior=\"modal\"?>", false)]
+    [InlineData("<?lvmcp window behavior=\"default\" height=\"10\"?>", true)]
+    [InlineData("", false)]
+    public void What_a_trailer_asks_for(string trailer, bool geometry) =>
+        Assert.Equal(geometry, BulkTools.AsksForWindowGeometry(Body + "\n" + trailer));
 
     /// <summary>The lint, the check and the composer carry the same keys and limits.</summary>
     [Fact]

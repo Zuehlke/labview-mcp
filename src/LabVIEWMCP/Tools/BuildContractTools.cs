@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -14,7 +12,7 @@ namespace LabVIEWMcp.Tools;
 /// compared with it, so a deviation is caught before any caller is built against it.
 /// </summary>
 [McpServerToolType]
-internal sealed class BuildContractTools(LvaiConnection connection)
+internal sealed class BuildContractTools
 {
     [McpServerTool(Name = "lvai_check_build_contract", ReadOnly = true,
                    Title = "Check a build contract, or the VIs built against it")]
@@ -52,7 +50,6 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         [Description("plan only: VI names or paths, one per line, whose Call skeleton to return")]
         string? callSkeletonsFor = null,
         [Description("Local budget in seconds per exported VI (verify)")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.ParameterDescription)] string? backend = null,
         [Description("plan only: a `builder` name of the contract. The answer is that builder's slice " +
                      "(`slice`), which replaces reading build-contract.json")]
         string? forBuilder = null,
@@ -69,7 +66,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
         return mode switch
         {
             "plan" => Plan(doc, contractPath, callSkeletonsFor, forBuilder, contractText),
-            "verify" => await VerifyAsync(doc, contractPath, vis, timeoutSeconds, backend, ct),
+            "verify" => await VerifyAsync(doc, contractPath, vis, timeoutSeconds, ct),
             _ => Json.Error("badArguments", $"mode \"{mode}\" is not plan or verify.", new { mode }),
         };
     }
@@ -339,7 +336,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             JsonObject? joined = null;
             if (result.Written && vi.IsLibraryMember && BuildContract.OwnerLibraryFile(vi) is { } library)
             {
-                var (added, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+                var (added, why, detail) = await OwnerMembershipFileRoute.AddAsync(
                     new OwnerMembershipFileRoute.Request(library, [vi.FullPath], Folder: null, PrivateScope: false,
                         Callers: [], ProjectPath: doc.Project is { Length: > 0 } p
                             ? Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(doc.Root, p)) : null),
@@ -426,10 +423,9 @@ internal sealed class BuildContractTools(LvaiConnection connection)
     // ------------------------------------------------------------------ verify
 
     private async Task<string> VerifyAsync(BuildContract.Document doc, string contractPath, string? vis,
-                                           int timeoutSeconds, string? backend, CancellationToken ct)
+                                           int timeoutSeconds, CancellationToken ct)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_check_build_contract", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
+        var choice = AixmlBackend.Current;
 
         List<BuildContract.Vi> selected;
         var named = Lines(vis).ToList();
@@ -475,7 +471,7 @@ internal sealed class BuildContractTools(LvaiConnection connection)
             }
 
             InspectTools.TerminalRead read;
-            try { read = await InspectTools.ReadTerminalsAsync(connection, vi.FullPath, false, timeoutSeconds, choice, ct); }
+            try { read = await InspectTools.ReadTerminalsAsync(vi.FullPath, false, timeoutSeconds, ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 read = InspectTools.TerminalRead.Failed(e.Message);

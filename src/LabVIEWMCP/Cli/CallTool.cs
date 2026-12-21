@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,7 +16,7 @@ namespace LabVIEWMcp.Cli;
 ///
 /// THE SAME WRAPPER AS THE SERVER, not a copy of it: the tools are registered exactly as Program.cs
 /// registers them and <see cref="DiagnosingTool"/> is invoked directly, so argument folding, the
-/// backend choice, the project guard, saveVersionCheck and audit cannot drift apart. No transport is
+/// the project guard, saveVersionCheck and audit cannot drift apart. No transport is
 /// started and no protocol is spoken - the McpServer object below is only what the SDK's request
 /// type asks for.
 ///
@@ -31,10 +30,10 @@ internal static class CallTool
     /// 0: the tool answered, and the answer says whether the work succeeded. 1: the tool threw.
     /// 2: the call was not made - unknown tool, bad arguments, project change refused.
     /// </summary>
-    public static async Task<int> RunAsync(int? port, string? name, string? argsSource)
+    public static async Task<int> RunAsync(string? name, string? argsSource)
     {
         OneCallPerProcess();
-        await using var provider = Serve(port);
+        await using var provider = Serve();
         if (Find(provider, name) is not { } tool) return Unknown(provider, name);
 
         Dictionary<string, JsonElement> arguments;
@@ -74,11 +73,10 @@ internal static class CallTool
         LvaiVersion.Check();
     }
 
-    private static ServiceProvider Serve(int? port)
+    private static ServiceProvider Serve()
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(sp => new LvaiConnection(sp.GetRequiredService<ILogger<LvaiConnection>>(), port));
         services.AddMcpServer(ServerInstructions.Configure)
             .WithToolsFromAssembly(typeof(InspectTools).Assembly)
             .WithArgumentDiagnostics();
@@ -141,7 +139,7 @@ internal static class CallTool
     /// <summary><c>--tools [query]</c>: one line per tool whose name or text holds every word.</summary>
     public static int List(string? query)
     {
-        using var provider = Serve(null);
+        using var provider = Serve();
         var words = (query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var all = Tools(provider);
         var hits = all.Where(t => words.All(w =>
@@ -156,7 +154,7 @@ internal static class CallTool
     /// <summary><c>--describe-tool name</c>: what an MCP client is shown of it, as JSON.</summary>
     public static int Describe(string? name)
     {
-        using var provider = Serve(null);
+        using var provider = Serve();
         if (Find(provider, name) is not { } tool) return Unknown(provider, name);
         var t = tool.ProtocolTool;
         Console.WriteLine(Json.Document(new JsonObject

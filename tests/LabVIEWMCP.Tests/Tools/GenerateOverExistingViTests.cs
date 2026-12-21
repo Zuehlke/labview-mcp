@@ -32,7 +32,7 @@ public sealed class GenerateOverExistingViTests : IDisposable
         var vi = Path.Combine(_dir, "Out.vi");
         File.Copy(VI("Use Config.vi"), vi);
         var asGenerated = await File.ReadAllBytesAsync(vi);
-        var cleanup = new DiagramCleanup(null!)
+        var cleanup = new DiagramCleanup()
         {
             Layout = async (path, ct) =>
             {
@@ -41,7 +41,7 @@ public sealed class GenerateOverExistingViTests : IDisposable
             },
         };
 
-        var step = await cleanup.RunAsync(vi, AixmlBackend.PyLabview, 300, default);
+        var step = await cleanup.RunAsync(vi, 300, default);
 
         Assert.False(step["ok"]!.GetValue<bool>());
         Assert.Equal("cleanUpDiagram", step["step"]!.GetValue<string>());
@@ -63,12 +63,12 @@ public sealed class GenerateOverExistingViTests : IDisposable
         var vi = Path.Combine(_dir, "Out.vi");
         File.Copy(VI("Use Config.vi"), vi);
         using var cancel = new CancellationTokenSource();
-        var cleanup = new DiagramCleanup(null!)
+        var cleanup = new DiagramCleanup()
         {
             Layout = (_, ct) => { cancel.Cancel(); ct.ThrowIfCancellationRequested(); return Task.FromResult("{}"); },
         };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => cleanup.RunAsync(vi, AixmlBackend.PyLabview, 300, cancel.Token));
+            () => cleanup.RunAsync(vi, 300, cancel.Token));
     }
 
     [Theory]
@@ -88,12 +88,11 @@ public sealed class GenerateOverExistingViTests : IDisposable
         var xml = Path.Combine(_dir, "in.xml");
         await File.WriteAllTextAsync(xml,
             """<VI _name="Out.vi" description="d"><FreeLabel comment="c" uid="4200" uid_parent="root"/></VI>""");
-        var tools = new BulkTools(PyLabviewStandIn.NoService())
+        var tools = new BulkTools()
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>((null, null)),
             CleanUp = GenerateViOnPylabviewTests.NoCleanUp,
             CleanUpPanel = GenerateViOnPylabviewTests.NoCleanUp,
-            TidyConstants = GenerateViOnPylabviewTests.NoCleanUp,
         };
 
         var answer = await tools.GenerateViAsync(xml, vi, measurePane: false, measureDiagram: measureDiagram);
@@ -109,7 +108,7 @@ public sealed class GenerateOverExistingViTests : IDisposable
         if (PyLabview.Locate() is null) return;
         var vi = Path.Combine(_dir, "Broken.vi");
         await File.WriteAllTextAsync(vi, "not a VI");
-        var previous = await new BulkTools(null!).ReadPreviousViAsync(vi, 45, default);
+        var previous = await new BulkTools().ReadPreviousViAsync(vi, 45, default);
         Assert.Null(previous.Icon);
         Assert.Contains("NOT kept", previous.IconNotKept);
         Assert.Null(previous.Pattern);

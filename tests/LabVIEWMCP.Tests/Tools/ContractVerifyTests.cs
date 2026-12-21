@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -33,18 +32,17 @@ public sealed class ContractVerifyTests : IDisposable
         var contract = Path.Combine(_dir, "build-contract.json");
         await File.WriteAllTextAsync(contract,
             $$"""{ "root": "{{Root}}", "vis": [ {{(swapped ? b : a)}}, {{(swapped ? a : b)}} ] }""");
-        await using var server = await LvaiTestServer.StartAsync();
-        var tools = new BuildContractTools(server.Connection);
+        var tools = new BuildContractTools();
 
         var plan = await tools.CheckBuildContractAsync(contract);
         Assert.False(Res.Bool(plan, "ok"), plan);
         Assert.Contains("duplicateQualifiedName", plan);
 
-        var byName = await tools.CheckBuildContractAsync(contract, "verify", "Device.lvlib:Read.vi", backend: "pylabview");
+        var byName = await tools.CheckBuildContractAsync(contract, "verify", "Device.lvlib:Read.vi");
         Assert.Contains("badArguments", byName);
         Assert.Contains("by its path", byName);
 
-        var byPath = await tools.CheckBuildContractAsync(contract, "verify", "A/Read.vi", backend: "pylabview");
+        var byPath = await tools.CheckBuildContractAsync(contract, "verify", "A/Read.vi");
         var only = Assert.Single(Res.Arr(byPath, "results"));
         Assert.Equal("A/Read.vi", only!["vi"]!.GetValue<string>());
         Assert.Equal("notBuilt", only["status"]!.GetValue<string>());
@@ -70,19 +68,18 @@ public sealed class ContractVerifyTests : IDisposable
             """;
         var contract = Path.Combine(_dir, "build-contract.json");
         await File.WriteAllTextAsync(contract, Contract(Leaf("Scale\\\\Scale.vi")));
-        await using var server = await LvaiTestServer.StartAsync();
-        var tools = new BuildContractTools(server.Connection);
+        var tools = new BuildContractTools();
 
         var stubs = await tools.GenerateContractStubsAsync(contract);
         Assert.True(Res.Bool(stubs, "ok"), stubs);
-        var valid = await tools.CheckBuildContractAsync(contract, "verify", backend: "pylabview");
+        var valid = await tools.CheckBuildContractAsync(contract, "verify");
         Assert.Equal(2, Res.Int(valid, "matched"));
 
         await File.WriteAllTextAsync(contract, Contract(Leaf("Scale\\\\Scale.vi",
             """ { "name": "x", "type": "double", "conIdx": 1, "connection": "recommended" },""")));
         Assert.Contains("duplicateTerminalName", await tools.CheckBuildContractAsync(contract));
 
-        var verify = await tools.CheckBuildContractAsync(contract, "verify", backend: "pylabview");
+        var verify = await tools.CheckBuildContractAsync(contract, "verify");
         Assert.False(Res.Bool(verify, "ok"), verify);
         Assert.DoesNotContain("badArguments", verify);
         Assert.Equal(1, Res.Int(verify, "matched"));
@@ -116,16 +113,15 @@ public sealed class ContractVerifyTests : IDisposable
             """;
         var contract = Path.Combine(_dir, "build-contract.json");
         await File.WriteAllTextAsync(contract, Contract("Pump\\\\Pump.lvclass"));
-        await using var server = await LvaiTestServer.StartAsync();
-        var tools = new BuildContractTools(server.Connection);
+        var tools = new BuildContractTools();
 
         var stubs = await tools.GenerateContractStubsAsync(contract);
         Assert.True(Res.Bool(stubs, "ok"), stubs);
-        var same = await tools.CheckBuildContractAsync(contract, "verify", "Read Rate.vi", backend: "pylabview");
+        var same = await tools.CheckBuildContractAsync(contract, "verify", "Read Rate.vi");
         Assert.True(Res.Bool(same, "ok"), same);
 
         await File.WriteAllTextAsync(contract, Contract("Motor\\\\Motor.lvclass"));
-        var other = await tools.CheckBuildContractAsync(contract, "verify", "Read Rate.vi", backend: "pylabview");
+        var other = await tools.CheckBuildContractAsync(contract, "verify", "Read Rate.vi");
         Assert.False(Res.Bool(other, "ok"), other);
         Assert.Contains("'Pump in' carries Pump.lvclass, promised Motor.lvclass", other);
     }

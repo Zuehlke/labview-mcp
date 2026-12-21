@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -91,13 +90,13 @@ public sealed class ControlLookTests
     public async Task A_composed_look_reads_back_as_written()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("looks.xml");
-        var vi = server.TempPath("looks.vi");
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("looks.xml");
+        var vi = tree.PathOf("looks.vi");
         await File.WriteAllTextAsync(xml, Probe);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var (back, _) = await ReadAsync(vi);
@@ -129,12 +128,12 @@ public sealed class ControlLookTests
     public async Task The_composer_refuses_a_bad_look_by_name(string from, string to, string named)
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("look-bad.xml");
+        using var tree = new TempTree("lvmcp-composer-");
+        var xml = tree.PathOf("look-bad.xml");
         await File.WriteAllTextAsync(xml, Probe.Replace(from, to, StringComparison.Ordinal));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("look-bad.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("look-bad.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains(named, Res.Str(composed, "errorMessage"));
@@ -210,13 +209,4 @@ public sealed class ControlLookTests
         Assert.Null(ControlLooks.Resolve(""));
     }
 
-    [Fact]
-    public void On_grpc_the_look_is_stripped_and_the_controls_named()
-    {
-        var (aixml, ignored, stripped) = FrontPanelState.Strip(Probe);
-
-        Assert.True(stripped);
-        Assert.DoesNotContain("look=", aixml);
-        Assert.Equal(["Speed", "Speed 2", "stop", "Lamp"], ignored);
-    }
 }

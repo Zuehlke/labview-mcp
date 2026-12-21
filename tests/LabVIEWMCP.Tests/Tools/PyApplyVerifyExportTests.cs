@@ -112,7 +112,7 @@ public sealed class PyApplyVerifyExportTests : IDisposable
 
     private async Task<JsonObject> ExportAsync(string viPath, Func<string, Stream>? openRead = null)
     {
-        var step = await new BulkTools(PyLabviewStandIn.NoService()).VerifyExportAsync(
+        var step = await new BulkTools().VerifyExportAsync(
             viPath, timeoutSeconds: 10, openRead: openRead);
         if (step["exportPath"]?.GetValue<string>() is { } kept) _exports.Add(kept);
         return step;

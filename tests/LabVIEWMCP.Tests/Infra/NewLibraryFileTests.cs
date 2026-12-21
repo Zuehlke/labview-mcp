@@ -145,7 +145,7 @@ public sealed class NewLibraryFileTests
             LvTextFile.WriteNew(project, PinnedProject.ReplaceLineEndings("\r\n"));
             var library = Path.Combine(dir, "Utils", "Utils.lvlib");
             var answer = System.Text.Json.Nodes.JsonNode.Parse(
-                await new LabVIEWMcp.Tools.LibraryCreateTools(null!).CreateLibraryAsync(
+                await new LabVIEWMcp.Tools.LibraryCreateTools().CreateLibraryAsync(
                     library, project, description: Description, route: "file"))!;
             Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
             Assert.Equal("file", (string?)answer["route"]);
@@ -191,7 +191,7 @@ public sealed class NewLibraryFileTests
             var before = File.ReadAllBytes(project);
             var library = Path.Combine(dir, "Utils.lvlib");
             var answer = System.Text.Json.Nodes.JsonNode.Parse(
-                await new LabVIEWMcp.Tools.LibraryCreateTools(null!).CreateLibraryAsync(library, project, route: "file"))!;
+                await new LabVIEWMcp.Tools.LibraryCreateTools().CreateLibraryAsync(library, project, route: "file"))!;
             Assert.Equal("fileRouteRefused", (string?)answer["errorKind"] ?? (string?)answer["error"]);
             Assert.False(File.Exists(library));
             Assert.Equal(before, File.ReadAllBytes(project));

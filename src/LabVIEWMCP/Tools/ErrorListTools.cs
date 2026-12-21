@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -27,11 +25,10 @@ namespace LabVIEWMcp.Tools;
 /// ACTIVE project's instance as well.
 ///
 /// The helper is COMPOSED by our own composer, whose parts for both methods were harvested from
-/// NI's own AB_Get_Detailed_BrokenVI_Message.vi - so no NI service is needed. NI's converter is the
-/// fallback; both builds were measured listing the same broken VI with the same line.
+/// NI's own AB_Get_Detailed_BrokenVI_Message.vi - so no NI service is needed.
 /// </summary>
 [McpServerToolType]
-internal sealed class ErrorListTools(LvaiConnection connection)
+internal sealed class ErrorListTools
 {
     internal const string HelperAixmlFileName = "lvai_vi_errors.xml";
 
@@ -281,10 +278,9 @@ internal sealed class ErrorListTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The helper VI: composed by our composer first (no NI service needed), NI's converter only
-    /// when the composer cannot. Both are rebuilt when the AIXML is newer than the VI.
+    /// The helper VI, composed by our composer; rebuilt when the AIXML is newer than the VI.
     /// </summary>
-    private async Task<(string? Vi, string? Problem)> EnsureHelperAsync(
+    private static async Task<(string? Vi, string? Problem)> EnsureHelperAsync(
         bool regenerate, int timeoutSeconds, CancellationToken ct)
     {
         if (regenerate)
@@ -293,52 +289,6 @@ internal sealed class ErrorListTools(LvaiConnection connection)
             try { File.Delete(stale); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         var (composed, why) = await ComposedHelpers.EnsureAsync(HelperAixmlFileName, timeoutSeconds, ct);
-        if (composed is not null) return (composed, null);
-        // NI's converter only where the server's backend is grpc: on a pylabview server NI's
-        // service is not the fallback, it is the thing to stay away from (the audit of 2026-10-16)
-        if (AixmlBackend.ServerDefault().Name == AixmlBackend.PyLabview)
-            return (null, $"The composer could not build it ({why}). The server's backend is pylabview, " +
-                          "so NI's converter is not tried.");
-        var (generated, problem) = await GenerateWithNiAsync(regenerate, timeoutSeconds, ct);
-        return generated is not null
-            ? (generated, null)
-            : (null, $"The composer could not build it ({why}), and neither could NI's converter: {problem}");
-    }
-
-    private async Task<(string? Vi, string? Problem)> GenerateWithNiAsync(
-        bool regenerate, int timeoutSeconds, CancellationToken ct)
-    {
-        if (StatusTools.ScriptsDirectory() is not { } scripts
-            || !File.Exists(Path.Combine(scripts, HelperAixmlFileName)))
-            return (null, $"{HelperAixmlFileName} was not found in the scripts folder beside the server.");
-        var aixml = Path.Combine(scripts, HelperAixmlFileName);
-        var helperVi = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers", "lvai_vi_errors.vi");
-        if (!regenerate && !HelperCache.NeedsRebuild(aixml, helperVi)) return (helperVi, null);
-
-        Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-        try
-        {
-            var validation = await connection.InvokeAsync((c, t) =>
-                c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            if (validation.ErrorCode != 0)
-                return (null, $"The helper AIXML does not validate: {validation.ErrorMessage}");
-
-            var generation = await connection.InvokeAsync((c, t) =>
-                c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-                {
-                    AiXMLFilePath = aixml,
-                    ViPath = helperVi,
-                    OpenVI = false,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return generation.ErrorCode == 0 && File.Exists(helperVi)
-                ? (helperVi, null)
-                : (null, $"NI's converter could not write the helper: {generation.ErrorMessage}");
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            return (null, "NI's service, which generates this helper, did not answer: " + e.Message +
-                          " Check pylv_status.");
-        }
+        return composed is not null ? (composed, null) : (null, $"The composer could not build it ({why}).");
     }
 }

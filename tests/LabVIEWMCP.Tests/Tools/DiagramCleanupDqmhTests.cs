@@ -59,8 +59,8 @@ public sealed class DiagramCleanupDqmhTests : IDisposable
         Touch("Broadcast Events--cluster.ctl");
         var main = Touch("Main.vi");
 
-        // A null connection: anything past the guard would throw.
-        var step = await new DiagramCleanup(null!).RunAsync(main, "pylabview", 10, CancellationToken.None);
+        // The DQMH guard answers before any LabVIEW step.
+        var step = await new DiagramCleanup().RunAsync(main, 10, CancellationToken.None);
 
         Assert.True(step["ok"]!.GetValue<bool>());
         Assert.True(step["skipped"]!.GetValue<bool>());
@@ -78,7 +78,7 @@ public sealed class DiagramCleanupDqmhTests : IDisposable
         Touch("Broadcast Events--cluster.ctl");
         var main = Touch("Main.vi");
 
-        var step = await new DiagramCleanup(null!).RunNiDiagramAsync(main, "pylabview", 10, CancellationToken.None);
+        var step = await new DiagramCleanup().RunNiDiagramAsync(main, 10, CancellationToken.None);
 
         Assert.True(step["skipped"]!.GetValue<bool>());
         var note = step["note"]!.GetValue<string>();
@@ -121,7 +121,7 @@ public sealed class DiagramCleanupDqmhTests : IDisposable
         Touch("Broadcast Events--cluster.ctl");
         var main = Touch("Main.vi");
 
-        var step = await new DiagramCleanup(null!).RunAsync(main, "pylabview", 10, CancellationToken.None);
+        var step = await new DiagramCleanup().RunAsync(main, 10, CancellationToken.None);
 
         Assert.Equal("cleanUpDiagram", step["step"]!.GetValue<string>());
         Assert.Equal("lvai_layout_diagram", step["engine"]!.GetValue<string>());

@@ -3,9 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -31,7 +29,7 @@ namespace LabVIEWMcp.Tools;
 /// literal carries AIXML escapes, and nobody has measured what comes back.
 /// </summary>
 [McpServerToolType]
-internal sealed class ConstantTools(LvaiConnection connection)
+internal sealed class ConstantTools
 {
     internal const string HelperAixmlFileName = "lvbd_set_constant.xml";
 
@@ -57,14 +55,13 @@ internal sealed class ConstantTools(LvaiConnection connection)
         [Description("The new value as text - '2', '0.5', 'TRUE', 'CH9', or an enum item name. A string may contain line breaks")]
         string value,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("""
             "file" (default): written into the VI file with no LabVIEW, the pinned save version kept.
             "labview": VI Server's Value write, which saves the VI in the running version.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_constant", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_constant", async () =>
         {
             if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" (default) or \"{LabViewRoute}\".");
@@ -108,7 +105,7 @@ internal sealed class ConstantTools(LvaiConnection connection)
             {
                 var helper = await HelperAsync(Path.Combine(scripts, HelperAixmlFileName), timeoutSeconds, ct);
                 if (helper.Failure is not null) return helper.Failure;
-                var ran = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+                var ran = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
                     helper.Vi!, new JsonObject
                     {
                         ["vi path"] = vi,
@@ -199,7 +196,7 @@ internal sealed class ConstantTools(LvaiConnection connection)
     {
         if (PyLabview.Locate() is not { } bundle)
             return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(vi, out var where))
             return Json.Error("viInMemory",
                 $"LabVIEW holds this VI in memory ({where.Context} instance" +
@@ -209,7 +206,7 @@ internal sealed class ConstantTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "set-constant", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(vi, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
@@ -349,7 +346,7 @@ internal sealed class ConstantTools(LvaiConnection connection)
         var target = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "setconst",
                                   $"{Path.GetFileNameWithoutExtension(vi)}-{Guid.NewGuid():N}.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(
             vi, target, returnContent: true, maxContentChars: 0, timeoutSeconds, refresh: true, ct: ct);
         try { File.Delete(target); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -366,31 +363,7 @@ internal sealed class ConstantTools(LvaiConnection connection)
     {
         if (!File.Exists(aixml))
             return (null, Json.Error("helperMissing", $"No helper AIXML at '{aixml}'."));
-        // ON PYLABVIEW the helper is COMPOSED into helpers-pylabview and run over ActiveX
-        if (BackendRoute.OnPyLabview)
-            return (await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct), null);
-        var vi = Path.Combine(AixmlBackend.HelperFolder(),
-                              Path.ChangeExtension(Path.GetFileName(aixml), ".vi"));
-        Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
-        if (File.Exists(vi) && File.GetLastWriteTimeUtc(aixml) <= File.GetLastWriteTimeUtc(vi))
-            return (vi, null);
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
-            return (null, Json.Error("helperAixmlInvalid",
-                $"The helper AIXML does not validate: {validation.ErrorMessage}"));
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = vi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        return generation.ErrorCode == 0 && File.Exists(vi)
-            ? (vi, null)
-            : (null, Json.Error("helperGenerationFailed",
-                $"The helper could not be generated: {generation.ErrorMessage}"));
+        // The helper is COMPOSED into helpers-pylabview and run over ActiveX
+        return (await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct), null);
     }
 }

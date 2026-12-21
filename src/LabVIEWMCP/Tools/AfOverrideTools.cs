@@ -5,9 +5,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -33,7 +31,7 @@ namespace LabVIEWMcp.Tools;
 /// "reports success and changes nothing".
 /// </summary>
 [McpServerToolType]
-internal sealed class AfOverrideTools(LvaiConnection connection)
+internal sealed class AfOverrideTools
 {
     internal const string CreateHelper = "lvai_create_override";
     internal const string ReadHelper = "lvai_af_hook_read";
@@ -80,9 +78,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
             """)]
         string? newViPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_create_override", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_override", async () =>
         {
             var (plan, refusal) = PlanCreate(classPath, parentMethod, newViPath);
             if (refusal is not null) return refusal;
@@ -96,12 +93,12 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
             var (project, projectError) = await EnsureProjectAsync(projectPath, steps, timeoutSeconds, ct);
             if (projectError is not null) return projectError;
 
-            var headless = new DqmhHeadless(connection);
+            var headless = new DqmhHeadless();
             if (await headless.EnsureWrapperAsync(scripts, CreateHelper, [], project, steps, timeoutSeconds, ct)
                 is { } wrapperError)
                 return wrapperError;
 
-            var (values, helperError) = await new DqmhTools(connection).RunDetailedAsync(scripts, CreateHelper, new()
+            var (values, helperError) = await new DqmhTools().RunDetailedAsync(scripts, CreateHelper, new()
             {
                 ["class path"] = plan!.ClassPath,
                 ["parent method path"] = plan.ParentVi,
@@ -508,9 +505,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
         [Description("The .lvproj to open first; omit when it is already open and active")]
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_af_add_hook", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_af_add_hook", async () =>
         {
             if (AfOverrides.ParseShape(shape) is not { } parsed)
                 return Json.Error("badArguments",
@@ -543,8 +539,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                 return Json.Error("hookUnreadable", $"The hook could not be exported: {exportError}");
 
             // ---- 2. the override's diagram, read without changing anything
-            var headless = new DqmhHeadless(connection);
-            var dqmh = new DqmhTools(connection);
+            var headless = new DqmhHeadless();
+            var dqmh = new DqmhTools();
             if (await headless.EnsureWrapperAsync(scripts, ReadHelper, [], project, steps, timeoutSeconds, ct)
                 is { } readWrapperError)
                 return readWrapperError;
@@ -718,9 +714,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
         [Description("The .lvproj to open first; omit when it is already open and active")]
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_af_remove_hook", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_af_remove_hook", async () =>
         {
             var (target, targetError) = Target(overridePath, classPath);
             if (targetError is not null) return targetError;
@@ -737,8 +732,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
             var (project, projectError) = await EnsureProjectAsync(projectPath, steps, timeoutSeconds, ct);
             if (projectError is not null) return projectError;
 
-            var headless = new DqmhHeadless(connection);
-            var dqmh = new DqmhTools(connection);
+            var headless = new DqmhHeadless();
+            var dqmh = new DqmhTools();
             if (await headless.EnsureWrapperAsync(scripts, ReadHelper, [], project, steps, timeoutSeconds, ct)
                 is { } readWrapperError)
                 return readWrapperError;
@@ -774,9 +769,9 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
             // override, so a delete leaves that sink unwired - measured 2026-10-17 on Pre Launch Init
             // on both backends: state 1 before, 0 after ("Run-time type not propagated from dynamic
             // input to dynamic output"), and the call then SAVED that over the working override.
-            // The override's own export says which shape it is, on the backend in force.
+            // The override's own export says which shape it is.
             var (aixml, exportCode, exportMessage) = await BackendRoute.ExportAsync(
-                connection, target.OverridePath, "af-remove", timeoutSeconds, ct);
+                target.OverridePath, "af-remove", timeoutSeconds, ct);
             var shape = exportCode == 0 && aixml is not null ? HookShape(aixml, exact) : null;
             detail["hookShape"] = shape is null
                 ? new JsonObject { ["read"] = false, ["reason"] = exportMessage ?? "the export did not parse" }
@@ -1177,7 +1172,7 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
     internal async Task<(string? Project, string? Error)> EnsureProjectAsync(
         string? projectPath, JsonArray steps, int timeoutSeconds, CancellationToken ct)
     {
-        var actions = new ActionTools(connection);
+        var actions = new ActionTools();
         if (projectPath is { Length: > 0 })
         {
             var full = Path.GetFullPath(projectPath);
@@ -1238,9 +1233,8 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
     private async Task<(ViTerminals.Result? Terms, string? Error)> TerminalsAsync(
         string vi, int timeoutSeconds, CancellationToken ct)
     {
-        // ON THE BACKEND IN FORCE: NI's converter on grpc, our reader on pylabview - so a hook's
-        // terminals are read without NI's service when the call runs without it.
-        var (aixml, code, message) = await BackendRoute.ExportAsync(connection, vi, "af-hook", timeoutSeconds, ct);
+        // Read by our reader, so a hook's terminals are read without NI's service.
+        var (aixml, code, message) = await BackendRoute.ExportAsync(vi, "af-hook", timeoutSeconds, ct);
         if (code != 0 || aixml is null) return (null, message);
         return ViTerminals.Parse(aixml) is { } parsed ? (parsed, null) : (null, "the export did not parse");
     }
@@ -1249,7 +1243,7 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
     /// that does not finish puts the saved override back (DiagramCleanup).</summary>
     private async Task<JsonObject> LayOutAsync(string vi, JsonArray steps, int timeoutSeconds, CancellationToken ct)
     {
-        var cleaned = await new DiagramCleanup(connection).RunAsync(vi, BackendRoute.Current, timeoutSeconds, ct);
+        var cleaned = await new DiagramCleanup().RunAsync(vi, timeoutSeconds, ct);
         steps.Add(cleaned.DeepClone());
         return cleaned;
     }
@@ -1260,7 +1254,7 @@ internal sealed class AfOverrideTools(LvaiConnection connection)
                                                     int timeoutSeconds, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(project)) return null;
-        var step = await new DiagramCleanup(connection).SourceOnlyInProjectAsync(vi, project, timeoutSeconds, ct);
+        var step = await new DiagramCleanup().SourceOnlyInProjectAsync(vi, project, timeoutSeconds, ct);
         steps.Add(step.DeepClone());
         DiagramCleanup.NoteStripped(cleanUp, step);
         return step;

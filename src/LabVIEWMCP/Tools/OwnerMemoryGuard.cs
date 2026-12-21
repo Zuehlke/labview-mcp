@@ -1,4 +1,3 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 
 namespace LabVIEWMcp.Tools;
@@ -12,7 +11,7 @@ namespace LabVIEWMcp.Tools;
 /// member VI - loading a class loads every member), and the ACTIVE project's own items (a project
 /// loads the libraries it lists without loading their VIs).
 /// </summary>
-internal sealed class OwnerMemoryGuard(LvaiConnection connection)
+internal sealed class OwnerMemoryGuard
 {
     /// <summary>For tests: the active project's path in place of the helper run (null: none).</summary>
     internal static Func<Task<string?>>? ActiveProjectOverride { get; set; }
@@ -24,7 +23,7 @@ internal sealed class OwnerMemoryGuard(LvaiConnection connection)
         var running = StaleInMemoryGuard.Override is not null || LabViewCom.NotReady() is null;
         if (!running) return new Verdict(false, null, "noLabVIEW");
 
-        var reading = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var reading = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         var paths = new[] { owner.Path }.Concat(owner.Items.Select(i => i.ResolvedPath).OfType<string>());
         var held = paths.FirstOrDefault(reading.Held.ContainsKey);
         if (held is not null)
@@ -36,7 +35,7 @@ internal sealed class OwnerMemoryGuard(LvaiConnection connection)
         else if (StaleInMemoryGuard.Override is not null) project = null;
         else
         {
-            var (active, _, path) = await new ActionTools(connection).ProjectIsActiveAsync(Math.Min(timeoutSeconds, 60), ct);
+            var (active, _, path) = await new ActionTools().ProjectIsActiveAsync(Math.Min(timeoutSeconds, 60), ct);
             project = active is true ? path : null;
         }
         if (project is { Length: > 0 } && Lists(project, owner.Path))

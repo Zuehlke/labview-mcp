@@ -44,7 +44,7 @@ public class ClassToolsDescribeTests
     /// <summary>The tool's answer for a class file already on disk.</summary>
     private static JsonObject DescribeAt(string path) =>
         (JsonObject)JsonNode.Parse(
-            new ClassTools(null!).DescribeClassAsync(path).GetAwaiter().GetResult())!;
+            new ClassTools().DescribeClassAsync(path).GetAwaiter().GetResult())!;
 
     private static JsonObject Describe(string classFileText, string fileName)
     {
@@ -53,7 +53,7 @@ public class ClassToolsDescribeTests
         {
             var path = Path.Combine(dir, fileName);
             File.WriteAllText(path, classFileText);
-            var answer = new ClassTools(null!).DescribeClassAsync(path).GetAwaiter().GetResult();
+            var answer = new ClassTools().DescribeClassAsync(path).GetAwaiter().GetResult();
             return (JsonObject)JsonNode.Parse(answer)!;
         }
         finally { Directory.Delete(dir, recursive: true); }

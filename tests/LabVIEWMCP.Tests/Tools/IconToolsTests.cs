@@ -25,7 +25,7 @@ public sealed class IconToolsTests : IDisposable
         new AixmlComposer.PanelItem("Read Back Path", "path", false),
     ];
 
-    private static IconTools Tool() => new(PyLabviewStandIn.NoService());
+    private static IconTools Tool() => new();
 
     /// <summary>The run writes the read-back file, as the helper does as its last act.</summary>
     private void RunWritesReadBack() => _lv.OnRun = (_, inputs, names) =>

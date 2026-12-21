@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using LabVIEWMcp.Grpc;
 
 namespace LabVIEWMcp.Infra;
 
@@ -125,17 +124,10 @@ internal static class LabViewVersionStamp
             return new Resolution(releases[0], Stamp(releases[0]),
                                   $"the running LabVIEW {releases[0]} (pid {running[0].Pid})");
 
-        // Several releases are running. The connected one is whichever owns the port in use.
-        if (connectedPort is { } port && PortDiscovery.PidOwningPort(port) is { } owner
-            && running.FirstOrDefault(r => r.Pid == owner) is { Release: > 0 } connected)
-            return new Resolution(connected.Release, Stamp(connected.Release),
-                                  $"the LabVIEW {connected.Release} serving port {port} (pid {owner})");
-
         throw new UnknownVersionException(
             "Several LabVIEW releases are running (" +
             string.Join(", ", running.Select(r => $"{r.Release} pid {r.Pid}")) +
-            ") and the one serving the gRPC port could not be identified, so the version to stamp " +
-            "is ambiguous. This call will not guess - a file stamped for the wrong release fails " +
+            "), so the version to stamp is ambiguous. This call will not guess - a file stamped for the wrong release fails " +
             $"to open with Error 1125. Set {OverrideVariable}=<year> or --lvversion <year>.");
     }
 

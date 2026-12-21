@@ -1,7 +1,8 @@
-using LabVIEWMcp.Grpc;
 using Xunit;
 
-namespace LabVIEWMCP.Tests.Grpc;
+using LabVIEWMcp.Infra;
+
+namespace LabVIEWMCP.Tests.Infra;
 
 /// <summary>
 /// The launcher's whole point is that "the launch call returned" and "LabVIEW is running" are

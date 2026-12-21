@@ -174,7 +174,7 @@ public class FolderToolsTests
     public void AnEverythingAlreadyThereCallSucceedsWithoutLabview()
     {
         using var copy = new Copy();
-        var answer = (JsonObject)JsonNode.Parse(new FolderTools(null!)
+        var answer = (JsonObject)JsonNode.Parse(new FolderTools()
             .MoveToFolderAsync(copy.Owner, "AF Overrides", Json("Actor Core.vi")).GetAwaiter().GetResult())!;
 
         Assert.True(answer["ok"]!.GetValue<bool>());

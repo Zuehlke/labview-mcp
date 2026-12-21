@@ -1,16 +1,14 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
 
 /// <summary>Read-only introspection: describe VIs and projects, query the info cache.</summary>
 [McpServerToolType]
-internal sealed class InspectTools(LvaiConnection connection)
+internal sealed class InspectTools
 {
     [McpServerTool(Name = "lvai_describe_vi", ReadOnly = true, Title = "Describe a VI")]
     [Description("""
@@ -19,7 +17,9 @@ internal sealed class InspectTools(LvaiConnection connection)
         CODE, PREFER lvai_convert_vi_to_aixml: about a quarter of the size, and cached for
         installation VIs. Cap the payload with maxContentChars. The VI need not be open; a first
         touch of a class member can take minutes - raise timeoutSeconds rather than conclude
-        something is broken.
+        something is broken. Read from the FILE, with no running LabVIEW; viImage stays empty, and
+        `booleanActions` names the latched and the switch boolean controls (`Cluster.Element`
+        inside a cluster).
         """)]
     public async Task<string> DescribeViAsync(
         [Description(@"Absolute path to the .vi file, e.g. C:\path\To\My.vi")] string viPath,
@@ -31,44 +31,17 @@ internal sealed class InspectTools(LvaiConnection connection)
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         [Description("Truncate each message's infoJson to this many characters (0 = unlimited)")]
         int maxContentChars = 0,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview the answer is read from the FILE in the same shape, with no running
-            LabVIEW; viImage stays empty, and `booleanActions` names the latched and the switch
-            boolean controls (`Cluster.Element` inside a cluster).
-            """)]
-        string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_describe_vi", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_describe_vi", async () =>
         {
-            if (BackendRoute.OnPyLabview)
-            {
-                if (!File.Exists(viPath))
-                    return Json.Error("viNotFound", $"No file at '{viPath}'.", new { viPath });
-                var (aixml, code, message) = await BackendRoute.ExportAsync(
-                    connection, viPath, "describe-vi", timeoutSeconds, ct);
-                return FileDescriptions.Envelope(
-                    FileDescriptions.DescribeVi(viPath, aixml, code, aixml is null ? message : ""),
-                    maxMessages, maxContentChars);
-            }
-
-            // Opened AND drained inside InvokeAsync so a stale channel is re-discovered: a
-            // stream cannot be handed a client up front and survive a LabVIEW restart. Safe to
-            // retry because this is a read.
-            return await connection.InvokeAsync(async (client, t) =>
-            {
-                using var call = client.GetDescribeVIPromptInfo(new GetDescribeVIPromptInfoRequest
-                {
-                    ViPath = viPath,
-                    ViName = viName ?? "",
-                    GetNodesInfo = getNodesInfo,
-                }, deadline: Rpc.Deadline(timeoutSeconds + 15), cancellationToken: t);
-
-                var (items, reason) = await Rpc.CollectAsync(
-                    call.ResponseStream, maxMessages, timeoutSeconds, t);
-                // infoJson is where the size is - it carries viXml, the nodes and the control list
-                // as one string - so that is the field a context budget has to be able to cap.
-                return Json.Stream(items, reason, maxMessages, maxContentChars, "infoJson");
-            }, ct);
+            _ = (viName, getNodesInfo);   // NI's describe took them; the file read answers in full
+            if (!File.Exists(viPath))
+                return Json.Error("viNotFound", $"No file at '{viPath}'.", new { viPath });
+            var (aixml, code, message) = await BackendRoute.ExportAsync(
+                viPath, "describe-vi", timeoutSeconds, ct);
+            return FileDescriptions.Envelope(
+                FileDescriptions.DescribeVi(viPath, aixml, code, aixml is null ? message : ""),
+                maxMessages, maxContentChars);
         }));
 
     [McpServerTool(Name = "lvai_vi_terminals", ReadOnly = true,
@@ -89,30 +62,25 @@ internal sealed class InspectTools(LvaiConnection connection)
         [Description(@"Absolute path to the .vi whose terminals you need")] string viPath,
         [Description("Re-export even when a cached export exists")] bool refresh = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.ParameterDescription)] string? backend = null,
-        CancellationToken ct = default)
-    {
-        if (!AixmlBackend.TryResolve(backend, "lvai_vi_terminals", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
-        return AixmlBackend.Named(await ViTerminalsCoreAsync(viPath, refresh, timeoutSeconds,
-                                                             choice, ct), choice);
-    }
+        CancellationToken ct = default) =>
+        AixmlBackend.Named(await ViTerminalsCoreAsync(viPath, refresh, timeoutSeconds, ct),
+                           AixmlBackend.Current);
 
     /// <summary>
-    /// The body of <see cref="ViTerminalsAsync"/> once the backend is settled. On pylabview the
-    /// export is the READER's and NI's service is never asked - the Caraya agent's two terminal
-    /// lookups were the calls that kept a "pylabview" build from being NI-free (2026-10-12).
+    /// The body of <see cref="ViTerminalsAsync"/>: the export is the READER's - the Caraya agent's
+    /// two terminal lookups were the calls that kept a "pylabview" build from being NI-free
+    /// (2026-10-12).
     /// </summary>
-    private async Task<string> ViTerminalsCoreAsync(string viPath, bool refresh, int timeoutSeconds,
-                                                     AixmlBackend.Choice choice, CancellationToken ct) =>
+    private static async Task<string> ViTerminalsCoreAsync(string viPath, bool refresh, int timeoutSeconds,
+                                                            CancellationToken ct) =>
         await Rpc.GuardAsync(async () =>
         {
-            // A path THROUGH an .llb container file is a VI too - both backends read its member
+            // A path THROUGH an .llb container file is a VI too - the reader reads its member
             // (LlbPath), so only a path that is neither is refused here.
             if (!LlbPath.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
 
-            var read = await ReadTerminalsAsync(connection, viPath, refresh, timeoutSeconds, choice, ct);
+            var read = await ReadTerminalsAsync(viPath, refresh, timeoutSeconds, ct);
             if (read.Parsed is not { } parsed) return read.Error!;
 
             // A childless <VI> is the documented silent failure: the diagram was withheld, not
@@ -136,12 +104,12 @@ internal sealed class InspectTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// A VI's export, parsed for its terminals, through the export cache and on either backend -
+    /// A VI's export, parsed for its terminals, through the export cache -
     /// the read behind <c>lvai_vi_terminals</c>, shared with <c>lvai_check_build_contract</c> so
     /// the two cannot come to read a pane differently. The caller checks that the path exists.
     /// </summary>
-    internal static async Task<TerminalRead> ReadTerminalsAsync(LvaiConnection connection, string viPath,
-        bool refresh, int timeoutSeconds, AixmlBackend.Choice choice, CancellationToken ct)
+    internal static async Task<TerminalRead> ReadTerminalsAsync(string viPath,
+        bool refresh, int timeoutSeconds, CancellationToken ct)
     {
         // Keep transient exports under the cache root and give each read its own file.
         var folder = CacheDirectory.Scratch;
@@ -153,74 +121,25 @@ internal sealed class InspectTools(LvaiConnection connection)
         {
             // The reader goes through the cache too since 2026-10-15, under its own key
             // (CachedReader): NI's cached export first, then its own, then a fresh read.
-            var composed = choice.Name == AixmlBackend.PyLabview;
+            // Where the export came from is said in the caller's words: three VI-generator runs
+            // reported a hit and a fresh export looking identical.
+            if (AixmlComposer.Locate(out var missing) is not { } setup)
+                return TerminalRead.Failed(Json.Error("backendNotAvailable", missing, new { viPath }));
 
-            // Through the export cache, both ways. This tool used to call the RPC directly and so
-            // never touched the cache at all - measured by watching the cache directory during a
-            // VI-generator run: the run produced no entries, because a terminal lookup was the only
-            // export it did. That is backwards. A palette VI's terminals are the single most
-            // repeated read in the whole workflow - every generator run looks up the same handful -
-            // and it was the one read paying a full LabVIEW export every time.
-            var fromCache = !composed && !refresh && AixmlExportStore.TryCopyTo(viPath, scratch);
+            var cached = await CachedReader.ReadAsync(setup, viPath, scratch, timeoutSeconds, ct,
+                                                      refresh);
+            var read = cached.Result;
+            if (!read.Written)
+                return TerminalRead.Failed(Json.Error("exportFailed",
+                    $"vi2aixml.py could not read '{viPath}': {read.Message}",
+                    new { viPath, readerExitCode = read.ExitCode }));
 
-            // Where the export came from, in the caller's words rather than only in the file
-            // timestamps. Three VI-generator runs reported this omission independently - the tool
-            // used the cache but said nothing about it, so a hit and a fresh export looked
-            // identical and the only way to tell them apart was to watch the cache directory from
-            // outside. That is exactly the invisible-invalidation complaint this repository makes
-            // about everything else, so it does not get to stand here.
-            string provenance;
+            // whose export it is, then where it came from - each said once
+            var provenance = cached.ServedFrom == AixmlBackend.Grpc
+                ? cached.Note
+                : CachedReader.ReaderProvenance + " " + cached.Note;
 
-            if (composed)
-            {
-                if (AixmlComposer.Locate(out var missing) is not { } setup)
-                    return TerminalRead.Failed(Json.Error("backendNotAvailable", missing, new { viPath }));
-
-                var cached = await CachedReader.ReadAsync(setup, viPath, scratch, timeoutSeconds, ct,
-                                                          refresh);
-                var read = cached.Result;
-                if (!read.Written)
-                    return TerminalRead.Failed(Json.Error("exportFailed",
-                        $"vi2aixml.py could not read '{viPath}': {read.Message}",
-                        new { viPath, readerExitCode = read.ExitCode }));
-
-                // whose export it is, then where it came from - each said once
-                provenance = cached.ServedFrom == AixmlBackend.Grpc
-                    ? cached.Note
-                    : CachedReader.ReaderProvenance + " " + cached.Note;
-            }
-            else if (fromCache)
-            {
-                provenance = AixmlExportStore.CachedUtc(viPath) is { } taken
-                    ? $"Export served from the cache, taken {taken:yyyy-MM-dd HH:mm}Z - no LabVIEW " +
-                      "round trip. Pass refresh to re-export."
-                    : "Export served from the cache - no LabVIEW round trip. Pass refresh to re-export.";
-            }
-            else
-            {
-                var response = await connection.InvokeAsync((c, t) =>
-                    c.ConvertVIToAIXMLAsync(new ConvertVIToAIXMLRequest
-                    {
-                        ViPath = viPath,
-                        AiXMLFilePath = scratch,
-                    }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-                if (response.ErrorCode != 0)
-                    return TerminalRead.Failed(Json.Error("exportFailed",
-                        $"Could not export '{viPath}': {response.ErrorMessage}",
-                        new { viPath, errorCode = response.ErrorCode }));
-
-                // Only installation VIs are cacheable; Save decides that and reports false for the
-                // rest, which is not a failure - but it IS the difference between "next read is
-                // free" and "next read costs this again", so the caller is told which.
-                provenance = AixmlExportStore.Save(viPath, scratch)
-                    ? "Exported from LabVIEW and written to the cache; the next read of this VI is " +
-                      "a file copy."
-                    : "Exported from LabVIEW, NOT cached - only VIs inside the LabVIEW installation " +
-                      "are, because an export depends on subVIs a per-VI key cannot see.";
-            }
-
-            // The RPC writes the file; the content is not on the response.
+            // The reader writes the file; the content is not on the result.
             var xml = File.Exists(scratch) ? await File.ReadAllTextAsync(scratch, ct) : null;
 
             var parsed = ViTerminals.Parse(xml);
@@ -248,22 +167,18 @@ internal sealed class InspectTools(LvaiConnection connection)
         Inspect: a JSON description of a .lvproj - items, hierarchy, targets, libraries, classes.
         Use it before describing individual VIs to see what a project contains. `saveVersion` is the
         version the project pins (NI.LV.All.SaveVersion, e.g. "21.0") or "Editor version";
-        `projectFileSavedBy` the LabVIEW that last saved the file.
+        `projectFileSavedBy` the LabVIEW that last saved the file. Read from the .lvproj and its
+        .lvlib files in NI's shape, with no running LabVIEW; a target's address stays empty.
         """)]
     public async Task<string> DescribeProjectAsync(
         [Description(@"Absolute path to the .lvproj file")] string projectPath,
         [Description("Optional project name; usually leave empty")] string? projectName = null,
         [Description("Max stream messages to collect")] int maxMessages = 10,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview it is read from the .lvproj and its .lvlib files in NI's shape, with no
-            running LabVIEW; a target's address stays empty.
-            """)]
-        string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_describe_project", async () =>
-            WithSaveVersion(await DescribeProjectCoreAsync(projectPath, projectName, maxMessages, timeoutSeconds, ct),
-                            projectPath)));
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_describe_project", () =>
+            Task.FromResult(WithSaveVersion(DescribeProjectCore(projectPath, projectName, maxMessages, timeoutSeconds),
+                                            projectPath))));
 
     /// <summary>
     /// The project's save version, added to the description: what it pins with
@@ -283,26 +198,12 @@ internal sealed class InspectTools(LvaiConnection connection)
         catch (JsonException) { return answer; }
     }
 
-    private async Task<string> DescribeProjectCoreAsync(string projectPath, string? projectName, int maxMessages,
-                                                        int timeoutSeconds, CancellationToken ct)
+    private static string DescribeProjectCore(string projectPath, string? projectName, int maxMessages,
+                                              int timeoutSeconds)
     {
-            if (BackendRoute.OnPyLabview)
-                return File.Exists(projectPath)
-                    ? FileDescriptions.Envelope(FileDescriptions.DescribeProject(projectPath), maxMessages)
-                    : Json.Error("fileNotFound", $"No .lvproj at '{projectPath}'.", new { projectPath });
-
-            return await connection.InvokeAsync(async (client, t) =>
-            {
-                using var call = client.GetDescribeProjectPromptInfo(
-                    new GetDescribeProjectPromptInfoRequest
-                    {
-                        ProjectPath = projectPath,
-                        ProjectName = projectName ?? "",
-                    }, deadline: Rpc.Deadline(timeoutSeconds + 15), cancellationToken: t);
-
-                var (items, reason) = await Rpc.CollectAsync(
-                    call.ResponseStream, maxMessages, timeoutSeconds, t);
-                return Json.Stream(items, reason, maxMessages);
-            }, ct);
+        _ = (projectName, timeoutSeconds);   // NI's describe took them; the file read needs neither
+        return File.Exists(projectPath)
+            ? FileDescriptions.Envelope(FileDescriptions.DescribeProject(projectPath), maxMessages)
+            : Json.Error("fileNotFound", $"No .lvproj at '{projectPath}'.", new { projectPath });
     }
 }

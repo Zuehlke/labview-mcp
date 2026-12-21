@@ -46,7 +46,7 @@ public sealed class ConstantFileRouteTests : IDisposable
     private async Task<List<string>> ConstValues(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var heap = File.ReadAllText(Path.Combine(dir, Path.GetFileNameWithoutExtension(answer["mainXml"]!.GetValue<string>()) + "_BDHb.xml"));
         return [.. Regex.Matches(heap, @"<dco class=""bDConstDCO""[\s\S]*?<ConstValue>([0-9A-F]*)</ConstValue>")
                         .Select(m => m.Groups[1].Value)];
@@ -58,7 +58,7 @@ public sealed class ConstantFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy();
         var version = SaveVersions.Of(vi);
-        var tools = new ConstantTools(null!);
+        var tools = new ConstantTools();
         foreach (var (label, value) in new[]
                  {
                      ("count", "12345"), ("gain", "2.25"), ("flag", "TRUE"), ("name", "longer text here"),
@@ -80,7 +80,7 @@ public sealed class ConstantFileRouteTests : IDisposable
     {
         if (!Ready()) return;
         var vi = Copy();
-        var answer = JsonNode.Parse(await new ConstantTools(null!).SetConstantAsync(vi, "name", "C:\\5C dir\nnext, line"))!;
+        var answer = JsonNode.Parse(await new ConstantTools().SetConstantAsync(vi, "name", "C:\\5C dir\nnext, line"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
     }
 
@@ -89,7 +89,7 @@ public sealed class ConstantFileRouteTests : IDisposable
     {
         if (!Ready()) return;
         var vi = Copy();
-        var answer = JsonNode.Parse(await new ConstantTools(null!).SetConstantAsync(vi, "count", "2.5"))!;
+        var answer = JsonNode.Parse(await new ConstantTools().SetConstantAsync(vi, "count", "2.5"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("2", answer["after"]!.GetValue<string>());
         Assert.Equal("2", answer["roundedTo"]!.GetValue<string>());
@@ -104,7 +104,7 @@ public sealed class ConstantFileRouteTests : IDisposable
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
             new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [vi] = ("main", false) });
 
-        var answer = JsonNode.Parse(await new ConstantTools(null!).SetConstantAsync(vi, "count", "9"))!;
+        var answer = JsonNode.Parse(await new ConstantTools().SetConstantAsync(vi, "count", "9"))!;
 
         Assert.Equal("viInMemory", answer["errorKind"]!.GetValue<string>());
         Assert.Equal(before, File.ReadAllBytes(vi));
@@ -113,7 +113,7 @@ public sealed class ConstantFileRouteTests : IDisposable
     [Fact]
     public async Task An_unknown_route_is_refused()
     {
-        var answer = JsonNode.Parse(await new ConstantTools(null!).SetConstantAsync(
+        var answer = JsonNode.Parse(await new ConstantTools().SetConstantAsync(
             Fixture("Const Probe.vi"), "count", "1", route: "disk"))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
     }

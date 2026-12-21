@@ -5,23 +5,20 @@
 // ============================================================================================
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 
 namespace LabVIEWMcp.Tools;
 
 /// <summary>
 /// One helper run per question, the pattern lvai_add_to_library already uses: a small VI in
-/// <c>scripts\</c>, generated once into <c>%TEMP%\LabVIEWMCP\helpers</c> and rebuilt only when its
-/// AIXML is newer (<see cref="HelperCache"/>), driven through the TYPED run helper so a path, a
+/// <c>scripts\</c>, composed once (<see cref="ComposedHelpers"/>), driven through the TYPED run helper so a path, a
 /// boolean and an array arrive as their own types and a line break inside a value survives.
 ///
 /// INPUTS ARE NEVER SENT EMPTY. The run helper pairs names with values by position and an empty
 /// value does not survive its split (RunTools, measured 2026-08-27), so every caller here sends a
 /// value for every control it relies on and refuses an empty one before LabVIEW is reached.
 /// </summary>
-internal sealed class HousekeepingHelpers(LvaiConnection connection)
+internal sealed class HousekeepingHelpers
 {
     /// <summary>
     /// The `checkUnsaved` parameter the four housekeeping tools share. The user's rule of
@@ -48,43 +45,14 @@ internal sealed class HousekeepingHelpers(LvaiConnection connection)
         if (!File.Exists(aixml))
             return (null, false, Json.Error("scriptsMissing", $"No helper AIXML at '{aixml}'."));
 
-        // ON pylabview THE HELPER IS COMPOSED, not built by NI's converter, and runs over ActiveX
-        // (RunAsync below routes the same way) - so none of these tools needs NI's service there.
-        if (DqmhTools.OnPyLabview)
-        {
-            var (composed, problem) = await ComposedHelpers.EnsureAsync(helperName + ".xml", timeoutSeconds, ct);
-            return composed is not null
-                ? (composed, false, null)
-                : (null, false, Json.Error("helperNotComposable",
-                    $"The helper {helperName}.xml could not be composed for the pylabview backend: {problem}",
-                    new { aiXmlPath = aixml }));
-        }
-
-        var helperVi = Path.Combine(DqmhTools.HelperDirectory(), helperName + ".vi");
-        if (!HelperCache.NeedsRebuild(aixml, helperVi)) return (helperVi, false, null);
-        Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
-            return (null, false, Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = aixml, errorCode = validation.ErrorCode }));
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        return generation.ErrorCode == 0 && File.Exists(helperVi)
-            ? (helperVi, true, null)
-            : (null, false, Json.Error("helperGenerationFailed",
-                $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-                new { helperViPath = helperVi, errorCode = generation.ErrorCode }));
+        // THE HELPER IS COMPOSED by our composer and runs over ActiveX (RunAsync below routes the
+        // same way).
+        var (composed, problem) = await ComposedHelpers.EnsureAsync(helperName + ".xml", timeoutSeconds, ct);
+        return composed is not null
+            ? (composed, false, null)
+            : (null, false, Json.Error("helperNotComposable",
+                $"The helper {helperName}.xml could not be composed: {problem}",
+                new { aiXmlPath = aixml }));
     }
 
     /// <summary>
@@ -95,7 +63,7 @@ internal sealed class HousekeepingHelpers(LvaiConnection connection)
         string helperVi, Dictionary<string, string> inputs, int timeoutSeconds, CancellationToken ct)
     {
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, null);
-        return await new DqmhTools(connection).RunViDetailedAsync(
+        return await new DqmhTools().RunViDetailedAsync(
             scripts, helperVi, inputs, timeoutSeconds, ct);
     }
 
@@ -116,14 +84,14 @@ internal sealed class HousekeepingHelpers(LvaiConnection connection)
         // opened it (DosingLine), past the rule that projects are the orchestrator's.
         if (ParallelCalls.Shared.ProjectChangeRefusalFromInside() is { } parallel)
         {
-            var (active, _, activePath) = await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+            var (active, _, activePath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (!(active is true && activePath is { Length: > 0 } && SamePath(activePath, full)))
                 return (null, ParallelCalls.RefusalJson("Opening the project through projectPath", parallel +
                     " The project is not the active one, so this open would change LabVIEW's state. Open it " +
                     "once yourself with lvai_open_file before parallel calls, or call one at a time."));
         }
 
-        var opened = await new ActionTools(connection).OpenFileAsync(
+        var opened = await new ActionTools().OpenFileAsync(
             viPath: null, viName: null, projectPath: full, projectName: Path.GetFileName(full),
             checkActive: true, timeoutSeconds, ct: ct);
         var answer = Parse(opened);
@@ -145,10 +113,9 @@ internal sealed class HousekeepingHelpers(LvaiConnection connection)
     internal async Task<JsonArray> OpenThroughProjectAsync(
         IEnumerable<string> viPaths, string projectPath, int timeoutSeconds, CancellationToken ct)
     {
-        // THROUGH lvai_open_file, which follows the calling tool's backend: NI's OpenFile on grpc,
-        // the composed lvai_open_vi_in_project over ActiveX on pylabview.
+        // THROUGH lvai_open_file: the composed lvai_open_vi_in_project over ActiveX.
         var opened = new JsonArray();
-        var actions = new ActionTools(connection);
+        var actions = new ActionTools();
         var list = viPaths.ToList();
         foreach (var vi in list)
         {

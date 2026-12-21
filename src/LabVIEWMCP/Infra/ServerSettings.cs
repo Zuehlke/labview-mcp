@@ -4,15 +4,15 @@ namespace LabVIEWMcp.Infra;
 
 /// <summary>
 /// The server's OPTIONAL settings file, <c>%USERPROFILE%\.labviewmcp\settings.json</c>. It holds
-/// <c>labviewExe</c> and <c>labviewPref</c> (<see cref="LabViewContext"/>) and <c>gRPC_enabled</c>
-/// (<see cref="GrpcGate"/>, false when absent) and <c>allowedNetworkHosts</c>
-/// (<see cref="NetworkPaths"/>), all optional; the server never creates or rewrites it.
+/// <c>labviewExe</c> and <c>labviewPref</c> (<see cref="LabViewContext"/>) and <c>allowedNetworkHosts</c>
+/// (<see cref="NetworkPaths"/>), all optional; the server creates it never and rewrites it only to
+/// drop retired keys (<see cref="RemoveRetiredKeys"/>).
 ///
 /// It chose the AIXML backend from 2026-10-13 (<c>aixmlBackend</c>, created at start-up with a
 /// one-time switch marker <c>setDefaultDone</c>) until the user removed that switch on 2026-11-17:
-/// the backend is now pylabview unless a call, <c>--aixml-backend</c> or LABVIEWMCP_AIXML_BACKEND
-/// names another (<see cref="AixmlBackend"/>). Those two keys are removed from an old file at start-up
-/// (<see cref="RemoveRetiredKeys"/>).
+/// the backend was pylabview unless a call, <c>--aixml-backend</c> or LABVIEWMCP_AIXML_BACKEND named
+/// another. <c>gRPC_enabled</c> permitted NI's gRPC service from 2026-12-04 until the service was
+/// removed on 2026-12-21. All three keys are removed from an old file at start-up.
 ///
 /// Beside the cache (<see cref="CacheDirectory.DefaultRoot"/>) and for the same reason: a server
 /// started by the Claude desktop app inherits that app's filesystem redirection under
@@ -126,7 +126,7 @@ internal static class ServerSettings
     }
 
     /// <summary>The two keys of the removed backend switch (2026-10-13 to 2026-11-17).</summary>
-    internal static readonly string[] RetiredKeys = ["aixmlBackend", "setDefaultDone"];
+    internal static readonly string[] RetiredKeys = ["aixmlBackend", "setDefaultDone", "gRPC_enabled"];
 
     /// <summary>What <see cref="RemoveRetiredKeys"/> did, for the start-up log and the tests.</summary>
     internal enum Cleanup { NoFile, NothingToDo, Rewritten, Deleted, Unreadable, Failed }

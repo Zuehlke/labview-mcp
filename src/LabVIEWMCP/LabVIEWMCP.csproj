@@ -33,16 +33,6 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.0.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
-    <PackageReference Include="Grpc.Net.Client" Version="2.71.0" />
-    <PackageReference Include="Google.Protobuf" Version="3.31.1" />
-    <PackageReference Include="Grpc.Tools" Version="2.71.0" PrivateAssets="all" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- lvai is generated as Both: the SERVER base class is what the test suite implements
-         to stand up a fake LabVIEW, so the tools can be exercised over a real channel. -->
-    <Protobuf Include="Protos\lvai_grpc_interface.proto" GrpcServices="Both" />
-    <Protobuf Include="Protos\reflection_v1alpha.proto" GrpcServices="Client" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,10 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Grpc.Core;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -21,7 +18,7 @@ namespace LabVIEWMcp.Tools;
 /// module is written into `<project folder>\Libraries\<Name>`, Delacor's own layout.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhNewModuleTools(LvaiConnection connection)
+internal sealed class DqmhNewModuleTools
 {
     private const string Helper = "lvdqmh_new_module";
     private const string NewModuleDir = @"project\Delacor\DQMH\_DQMH New Module\";
@@ -63,16 +60,14 @@ internal sealed class DqmhNewModuleTools(LvaiConnection connection)
         [Description("Answer within this many seconds; past it the module is still scripted in the " +
                      "server and the SAME call again collects the answer (the client gives up at 60 s) (at most 47: a larger value is capped below the server's own 50 s answer)")]
         int answerWithinSeconds = 45,
-        [Description(DqmhTools.BackendDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        // The backend is resolved BEFORE the detached run starts, so the run inherits it.
-        await DqmhTools.WithBackendAsync(backend, "lvai_dqmh_new_module", () =>
+        await DqmhTools.WithBackendAsync("lvai_dqmh_new_module", () =>
         {
             var options = new ModuleOptions((moduleDescription ?? "").Trim(),
                 (testerVirtualFolder ?? "").Trim(), (libraryVirtualFolder ?? "").Trim());
             var key = string.Join("|", (moduleName ?? "").Trim(), (moduleType ?? "").Trim(),
                 includeDoSomething, (saveFolder ?? "").Trim(), options,
-                DqmhTools.OnPyLabview ? AixmlBackend.PyLabview : AixmlBackend.Grpc);
+                AixmlBackend.PyLabview);
             return ResumableCall.RunAsync(Helper, key, TimeSpan.FromSeconds(answerWithinSeconds),
                 () => CreateAsync(moduleName, moduleType, includeDoSomething, saveFolder, options,
                     timeoutSeconds),
@@ -118,7 +113,7 @@ internal sealed class DqmhNewModuleTools(LvaiConnection connection)
             var stopwatch = Stopwatch.StartNew();
             var steps = new JsonArray();
             var (active, activeNote, projectPath) =
-                await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+                await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (active is not true || string.IsNullOrEmpty(projectPath))
                 return Json.Error("noActiveProject",
                     "No project is active. A DQMH module is created INTO the active project - open " +
@@ -140,8 +135,8 @@ internal sealed class DqmhNewModuleTools(LvaiConnection connection)
                         : null,
                 });
 
-            var headless = new DqmhHeadless(connection);
-            var dqmh = new DqmhTools(connection);
+            var headless = new DqmhHeadless();
+            var dqmh = new DqmhTools();
             if (await headless.EnsureWrapperAsync(scripts, helper, targets, projectPath, steps,
                     timeoutSeconds, ct) is { } wrapperError)
                 return wrapperError;

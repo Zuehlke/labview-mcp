@@ -55,7 +55,7 @@ public sealed class AddToLibraryFileRouteTests : IDisposable
     private async Task<List<string>> MembershipFacts(string file)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(file, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(file, dir, annotate: false, 120, default))!;
         var main = XElement.Load(answer["mainXml"]!.GetValue<string>());
         var facts = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var lib in main.Elements("LIBN").Elements("Section").Elements("Library"))
@@ -93,7 +93,7 @@ public sealed class AddToLibraryFileRouteTests : IDisposable
         string F(string name) => Path.Combine(root, name);
         var versions = new[] { "Mode.ctl", "Helper.vi", "Inner.vi", "Use.vi" }.Select(n => SaveVersions.Of(F(n))).ToList();
 
-        var answer = JsonNode.Parse(await new LibraryTools(null!).AddToLibraryAsync(library,
+        var answer = JsonNode.Parse(await new LibraryTools().AddToLibraryAsync(library,
             new JsonArray(new JsonObject { ["path"] = F("Mode.ctl") }, new JsonObject { ["path"] = F("Helper.vi") }).ToJsonString(),
             projectPath: project))!;
 
@@ -116,7 +116,7 @@ public sealed class AddToLibraryFileRouteTests : IDisposable
         var root = Copy();
         var cls = Path.Combine(root, "C.lvclass");
         await File.WriteAllTextAsync(cls, "<?xml version='1.0' encoding='UTF-8'?>\r\n<LVClass LVVersion=\"26008000\">\r\n</LVClass>");
-        var answer = JsonNode.Parse(await new LibraryTools(null!).AddToLibraryAsync(Path.Combine(root, "Lib", "Lib.lvlib"),
+        var answer = JsonNode.Parse(await new LibraryTools().AddToLibraryAsync(Path.Combine(root, "Lib", "Lib.lvlib"),
             new JsonArray(new JsonObject { ["path"] = cls }).ToJsonString(), projectPath: Path.Combine(root, "P.lvproj"),
             route: "file"))!;
         Assert.Equal("fileRouteRefused", answer["errorKind"]!.GetValue<string>());

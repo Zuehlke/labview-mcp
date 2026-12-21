@@ -1,6 +1,4 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabVIEWMcp.Tests.Support;
 
@@ -45,11 +43,6 @@ internal sealed class PyLabviewStandIn
     public readonly List<string> ComposedVis = [];
     public readonly List<(string Vi, IReadOnlyList<LabViewCom.Input> Inputs, IReadOnlyList<string> Names)> RunCalls = [];
 
-    /// <summary>
-    /// A connection to NO service, for the tools' constructors until they take none: port 1, where
-    /// nothing listens, so a call that still reached NI's route would fail rather than pass.
-    /// </summary>
-    public static LvaiConnection NoService() => new(NullLogger<LvaiConnection>.Instance, 1);
 
     public static PyLabviewStandIn Use()
     {

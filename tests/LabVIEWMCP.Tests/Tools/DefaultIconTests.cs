@@ -65,10 +65,10 @@ public sealed class DefaultIconTests : IDisposable
         var vi = Path.Combine(_dir, "Write Sample.vi");
         File.WriteAllText(vi, "");
         (string, string?, string?)? seen = null;
-        DefaultIcon.Apply = (_, a, b, c, _, _, _) => { seen = (a, b, c); return Task.FromResult("""{"ok":true}"""); };
+        DefaultIcon.Apply = (_, a, b, c, _, _) => { seen = (a, b, c); return Task.FromResult("""{"ok":true}"""); };
 
-        var step = await DefaultIcon.ApplyAsync(null!, vi, null, DefaultIcon.Kind.ClassMember,
-                                                Path.Combine(_dir, "TDMS Logger.lvclass"), null, 10, default);
+        var step = await DefaultIcon.ApplyAsync(vi, null, DefaultIcon.Kind.ClassMember,
+                                                Path.Combine(_dir, "TDMS Logger.lvclass"), 10, default);
 
         Assert.True(step["ok"]!.GetValue<bool>());
         Assert.True(step["derived"]!.GetValue<bool>());
@@ -81,9 +81,9 @@ public sealed class DefaultIconTests : IDisposable
         var vi = Path.Combine(_dir, "Main.vi");
         File.WriteAllText(vi, "");
         var called = false;
-        DefaultIcon.Apply = (_, _, _, _, _, _, _) => { called = true; return Task.FromResult("""{"ok":true}"""); };
+        DefaultIcon.Apply = (_, _, _, _, _, _) => { called = true; return Task.FromResult("""{"ok":true}"""); };
 
-        var step = await DefaultIcon.ApplyAsync(null!, vi, "none", DefaultIcon.Kind.Plain, null, null, 10, default);
+        var step = await DefaultIcon.ApplyAsync(vi, "none", DefaultIcon.Kind.Plain, null, 10, default);
 
         Assert.False(called);
         Assert.NotNull(step["skipped"]);
@@ -94,9 +94,9 @@ public sealed class DefaultIconTests : IDisposable
     {
         var vi = Path.Combine(_dir, "Main.vi");
         File.WriteAllText(vi, "");
-        DefaultIcon.Apply = (_, _, _, _, _, _, _) => throw new InvalidOperationException("LabVIEW gone");
+        DefaultIcon.Apply = (_, _, _, _, _, _) => throw new InvalidOperationException("LabVIEW gone");
 
-        var step = await DefaultIcon.ApplyAsync(null!, vi, null, DefaultIcon.Kind.Plain, null, null, 10, default);
+        var step = await DefaultIcon.ApplyAsync(vi, null, DefaultIcon.Kind.Plain, null, 10, default);
 
         Assert.False(step["ok"]!.GetValue<bool>());
         Assert.Contains("NOT SET", step["note"]!.GetValue<string>());

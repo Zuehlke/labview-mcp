@@ -10,6 +10,7 @@ namespace LabVIEWMcp.Tests.Tools;
 /// The five findings of the third TypedefAfterGDevCon build (docs/cold-build-typedef-gdevcon.md §7),
 /// offline: a typedef field in lvai_create_class, a bare subVI name in lvai_coercion_dots, field
 /// defaults in lvai_describe_class, lvai_set_constant, and the icon answer. Each with a control.
+/// The icon answer's test went with NI's run helper it judged (2026-12-21, docs/grpc-removal-plan.md).
 /// </summary>
 public sealed class TypedefBuild3FindingsTests
 {
@@ -165,25 +166,5 @@ public sealed class TypedefBuild3FindingsTests
         Assert.True(ConstantTools.Same("Digital", "2.5", "2.50"));
         Assert.True(ConstantTools.Same("Boolean", "true", "1"));
         Assert.False(ConstantTools.Same("String", "CH9", "ch9"));   // control: a string is exact
-    }
-
-    // ------------------------------------------------------------------ 5. the icon answer
-
-    [Fact]
-    public void AVerifiedIconIsOkWithTheRunnersCodeKeptAside()
-    {
-        var verified = JsonNode.Parse(IconTools.Verdict(
-            """{"errorCode":91,"errorMessage":"Error 91 occurred"}""", verified: true))!;
-        Assert.True(verified["ok"]!.GetValue<bool>());
-        Assert.Equal(0, verified["errorCode"]!.GetValue<int>());
-        // the known 91 is dropped since the fourth build (TypedefBuild4FindingsTests)
-        Assert.Null(verified["runnerErrorCode"]);
-
-        // control: an unverified run keeps LabVIEW's code where it was, and is not ok
-        var failed = JsonNode.Parse(IconTools.Verdict(
-            """{"errorCode":91,"errorMessage":"x"}""", verified: false))!;
-        Assert.False(failed["ok"]!.GetValue<bool>());
-        Assert.Equal(91, failed["errorCode"]!.GetValue<int>());
-        Assert.Null(failed["runnerErrorCode"]);
     }
 }

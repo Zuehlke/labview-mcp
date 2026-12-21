@@ -4,9 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -30,7 +28,7 @@ namespace LabVIEWMcp.Tools;
 /// template no longer has the six `%s` slots measured here is refused rather than guessed at.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhTemplateTools(LvaiConnection connection)
+internal sealed class DqmhTemplateTools
 {
     private const string TemplateDir = @"project\Delacor\DQMH\_DQMH Create Module Template\";
     internal const string FoldersVi = TemplateDir + "Template Folders--constant.vi";
@@ -64,9 +62,8 @@ internal sealed class DqmhTemplateTools(LvaiConnection connection)
         [Description("DQMH 7.x: save path relative to the project; empty or absolute = 'Libraries'")]
         string relativeSavePath = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(DqmhTools.BackendDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(backend, "lvai_dqmh_create_module_template", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_create_module_template", async () =>
         {
             if (string.IsNullOrWhiteSpace(libraryPath))
                 return Json.Error("badArguments", "libraryPath is required.");
@@ -93,7 +90,7 @@ internal sealed class DqmhTemplateTools(LvaiConnection connection)
                     new { lookedFor = new[] { FoldersVi, CoreVi, TypeInfoVi } });
 
             var stopwatch = Stopwatch.StartNew();
-            var dqmh = new DqmhTools(connection);
+            var dqmh = new DqmhTools();
 
             // ---- 1. Delacor's own folders and metadata text ------------------------------------
             var (folders, foldersError) = await dqmh.RunViDetailedAsync(scripts, paths[0], new(),
@@ -107,7 +104,7 @@ internal sealed class DqmhTemplateTools(LvaiConnection connection)
 
             // our reader reads Delacor's locked Create Template Core.vi too, the constant included
             // in the same escaped spelling - measured 2026-10-13
-            var (exported, exportErrorCode, exportMessage) = await new DqmhHeadless(connection)
+            var (exported, exportErrorCode, exportMessage) = await new DqmhHeadless()
                 .ExportAsync(paths[1], "dqmh-template", timeoutSeconds, ct);
             var template = exported is null ? null : MetadataTemplate(exported);
             if (template is null)
@@ -165,7 +162,7 @@ internal sealed class DqmhTemplateTools(LvaiConnection connection)
             // A template copies the module AS IT IS: one made from a broken module gives broken
             // modules - measured 2026-10-06, a template of a Heater whose Main.vi carried a loose
             // #CodeNeeded broadcast call produced a Chiller with Main.vi and tester both execState 0.
-            var headless = new DqmhHeadless(connection);
+            var headless = new DqmhHeadless();
             var mainVi = Path.Combine(moduleFolder, "Main.vi");
             var sourceMainExec = File.Exists(mainVi) ? await headless.ExecStateAsync(mainVi, timeoutSeconds, ct) : null;
             var sourceTesterExec = await headless.ExecStateAsync(tester, timeoutSeconds, ct);

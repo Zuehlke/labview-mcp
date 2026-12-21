@@ -129,7 +129,7 @@ public sealed class SwapVerificationTests : IDisposable
             ["constants"] = JsonNode.Parse(ConstantSwaps),
         })]);
         var exports = 0;
-        var tools = new SwapTools(null!,
+        var tools = new SwapTools(
             (_, _, _, _) => Task.FromResult(ExportReply(++exports switch
             {
                 1 or 3 => BeforeXml,
@@ -138,7 +138,7 @@ public sealed class SwapVerificationTests : IDisposable
             }).ToJsonString()),
             (_, _, _, _) => Task.FromResult(SavedSwap));
         var answer = JsonNode.Parse(await tools.SwapSubVisAsync(editsJson: edits.ToJsonString(),
-            helperViPath: helperVi, helperAixmlPath: helperXml, backend: AixmlBackend.PyLabview,
+            helperViPath: helperVi, helperAixmlPath: helperXml,
             cleanUpDiagram: false, removeBadWires: false))!.AsObject();
 
         Assert.False(answer["ok"]!.GetValue<bool>());
@@ -180,14 +180,14 @@ public sealed class SwapVerificationTests : IDisposable
         var (helperVi, helperXml) = WriteHelperFiles();
 
         var exports = 0;
-        var tools = new SwapTools(null!,
+        var tools = new SwapTools(
             (_, _, _, token) => ++exports == 1
                 ? Task.FromResult(ExportReply(BeforeXml).ToJsonString())
                 : exportAfter(token),
             (_, _, _, _) => Task.FromResult(SavedSwap));
         var answer = await tools.SwapSubVisAsync(vi, NodeSwaps, ConstantSwaps, verify: verify,
             helperViPath: helperVi, helperAixmlPath: helperXml, ct: ct,
-            backend: AixmlBackend.PyLabview, cleanUpDiagram: false, removeBadWires: false);
+            cleanUpDiagram: false, removeBadWires: false);
         Assert.Equal(verify ? 2 : 0, exports);
         return JsonNode.Parse(answer)!.AsObject();
     }

@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -19,7 +17,7 @@ namespace LabVIEWMcp.Tools;
 /// LabVIEW or NI made first. Full argument in experiments/pylabview/FINDINGS.md section 5.
 /// </summary>
 [McpServerToolType]
-internal sealed class PyLabviewTools(LvaiConnection connection)
+internal sealed class PyLabviewTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
@@ -33,15 +31,13 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
 
     [McpServerTool(Name = "pylv_status", ReadOnly = true, Title = "pylabview bundle status")]
     [Description("""
-        Status, START HERE - the first call of every LabVIEW task on the pylabview backend (the
-        default). Needs NO running LabVIEW, no NI service and no Python installation. Reports the
+        Status, START HERE - the first call of every LabVIEW task. Needs NO running LabVIEW, no NI service and no Python installation. Reports the
         bundled pylabview (directory, Python, pinned commit, name tables), the AIXML backend
         default (`aixmlBackend`), `scriptsDirectory` (absolute path of the shipped helper scripts),
         `serverVersion`, the running LabVIEWs and whether ActiveX may attach (`labview`),
         `labviewHealth` (DWarn events in NI's crash log of the LabVIEW ActiveX reaches - read it
         AFTER a failure, never as a gate; `lastCrash`: the newest Windows crash dump of LabVIEW,
-        exception, faulting module and a known signature - NI's log holds no such crash). NI's gRPC service is NOT asked (`grpcService.probed`
-        false): finding it scans LabVIEW's TCP listeners, which on pylabview is never done.
+        exception, faulting module and a known signature - NI's log holds no such crash).
         `readerPrewarm`: the background read of the examples into the export cache;
         `exportCache`: how many of those examples the cache covers NOW (`state` warm, partial, cold,
         or unknown while the example index is still being built).
@@ -104,12 +100,8 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
             coverage["directory"] = AixmlExportStore.Directory;
             answer["exportCache"] = coverage;
             answer["labview"] = LabViewPicture();
-            // The crash log of the LabVIEW ActiveX attaches to - pylv_status matches it by the gRPC
-            // port, which this backend does not have.
+            // The crash log of the LabVIEW ActiveX attaches to.
             answer["labviewHealth"] = StatusTools.Health(target: StatusTools.NewestRunning());
-            // NI's service is NOT asked here: finding it means probing every TCP listener of
-            // LabVIEW.exe, and those belong to whatever else runs inside LabVIEW (issue #157).
-            answer["grpcService"] = StatusTools.ServiceNotProbed();
             return answer.ToJsonString(Indented);
         }
     }
@@ -284,11 +276,10 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
     [Description("""
         pylabview: decides whether an EXISTING VI can be edited through AIXML or must go through
         pylabview, and says why (`route`, `routeReason`). Call it BEFORE planning an edit. Check A
-        validates the untouched export (a failure means AIXML cannot rebuild it - typically a Call
-        to the VI's own subVIs); check B scans for node families that validate but come back
-        GUTTED (`silentlyUnsupported`). Neither sees a TYPEDEF - an AIXML edit replaces every
-        typedef with a de-linked copy; check with pylv_extract separately. It decides, it does not
-        edit. Needs a running LabVIEW.
+        composes the untouched export (a failure means AIXML cannot rebuild it); check B scans for
+        node families that validate but come back GUTTED (`silentlyUnsupported`). Neither sees a
+        TYPEDEF - an AIXML edit replaces every typedef with a de-linked copy; check with
+        pylv_extract separately. It decides, it does not edit. Needs no running LabVIEW.
         """)]
     public Task<string> RouteAsync(
         [Description("Absolute path to the .vi to assess")] string viPath,
@@ -306,41 +297,34 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
 
             try
             {
-                var export = await connection.InvokeAsync((c, t) =>
-                    c.ConvertVIToAIXMLAsync(new ConvertVIToAIXMLRequest
-                    {
-                        ViPath = viPath,
-                        AiXMLFilePath = exportPath,
-                    }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync,
-                    ct);
-
-                if (export.ErrorCode != 0 || !File.Exists(exportPath))
+                var (exported, exportCode, exportMessage) = await BackendRoute.ExportAsync(
+                    viPath, "route", timeoutSeconds, ct);
+                if (exported is null)
                     return new JsonObject
                     {
                         ["ok"] = true,
                         ["route"] = "pylabview",
                         ["routeReason"] = "The VI could not be exported to AIXML at all " +
-                            $"(errorCode {export.ErrorCode}): {export.ErrorMessage}",
+                            $"(errorCode {exportCode}): {exportMessage}",
                         ["aixmlExported"] = false,
                         ["aixmlRoundTrip"] = false,
                     }.ToJsonString(Indented);
 
-                var aixml = await File.ReadAllTextAsync(exportPath, ct);
+                await File.WriteAllTextAsync(exportPath, exported, ct);
+                var aixml = exported;
                 var silent = PyLabview.ScanSilentlyUnsupported(aixml);
 
-                var symbolic = SymbolicUids.Prepare(exportPath);
-                var validate = await connection.InvokeAsync((c, t) =>
-                    c.ValidateAIXMLAsync(
-                        new ValidateAIXMLRequest { AiXMLFilePath = symbolic.PathForLabview },
-                        deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync,
-                    ct);
-                var message = SymbolicUids.Annotate(validate.ErrorMessage, symbolic.Map);
+                // check A: the composer builds the untouched export into a scratch VI
+                var validate = JsonNode.Parse(await new AixmlTools().ValidateAixmlAsync(
+                    exportPath, timeoutSeconds, ct: ct));
+                var validateCode = validate?["errorCode"]?.GetValue<int>() ?? -1;
+                var message = validate?["errorMessage"]?.GetValue<string>() ?? "";
 
-                var roundTrips = validate.ErrorCode == 0;
+                var roundTrips = validateCode == 0;
                 var reasons = new List<string>();
                 if (!roundTrips)
-                    reasons.Add("check A failed: ValidateAIXML on the untouched export returned " +
-                                $"errorCode {validate.ErrorCode}: {Summarise(message)}");
+                    reasons.Add("check A failed: the composer refused the untouched export with " +
+                                $"errorCode {validateCode}: {Summarise(message)}");
                 foreach (var family in silent)
                     reasons.Add($"check B: the diagram contains a {family}, which validates and " +
                                 "then loses its configuration on regeneration");
@@ -362,7 +346,7 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
                     ["aixmlExported"] = true,
                     ["aixmlRoundTrip"] = roundTrips,
                     ["silentlyUnsupported"] = silentJson,
-                    ["validateErrorCode"] = validate.ErrorCode,
+                    ["validateErrorCode"] = validateCode,
                     ["validateErrorMessage"] = message,
                     ["exportBytes"] = aixml.Length,
                     ["note"] = route == "pylabview"

@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -76,10 +75,11 @@ public class NativeArrayInputTests
     [Fact]
     public async Task The_run_tool_answers_badArguments()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var answer = await new RunTools(server.Connection).RunViAndReadValuesAsync(
-            server.TempPath("Any.vi"), """{"e":{"a":1}}""", backend: "pylabview");
+        var lv = PyLabviewStandIn.Use();
+        var answer = await new RunTools().RunViAndReadValuesAsync(
+            Path.Combine(Path.GetTempPath(), "Any.vi"), """{"e":{"a":1}}""");
         Assert.Equal("badArguments", Res.Str(answer, "errorKind"));
+        Assert.Equal(0, lv.Runs);
     }
 
     /// <summary>Signals take numbers and booleans as before; a text element would keep its JSON quotes.</summary>

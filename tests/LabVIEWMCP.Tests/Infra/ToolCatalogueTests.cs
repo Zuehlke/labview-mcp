@@ -1,8 +1,6 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 using Xunit;
 
@@ -38,8 +36,6 @@ public class ToolCatalogueTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(provider => new LvaiConnection(
-            provider.GetRequiredService<ILogger<LvaiConnection>>(), 1));
 
         services
             .AddMcpServer()

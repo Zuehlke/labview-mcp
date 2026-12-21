@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -51,13 +50,13 @@ public sealed class PylabviewTypedControlRefnumTests
     public async Task A_strictly_typed_control_refnum_composes_and_reads_back_unchanged(string refType)
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("typedref.xml");
-        var vi = server.TempPath("typedref.vi");
+        using var tree = new TempTree("pylv-typedref");
+        var xml = tree.PathOf("typedref.xml");
+        var vi = tree.PathOf("typedref.vi");
         await File.WriteAllTextAsync(xml, Probe(refType));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var read = await ReadAsync(vi);
@@ -69,12 +68,12 @@ public sealed class PylabviewTypedControlRefnumTests
     public async Task An_unknown_class_is_refused_by_name()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("typedref-bad.xml");
+        using var tree = new TempTree("pylv-typedref");
+        var xml = tree.PathOf("typedref-bad.xml");
         await File.WriteAllTextAsync(xml, Probe("ref{LV.NoSuchClass}{double}"));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("typedref-bad.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("typedref-bad.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("LV.NoSuchClass", Res.Str(composed, "errorMessage"));

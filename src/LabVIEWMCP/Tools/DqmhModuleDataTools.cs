@@ -4,7 +4,6 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -23,7 +22,7 @@ namespace LabVIEWMcp.Tools;
 /// (duplicate TRUE) in the project's application instance; the .ctl and Main.vi are saved.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhModuleDataTools(LvaiConnection connection)
+internal sealed class DqmhModuleDataTools
 {
     private const string Helper = "lvdqmh_add_module_data_fields";
     internal const string DataClusterFile = "Module Data--cluster.ctl";
@@ -45,9 +44,8 @@ internal sealed class DqmhModuleDataTools(LvaiConnection connection)
             """)] string fieldsJson,
         [Description("Report what would be added and change nothing")] bool dryRun = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(DqmhTools.BackendDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(backend, "lvai_dqmh_add_module_data", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_add_module_data", async () =>
         {
             var (fields, refusal) = ParseFields(fieldsJson);
             if (refusal is not null) return Json.Error("badArguments", refusal);
@@ -57,7 +55,7 @@ internal sealed class DqmhModuleDataTools(LvaiConnection connection)
             var stopwatch = Stopwatch.StartNew();
             var steps = new JsonArray();
             var (active, activeNote, projectPath) =
-                await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+                await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (active is not true || string.IsNullOrEmpty(projectPath))
                 return Json.Error("noActiveProject",
                     "No project is active. Open the module's project with lvai_open_file " +
@@ -73,7 +71,7 @@ internal sealed class DqmhModuleDataTools(LvaiConnection connection)
                 return Json.Error("fileNotFound",
                     $"No {DataClusterFile} in {folder} - the module's data cluster is not where DQMH puts it.");
 
-            var headless = new DqmhHeadless(connection);
+            var headless = new DqmhHeadless();
             var (mainAixml, _, exportMessage) = await headless.ExportAsync(mainVi, "dqmh-main", timeoutSeconds, ct);
             var dataType = mainAixml is null ? null : DqmhFrameTools.ModuleDataType(mainAixml);
             if (dataType is null)
@@ -102,7 +100,7 @@ internal sealed class DqmhModuleDataTools(LvaiConnection connection)
             var donorXml = Path.Combine(work, "fields.xml");
             var donorVi = Path.Combine(work, donorName);
             await File.WriteAllTextAsync(donorXml, FieldDonorAixml(donorName, fields), ct);
-            if (await BackendRoute.ConvertAsync(connection, donorXml, donorVi, timeoutSeconds, ct) is { } donorProblem)
+            if (await BackendRoute.ConvertAsync(donorXml, donorVi, timeoutSeconds, ct) is { } donorProblem)
                 return Json.Error("donorRefused",
                     "The fields could not be put on a donor VI, so a `type` is the likely fault: " + donorProblem,
                     detail);
@@ -111,7 +109,7 @@ internal sealed class DqmhModuleDataTools(LvaiConnection connection)
                     timeoutSeconds, ct) is { } wrapperError)
                 return wrapperError;
             var mainBefore = await headless.ExecStateAsync(mainVi, timeoutSeconds, ct);
-            var (run, runError) = await new DqmhTools(connection).RunDetailedAsync(scripts, Helper, new()
+            var (run, runError) = await new DqmhTools().RunDetailedAsync(scripts, Helper, new()
             {
                 ["Ctl Path"] = ctl,
                 ["Donor VI Path"] = donorVi,

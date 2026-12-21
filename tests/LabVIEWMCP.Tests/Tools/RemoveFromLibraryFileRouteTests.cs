@@ -55,7 +55,7 @@ public sealed class RemoveFromLibraryFileRouteTests : IDisposable
     private async Task<List<string>> Facts(string file)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(file, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(file, dir, annotate: false, 120, default))!;
         var main = XElement.Load(answer["mainXml"]!.GetValue<string>());
         var facts = new List<string>();
         foreach (var lib in main.Elements("LIBN").Elements("Section").Elements("Library"))
@@ -83,7 +83,7 @@ public sealed class RemoveFromLibraryFileRouteTests : IDisposable
         var untouched = new[] { "Helper.vi", "Mode.ctl", "Use.vi" }.ToDictionary(n => n, n => File.ReadAllBytes(F(n)));
         var version = SaveVersions.Of(F("Inner.vi"));
 
-        var answer = JsonNode.Parse(await new LibraryTools(null!).RemoveFromLibraryAsync(
+        var answer = JsonNode.Parse(await new LibraryTools().RemoveFromLibraryAsync(
             library, F("Inner.vi"), Path.Combine(root, "P.lvproj"), keepInProject: false))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -99,7 +99,7 @@ public sealed class RemoveFromLibraryFileRouteTests : IDisposable
     public async Task A_called_VI_is_still_refused_before_any_route()
     {
         var root = Copy();
-        var answer = JsonNode.Parse(await new LibraryTools(null!).RemoveFromLibraryAsync(
+        var answer = JsonNode.Parse(await new LibraryTools().RemoveFromLibraryAsync(
             Path.Combine(root, "Lib", "Lib.lvlib"), Path.Combine(root, "Helper.vi"), Path.Combine(root, "P.lvproj")))!;
         Assert.Equal("hasCallers", answer["errorKind"]!.GetValue<string>());
     }

@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -48,7 +47,7 @@ namespace LabVIEWMcp.Tools;
 /// evidence for every claim above.
 /// </summary>
 [McpServerToolType]
-internal sealed class LUnitTools(LvaiConnection connection)
+internal sealed class LUnitTools
 {
     /// <summary>The retype-and-add-member helper's AIXML source inside the scripts folder.</summary>
     internal const string AddMethodHelperFileName = "lvlu_add_test_method.xml";
@@ -107,13 +106,12 @@ internal sealed class LUnitTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("Lay out each verified test method's diagram (lvai_layout_diagram's engine) and save it; never gates `ok`.")]
         bool cleanUpDiagram = true,
         [Description(ComposerSearch.SearchDirsDescription + " projectPath's folders are searched as well.")]
         string? searchDirs = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_lunit_add_test_method", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_lunit_add_test_method", async () =>
         {
             // THE PROJECT'S FOLDERS ARE SEARCHED FOR CALL TARGETS: a test method in tests\drv            // calling `drv.lvlib:Initialize.vi` from src\drv\ was refused for every method, "no
             // drv.lvlib in the installation or near the caller", with the library loaded and
@@ -200,7 +198,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
             var helperGenerated = false;
             if (regenerateHelper || HelperCache.NeedsRebuild(aixmlSource, helperVi))
             {
-                var built = await new BulkTools(connection).GenerateViAsync(
+                var built = await new BulkTools().GenerateViAsync(
                     aixmlSource, helperVi, openVI: false, measurePane: false, panePattern: null,
                     timeoutSeconds, ct: ct, measureDiagram: false);
                 prologue.Add(new JsonObject { ["step"] = "helper", ["answer"] = Read(built) });
@@ -230,7 +228,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
 
             if (projectPath is not null)
             {
-                var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+                var closed = await new CloseTools().CloseActiveProjectAsync(
                     helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
@@ -283,7 +281,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                     Directory.CreateDirectory(viFolder);
 
                 // 1. Convert, deliberately WITHOUT validating - see the class comment.
-                var convert = await new AixmlTools(connection).ConvertAixmlToViAsync(
+                var convert = await new AixmlTools().ConvertAixmlToViAsync(
                     method.Aixml, viPath, openVI: false, timeoutSeconds, checkExecutable: false, ct: ct);
                 perMethod.Add(new JsonObject
                 {
@@ -301,7 +299,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                 // 2. The pane PATTERN. No terminal moves, so no caller changes. closeProject is
                 //    false because this phase has already closed it once, and closing per method
                 //    would reopen the adoption window.
-                var pane = await new BulkTools(connection).PyApplyAsync(
+                var pane = await new BulkTools().PyApplyAsync(
                     viPath,
                     new JsonArray { new JsonObject { ["op"] = "conpane", ["pattern"] = panePattern } }
                         .ToJsonString(),
@@ -327,7 +325,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
             // class beside the one the project holds - or answers Error 1055.
             if (projectPath is not null && ready.Count > 0)
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
+                var opened = await new ActionTools().OpenFileAsync(
                     viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
                     projectName: Path.GetFileName(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
@@ -375,7 +373,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                     ["vi name in memory"] = Path.GetFileName(viPath),
                     ["member exists"] = memberExists ? "1" : "0",
                 };
-                var member = await new RunTools(connection).RunViAndReadValuesAsync(
+                var member = await new RunTools().RunViAndReadValuesAsync(
                     helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                     helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
                 perMethod.Add(new JsonObject
@@ -415,7 +413,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                     var exportPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
                         $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.lunit-verify.xml");
                     Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
-                    var exported = await new AixmlTools(connection).ConvertViToAixmlAsync(
+                    var exported = await new AixmlTools().ConvertViToAixmlAsync(
                         viPath, exportPath, returnContent: true, maxContentChars: 0, timeoutSeconds,
                         refresh: true, ct: ct);
                     perMethod.Add(new JsonObject
@@ -445,8 +443,8 @@ internal sealed class LUnitTools(LvaiConnection connection)
                         Scalar(values, "member already existed") == "1";
 
                 if (verifiedOk && cleanUpDiagram)
-                    perMethod.Add(await new DiagramCleanup(connection).RunAsync(
-                        viPath, BackendRoute.Current, timeoutSeconds, ct));
+                    perMethod.Add(await new DiagramCleanup().RunAsync(
+                        viPath, timeoutSeconds, ct));
 
                 if (verifiedOk) added++;
                 else stoppedAt ??= "verify";
@@ -563,7 +561,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                       "will block every VI it owns with Error 1003. Repair it by opening the " +
                       "project in the IDE and answering the \"update the VI to be part of the " +
                       "library\" dialog with Update, once per VI - dismiss it promptly, a modal " +
-                      "stops the whole gRPC service."
+                      "stops every scripted call."
                     : standInsLeft > 0
                         ? $"{standInsLeft} connector-pane terminal(s) still read type=\"path\", so " +
                           "a Replace did not land on them."
@@ -633,9 +631,8 @@ internal sealed class LUnitTools(LvaiConnection connection)
         [Description("Where the test method .vi files go (named in the returned methodsJson); defaults to testClassPath's folder.")]
         string? testMethodDirectory = null,
         [Description("Local budget in seconds, per placeholder")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_lunit_scaffold_class_tests", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_lunit_scaffold_class_tests", async () =>
         {
             if (!File.Exists(classPath))
                 return Json.Error("badArguments", $"No file at classPath '{classPath}'.");
@@ -688,7 +685,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
             var steps = new JsonArray();
             var fields = new List<LUnitScaffold.Field>();
             var folder = Path.GetDirectoryName(Path.GetFullPath(classPath))!;
-            var placeholders = new PlaceholderTools(connection);
+            var placeholders = new PlaceholderTools();
 
             foreach (var field in fieldNames)
             {
@@ -975,9 +972,8 @@ internal sealed class LUnitTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_run_lunit_tests", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_run_lunit_tests", async () =>
         {
             if (!File.Exists(testPath))
                 return Json.Error("badArguments", $"No file at testPath '{testPath}'.");
@@ -1016,7 +1012,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
             var helperGenerated = false;
             if (regenerateHelper || HelperCache.NeedsRebuild(aixmlSource, helperVi))
             {
-                var built = await new BulkTools(connection).GenerateViAsync(
+                var built = await new BulkTools().GenerateViAsync(
                     aixmlSource, helperVi, openVI: false, measurePane: false, panePattern: null,
                     timeoutSeconds, ct: ct, measureDiagram: false);
                 steps.Add(new JsonObject { ["step"] = "helper", ["answer"] = Read(built) });
@@ -1043,7 +1039,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
                 ["parallel"] = parallel ? "true" : "false",
             };
             CallProgress.Stage("LUnit runs the suite (one LabVIEW call; no count inside it)");
-            var run = await new RunTools(connection).RunViAndReadValuesAsync(
+            var run = await new RunTools().RunViAndReadValuesAsync(
                 helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                 helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "run", ["answer"] = Read(run) });

@@ -127,7 +127,7 @@ public sealed class BatchAndHealthTests
 
     // ================================================================== lvai_swap_subvis batching
 
-    private static readonly SwapTools Swap = new(null!);
+    private static readonly SwapTools Swap = new();
 
     [Theory]
     [InlineData("not json")]
@@ -156,7 +156,7 @@ public sealed class BatchAndHealthTests
 
     // ================================================================== lvai_placeholder_subvi
 
-    private static readonly PlaceholderTools Placeholders = new(null!);
+    private static readonly PlaceholderTools Placeholders = new();
 
     [Fact]
     public async Task AnEmptyPathListIsRefused()

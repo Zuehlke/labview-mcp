@@ -1,5 +1,4 @@
 using LabVIEWMcp.Cli;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,8 +53,6 @@ if (CommandLine.UnknownFlags(args) is { Count: > 0 } unknownFlags)
     return 2;
 }
 
-var portOverride = CommandLine.IntArg(args, "--port");
-
 // BEFORE anything that might write a LabVIEW file. Accepts the year or the stamp - see
 // LabViewVersionStamp.ParseOverride - and a value that is neither is refused here rather than
 // ignored, because a typo that silently falls back to auto-detection is how you get a file
@@ -72,41 +69,28 @@ if (CommandLine.StringArg(args, "--lvversion") is { Length: > 0 } wantedVersion)
     LabViewVersionStamp.SetOverride(release);
 }
 
-// Refused here rather than at the first tool call, for the same reason as --lvversion above: a
-// misspelt backend that quietly fell back to grpc would answer a question nobody asked.
-if (CommandLine.StringArg(args, AixmlBackend.Flag) is { Length: > 0 } wantedBackend)
-{
-    if (AixmlBackend.NormaliseSetting(wantedBackend) is not { } backendName)
-    {
-        Console.Error.WriteLine(
-            $"{AixmlBackend.Flag} '{wantedBackend}' is not one of: {string.Join(", ", AixmlBackend.SettingNames)}.");
-        return 2;
-    }
-    AixmlBackend.SetFromCommandLine(backendName);
-}
-
-// Said once at start, not only at the first refused call: a server configured for NI's service
-// that the settings file does not permit refuses every call that would reach it (GrpcGate).
-if (!GrpcGate.Enabled &&
-    (AixmlBackend.ServerDefault().Name == AixmlBackend.Grpc || CommandLine.IntArg(args, "--port") is not null))
-    Console.Error.WriteLine($"warning: {GrpcGate.Message}");
+// NI's gRPC service was removed on 2026-12-21: a flag or variable that still names a backend starts
+// the server all the same, and one naming grpc is reported once here (AixmlBackend.RetiredSettingNote).
+if (AixmlBackend.RetiredSettingNote(CommandLine.StringArg(args, AixmlBackend.Flag),
+                                    Environment.GetEnvironmentVariable(AixmlBackend.Variable)) is { } retiredBackend)
+    Console.Error.WriteLine($"warning: {retiredBackend}");
 
 // The settings file no longer chooses the backend (2026-11-17): drop the retired keys from an old
 // file, keeping labviewExe/labviewPref, and delete a file left empty. The old one stays as .bak.
 switch (ServerSettings.RemoveRetiredKeys())
 {
     case ServerSettings.Cleanup.Rewritten:
-        Console.Error.WriteLine($"info: {ServerSettings.FilePath}: removed the retired aixmlBackend/setDefaultDone " +
+        Console.Error.WriteLine($"info: {ServerSettings.FilePath}: removed the retired aixmlBackend/setDefaultDone/gRPC_enabled " +
                                 "entries; the previous file is settings.json.bak.");
         break;
     case ServerSettings.Cleanup.Deleted:
-        Console.Error.WriteLine($"info: {ServerSettings.FilePath}: held only the retired aixmlBackend/setDefaultDone " +
+        Console.Error.WriteLine($"info: {ServerSettings.FilePath}: held only the retired aixmlBackend/setDefaultDone/gRPC_enabled " +
                                 "entries and was deleted; the previous file is settings.json.bak.");
         break;
 }
 
 if (CommandLine.HasFlag(args, "--call"))
-    return await CallTool.RunAsync(portOverride, CommandLine.StringArg(args, "--call"),
+    return await CallTool.RunAsync(CommandLine.StringArg(args, "--call"),
         CommandLine.StringArg(args, "--args"));
 
 if (CommandLine.HasFlag(args, "--tools"))
@@ -117,14 +101,6 @@ if (CommandLine.HasFlag(args, "--describe-tool"))
 
 if (CommandLine.HasFlag(args, "--brief"))
     return CallTool.Brief();
-
-if (CommandLine.HasFlag(args, "--validate"))
-    return await Validate.RunAsync(portOverride, CommandLine.StringArg(args, "--validate"),
-        CommandLine.IntArg(args, "--timeout") ?? 120);
-
-if (CommandLine.HasFlag(args, "--diagram"))
-    return await Diagram.RunAsync(portOverride, CommandLine.StringArg(args, "--diagram"),
-        CommandLine.StringArg(args, "--out"));
 
 if (CommandLine.HasFlag(args, "--examples"))
     return Examples.Run(CommandLine.StringArg(args, "--examples"),
@@ -138,23 +114,17 @@ if (CommandLine.HasFlag(args, "--palette"))
         CommandLine.HasFlag(args, "--refresh"));
 
 if (CommandLine.HasFlag(args, "--pane"))
-    return await Panes.RunOneAsync(portOverride, CommandLine.StringArg(args, "--pane"));
+    return await Panes.RunOneAsync(CommandLine.StringArg(args, "--pane"));
 
 if (CommandLine.HasFlag(args, "--panes"))
     return Panes.Run(CommandLine.StringArg(args, "--panes"), CommandLine.StringArg(args, "--out"));
 
-if (CommandLine.HasFlag(args, "--corpus"))
-    return await Corpus.RunAsync(portOverride, CommandLine.StringArg(args, "--corpus"),
-        CommandLine.StringArg(args, "--out"), CommandLine.IntArg(args, "--limit"),
-        CommandLine.IntArg(args, "--timeout") ?? 90, CommandLine.StringArg(args, "--skip"),
-        CommandLine.IntArg(args, "--restart-every") ?? 40);
-
 if (CommandLine.StringArg(args, "--finish-project") is { Length: > 0 } finishProject)
-    return await Classes.FinishProjectAsync(portOverride, finishProject,
+    return await Classes.FinishProjectAsync(finishProject,
         CommandLine.IntArg(args, "--timeout") ?? 420);
 
 if (CommandLine.HasFlag(args, "--ensure-labview"))
-    return await EnsureLabView.RunAsync(portOverride, CommandLine.IntArg(args, "--timeout") ?? 300,
+    return await EnsureLabView.RunAsync(CommandLine.IntArg(args, "--timeout") ?? 300,
         CommandLine.HasFlag(args, "--keep-autosave"));
 
 if (CommandLine.HasFlag(args, "--pylv-status"))
@@ -165,13 +135,13 @@ if (CommandLine.HasFlag(args, "--pylv-extract"))
         CommandLine.StringArg(args, "--out"), !CommandLine.HasFlag(args, "--no-annotate"));
 
 if (CommandLine.HasFlag(args, "--create-class"))
-    return await Classes.CreateAsync(portOverride, CommandLine.StringArg(args, "--create-class"),
+    return await Classes.CreateAsync(CommandLine.StringArg(args, "--create-class"),
         CommandLine.StringArg(args, "--out"), CommandLine.StringArg(args, "--fields"),
         CommandLine.StringArg(args, "--parent"), CommandLine.StringArg(args, "--project"),
         CommandLine.IntArg(args, "--timeout") ?? 180);
 
 if (CommandLine.HasFlag(args, "--create-accessors"))
-    return await Classes.CreateAccessorsAsync(portOverride,
+    return await Classes.CreateAccessorsAsync(
         CommandLine.StringArg(args, "--create-accessors"),
         CommandLine.HasFlag(args, "--static"), CommandLine.StringArg(args, "--access"),
         CommandLine.HasFlag(args, "--no-tidy"), CommandLine.StringArg(args, "--project"),
@@ -188,9 +158,6 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Logging.SetMinimumLevel(LogLevel.Information);
-
-builder.Services.AddSingleton(serviceProvider => new LvaiConnection(
-    serviceProvider.GetRequiredService<ILogger<LvaiConnection>>(), portOverride));
 
 builder.Services
     // Server info AND the orchestrator brief as MCP `instructions`: the only text that reaches a

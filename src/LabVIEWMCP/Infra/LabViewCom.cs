@@ -420,7 +420,7 @@ internal static class LabViewCom
     public static IReadOnlySet<int> RunningPids()
     {
         var ids = new HashSet<int>();
-        foreach (var p in global::LabVIEWMcp.Grpc.LabViewLocator.RunningInstances())
+        foreach (var p in global::LabVIEWMcp.Infra.LabViewLocator.RunningInstances())
         {
             try { ids.Add(p.Id); }
             catch (InvalidOperationException) { }
@@ -922,7 +922,7 @@ internal static class LabViewCom
                     if (!OperatingSystem.IsWindows()) continue;
                     var exe = process.MainModule?.FileName;
                     var folder = Path.GetFileName(Path.GetDirectoryName(exe ?? "") ?? "");
-                    if (!global::LabVIEWMcp.Grpc.LabViewLocator.TryParseRelease(folder, out var release)) continue;
+                    if (!global::LabVIEWMcp.Infra.LabViewLocator.TryParseRelease(folder, out var release)) continue;
                     var bits = !Environment.Is64BitOperatingSystem
                         ? 32
                         : IsWow64Process(process.Handle, out var wow64) ? (wow64 ? 32 : 64) : 0;

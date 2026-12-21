@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -27,7 +26,7 @@ namespace LabVIEWMcp.Tools;
 /// through lvai_add_to_library, which opens the project again.
 /// </summary>
 [McpServerToolType]
-internal sealed class LibraryCreateTools(LvaiConnection connection)
+internal sealed class LibraryCreateTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
     internal const string HelperAixmlFileName = "lvai_create_library.xml";
@@ -59,10 +58,9 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             """)]
         string? itemsJson = null,
         [Description("Local budget in seconds, per LabVIEW step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description(CreateRouteDescription)] string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_create_library", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_library", async () =>
         {
             // ---- everything that needs no LabVIEW, first ----
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
@@ -115,14 +113,15 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
 
             var steps = new JsonArray();
             var helperVi = Path.Combine(AixmlBackend.HelperFolder(), "lvai_create_library.vi");
-            var (builtVi, failure, _) = await BackendRoute.HelperAsync(aixml, helperVi, false,
-                () => BackendRoute.ConvertAsync(connection, aixml, helperVi, timeoutSeconds, ct),
-                timeoutSeconds, ct);
-            if (failure is not null)
-                return Json.Error("helperNotBuilt", failure, new { helperViPath = helperVi });
+            string builtVi;
+            try { builtVi = await BackendRoute.HelperAsync(aixml, helperVi, timeoutSeconds, ct); }
+            catch (BackendRoute.RouteException e)
+            {
+                return Json.Error("helperNotBuilt", e.Message, new { helperViPath = helperVi });
+            }
 
             // ---- 1. project open and active ----
-            var opened = await new ActionTools(connection).OpenFileAsync(
+            var opened = await new ActionTools().OpenFileAsync(
                 viPath: null, viName: null, projectPath: project, projectName: Path.GetFileName(project),
                 checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
@@ -133,7 +132,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
 
             // ---- 2. Library.Create + Save ----
             var inputs = new JsonObject { ["library path"] = library };
-            var run = await new RunTools(connection).RunViAndReadValuesAsync(
+            var run = await new RunTools().RunViAndReadValuesAsync(
                 builtVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                 helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "createLibrary", ["answer"] = Read(run) });
@@ -151,16 +150,15 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             JsonNode? described = null;
             if (description is { Length: > 0 })
             {
-                var set = await new OwnerDescriptionTools(connection).SetClassDescriptionAsync(
-                    library, description, projectPath: null, checkUnsaved: false, timeoutSeconds,
-                    backend: BackendRoute.Current, ct: ct);
+                var set = await new OwnerDescriptionTools().SetClassDescriptionAsync(
+                    library, description, projectPath: null, checkUnsaved: false, timeoutSeconds, ct: ct);
                 described = Read(set);
                 steps.Add(new JsonObject { ["step"] = "setDescription", ["answer"] = described });
             }
 
             // ---- 4. close, then the .lvproj entry as a file edit ----
-            var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-                projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+            var closed = await new CloseTools().CloseActiveProjectAsync(
+                projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = Read(closed) });
             bool entryAdded;
             try
@@ -182,17 +180,16 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             var looseLeft = new JsonArray();
             if (itemsJson is { Length: > 0 })
             {
-                var add = await new LibraryTools(connection).AddToLibraryAsync(
-                    library, itemsJson, folder: null, projectPath: project, timeoutSeconds: timeoutSeconds,
-                    backend: BackendRoute.Current, ct: ct);
+                var add = await new LibraryTools().AddToLibraryAsync(
+                    library, itemsJson, folder: null, projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct);
                 filled = Read(add) as JsonObject;
                 steps.Add(new JsonObject { ["step"] = "addMembers", ["answer"] = filled?.DeepClone() });
 
                 // A member listed on its own belongs through the library now. Close (LabVIEW's
                 // save has been seen to drop those entries itself) and take out any left at
                 // target level; one inside a folder is named, not moved.
-                var close2 = await new CloseTools(connection).CloseActiveProjectAsync(
-                    projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+                var close2 = await new CloseTools().CloseActiveProjectAsync(
+                    projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "closeProjectAfterMembers", ["answer"] = Read(close2) });
                 var loose = (filled?["projectEntriesToRemove"] as JsonArray)?
                     .Select(n => n?.GetValue<string>()).OfType<string>().ToList() ?? [];
@@ -273,7 +270,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         if (LabViewCom.NotReady() is not null) return null;
         if (OpenProjects.WindowOpen(project))
             return $"LabVIEW shows a Project Explorer of '{Path.GetFileName(project)}'";
-        var (active, _, path) = await new ActionTools(connection).ProjectIsActiveAsync(Math.Min(timeoutSeconds, 60), ct);
+        var (active, _, path) = await new ActionTools().ProjectIsActiveAsync(Math.Min(timeoutSeconds, 60), ct);
         return active is true && path is { Length: > 0 } &&
                string.Equals(Path.GetFullPath(path), project, StringComparison.OrdinalIgnoreCase)
             ? $"'{project}' is LabVIEW's active project"
@@ -290,7 +287,6 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         string library, string project, string? description, string? itemsJson, int timeoutSeconds,
         CancellationToken ct)
     {
-        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
         if (await ProjectHeldAsync(project, timeoutSeconds, ct) is { } held)
             return (null, "projectInMemory", held);
 
@@ -298,7 +294,7 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         // running version - LabVIEW 2026 left it out of every library it saved for 25.0 or 20.0.
         var pin = SaveVersions.Pinned(project);
         LabViewVersionStamp.Resolution? running = null;
-        try { running = LabViewVersionStamp.Resolve(PortOf(connection)); }
+        try { running = LabViewVersionStamp.Resolve(); }
         catch (LabViewVersionStamp.UnknownVersionException) { }
         string? stamp = pin is not null ? NewLibraryFile.StampFor(pin) : running?.Stamp;
         if (stamp is null)
@@ -351,16 +347,15 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
         var looseLeft = new JsonArray();
         if (itemsJson is { Length: > 0 })
         {
-            var add = await new LibraryTools(connection).AddToLibraryAsync(
-                library, itemsJson, folder: null, projectPath: project, timeoutSeconds: timeoutSeconds,
-                backend: BackendRoute.Current, ct: ct);
+            var add = await new LibraryTools().AddToLibraryAsync(
+                library, itemsJson, folder: null, projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct);
             filled = Read(add) as JsonObject;
             steps.Add(new JsonObject { ["step"] = "addMembers", ["answer"] = filled?.DeepClone() });
             if ((string?)filled?["route"] == OwnerDescriptionTools.LabViewRoute)
             {
                 // LabVIEW's route opened the project: close it before the .lvproj is edited again
-                var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-                    projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+                var closed = await new CloseTools().CloseActiveProjectAsync(
+                    projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "closeProjectAfterMembers", ["answer"] = Read(closed) });
             }
             // The members step's file route drops the members' own entries itself, from any folder
@@ -421,9 +416,6 @@ internal sealed class LibraryCreateTools(LvaiConnection connection)
             answer[key] = value?.DeepClone();
         return (answer.ToJsonString(Indented), null, null);
     }
-
-    /// <summary>The connection's port, or null where there is none (a test's null connection).</summary>
-    private static int? PortOf(LvaiConnection? connection) => connection?.Port;
 
     /// <summary>
     /// The file names of the project entries the members step's FILE route dropped itself

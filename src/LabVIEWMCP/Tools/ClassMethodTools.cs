@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -46,7 +45,7 @@ namespace LabVIEWMcp.Tools;
 /// that check itself and refuses to report <c>ok</c> without it.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassMethodTools(LvaiConnection connection)
+internal sealed class ClassMethodTools
 {
     /// <summary>The retype-membership-dispatch helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperFileName = "lvai_add_class_method.xml";
@@ -292,8 +291,6 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null,
         [Description("Lay out each verified method's diagram (lvai_layout_diagram's engine) and save it; never gates `ok`.")]
         bool cleanUpDiagram = true,
         [Description("Clear each method's BROKEN wires after verification, listed under `badWireCleanup`; a lost connection fails `ok`.")]
@@ -308,8 +305,6 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         [Description("Return every step's full answer for SUCCESSFUL methods too; a failed method always keeps them. Default false.")]
         bool verbose = false)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_add_class_method", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
             if (!File.Exists(lvclassPath))
@@ -372,36 +367,11 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                     $"The helper's AIXML source could not be located ({HelperFileName} in the " +
                     "folder pylv_status reports as scriptsDirectory). Pass helperAixmlPath.");
 
-            var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
-                AixmlBackend.HelperFolder(), "lvai_add_class_method.vi"));
-            Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-            // NOT `!File.Exists` - see Infra/HelperCache. This site kept running the helper
-            // built before the per-terminal class path was added to the AIXML, which is not an
-            // error anywhere: the missing control simply keeps its default.
-            if (choice.Name == AixmlBackend.PyLabview)
-            {
-                // COMPOSED and run over ActiveX: Replace, AddItemFromMemory and the saves work from
-                // LabVIEW's main instance, which is the IDE's own.
-                var (composed, problem) = await ComposedHelpers.EnsureAsync(HelperFileName, timeoutSeconds, ct);
-                if (composed is null) return Json.Error("helperNotComposable", problem!);
-                helperVi = composed;
-            }
-            else if (regenerateHelper || HelperCache.NeedsRebuild(source, helperVi))
-            {
-                var built = await new BulkTools(connection).GenerateViAsync(
-                    source, helperVi, openVI: false, measurePane: false, panePattern: null,
-                    timeoutSeconds, ct: ct, measureDiagram: false);
-                prologue.Add(new JsonObject { ["step"] = "helper", ["answer"] = Read(built) });
-                if (!File.Exists(helperVi))
-                    return Json.Document(new JsonObject
-                    {
-                        ["ok"] = false,
-                        ["failedAtStep"] = "helper",
-                        ["steps"] = prologue,
-                        ["note"] = "The helper could not be generated, so nothing was changed. " +
-                                   "Its AIXML is at " + source + ".",
-                    });
-            }
+            // COMPOSED and run over ActiveX: Replace, AddItemFromMemory and the saves work from
+            // LabVIEW's main instance, which is the IDE's own.
+            _ = (helperViPath, regenerateHelper);   // the helper is composed from HelperFileName
+            var (helperVi, problem) = await ComposedHelpers.EnsureAsync(HelperFileName, timeoutSeconds, ct);
+            if (helperVi is null) return Json.Error("helperNotComposable", problem!);
 
             var results = new JsonArray();
             var perMethodSteps = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase);
@@ -551,8 +521,8 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                 // green. So it runs, and its verdict is CLASSIFIED rather than obeyed.
                 if (validateFirst)
                 {
-                    var check = await new AixmlTools(connection).ValidateAixmlAsync(
-                        aixml, timeoutSeconds, backend: choice.Name, ct: ct);
+                    var check = await new AixmlTools().ValidateAixmlAsync(
+                        aixml, timeoutSeconds, ct: ct);
                     var message = (Read(check) as JsonObject)?["errorMessage"]?
                         .GetValue<string>() ?? "";
                     // A COMPOSER refusal is never the class-wire strictness: the composer does
@@ -645,9 +615,9 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
 
             if (projectPath is { Length: > 0 } && (needsConvert || alreadyListed.Count > 0))
             {
-                var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+                var closed = await new CloseTools().CloseActiveProjectAsync(
                     helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
-                    timeoutSeconds: timeoutSeconds, ct: ct, backend: choice.Name);
+                    timeoutSeconds: timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
                 {
                     ["order"] = ++order,
@@ -745,9 +715,9 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
 
                 if (method.Aixml is { } aixml)
                 {
-                    var convert = await new AixmlTools(connection).ConvertAixmlToViAsync(
+                    var convert = await new AixmlTools().ConvertAixmlToViAsync(
                         aixml, viPath, openVI: false, timeoutSeconds, checkExecutable: false,
-                        backend: choice.Name, ct: ct);
+                        ct: ct);
                     steps.Add(new JsonObject { ["step"] = "convert", ["answer"] = Read(convert) });
                     if (Code(convert) != 0 || !File.Exists(viPath))
                     {
@@ -760,7 +730,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                 if (panePattern > 0)
                 {
                     // The pane PATTERN, not the assignment: no terminal moves, so no caller changes.
-                    var pane = await new BulkTools(connection).PyApplyAsync(
+                    var pane = await new BulkTools().PyApplyAsync(
                         viPath,
                         new JsonArray { new JsonObject
                             { ["op"] = "conpane", ["pattern"] = panePattern } }.ToJsonString(),
@@ -781,10 +751,10 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
             // ---- PHASE TWO, PROJECT OPEN AND ACTIVE, and left that way.
             if (projectPath is { Length: > 0 } && ready.Count > 0)
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
+                var opened = await new ActionTools().OpenFileAsync(
                     viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
                     projectName: Path.GetFileName(projectPath),
-                    checkActive: true, timeoutSeconds, ct: ct, backend: choice.Name);
+                    checkActive: true, timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
                 {
                     ["order"] = ++order,
@@ -808,8 +778,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                 var indices = method.DispatchTerminalIndices;
                 if (indices is null && method.DispatchTerminals is { Count: > 0 } names)
                 {
-                    var (resolved, note) = await ResolveConIdxAsync(viPath, names, timeoutSeconds, ct: ct,
-                                                                    backend: choice.Name);
+                    var (resolved, note) = await ResolveConIdxAsync(viPath, names, timeoutSeconds, ct: ct);
                     if (resolved is null)
                     {
                         results.Add(Failed(method, viPath, "dispatchTerminals", steps,
@@ -832,10 +801,10 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                 // class file says, and 1004 is the no-op it is for a listed one (keepExistingMembers).
                 var memberExists = IsAlreadyMember(classPath, viPath) || keptMembers.Contains(viPath);
                 var inputs = HelperInputs(method, viPath, classPath, indices, memberExists);
-                var run = await new RunTools(connection).RunViAndReadValuesAsync(
+                var run = await new RunTools().RunViAndReadValuesAsync(
                     helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                     helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
-                    backend: choice.Name, ct: ct);
+                    ct: ct);
                 steps.Add(new JsonObject { ["step"] = "member", ["answer"] = Read(run) });
 
                 var values = (Read(run) as JsonObject)?["values"] as JsonObject;
@@ -937,7 +906,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                 // project holds. The member and its class are already saved, so a cleanup that
                 // cannot run loses nothing that was there before it.
                 var cleanup = removeBadWires
-                    ? await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct)
+                    ? await new BadWireCleanup().RunAsync(viPath, timeoutSeconds, ct)
                     : BadWireCleanup.Skipped("removeBadWires was false.");
 
                 // AFTER the verify and the bad-wire cleanup, so the file it reads is the converted,
@@ -946,8 +915,8 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                 bool? cleanedUp = null;
                 if (cleanUpDiagram)
                 {
-                    var cleaned = await new DiagramCleanup(connection).RunAsync(
-                        viPath, choice.Name, timeoutSeconds, ct);
+                    var cleaned = await new DiagramCleanup().RunAsync(
+                        viPath, timeoutSeconds, ct);
                     steps.Add(cleaned);
                     cleanedUp = cleaned["ok"]?.GetValue<bool>() == true
                                 && cleaned["skipped"]?.GetValue<bool>() != true;
@@ -955,8 +924,8 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
 
                 // THE ICON LAST - after membership, retype, cleanup and layout, every one a save that
                 // keeps it, and a convert over the path would destroy it. Never gating.
-                var iconStep = await DefaultIcon.ApplyAsync(connection, viPath, method.Icon,
-                    DefaultIcon.Kind.ClassMember, classPath, choice.Name, timeoutSeconds, ct);
+                var iconStep = await DefaultIcon.ApplyAsync(viPath, method.Icon,
+                    DefaultIcon.Kind.ClassMember, classPath, timeoutSeconds, ct);
                 steps.Add(iconStep);
 
                 added++;
@@ -1031,7 +1000,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
                     : "A method that failed at `member` left the class saved and the VI a member; " +
                       "one that failed at `convert` or `conpane` never reached the class at all.",
             });
-        }), choice);
+        }), AixmlBackend.Current);
     }
 
     /// <summary>
@@ -1111,7 +1080,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         if (StatusTools.ScriptsDirectory() is not { } scripts)
             return (step, Unchecked("The scripts folder is missing, so the check could not run."));
 
-        var actions = new ActionTools(connection);
+        var actions = new ActionTools();
         var (active, _, activePath) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct);
         if (active is not true || !string.Equals(activePath is null ? null : Path.GetFullPath(activePath),
                 projectPath, StringComparison.OrdinalIgnoreCase))
@@ -1125,11 +1094,11 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         }
 
         var steps = new JsonArray();
-        var headless = new DqmhHeadless(connection);
+        var headless = new DqmhHeadless();
         if (await headless.EnsureWrapperAsync(scripts, CallersHelper, [], projectPath, steps, timeoutSeconds, ct)
             is { } wrapperError)
             return (step, Unchecked($"The callers helper could not be built: {wrapperError}"));
-        var (values, helperError) = await new DqmhTools(connection).RunDetailedAsync(scripts, CallersHelper,
+        var (values, helperError) = await new DqmhTools().RunDetailedAsync(scripts, CallersHelper,
             new() { ["Member Names"] = DqmhFrameTools.StringArrayXml("Member Names", names) }, timeoutSeconds, ct);
         if (values is null || helperError is not null || DqmhTools.Failed(values) is { Length: > 0 })
             return (step, Unchecked("The callers helper failed: " + (helperError ?? DqmhTools.Failed(values ?? []))));
@@ -1203,7 +1172,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
             ["measured"] = "scope lines: the set_scope route (both properties, project closed); " +
                            "moving a member into a folder by a file edit: UNMEASURED",
         };
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+        var closed = await new CloseTools().CloseActiveProjectAsync(
             helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
             timeoutSeconds: timeoutSeconds, ct: ct);
         step["closeProject"] = Read(closed);
@@ -1226,7 +1195,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
         }
         step["restored"] = restored;
 
-        var opened = await new ActionTools(connection).OpenFileAsync(viPath: null, viName: null,
+        var opened = await new ActionTools().OpenFileAsync(viPath: null, viName: null,
             projectPath: projectPath, projectName: Path.GetFileName(projectPath), checkActive: true,
             timeoutSeconds, ct: ct);
         step["openProject"] = Read(opened);
@@ -1410,17 +1379,14 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
     /// means opposite edges on 4815 and 4833. The export is what the file says now.
     /// </summary>
     private async Task<(List<int>? Indices, string Note)> ResolveConIdxAsync(
-        string viPath, IReadOnlyList<string> names, int timeoutSeconds, CancellationToken ct,
-        string? backend = null)
+        string viPath, IReadOnlyList<string> names, int timeoutSeconds, CancellationToken ct)
     {
-        // unset means the route's own choice, else the server default (pylabview)
-        backend ??= AixmlBackend.InEffect;
         var export = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
             $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.conidx.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(export)!);
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(
             viPath, export, returnContent: true, maxContentChars: 200000,
-            timeoutSeconds: timeoutSeconds, refresh: true, backend: backend, ct: ct);
+            timeoutSeconds: timeoutSeconds, refresh: true, ct: ct);
         try { File.Delete(export); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         if ((Read(answer) as JsonObject)?["xml"]?.GetValue<string>() is not { } xml)

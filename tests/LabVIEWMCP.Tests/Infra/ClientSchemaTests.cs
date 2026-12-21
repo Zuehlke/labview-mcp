@@ -1,5 +1,4 @@
 using System.Text.Json;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -114,8 +113,6 @@ public class ClientSchemaTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(provider => new LvaiConnection(
-            provider.GetRequiredService<ILogger<LvaiConnection>>(), 1));
         services.AddMcpServer()
                 .WithToolsFromAssembly(typeof(InspectTools).Assembly)
                 .WithArgumentDiagnostics();

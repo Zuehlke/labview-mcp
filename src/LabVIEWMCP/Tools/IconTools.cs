@@ -1,9 +1,7 @@
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -11,14 +9,12 @@ namespace LabVIEWMcp.Tools;
 /// <summary>
 /// Setting a VI's icon - the first capability here that is COMPOSED rather than a thin wrapper
 /// over one RPC. AIXML cannot carry an icon ("VI icon graphics" is on NI's not-supported list),
-/// so this generates the VI Server helper from scripts\lvdoc_set_icon.xml, runs it, and then
-/// verifies the outcome from the filesystem - because the helper's own return value is
-/// unusable: RunVIAsTopLevel cannot marshal its indicators back and reports errorCode 91
-/// after the VI has already done its work. The recipe and the measurements behind it are in
+/// so this writes it into the file, or composes the VI Server helper from scripts\lvdoc_set_icon.xml
+/// and runs it, and then verifies the outcome from the filesystem. The recipe and the measurements behind it are in
 /// docs/vi-server-reference.md, "Writing back: setting a VI's icon".
 /// </summary>
 [McpServerToolType]
-internal sealed class IconTools(LvaiConnection connection)
+internal sealed class IconTools
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvdoc_set_icon.xml";
@@ -32,8 +28,7 @@ internal sealed class IconTools(LvaiConnection connection)
         own 32x32 PNG.
         CALL IT LAST: regenerating a VI from AIXML destroys its icon, so re-apply after every
         regeneration. Setting an icon leaves nothing in memory.
-        `ok` is `verified` (the icon read back out of the VI); errorCode 91 on success is dropped,
-        an unexpected runner code is kept under `runnerErrorCode`.
+        `ok` is `verified` (the icon read back out of the VI).
         It FLATTENS the icon editor's layers into pixels. To refresh only the class/library
         TEMPLATE while keeping the VI's own layer, pass keepOwnLayer instead of an image.
         Several VIs in one call: iconsJson; the answer carries `failed`, and `results` a failed VI's
@@ -86,7 +81,6 @@ internal sealed class IconTools(LvaiConnection connection)
             """)]
         string? ownerPath = null,
         CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description("""
             JSON array for several VIs: [{"viPath":"...","line1":"...","line2":"...","line3":"...",
             "iconImagePath":"..."}]. viPath required; missing keys fall back to this call's
@@ -109,14 +103,12 @@ internal sealed class IconTools(LvaiConnection connection)
                     entry => SetViIconAsync(entry.ViPath, entry.IconImagePath, readBackPath, helperViPath,
                         helperAixmlPath, regenerateHelper, entry.Line1, entry.Line2, entry.Line3,
                         bannerColor, backgroundColor, borderColor, timeoutSeconds, keepOwnLayer,
-                        ownerPath, ct, backend, route: route), verbose);
+                        ownerPath, ct, route: route), verbose);
             if (viPath is not { Length: > 0 })
                 return BatchAnswer.NothingAsked("lvai_set_vi_icon", "viPath", "iconsJson");
 
             if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" (default) or \"{LabViewRoute}\".");
-            if (!AixmlBackend.TryResolve(backend, "lvai_set_vi_icon", out var choice, out var badBackend))
-                return AixmlBackend.Refusal(badBackend);
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
 
@@ -130,7 +122,7 @@ internal sealed class IconTools(LvaiConnection connection)
                         "keepOwnLayer re-applies only the class or library template and sets no pixels; " +
                         "iconImagePath and line1/line2/line3 set the VI's pixels and flatten its layers. " +
                         "Pass one or the other.");
-                return await BackendRoute.WithBackendAsync(choice.Name, "lvai_set_vi_icon", () => new OwnerIconTools(connection).ReapplyTemplateAsync(
+                return await BackendRoute.WithBackendAsync("lvai_set_vi_icon", () => new OwnerIconTools().ReapplyTemplateAsync(
                     viPath, ownerPath, readBackPath,
                     helperViPath is { Length: > 0 } ? Path.GetDirectoryName(Path.GetFullPath(helperViPath)) : null,
                     regenerateHelper, timeoutSeconds, ct));
@@ -209,79 +201,9 @@ internal sealed class IconTools(LvaiConnection connection)
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
-            if (choice.Name == AixmlBackend.PyLabview)
-                return Skipped(AixmlTools.WithBackend(
-                    await SetIconOverComAsync(viPath, iconImagePath, readBackPath, imageNotes,
-                                              iconRendered, timeoutSeconds, ct), choice));
-
-            var helperVi = Path.GetFullPath(helperViPath ?? DefaultHelperViPath());
-            var readBack = Path.GetFullPath(readBackPath ?? DefaultReadBackPath(viPath));
-            EnsureDirectoryOf(helperVi);
-            EnsureDirectoryOf(readBack);
-
-            var helperGenerated = false;
-            if (regenerateHelper || !File.Exists(helperVi))
-            {
-                if (await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct)
-                    is { } generationFailure) return generationFailure;
-                helperGenerated = true;
-            }
-
-            var viBefore = Snapshot(viPath);
-            var runStartedUtc = DateTime.UtcNow;
-
-            var request = new RunVIAsTopLevelRequest { ViPath = helperVi };
-            request.Inputs["VI Path"] = Path.GetFullPath(viPath);
-            request.Inputs["Icon File Path"] = Path.GetFullPath(iconImagePath);
-            request.Inputs["Read Back Path"] = readBack;
-
-            var response = await connection.InvokeAsync((c, t) =>
-                c.RunVIAsTopLevelAsync(request,
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-            var viAfter = Snapshot(viPath);
-            var readBackAfter = Snapshot(readBack);
-
-            // The helper writes the read-back file LAST, after Set VI Icon from File and
-            // Save:Instrument, so a file written during this call is the one honest signal
-            // that all three steps ran. The VI's own bytes are NOT that signal: an icon
-            // identical to the one already there leaves the VI unmodified and unsaved.
-            var verified = readBackAfter.Exists
-                        && readBackAfter.WriteUtc >= runStartedUtc.AddSeconds(-2);
-
-            var warnings = new JsonArray();
-            foreach (var note in imageNotes) warnings.Add(note);
-            var iconSize = PngSize(iconImagePath);
-            if (iconSize is null)
-                warnings.Add("The icon image is not a PNG. Only 32x32 PNG has been measured.");
-            else if (iconSize != "32x32")
-                warnings.Add($"The icon image is {iconSize}, not 32x32. LabVIEW icons are 32x32; " +
-                             "whether it scales or crops has not been measured.");
-            if (!verified)
-                warnings.Add("No read-back file was written, so the icon was probably NOT applied. " +
-                             "Check errorMessage, and that the VI is not read-only or locked by a library.");
-
-            return Skipped(Verdict(Json.Message(response,
-                ("verified", JsonValue.Create(verified)),
-                ("helperViPath", JsonValue.Create(helperVi)),
-                ("helperAixmlPath", JsonValue.Create(Path.GetFullPath(aixml))),
-                ("helperGenerated", JsonValue.Create(helperGenerated)),
-                ("viBytesBefore", JsonValue.Create(viBefore.Bytes)),
-                ("viBytesAfter", JsonValue.Create(viAfter.Bytes)),
-                ("viResaved", JsonValue.Create(viAfter.WriteUtc != viBefore.WriteUtc)),
-                ("readBackPath", JsonValue.Create(readBack)),
-                ("readBackBytes", JsonValue.Create(readBackAfter.Bytes)),
-                ("readBackSize", JsonValue.Create(readBackAfter.Exists ? PngSize(readBack) : null)),
-                ("iconImagePath", JsonValue.Create(iconImagePath)),
-                ("iconRendered", JsonValue.Create(iconRendered)),
-                ("iconImageSize", JsonValue.Create(iconSize)),
-                ("warnings", warnings),
-                ("note", JsonValue.Create(
-                    "Judged by `verified` - a read-back file written during this call - and not by " +
-                    "RunVIAsTopLevel, which cannot read this helper's indicators back and answers " +
-                    "91 on success; on a verified run that 91 is dropped, and any other runner " +
-                    "code is kept under runnerErrorCode. Open readBackPath to see the icon now " +
-                    "stored in the VI."))), verified));
+            return Skipped(AixmlTools.WithBackend(
+                await SetIconOverComAsync(viPath, iconImagePath, readBackPath, imageNotes,
+                                          iconRendered, timeoutSeconds, ct), AixmlBackend.Current));
         });
 
     /// <summary>One VI of an iconsJson batch, after the fallbacks to the call's own parameters.</summary>
@@ -390,11 +312,8 @@ internal sealed class IconTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The pylabview route: the same helper COMPOSED and run over LabVIEW's ActiveX server, and the
-    /// same verdict - a read-back file written during this call, which the helper writes LAST.
-    /// Until 2026-10-11 this tool took the backend parameter and still ran the helper through NI's
-    /// RunVIAsTopLevel, measured with NI's port dead: the parameter promised a route the code did
-    /// not take.
+    /// LabVIEW's route: the helper COMPOSED and run over LabVIEW's ActiveX server, and the verdict
+    /// a read-back file written during this call, which the helper writes LAST.
     /// </summary>
     private async Task<string> SetIconOverComAsync(string viPath, string iconImagePath,
                                                    string? readBackPath, List<string> imageNotes,
@@ -409,13 +328,13 @@ internal sealed class IconTools(LvaiConnection connection)
         EnsureDirectoryOf(readBack);
         var viBefore = Snapshot(viPath);
         var started = DateTime.UtcNow;
-        var run = await new RunTools(connection).RunViAndReadValuesAsync(
+        var run = await new RunTools().RunViAndReadValuesAsync(
             helper, new JsonObject
             {
                 ["VI Path"] = Path.GetFullPath(viPath),
                 ["Icon File Path"] = Path.GetFullPath(iconImagePath),
                 ["Read Back Path"] = readBack,
-            }.ToJsonString(), timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
+            }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct);
         var viAfter = Snapshot(viPath);
         var readBackAfter = Snapshot(readBack);
         var verified = readBackAfter.Exists && readBackAfter.WriteUtc >= started.AddSeconds(-2);
@@ -488,7 +407,7 @@ internal sealed class IconTools(LvaiConnection connection)
             return Json.Error("badIconImage",
                 size is null ? $"'{iconImagePath}' is not a PNG." : $"The icon image is {size}, not 32x32.",
                 new { iconImagePath });
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(viPath, out var where))
             return Json.Error("viInMemory",
                 $"LabVIEW holds this VI in memory ({where.Context} instance" +
@@ -506,7 +425,7 @@ internal sealed class IconTools(LvaiConnection connection)
         byte[] expected;
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(viPath, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
@@ -622,95 +541,6 @@ internal sealed class IconTools(LvaiConnection connection)
         catch (PngPixels.PngException) { return 0; }
     }
 
-    /// <summary>RunVIAsTopLevel's code on a SUCCESSFUL run of a helper whose outputs it cannot read.</summary>
-    internal const int RunnerReadBackArtefact = 91;
-
-    /// <summary>
-    /// `ok` and `errorCode` from `verified`, with RunVIAsTopLevel's own code kept aside.
-    ///
-    /// WHY. The answer used to carry `errorCode 91` on every SUCCESSFUL run - the read-back artefact
-    /// of RunVIAsTopLevel - with `verified: true` beside it and a note saying to ignore the code. An
-    /// agent reported it as a finding on the third TypedefAfterGDevCon build (2026-09-25): a field
-    /// named errorCode that must be ignored is read as an error. On a verified run it is 0 now; an
-    /// unverified run keeps the real code.
-    ///
-    /// AND THE KNOWN 91 IS DROPPED, NOT KEPT ASIDE. Keeping it under runnerErrorCode was the next
-    /// finding (fourth build, same day): `ok: true` beside a `runnerErrorCode 91` still reads as
-    /// something to look at. On a verified run 91 carries no information, so it goes; any OTHER
-    /// runner code on a verified run is unexpected and stays visible under runnerErrorCode.
-    /// </summary>
-    internal static string Verdict(string answer, bool verified)
-    {
-        if (System.Text.Json.Nodes.JsonNode.Parse(answer) is not JsonObject o) return answer;
-        var code = o["errorCode"]?.GetValue<int>() ?? 0;
-        o["ok"] = verified;
-        if (verified && code != 0)
-        {
-            if (code != RunnerReadBackArtefact)
-            {
-                o["runnerErrorCode"] = code;
-                o["runnerErrorMessage"] = o["errorMessage"]?.DeepClone();
-            }
-            o["errorCode"] = 0;
-            o["errorMessage"] = "";
-        }
-        return Json.Document(o);
-    }
-
-    /// <summary>
-    /// Validate then generate the helper VI. Returns null on success, or a ready-made error
-    /// payload - the two failures here need different advice than a generic RPC error, and
-    /// Error 1051 in particular is unrecoverable without changing the target name.
-    /// </summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        // The shipped helper is known-good, but it is a plain file a user can edit, so the
-        // repository's own rule applies: validate before converting. It is the cheap path.
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = helperVi,
-                errorCode = generation.ErrorCode,
-                viExistsNow = File.Exists(helperVi),
-                hint = generation.ErrorCode switch
-                {
-                    1051 => "Error 1051 means a VI of that name is already in LabVIEW's memory - " +
-                            "and a failed generation leaves the name occupied for the rest of the " +
-                            "session. Pass a different helperViPath, or restart LabVIEW.",
-                    // Not the documented "directory does not exist" case: this tool creates the
-                    // directory. Measured under %LOCALAPPDATA%, where Save:Instrument refuses the
-                    // location itself while %TEMP% accepts it.
-                    7 => "Error 7 is LabVIEW refusing to save into " +
-                         $"'{Path.GetDirectoryName(helperVi)}'. The directory does exist - this " +
-                         "tool creates it - so the location itself is being refused; that has been " +
-                         "measured under %LOCALAPPDATA%. Pass helperViPath somewhere else, " +
-                         "somewhere under %TEMP% for instance.",
-                    _ => null,
-                },
-            });
-    }
-
     /// <summary>
     /// NI blue is 005A9C, and this is deliberately its web-safe neighbour instead. LabVIEW
     /// quantises a stored icon to the web-safe cube (vi-server-reference.md), so 005A9C would come
@@ -778,20 +608,6 @@ internal sealed class IconTools(LvaiConnection connection)
         StatusTools.ScriptsDirectory() is { } scripts
             ? Path.Combine(scripts, HelperAixmlFileName)
             : null;
-
-    /// <summary>
-    /// Under TEMP rather than in the scripts folder, which an install below Program Files cannot
-    /// write to - and the generated helper is a build artifact, not a shipped file.
-    ///
-    /// Measured, and the reason this is NOT %LOCALAPPDATA%: LabVIEW's Save:Instrument fails with
-    /// Error 7 "File not found" when generating into %LOCALAPPDATA%\LabVIEWMCP\helpers - twice,
-    /// minutes apart, with the directory present and writable by another process - while the very
-    /// same call into %TEMP%\LabVIEWMCP\helpers and into C:\Temp succeeds. The cause is not
-    /// explained; the only difference observed is that a directory under %LOCALAPPDATA% inherits
-    /// an AppContainer ACE which TEMP does not. Error 7 therefore carries its own hint below.
-    /// </summary>
-    private static string DefaultHelperViPath() =>
-        Path.Combine(AixmlBackend.HelperFolder(), "lvdoc_set_icon.vi");
 
     /// <summary>
     /// Where a drawn icon lands. Kept rather than written to a scratch file and deleted: the

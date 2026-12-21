@@ -1,4 +1,3 @@
-using LabVIEWMcp.Grpc;
 
 namespace LabVIEWMcp.Infra;
 

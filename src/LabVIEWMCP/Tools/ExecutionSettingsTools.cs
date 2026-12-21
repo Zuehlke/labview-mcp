@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -20,7 +19,7 @@ namespace LabVIEWMcp.Tools;
 /// settings it answers. A request LabVIEW reads back differently fails the call.
 /// </summary>
 [McpServerToolType]
-internal sealed class ExecutionSettingsTools(LvaiConnection connection)
+internal sealed class ExecutionSettingsTools
 {
     /// <summary>For tests: reads executability in place of LabVIEW.</summary>
     internal static Func<string, Task<ExecStateReading?>>? ReadExecState { get; set; }
@@ -28,7 +27,7 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
     private async Task<ExecStateReading?> ReadStateAsync(string viPath, int timeoutSeconds, CancellationToken ct) =>
         ReadExecState is { } read
             ? await read(viPath)
-            : await new ExecStateTools(connection).ReadAsync(viPath, helperAixmlPath: null, helperViPath: null,
+            : await new ExecStateTools().ReadAsync(viPath, helperAixmlPath: null, helperViPath: null,
                 regenerateHelper: false, timeoutSeconds, ct: ct);
 
     [McpServerTool(Name = "lvai_set_vi_execution", Destructive = true, OpenWorld = true,
@@ -79,9 +78,8 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
             """)]
         bool closeProject = true,
         [Description("Local budget in seconds, per step (default 120)")] int timeoutSeconds = 120,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_vi_execution", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_vi_execution", async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
@@ -108,14 +106,14 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
 
             if (closeProject && !readOnly)
             {
-                var close = await new CloseTools(connection).CloseActiveProjectAsync(
+                var close = await new CloseTools().CloseActiveProjectAsync(
                     helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "closeActiveProject", ["answer"] = Parse(close) });
             }
 
             // extract
-            var extract = await new PyLabviewTools(connection).ExtractAsync(viPath, directory, annotate: false,
+            var extract = await new PyLabviewTools().ExtractAsync(viPath, directory, annotate: false,
                                                                             timeoutSeconds, ct: ct);
             var mainXml = Parse(extract) is JsonObject eo ? eo["mainXml"]?.GetValue<string>() : null;
             if (mainXml is null || !File.Exists(mainXml))
@@ -158,7 +156,7 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
 
             // rebuild - over the VI itself, so the file as it was is kept first
             var backup = InPlaceEditTools.Backup(viPath);
-            var rebuild = await new PyLabviewTools(connection).RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct);
+            var rebuild = await new PyLabviewTools().RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "rebuild", ["answer"] = Parse(rebuild) });
             if (Parse(rebuild) is not JsonObject ro || ro["ok"]?.GetValue<bool>() != true)
                 return Outcome(false, "rebuild", steps, total, viPath, before, null,
@@ -169,7 +167,7 @@ internal sealed class ExecutionSettingsTools(LvaiConnection connection)
 
             // the file, read back
             var reread = Path.Combine(directory, "after");
-            var extractAfter = await new PyLabviewTools(connection).ExtractAsync(viPath, reread, annotate: false,
+            var extractAfter = await new PyLabviewTools().ExtractAsync(viPath, reread, annotate: false,
                                                                                  timeoutSeconds, ct: ct);
             var afterXml = Parse(extractAfter) is JsonObject ao ? ao["mainXml"]?.GetValue<string>() : null;
             var after = afterXml is not null && File.Exists(afterXml)

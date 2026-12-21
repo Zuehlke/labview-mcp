@@ -1,7 +1,6 @@
 using System.Security;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -33,18 +32,18 @@ public sealed class PylabviewLiteralTests
 
     private static async Task<(int Code, string Message, string? ReadBack)> ComposeAsync(string type, string value)
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("lit.xml");
-        var vi = server.TempPath("lit.vi");
+        using var tree = new TempTree("pylv-literal");
+        var xml = tree.PathOf("lit.xml");
+        var vi = tree.PathOf("lit.vi");
         await File.WriteAllTextAsync(xml, Probe(type, value));
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         var code = Res.Int(composed, "errorCode");
         if (code != 0) return (code, Res.Str(composed, "errorMessage"), null);
 
         var setup = AixmlComposer.Locate(out _);
         Assert.NotNull(setup);
-        var output = server.TempPath("read.xml");
+        var output = tree.PathOf("read.xml");
         var read = await AixmlComposer.ReadAsync(setup, vi, output, 120, default);
         Assert.True(read.Written, read.Message);
         var constant = XElement.Load(output).Descendants("Constant")

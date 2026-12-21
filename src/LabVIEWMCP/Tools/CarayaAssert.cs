@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 
 namespace LabVIEWMcp.Tools;
@@ -69,16 +68,16 @@ internal static class CarayaAssert
     /// <see cref="Adapt"/> with the names the installed Caraya carries - the AIXML unchanged when
     /// they cannot be read.
     /// </summary>
-    internal static async Task<string> AdaptToInstalledAsync(LvaiConnection connection, string aixml,
+    internal static async Task<string> AdaptToInstalledAsync(string aixml,
                                                             int timeoutSeconds, CancellationToken ct)
     {
         if (!aixml.Contains(ViName, StringComparison.Ordinal)) return aixml;
-        var names = await InstalledAsync(connection, timeoutSeconds, ct);
+        var names = await InstalledAsync(timeoutSeconds, ct);
         return names is { } n ? Adapt(aixml, n) : aixml;
     }
 
     /// <summary>The installed Caraya's pair, or null when it cannot be read.</summary>
-    internal static async Task<Names?> InstalledAsync(LvaiConnection connection, int timeoutSeconds,
+    internal static async Task<Names?> InstalledAsync(int timeoutSeconds,
                                                       CancellationToken ct)
     {
         if (InstalledPath() is not { } path) return null;
@@ -92,7 +91,7 @@ internal static class CarayaAssert
         string answer;
         try
         {
-            answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+            answer = await new AixmlTools().ConvertViToAixmlAsync(
                 path, export, returnContent: true, maxContentChars: 200000,
                 timeoutSeconds: timeoutSeconds, ct: ct);
         }

@@ -96,11 +96,9 @@ public sealed class XNodeAndLossyEnqueueTests : IDisposable
         """;
 
     [Fact]
-    public void A_numeric_exec_trailer_is_clean_and_asks_for_reentrancy()
+    public void A_numeric_exec_trailer_is_clean()
     {
         Assert.DoesNotContain(AixmlCheck.Check(SharedReentrant), x => x.Code.StartsWith("execTrailer", StringComparison.Ordinal));
-        Assert.True(LabVIEWMcp.Tools.BulkTools.AsksForReentrancy(SharedReentrant));
-        Assert.False(LabVIEWMcp.Tools.BulkTools.AsksForReentrancy(SharedReentrant.Replace("\"1\"", "\"0\"")));
     }
 
     [Fact]

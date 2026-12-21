@@ -4,7 +4,6 @@
 // =============================================================================
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -38,9 +37,8 @@ public sealed class PaneTypedefPlainViTests : IDisposable
     {
         var vi = Touch("Next State.vi");
         var ctl = Touch("State.ctl");
-        await using var server = await LvaiTestServer.StartAsync();
 
-        var answer = await new TypedefTools(server.Connection).BindPaneTypedefAsync(
+        var answer = await new TypedefTools().BindPaneTypedefAsync(
             vi, $$"""[{"terminal":"State","ctlPath":"{{ctl.Replace("\\", "\\\\")}}"}]""");
 
         // the file route refuses this stand-in (no VI in it), so the answer names that refusal

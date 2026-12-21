@@ -59,7 +59,7 @@ public sealed class OwnerIconToolsTests : IDisposable
         return Write(@"Foo\Foo.lvclass", IconOwnersTests.ClassXml("../Read.vi", "../Write.vi", "../Type.ctl"));
     }
 
-    private static OwnerIconTools Tools() => new(null!);
+    private static OwnerIconTools Tools() => new();
 
     private static JsonObject Answer(Task<string> call) => (JsonObject)JsonNode.Parse(call.GetAwaiter().GetResult())!;
 
@@ -204,11 +204,11 @@ public sealed class OwnerIconToolsTests : IDisposable
     public void KeepOwnLayer_with_an_image_is_refused_because_the_image_would_flatten()
     {
         var vi = Write(@"Foo\Read.vi", "vi");
-        var answer = Answer(new IconTools(null!).SetViIconAsync(vi, iconImagePath: Png("i.png"),
+        var answer = Answer(new IconTools().SetViIconAsync(vi, iconImagePath: Png("i.png"),
                                                                 keepOwnLayer: true));
         Assert.Equal("conflictingArguments", Kind(answer));
 
-        answer = Answer(new IconTools(null!).SetViIconAsync(vi, line1: "AB", keepOwnLayer: true));
+        answer = Answer(new IconTools().SetViIconAsync(vi, line1: "AB", keepOwnLayer: true));
         Assert.Equal("conflictingArguments", Kind(answer));
     }
 
@@ -216,7 +216,7 @@ public sealed class OwnerIconToolsTests : IDisposable
     public void An_owner_path_without_keepOwnLayer_is_refused()
     {
         var vi = Write(@"Foo\Read.vi", "vi");
-        var answer = Answer(new IconTools(null!).SetViIconAsync(vi, line1: "AB", ownerPath: Class()));
+        var answer = Answer(new IconTools().SetViIconAsync(vi, line1: "AB", ownerPath: Class()));
         Assert.Equal("badArguments", Kind(answer));
     }
 
@@ -224,11 +224,11 @@ public sealed class OwnerIconToolsTests : IDisposable
     public void KeepOwnLayer_needs_an_owner_that_lists_the_vi()
     {
         var loose = Write(@"Loose\Alone.vi", "vi");
-        Assert.Equal("noOwner", Kind(Answer(new IconTools(null!).SetViIconAsync(loose, keepOwnLayer: true))));
+        Assert.Equal("noOwner", Kind(Answer(new IconTools().SetViIconAsync(loose, keepOwnLayer: true))));
 
         var cls = Class();
         var stranger = Write(@"Foo\Stranger.vi", "vi");
-        Assert.Equal("notAMember", Kind(Answer(new IconTools(null!).SetViIconAsync(
+        Assert.Equal("notAMember", Kind(Answer(new IconTools().SetViIconAsync(
             stranger, keepOwnLayer: true, ownerPath: cls))));
     }
 
@@ -238,7 +238,7 @@ public sealed class OwnerIconToolsTests : IDisposable
         Class();
         Write(@"Foo\Second.lvclass", IconOwnersTests.ClassXml("../Read.vi"));
 
-        var answer = Answer(new IconTools(null!).SetViIconAsync(Path.Combine(_dir, @"Foo\Read.vi"),
+        var answer = Answer(new IconTools().SetViIconAsync(Path.Combine(_dir, @"Foo\Read.vi"),
                                                                 keepOwnLayer: true));
 
         Assert.Equal("ownerAmbiguous", Kind(answer));

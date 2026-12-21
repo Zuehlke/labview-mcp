@@ -3,9 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -33,7 +31,7 @@ namespace LabVIEWMcp.Tools;
 /// future LabVIEW could change without telling anyone.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassFieldTools(LvaiConnection connection)
+internal sealed class ClassFieldTools
 {
     private const string HelperAixmlFileName = "lvai_add_class_field.xml";
 
@@ -66,7 +64,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             OBJECT fields - a class, or an array of it - as a JSON array:
             [{"name":"Enqueuer","class":"C:\...\Message Enqueuer.lvclass","array":false}].
             `class` is the ABSOLUTE .lvclass path (vi.lib classes too); the default is the class's
-            default object. Added after the scalar `fields`. pylabview backend only.
+            default object. Added after the scalar `fields`.
             """)]
         string? classFieldsJson = null,
         [Description("""
@@ -83,10 +81,9 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         string? helperAixmlPath = null,
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_add_class_field", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_add_class_field", async () =>
         {
             // EVERY CHECK BELOW RUNS BEFORE LABVIEW. This changes a class's private data under
             // however many members it already has, and there is no undo for a half-applied one.
@@ -117,15 +114,6 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                 return Json.Error("badArguments",
                     "Neither `fields` nor `classFieldsJson` names a field, so this call asks for nothing.",
                     new { fields, classFieldsJson });
-
-            // AN OBJECT FIELD IS COMPOSED: the carrier control is class-typed, which only our
-            // composer writes - NI's converter refuses `Control with type=UDClassInst`
-            if (objects.Count > 0 && !BackendRoute.OnPyLabview)
-                return Json.Error("classFieldNeedsPyLabview",
-                    "An object field is authored as a class-typed carrier control, which NI's " +
-                    "converter refuses (`Control with type=UDClassInst is not supported`). It needs " +
-                    "the pylabview backend, the server's default.",
-                    new { lvclassPath = classPath });
 
             var requested = parsed.Select(f => (f.Name, f.Type))
                 .Concat(objects.Select(o => (o.Name, Type: o.AixmlType + " " + o.QualifiedName)))
@@ -221,7 +209,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             string carrier;
             using (ComposerSearch.Use([.. objects.Select(o => Path.GetDirectoryName(o.ClassPath)!)
                                              .Distinct(StringComparer.OrdinalIgnoreCase)]))
-                carrier = await new BulkTools(connection).GenerateViAsync(
+                carrier = await new BulkTools().GenerateViAsync(
                     carrierAixml, carrierVi, openVI: false, measurePane: false,
                     timeoutSeconds: timeoutSeconds, ct: ct, measureDiagram: false);
             steps.Add(new JsonObject { ["step"] = "carrier", ["answer"] = Read(carrier) });
@@ -233,7 +221,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
 
             if (projectPath is { Length: > 0 })
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
+                var opened = await new ActionTools().OpenFileAsync(
                     viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
                     projectName: Path.GetFileName(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
@@ -253,7 +241,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                 ["class path"] = classPath,
                 ["carrier path"] = carrierVi,
             };
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
+            var answer = await new RunTools().RunViAndReadValuesAsync(
                 helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
                 helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "addMemberData", ["answer"] = Read(answer) });
@@ -471,11 +459,10 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         string classPath, ClassBindTools.PrivateDataFields before, PrivateDataChange change,
         int timeoutSeconds, CancellationToken ct)
     {
-        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
 
-        var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(classPath), timeoutSeconds, ct);
+        var guard = await new OwnerMemoryGuard().CheckAsync(OwnerFile.Read(classPath), timeoutSeconds, ct);
         if (guard.Held) return (null, "ownerInMemory", guard.Reason);
 
         var (text, style) = LvTextFile.Read(classPath);
@@ -500,7 +487,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         Directory.CreateDirectory(work);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             // ---- 1. the cluster as AIXML: the reader writes a .ctl's panel control only for a VI
             var asVi = Path.Combine(work, "private data.vi");
             await File.WriteAllBytesAsync(asVi, control, ct);
@@ -547,7 +534,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
             AixmlComposer.PinPath.Value = classPath;
             AixmlComposer.WriteRelease.Value = SaveVersions.Of(asVi) is { } own ? SaveVersions.Release(own) : null;
             string? refused;
-            try { refused = await BackendRoute.ConvertAsync(connection, carrierXml, carrierVi, timeoutSeconds, ct); }
+            try { refused = await BackendRoute.ConvertAsync(carrierXml, carrierVi, timeoutSeconds, ct); }
             finally
             {
                 AixmlComposer.PinPath.Value = pinBefore;
@@ -678,38 +665,14 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
         }
     }
 
-    private async Task<string?> GenerateHelperAsync(
+    private static async Task<string?> GenerateHelperAsync(
         string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
     {
-        // ON PYLABVIEW the helper is COMPOSED, into the path the caller chose - which
-        // AixmlBackend.HelperFolder() already puts in helpers-pylabview on that route
-        if (BackendRoute.OnPyLabview)
-            return await BackendRoute.ConvertAsync(connection, aixml, helperVi, timeoutSeconds, ct)
-                is { } refused
-                ? Json.Error("helperNotComposable", refused, new { aiXmlPath = Path.GetFullPath(aixml) })
-                : null;
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        return generation.ErrorCode != 0
-            ? Json.Error("helperNotGenerated",
-                $"The helper VI could not be generated: {generation.ErrorMessage}",
-                new { helperViPath = helperVi, errorCode = generation.ErrorCode })
+        // the helper is COMPOSED, into the path the caller chose - which
+        // AixmlBackend.HelperFolder() puts in helpers-pylabview
+        return await BackendRoute.ConvertAsync(aixml, helperVi, timeoutSeconds, ct)
+            is { } refused
+            ? Json.Error("helperNotComposable", refused, new { aiXmlPath = Path.GetFullPath(aixml) })
             : null;
     }
 

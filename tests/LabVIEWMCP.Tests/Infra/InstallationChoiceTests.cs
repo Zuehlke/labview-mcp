@@ -19,7 +19,7 @@ public class InstallationChoiceTests
     /// <summary>Files allowed to enumerate installations, each with why.</summary>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
-        [@"Grpc\LabViewLocator.cs"] = "the locator itself",
+        [@"Infra\LabViewLocator.cs"] = "the locator itself",
         [@"Infra\LabViewContext.cs"] = "the one choice; its last step is the newest installed",
         [@"Tools\LifecycleTools.cs"] = "lvai_list_labview_installations lists them all",
         [@"Cli\EnsureLabView.cs"] = "--ensure-labview lists them all, then starts LabViewContext.ToStart()",

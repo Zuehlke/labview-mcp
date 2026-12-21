@@ -71,12 +71,6 @@ internal static class ReaderPrewarm
             try
             {
                 if (!Enabled) { _progress = Skipped($"{Variable} switches it off."); return; }
-                var backend = AixmlBackend.ServerDefault().Name;
-                if (backend != AixmlBackend.PyLabview)
-                {
-                    _progress = Skipped($"The server's default backend is {backend}; reader entries would not be served.");
-                    return;
-                }
                 if (AixmlComposer.Locate(out _) is not { } setup || AixmlExportStore.ReaderStamp() is not { } stamp)
                 {
                     _progress = Skipped("No pylabview bundle or composer here - nothing to read with.");

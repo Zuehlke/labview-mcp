@@ -108,13 +108,13 @@ public class CommandLineUnknownFlagTests
     public void Accepts_a_fully_populated_command_line() =>
         Assert.Empty(CommandLine.UnknownFlags(
         [
-            "--version", "--port", "49379", "--out", @"C:\p\My.vi", "--project", @"C:\p\A.lvproj",
+            "--version", "--timeout", "300", "--out", @"C:\p\My.vi", "--project", @"C:\p\A.lvproj",
         ]));
 
     [Fact]
     public void Accepts_every_documented_mode() =>
         Assert.Empty(CommandLine.UnknownFlags(
-            ["--version", "--corpus", "--examples", "--diagram", "--ensure-labview"]));
+            ["--version", "--examples", "--ensure-labview"]));
 
     /// <summary>
     /// `--pane` and `--panes` differ by one letter and mean different things - measure one VI, or
@@ -152,8 +152,8 @@ public class CommandLineUnknownFlagTests
 
     [Fact]
     public void A_negative_number_is_a_value_not_a_flag() =>
-        // Guarded by CommandLineStringArgTests too: --port really does accept "-1".
-        Assert.Empty(CommandLine.UnknownFlags(["--port", "-1"]));
+        // Guarded by CommandLineStringArgTests too: --timeout really does accept "-1".
+        Assert.Empty(CommandLine.UnknownFlags(["--timeout", "-1"]));
 
     [Fact]
     public void A_path_value_is_never_judged_as_a_flag() =>
@@ -167,10 +167,6 @@ public class CommandLineUnknownFlagTests
     public void A_flag_following_a_value_taking_option_is_not_swallowed() =>
         // StringArg refuses "--bogus" as the output path, so it is still a flag - and a bad one.
         Assert.Equal("--bogus", Assert.Single(CommandLine.UnknownFlags(["--out", "--bogus"])));
-
-    [Fact]
-    public void Corpus_without_a_root_is_valid() =>
-        Assert.Empty(CommandLine.UnknownFlags(["--corpus"]));
 
     [Theory]
     [InlineData("--help")]
@@ -210,8 +206,8 @@ public class CommandLineUsageTests
     {
         foreach (var mode in new[]
                  {
-                     "--version", "--corpus", "--examples", "--diagram", "--ensure-labview",
-                     "--pane", "--panes", "--port", "--out", "--project", "--timeout", "--out",
+                     "--version", "--examples", "--ensure-labview",
+                     "--pane", "--panes", "--out", "--project", "--timeout",
                      "--help",
                  })
             Assert.Contains(mode, CommandLine.Usage);

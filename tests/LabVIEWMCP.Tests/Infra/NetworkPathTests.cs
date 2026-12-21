@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Cli;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
@@ -121,7 +120,6 @@ public sealed class NetworkPathTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(p => new LvaiConnection(p.GetRequiredService<ILogger<LvaiConnection>>(), 1));
         services.AddMcpServer().WithToolsFromAssembly(typeof(InspectTools).Assembly).WithArgumentDiagnostics();
         await using var provider = services.BuildServiceProvider();
         var served = provider.GetServices<McpServerTool>().Single(t => t.ProtocolTool.Name == tool);

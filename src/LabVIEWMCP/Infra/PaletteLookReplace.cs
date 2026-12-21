@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Tools;
 
 namespace LabVIEWMcp.Infra;
@@ -43,8 +42,8 @@ internal static class PaletteLookReplace
     }
 
     /// <summary>The `looks` step: every look entry replaced, by file or by LabVIEW, and verified from the file.</summary>
-    internal static async Task<JsonObject> RunAsync(LvaiConnection connection, string vi, IReadOnlyList<Look> looks,
-                                                    string? route, string backend, int timeoutSeconds, CancellationToken ct)
+    internal static async Task<JsonObject> RunAsync(string vi, IReadOnlyList<Look> looks,
+                                                    string? route, int timeoutSeconds, CancellationToken ct)
     {
         var step = new JsonObject { ["step"] = "looks" };
         var results = new JsonArray();
@@ -58,7 +57,7 @@ internal static class PaletteLookReplace
         if (route == "labview") byLabview.AddRange(looks);
         else
         {
-            var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             var held = memory.Held.TryGetValue(vi, out var where)
                 ? $"LabVIEW holds the VI in memory ({where.Context} instance{(where.Modified ? ", with UNSAVED changes" : "")})"
                 : null;
@@ -81,7 +80,7 @@ internal static class PaletteLookReplace
 
         if (byFile.Count > 0)
         {
-            var file = await ByFileAsync(connection, bundle, scripts, vi, byFile, timeoutSeconds, ct);
+            var file = await ByFileAsync(bundle, scripts, vi, byFile, timeoutSeconds, ct);
             foreach (var r in file.Results) results.Add(r);
             if (file.Backup is not null) step["backupPath"] = file.Backup;
             foreach (var l in file.ToLabview)
@@ -97,7 +96,7 @@ internal static class PaletteLookReplace
             }
         }
         if (byLabview.Count > 0)
-            foreach (var r in await ByLabviewAsync(connection, bundle, scripts, vi, byLabview, backend, timeoutSeconds, ct))
+            foreach (var r in await ByLabviewAsync(bundle, scripts, vi, byLabview, timeoutSeconds, ct))
                 results.Add(r);
 
         var failed = results.OfType<JsonObject>().Count(r => r["replaced"]?.GetValue<bool>() != true
@@ -117,7 +116,7 @@ internal static class PaletteLookReplace
     /// replace the rest in ONE rebuild, check the rebuilt file - styles as asked, block diagram and
     /// type table unchanged - and only then copy it over the VI (a backup first).
     /// </summary>
-    private static async Task<FileOutcome> ByFileAsync(LvaiConnection connection, PyLabview.Bundle bundle, string scripts,
+    private static async Task<FileOutcome> ByFileAsync(PyLabview.Bundle bundle, string scripts,
                                                        string vi, List<Look> looks, int timeoutSeconds, CancellationToken ct)
     {
         var results = new List<JsonObject>();
@@ -129,7 +128,7 @@ internal static class PaletteLookReplace
         };
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
@@ -213,8 +212,8 @@ internal static class PaletteLookReplace
     }
 
     /// <summary>The LabVIEW route: one {LV.Control} Replace (Style) per control, LabVIEW saving; the style read back from the file.</summary>
-    private static async Task<List<JsonObject>> ByLabviewAsync(LvaiConnection connection, PyLabview.Bundle bundle, string scripts,
-                                                               string vi, List<Look> looks, string backend,
+    private static async Task<List<JsonObject>> ByLabviewAsync(PyLabview.Bundle bundle, string scripts,
+                                                               string vi, List<Look> looks,
                                                                int timeoutSeconds, CancellationToken ct)
     {
         var results = new List<JsonObject>();
@@ -231,9 +230,9 @@ internal static class PaletteLookReplace
                 results.Add(entry);
                 continue;
             }
-            var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(helperVi,
+            var run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(helperVi,
                 new JsonObject { ["vi path"] = vi, ["control name"] = l.Label, ["style"] = l.StyleId.ToString(System.Globalization.CultureInfo.InvariantCulture) }
-                    .ToJsonString(), timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;
+                    .ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             var error = CarayaRunTools.ErrorOut(run?["values"] as JsonObject);
             var code = error?["code"]?.GetValue<int?>();
             entry["replaced"] = code is 0;
@@ -247,12 +246,12 @@ internal static class PaletteLookReplace
         }
         // compiled code a LabVIEW save brought in is stripped, as every writing tool does
         if (!compiledBefore && results.Any(r => r["replaced"]?.GetValue<bool>() == true) && BulkTools.ContainsCompiledCode(vi))
-            await new DiagramCleanup(connection).StripCompiledAsync(vi, timeoutSeconds, ct);
+            await new DiagramCleanup().StripCompiledAsync(vi, timeoutSeconds, ct);
         // the style each control carries NOW, from the saved file
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "replace-look", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(vi, work, annotate: false, timeoutSeconds, ct));
+            var extract = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             var after = mainXml is null ? null : await ListAsync(bundle, scripts, mainXml, timeoutSeconds, ct);
             foreach (var r in results.Where(r => r["replaced"]?.GetValue<bool>() == true))

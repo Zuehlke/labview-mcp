@@ -425,8 +425,7 @@ internal static class AixmlComposer
                             ? "." + NotLoadedNote(lv)
                             : $". A VI that uses a LabVIEW class was verified as a LabVIEW {lv} file by " +
                               $"running it in LabVIEW {parts} and against LabVIEW's own {lv} save, not yet " +
-                              $"in LabVIEW {lv} itself.") +
-                        $" NI's gRPC service does not exist in LabVIEW {lv}, so backend grpc is no way out."
+                              $"in LabVIEW {lv} itself.")
                       : ".")
             : null;
 
