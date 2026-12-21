@@ -779,17 +779,7 @@ internal sealed class BulkTools
             // failed and wrote nothing: No Error" beside a file on disk and its Error List lines.
             if (ErrorCode(convert) is 0 && Parsed(convert)?["executable"]?.GetValue<bool>() == false)
                 return Outcome(false, "convert", steps, total, viPath, null,
-                    "THE VI WAS WRITTEN by the pylabview composer and LabVIEW reports it NOT " +
-                    "executable" + (Parsed(convert)?["errors"] is JsonArray { Count: > 0 } lines
-                        ? $" - its Error List says: {lines[0]?["error"]}" +
-                          (lines.Count > 1 ? $" (and {lines.Count - 1} more)" : "")
-                        : "") +
-                    ". The composer does not type-check wiring: " +
-                    (Parsed(convert)?["errors"] is JsonArray
-                        ? "`errors` in the convert step holds the Error List's lines with their " +
-                          "explanation - fix those."
-                        : "the Error List's lines were NOT read (`errorsNotReadBecause` in the " +
-                          "convert step) - ask lvai_exec_state for them."));
+                               BrokenNote(Parsed(convert) as JsonObject));
             if (Failed(convert))
                 return Outcome(false, "convert", steps, total, viPath, null,
                     (Field(convert, "errorKind") == "composerRefused"
@@ -798,10 +788,7 @@ internal sealed class BulkTools
                     Field(convert, "errorMessage") + ". The composer covers a subset of AIXML " +
                     "(docs/aixml-backends.md): report the refusal as it stands.");
             if (Field(convert, "openError") is { Length: > 0 } openError)
-                return Outcome(false, "convert", steps, total, viPath, null,
-                    "THE VI WAS WRITTEN by the pylabview composer and LabVIEW could NOT OPEN it - " +
-                    openError + ". A file LabVIEW refuses to load is broken, not unmeasured; " +
-                    "report it with LabVIEW's message.");
+                return Outcome(false, "convert", steps, total, viPath, null, UnopenableNote(openError));
             // The pattern repair goes BEFORE the measurement, so what gets reported is the pane
             // the caller will actually get. Doing it the other way round measures a pane that is
             // about to change, which is worse than not measuring at all.
@@ -1053,7 +1040,9 @@ internal sealed class BulkTools
             // THE SIZE, after any pane repair (a render loads the VI, and a pylabview rebuild
             // after that would write under LabVIEW's loaded copy) and before the pane measurement.
             JsonObject? size = null;
-            if (measureDiagram)
+            // a class member beside its siblings is rendered at the END of its batch, with LabVIEW
+            // loading the class only once every member file is final (GenerationSchedule)
+            if (measureDiagram && !GenerationSchedule.LabviewDeferred.Value)
             {
                 size = await DiagramSizeStepAsync(sourceAixml, viPath, timeoutSeconds, ct,
                                                   overCom: true);
@@ -1106,6 +1095,79 @@ internal sealed class BulkTools
                           "AIXML and call this again. Nothing else about the VI has to change.") +
                     sizeNote, size: size);
         });
+
+    /// <summary>The answer's note for a VI the composer wrote and LabVIEW reports broken.</summary>
+    private static string BrokenNote(JsonObject? convert) =>
+        "THE VI WAS WRITTEN by the pylabview composer and LabVIEW reports it NOT " +
+        "executable" + (convert?["errors"] is JsonArray { Count: > 0 } lines
+            ? $" - its Error List says: {lines[0]?["error"]}" +
+              (lines.Count > 1 ? $" (and {lines.Count - 1} more)" : "")
+            : "") +
+        ". The composer does not type-check wiring: " +
+        (convert?["errors"] is JsonArray
+            ? "`errors` in the convert step holds the Error List's lines with their " +
+              "explanation - fix those."
+            : "the Error List's lines were NOT read (`errorsNotReadBecause` in the " +
+              "convert step) - ask lvai_exec_state for them.");
+
+    /// <summary>The answer's note for a VI the composer wrote and LabVIEW could not open.</summary>
+    private static string UnopenableNote(string? openError) =>
+        "THE VI WAS WRITTEN by the pylabview composer and LabVIEW could NOT OPEN it - " +
+        openError + ". A file LabVIEW refuses to load is broken, not unmeasured; " +
+        "report it with LabVIEW's message.";
+
+    /// <summary>
+    /// The LabVIEW work of a batch entry that waited for the batch's end (a class member beside
+    /// its siblings, <see cref="GenerationSchedule.LabviewDeferred"/>): the execution state, read
+    /// into the convert step as that step reads it, and the diagram's rendered size. A broken or
+    /// unopenable VI turns the entry's answer into the one lvai_generate_vi gives for it.
+    /// </summary>
+    internal async Task CompleteDeferredAsync(JsonObject answer, GenerationRequest request,
+                                              int timeoutSeconds, CancellationToken ct)
+    {
+        var watch = Stopwatch.StartNew();
+        var steps = answer["steps"] as JsonArray;
+        if (steps?.OfType<JsonObject>().FirstOrDefault(s => StepName(s) == "convert")?["answer"]
+                is not JsonObject convert || !IsTrue(convert["execStateDeferred"]))
+            return;
+        var read = await AixmlTools.ReadExecutabilityAsync(request.Vi, timeoutSeconds, ct);
+        convert.Remove("execStateDeferred");
+        foreach (var (key, value) in read.Facts(asked: true)) convert[key] = value;
+        convert["execStateReadAtBatchEnd"] = true;
+        if (read.Broken || read.Unopenable)
+        {
+            answer["ok"] = false;
+            answer["failedAtStep"] = "convert";
+            answer["note"] = read.Unopenable ? UnopenableNote(read.OpenError) : BrokenNote(convert);
+        }
+        else
+        {
+            if (read.ExecNote is { } unmeasured && IsTrue(answer["ok"]))
+                answer["note"] = (answer["note"]?.GetValue<string>() ?? "") +
+                                 " NOTHING VOUCHES FOR THIS VI'S WIRING: the pylabview composer does not " +
+                                 "type-check wiring, and executability was not read - " + unmeasured;
+            // the size, where the entry's own sequence reached it: written, and stopped at most
+            // at the pane check that follows it
+            if (answer["failedAtStep"]?.GetValue<string>() is null or "connectorPane"
+                && !steps.OfType<JsonObject>().Any(s => StepName(s) == "diagramSize"))
+            {
+                var size = await DiagramSizeStepAsync(AixmlShorthand.ExpandedPath(request.Aixml), request.Vi,
+                                                      timeoutSeconds, ct, overCom: true);
+                var pane = steps.OfType<JsonObject>().FirstOrDefault(s => StepName(s) == "connectorPane");
+                steps.Insert(pane is null ? steps.Count : steps.IndexOf(pane), size);
+                answer["diagramSize"] = new JsonObject
+                {
+                    ["width"] = size["width"]?.DeepClone(),
+                    ["height"] = size["height"]?.DeepClone(),
+                    ["withinBudget"] = size["withinBudget"]?.DeepClone(),
+                    ["longestChainStages"] = size["longestChainStages"]?.DeepClone(),
+                };
+                answer["note"] = (answer["note"]?.GetValue<string>() ?? "") + (size["note"]?.GetValue<string>() ?? "");
+            }
+        }
+        if (answer["totalElapsedMs"] is JsonValue before && before.TryGetValue<long>(out var ms))
+            answer["totalElapsedMs"] = ms + watch.ElapsedMilliseconds;
+    }
 
     /// <summary>
     /// The `diagramSize` step: one render of the written VI plus the longest chain of its AIXML.
@@ -1400,7 +1462,8 @@ internal sealed class BulkTools
         Generate: several AIXML files through the lvai_generate_vi sequence (validate, convert,
         pane check) in ONE call - the fast way for two or more VIs: independent entries run at
         once. An entry naming another entry's VI waits for the one given first, so list a callee
-        before its caller; a class member runs alone. `results` keeps the given order. pairsJson is a JSON ARRAY, one object per VI:
+        before its caller. Class members run together, and LabVIEW checks them once the last is
+        written; one asking for a ctl= Replace runs alone. `results` keeps the given order. pairsJson is a JSON ARRAY, one object per VI:
           [{"aixml":"C:\\t\\a.xml","vi":"C:\\t\\a.vi","panePattern":4815},
            {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi"}]
         `panePattern` is optional and per VI. With openVI the entries run one by one.
@@ -1478,31 +1541,51 @@ internal sealed class BulkTools
             // processes of their own and only the executability read and the panel steps wait for
             // LabVIEW: seven leaf VIs took 10.0 s one after the other and 3.5 s at once (measured
             // 2026-12-17). GenerationSchedule says which entry waits for which.
+            var entries = requests.Select(r => (r.Vi, GenerationSchedule.TextOf(r.Aixml))).ToList();
             var schedule = !openVI
-                ? GenerationSchedule.Of([.. requests.Select(r => (r.Vi, GenerationSchedule.TextOf(r.Aixml)))])
+                ? GenerationSchedule.Of(entries, controlStyle: !string.IsNullOrWhiteSpace(controlStyle))
                 : null;
+            // CLASS MEMBERS RUN TOGETHER, THEIR LabVIEW WORK LAST (2026-12-21): only where more than
+            // one would otherwise run alone - a single member keeps its whole sequence
+            var last = schedule is null ? null : GenerationSchedule.LabviewLast(entries, !string.IsNullOrWhiteSpace(controlStyle));
+            var deferred = last is not null && last.Count(x => x) > 1 ? last : null;
             await using var toolkits = requests.Count > 1 ? new ToolkitHold() : null;
             ToolkitHold.Current.Value = toolkits;
             var finished = 0;
-            var tally = new object();
+            var parsedAnswers = new JsonNode?[requests.Count];
             if (schedule is null)
                 foreach (var index in order) await OneAsync(index);
             else
                 await GenerationSchedule.RunAsync(schedule, OneAsync, ct);
 
+            // THE LabVIEW WORK THAT WAITED: every member file is final now, so LabVIEW loading the
+            // class for one of them sees each sibling as written
+            if (deferred is not null)
+                for (var index = 0; index < requests.Count; index++)
+                    if (deferred[index] && parsedAnswers[index] is JsonObject waiting)
+                        await CompleteDeferredAsync(waiting, requests[index], timeoutSeconds, ct);
+
             async Task OneAsync(int index)
             {
                 var request = requests[index];
                 CallProgress.Item("generate", Volatile.Read(ref finished), requests.Count, request.Vi);
-                try { await GenerateOneAsync(index, request); }
+                try
+                {
+                    if (!File.Exists(request.Aixml)) return;
+                    GenerationSchedule.LabviewDeferred.Value = deferred?[index] == true;
+                    parsedAnswers[index] = Parse(await GenerateViAsync(
+                        request.Aixml, request.Vi, openVI, measurePane, request.PanePattern,
+                        timeoutSeconds, ct: ct, controlStyle: controlStyle));
+                }
                 finally { Interlocked.Increment(ref finished); }
             }
 
-            async Task GenerateOneAsync(int index, GenerationRequest request)
+            for (var index = 0; index < requests.Count; index++)
             {
-                if (!File.Exists(request.Aixml))
+                var request = requests[index];
+                if (!File.Exists(request.Aixml) && parsedAnswers[index] is null)
                 {
-                    lock (tally) failed++;
+                    failed++;
                     answers[index] = new JsonObject
                     {
                         ["vi"] = request.Vi,
@@ -1510,13 +1593,9 @@ internal sealed class BulkTools
                         ["ok"] = false,
                         ["note"] = $"No AIXML at '{request.Aixml}', so this VI was not attempted.",
                     };
-                    return;
+                    continue;
                 }
-
-                var answer = await GenerateViAsync(request.Aixml, request.Vi, openVI, measurePane,
-                                                   request.PanePattern, timeoutSeconds, ct: ct,
-                                                   controlStyle: controlStyle);
-                var parsed = Parse(answer);
+                var parsed = parsedAnswers[index];
                 // THE SUB-ANSWER'S OWN VERDICT, NOT `viExistsNow`. That field is true for a file
                 // some EARLIER run left behind, so a batch over targets that already existed
                 // reported `generated: 6, failed: 0` while five of the six entries carried
@@ -1528,17 +1607,17 @@ internal sealed class BulkTools
                 // diagram is sound and the pane needs another pass, which lvai_generate_vi says in
                 // those words. It counts as generated here and keeps its own answer.
                 var wrote = CountsAsGenerated(parsed as JsonObject);
-                lock (tally) { if (wrote) generated++; else failed++; }
+                if (wrote) generated++; else failed++;
                 // WRITTEN IS NOT OK (2026-12-15): such an entry read `ok: true` over its own answer's
                 // `ok: false`, and so did the batch - measurePane says it gates `ok`, and it did not
                 var entryOk = EntryOk(parsed as JsonObject);
-                if (wrote && !entryOk) lock (tally) paneFailed++;
+                if (wrote && !entryOk) paneFailed++;
 
                 // Deleted only when the VI came out ok. A kept AIXML after a failure is the
                 // only thing that says WHY - the answer names the node, the file is what you fix.
                 if (entryOk && !keepAixml)
                 {
-                    try { File.Delete(request.Aixml); lock (tally) removed++; }
+                    try { File.Delete(request.Aixml); removed++; }
                     catch (Exception failure) when (failure is IOException
                                                     or UnauthorizedAccessException) { }
                 }

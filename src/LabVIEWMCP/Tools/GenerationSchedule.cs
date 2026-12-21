@@ -10,8 +10,14 @@ namespace LabVIEWMcp.Tools;
 ///   - one of the two AIXMLs names the other's VI (a Call resolves its callee by FILE, so a caller
 ///     composed beside its callee would link a half-written or an old one),
 ///   - both write the same VI or read the same AIXML, or
-///   - one of the two is a CLASS MEMBER: it adds itself to its `.lvclass`, and LabVIEW reading that
-///     class for another entry meanwhile loads it without the new member - so a member runs alone.
+///   - one of the two is a CLASS MEMBER and the other is not, or either member needs LabVIEW
+///     before the batch ends (<see cref="LabviewLast"/>): a member adds itself to its `.lvclass`,
+///     and LabVIEW loading that class for another entry meanwhile loads it without the new member,
+///     or loads a sibling half written.
+/// Two members whose own steps are all FILE work run at once (2026-12-21): what each needs of
+/// LabVIEW - the execution state, the diagram's rendered size - waits for the end of the batch,
+/// when every member file is final (<see cref="LabviewLast"/>, BulkTools). Five methods of one
+/// class took 12-15 s one after another (docs/cold-build-atm-pc-oo-19.md §6).
 /// A name counts wherever it stands in the document, a comment included: too much waiting costs
 /// seconds, too little a broken link.
 /// </summary>
@@ -27,23 +33,46 @@ internal static partial class GenerationSchedule
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
 
+    /// <summary>
+    /// Set for an entry whose LabVIEW steps are left to the end of the batch: the convert step then
+    /// answers `execStateDeferred` instead of reading the execution state, and the diagram's size
+    /// is not rendered. BulkTools reads both once every entry has ended.
+    /// </summary>
+    internal static readonly AsyncLocal<bool> LabviewDeferred = new();
+
     /// <summary>For each entry the indexes of the earlier entries it waits for.</summary>
-    internal static IReadOnlyList<IReadOnlyList<int>> Of(IReadOnlyList<(string Vi, string Text)> entries)
+    internal static IReadOnlyList<IReadOnlyList<int>> Of(IReadOnlyList<(string Vi, string Text)> entries,
+                                                         bool controlStyle = false)
     {
         var texts = entries.Select(e => Decoded(e.Text)).ToList();
         var member = entries.Select((e, i) => IsClassMember(e.Vi, texts[i])).ToList();
+        var last = LabviewLast(entries, controlStyle);
         var waits = new List<IReadOnlyList<int>>();
         for (var i = 0; i < entries.Count; i++)
         {
             var mine = new List<int>();
             for (var j = 0; j < i; j++)
-                if (member[i] || member[j]
+                if ((member[i] || member[j]) && !(last[i] && last[j])
                     || entries[i].Vi.Equals(entries[j].Vi, StringComparison.OrdinalIgnoreCase)
                     || Names(texts[i], entries[j].Vi) || Names(texts[j], entries[i].Vi))
                     mine.Add(j);
             waits.Add(mine);
         }
         return waits;
+    }
+
+    /// <summary>
+    /// The class members whose LabVIEW work can wait for the end of the batch: every other step of
+    /// theirs is FILE work - composing, the pane pattern, the panel and diagram layout, the pane
+    /// measurement, the composer's icon. Not a member that asks for something only LabVIEW places:
+    /// a ctl= Replace, a control style, NI Vision's Image Display, an XNode.
+    /// </summary>
+    internal static IReadOnlyList<bool> LabviewLast(IReadOnlyList<(string Vi, string Text)> entries,
+                                                    bool controlStyle = false)
+    {
+        var texts = entries.Select(e => Decoded(e.Text)).ToList();
+        return [.. entries.Select((e, i) => !controlStyle && IsClassMember(e.Vi, texts[i])
+                                             && !NeedsLabviewEarly().IsMatch(texts[i]))];
     }
 
     private static bool Names(string text, string viPath) =>
@@ -87,5 +116,7 @@ internal static partial class GenerationSchedule
     }
 
     [GeneratedRegex(@"\\([0-9A-Fa-f]{2})")] private static partial Regex Escape();
+    [GeneratedRegex(@"\sctl\s*=|Image Display|\.xnode\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NeedsLabviewEarly();
     [GeneratedRegex("<VI\\b[^>]*?\\b_name=\"([^\"]*)\"")] private static partial Regex ViName();
 }

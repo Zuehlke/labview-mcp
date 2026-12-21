@@ -140,8 +140,22 @@ yours. `lvai_exec_state` `viPaths` does the same: 12 test VIs 25 s before, 5 s n
 project open.
 
 What waits (`GenerationSchedule`): an entry naming another entry's VI waits for the one given first,
-so **list a callee before its caller**; a CLASS MEMBER runs alone, because it writes itself into its
-`.lvclass` while LabVIEW could be reading it for another entry. With `openVI` the entries run one
+so **list a callee before its caller**. A CLASS MEMBER and an ordinary VI wait for each other in
+the order given: a member writes itself into its `.lvclass`, and LabVIEW could be reading that class
+for the other entry.
+
+**CLASS MEMBERS RUN TOGETHER, THEIR LabVIEW WORK LAST** (2026-12-21). Two or more members of a batch
+compose at once. Every step of theirs that needs no LabVIEW runs at once too: pane pattern, panel
+and diagram layout, pane measurement, the composer's icon. The convert step answers
+`execStateDeferred` instead of reading the execution state, and the diagram's size is not rendered.
+Both run once every entry has ended. LabVIEW loading the class then sees each sibling as written,
+never half written. The convert answer then carries `execStateReadAtBatchEnd`. A broken member
+gets the answer `lvai_generate_vi` gives for one: `failedAtStep: convert`, its AIXML kept. The
+class file is written by one member at a time (`ClassMemberListing`). A member that needs LabVIEW
+earlier still runs alone: a `ctl=` Replace, `controlStyle`, NI Vision's Image Display, or an XNode.
+So does a member that is the only one in its batch. Why: five store methods took 12-15 s one
+after another, about 2-5 s each, of which composing is 0.7-1.3 s
+(`docs/cold-build-atm-pc-oo-19.md` §6). With `openVI` the entries run one
 by one (and so they did on grpc, removed 2026-12-21). Separate `lvai_generate_vi` calls issued together have no such order.
 
 **On grpc (removed 2026-12-21), entries with a `panePattern` ran LAST** from 2026-09-26 (on pylabview too until

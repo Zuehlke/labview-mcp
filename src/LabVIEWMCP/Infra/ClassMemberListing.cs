@@ -46,6 +46,16 @@ internal static class ClassMemberListing
     /// </summary>
     internal static Result? Ensure(string viPath, bool write = true)
     {
+        // ONE WRITER AT A TIME: members of one class compose at once in an lvai_generate_vis batch
+        // (GenerationSchedule), and two read-then-write passes over the same .lvclass would each
+        // keep only their own new <Item>
+        lock (Gate) return EnsureUnlocked(viPath, write);
+    }
+
+    private static readonly object Gate = new();
+
+    private static Result? EnsureUnlocked(string viPath, bool write)
+    {
         IReadOnlyList<string> owners;
         try { owners = ViFile.Owners(viPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException

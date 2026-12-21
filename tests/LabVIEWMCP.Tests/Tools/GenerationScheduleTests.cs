@@ -29,12 +29,52 @@ public sealed class GenerationScheduleTests
         Assert.Equal([0], GenerationSchedule.Of([Entry("Caller", "<Call target=\"B.vi\"/>"), Entry("B")])[1]);
 
     [Fact]
-    public void A_class_member_runs_alone()
+    public void A_class_member_and_an_ordinary_VI_wait_for_each_other_in_the_order_given()
     {
         var waits = GenerationSchedule.Of([Entry("A"), Entry("M", viName: "X.lvclass\\3AM.vi"), Entry("B"), Entry("C")]);
         Assert.Equal([0], waits[1]);
         Assert.Equal([1], waits[2]);
         Assert.Equal([1], waits[3]);
+    }
+
+    /// <summary>
+    /// Members whose own steps are all file work run together; their LabVIEW work waits for the
+    /// batch's end (2026-12-21). A member calling a sibling still waits for it.
+    /// </summary>
+    [Fact]
+    public void Class_members_run_together_and_a_caller_among_them_waits_for_its_callee()
+    {
+        var waits = GenerationSchedule.Of(
+        [
+            Entry("Read", viName: "X.lvclass\\3ARead.vi"),
+            Entry("Write", viName: "X.lvclass\\3AWrite.vi"),
+            Entry("Apply", "<Call target=\"X.lvclass\\3ARead.vi\"/>", viName: "X.lvclass\\3AApply.vi"),
+            Entry("Test", "<Call target=\"X.lvclass\\3AApply.vi\"/>"),
+        ]);
+        Assert.Empty(waits[0]);
+        Assert.Empty(waits[1]);
+        Assert.Equal([0], waits[2]);
+        Assert.Equal([0, 1, 2], waits[3]);
+    }
+
+    [Theory]
+    [InlineData("<Control _name=\"Mode\" ctl=\"C:\\5Ct\\5CMode.ctl\" value=\"0\" outputs=\"value:\"/>", false)]
+    [InlineData("<Control _name=\"img\" style=\"Image Display\" value=\"\" outputs=\"value:\"/>", false)]
+    [InlineData("<Call target=\"Match Regular Expression.xnode\"/>", false)]
+    [InlineData("", true)]
+    public void A_member_that_needs_LabVIEW_before_the_end_runs_alone(string body, bool together)
+    {
+        var entries = new[] { Entry("M1", body, viName: "X.lvclass\\3AM1.vi"), Entry("M2", viName: "X.lvclass\\3AM2.vi") };
+        Assert.Equal(together, GenerationSchedule.LabviewLast(entries)[0]);
+        Assert.Equal(together ? [] : [0], GenerationSchedule.Of(entries)[1]);
+    }
+
+    [Fact]
+    public void A_control_style_keeps_every_member_alone()
+    {
+        var entries = new[] { Entry("M1", viName: "X.lvclass\\3AM1.vi"), Entry("M2", viName: "X.lvclass\\3AM2.vi") };
+        Assert.Equal([0], GenerationSchedule.Of(entries, controlStyle: true)[1]);
+        Assert.All(GenerationSchedule.LabviewLast(entries, controlStyle: true), Assert.False);
     }
 
     [Fact]

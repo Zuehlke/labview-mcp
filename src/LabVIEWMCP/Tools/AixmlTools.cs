@@ -708,52 +708,13 @@ internal sealed class AixmlTools
         // LabVIEW reads it - otherwise it loads as "the library does not claim to own this VI"
         var classListing = result.Written ? ClassMemberListing.Ensure(viPath) : null;
 
-        // OVER ActiveX, NOT NI's SERVICE - the whole point of this backend is not to need it. The
-        // COM route refuses to START LabVIEW (one started that way quits when the call ends and
-        // leaves a dialog behind), so with no LabVIEW running the state is reported unmeasured.
-        int? execState = null;
-        string? execNote = null;
-        // A VI LabVIEW CANNOT OPEN is a verdict, not a missing measurement: LabVIEW was reached and
-        // refused the file. It answered `ok: null` with the reason only in executableNote until
-        // 2026-10-12 - the user's bug report, a composed test calling eight class methods that
-        // LabVIEW refused as `Memory or data structure corrupt` (Error 74).
-        string? openError = null;
-        if (checkExecutable && result.Written)
-        {
-            try
-            {
-                if (ToolkitHold.Current.Value is { } toolkits) await toolkits.AddAsync(viPath, timeoutSeconds, ct);
-                execState = await LabViewCom.ExecStateAsync(viPath, timeoutSeconds, ct);
-            }
-            catch (LabViewCom.ComException e) when (e.Kind == LabViewCom.ViNotOpened)
-            {
-                openError = e.Message.TrimEnd('.');
-            }
-            catch (LabViewCom.ComException e)
-            {
-                execNote = $"Not measured ({e.Kind}): {e.Message.TrimEnd('.')}. The VI is written; " +
-                           "whether it runs is unknown.";
-            }
-        }
-
-        var broken = execState == 0;
-        // THE COMPOSER DOES NOT TYPE-CHECK WIRING, so a broken result is where the cause matters
-        // most: the composed exec-state helper reads the Error List's lines (Get Errors), only
-        // here, because the direct read above has no such property.
-        JsonNode? errors = null;
-        string? errorsNotRead = null;
-        if (broken)
-        {
-            try
-            {
-                var read = await ExecStateTools.ReadOverComAsync(viPath, timeoutSeconds, ct);
-                errors = ExecStateTools.ErrorsNode(read.Reading);
-                if (errors is null)
-                    errorsNotRead = read.WhyNoHelper ?? ExecStateTools.ErrorsNotReadBecause(read.Reading);
-            }
-            catch (LabViewCom.ComException e) { errorsNotRead = $"{e.Kind}: {e.Message}"; }
-        }
-        var unopenable = openError is not null;
+        // AN ENTRY OF A BATCH WHOSE LabVIEW WORK WAITS FOR THE BATCH'S END (a class member beside its
+        // siblings, GenerationSchedule.LabviewDeferred): reading the state now would load the class
+        // while a sibling is still being written
+        var deferred = checkExecutable && result.Written && GenerationSchedule.LabviewDeferred.Value;
+        var read = checkExecutable && result.Written && !deferred
+            ? await ReadExecutabilityAsync(viPath, timeoutSeconds, ct)
+            : Executability.NotRead;
         var compiled = result.Written && File.Exists(viPath) && ContainsCompiledCode(viPath);
         return ComposerAnswer(result, choice,
             [.. SymbolicFacts(symbolic),
@@ -764,27 +725,8 @@ internal sealed class AixmlTools
              ("viExistsNow", JsonValue.Create(File.Exists(viPath))),
              ("viBytes", JsonValue.Create(File.Exists(viPath) ? File.Info(viPath).Length : 0)),
              ("sourceOnly", result.Written ? JsonValue.Create(!compiled) : null),
-             ("execState", execState is null ? null : JsonValue.Create(execState.Value)),
-             ("executable", unopenable ? JsonValue.Create(false)
-                 : execState is null or < 0 ? null : JsonValue.Create(execState.Value != 0)),
-             ("ok", unopenable ? JsonValue.Create(false)
-                 : checkExecutable && result.Written && execState is >= 0
-                     ? JsonValue.Create(!broken) : null),
-             ("openError", unopenable ? JsonValue.Create(openError) : null),
-             ("errors", errors),
-             ("errorsNotReadBecause", errorsNotRead is null ? null : JsonValue.Create(errorsNotRead)),
-             ("executableNote", execNote is null ? null : JsonValue.Create(execNote)),
-             ("warning", broken
-                 ? JsonValue.Create("The VI was WRITTEN but is BROKEN (execState 0). The composer " +
-                     "does not type-check wiring; `errors` holds the lines LabVIEW's Error List " +
-                     "shows for it, each with its explanation" + (errors is null
-                         ? " - not read this time: ask lvai_exec_state for them."
-                         : "."))
-                 : unopenable
-                     ? JsonValue.Create("The VI was WRITTEN and LabVIEW could NOT OPEN it - " +
-                         openError + ". A file LabVIEW refuses to load is broken, not unmeasured; " +
-                         "report it with LabVIEW's message.")
-                     : null),
+             .. read.Facts(checkExecutable && result.Written),
+             ("execStateDeferred", deferred ? JsonValue.Create(true) : null),
              ("openVINote", openVI
                  ? JsonValue.Create("Not opened: the pylabview backend writes the file and has no " +
                                     "road into the IDE. Open it with lvai_open_file.")
@@ -796,6 +738,92 @@ internal sealed class AixmlTools
                      "(lvai_close_active_project) before trusting a run.")
                  : null),
              ("preCheck", PreCheckIfInteresting(aixmlPath))]);
+    }
+
+    /// <summary>
+    /// What LabVIEW says of a written VI: its execution state, the Error List's lines when it is
+    /// broken, or why it could not be opened or measured. Read by the convert step, and at the end
+    /// of an lvai_generate_vis batch for the entries whose LabVIEW work waited (GenerationSchedule).
+    /// </summary>
+    internal sealed record Executability(int? ExecState, string? ExecNote, string? OpenError,
+                                         JsonNode? Errors, string? ErrorsNotRead)
+    {
+        internal static readonly Executability NotRead = new(null, null, null, null, null);
+
+        internal bool Broken => ExecState == 0;
+        internal bool Unopenable => OpenError is not null;
+
+        /// <summary>The convert answer's fields, in its order; <paramref name="asked"/> is a read that was asked for.</summary>
+        internal IEnumerable<(string, JsonNode?)> Facts(bool asked) =>
+        [
+            ("execState", ExecState is null ? null : JsonValue.Create(ExecState.Value)),
+            ("executable", Unopenable ? JsonValue.Create(false)
+                : ExecState is null or < 0 ? null : JsonValue.Create(ExecState.Value != 0)),
+            ("ok", Unopenable ? JsonValue.Create(false)
+                : asked && ExecState is >= 0 ? JsonValue.Create(!Broken) : null),
+            ("openError", Unopenable ? JsonValue.Create(OpenError) : null),
+            ("errors", Errors?.DeepClone()),
+            ("errorsNotReadBecause", ErrorsNotRead is null ? null : JsonValue.Create(ErrorsNotRead)),
+            ("executableNote", ExecNote is null ? null : JsonValue.Create(ExecNote)),
+            ("warning", Broken
+                ? JsonValue.Create("The VI was WRITTEN but is BROKEN (execState 0). The composer " +
+                    "does not type-check wiring; `errors` holds the lines LabVIEW's Error List " +
+                    "shows for it, each with its explanation" + (Errors is null
+                        ? " - not read this time: ask lvai_exec_state for them."
+                        : "."))
+                : Unopenable
+                    ? JsonValue.Create("The VI was WRITTEN and LabVIEW could NOT OPEN it - " +
+                        OpenError + ". A file LabVIEW refuses to load is broken, not unmeasured; " +
+                        "report it with LabVIEW's message.")
+                    : null),
+        ];
+    }
+
+    internal static async Task<Executability> ReadExecutabilityAsync(string viPath, int timeoutSeconds,
+                                                                     CancellationToken ct)
+    {
+        // OVER ActiveX, NOT NI's SERVICE - the whole point of this backend is not to need it. The
+        // COM route refuses to START LabVIEW (one started that way quits when the call ends and
+        // leaves a dialog behind), so with no LabVIEW running the state is reported unmeasured.
+        int? execState = null;
+        string? execNote = null;
+        // A VI LabVIEW CANNOT OPEN is a verdict, not a missing measurement: LabVIEW was reached and
+        // refused the file. It answered `ok: null` with the reason only in executableNote until
+        // 2026-10-12 - the user's bug report, a composed test calling eight class methods that
+        // LabVIEW refused as `Memory or data structure corrupt` (Error 74).
+        string? openError = null;
+        try
+        {
+            if (ToolkitHold.Current.Value is { } toolkits) await toolkits.AddAsync(viPath, timeoutSeconds, ct);
+            execState = await LabViewCom.ExecStateAsync(viPath, timeoutSeconds, ct);
+        }
+        catch (LabViewCom.ComException e) when (e.Kind == LabViewCom.ViNotOpened)
+        {
+            openError = e.Message.TrimEnd('.');
+        }
+        catch (LabViewCom.ComException e)
+        {
+            execNote = $"Not measured ({e.Kind}): {e.Message.TrimEnd('.')}. The VI is written; " +
+                       "whether it runs is unknown.";
+        }
+
+        // THE COMPOSER DOES NOT TYPE-CHECK WIRING, so a broken result is where the cause matters
+        // most: the composed exec-state helper reads the Error List's lines (Get Errors), only
+        // here, because the direct read above has no such property.
+        JsonNode? errors = null;
+        string? errorsNotRead = null;
+        if (execState == 0)
+        {
+            try
+            {
+                var read = await ExecStateTools.ReadOverComAsync(viPath, timeoutSeconds, ct);
+                errors = ExecStateTools.ErrorsNode(read.Reading);
+                if (errors is null)
+                    errorsNotRead = read.WhyNoHelper ?? ExecStateTools.ErrorsNotReadBecause(read.Reading);
+            }
+            catch (LabViewCom.ComException e) { errorsNotRead = $"{e.Kind}: {e.Message}"; }
+        }
+        return new Executability(execState, execNote, openError, errors, errorsNotRead);
     }
 
     /// <summary>
