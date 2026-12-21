@@ -146,6 +146,49 @@ public sealed class AixmlSkeletonTests
         Assert.Contains(expanded.Elements("Control"), c => c.Attribute("outputs")!.Value == "value:" + net);
     }
 
+    public static TheoryData<string> ClassMethodSkeletons => new(["class-method-state-step", "class-method-set-fields"]);
+
+    /// <summary>
+    /// A class method skeleton (2026-12-21, from ATM run 20) teaches the composed member's pane:
+    /// 4815 with the class in on 11 and out on 3, both dynamic, `error in` on 8 required, `error
+    /// out` on 0, and the pre-check clean.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ClassMethodSkeletons))]
+    public void A_class_method_skeleton_has_the_members_pane_and_passes_the_pre_check(string name)
+    {
+        var text = Text(name);
+        Assert.DoesNotContain(AixmlCheck.Check(text), f => f.Severity is AixmlCheck.Severity.Error or AixmlCheck.Severity.Warning);
+        Assert.DoesNotContain("<!--", text);
+        var vi = XDocument.Parse(text).Root!;
+        Assert.StartsWith("Machine.lvclass\\3A", vi.Attribute("_name")!.Value);
+
+        XElement Terminal(string kind, string label) =>
+            vi.Elements(kind).Single(e => e.Attribute("_name")!.Value == label);
+        void Pane(XElement e, string conIdx, string connection)
+        {
+            Assert.Equal(conIdx, e.Attribute("conIdx")!.Value);
+            Assert.Equal(connection, e.Attribute("connection")!.Value);
+        }
+        Pane(Terminal("Control", "Machine in"), "11", "dynamic");
+        Pane(Terminal("Indicator", "Machine out"), "3", "dynamic");
+        Pane(Terminal("Control", "error in"), "8", "required");
+        Pane(Terminal("Indicator", "error out"), "0", "recommended");
+    }
+
+    /// <summary>
+    /// The shape the ATM session builder searched the repository for in run 20: several values in
+    /// ONE string case frame, and a sibling method called by its qualified name.
+    /// </summary>
+    [Fact]
+    public void The_state_step_has_a_two_value_frame_and_calls_its_sibling()
+    {
+        var vi = XDocument.Parse(Text("class-method-state-step")).Root!;
+        Assert.Contains(vi.Descendants("CaseFrame"), f => f.Attribute("selector")!.Value == "\"Start\", \"Restart\"");
+        Assert.Contains(vi.Descendants("Call"), c => c.Attribute("target")!.Value == "Machine.lvclass\\3AReset.vi");
+        Assert.Equal("Machine.lvclass\\3AReset.vi", XDocument.Parse(Text("class-method-set-fields")).Root!.Attribute("_name")!.Value);
+    }
+
     public static TheoryData<string> EverySkeleton =>
         new(Directory.GetFiles(Folder, "*.xml").Select(Path.GetFileNameWithoutExtension).Order()!);
 

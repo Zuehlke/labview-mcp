@@ -33,6 +33,7 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
 | two loops joined by a user event with data | `user-event-two-loops.xml` (+ `.md`) | Event Structure, user event payload |
 | a Web Browser control | `web-browser-title-poll.xml` (+ `.md`), `web-browser-read-page-title.xml` | `ref{LV.…}` stand-ins, polling |
 | name a graph's plots, its axis, any plot/scale/cursor property | `graph-plot-names.xml` | `VI Server Reference` on a graph, `write+Value` FIRST, `write+Active Plot,write+Plot.Plot Name` in a For Loop, `read+Plot.Plot Name`, `Y Scale.Name Label.Text` |
+| a CLASS METHOD that is one step of a state machine kept in the private data (a command, a mode, several fields changed) | `class-method-state-step.xml` (+ `class-method-set-fields.xml`, the sibling it calls) | class terminals `ref{UDClassInst}` `connection="dynamic"` on 4815 (class in 11, `error in` 8, class out 3, `error out` 0), `Unbundle By Name` on the class wire, a STRING Case with TWO values in one frame (`selector="&quot;Start&quot;, &quot;Restart&quot;"`), a Case on the mode nested in a frame, `Bundle By Name` of several fields in every frame that changes state, a sibling method `Call`ed by its qualified name, the error chain through every frame, a `Default` frame that changes nothing |
 | a BARE Event Structure: wait once for one event or a timeout, no loop | `event-timeout.xml` | ` "OK"\3A Value Change ` and ` Timeout ` frames, `timeoutin` wired from a control, the error cluster through a tunnel - **pylabview only** |
 | end an event loop when the user closes the panel | `panel-close-event.xml` | ` Panel Close? ` frame (no source), `Event Filter Node` `Discard?`, a latched Stop, `Or` on the error cluster - **pylabview only** |
 
@@ -106,6 +107,21 @@ were a user-event pair and a Panel Close loop, and the reference opened with a g
 only" warning. Run: timeout 200 ms -> `timed out?` TRUE after 219 ms, 0 ms -> TRUE at once, OK
 pressed (signalled) within a 5 s timeout -> FALSE and the VI ended on its own. A Timeout frame
 with `timeoutin` unwired never fires (-1): the VI then waits for ever.
+
+`class-method-state-step` (2026-12-21, LabVIEW 2026 32-bit, pylabview) came from ATM run 20
+(`docs/cold-build-atm-pc-oo-20.md`): the builder of seven ATM Session methods was the critical
+path, 5.3 min and 27 requests, and searched the repository for a string case with two values in one
+frame before it wrote its first method. Both files were generated as members of a class
+`Machine.lvclass` (fields `string.Mode`, `int32.Count`, `string.Message`) in ONE
+`lvai_generate_vis` with `panePattern` 4815, executable on the first attempt, and run through a
+harness that called `Handle Command.vi` in a loop, after a fresh LabVIEW start too:
+Start, Add, Add with Step 5 -> Running, 10, `Count 10`; Add alone -> `Not running`, Count 0;
+Start, Add, Stop -> Idle, 0, `Stopped` (the sibling ran); Start, Add, Restart -> Running, 0,
+`Started` (the second value of the two-value frame); Start, Bogus -> unchanged (Default);
+Start, Stop, Add -> `Not running`. Rename `Machine` and the fields to yours in every place; the
+`Call` names the class it belongs to.
+In ATM run 21 both class builders read it as their third or fourth call and searched the
+repository no more for these shapes (`docs/cold-build-atm-pc-oo-21.md` §3).
 
 A skeleton is a frozen measurement. Terminal names of a node NOT in this table still come from
 `lvai_aixml_reference` (all of them in one call) or `lvai_vi_terminals`.
