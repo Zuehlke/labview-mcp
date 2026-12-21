@@ -170,6 +170,26 @@ gRPC.
 
 ### Stage 2 - the gRPC branches and the plumbing
 
+#### Triage of the tests on the fake service (2026-12-21)
+
+The 125 tests of KEPT tools that failed with the gate shut, each read with the code it drives:
+31 test the gRPC route only (request mapping, RPC answers), 21 test logic that exists only on
+that route (NI-helper generation, the loaded-subVI route, line-paired helper inputs), 15 test a
+rule an existing non-gRPC test already covers - those 67 go with the route. **58 test our own
+logic that survives on pylabview and nothing else covers**: 11 refuse before any LabVIEW,
+composer or reader call and need no seam, 11 run on the real composer or reader (they skip where
+the bundled interpreter is missing, like `AixmlBackendTests`), and 36 need one of three seams -
+the READER (24: `CachedReader` / `AixmlComposer.ReadAsync`), `BulkTools`' CONVERT step (8) and
+`IconTools`' COM run (4). Found on the way: on pylabview `lvai_open_file` prechecks only
+`projectPath`, so a `.lvproj` in `viPath` is not refused as `badArguments` (`ActionTools.cs`,
+`OpenProjectOverComAsync`); fixed in stage 2.
+
+Order, one commit each, the suite green after every one: (2a) the three seams and the 58 tests
+moved onto them, the other 67 deleted; (2b) the gRPC branches, the backend choice and the
+`backend` parameter; (2c) `LvaiConnection`, `PortDiscovery`, `GrpcGate`, the protos and packages,
+the fake service and the gRPC-only CLI modes. `Grpc/LabViewLauncher.cs` and
+`Grpc/LabViewLocator.cs` stay: they start and find LabVIEW for `lvai_ensure_labview`.
+
 - Delete each `else` branch of §1.2 C; a tool whose stage-0 result was `grpcDisabled` on a
   path that matters gets a pylabview/COM route first, or the path goes.
 - Remove `AixmlBackend`'s choice (pylabview only, keep `InEffect` as a constant until the

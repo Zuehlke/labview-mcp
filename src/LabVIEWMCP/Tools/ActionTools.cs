@@ -489,6 +489,11 @@ internal sealed class ActionTools(LvaiConnection connection)
     {
         viPath = NormalizedPath(viPath);
         projectPath = NormalizedPath(projectPath);
+        // A PATH IN THE WRONG PARAMETER is refused by name, as on NI's route: this route checked
+        // projectPath alone, so a .lvproj in viPath answered fileNotFound or was opened as a VI
+        // (found 2026-12-21 while moving the tests off NI's service)
+        if (SwappedPath(viPath, ".lvproj") is not null || SwappedPath(projectPath, ".vi") is not null)
+            return OpenFilePrecheck(viPath, null, projectPath, null)!;
         // the VIs, viPath first: opened LOOSE in LabVIEW's main instance with no project, and
         // THROUGH the project once it is open with one - NI's OpenFile does the same with a pair.
         // Refused here until 2026-10-16, which sent every caller that needed a VI loaded to NI's
@@ -502,7 +507,8 @@ internal sealed class ActionTools(LvaiConnection connection)
         if (projectPath is not { Length: > 0 })
         {
             if (vis.Count == 0)
-                return Json.Error("badArguments", "Name the .lvproj in projectPath, or a VI in viPath / viPaths.");
+                return Json.Error("badArguments", "Neither a project nor a VI was given, so there is nothing to open. " +
+                                                  "Name the .lvproj in projectPath, or a VI in viPath / viPaths.");
             return Json.Document(await OpenVisOverComAsync(vis, null, timeoutSeconds, ct));
         }
         if (OpenFilePrecheck(null, null, projectPath, Path.GetFileName(projectPath)) is { } refusal)

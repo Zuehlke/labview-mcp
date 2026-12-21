@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -14,9 +13,12 @@ namespace LabVIEWMcp.Tests.Infra;
 /// 2012 x 404, Find Account 714 x 350 - so the numbers asserted here are the ones the calibration
 /// in DiagramSize's summary was drawn from, recomputed by an independent Python prototype.
 /// </summary>
-public sealed class DiagramSizeTests
+public sealed class DiagramSizeTests : IDisposable
 {
-    public DiagramSizeTests() => FakeGrpcBackend.Use();
+    private readonly TempTree _dir = new("lvai-diagram-size");
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
+
+    public void Dispose() => _dir.Dispose();
 
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "diagram-size", name));
@@ -133,27 +135,20 @@ public sealed class DiagramSizeTests
 
     // ------------------------------------------------------------------ the generator
 
-    private static string Aixml(LvaiTestServer server)
-    {
-        var path = server.TempPath("in.xml");
-        File.WriteAllText(path, Fixture("Find Account run5.xml"));
-        return path;
-    }
+    private string Aixml() => _dir.Write("in.xml", Fixture("Find Account run5.xml"));
 
     [Fact]
     public async Task GenerateViReportsTheSizeAtTopLevel_AndSaysSoWhenItIsOver()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
-        var tools = new BulkTools(server.Connection)
+        var tools = new BulkTools(PyLabviewStandIn.NoService())
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>(((4152, 1023), @"C:\x\d.png")),
-            CleanUp = LabVIEWMcp.Tests.Tools.BulkGenerateViTests.NoCleanUp,
-            CleanUpPanel = LabVIEWMcp.Tests.Tools.BulkGenerateViTests.NoCleanUp,
-            TidyConstants = LabVIEWMcp.Tests.Tools.BulkGenerateViTests.NoCleanUp,
+            CleanUp = LabVIEWMcp.Tests.Tools.GenerateViOnPylabviewTests.NoCleanUp,
+            CleanUpPanel = LabVIEWMcp.Tests.Tools.GenerateViOnPylabviewTests.NoCleanUp,
+            TidyConstants = LabVIEWMcp.Tests.Tools.GenerateViOnPylabviewTests.NoCleanUp,
         };
 
-        var result = await tools.GenerateViAsync(Aixml(server), server.TempPath("Out.vi"), measurePane: false);
+        var result = await tools.GenerateViAsync(Aixml(), _dir.PathOf("Out.vi"), measurePane: false);
 
         var size = Res.Obj(result)["diagramSize"]!;
         Assert.Equal(4152, size["width"]!.GetValue<int>());
@@ -165,15 +160,13 @@ public sealed class DiagramSizeTests
     [Fact]
     public async Task AnInternalCallerTurnsTheMeasurementOff()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
         var asked = 0;
-        var tools = new BulkTools(server.Connection)
+        var tools = new BulkTools(PyLabviewStandIn.NoService())
         {
             MeasureDiagram = (_, _, _) => { asked++; return Task.FromResult<((int, int)?, string?)>((null, null)); },
         };
 
-        var result = await tools.GenerateViAsync(Aixml(server), server.TempPath("Out.vi"),
+        var result = await tools.GenerateViAsync(Aixml(), _dir.PathOf("Out.vi"),
                                                  measurePane: false, measureDiagram: false);
 
         Assert.Equal(0, asked);
@@ -183,10 +176,10 @@ public sealed class DiagramSizeTests
     // ---- LabVIEW's own Clean Up Diagram, the user's recommendation of 2026-10-12
 
     private static (BulkTools Tools, List<(string Vi, string Backend)> Asked) Cleaning(
-        LvaiTestServer server, bool ok = true, List<string>? panels = null)
+        bool ok = true, List<string>? panels = null)
     {
         var asked = new List<(string, string)>();
-        var tools = new BulkTools(server.Connection)
+        var tools = new BulkTools(PyLabviewStandIn.NoService())
         {
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>(((900, 400), @"C:\x\d.png")),
             CleanUp = (vi, backend, _, _) =>
@@ -213,17 +206,15 @@ public sealed class DiagramSizeTests
     [Fact]
     public async Task The_constants_are_tidied_before_panel_and_diagram_and_only_on_a_deliverable()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
-        var (tools, _) = Cleaning(server);
-        var result = await tools.GenerateViAsync(Aixml(server), server.TempPath("Sub.vi"), measurePane: false);
+        var (tools, _) = Cleaning();
+        var result = await tools.GenerateViAsync(Aixml(), _dir.PathOf("Sub.vi"), measurePane: false);
         var names = Res.Obj(result)["steps"]!.AsArray().Select(s => s!["step"]!.GetValue<string>()).ToList();
         Assert.True(names.IndexOf("tidyConstants") >= 0
                     && names.IndexOf("tidyConstants") < names.IndexOf("cleanUpPanel")
                     && names.IndexOf("tidyConstants") < names.IndexOf("cleanUpDiagram"), string.Join(", ", names));
 
         // a helper or carrier (measureDiagram false) keeps its constants as written
-        var helper = await tools.GenerateViAsync(Aixml(server), server.TempPath("Helper.vi"), measurePane: false,
+        var helper = await tools.GenerateViAsync(Aixml(), _dir.PathOf("Helper.vi"), measurePane: false,
                                                  measureDiagram: false);
         Assert.DoesNotContain("tidyConstants", Res.Obj(helper)["steps"]!.ToJsonString());
     }
@@ -231,15 +222,13 @@ public sealed class DiagramSizeTests
     [Fact]
     public async Task The_front_panel_is_cleaned_up_first_and_not_on_the_main_VI()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
         var panels = new List<string>();
-        var (tools, asked) = Cleaning(server, panels: panels);
-        var sub = server.TempPath("Sub.vi");
+        var (tools, asked) = Cleaning(panels: panels);
+        var sub = _dir.PathOf("Sub.vi");
 
-        var result = await tools.GenerateViAsync(Aixml(server), sub, measurePane: false);
+        var result = await tools.GenerateViAsync(Aixml(), sub, measurePane: false);
         // the application's main VI: its panel is the user interface, laid out on purpose
-        await tools.GenerateViAsync(Aixml(server), server.TempPath("Main.vi"), measurePane: false,
+        await tools.GenerateViAsync(Aixml(), _dir.PathOf("Main.vi"), measurePane: false,
                                     cleanUpPanel: false);
 
         Assert.Equal([sub], panels);
@@ -262,14 +251,12 @@ public sealed class DiagramSizeTests
     [Fact]
     public async Task A_deliverable_is_cleaned_up_before_its_size_is_measured()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
-        var (tools, asked) = Cleaning(server);
-        var vi = server.TempPath("Out.vi");
+        var (tools, asked) = Cleaning();
+        var vi = _dir.PathOf("Out.vi");
 
-        var result = await tools.GenerateViAsync(Aixml(server), vi, measurePane: false);
+        var result = await tools.GenerateViAsync(Aixml(), vi, measurePane: false);
 
-        Assert.Equal([(vi, AixmlBackend.Grpc)], asked);
+        Assert.Equal([(vi, AixmlBackend.PyLabview)], asked);
         var names = Res.Obj(result)["steps"]!.AsArray().Select(s => s!["step"]!.GetValue<string>()).ToList();
         Assert.True(names.IndexOf("cleanUpDiagram") >= 0 && names.IndexOf("cleanUpDiagram") < names.IndexOf("diagramSize"),
                     string.Join(", ", names));
@@ -279,17 +266,15 @@ public sealed class DiagramSizeTests
     [Fact]
     public async Task The_clean_up_can_be_turned_off_and_follows_the_measurement_by_default()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
-        var (tools, asked) = Cleaning(server);
+        var (tools, asked) = Cleaning();
 
-        await tools.GenerateViAsync(Aixml(server), server.TempPath("A.vi"), measurePane: false,
+        await tools.GenerateViAsync(Aixml(), _dir.PathOf("A.vi"), measurePane: false,
                                     cleanUpDiagram: false);
         // a helper or carrier: measureDiagram false and nothing said about the clean-up
-        await tools.GenerateViAsync(Aixml(server), server.TempPath("B.vi"), measurePane: false,
+        await tools.GenerateViAsync(Aixml(), _dir.PathOf("B.vi"), measurePane: false,
                                     measureDiagram: false);
         // the IDE holds its own copy of an opened VI
-        await tools.GenerateViAsync(Aixml(server), server.TempPath("C.vi"), openVI: true,
+        await tools.GenerateViAsync(Aixml(), _dir.PathOf("C.vi"), openVI: true,
                                     measurePane: false);
 
         Assert.Empty(asked);
@@ -298,11 +283,9 @@ public sealed class DiagramSizeTests
     [Fact]
     public async Task A_failed_clean_up_does_not_fail_the_generation_and_says_so()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
-        var (tools, _) = Cleaning(server, ok: false);
+        var (tools, _) = Cleaning(ok: false);
 
-        var result = await tools.GenerateViAsync(Aixml(server), server.TempPath("Out.vi"), measurePane: false);
+        var result = await tools.GenerateViAsync(Aixml(), _dir.PathOf("Out.vi"), measurePane: false);
 
         Assert.True(Res.Bool(result, "ok"));
         Assert.Contains("NOT cleaned up", Res.Str(result, "note"));

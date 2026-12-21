@@ -224,9 +224,9 @@ public sealed class CompactAnswerTests
         {
             ReadExecState = (_, _, _) => Task.FromResult<ExecStateReading?>(new ExecStateReading(1, "", 0, "")),
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>((null, null)),
-            CleanUp = BulkGenerateViTests.NoCleanUp,
-            CleanUpPanel = BulkGenerateViTests.NoCleanUp,
-            TidyConstants = BulkGenerateViTests.NoCleanUp,
+            CleanUp = GenerateViOnPylabviewTests.NoCleanUp,
+            CleanUpPanel = GenerateViOnPylabviewTests.NoCleanUp,
+            TidyConstants = GenerateViOnPylabviewTests.NoCleanUp,
         };
 
         var compact = Parse(await Tools().GenerateViToolAsync(aixml, server.TempPath("A.vi"), measurePane: false));

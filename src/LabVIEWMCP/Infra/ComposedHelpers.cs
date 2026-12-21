@@ -21,7 +21,9 @@ namespace LabVIEWMcp.Infra;
 internal static class ComposedHelpers
 {
     /// <summary>Where every installation's subfolder lives.</summary>
-    public static string Root => Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers-pylabview");
+    // a test's stand-in composer writes no real helper, so it never writes where real ones live
+    public static string Root => Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
+        AixmlComposer.StandIn.Value is null ? "helpers-pylabview" : "helpers-stand-in");
 
     /// <summary>
     /// The helpers of the LabVIEW in use: one subfolder per installation

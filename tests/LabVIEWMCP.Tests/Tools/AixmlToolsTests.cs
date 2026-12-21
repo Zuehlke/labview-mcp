@@ -1,43 +1,43 @@
 ﻿using System.Text.Json.Nodes;
-using Grpc.Core;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Tools;
 
-public class AixmlConvertViToAixmlTests
+public class AixmlConvertViToAixmlTests : IDisposable
 {
-    public AixmlConvertViToAixmlTests() => FakeGrpcBackend.Use();
-
     private const string Xml =
         """<VI _name="My.vi"><Node _name="Add" uid="143"/></VI>""";
 
+    private readonly TempTree _dir = new("lvai-export-tests");
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
+
+    public void Dispose() => _dir.Dispose();
+
+    private Task<string> ExportAsync(string xmlPath, bool returnContent = true, int maxContentChars = 60000) =>
+        new AixmlTools(PyLabviewStandIn.NoService())
+            .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath, returnContent, maxContentChars);
+
     [Fact]
-    public async Task Maps_the_vi_and_output_paths()
+    public async Task The_reader_reads_the_named_vi_into_the_named_file()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xmlPath = server.TempPath("out.xml");
+        var xmlPath = _dir.PathOf("out.xml");
 
-        await new AixmlTools(server.Connection).ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath);
+        await ExportAsync(xmlPath);
 
-        var request = server.Service.Last<ConvertVIToAIXMLRequest>("ConvertVIToAIXML");
-        Assert.Equal(@"C:\p\My.vi", request.ViPath);
-        Assert.Equal(xmlPath, request.AiXMLFilePath);
+        Assert.Equal([@"C:\p\My.vi"], _lv.ReadVis);
+        Assert.Equal([Path.GetFullPath(xmlPath)], _lv.ReadTargets);
     }
 
     [Fact]
     public async Task Reports_the_written_file_and_returns_its_content_inline()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = Xml;
-        var xmlPath = server.TempPath("out.xml");
+        _lv.ReadXml = Xml;
+        var xmlPath = _dir.PathOf("out.xml");
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath);
+        var result = await ExportAsync(xmlPath);
 
         Assert.Equal(0, Res.Int(result, "errorCode"));
         Assert.True(Res.Bool(result, "xmlWritten"));
@@ -50,12 +50,9 @@ public class AixmlConvertViToAixmlTests
     [Fact]
     public async Task Content_can_be_left_out_for_a_large_conversion()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = Xml;
-        var xmlPath = server.TempPath("out.xml");
+        _lv.ReadXml = Xml;
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath, returnContent: false);
+        var result = await ExportAsync(_dir.PathOf("out.xml"), returnContent: false);
 
         Assert.True(Res.Bool(result, "xmlWritten"));
         Assert.False(Res.Has(result, "xml"));
@@ -64,12 +61,9 @@ public class AixmlConvertViToAixmlTests
     [Fact]
     public async Task Inline_content_is_truncated_at_the_requested_size_and_says_so()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = Xml;
-        var xmlPath = server.TempPath("out.xml");
+        _lv.ReadXml = Xml;
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath, maxContentChars: 10);
+        var result = await ExportAsync(_dir.PathOf("out.xml"), maxContentChars: 10);
 
         Assert.True(Res.Bool(result, "xmlTruncated"));
         Assert.Equal(10, Res.Str(result, "xml").Length);
@@ -79,12 +73,9 @@ public class AixmlConvertViToAixmlTests
     [Fact]
     public async Task maxContentChars_zero_means_unlimited()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = Xml;
-        var xmlPath = server.TempPath("out.xml");
+        _lv.ReadXml = Xml;
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath, maxContentChars: 0);
+        var result = await ExportAsync(_dir.PathOf("out.xml"), maxContentChars: 0);
 
         Assert.False(Res.Bool(result, "xmlTruncated"));
         Assert.Equal(Xml, Res.Str(result, "xml"));
@@ -93,37 +84,33 @@ public class AixmlConvertViToAixmlTests
     [Fact]
     public async Task A_missing_output_file_is_reported_rather_than_faked()
     {
-        // LabVIEW answered but produced nothing: xmlWritten must be false.
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = null;
-        var xmlPath = server.TempPath("never-written.xml");
+        // the reader answered success but wrote nothing: xmlWritten must be false
+        _lv.OnRead = (_, _) => PyLabviewStandIn.Written();
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertViToAixmlAsync(@"C:\p\My.vi", xmlPath);
+        var result = await ExportAsync(_dir.PathOf("never-written.xml"));
 
         Assert.False(Res.Bool(result, "xmlWritten"));
         Assert.False(Res.Has(result, "xmlPath"));
     }
 
     [Fact]
-    public async Task A_labview_side_error_code_is_surfaced()
+    public async Task A_failed_read_is_surfaced_with_the_readers_message()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ErrorCode = 1055;
-        server.Service.ErrorMessage = "Object reference is invalid";
+        _lv.OnRead = (_, _) => PyLabviewStandIn.Failed("Traceback: the heap could not be parsed");
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertViToAixmlAsync(@"C:\p\My.vi", server.TempPath("out.xml"));
+        var result = await ExportAsync(_dir.PathOf("out.xml"));
 
-        Assert.Equal(1055, Res.Int(result, "errorCode"));
-        Assert.Equal("Object reference is invalid", Res.Str(result, "errorMessage"));
+        Assert.Equal(1, Res.Int(result, "errorCode"));
+        Assert.Equal("composerFailed", Res.Str(result, "errorKind"));
+        Assert.Equal("Traceback: the heap could not be parsed", Res.Str(result, "errorMessage"));
+        Assert.False(Res.Bool(result, "xmlWritten"));
     }
 }
 
 /// <summary>
-/// The export cache as the tool uses it. The store's own rules are covered in
-/// AixmlExportStoreTests; what matters here is that a hit never reaches the connection, that a
-/// miss still stores, and that the answer says which of the two happened.
+/// The export cache as the pylabview read uses it (CachedReader). The store's own rules are
+/// covered in AixmlExportStoreTests; what matters here is that a hit never reaches the reader,
+/// that a miss still stores, and that the answer says which of the two happened.
 ///
 /// The installation roots are passed through the internal core method rather than set on a
 /// static, so these tests can run beside every other test class without one of them deciding what
@@ -138,6 +125,7 @@ public class AixmlExportCacheTests : IDisposable
     private readonly string _install;
     private readonly string _viPath;
     private readonly IReadOnlyList<string> _roots;
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
 
     public AixmlExportCacheTests()
     {
@@ -151,6 +139,7 @@ public class AixmlExportCacheTests : IDisposable
         _viPath = Path.Combine(examples, "Scale TDMS Data.vi");
         File.WriteAllText(_viPath, "PRETEND-VI-BYTES");
         _roots = [_install];
+        _lv.ReadXml = ExportedXml;
     }
 
     public void Dispose()
@@ -172,11 +161,11 @@ public class AixmlExportCacheTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private Task<string> ConvertAsync(AixmlTools tools, string viPath, string xmlPath,
-                                      bool refresh = false) =>
-        tools.ConvertViToAixmlCoreAsync(viPath, xmlPath, returnContent: true,
-                                        maxContentChars: 60000, timeoutSeconds: 180,
-                                        refresh: refresh, roots: _roots);
+    private string Out(string name) => Path.Combine(_tree, "out", name);
+
+    private Task<string> ConvertAsync(string viPath, string xmlPath, bool refresh = false) =>
+        AixmlTools.ReadViCoreAsync(viPath, xmlPath, returnContent: true, maxContentChars: 60000,
+                                   timeoutSeconds: 180, refresh: refresh, roots: _roots);
 
     /// <summary>
     /// Issues #215 and #217 at their root: the answer describes the file at the target path, so a
@@ -186,16 +175,14 @@ public class AixmlExportCacheTests : IDisposable
     [Fact]
     public async Task A_failed_export_never_answers_a_file_an_earlier_call_left_at_the_path()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var tools = new AixmlTools(server.Connection);
-        var target = server.TempPath("shared.xml");
+        var target = Out("shared.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         await File.WriteAllTextAsync(target, """<VI _name="Other.vi"><Call target="Z.vi" uid="1"/></VI>""");
-        server.Service.XmlFileContent = null;   // the export writes nothing
-        server.Service.ErrorCode = 7;
+        _lv.ReadXml = null;   // the read writes nothing
 
-        var answer = await ConvertAsync(tools, Path.Combine(_tree, "Mine.vi"), target, refresh: true);
+        var answer = await ConvertAsync(Path.Combine(_tree, "Mine.vi"), target, refresh: true);
 
-        Assert.Equal(7, Res.Int(answer, "errorCode"));
+        Assert.NotEqual(0, Res.Int(answer, "errorCode"));
         Assert.False(Res.Bool(answer, "xmlWritten"));
         Assert.Null(System.Text.Json.Nodes.JsonNode.Parse(answer)!["xml"]);
         Assert.False(File.Exists(target));
@@ -204,36 +191,27 @@ public class AixmlExportCacheTests : IDisposable
     [Fact]
     public async Task An_installation_vi_is_exported_once_and_served_from_disk_after_that()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
-
-        var first = await ConvertAsync(tools, _viPath, server.TempPath("first.xml"));
+        var first = await ConvertAsync(_viPath, Out("first.xml"));
         Assert.False(Res.Bool(first, "fromCache"));
-        Assert.Contains("written to the cache", Res.Str(first, "cacheNote"));
+        Assert.Contains("Written to the export cache", Res.Str(first, "cacheNote"));
 
-        var second = await ConvertAsync(tools, _viPath, server.TempPath("second.xml"));
+        var second = await ConvertAsync(_viPath, Out("second.xml"));
 
         Assert.True(Res.Bool(second, "fromCache"));
         Assert.Equal(ExportedXml, Res.Str(second, "xml"));
-        Assert.Equal(1, server.Service.CountOf("ConvertVIToAIXML"));   // LabVIEW asked once
+        Assert.Equal(1, _lv.Reads);   // read once
     }
 
     /// <summary>
-    /// A hit is two file reads and a copy. It has to answer with no LabVIEW behind it at all,
-    /// because that is half of what the cache is worth: an example stays readable while the IDE
-    /// is closed or still starting.
+    /// A hit is two file reads and a copy. It has to answer with no reader behind it at all,
+    /// because that is half of what the cache is worth.
     /// </summary>
     [Fact]
     public async Task A_hit_writes_the_destination_file_the_caller_asked_for()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
-
-        await ConvertAsync(tools, _viPath, server.TempPath("first.xml"));
-        var destination = server.TempPath("second.xml");
-        var result = await ConvertAsync(tools, _viPath, destination);
+        await ConvertAsync(_viPath, Out("first.xml"));
+        var destination = Out("second.xml");
+        var result = await ConvertAsync(_viPath, destination);
 
         Assert.True(Res.Bool(result, "xmlWritten"));
         Assert.Equal(ExportedXml, await File.ReadAllTextAsync(destination));
@@ -241,75 +219,62 @@ public class AixmlExportCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task refresh_goes_back_to_labview_even_when_an_entry_exists()
+    public async Task refresh_reads_again_even_when_an_entry_exists()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
-
-        await ConvertAsync(tools, _viPath, server.TempPath("first.xml"));
-        var result = await ConvertAsync(tools, _viPath, server.TempPath("again.xml"),
-                                        refresh: true);
+        await ConvertAsync(_viPath, Out("first.xml"));
+        var result = await ConvertAsync(_viPath, Out("again.xml"), refresh: true);
 
         Assert.False(Res.Bool(result, "fromCache"));
-        Assert.Equal(2, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(2, _lv.Reads);
     }
 
     [Fact]
     public async Task User_code_is_re_exported_every_time_and_the_answer_says_why()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
-
         var mine = Path.Combine(_tree, "MyProject", "Analysis.vi");
         Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
         await File.WriteAllTextAsync(mine, "PRETEND-VI-BYTES");
 
-        await ConvertAsync(tools, mine, server.TempPath("first.xml"));
-        var result = await ConvertAsync(tools, mine, server.TempPath("second.xml"));
+        await ConvertAsync(mine, Out("first.xml"));
+        var result = await ConvertAsync(mine, Out("second.xml"));
 
         Assert.False(Res.Bool(result, "fromCache"));
         Assert.Contains("outside the LabVIEW installation", Res.Str(result, "cacheNote"));
-        Assert.Equal(2, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(2, _lv.Reads);
     }
 
     /// <summary>
-    /// A failed export can still leave a partial file behind. Caching that would serve the failure
+    /// A failed read can still leave a partial file behind. Caching that would serve the failure
     /// back for as long as the VI sits untouched, which is the one way this cache could do damage.
     /// </summary>
     [Fact]
     public async Task A_failed_export_is_not_cached()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = "<VI-partial";
-        server.Service.ErrorCode = 1;
-        server.Service.ErrorMessage = "Error 1 occurred at Write to Text File";
-        var tools = new AixmlTools(server.Connection);
+        _lv.OnRead = (_, target) =>
+        {
+            File.WriteAllText(target, "<VI-partial");
+            return PyLabviewStandIn.Failed("the reader stopped half way");
+        };
 
-        var first = await ConvertAsync(tools, _viPath, server.TempPath("first.xml"));
-        Assert.Contains("the export failed", Res.Str(first, "cacheNote"));
+        var first = await ConvertAsync(_viPath, Out("first.xml"));
+        Assert.Contains("the read failed", Res.Str(first, "cacheNote"));
 
-        var second = await ConvertAsync(tools, _viPath, server.TempPath("second.xml"));
+        var second = await ConvertAsync(_viPath, Out("second.xml"));
 
         Assert.False(Res.Bool(second, "fromCache"));
-        Assert.Equal(2, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(2, _lv.Reads);
     }
 
     [Fact]
     public async Task A_rewritten_vi_is_exported_again_rather_than_served_stale()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
-
-        await ConvertAsync(tools, _viPath, server.TempPath("first.xml"));
+        await ConvertAsync(_viPath, Out("first.xml"));
         await File.WriteAllTextAsync(_viPath, "PRETEND-VI-BYTES-BUT-DIFFERENT");
 
-        var result = await ConvertAsync(tools, _viPath, server.TempPath("second.xml"));
+        var result = await ConvertAsync(_viPath, Out("second.xml"));
 
         Assert.False(Res.Bool(result, "fromCache"));
-        Assert.Equal(2, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(2, _lv.Reads);
     }
 }
 
@@ -374,7 +339,17 @@ public class AixmlBatchExportTests : IDisposable
                                     bool returnContent = false, bool refresh = false) =>
         tools.ConvertVisToAixmlCoreAsync(string.Join(Environment.NewLine, vis), _out,
                                          returnContent, maxContentChars: 20000,
-                                         timeoutSeconds: 180, refresh: refresh, roots: _roots);
+                                         timeoutSeconds: 180, refresh: refresh, roots: _roots, composed: true);
+
+    /// <summary>The reader the batch runs on the pylabview route, answered by the test.</summary>
+    private static PyLabviewStandIn Reader()
+    {
+        var lv = PyLabviewStandIn.Use();
+        lv.ReadXml = ExportedXml;
+        return lv;
+    }
+
+    private static AixmlTools Tools() => new(PyLabviewStandIn.NoService());
 
     private static JsonNode Parse(string result) => JsonNode.Parse(result)!;
     private static JsonArray Rows(string result) => Parse(result)["results"]!.AsArray();
@@ -382,16 +357,15 @@ public class AixmlBatchExportTests : IDisposable
     [Fact]
     public async Task Cached_candidates_are_served_and_only_the_rest_reach_labview()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
 
         var a = Example("A/First.vi");
         var b = Example("B/Second.vi");
         var c = Example("C/Third.vi");
 
         await BatchAsync(tools, [a, b]);                      // first pass: both exported
-        Assert.Equal(2, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(2, lv.Reads);
 
         var second = await BatchAsync(tools, [a, b, c]);      // a and b cached, c is new
 
@@ -399,31 +373,29 @@ public class AixmlBatchExportTests : IDisposable
         Assert.Equal(2, (int)Parse(second)["fromCache"]!);
         Assert.Equal(1, (int)Parse(second)["exported"]!);
         Assert.Equal(0, (int)Parse(second)["failed"]!);
-        Assert.Equal(3, server.Service.CountOf("ConvertVIToAIXML"));   // only c was asked for
+        Assert.Equal(3, lv.Reads);   // only c was asked for
     }
 
     [Fact]
     public async Task A_second_pass_over_the_same_candidates_does_not_touch_labview_at_all()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
         var vis = new[] { Example("A/First.vi"), Example("B/Second.vi") };
 
         await BatchAsync(tools, vis);
         var again = await BatchAsync(tools, vis);
 
         Assert.Equal(2, (int)Parse(again)["fromCache"]!);
-        Assert.Equal(2, server.Service.CountOf("ConvertVIToAIXML"));
-        Assert.Contains("LabVIEW was not involved", (string)Parse(again)["note"]!);
+        Assert.Equal(2, lv.Reads);
+        Assert.Contains("no LabVIEW asked", (string)Parse(again)["note"]!);
     }
 
     [Fact]
     public async Task Every_row_names_the_file_it_wrote()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
 
         var result = await BatchAsync(tools, [Example("A/First.vi")]);
         var row = Rows(result)[0]!;
@@ -436,15 +408,14 @@ public class AixmlBatchExportTests : IDisposable
     [Fact]
     public async Task Duplicate_paths_collapse_into_one_export()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
         var a = Example("A/First.vi");
 
         var result = await BatchAsync(tools, [a, a, a]);
 
         Assert.Equal(1, (int)Parse(result)["requested"]!);
-        Assert.Equal(1, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(1, lv.Reads);
     }
 
     /// <summary>
@@ -455,9 +426,8 @@ public class AixmlBatchExportTests : IDisposable
     [Fact]
     public async Task Two_candidates_with_the_same_leaf_name_get_separate_files()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
 
         var result = await BatchAsync(tools,
             [Example("A/Read Data.vi"), Example("B/Read Data.vi")]);
@@ -474,9 +444,8 @@ public class AixmlBatchExportTests : IDisposable
     [Fact]
     public async Task A_comma_in_a_path_survives_because_the_split_is_on_newlines()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
 
         var vi = Example("Rev 2, final/First.vi");
         var result = await BatchAsync(tools, [vi]);
@@ -489,9 +458,8 @@ public class AixmlBatchExportTests : IDisposable
     [Fact]
     public async Task Content_is_left_out_by_default_and_returned_on_request()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
         var vi = Example("A/First.vi");
 
         var quiet = await BatchAsync(tools, [vi]);
@@ -505,131 +473,105 @@ public class AixmlBatchExportTests : IDisposable
     [Fact]
     public async Task A_failing_export_is_reported_per_vi_and_the_batch_still_finishes()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = null;
-        server.Service.ErrorCode = 1055;
-        server.Service.ErrorMessage = "Object reference is invalid";
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        lv.ReadXml = null;
+        var tools = Tools();
 
         var result = await BatchAsync(tools, [Example("A/First.vi"), Example("B/Second.vi")]);
 
         Assert.Equal(2, (int)Parse(result)["failed"]!);
         Assert.Equal(0, (int)Parse(result)["exported"]!);
         Assert.Equal(2, Rows(result).Count);
-        Assert.All(Rows(result), r => Assert.Equal(1055, (int)r!["errorCode"]!));
+        Assert.All(Rows(result), r => Assert.Equal(-1, (int)r!["errorCode"]!));
+        Assert.All(Rows(result), r => Assert.Contains("stand-in", (string)r!["errorMessage"]!));
     }
 
     [Fact]
     public async Task refresh_ignores_the_cache_for_every_candidate()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = ExportedXml;
-        var tools = new AixmlTools(server.Connection);
+        var lv = Reader();
+        var tools = Tools();
         var vis = new[] { Example("A/First.vi"), Example("B/Second.vi") };
 
         await BatchAsync(tools, vis);
         var refreshed = await BatchAsync(tools, vis, refresh: true);
 
         Assert.Equal(0, (int)Parse(refreshed)["fromCache"]!);
-        Assert.Equal(4, server.Service.CountOf("ConvertVIToAIXML"));
+        Assert.Equal(4, lv.Reads);
     }
 }
 
-public class AixmlValidateTests
+public class AixmlValidateTests : IDisposable
 {
-    public AixmlValidateTests() => FakeGrpcBackend.Use();
+    private readonly TempTree _dir = new("lvai-validate-tests");
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
+
+    public void Dispose() => _dir.Dispose();
+
+    private string Doc(string name) =>
+        _dir.Write(name, """<VI _name="Doc.vi" description="d"><Node _name="Add" uid="4200"/></VI>""");
 
     [Fact]
-    public async Task Maps_the_file_path()
+    public async Task It_composes_the_document_into_scratch_and_leaves_nothing_behind()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-
-        await new AixmlTools(server.Connection).ValidateAixmlAsync(@"C:\p\change.xml");
-
-        Assert.Equal(@"C:\p\change.xml",
-            server.Service.Last<ValidateAIXMLRequest>("ValidateAIXML").AiXMLFilePath);
-    }
-
-    [Fact]
-    public async Task Reports_success_as_errorCode_zero()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-
-        var result = await new AixmlTools(server.Connection).ValidateAixmlAsync(@"C:\p\ok.xml");
+        var result = await new AixmlTools(PyLabviewStandIn.NoService()).ValidateAixmlAsync(Doc("ok.xml"));
 
         Assert.Equal(0, Res.Int(result, "errorCode"));
         Assert.Equal("No Error", Res.Str(result, "errorMessage"));
+        Assert.Equal("composer", Res.Str(result, "validatedBy"));
+        var composed = Assert.Single(_lv.ComposedVis);
+        Assert.EndsWith("ok.vi", composed);
+        Assert.False(File.Exists(composed));
     }
 
     [Fact]
     public async Task Reports_a_validation_failure()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ErrorCode = -1;
-        server.Service.ErrorMessage = "Unknown element <Bogus>";
+        _lv.OnCompose = (_, _) => PyLabviewStandIn.Refused("UNSUPPORTED: node Bogus");
 
-        var result = await new AixmlTools(server.Connection).ValidateAixmlAsync(@"C:\p\bad.xml");
+        var result = await new AixmlTools(PyLabviewStandIn.NoService()).ValidateAixmlAsync(Doc("bad.xml"));
 
-        Assert.Equal(-1, Res.Int(result, "errorCode"));
+        Assert.Equal(2, Res.Int(result, "errorCode"));
+        Assert.Equal("composerRefused", Res.Str(result, "errorKind"));
         Assert.Contains("Bogus", Res.Str(result, "errorMessage"));
     }
 }
 
-public class AixmlConvertAixmlToViTests
+public class AixmlConvertAixmlToViTests : IDisposable
 {
-    public AixmlConvertAixmlToViTests() => FakeGrpcBackend.Use();
+    private readonly TempTree _dir = new("lvai-convert-tests");
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
 
-    [Fact]
-    public async Task Maps_all_three_request_fields()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
+    public void Dispose() => _dir.Dispose();
 
-        await new AixmlTools(server.Connection)
-            .ConvertAixmlToViAsync(@"C:\p\src.xml", @"C:\p\New.vi", openVI: true);
+    private string Doc() =>
+        _dir.Write("src.xml", """<VI _name="New.vi" description="d"><Node _name="Add" uid="4200"/></VI>""");
 
-        var request = server.Service.Last<ConvertAIXMLToVIRequest>("ConvertAIXMLToVI");
-        Assert.Equal(@"C:\p\src.xml", request.AiXMLFilePath);
-        Assert.Equal(@"C:\p\New.vi", request.ViPath);
-        Assert.True(request.OpenVI);
-    }
-
-    [Fact]
-    public async Task openVI_defaults_to_false_so_nothing_pops_up_unasked()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-
-        await new AixmlTools(server.Connection)
-            .ConvertAixmlToViAsync(@"C:\p\src.xml", @"C:\p\New.vi");
-
-        Assert.False(server.Service.Last<ConvertAIXMLToVIRequest>("ConvertAIXMLToVI").OpenVI);
-    }
+    private Task<string> ConvertAsync(string viPath) =>
+        new AixmlTools(PyLabviewStandIn.NoService()).ConvertAixmlToViAsync(Doc(), viPath);
 
     [Fact]
     public async Task Reports_that_a_new_vi_appeared_and_how_big_it_is()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "PRETEND-VI-BYTES";
-        var viPath = server.TempPath("New.vi");
+        _lv.OnCompose = (_, vi) => { File.WriteAllText(vi, "PRETEND-VI-BYTES"); return PyLabviewStandIn.Written(); };
+        var viPath = _dir.PathOf("New.vi");
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertAixmlToViAsync(@"C:\p\src.xml", viPath);
+        var result = await ConvertAsync(viPath);
 
         Assert.False(Res.Bool(result, "viExisted"));
         Assert.True(Res.Bool(result, "viExistsNow"));
         Assert.Equal("PRETEND-VI-BYTES".Length, Res.Long(result, "viBytes"));
         Assert.Equal(Path.GetFullPath(viPath), Res.Str(result, "viPath"));
+        Assert.True(Res.Bool(result, "executable"));
     }
 
     [Fact]
     public async Task Flags_an_overwrite_of_an_existing_vi()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var viPath = server.TempPath("Existing.vi");
-        await File.WriteAllTextAsync(viPath, "old");
-        server.Service.ViFileContent = "new-and-longer";
+        var viPath = _dir.Write("Existing.vi", "old");
+        _lv.OnCompose = (_, vi) => { File.WriteAllText(vi, "new-and-longer"); return PyLabviewStandIn.Written(); };
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertAixmlToViAsync(@"C:\p\src.xml", viPath);
+        var result = await ConvertAsync(viPath);
 
         Assert.True(Res.Bool(result, "viExisted"));
         Assert.True(Res.Bool(result, "viExistsNow"));
@@ -638,29 +580,12 @@ public class AixmlConvertAixmlToViTests
     [Fact]
     public async Task Reports_when_no_vi_was_produced()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = null;
+        _lv.OnCompose = (_, _) => PyLabviewStandIn.Refused("UNSUPPORTED: node Add");
 
-        var result = await new AixmlTools(server.Connection)
-            .ConvertAixmlToViAsync(@"C:\p\src.xml", server.TempPath("Nope.vi"));
+        var result = await ConvertAsync(_dir.PathOf("Nope.vi"));
 
         Assert.False(Res.Bool(result, "viExistsNow"));
-        Assert.Equal(0, Res.Long(result, "viBytes"));
-    }
-
-    [Fact]
-    public async Task An_rpc_failure_is_reported_as_data()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        await server.Connection.GetClientAsync();
-        server.Service.FailWith = StatusCode.InvalidArgument;
-        server.Service.FailOnMethod = "ConvertAIXMLToVI";
-
-        var result = await new AixmlTools(server.Connection)
-            .ConvertAixmlToViAsync(@"C:\p\src.xml", @"C:\p\New.vi");
-
-        Assert.False(Res.Bool(result, "ok"));
-        Assert.Equal("rpc", Res.Str(result, "errorKind"));
+        Assert.Equal("composerRefused", Res.Str(result, "errorKind"));
     }
 }
 

@@ -31,9 +31,46 @@ internal static class AixmlComposer
 
     internal sealed record Setup(PyLabview.Bundle Bundle, string ComposerDirectory, string PartsDirectory);
 
+    /// <summary>
+    /// TEST HOOK: what a unit test puts in place of the interpreter, the composer and the reader, for
+    /// its own async flow only (an <see cref="AsyncLocal{T}"/>, so a test running beside it keeps the
+    /// real ones). With it set, <see cref="Locate"/> answers <see cref="StandInSetup"/>, and
+    /// <see cref="ComposeAsync"/>, <see cref="ReadAsync"/> and <see cref="ReadPanelAsync"/> call
+    /// the delegate given instead of Python - a null delegate refuses as the composer would. It took
+    /// over from the fake gRPC service as the tests' LabVIEW stand-in when NI's service was removed
+    /// (2026-12-21, docs/grpc-removal-plan.md); <see cref="LabViewCom.StandIn"/> is its ActiveX half.
+    /// </summary>
+    internal sealed class Stand
+    {
+        /// <summary>VI -> AIXML: (viPath, aixmlPath).</summary>
+        public Func<string, string, CancellationToken, Task<Result>>? Read { get; init; }
+        /// <summary>AIXML -> VI: (aixmlPath, viPath).</summary>
+        public Func<string, string, CancellationToken, Task<Result>>? Compose { get; init; }
+        /// <summary>A VI's controls and indicators: (viPath).</summary>
+        public Func<string, (List<PanelItem>? Items, string? Problem)>? ReadPanel { get; init; }
+        /// <summary>The reader's cache stamp while the stand-in reads; never the process-wide one.</summary>
+        public string ReaderStamp { get; init; } = "stand-in-reader";
+    }
+
+    internal static readonly AsyncLocal<Stand?> StandIn = new();
+
+    /// <summary>The setup <see cref="Locate"/> answers while a <see cref="StandIn"/> is set: no file of it exists.</summary>
+    internal static readonly Setup StandInSetup = new(
+        new PyLabview.Bundle(@"Z:\stand-in\pylabview", @"Z:\stand-in\python.exe", @"Z:\stand-ineadRSRC.py",
+                             null, null, null, null, null, null, null),
+        @"Z:\stand-inixml-pylabview", @"Z:\stand-inixml-pylabview\parts");
+
+    private static Result StandInRefusal(string what) =>
+        new(false, true, $"UNSUPPORTED: the test's stand-in has no {what}", [], 0, 2);
+
     /// <summary>Everything the backend needs, or null with <paramref name="missing"/> naming what is not there.</summary>
     public static Setup? Locate(out string missing)
     {
+        if (StandIn.Value is not null)
+        {
+            missing = "";
+            return StandInSetup;
+        }
         var bundle = PyLabview.Locate();
         if (bundle is null)
         {
@@ -176,6 +213,8 @@ internal static class AixmlComposer
                                                   IReadOnlyList<string> searchFolders,
                                                   int timeoutSeconds, CancellationToken ct)
     {
+        if (StandIn.Value is { } stand)
+            return stand.Compose is { } compose ? await compose(aixmlPath, viPath, ct) : StandInRefusal("composer");
         // the LabVIEW this VI is FOR: the one whose installation and add-ons resolve its calls, and
         // the release it is stamped as - the running one, by its -pref INI (issue #99)
         var context = LabViewContext.Resolve(viPath);
@@ -398,6 +437,8 @@ internal static class AixmlComposer
         var target = Path.GetFullPath(aixmlPath);
         if (Path.GetDirectoryName(target) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
         if (File.Exists(target)) File.Delete(target);   // so a stale file cannot read as success
+        if (StandIn.Value is { } stand)
+            return stand.Read is { } read ? await read(viPath, target, ct) : StandInRefusal("reader");
 
         var context = LabViewContext.Resolve(viPath);
         var run = await PyLabview.RunAsync(setup.Bundle,
@@ -496,6 +537,8 @@ internal static class AixmlComposer
     public static async Task<(List<PanelItem>? Items, string? Problem)> ReadPanelAsync(
         Setup setup, string viPath, int timeoutSeconds, CancellationToken ct)
     {
+        if (StandIn.Value is { } stand)
+            return stand.ReadPanel is { } panel ? panel(viPath) : (null, "the test's stand-in has no panel reader");
         // the same file read again answers the same: a helper run asked this before every run and
         // it was most of the call (PanelCache)
         // the panel's types come from the reader, which resolves typedef links in the LabVIEW in

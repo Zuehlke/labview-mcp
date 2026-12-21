@@ -143,6 +143,8 @@ internal static class AixmlExportStore
     /// </summary>
     internal static string? ReaderStamp()
     {
+        // a test's stand-in reader has its own stamp, and it never reaches the process-wide cache
+        if (AixmlComposer.StandIn.Value is { } stand) return stand.ReaderStamp;
         if (_readerStamp is not null) return _readerStamp;
         try
         {

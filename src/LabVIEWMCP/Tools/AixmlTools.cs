@@ -1113,6 +1113,17 @@ internal sealed class AixmlTools(LvaiConnection connection)
              ("preCheck", PreCheckIfInteresting(aixmlPath))]);
     }
 
+    /// <summary>
+    /// The pylabview read of <see cref="ConvertViToAixmlAsync"/> with the installation roots left
+    /// open, as <see cref="ConvertViToAixmlCoreAsync"/> leaves them for NI's route: tests pass
+    /// their own tree, so the cache rules run on the code that ships.
+    /// </summary>
+    internal static Task<string> ReadViCoreAsync(
+        string viPath, string aixmlPath, bool returnContent, int maxContentChars, int timeoutSeconds,
+        bool refresh, IReadOnlyList<string>? roots, CancellationToken ct = default) =>
+        ReadWithComposerAsync(viPath, aixmlPath, returnContent, maxContentChars, timeoutSeconds,
+                              AixmlBackend.ServerDefault(), ct, refresh, roots);
+
     private static async Task<string> ReadWithComposerAsync(
         string viPath, string aixmlPath, bool returnContent, int maxContentChars, int timeoutSeconds,
         AixmlBackend.Choice choice, CancellationToken ct, bool refresh = false,
