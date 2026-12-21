@@ -35,7 +35,14 @@ public sealed class ReaderTypedefDriftTests
         Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "reader", "typedef-drift");
 
     /// <summary>The fixture copied to a scratch folder, changed by <paramref name="change"/>, read.</summary>
-    private static async Task<string?> ReadAsync(Action<string> change, bool fullCheck = false)
+    private static async Task<string?> ReadAsync(Action<string> change, bool fullCheck = false) =>
+        (await ReadAsync([change], fullCheck))?[^1];
+
+    /// <summary>
+    /// The fixture copied to a scratch folder, then for each change: changed, read - every read in
+    /// the SAME folder, so a later read sees what an earlier one recorded. The answers in order.
+    /// </summary>
+    private static async Task<string[]?> ReadAsync(Action<string>[] changes, bool fullCheck = false)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return null;
         var folder = Path.Combine(Path.GetTempPath(), "typedef-drift-" + Guid.NewGuid().ToString("n")[..8]);
@@ -48,21 +55,27 @@ public sealed class ReaderTypedefDriftTests
                 File.Copy(file, copy);
                 File.SetLastWriteTimeUtc(copy, Path.GetFileName(file) == ViName ? Built.AddMinutes(10) : Built);
             }
-            change(folder);
-            var vi = Path.Combine(folder, ViName);
-            var output = Path.Combine(folder, "out.xml");
-            if (!fullCheck)
+            var answers = new List<string>();
+            foreach (var change in changes)
             {
-                var result = await AixmlComposer.ReadAsync(setup, vi, output, 300, default);
-                Assert.True(result.Written, result.Message);
+                change(folder);
+                var vi = Path.Combine(folder, ViName);
+                var output = Path.Combine(folder, "out.xml");
+                File.Delete(output);
+                if (!fullCheck)
+                {
+                    var result = await AixmlComposer.ReadAsync(setup, vi, output, 300, default);
+                    Assert.True(result.Written, result.Message);
+                }
+                else
+                {
+                    var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
+                                                       [vi, output, "--full-link-check"], 300, default);
+                    Assert.True(run.ExitCode == 0 && File.Exists(output), run.StdErr + run.StdOut);
+                }
+                answers.Add(File.ReadAllText(output));
             }
-            else
-            {
-                var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "vi2aixml.py"),
-                                                   [vi, output, "--full-link-check"], 300, default);
-                Assert.True(run.ExitCode == 0 && File.Exists(output), run.StdErr + run.StdOut);
-            }
-            return File.ReadAllText(output);
+            return [.. answers];
         }
         finally
         {
@@ -159,6 +172,33 @@ public sealed class ReaderTypedefDriftTests
 
         var full = await ReadAsync(Change, fullCheck: true);
         Assert.Equal("drift", Findings(full!)["Account Manager.lvlib:" + Deposit]);
+    }
+
+    /// <summary>
+    /// Issue #269's remaining case: a .ctl replaced by a file with an OLDER write time - a copy
+    /// carries every file time over (CopyFile, `copy`, shutil.copy2, measured 2026-12-21) - is
+    /// skipped by date. Once the reader has skipped it for this VI, it remembers the .ctl's
+    /// content and reads it again when that content differs, whatever its times say.
+    /// </summary>
+    [Fact]
+    public async Task A_ctl_replaced_with_an_older_time_after_a_read_is_read_again()
+    {
+        if (await ReadAsync([_ => { }, d => SaveDepositWithOtherFields(d, Built.AddMinutes(-5)), _ => { }])
+            is not { } texts) return;
+
+        Assert.Empty(Findings(texts[0]));
+        Assert.Equal(("byDate", 0, 14), LinkCheck(texts[0]));
+        foreach (var text in texts[1..])
+        {
+            // read again on every later read: the VI's copy stays stale until the VI is saved
+            Assert.Equal(new Dictionary<string, string> { ["Account Manager.lvlib:" + Deposit] = "drift" }, Findings(text));
+            // read: the replaced .ctl, and on its first reading the reply payload nested in it,
+            // written after it - a later read in the resident worker takes that .ctl from its cache
+            var (mode, read, skipped) = LinkCheck(text)!.Value;
+            Assert.Equal(("byDate", 12), (mode, skipped));
+            Assert.InRange(read, 1, 2);
+            Assert.DoesNotContain("double.Amount", TypeOf(Vi(text), "Deposit Argument"));
+        }
     }
 
     [Fact]

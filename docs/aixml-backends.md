@@ -4459,6 +4459,18 @@ most code for the first time, so it has no baseline to compare one against.
   particular order, and a stale copy committed to the repository can look current. Copying in
   Explorer and unpacking a ZIP keep the times. `--full-link-check` on `vi2aixml.py`, or
   `LABVIEWMCP_FULL_LINK_CHECK=1` in the server's environment, reads every linked file.
+- **A REPLACEMENT WITH AN OLDER WRITE TIME is caught once the reader has seen the pair**
+  (2026-12-21, issue #269): Windows' `CopyFile`, `copy` and `shutil.copy2` carry write, creation
+  AND change time over (measured), so no file time tells a `.ctl` copied back from an older
+  version. Every skip by date is recorded per (holder, holder CONTENT, linked file) with the
+  linked file's content digest, in `reader-link-skips.json` in the cache folder
+  (`linkcache.changed_since_skip`); a later read of the same holder reads the linked file again
+  when its content differs - on every read, until the holder is saved. A replacement made before
+  the reader EVER read that holder is still taken on the date: the full check reads it. The
+  link caches are keyed on the content digest too. On the DQMH fixture: the replaced `.ctl` and
+  the reply payload nested in it read (2 of 14), drift reported, `Deposit Argument` carrying the
+  new fields (`ReaderTypedefDriftTests.A_ctl_replaced_with_an_older_time_after_a_read_is_read_again`).
+  Before: the earlier text of this section said only the full check finds such a file.
 - A typedef nested in an OLDER `.ctl` is still checked when the reader's VI links it itself (DQMH
   callers link every nested argument and reply typedef): the older outer copy is kept and the
   nested one resolved through the VI's own link. One the VI does not link is checked only by the

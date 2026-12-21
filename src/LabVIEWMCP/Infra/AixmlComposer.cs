@@ -289,7 +289,7 @@ internal static class AixmlComposer
         var args = new List<string> { "--parts", setup.PartsDirectory,
             "--rebuild-timeout", rebuildSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) };
         args.AddRange(ContextArgs(context));
-        if (strict) args.Add("--validate");
+        if (strict || Strict.Value) args.Add("--validate");
         if (DefaultPane.Value is { } pane)
         {
             args.Add("--default-pane");
@@ -654,6 +654,13 @@ internal static class AixmlComposer
     /// in memory, and the next LabVIEW save wrote 4833 back over the repair (2026-11-29).
     /// </summary>
     public static readonly AsyncLocal<int?> DefaultPane = new();
+
+    /// <summary>
+    /// Whether every compose in this async flow refuses a wiring fault LabVIEW would load broken
+    /// (`--validate`) instead of writing the VI and listing it: lvai_generate_vi and
+    /// lvai_generate_vis set it from their `strict` (issue #272), so nothing is written for it.
+    /// </summary>
+    public static readonly AsyncLocal<bool> Strict = new();
 
     /// <summary>
     /// The 32x32 PNG the composer writes as the icon of <c>ViPath</c> in this async flow

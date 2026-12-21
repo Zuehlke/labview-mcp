@@ -909,7 +909,9 @@ def _file_key(path):
         st = os.stat(path)
     except OSError:
         return None
-    return (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size, FULL_LINK_CHECK)
+    # the CONTENT too: a file copied over another keeps its times (issue #269)
+    return (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size, linkcache.digest(path),
+            FULL_LINK_CHECK)
 
 
 def newer_than(linked, holder):
@@ -919,13 +921,23 @@ def newer_than(linked, holder):
     proposal of 2026-11-18). Every one of the nine stale DQMH callers of the ATM build has an older
     write time than the .ctl and subVI it is stale against, and its Main.vi, newer than all 11 of
     its links, then reads none. A write time says nothing after a git checkout, which writes every
-    file anew in no particular order: FULL_LINK_CHECK reads them all. Unknown times read."""
+    file anew in no particular order: FULL_LINK_CHECK reads them all. Unknown times read.
+    A file skipped for this holder before is read again once its CONTENT differs from that skip
+    (linkcache.changed_since_skip): a replacement with an older write time (issue #269)."""
     if FULL_LINK_CHECK or not holder:
         return True
     try:
-        return os.stat(linked).st_mtime_ns > os.stat(holder).st_mtime_ns
+        newer = os.stat(linked).st_mtime_ns > os.stat(holder).st_mtime_ns
     except OSError:
         return True
+    if newer:
+        return True
+    # an OLDER replacement keeps an old write time - copied files carry every time over - so the
+    # content decides once this holder's skip was recorded (linkcache, issue #269)
+    if linkcache.changed_since_skip(linked, holder):
+        return True
+    linkcache.record_skip(linked, holder)
+    return False
 
 
 def _type_shape(tree, top=True):
@@ -5280,6 +5292,7 @@ def main(argv):
         # fresh process saw the new one (issue #227). The by-date entries stay: they rest on times.
         linkcache.drop_full_check_entries()
     LINK_STATS.update(read=set(), skippedByDate=set())
+    linkcache.begin_read()
     src = argv[0]
     tmp = None
     if src.lower().endswith(".xml"):
@@ -5334,6 +5347,7 @@ def main(argv):
         text += '\n<?lvmcp typedef name="%s" status="%s" detail="%s"%s?>' % (
             html.escape(name, quote=True), status, html.escape(detail, quote=True),
             ' embedded="%s"' % html.escape(embedded[name], quote=True) if embedded.get(name) else "")
+    linkcache.end_read()
     if LINK_STATS["read"] or LINK_STATS["skippedByDate"]:
         # how the linked files were checked: a skipped one was written BEFORE this file, so its
         # copy here is taken as current (newer_than) - `--full-link-check` reads them all

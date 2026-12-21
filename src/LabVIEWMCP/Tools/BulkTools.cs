@@ -113,7 +113,13 @@ internal sealed class BulkTools
         [Description("Return every step's full answer even on success")] bool verbose = false,
         [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null,
         [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
-        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null)
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null,
+        [Description("""
+            Refuse a wiring fault LabVIEW would load broken - a required subVI input left unwired -
+            at the convert step, so NOTHING is written (composerRefused). Without it the VI is
+            written and its execution state reports the fault.
+            """)]
+        bool strict = false)
     {
         var (folders, problem) = ComposerSearch.Resolve(projectPath, searchDirs);
         if (problem is not null)
@@ -121,6 +127,7 @@ internal sealed class BulkTools
         using var search = ComposerSearch.Use(folders, projectPath);
         if (await new StaleInMemoryGuard().RefusalAsync([viPath], timeoutSeconds, ct) is { } stale)
             return stale;
+        AixmlComposer.Strict.Value = strict;
         var answer = await GenerateViAsync(aiXmlFilePath, viPath, openVI, measurePane, panePattern,
                                            timeoutSeconds, ct, measureDiagram, cleanUpDiagram,
                                            cleanUpPanel, icon, controlStyle);
@@ -751,8 +758,12 @@ internal sealed class BulkTools
                 ["step"] = "validate",
                 ["skipped"] = true,
                 ["backend"] = AixmlBackend.PyLabview,
-                ["note"] = "Not run: the composer refuses by name what it cannot build, at the convert " +
-                           "step, and the VI's execution state is read afterwards in place of a wiring check.",
+                ["strict"] = AixmlComposer.Strict.Value,
+                ["note"] = AixmlComposer.Strict.Value
+                    ? "Not run separately: strict - the convert step refuses what the composer cannot build " +
+                      "AND a wiring fault LabVIEW would load broken, before anything is written."
+                    : "Not run: the composer refuses by name what it cannot build, at the convert " +
+                      "step, and the VI's execution state is read afterwards in place of a wiring check.",
             });
 
             // THE TARGET FOLDER IS CREATED ON EVERY ROUTE: the converter does not create it, and a
@@ -1486,12 +1497,19 @@ internal sealed class BulkTools
         [Description("Return every step's full answer even on success")] bool verbose = false,
         [Description(ControlLook.StyleParameterDescription)] string? controlStyle = null,
         [Description(ComposerSearch.ProjectPathDescription)] string? projectPath = null,
-        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null)
+        [Description(ComposerSearch.SearchDirsDescription)] string? searchDirs = null,
+        [Description("""
+            Refuse a wiring fault LabVIEW would load broken - a required subVI input left unwired -
+            at the convert step, so NOTHING is written (composerRefused). Without it the VI is
+            written and its execution state reports the fault.
+            """)]
+        bool strict = false)
     {
         var (folders, problem) = ComposerSearch.Resolve(projectPath, searchDirs);
         if (problem is not null)
             return Json.Error("badArguments", problem, new { projectPath, searchDirs, nothingWritten = true });
         using var search = ComposerSearch.Use(folders, projectPath);
+        AixmlComposer.Strict.Value = strict;
         List<GenerationRequest>? requests = null;
         try { requests = GenerationRequest.ParseAll(pairsJson); }
         catch (ArgumentException) { }   // the batch itself answers badArguments

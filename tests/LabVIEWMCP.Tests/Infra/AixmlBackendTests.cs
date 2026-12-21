@@ -316,6 +316,24 @@ public sealed class AixmlBackendTests
         Assert.NotEqual(0, Res.Int(strict, "errorCode"));
         Assert.Equal("composerRefused", Res.Str(strict, "errorKind"));
         Assert.Contains("Left Operand", Res.Str(strict, "errorMessage"));
+
+        // lvai_generate_vi / lvai_generate_vis `strict` (AixmlComposer.Strict): the convert step
+        // refuses it the same way and writes NOTHING; without it the VI is written
+        var vi = dir.PathOf("Caller.vi");
+        var written = await new AixmlTools().ConvertAixmlToViAsync(caller, vi, checkExecutable: false);
+        Assert.True(Res.Int(written, "errorCode") == 0 && File.Exists(vi), written);
+        File.Delete(vi);
+        AixmlComposer.Strict.Value = true;
+        try
+        {
+            var refused = await new AixmlTools().ConvertAixmlToViAsync(caller, vi, checkExecutable: false);
+            Assert.Equal("composerRefused", Res.Str(refused, "errorKind"));
+            Assert.Contains("Left Operand", Res.Str(refused, "errorMessage"));
+            Assert.False(File.Exists(vi));
+        }
+        finally { AixmlComposer.Strict.Value = false; }
+        Assert.Contains(typeof(BulkTools).GetMethod(nameof(BulkTools.GenerateViToolAsync))!.GetParameters(), p => p.Name == "strict");
+        Assert.Contains(typeof(BulkTools).GetMethod(nameof(BulkTools.GenerateVisToolAsync))!.GetParameters(), p => p.Name == "strict");
     }
 
     [Fact]

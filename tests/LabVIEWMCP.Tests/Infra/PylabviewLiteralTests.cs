@@ -103,6 +103,19 @@ public sealed class PylabviewLiteralTests
     [InlineData("array{string}", @"[\7Bnorth,south]", @"[\7Bnorth,south]")]
     [InlineData("array{string}", @"[\22north\22]", @"[\22north\22]")]
     [InlineData("cluster{string.only}", "[\"\"]", "[\"\"]")]
+    // the further cases of 2026-12-21: quotes inside and at either end, closing delimiters, a
+    // comma inside an element, a backslash (exported as NI does, `\\`), empty elements between
+    // others, and strings inside clusters and arrays of clusters
+    [InlineData("array{string}", @"[a\22b]", @"[a\22b]")]
+    [InlineData("array{string}", @"[ab\22]", @"[ab\22]")]
+    [InlineData("array{string}", @"[\22a\2Cb\22]", @"[\22a\2Cb\22]")]
+    [InlineData("array{string}", @"[a\5D]", @"[a\5D]")]
+    [InlineData("array{string}", @"[\7D]", @"[\7D]")]
+    [InlineData("array{string}", @"[\5C]", @"[\\]")]
+    [InlineData("array{string}", "[\"\",x,\"\"]", "[,x,]")]
+    [InlineData("array{string}", "[x,\"\"]", "[x,]")]
+    [InlineData("cluster{string.a,string.b}", @"[\22,\5B]", @"[\22,\5B]")]
+    [InlineData("array{cluster{string.n,int32.v}}", "[[\\22q\\22,1],[\"\",2]]", @"[[\22q\22,1],[,2]]")]
     public async Task A_string_panel_default_survives_export_and_recompose(string type, string value, string expected)
     {
         if (!ComposerHere()) return;
