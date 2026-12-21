@@ -73,6 +73,18 @@ internal sealed class BuildContractTools
 
     // ------------------------------------------------------------------ plan
 
+    /// <summary>
+    /// How the agents are spawned, said where the orchestrator reads it. Both notes said "spawn every
+    /// builder at once" until 2026-12-21, and ATM runs 16 and 24 did so in ONE message: no agent read
+    /// another's prompt cache (0 of 7, against 4 of 7), about 0.35 M more cache write
+    /// (docs/build-contract.md §5a).
+    /// </summary>
+    internal const string SpawnRule =
+        "spawn the builders and test agents without waiting for any, but ONE AGENT PER MESSAGE, one of each " +
+        "agent type first: a later agent of the same type then reads its prompt prefix from the cache. Each " +
+        "prompt is a file in the build folder (prompts\\<builder>.md: contract path, builder name) that the " +
+        "spawn only names.";
+
     internal static string Plan(BuildContract.Document doc, string contractPath, string? callSkeletonsFor,
                                 string? forBuilder = null, string? contractText = null)
     {
@@ -139,10 +151,9 @@ internal sealed class BuildContractTools
         }
 
         answer["note"] = result.Errors.Count == 0
-            ? "Run lvai_generate_contract_stubs next, then spawn every builder and test agent at once, " +
-              "each with the contract path and its builder name. The waves order only what was not " +
-              "stubbed (`skipped`) and when a caller may be RUN: after its callees are real. Run " +
-              "mode=verify on each builder's VIs as it finishes."
+            ? "Run lvai_generate_contract_stubs next, then " + SpawnRule + " The waves order only what " +
+              "was not stubbed (`skipped`) and when a caller may be RUN: after its callees are real. " +
+              "Each builder runs mode=verify on its own VIs."
             : "Fix the errors in the contract before any agent builds against it.";
         return Json.Document(answer);
     }
@@ -412,10 +423,10 @@ internal sealed class BuildContractTools
             ["failed"] = failed,
             ["note"] = failed.Count > 0
                 ? "A stub failed: its callers wait for the real VI, as in the waves."
-                : "Spawn every builder whose callees are stubbed or built now - waves no longer order them. " +
-                  "Tell each builder its VI may exist as a stub (it regenerates it; staleInMemory there means a " +
+                : "For every builder whose callees are stubbed or built now - waves no longer order them - " +
+                  SpawnRule + " Tell each builder its VI may exist as a stub (it regenerates it; staleInMemory there means a " +
                   "project you left open holds it - close it). Run and test a caller only after its " +
-                  "callees are real, and run mode=verify per VI as each builder finishes.",
+                  "callees are real; each builder runs mode=verify on its own VIs.",
         };
         return Json.Document(answer);
     }

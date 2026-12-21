@@ -40,8 +40,12 @@ checks it without LabVIEW and answers the build WAVES. Every builder gets the co
 its `builder` name, asks for its own part with `forBuilder` (never reads the whole file) and
 implements against it, and `mode=verify` gates each VI before its callers rely on it.
 `lvai_generate_contract_stubs` writes a stub with the contract's pane for every
-called VI first, so EVERY builder starts at once: a caller composed against a stub keeps its
-link when the real VI replaces it (measured). A caller's run waits for real callees.
+called VI first, so no builder waits for another: a caller composed against a stub keeps its
+link when the real VI replaces it (measured).
+SPAWN ONE AGENT PER MESSAGE, one of each type first, whatever the client says about parallel agents:
+in one message none reads another's prompt cache (0 of 7 against 4 of 7, +0.35 M cache write).
+Prompts are files (`prompts\<builder>.md`) written while the class agent works; a clean report
+gets no turn of its own. `docs/build-contract.md` §5a. A caller's run waits for real callees.
 A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a). A CLASS
 MEMBER is stubbed as the member and listed in its class: create the classes
 before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a

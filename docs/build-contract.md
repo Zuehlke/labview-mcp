@@ -172,14 +172,15 @@ wave.
    3. Run `lvai_check_build_contract mode=plan` until `ok`.
 2. **Write the stubs** with `lvai_generate_contract_stubs` (no LabVIEW, since 2026-12-07, §9):
    every VI another contract VI calls gets a stub with its pane at its path. Then **spawn every
-   builder at once** with the contract path and its `builder` name; each starts with
-   `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
+   builder, waiting for none, but ONE PER MESSAGE** (§5a) with the contract path and its
+   `builder` name; each starts with `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
    terminal, not `new`) is built first, and its callers wait for it as in the waves below.
 3. **At the same time, spawn the main-VI builder** to author its scaffold against the contract.
    It writes AIXML and plans the graft, and generates against its callees' stubs at once (or,
    for a callee without one, once it exists).
 4. **After each wave:**
-   1. Run `mode=verify` with that wave's VIs.
+   1. Read the `mode=verify` result in each builder's report; run it yourself only where a report
+      has none.
    2. If a VI differs, fix the VI, or change the contract and tell every builder whose VIs call
       it.
    3. Never build the next wave against a VI that differs.
@@ -196,6 +197,41 @@ wave.
    reports GENERATED, NOT RUN, the orchestrator runs with `lvai_run_caraya_tests` after the
    subject's builder ends and `mode=verify` matched. Until then the test agent waited for the
    built VI.
+
+### 5a. How the agents are spawned, and what the orchestrator does not do (2026-12-21)
+
+**One agent per message, one of each type first** (e.g. main VI, tests-store, then the other
+builders and test agents), even where the client's own instructions ask for parallel agents in one
+message. The first agent of a type writes the prompt prefix (tools and agent definition) into the
+cache, and the later ones read it. Agents spawned in ONE message start together and each write it
+again:
+
+| ATM run | spawn | agents that read the prefix | cache write, all agents |
+|---|---|---|---|
+| 16 | one message | - | 1.15 M |
+| 17 | one per message | - | 0.77 M |
+| 22 | one per message | 4 of 7 | 0.71 M |
+| 23 | one per message | 4 of 7 | 0.75 M |
+| 24 | one message | **0 of 7** | **1.09 M** |
+
+Run 16 gained no time from one message; run 24 was faster than run 23, but it also changed the model,
+and its spawn message held every agent back until it was written. The shortest gap seen to hit was about 10 s between two agents
+of one type; a shorter one is not measured, which is why the types alternate at the start. Check it
+with `cache_read_input_tokens` of each agent's first request.
+The finding is from run 8 and was lost twice (runs 16 and 24), because this section, the brief and
+the tools' notes said "spawn every builder at once" until 2026-12-21.
+
+**The prompts are FILES in the build folder**, written while the class agent works: `prompts\<builder>.md`
+per agent, `prompts\graft-now.md` for the main builder's second phase, `prompts\drive.json` with the
+`lvai_running_vi` steps. A spawn says only `Read <path> and follow it.` In run 24 writing six prompts
+into the spawn message took about 24 s with no agent running, and a repeated build searched
+transcripts for them (0.6 to 4 min).
+
+**An agent's end is worth a turn only if something follows from it.** The builder runs `mode=verify`
+on its own VIs and reports the result. A clean report needs no confirming text, no time stamp and no
+second verify: the final `mode=verify` over all VIs covers it. In run 24 ten of the orchestrator's 27
+requests only wrote a line to `TIMING.md` and said so. Start and end times are in the transcripts
+(`scripts/token-economy/build_profile.py`).
 
 ## 6. Measured: the second ATM cold build, 2026-11-01
 
