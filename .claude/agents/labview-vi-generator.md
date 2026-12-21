@@ -687,6 +687,10 @@ impossible.
    - **Anything else — a boolean, numeric, cluster, array or waveform** → **`lvai_run_vi_and_read_values`**.
      **Several input sets go into ONE call** (`inputSetsJson`: an array of input objects; the
      answer is `runs`, one compact entry per set) - never one call per set.
+     **Put the expected outputs beside them** (`expectJson`: one object of label -> expected
+     value per set, written from the SPEC and Phase 1, never copied from a run): the server
+     compares them and answers `ok` false with `firstFailure` (`set 0: Gap expected 4.75, read
+     -4.75`) - a run that completes is not a run that computes the right thing.
      It sets the inputs, runs the target and reads *every* control and indicator back through VI
      Server, so the values arrive intact. That is the normal case: a VI whose outputs are all
      strings is the exception.

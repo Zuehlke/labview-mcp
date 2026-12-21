@@ -1,0 +1,118 @@
+using System.Text.Json.Nodes;
+using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
+using LabVIEWMcp.Tools;
+using Xunit;
+
+namespace LabVIEWMcp.Tests.Tools;
+
+/// <summary>
+/// `expectJson` on lvai_run_vi_and_read_values (issue #282): a run that completes is not a run
+/// that computed the right thing. The issue's own case - a Gap of -4.75 where 4.75 was expected -
+/// must fail by name, and 4.75 must pass.
+/// </summary>
+public sealed class RunExpectationsTests : IDisposable
+{
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
+    private readonly TempTree _dir = new("lvai-expect-tests");
+
+    public RunExpectationsTests()
+    {
+        _lv.Panel =
+        [
+            new AixmlComposer.PanelItem("X", "double", false),
+            new AixmlComposer.PanelItem("Y", "double", false),
+            new AixmlComposer.PanelItem("Gap", "double", true),
+        ];
+    }
+
+    public void Dispose() => _dir.Dispose();
+
+    /// <summary>Gap = X - Y, or its sign reversed - the miswired caller of the issue.</summary>
+    private void Computes(bool reversed) =>
+        _lv.OnRun = (_, inputs, names) =>
+        {
+            double V(string n) => double.Parse(inputs.First(i => i.Name == n).Text, System.Globalization.CultureInfo.InvariantCulture);
+            var gap = (V("X") - V("Y")) * (reversed ? -1 : 1);
+            return new LabViewCom.RunResult(1, true, true, false, 1, [],
+                names.Select(n => new LabViewCom.Reading(n, gap.ToString(System.Globalization.CultureInfo.InvariantCulture), null, gap)).ToList());
+        };
+
+    private string Vi() => _dir.Write("Example.vi", "a VI");
+
+    [Fact]
+    public async Task The_issues_reversed_sign_fails_by_name_in_a_batch()
+    {
+        Computes(reversed: true);
+
+        var answer = Res.Obj(await new RunTools().RunViAndReadValuesToolAsync(Vi(),
+            inputSetsJson: """[{"X":"3.5","Y":"-1.25"},{"X":"1","Y":"1"}]""",
+            expectJson: """[{"Gap":4.75},{"Gap":0}]"""));
+
+        Assert.False(answer["ok"]!.GetValue<bool>());
+        Assert.Equal("set 0: Gap expected 4.75, read -4.75", answer["firstFailure"]!.GetValue<string>());
+        Assert.Equal(1, answer["expectations"]!["setsFailed"]!.GetValue<int>());
+        Assert.Equal(1, answer["expectations"]!["setsPassed"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task The_correct_result_passes()
+    {
+        Computes(reversed: false);
+
+        var answer = Res.Obj(await new RunTools().RunViAndReadValuesToolAsync(Vi(),
+            inputSetsJson: """[{"X":"3.5","Y":"-1.25"}]""", expectJson: """[{"Gap":4.75}]"""));
+
+        Assert.True(answer["ok"]!.GetValue<bool>());
+        Assert.Null(answer["firstFailure"]);
+    }
+
+    [Fact]
+    public async Task A_single_run_takes_an_object()
+    {
+        Computes(reversed: true);
+
+        var answer = Res.Obj(await new RunTools().RunViAndReadValuesToolAsync(Vi(),
+            inputsJson: """{"X":"3.5","Y":"-1.25"}""", expectJson: """{"Gap":">0"}"""));
+
+        Assert.False(answer["ok"]!.GetValue<bool>());
+        Assert.StartsWith("run: Gap expected >0", answer["firstFailure"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_batch_expectation_of_the_wrong_length_runs_nothing()
+    {
+        var answer = await new RunTools().RunViAndReadValuesToolAsync(Vi(),
+            inputSetsJson: """[{"X":"1"},{"X":"2"}]""", expectJson: """[{"Gap":1}]""");
+
+        Assert.Equal("badArguments", Res.Str(answer, "errorKind"));
+        Assert.Equal(0, _lv.Runs);
+    }
+
+    [Theory]
+    [InlineData("""{"n":4}""", """{"n":4.0}""", true)]
+    [InlineData("""{"n":0.30000000000000004}""", """{"n":0.3}""", true)]
+    [InlineData("""{"b":1}""", """{"b":true}""", false)]
+    [InlineData("""{"b":true}""", """{"b":true}""", true)]
+    [InlineData("""{"s":"ready"}""", """{"s":"READY"}""", true)]
+    [InlineData("""{"a":[1,2,3]}""", """{"a":[1,2,3]}""", true)]
+    [InlineData("""{"a":[1,2,4]}""", """{"a":[1,2,3]}""", false)]
+    [InlineData("""{"a":[1,2]}""", """{"a":[1,2,3]}""", false)]
+    [InlineData("""{"c":{"Count":7}}""", """{"c":{"Count":7,"Name":"x"}}""", true)]
+    [InlineData("""{"c.Count":4}""", """{"c":{"Count":7}}""", false)]
+    [InlineData("""{"missing":1}""", """{"n":1}""", false)]
+    public void Matching(string expect, string values, bool passes)
+    {
+        var failures = RunExpectations.Check((JsonObject)JsonNode.Parse(expect)!, (JsonObject)JsonNode.Parse(values)!);
+        Assert.Equal(passes, failures.Count == 0);
+    }
+
+    [Fact]
+    public void A_nested_mismatch_is_named_by_its_path()
+    {
+        var failures = RunExpectations.Check((JsonObject)JsonNode.Parse("""{"Stats":{"Counts":[7,14]}}""")!,
+                                             (JsonObject)JsonNode.Parse("""{"Stats":{"Counts":[4,14]}}""")!);
+
+        Assert.Equal("Stats.Counts[0]", Assert.Single(failures).Path);
+    }
+}

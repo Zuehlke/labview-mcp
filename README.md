@@ -98,7 +98,7 @@ The translator reads and writes VI files itself, and asks LabVIEW when something
                │  what it can do.
                ▼
  ┌────────────────────────────┐
- │       LabVIEW MCP          │  LabVIEWMCP.exe, one Windows executable with 120 tools.
+ │       LabVIEW MCP          │  LabVIEWMCP.exe, one Windows executable with 121 tools.
  │                            │  This is where the knowledge lives: the AIXML dialect,
  │      the translator        │  the palette and example indexes, the VI Server catalogue.
  └──────┬──────────────┬──────┘

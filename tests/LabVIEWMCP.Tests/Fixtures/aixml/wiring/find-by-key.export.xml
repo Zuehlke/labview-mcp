@@ -1,0 +1,22 @@
+<VI _name="find-by-key.vi" description="Skeleton. Looks a key up in an array of clusters (exact match on Name). Found is TRUE and Index and Item describe the first match; otherwise Found is FALSE\2C Index is -1 and Item is empty. Copy the shapes\2C not the file.">
+  <Control _name="Items" type="array{cluster{string.Name,double.Value}}" description="The items to search." uid="4200" uid_parent="root" value="[]" conIdx="0" connection="required" outputs="value:4200.value" />
+  <Control _name="Name" type="string" description="The name to look for." uid="4202" uid_parent="root" value="" conIdx="5" connection="required" outputs="value:4202.value" />
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" description="Error from earlier code." uid="4201" uid_parent="root" value="[false,0,]" conIdx="11" connection="required" outputs="value:4201.value" />
+  <Indicator _name="Found" type="bool" description="TRUE when an item with this name exists." uid="4250" uid_parent="root" value="false" conIdx="4" connection="recommended" inputs="value:4231.x &gt;= 0?" />
+  <Indicator _name="Index" type="int32" description="Index of the item\2C -1 when not found." uid="4251" uid_parent="root" value="0" conIdx="6" connection="recommended" inputs="value:4230.index of element" />
+  <Indicator _name="Item" type="cluster{string.Name,double.Value}" description="The matching item; empty when not found." uid="4252" uid_parent="root" value="[,0]" conIdx="8" connection="recommended" inputs="value:4232.element" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" description="error in\2C or the first error of this VI." uid="4299" uid_parent="root" value="[false,0,]" conIdx="15" connection="recommended" inputs="value:4201.value" />
+  <Structure _name="For Loop" uid="4220" uid_parent="root" count="" maxin="" maxout="" label="Collect each item's key">
+    <Node _name="Unbundle By Name" uid="4222" uid_parent="4220" fields="Name" inputs="input cluster:20268.value" outputs="Name:4222.Name" />
+    <Tunnel _id="In1" uid="20268" uid_parent="4220" mode="index" inputs="value:4200.value" outputs="value:20268.value" />
+    <Tunnel _id="Out1" uid="20281" uid_parent="4220" mode="index" outputs="value:20281.value" inputs="value:4222.Name" />
+  </Structure>
+  <Node _name="Search 1D Array" uid="4230" uid_parent="root" inputs="start index (0):,element:4202.value,1D array:20281.value" outputs="index of element:4230.index of element" />
+  <Node _name="Greater Or Equal To 0?" uid="4231" uid_parent="root" inputs="x:4230.index of element" outputs="x &gt;= 0?:4231.x &gt;= 0?" />
+  <Node _name="Index Array" uid="4232" uid_parent="root" inputs="array:4200.value,index:4230.index of element" outputs="element:4232.element" />
+  <FreeLabel comment="Search the key column for an exact match" uid="20317" uid_parent="root" />
+</VI>
+<?lvmcp pane="4833"?>
+<?lvmcp booleans latched="" switch="error in.status"?>
+<?lvmcp paneflags="0:1000,4:0900,5:1000,6:0900,8:0900,11:1000,15:0900"?>
+<?lvmcp exec IsReentrant="0" PooledReentrancy="0" IsSubroutine="0" Priority="1" PrefExecSyst="-1" SaveParallel="0" InStBit4="0"?>

@@ -1,0 +1,59 @@
+<VI _name="accumulate-across-a-loop.vi" description="Skeleton. Appends one block per iteration to an accumulator carried on a shift register\2C so the whole run is returned rather than the last block. Not meant to be shipped\3A copy the shapes\2C not the file.">
+  <Control _name="block" type="array{doublewaveform.Waveform}" description="One block\2C as a real loop would receive it from an acquisition node." uid="4200" uid_parent="root" value="[]" outputs="value:4200.value" />
+  <Indicator _name="accumulated" type="array{doublewaveform.Waveform}" description="Every block appended per channel\2C not just the last one." uid="4244" uid_parent="root" value="[]" inputs="value:20732.value" />
+  <Constant _name="blocks to accumulate" type="int32" uid="4201" uid_parent="root" value="5" outputs="value:4201.value" />
+  <Constant _name="empty accumulator" type="array{doublewaveform.Waveform}" uid="4202" uid_parent="root" value="[]" outputs="value:4202.value" />
+  <Structure _name="For Loop" uid="4203" uid_parent="root" count="" maxin="4201.value" maxout="">
+    <Structure _name="Case Structure" uid="4210" uid_parent="4203" selectin="4209.empty?">
+      <Tunnel _id="In1" uid="20744" uid_parent="4210" inputs="value:20731.value" />
+      <Tunnel _id="In2" uid="20748" uid_parent="4210" inputs="value:20725.value" />
+      <Tunnel _id="In3" uid="20752" uid_parent="4210" inputs="value:4208.empty?" />
+      <CaseFrame selector="False" uid="20020" uid_parent="4210" selectout="">
+        <Tunnel _id="In1" uid="20746" uid_parent="20020" outputs="value:20746.value" />
+        <Tunnel _id="In2" uid="20750" uid_parent="20020" outputs="value:20750.value" />
+        <Tunnel _id="In3" uid="20754" uid_parent="20020" outputs="value:20754.value" />
+        <Tunnel _id="Out1" uid="20766" uid_parent="20020" inputs="value:20776.value" />
+        <Structure _name="Case Structure" uid="4224" uid_parent="20020" selectin="20754.value">
+          <Tunnel _id="In1" uid="20756" uid_parent="4224" inputs="value:20746.value" />
+          <Tunnel _id="In2" uid="20760" uid_parent="4224" inputs="value:20750.value" />
+          <CaseFrame selector="False" uid="20066" uid_parent="4224" selectout="">
+            <Tunnel _id="In1" uid="20758" uid_parent="20066" outputs="value:20758.value" />
+            <Tunnel _id="In2" uid="20762" uid_parent="20066" outputs="value:20762.value" />
+            <Tunnel _id="Out1" uid="20778" uid_parent="20066" inputs="value:20830.value" />
+            <Structure _name="For Loop" uid="4235" uid_parent="20066" count="" maxin="" maxout="">
+              <Call uid="4238" uid_parent="4235" target="WDT Append Waveforms DBL.vi" inputs="error in (no error):,waveform B:20772.value,waveform A:20768.value" outputs="error out:,waveform out:4238.waveform out" />
+              <Tunnel _id="In1" uid="20768" uid_parent="4235" mode="index" inputs="value:20758.value" outputs="value:20768.value" />
+              <Tunnel _id="In2" uid="20772" uid_parent="4235" mode="index" inputs="value:20762.value" outputs="value:20772.value" />
+              <Tunnel _id="Out1" uid="20830" uid_parent="4235" mode="index" outputs="value:20830.value" inputs="value:4238.waveform out" />
+            </Structure>
+          </CaseFrame>
+          <CaseFrame selector="True" uid="20072" uid_parent="4224" selectout="">
+            <Tunnel _id="In1" uid="20759" uid_parent="20072" outputs="value:" />
+            <Tunnel _id="In2" uid="20763" uid_parent="20072" outputs="value:20763.value" />
+            <Tunnel _id="Out1" uid="20779" uid_parent="20072" inputs="value:20763.value" />
+            <FreeLabel comment="Empty accumulator\3A this block is the seed." uid="20856" uid_parent="20072" />
+          </CaseFrame>
+          <Tunnel _id="Out1" uid="20776" uid_parent="4224" outputs="value:20776.value" />
+        </Structure>
+      </CaseFrame>
+      <CaseFrame selector="True" uid="20026" uid_parent="4210" selectout="">
+        <Tunnel _id="In1" uid="20747" uid_parent="20026" outputs="value:20747.value" />
+        <Tunnel _id="In2" uid="20751" uid_parent="20026" outputs="value:" />
+        <Tunnel _id="In3" uid="20755" uid_parent="20026" outputs="value:" />
+        <Tunnel _id="Out1" uid="20767" uid_parent="20026" inputs="value:20747.value" />
+        <FreeLabel comment="No data\3A keep the accumulated array." uid="20855" uid_parent="20026" />
+      </CaseFrame>
+      <Tunnel _id="Out1" uid="20764" uid_parent="4210" outputs="value:20764.value" />
+    </Structure>
+    <Node _name="Empty Array?" uid="4208" uid_parent="4203" inputs="array:20731.value" outputs="empty?:4208.empty?" />
+    <Node _name="Empty Array?" uid="4209" uid_parent="4203" inputs="array:20725.value" outputs="empty?:4209.empty?" />
+    <Tunnel _id="In1" uid="20725" uid_parent="4203" inputs="value:4200.value" outputs="value:20725.value" />
+    <ShiftReg uid="20729" uid_parent="4203">
+      <Left uid="20731" uid_parent="20729" inputs="value:4202.value" outputs="value:20731.value" />
+      <Right uid="20732" uid_parent="20729" outputs="value:20732.value" inputs="value:20764.value" />
+    </ShiftReg>
+  </Structure>
+</VI>
+<?lvmcp pane="4833"?>
+<?lvmcp exec IsReentrant="0" PooledReentrancy="0" IsSubroutine="0" Priority="1" PrefExecSyst="-1" SaveParallel="0" InStBit4="0"?>
+<?lvmcp calllink uid="4238" tp="0" path="&lt;vilib&gt;|Waveform|WDTOps.llb|WDT Append Waveforms DBL.vi"?>

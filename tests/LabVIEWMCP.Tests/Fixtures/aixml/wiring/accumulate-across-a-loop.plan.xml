@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="accumulate-across-a-loop.vi"
+    description="Skeleton. Appends one block per iteration to an accumulator carried on a shift register\2C so the whole run is returned rather than the last block. Not meant to be shipped\3A copy the shapes\2C not the file.">
+
+  <Control _name="block" connection="required"
+           description="One block\2C as a real loop would receive it from an acquisition node." type="array{doublewaveform.Waveform}"
+           uid="block" value=""/>
+
+  <Constant _name="blocks to accumulate" type="int32"
+            uid="n" value="5"/>
+
+  <Constant _name="empty accumulator"
+            type="array{doublewaveform.Waveform}" uid="seed" value="[]"/>
+
+  <Structure _name="For Loop" count="" maxin="n.value" maxout="" uid="loop">
+
+    <Tunnel _id="In1" inputs="value:block.value"
+            uid="blockIn"/>
+
+    <ShiftReg uid="acc">
+      <Left  inputs="value:seed.value" uid="accL"/>
+      <Right inputs="value:outerOut.value" uid="accR"/>
+    </ShiftReg>
+
+    <Node _name="Empty Array?" inputs="array:accL.value" uid="accEmpty"/>
+    <Node _name="Empty Array?" inputs="array:blockIn.value" uid="blockEmpty"/>
+
+    <Structure _name="Case Structure" selectin="blockEmpty.empty?" uid="outer">
+      <Tunnel _id="In1" inputs="value:accL.value"          uid="oIn1"/>
+      <Tunnel _id="In2" inputs="value:blockIn.value"       uid="oIn2"/>
+      <Tunnel _id="In3" inputs="value:accEmpty.empty?"     uid="oIn3"/>
+
+      <CaseFrame selector="True" selectout="" uid="keep">
+        <FreeLabel comment="No data: keep the accumulated array."
+                   uid="keepLabel"/>
+        <Tunnel _id="In1" uid="kIn1"/>
+        <Tunnel _id="In2"           uid="kIn2"/>
+        <Tunnel _id="In3"           uid="kIn3"/>
+        <Tunnel _id="Out1" inputs="value:kIn1.value"  uid="kOut"/>
+      </CaseFrame>
+
+      <CaseFrame selector="False" selectout="" uid="work">
+        <Tunnel _id="In1" uid="wIn1"/>
+        <Tunnel _id="In2" uid="wIn2"/>
+        <Tunnel _id="In3" uid="wIn3"/>
+
+        <Structure _name="Case Structure" selectin="wIn3.value" uid="inner">
+          <Tunnel _id="In1" inputs="value:wIn1.value" uid="iIn1"/>
+          <Tunnel _id="In2" inputs="value:wIn2.value" uid="iIn2"/>
+
+          <CaseFrame selector="True" selectout="" uid="seedFrame">
+            <FreeLabel comment="Empty accumulator: this block is the seed."
+                       uid="seedLabel"/>
+            <Tunnel _id="In1"           uid="sIn1"/>
+            <Tunnel _id="In2" uid="sIn2"/>
+            <Tunnel _id="Out1" inputs="value:sIn2.value"  uid="sOut"/>
+          </CaseFrame>
+
+          <CaseFrame selector="False" selectout="" uid="appendFrame">
+            <Tunnel _id="In1" uid="aIn1"/>
+            <Tunnel _id="In2" uid="aIn2"/>
+
+            <Structure _name="For Loop" count="" maxin="" maxout=""
+                       uid="perChannel">
+              <Tunnel _id="In1" inputs="value:aIn1.value" mode="index" uid="pIn1"/>
+              <Tunnel _id="In2" inputs="value:aIn2.value" mode="index" uid="pIn2"/>
+              <Call adapt="true"
+                    inputs="waveform A:pIn1.value,waveform B:pIn2.value,error in (no error):"
+                    instance="WDT Append Waveforms DBL.vi"
+                    target="Append Waveforms.vi" uid="appendCall"/>
+              <Tunnel _id="Out1" inputs="value:appendCall.waveform out" mode="index" uid="pOut"/>
+            </Structure>
+
+            <Tunnel _id="Out1" inputs="value:pOut.value" uid="aOut"/>
+          </CaseFrame>
+
+          <Tunnel _id="Out1" uid="iOut"/>
+        </Structure>
+
+        <Tunnel _id="Out1" inputs="value:iOut.value" uid="wOut"/>
+      </CaseFrame>
+
+      <Tunnel _id="Out1" uid="outerOut"/>
+    </Structure>
+  </Structure>
+
+  <Indicator _name="accumulated" connection="recommended"
+             description="Every block appended per channel\2C not just the last one."
+             inputs="value:accR.value" type="array{doublewaveform.Waveform}"
+             uid="out" value=""/>
+</VI>

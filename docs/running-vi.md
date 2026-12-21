@@ -340,3 +340,9 @@ Settled the same day by taking the switch out: a latched boolean is pressed by k
 changes nothing in memory. `docs/aixml-backends.md` had already said so on 2026-11-21 - "Changing
 it before the run would edit the user's VI in memory and leave it modified" - and the fork's
 `latchedAsSwitch` was adopted against that note.
+
+## Expected values on a run that ends (2026-12-21, issue #282)
+
+`lvai_run_vi_and_read_values` takes `expectJson`: the values the run must produce, checked in the
+same call by the same rules as a `read` step's `expect` here, plus arrays element by element and
+clusters as objects. `ok` turns false and `firstFailure` names the path. `docs/wiring-check.md` §2.
