@@ -102,7 +102,7 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
                 || !File.Exists(Path.Combine(scripts, HelperName + ".xml")))
                 return Json.Error("scriptsMissing",
                     $"{HelperName}.xml was not found in the scripts folder next to the exe - " +
-                    "lvai_status reports that folder as scriptsDirectory.");
+                    "pylv_status reports that folder as scriptsDirectory.");
 
             if (DqmhLayout.Resolve(scripts, HelperName, Targets) is not { } route)
                 return Json.Error("dqmhMissing", DqmhLayout.MissingMessage("Script Unit Test.vi"),

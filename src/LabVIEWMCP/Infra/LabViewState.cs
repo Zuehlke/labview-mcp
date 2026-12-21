@@ -101,7 +101,7 @@ internal static class LabViewState
 {
     public const string LabViewProcess = "LabVIEW";
     public const string NigelServiceProcess = "NI.NigelLocalService";
-    public const string NigelChatProcess = Tools.DiscussTools.ChatProcessName;
+    public const string NigelChatProcess = "LVNigelChat";
 
     /// <summary>Hidden LabVIEW windows that are never a dialog (the kit's ignore list, measured).</summary>
     internal static readonly HashSet<string> HiddenSystemTitles = new(StringComparer.Ordinal)

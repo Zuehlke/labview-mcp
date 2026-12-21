@@ -23,7 +23,7 @@ namespace LabVIEWMcp.Infra;
 /// exactly to the v1.3.0 tag (and the other install's to v1.0.7). So this type is mostly about
 /// reading a value that was always present and has never been surfaced.
 ///
-/// Reported by `--version`, by `lvai_status` and by `pylv_status`. That last one matters: it is
+/// Reported by `--version` and by `pylv_status`. That one matters: it is
 /// the only one of the three that answers with no LabVIEW running, which is precisely the state
 /// in which someone asks whether their install is intact.
 /// </summary>

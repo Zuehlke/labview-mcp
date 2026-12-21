@@ -607,7 +607,7 @@ def check_uids(elements: list[_El]) -> list[Finding]:
                 f'"trying to override with non-reserved UID" at VALIDATE time, before anything '
                 f"is written, and LabVIEW assigns its own id anyway - number from "
                 f"{LOW_UID_CEILING}, which a whole ten-VI build measured silent. It matters "
-                f"because that log saturates at 100 events and lvai_status reports the count as "
+                f"because that log saturates at 100 events and pylv_status reports the count as "
                 f"a health signal. If this is an EXPORT, the uids are LabVIEW's own and there "
                 f"is nothing to do.",
             )

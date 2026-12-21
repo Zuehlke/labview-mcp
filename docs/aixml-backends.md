@@ -69,12 +69,13 @@ Highest wins:
 - Disabled, a grpc choice is REFUSED whichever rule made it (`errorKind: grpcDisabled`, naming the
   entry and the file) - `backend: "grpc"` on a call included. Until that day a prompt could switch
   a call to NI's service by naming the backend.
-- The tools that ARE NI's service and take no `backend` - `lvai_find_palette_item`,
-  `lvai_drop_palette_item`, `lvai_discuss_file`, the monitors, the info cache, `lvai_status`'s
-  service check, the CLI's `--selftest`/`--validate`/`--watch` - are refused the same way: the
-  connection opens no channel and searches no port (`LvaiConnection.GetClientAsync`).
+- What IS NI's service and takes no `backend` - the CLI's `--validate` - is refused the same way:
+  the connection opens no channel and searches no port (`LvaiConnection.GetClientAsync`). The tools
+  that were NI's service and nothing else (palette find and drop, Discuss, the monitors, the info
+  cache, `lvai_status`'s service check, `--selftest`, `--watch`, ...) were REMOVED on 2026-12-21
+  (`docs/grpc-removal-plan.md`); this paragraph listed them as refused until then.
 - The file is read on every check, so an edit needs no server restart. It is the USER's to edit;
-  no tool writes the entry. `pylv_status` and `lvai_status` answer `grpcEnabled`.
+  no tool writes the entry. `pylv_status` answers `grpcEnabled`.
 - A server started with `--aixml-backend grpc`, the variable set to `grpc` or `--port`, and no
   entry, says so in one `warning:` line on stderr and refuses the calls.
 
@@ -470,7 +471,8 @@ tools (`lvai_discuss_file`, `lvai_apply_aixml_to_vi`, `lvai_build_from_build_spe
 tools). Everything else has a pylabview route. A pylabview read may still SERVE a cached export
 NI's converter made earlier - by design, it is the higher-fidelity reading and costs no service.
 
-**THE START-UP CHECK IS `pylv_status` since 2026-11-06, not `lvai_status`.** A usage count over
+**THE START-UP CHECK IS `pylv_status` since 2026-11-06, not `lvai_status`.** (`lvai_status` itself was
+removed on 2026-12-21, `docs/grpc-removal-plan.md`; what follows is how it stood before.) A usage count over
 every local session transcript found `lvai_status` the only one of the NI-only tools still called
 (165 calls since 2026-10-15, every other one none) - as the first step of all eight agents, which
 then waited for NI's service on a backend that does not need it. And `lvai_status` answered

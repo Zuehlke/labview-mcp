@@ -973,7 +973,7 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
         IEnumerable<string> names, int timeoutSeconds, CancellationToken ct)
     {
         if (StatusTools.ScriptsDirectory() is not { } scripts)
-            return "The helper scripts directory could not be located - lvai_status reports it as " +
+            return "The helper scripts directory could not be located - pylv_status reports it as " +
                    "scriptsDirectory.";
 
         foreach (var name in names)

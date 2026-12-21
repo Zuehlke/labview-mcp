@@ -183,7 +183,7 @@ public class RpcGuardTests
     [Theory]
     [InlineData(StatusCode.Unavailable, "LabVIEW running")]
     [InlineData(StatusCode.DeadlineExceeded, "timeoutSeconds")]
-    [InlineData(StatusCode.Unimplemented, "lvai_dump_schema")]
+    [InlineData(StatusCode.Unimplemented, "does not implement that RPC")]
     public async Task Known_status_codes_carry_an_actionable_hint(StatusCode code, string expected)
     {
         var result = await Rpc.GuardAsync(() =>

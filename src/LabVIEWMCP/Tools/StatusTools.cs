@@ -12,113 +12,13 @@ using Pbr = Google.Protobuf.Reflection;
 
 namespace LabVIEWMcp.Tools;
 
-[McpServerToolType]
 internal sealed class StatusTools(LvaiConnection connection)
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
-    [McpServerTool(Name = "lvai_status", ReadOnly = true, Title = "Server status (pylv_status on pylabview)")]
-    [Description("""
-        Status. On the pylabview backend (the default) this IS pylv_status - the same answer, with
-        `redirectedFrom: lvai_status` - so a call made out of habit never reads NI's service as the
-        state of the station, and NI's service is not asked (no port is searched). Only on
-        grpc (`backend: "grpc"`, or the server set to it) it reports NI's AI gRPC service inside
-        LabVIEW: the discovered port (re-discovered on every LabVIEW restart), how it was found,
-        the reflected service list. With the service down that answers `ok: false` and STILL
-        carries the fields that need no service: `scriptsDirectory`, `serverVersion`,
-        `labviewHealth`. `labviewHealth` counts DWarn EVENTS in NI's crash log for this LabVIEW
-        (`dwarnCountedBy` names the rule) - read it AFTER a failure, never as a gate - and
-        `lastCrash`, the newest Windows crash dump of LabVIEW (exception, faulting module). An
-        `Unavailable` status is explained in the Nigel service log under
-        %ProgramData%\National Instruments\AIAssistants\Logs.
-        """)]
-    public async Task<string> StatusAsync(
-        CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview the answer is pylv_status's; "grpc" asks NI's service.
-            """)]
-        string? backend = null)
-    {
-        // The user's request of 2026-11-22: on pylabview lvai_status must not lead anyone to read
-        // NI's service as the state of the station - it answers what pylv_status answers.
-        if (!AixmlBackend.TryResolve(backend, "lvai_status", out var choice, out var bad))
-            return AixmlBackend.Refusal(bad);
-        if (choice.Name == AixmlBackend.PyLabview)
-        {
-            var redirected = await new PyLabviewTools(connection).StatusAsync(ct);
-            if (JsonNode.Parse(redirected) is not JsonObject o) return redirected;
-            o["redirectedFrom"] = "lvai_status";
-            o["redirectNote"] = "The pylabview backend is in force, so lvai_status answered as pylv_status. " +
-                                "NI's service was not asked; backend: \"grpc\" asks it directly.";
-            return AixmlTools.WithBackend(o.ToJsonString(Indented), choice);
-        }
-        return AixmlTools.WithBackend(await GrpcStatusAsync(ct), choice);
-    }
-
-    /// <summary>NI's gRPC service status - lvai_status on the grpc backend.</summary>
-    internal async Task<string> GrpcStatusAsync(CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            // Through InvokeAsync, never GetClientAsync. This tool's own description promises
-            // that a LabVIEW restart is re-discovered automatically, and only InvokeAsync drops
-            // a stale channel and re-scans. Measured: with the direct call, every lvai_status
-            // after a LabVIEW restart returned "Unavailable: Error connecting to subchannel"
-            // and kept doing so - the one tool that claimed to heal itself was the one that
-            // could not, and a unary tool had to be called first to unstick it.
-            GetApplicationConfigurationResponse? config = null;
-            var failure = await Rpc.GuardAsync(async () =>
-            {
-                config = await connection.InvokeAsync((c, t) =>
-                    c.GetApplicationConfigurationAsync(new GetApplicationConfigurationRequest(),
-                        deadline: Rpc.Deadline(15), cancellationToken: t).ResponseAsync, ct);
-                return "";
-            });
-            // THE SERVICE IS DOWN, AND THE ANSWER STILL CARRIES WHAT NEEDS NO SERVICE. Until
-            // 2026-11-06 a failed probe was the whole answer, so a station without NI's service
-            // lost scriptsDirectory - the doc agent's path to lvdoc_print.xml - and the crash-log
-            // count, neither of which has anything to do with gRPC.
-            if (failure.Length > 0)
-            {
-                var down = JsonNode.Parse(failure)!.AsObject();
-                foreach (var (key, value) in ServiceIndependent()) down[key] = value?.DeepClone();
-                down["labviewHealth"] = Health(target: NewestRunning());
-                down["note"] = "NI's gRPC service did not answer. The fields beside this need no " +
-                               "service. On the pylabview backend this is not a blocker: " +
-                               "pylv_status is the start-up check, lvai_ensure_labview the " +
-                               "readiness check (LabVIEW answering over ActiveX).";
-                return down.ToJsonString(Indented);
-            }
-
-            var services = new JsonArray();
-            string? reflectionError = null;
-            try
-            {
-                foreach (var name in await ListServicesAsync(ct)) services.Add(name);
-            }
-            catch (Exception e)
-            {
-                reflectionError = $"{e.GetType().Name}: {e.Message}";
-            }
-
-            var answer = new JsonObject
-            {
-                ["ok"] = true,
-                ["address"] = connection.Address,
-                ["port"] = connection.Port,
-                ["discoveredVia"] = connection.DiscoveredVia,
-                ["applicationLanguage"] = config!.Language,
-            };
-            foreach (var (key, value) in ServiceIndependent()) answer[key] = value?.DeepClone();
-            answer["services"] = services;
-            answer["reflectionError"] = reflectionError;
-            // A LabVIEW that is running and answering can still be too sick to work.
-            answer["labviewHealth"] = Health(connection.Port);
-            return answer.ToJsonString(Indented);
-        });
-
     /// <summary>
-    /// What a status answer reports that needs neither NI's service nor a running LabVIEW - shared
-    /// by lvai_status and pylv_status, so the two cannot drift apart on it.
+    /// What a status answer reports that needs neither NI's service nor a running LabVIEW - reported
+    /// by pylv_status.
     /// </summary>
     internal static JsonObject ServiceIndependent() => new()
     {
@@ -163,15 +63,13 @@ internal sealed class StatusTools(LvaiConnection connection)
     {
         ["probed"] = false,
         ["note"] = "NI's gRPC service is not asked on the pylabview backend, and no port is " +
-                   "searched. lvai_status with backend \"grpc\" asks it - for a user who wants NI's " +
-                   "service and has enabled it in the settings file (`grpcEnabled`); no call " +
-                   "switches to it on its own.",
+                   "searched.",
     };
 
     /// <summary>
     /// What NI's own crash log says about this LabVIEW instance, counted rather than parsed.
     ///
-    /// WHY THIS IS IN `lvai_status`. Measured 2026-09-03: a LabVIEW that answered every RPC
+    /// WHY THIS IS IN `pylv_status`. Measured 2026-09-03: a LabVIEW that answered every RPC
     /// normally was nevertheless refusing work - `lvai_bind_class_fields` failed 4/4 with
     /// `Error 1073` on `Move` in three different project configurations, INCLUDING one where no
     /// project held the class at all, and the accessor wizard answered `Error 1562`. After a
@@ -415,7 +313,7 @@ internal sealed class StatusTools(LvaiConnection connection)
 
     /// <summary>
     /// Absolute path of the scripts/ folder copied next to the exe at build time, or null when
-    /// it is absent. Reported by lvai_status so an agent never has to guess a relative path:
+    /// it is absent. Reported by pylv_status so an agent never has to guess a relative path:
     /// the MCP server's working directory is whatever the client chose, which is not the
     /// repository root, and a binary-only install has no repository at all.
     /// </summary>
@@ -437,12 +335,12 @@ internal sealed class StatusTools(LvaiConnection connection)
         return Directory.Exists(path) ? path : null;
     }
 
-    [McpServerTool(Name = "lvai_get_application_configuration", ReadOnly = true,
-                   Title = "Get LabVIEW application configuration")]
-    [Description("""
-        Status: RPC GetApplicationConfiguration - the LabVIEW UI language. Cheapest liveness probe.
-        """)]
-    public async Task<string> GetApplicationConfigurationAsync(CancellationToken ct = default) =>
+    /// <summary>
+    /// RPC GetApplicationConfiguration - NI's service's cheapest liveness probe. No longer a tool
+    /// (2026-12-21, docs/grpc-removal-plan.md); `--corpus` still settles LabVIEW with it until the
+    /// gRPC plumbing goes in stage 2.
+    /// </summary>
+    internal async Task<string> GetApplicationConfigurationAsync(CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
             var response = await connection.InvokeAsync((c, t) =>
@@ -452,110 +350,7 @@ internal sealed class StatusTools(LvaiConnection connection)
             return Json.Message(response);
         });
 
-    [McpServerTool(Name = "lvai_dump_schema", ReadOnly = true, Title = "Dump the served gRPC schema")]
-    [Description("""
-        Status: dump the running LabVIEW gRPC server's own schema via server reflection - the
-        authoritative list of what the installed version supports, to detect drift from what this
-        server was built against. format: 'summary' (services, rpcs, fields) or 'json'.
-        """)]
-    public async Task<string> DumpSchemaAsync(
-        [Description("'summary' (default) or 'json'")] string format = "summary",
-        [Description("Optional: also write the rendered output to this NEW local file; an existing one is refused")]
-        string? outputPath = null,
-        CancellationToken ct = default) =>
-        !string.IsNullOrWhiteSpace(outputPath) &&
-        ExportTarget.NewFileRefusal(outputPath, nameof(outputPath)) is { } refused
-            ? refused
-            : await DumpSchemaCoreAsync(format, outputPath, FileMode.CreateNew, ct);
-
-    /// <summary>
-    /// The dump itself. `--dump-schema` comes here directly and may write over its own earlier
-    /// dump: there a person typed the path. A tool call may not (<see cref="ExportTarget"/>).
-    /// </summary>
-    internal async Task<string> DumpSchemaCoreAsync(
-        string format, string? outputPath, FileMode mode, CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var descriptors = new List<Pbr.FileDescriptorProto>();
-            foreach (var service in await ListServicesAsync(ct))
-            {
-                if (service.StartsWith("grpc.", StringComparison.Ordinal)) continue; // stock services
-                foreach (var blob in await FilesForSymbolAsync(service, ct))
-                {
-                    var fd = Pbr.FileDescriptorProto.Parser.ParseFrom(blob);
-                    if (descriptors.All(d => d.Name != fd.Name)) descriptors.Add(fd);
-                }
-            }
-
-            var rendered = format.Equals("json", StringComparison.OrdinalIgnoreCase)
-                ? "[" + string.Join(",", descriptors.Select(d => Json.Node(d).ToJsonString())) + "]"
-                : SchemaRenderer.RenderSummary(descriptors);
-
-            string? written = null;
-            if (!string.IsNullOrWhiteSpace(outputPath))
-            {
-                await using (var stream = new FileStream(NetworkPaths.Guard(outputPath), mode, FileAccess.Write))
-                await using (var writer = new StreamWriter(stream))
-                    await writer.WriteAsync(rendered.AsMemory(), ct);
-                written = Path.GetFullPath(outputPath);
-            }
-
-            return new JsonObject
-            {
-                ["ok"] = true,
-                ["port"] = connection.Port,
-                ["fileCount"] = descriptors.Count,
-                ["writtenTo"] = written,
-                ["schema"] = rendered,
-            }.ToJsonString(Indented);
-        });
-
     // ---------- reflection plumbing ----------
-
-    private async Task<List<string>> ListServicesAsync(CancellationToken ct)
-    {
-        var reflection = await connection.GetReflectionClientAsync(ct);
-        using var call = reflection.ServerReflectionInfo(
-            deadline: Rpc.Deadline(20), cancellationToken: ct);
-
-        await call.RequestStream.WriteAsync(new ServerReflectionRequest { ListServices = "" }, ct);
-        await call.RequestStream.CompleteAsync();
-
-        var names = new List<string>();
-        while (await call.ResponseStream.MoveNext(ct))
-        {
-            var response = call.ResponseStream.Current;
-            if (response.ErrorResponse is { } err)
-                throw new InvalidOperationException(
-                    $"reflection error {err.ErrorCode}: {err.ErrorMessage}");
-            if (response.ListServicesResponse is { } list)
-                names.AddRange(list.Service.Select(s => s.Name));
-        }
-        return names;
-    }
-
-    private async Task<List<byte[]>> FilesForSymbolAsync(string symbol, CancellationToken ct)
-    {
-        var reflection = await connection.GetReflectionClientAsync(ct);
-        using var call = reflection.ServerReflectionInfo(
-            deadline: Rpc.Deadline(20), cancellationToken: ct);
-
-        await call.RequestStream.WriteAsync(
-            new ServerReflectionRequest { FileContainingSymbol = symbol }, ct);
-        await call.RequestStream.CompleteAsync();
-
-        var blobs = new List<byte[]>();
-        while (await call.ResponseStream.MoveNext(ct))
-        {
-            var response = call.ResponseStream.Current;
-            if (response.ErrorResponse is { } err)
-                throw new InvalidOperationException(
-                    $"reflection error {err.ErrorCode}: {err.ErrorMessage}");
-            if (response.FileDescriptorResponse is { } files)
-                blobs.AddRange(files.FileDescriptorProto.Select(b => b.ToByteArray()));
-        }
-        return blobs;
-    }
 
 
     /// <summary>

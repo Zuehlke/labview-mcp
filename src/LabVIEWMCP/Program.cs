@@ -118,20 +118,9 @@ if (CommandLine.HasFlag(args, "--describe-tool"))
 if (CommandLine.HasFlag(args, "--brief"))
     return CallTool.Brief();
 
-if (CommandLine.HasFlag(args, "--selftest"))
-    return await SelfTest.RunAsync(
-        portOverride, CommandLine.StringArg(args, "--vi"), CommandLine.StringArg(args, "--project"));
-
-if (CommandLine.HasFlag(args, "--dump-schema"))
-    return await DumpSchemaAsync(portOverride, CommandLine.StringArg(args, "--dump-schema"));
-
 if (CommandLine.HasFlag(args, "--validate"))
     return await Validate.RunAsync(portOverride, CommandLine.StringArg(args, "--validate"),
         CommandLine.IntArg(args, "--timeout") ?? 120);
-
-if (CommandLine.HasFlag(args, "--watch"))
-    return await Watch.RunAsync(portOverride, CommandLine.StringArg(args, "--watch"),
-        CommandLine.IntArg(args, "--timeout") ?? 300);
 
 if (CommandLine.HasFlag(args, "--diagram"))
     return await Diagram.RunAsync(portOverride, CommandLine.StringArg(args, "--diagram"),
@@ -281,12 +270,3 @@ using (var host = builder.Build())
 }
 return 0;
 
-static async Task<int> DumpSchemaAsync(int? port, string? outputPath)
-{
-    var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
-    await using var _ = connection;
-
-    var result = await new StatusTools(connection).DumpSchemaCoreAsync("summary", outputPath, FileMode.Create);
-    Console.WriteLine(result);
-    return result.Contains("\"ok\": false") ? 1 : 0;
-}

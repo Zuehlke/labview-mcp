@@ -77,32 +77,6 @@ internal sealed class ActionTools(LvaiConnection connection)
                 ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds)));
         });
 
-    [McpServerTool(Name = "lvai_build_from_build_specification", Destructive = true, OpenWorld = true,
-                   Title = "Build a project build specification")]
-    [Description("""
-        Build: run a build specification of a .lvproj and return the generated files (RPC
-        BuildFromBuildSpecification). MUTATING - writes build output; can take minutes.
-        """)]
-    public async Task<string> BuildFromBuildSpecificationAsync(
-        [Description(@"Absolute path to the .lvproj")] string projectPath,
-        [Description("Exact name of the build specification as it appears in the project")]
-        string buildSpecificationName,
-        [Description("Local budget in seconds - builds are slow")] int timeoutSeconds = 900,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var stopwatch = Stopwatch.StartNew();
-            var response = await connection.InvokeAsync((c, t) =>
-                c.BuildFromBuildSpecificationAsync(new BuildFromBuildSpecificationRequest
-                {
-                    ProjectPath = projectPath,
-                    BuildSpecificationName = buildSpecificationName,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            stopwatch.Stop();
-
-            return Json.Message(response, ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds)));
-        });
-
     /// <summary>
     /// The path when it carries the extension it does NOT belong to, else null. Compared on the
     /// extension alone: a caller who swapped the two parameters still passed a real path, so there is
@@ -145,7 +119,7 @@ internal sealed class ActionTools(LvaiConnection connection)
         // 2026-09-18: everything in the ADDON's application instance kept working - a placeholder
         // was generated, exported and installed in 382 ms - while everything needing the IDE's
         // instance failed, `{LV.Control} Replace` answering 1154 on a fresh stub and a reused one
-        // alike. `lvai_status` said ok, dwarnCount 0, looksDegraded false throughout.
+        // alike. `pylv_status` said ok, dwarnCount 0, looksDegraded false throughout.
         // 1025 HAS A KNOWN CAUSE AND IT IS NOT THE ONE THIS HINT USED TO GIVE. Measured
         // 2026-09-18: a `.lvproj` that DOES NOT EXIST answers `Error 1025, Application Reference
         // is invalid`, proven by an A/B in one directory. The precheck refuses that before LabVIEW
@@ -824,71 +798,5 @@ internal sealed class ActionTools(LvaiConnection connection)
             : (false, $"NO project is active - Project:Active Project answered {errorCode}. " +
                       "1055 is the expected code for that state.", null);
     }
-
-    [McpServerTool(Name = "lvai_find_palette_item", Destructive = true,
-                   Title = "Highlight a palette item in the IDE")]
-    [Description("""
-        Knowledge: highlight the palette item with a GUID in the IDE (RPC FindPaletteItem) - a UI
-        action, useful to confirm a GUID resolves.
-        """)]
-    public async Task<string> FindPaletteItemAsync(
-        [Description("Palette item GUID")] string guid,
-        [Description("Local budget in seconds")] int timeoutSeconds = 60,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.FindPaletteItemAsync(new FindPaletteItemRequest { Guid = guid },
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
-
-    [McpServerTool(Name = "lvai_drop_palette_item", Destructive = true, OpenWorld = true,
-                   Title = "Drop a palette item onto a VI")]
-    [Description("""
-        Edit: drop the palette item with a GUID onto a VI's block diagram (RPC DropPaletteItem).
-        MUTATING, with no control over placement or wiring - generate through AIXML when you need
-        either.
-        """)]
-    public async Task<string> DropPaletteItemAsync(
-        [Description("Palette item GUID")] string guid,
-        [Description(@"Absolute path to the target .vi")] string? viPath = null,
-        [Description("VI name, or empty")] string? viName = null,
-        [Description(@"Absolute path to the owning .lvproj, or empty")] string? projectPath = null,
-        [Description("Project name, or empty")] string? projectName = null,
-        [Description("Local budget in seconds")] int timeoutSeconds = 120,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.DropPaletteItemAsync(new DropPaletteItemRequest
-                {
-                    Guid = guid,
-                    ViPath = viPath ?? "",
-                    ViName = viName ?? "",
-                    ProjectPath = projectPath ?? "",
-                    ProjectName = projectName ?? "",
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
-
-    [McpServerTool(Name = "lvai_log_usage_data", Destructive = true, Idempotent = false,
-                   Title = "Write a usage-telemetry key/value")]
-    [Description("""
-        Status: write a key/value pair into LabVIEW's usage telemetry (RPC LogUsageData). Rarely
-        needed.
-        """)]
-    public async Task<string> LogUsageDataAsync(
-        [Description("Telemetry key")] string key,
-        [Description("Telemetry value")] string value,
-        [Description("Local budget in seconds")] int timeoutSeconds = 30,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.LogUsageDataAsync(new LogUsageDataRequest { Key = key, Value = value },
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
 
 }

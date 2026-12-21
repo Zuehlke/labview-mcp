@@ -591,8 +591,8 @@ file is optional and holds only `labviewExe`/`labviewPref`, `gRPC_enabled` and `
 only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
 `docs/aixml-backends.md`.
 
-**`lvai_apply_aixml_to_vi` IS NOT CALLED. EVER - unless the user asks for it by name.** It answers
-`errorCode 0` and changes nothing. So an edit is a full regeneration, and **a VI whose existing
+**THERE IS NO SURGICAL EDIT: `lvai_apply_aixml_to_vi` answered `errorCode 0` and changed nothing, and
+was removed with NI's gRPC tools on 2026-12-21** (`docs/grpc-removal-plan.md`). So an edit is a full regeneration, and **a VI whose existing
 front panel must survive cannot be edited**: say so and let the user choose - EXCEPT two edits
 made in place through VI Server, which keep panel, layout, icon and typedef links: a numeric's representation (`lvai_set_representation`, on a
 VI or a typedef `.ctl`, whose callers are backed up and saved with `projectPath`) and a primitive
@@ -818,7 +818,7 @@ document; `experiments/` does not ship.
 | What cold builds found | `docs/cold-build-*.md` | — |
 | Why a tool call failed with no detail | `docs/tool-argument-errors.md` | — |
 | Network paths: what is opened, `allowedNetworkHosts`, `networkPathsNotOpened` | `docs/network-paths.md` | — |
-| Station check; crashes | `docs/aixml-backends.md`, `docs/labview-crash-signatures.md` | `pylv_status` (`labviewHealth`), `lvai_status` (`backend: "grpc"` for NI's service) |
+| Station check; crashes | `docs/aixml-backends.md`, `docs/labview-crash-signatures.md` | `pylv_status` (`labviewHealth`) |
 | The tools from a shell, one process per call (`--call`); what a later call needs goes through `SharedState`, never a static alone | `docs/cli-mode.md` | `LabVIEWMCP --call`, `--tools`, `--describe-tool`, `--brief` |
 | Releases and versions | `docs/release-versioning.md` | `LabVIEWMCP --version` |
 | A decimal-comma region: server, tests, helpers; the whole suite in another culture | `docs/culture-and-decimal-point.md` | `LABVIEWMCP_TEST_CULTURE` |

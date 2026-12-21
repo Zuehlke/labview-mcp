@@ -46,7 +46,7 @@ public class ToolArgumentsTests
         Assert.Equal(["viPath"], required);
     }
 
-    /// <summary>A tool with no parameters at all - lvai_status - must not trip over an empty schema.</summary>
+    /// <summary>A tool with no parameters at all - pylv_status - must not trip over an empty schema.</summary>
     [Fact]
     public void Shape_tolerates_an_empty_schema()
     {

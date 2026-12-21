@@ -370,7 +370,7 @@ internal sealed class ClassMethodTools(LvaiConnection connection)
             if (source is null || !File.Exists(source))
                 return Json.Error("helperMissing",
                     $"The helper's AIXML source could not be located ({HelperFileName} in the " +
-                    "folder lvai_status reports as scriptsDirectory). Pass helperAixmlPath.");
+                    "folder pylv_status reports as scriptsDirectory). Pass helperAixmlPath.");
 
             var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
                 AixmlBackend.HelperFolder(), "lvai_add_class_method.vi"));

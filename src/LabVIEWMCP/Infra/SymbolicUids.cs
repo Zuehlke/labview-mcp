@@ -156,7 +156,7 @@ internal static class SymbolicUids
         // AND NEVER BELOW AixmlCheck.SafeUidBase. This started at highest + 1 until 2026-09-25, so a
         // document written entirely in symbols was numbered 1, 2, 3 ... - inside LabVIEW's reserved
         // range, one DWarn per element per generation (CLAUDE.md, "THE UID BASE IS 4200"). Found on
-        // the fourth ATM cold build: 36 symbols numbered 1..36, and the next lvai_status read 82
+        // the fourth ATM cold build: 36 symbols numbered 1..36, and the next pylv_status read 82
         // events, the last "trying to override with non-reserved UID, request: 31".
         var next = Math.Max(highest + 1, AixmlCheck.SafeUidBase);
         var map = new Dictionary<string, int>(StringComparer.Ordinal);

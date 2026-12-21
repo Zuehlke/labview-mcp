@@ -54,10 +54,8 @@ cannot carry a `permissions` block — Claude Code honours only the `agent` and
 `subagentStatusLine` keys there — so the 18-tool allow-list is reimplemented as a `PreToolUse`
 hook that returns an *allow* decision for exactly the passive tools and stays silent for
 everything else. The reasoning is unchanged from the manual route
-([section 6](#6-let-the-read-only-tools-run-without-asking)): the six `lvai_monitor_*` tools
-are deliberately left out because they block and can write to LabVIEW's UI, and the server is
-never allow-listed wholesale, which would wave through `lvai_run_vi_as_top_level` and
-`lvai_apply_aixml_to_vi`. Updates are automatic: no version is pinned, so a new Release with
+([section 6](#6-let-the-read-only-tools-run-without-asking)), and the server is never
+allow-listed wholesale, which would wave through `lvai_run_vi_as_top_level`. Updates are automatic: no version is pinned, so a new Release with
 different bytes is seen as an update.
 
 ### Projects with libraries on a network share
@@ -213,23 +211,16 @@ running. If you know the port and want it fixed, set it in the config instead:
 "env": { "LABVIEW_GRPC_PORT": "49379" }
 ```
 
-Find the current port with `lvai_status`, or `--selftest`. Remember it changes on every LabVIEW
-restart, so a pinned port is for a debugging session, not for permanent use.
+The port only matters for NI's gRPC service, which is disabled unless your settings file enables
+it (`gRPC_enabled`); it changes on every LabVIEW restart, so a pinned port is for a debugging
+session, not for permanent use.
 
 ### 5. Verify
 
-Restart Claude Code so it picks up the config, then ask it to call **`lvai_status`**. A working
-setup answers with the discovered port and the service list:
-
-```json
-{
-  "ok": true,
-  "address": "http://127.0.0.1:49379",
-  "discoveredVia": "LabVIEW.exe listener",
-  "applicationLanguage": "English",
-  "services": ["grpc.reflection.v1alpha.ServerReflection", "grpc.health.v1.Health", "lvai.LVAI"]
-}
-```
+Restart Claude Code so it picks up the config, then ask it to call **`pylv_status`**. A working
+setup answers `ok: true` with `serverVersion`, `scriptsDirectory`, the AIXML backend in force
+(`aixmlBackend.serverDefault`, `pylabview`) and, under `labview`, the running LabVIEWs and
+whether ActiveX may attach. It needs no LabVIEW running.
 
 Inside Claude Code the tools are namespaced `mcp__labview__lvai_*`.
 
@@ -257,22 +248,16 @@ Two things worth separating, because only one of them is measured here:
 
 ### 6. Let the read-only tools run without asking
 
-[`.claude/settings.json`](../../.claude/settings.json) is already in the repo and allow-lists the 18
-passive tools, so reads run uninterrupted while all 9 mutating tools still ask every time:
+[`.claude/settings.json`](../../.claude/settings.json) is already in the repo and allow-lists the 12
+passive tools, so reads run uninterrupted while every other tool still asks:
 
 ```json
 {
   "permissions": {
     "allow": [
-      "mcp__labview__lvai_status",
-      "mcp__labview__lvai_dump_schema",
-      "mcp__labview__lvai_get_application_configuration",
+      "mcp__labview__pylv_status",
       "mcp__labview__lvai_describe_vi",
       "mcp__labview__lvai_describe_project",
-      "mcp__labview__lvai_search_info_cache",
-      "mcp__labview__lvai_lookup_info_cache_items",
-      "mcp__labview__lvai_filter_palette_search_candidates",
-      "mcp__labview__lvai_filter_example_search_candidates",
       "mcp__labview__lvai_convert_vi_to_aixml",
       "mcp__labview__lvai_validate_aixml",
       "mcp__labview__lvai_aixml_reference",
@@ -287,19 +272,13 @@ passive tools, so reads run uninterrupted while all 9 mutating tools still ask e
 }
 ```
 
-That is 18 of the 24 tools carrying `readOnlyHint`. The six `lvai_monitor_*` tools are
-deliberately left out: they are read-only in the sense that they only wait, but they block for
-up to `timeoutSeconds` and their `replyJson` argument writes content back into LabVIEW's UI —
-so they are worth a prompt. Add them if you are actively developing against the monitor hooks.
-
-Two of the 18 take an output path and still never replace a file of yours:
-`lvai_convert_vi_to_aixml` writes a local `.xml` and replaces only an earlier AIXML export,
-`lvai_dump_schema` writes only a new file. The plugin does the same with a hook, which also leaves
+One of the 12 takes an output path and still never replaces a file of yours:
+`lvai_convert_vi_to_aixml` writes a local `.xml` and replaces only an earlier AIXML export. The plugin does the same with a hook, which also leaves
 the decision to you when an argument names another machine (`\\server\share` or a URL). A
 permission list cannot look at arguments, so with the list above such a call is not asked about.
 
 Do **not** allow-list the whole server (`mcp__labview`) — that would wave through
-`lvai_run_vi_as_top_level` and `lvai_apply_aixml_to_vi` too.
+`lvai_run_vi_as_top_level` too.
 
 No MCP client at all? `LabVIEWMCP.exe --call <tool>` runs the same tools from a shell:
 [the command-line guide](cli.md).
@@ -333,7 +312,7 @@ powershell -ExecutionPolicy Bypass -File scripts\Install-ClaudeAssets.ps1 -Scope
 instead. Without `-Confirm` the script only prints what it would do, and it backs up anything it
 overwrites to `*.bak-labviewmcp`.
 
-`lvai_status` reports both locations as `scriptsDirectory` and `claudeAssetsDirectory`, so an agent
+`pylv_status` reports both locations as `scriptsDirectory` and `claudeAssetsDirectory`, so an agent
 never has to guess a path — the working directory is whatever the client chose, and a binary-only
 install has no repository root.
 
@@ -422,9 +401,9 @@ the full tool schema is advertised at runtime over the protocol.
 
 ### 3. Verify
 
-Restart the client, then ask it to call **`lvai_status`**. A healthy setup returns the discovered
-port and a `services` list containing `lvai.LVAI`. Where a client lets you pre-approve tools,
-allow-list the **same 18 passive tools** the plugin's hook allows — the exact list is in
+Restart the client, then ask it to call **`pylv_status`**. A healthy setup answers `ok: true`
+with `serverVersion` and the backend in force. Where a client lets you pre-approve tools,
+allow-list the **same 12 passive tools** the plugin's hook allows — the exact list is in
 [section 6](#6-let-the-read-only-tools-run-without-asking). Keep everything else behind a prompt,
 and never allow-list the whole server. Client MCP support and config-file paths change often — if a
 key name here has moved, check your tool's own MCP documentation.

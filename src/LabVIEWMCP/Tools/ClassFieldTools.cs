@@ -184,7 +184,7 @@ internal sealed class ClassFieldTools(LvaiConnection connection)
                 ? Path.Combine(scripts, HelperAixmlFileName) : null)
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);

@@ -1381,7 +1381,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     private static string? MissingHelpers(string? scripts, IEnumerable<string> names)
     {
         if (scripts is null)
-            return Json.Error("scriptsMissing", "No scripts folder next to the exe (lvai_status reports it " +
+            return Json.Error("scriptsMissing", "No scripts folder next to the exe (pylv_status reports it " +
                                                 "as scriptsDirectory), so the helper AIXML cannot be found.");
         var missing = names.Where(n => !File.Exists(Path.Combine(scripts, n + ".xml"))).ToList();
         return missing.Count == 0 ? null : Json.Error("scriptsMissing",

@@ -146,7 +146,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
                         return refused;
                 if (StatusTools.ScriptsDirectory() is not { } batchScripts)
                     return Json.Error("scriptsMissing",
-                        "No scripts folder next to the exe - lvai_status reports it as " +
+                        "No scripts folder next to the exe - pylv_status reports it as " +
                         "scriptsDirectory. The DQMH helpers live there.");
 
                 var onBackend = OnPyLabview ? AixmlBackend.PyLabview : AixmlBackend.Grpc;
@@ -197,7 +197,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
 
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("scriptsMissing",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     "scriptsDirectory. The DQMH helpers live there.");
 
             // The first event on a freshly started LabVIEW outlived the client's 60 s on grpc

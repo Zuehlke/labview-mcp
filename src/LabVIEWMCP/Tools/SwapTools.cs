@@ -312,7 +312,7 @@ internal sealed class SwapTools(LvaiConnection connection)
             if (aixml is null || !File.Exists(aixml))
                 return Json.Error("helperMissing",
                     $"The helper's AIXML source could not be located ({HelperAixmlFileName} in the " +
-                    "folder lvai_status reports as scriptsDirectory). Pass helperAixmlPath.");
+                    "folder pylv_status reports as scriptsDirectory). Pass helperAixmlPath.");
 
             var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
                 AixmlBackend.HelperFolder(), "lvai_swap_subvis.vi"));

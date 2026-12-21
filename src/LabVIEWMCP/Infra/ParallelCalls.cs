@@ -48,7 +48,7 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
     /// </summary>
     internal static readonly HashSet<string> NotCounted = new(StringComparer.Ordinal)
     {
-        "lvai_status", "pylv_status", "lvai_labview_state", "lvai_list_labview_installations",
+        "pylv_status", "lvai_labview_state", "lvai_list_labview_installations",
         "lvai_aixml_reference", "lvai_vi_server_reference", "lvai_lvproj_reference",
         "lvai_lvlib_reference", "lvai_dqmh_reference", "lvai_check_aixml", "lvai_check_build_contract",
         "lvai_audit_files",

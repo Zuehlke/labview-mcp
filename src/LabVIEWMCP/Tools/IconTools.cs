@@ -204,7 +204,7 @@ internal sealed class IconTools(LvaiConnection connection)
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     $"The helper's AIXML source could not be located: no scripts folder next to " +
-                    $"the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    $"the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -482,7 +482,7 @@ internal sealed class IconTools(LvaiConnection connection)
         if (PyLabview.Locate() is not { } bundle)
             return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts)
-            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - lvai_status " +
+            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - pylv_status " +
                                                     "reports it as scriptsDirectory.");
         if (PngSize(iconImagePath) is not "32x32" and var size)
             return Json.Error("badIconImage",

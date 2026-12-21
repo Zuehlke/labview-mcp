@@ -212,7 +212,7 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 if (source is null || !File.Exists(source))
                     return Json.Error("helperMissing",
                         $"The helper's AIXML source could not be located ({name} in the folder " +
-                        "lvai_status reports as scriptsDirectory).");
+                        "pylv_status reports as scriptsDirectory).");
 
                 var vi = Path.Combine(helperFolder, Path.ChangeExtension(name, ".vi"));
                 if (regenerateHelpers || HelperCache.NeedsRebuild(source, vi))

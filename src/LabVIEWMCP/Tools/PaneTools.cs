@@ -108,7 +108,7 @@ internal sealed class PaneTools(LvaiConnection connection)
             var aixmlSource = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to the " +
-                    "exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixmlSource))
                 throw new FileNotFoundException($"No helper AIXML at '{aixmlSource}'.", aixmlSource);

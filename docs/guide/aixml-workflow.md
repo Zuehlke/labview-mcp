@@ -26,8 +26,8 @@ The working loop:
 2. `lvai_convert_vi_to_aixml` on a VI that already resembles the target → study the dialect
 3. edit the XML
 4. `lvai_validate_aixml` — the cheap failure path, always do this
-5. `lvai_convert_aixml_to_vi` to a scratch path — `lvai_apply_aixml_to_vi` does **not** work and
-   is refused by default, see [safety.md](safety.md#caveats)
+5. `lvai_convert_aixml_to_vi` to a scratch path — there is no in-place apply: NI's
+   `ApplyAIXMLToVI` never patched a VI from this client, and its tool was removed on 2026-12-21
 6. `--diagram` on the result — AIXML has no coordinates, so LabVIEW picks the whole layout and
    looking is the only way to know what you got
 

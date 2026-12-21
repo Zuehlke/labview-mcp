@@ -148,7 +148,7 @@ internal sealed class ClassTools(LvaiConnection connection)
             // was built by converting a generated VI; LabVIEW's own provider VIs need none of it.
             if (StatusTools.ScriptsDirectory() is null)
                 return Json.Error("noScriptsDirectory",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     $"scriptsDirectory. {CreateClassHelperAixmlFileName} lives there.");
 
             if (parentClassPath is { Length: > 0 } && !ExistsOrInsideLlb(parentClassPath))
@@ -705,7 +705,7 @@ internal sealed class ClassTools(LvaiConnection connection)
 
             if (StatusTools.ScriptsDirectory() is null)
                 return Json.Error("noScriptsDirectory",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     $"scriptsDirectory. {CreateInterfaceHelperAixmlFileName} lives there.");
 
             List<string> parents;
@@ -914,7 +914,7 @@ internal sealed class ClassTools(LvaiConnection connection)
             return Json.Error("noHelperAixml",
                 $"The helper's AIXML source could not be found " +
                 $"({CreateInterfaceHelperAixmlFileName} in the scripts folder next to the exe; " +
-                "lvai_status reports it as scriptsDirectory).");
+                "pylv_status reports it as scriptsDirectory).");
 
         var helperVi = Path.Combine(AixmlBackend.HelperFolder(),
                                     "lvai_create_interface.vi");
@@ -1613,7 +1613,7 @@ internal sealed class ClassTools(LvaiConnection connection)
         if (aixml is null || !File.Exists(aixml))
             return Json.Error("noHelperAixml",
                 $"The helper's AIXML source could not be found ({CreateClassHelperAixmlFileName} " +
-                "in the scripts folder next to the exe; lvai_status reports it as " +
+                "in the scripts folder next to the exe; pylv_status reports it as " +
                 "scriptsDirectory).");
 
         var helperVi = Path.Combine(AixmlBackend.HelperFolder(),
@@ -1991,7 +1991,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                 ? Path.Combine(scripts, AccessorHelperAixmlFileName) : null)
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {AccessorHelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);

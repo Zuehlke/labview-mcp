@@ -32,8 +32,7 @@ internal static class Rpc
                         "The RPC exceeded its deadline. Raise timeoutSeconds; note that a cold " +
                         "VI/module load inside LabVIEW can be slow on first touch.",
                     StatusCode.Unimplemented =>
-                        "This LabVIEW version does not implement that RPC. Run lvai_dump_schema " +
-                        "to see what the running server actually exposes.",
+                        "This LabVIEW version does not implement that RPC.",
                     _ => null,
                 },
             });

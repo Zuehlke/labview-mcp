@@ -28,21 +28,6 @@ public class ReconnectTests
     }
 
     [Fact]
-    public async Task Status_recovers_from_a_stale_channel()
-    {
-        // The regression that started this: the one tool whose description promises the port
-        // is "re-discovered automatically" was the one tool that could not.
-        await using var server = await LvaiTestServer.StartAsync();
-        await server.Connection.GetClientAsync();
-        FailFirstCallWithUnavailable(server.Service, "GetApplicationConfiguration");
-
-        var result = await new StatusTools(server.Connection).StatusAsync();
-
-        Assert.True(Res.Bool(result, "ok"));
-        Assert.Equal("English", Res.Str(result, "applicationLanguage"));
-    }
-
-    [Fact]
     public async Task Describe_vi_recovers_from_a_stale_channel()
     {
         await using var server = await LvaiTestServer.StartAsync();
@@ -64,33 +49,6 @@ public class ReconnectTests
 
         var result = await new InspectTools(server.Connection)
             .DescribeProjectAsync(@"C:\p\App.lvproj");
-
-        Assert.False(Res.Has(result, "ok"));
-        Assert.NotEmpty(Res.Arr(result, "messages"));
-    }
-
-    [Fact]
-    public async Task Search_info_cache_recovers_from_a_stale_channel()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        await server.Connection.GetClientAsync();
-        FailFirstCallWithUnavailable(server.Service, "SearchInfoCache");
-
-        var result = await new InspectTools(server.Connection).SearchInfoCacheAsync("array");
-
-        Assert.False(Res.Has(result, "ok"));
-        Assert.NotEmpty(Res.Arr(result, "messages"));
-    }
-
-    [Fact]
-    public async Task Lookup_info_cache_items_recovers_from_a_stale_channel()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        await server.Connection.GetClientAsync();
-        FailFirstCallWithUnavailable(server.Service, "LookupInfoCacheItems");
-
-        var result = await new InspectTools(server.Connection)
-            .LookupInfoCacheItemsAsync("guid-1,guid-2");
 
         Assert.False(Res.Has(result, "ok"));
         Assert.NotEmpty(Res.Arr(result, "messages"));

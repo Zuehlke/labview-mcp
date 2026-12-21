@@ -78,7 +78,7 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
                 ["ok"] = true,
             };
             // Which build of the SERVER is answering, the scripts folder, the add-on fingerprint -
-            // the same block lvai_status carries, because this is the start-up check now.
+            // the same block pylv_status carries, because this is the start-up check now.
             foreach (var (key, value) in StatusTools.ServiceIndependent()) answer[key] = value?.DeepClone();
             answer["directory"] = bundle.Directory;
             answer["pythonVersion"] = bundle.PythonVersion;
@@ -104,7 +104,7 @@ internal sealed class PyLabviewTools(LvaiConnection connection)
             coverage["directory"] = AixmlExportStore.Directory;
             answer["exportCache"] = coverage;
             answer["labview"] = LabViewPicture();
-            // The crash log of the LabVIEW ActiveX attaches to - lvai_status matches it by the gRPC
+            // The crash log of the LabVIEW ActiveX attaches to - pylv_status matches it by the gRPC
             // port, which this backend does not have.
             answer["labviewHealth"] = StatusTools.Health(target: StatusTools.NewestRunning());
             // NI's service is NOT asked here: finding it means probing every TCP listener of

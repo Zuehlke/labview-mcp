@@ -41,7 +41,7 @@ internal sealed class HousekeepingHelpers(LvaiConnection connection)
     {
         if (StatusTools.ScriptsDirectory() is not { } scripts)
             return (null, false, Json.Error("scriptsMissing",
-                "No scripts folder next to the exe (lvai_status reports it as scriptsDirectory), " +
+                "No scripts folder next to the exe (pylv_status reports it as scriptsDirectory), " +
                 $"so {helperName}.xml cannot be found."));
 
         var aixml = Path.Combine(scripts, helperName + ".xml");

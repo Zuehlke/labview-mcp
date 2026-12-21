@@ -878,66 +878,6 @@ internal sealed class AixmlTools(LvaiConnection connection)
         return o.ToJsonString(Indented);
     }
 
-    [McpServerTool(Name = "lvai_apply_aixml_to_vi", Destructive = true, OpenWorld = true,
-                   Title = "Apply AIXML to an existing VI (CLOSED - does nothing from here)")]
-    [Description("""
-        Edit: RPC ApplyAIXMLToVI (AIXML onto an EXISTING VI). DO NOT CALL IT: it is gated on a
-        per-VI attachment no third-party client can obtain, and from here it answers a SILENT
-        `errorCode 0` while changing nothing. REFUSED unless userAskedForThisByName is true. An edit
-        is a full REGENERATION (lvai_generate_vi over the same path); where the existing front panel
-        must survive, say so and let the user choose the route. docs/aixml-reference.md section 14.
-        """)]
-    public async Task<string> ApplyAixmlToViAsync(
-        [Description(@"Absolute path to the .vi to modify")] string viPath,
-        [Description(@"Absolute path to the AIXML .xml describing the change")] string aiXmlFilePath,
-        [Description("Local budget in seconds")] int timeoutSeconds = 240,
-        [Description("""
-            True only when the user asked for THIS RPC by name in THIS session - not a force flag.
-            Without it the call is refused and no RPC is made.
-            """)] bool userAskedForThisByName = false,
-        CancellationToken ct = default)
-    {
-        if (!userAskedForThisByName)
-            return Json.Error("applyPathIsClosed",
-                "lvai_apply_aixml_to_vi is not called in this repository. It has never patched a "
-                + "VI from a third-party client, and since 2026-09-16 it says so with errorCode 0 "
-                + "and an empty message rather than with Error 42 - so its answer cannot be "
-                + "trusted as evidence either way. Edit by REGENERATING: author the AIXML and call "
-                + "lvai_generate_vi over the same path. If the VI's existing front panel must "
-                + "survive that, no route here preserves it - tell the user and let them choose. "
-                + "Only the user can reopen this, by asking for the RPC by name; then pass "
-                + "userAskedForThisByName.",
-                new { doc = "docs/aixml-reference.md, section 14", viPath, aiXmlFilePath });
-
-        return await Rpc.GuardAsync(async () =>
-        {
-            var before = File.Exists(viPath) ? File.Info(viPath).Length : 0;
-            var symbolic = SymbolicUids.Prepare(aiXmlFilePath);
-            var response = await connection.InvokeAsync((c, t) =>
-                c.ApplyAIXMLToVIAsync(new ApplyAIXMLToVIRequest
-                {
-                    ViPath = viPath,
-                    AiXMLFilePath = symbolic.PathForLabview,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-            response.ErrorMessage = SymbolicUids.Annotate(response.ErrorMessage, symbolic.Map);
-            return Json.Message(response,
-                [.. SymbolicFacts(symbolic),
-                 ("viBytesBefore", JsonValue.Create(before)),
-                 ("viBytesAfter", JsonValue.Create(
-                     File.Exists(viPath) ? File.Info(viPath).Length : 0)),
-                 ("note", JsonValue.Create(
-                     "A byte size that did not change may simply mean LabVIEW has the VI open " +
-                     "in memory and has not saved it yet.")),
-                 ("verifyNote", JsonValue.Create(
-                     "DO NOT READ errorCode AS THE OUTCOME. Measured 2026-09-16: this RPC answers " +
-                     "errorCode 0 with an empty message and leaves the diagram untouched. The " +
-                     "byte size is no better - it moved once while the diagram did not. Export " +
-                     "the VI with lvai_convert_vi_to_aixml and compare, or you have measured " +
-                     "nothing."))]);
-        });
-    }
-
     // ------------------------------------------------------------ the pylabview backend
     //
     // The same three tools, answered by our own composer and reader instead of NI's service. The

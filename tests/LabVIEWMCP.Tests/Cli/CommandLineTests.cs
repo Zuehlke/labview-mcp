@@ -7,27 +7,27 @@ public class CommandLineHasFlagTests
 {
     [Fact]
     public void Finds_a_present_flag() =>
-        Assert.True(CommandLine.HasFlag(["--selftest"], "--selftest"));
+        Assert.True(CommandLine.HasFlag(["--version"], "--version"));
 
     [Fact]
     public void Is_case_insensitive() =>
-        Assert.True(CommandLine.HasFlag(["--SelfTest"], "--selftest"));
+        Assert.True(CommandLine.HasFlag(["--Version"], "--version"));
 
     [Fact]
     public void Finds_a_flag_among_others() =>
-        Assert.True(CommandLine.HasFlag(["--port", "1234", "--selftest"], "--selftest"));
+        Assert.True(CommandLine.HasFlag(["--port", "1234", "--version"], "--version"));
 
     [Fact]
     public void Reports_absence() =>
-        Assert.False(CommandLine.HasFlag(["--dump-schema"], "--selftest"));
+        Assert.False(CommandLine.HasFlag(["--corpus"], "--version"));
 
     [Fact]
     public void Empty_args_have_no_flags() =>
-        Assert.False(CommandLine.HasFlag([], "--selftest"));
+        Assert.False(CommandLine.HasFlag([], "--version"));
 
     [Fact]
     public void Does_not_match_a_partial_token() =>
-        Assert.False(CommandLine.HasFlag(["--selftesting"], "--selftest"));
+        Assert.False(CommandLine.HasFlag(["--versioning"], "--version"));
 }
 
 public class CommandLineStringArgTests
@@ -35,36 +35,36 @@ public class CommandLineStringArgTests
     [Fact]
     public void Returns_the_following_token()
     {
-        Assert.Equal(@"C:\p\My.vi", CommandLine.StringArg(["--vi", @"C:\p\My.vi"], "--vi"));
+        Assert.Equal(@"C:\p\My.vi", CommandLine.StringArg(["--out", @"C:\p\My.vi"], "--out"));
     }
 
     [Fact]
     public void Returns_null_when_the_flag_is_absent() =>
-        Assert.Null(CommandLine.StringArg(["--port", "1"], "--vi"));
+        Assert.Null(CommandLine.StringArg(["--port", "1"], "--out"));
 
     [Fact]
     public void Returns_null_when_the_flag_is_last_and_has_no_value() =>
-        Assert.Null(CommandLine.StringArg(["--selftest", "--vi"], "--vi"));
+        Assert.Null(CommandLine.StringArg(["--version", "--out"], "--out"));
 
     [Fact]
     public void Does_not_swallow_the_next_flag_as_a_value()
     {
-        // "--dump-schema --port 5" must not treat "--port" as the output path.
-        Assert.Null(CommandLine.StringArg(["--dump-schema", "--port", "5"], "--dump-schema"));
+        // "--corpus --port 5" must not treat "--port" as the corpus root.
+        Assert.Null(CommandLine.StringArg(["--corpus", "--port", "5"], "--corpus"));
     }
 
     [Fact]
     public void Is_case_insensitive_on_the_flag_name() =>
-        Assert.Equal("x", CommandLine.StringArg(["--VI", "x"], "--vi"));
+        Assert.Equal("x", CommandLine.StringArg(["--OUT", "x"], "--out"));
 
     [Fact]
     public void Takes_the_first_occurrence_when_a_flag_repeats() =>
-        Assert.Equal("first", CommandLine.StringArg(["--vi", "first", "--vi", "second"], "--vi"));
+        Assert.Equal("first", CommandLine.StringArg(["--out", "first", "--out", "second"], "--out"));
 
     [Fact]
     public void A_value_with_spaces_arrives_as_one_token() =>
         Assert.Equal(@"C:\Program Files\a.vi",
-            CommandLine.StringArg(["--vi", @"C:\Program Files\a.vi"], "--vi"));
+            CommandLine.StringArg(["--out", @"C:\Program Files\a.vi"], "--out"));
 
     [Fact]
     public void A_negative_number_is_not_mistaken_for_a_flag() =>
@@ -83,7 +83,7 @@ public class CommandLineIntArgTests
 
     [Fact]
     public void Returns_null_when_the_flag_is_absent() =>
-        Assert.Null(CommandLine.IntArg(["--selftest"], "--port"));
+        Assert.Null(CommandLine.IntArg(["--version"], "--port"));
 
     [Fact]
     public void Returns_null_when_the_value_is_missing() =>
@@ -91,7 +91,7 @@ public class CommandLineIntArgTests
 
     [Fact]
     public void Returns_null_when_the_next_token_is_a_flag() =>
-        Assert.Null(CommandLine.IntArg(["--port", "--selftest"], "--port"));
+        Assert.Null(CommandLine.IntArg(["--port", "--version"], "--port"));
 }
 
 /// <summary>
@@ -108,13 +108,13 @@ public class CommandLineUnknownFlagTests
     public void Accepts_a_fully_populated_command_line() =>
         Assert.Empty(CommandLine.UnknownFlags(
         [
-            "--selftest", "--port", "49379", "--vi", @"C:\p\My.vi", "--project", @"C:\p\A.lvproj",
+            "--version", "--port", "49379", "--out", @"C:\p\My.vi", "--project", @"C:\p\A.lvproj",
         ]));
 
     [Fact]
     public void Accepts_every_documented_mode() =>
         Assert.Empty(CommandLine.UnknownFlags(
-            ["--selftest", "--dump-schema", "--watch", "--diagram", "--ensure-labview"]));
+            ["--version", "--corpus", "--examples", "--diagram", "--ensure-labview"]));
 
     /// <summary>
     /// `--pane` and `--panes` differ by one letter and mean different things - measure one VI, or
@@ -132,23 +132,23 @@ public class CommandLineUnknownFlagTests
 
     [Fact]
     public void Catches_the_missing_hyphen() =>
-        Assert.Equal("-selftest", Assert.Single(CommandLine.UnknownFlags(["-selftest"])));
+        Assert.Equal("-version", Assert.Single(CommandLine.UnknownFlags(["-version"])));
 
     [Fact]
     public void Catches_an_inserted_hyphen() =>
-        Assert.Equal("--self-test", Assert.Single(CommandLine.UnknownFlags(["--self-test"])));
+        Assert.Equal("--ver-sion", Assert.Single(CommandLine.UnknownFlags(["--ver-sion"])));
 
     [Fact]
     public void Catches_a_partial_token() =>
-        Assert.Equal("--selftesting", Assert.Single(CommandLine.UnknownFlags(["--selftesting"])));
+        Assert.Equal("--versioning", Assert.Single(CommandLine.UnknownFlags(["--versioning"])));
 
     [Fact]
-    public void Is_case_insensitive() => Assert.Empty(CommandLine.UnknownFlags(["--SelfTest"]));
+    public void Is_case_insensitive() => Assert.Empty(CommandLine.UnknownFlags(["--Version"]));
 
     [Fact]
     public void Reports_every_offender() =>
-        Assert.Equal(new[] { "-selftest", "--nope" },
-            CommandLine.UnknownFlags(["-selftest", "--nope"]));
+        Assert.Equal(new[] { "-version", "--nope" },
+            CommandLine.UnknownFlags(["-version", "--nope"]));
 
     [Fact]
     public void A_negative_number_is_a_value_not_a_flag() =>
@@ -157,20 +157,20 @@ public class CommandLineUnknownFlagTests
 
     [Fact]
     public void A_path_value_is_never_judged_as_a_flag() =>
-        Assert.Empty(CommandLine.UnknownFlags(["--vi", @"C:\p\-odd-name.vi"]));
+        Assert.Empty(CommandLine.UnknownFlags(["--out", @"C:\p\-odd-name.vi"]));
 
     [Fact]
     public void A_flag_after_a_valueless_mode_is_still_checked() =>
-        Assert.Equal("-x", Assert.Single(CommandLine.UnknownFlags(["--selftest", "-x"])));
+        Assert.Equal("-x", Assert.Single(CommandLine.UnknownFlags(["--version", "-x"])));
 
     [Fact]
     public void A_flag_following_a_value_taking_option_is_not_swallowed() =>
-        // StringArg refuses "--bogus" as the VI path, so it is still a flag - and a bad one.
-        Assert.Equal("--bogus", Assert.Single(CommandLine.UnknownFlags(["--vi", "--bogus"])));
+        // StringArg refuses "--bogus" as the output path, so it is still a flag - and a bad one.
+        Assert.Equal("--bogus", Assert.Single(CommandLine.UnknownFlags(["--out", "--bogus"])));
 
     [Fact]
-    public void Dump_schema_without_a_file_is_valid() =>
-        Assert.Empty(CommandLine.UnknownFlags(["--dump-schema"]));
+    public void Corpus_without_a_root_is_valid() =>
+        Assert.Empty(CommandLine.UnknownFlags(["--corpus"]));
 
     [Theory]
     [InlineData("--help")]
@@ -183,12 +183,12 @@ public class CommandLineUnknownFlagTests
 public class CommandLineSuggestTests
 {
     [Theory]
-    [InlineData("-selftest")]
-    [InlineData("--self-test")]
-    [InlineData("--Self_Test")]
-    [InlineData("-SELFTEST")]
+    [InlineData("-version")]
+    [InlineData("--ver-sion")]
+    [InlineData("--Ver_Sion")]
+    [InlineData("-VERSION")]
     public void Maps_a_hyphen_mistake_to_the_real_flag(string typo) =>
-        Assert.Equal("--selftest", CommandLine.Suggest(typo));
+        Assert.Equal("--version", CommandLine.Suggest(typo));
 
     [Fact]
     public void Maps_a_hyphen_mistake_in_a_two_word_flag() =>
@@ -210,8 +210,8 @@ public class CommandLineUsageTests
     {
         foreach (var mode in new[]
                  {
-                     "--selftest", "--dump-schema", "--watch", "--diagram", "--ensure-labview",
-                     "--pane", "--panes", "--port", "--vi", "--project", "--timeout", "--out",
+                     "--version", "--corpus", "--examples", "--diagram", "--ensure-labview",
+                     "--pane", "--panes", "--port", "--out", "--project", "--timeout", "--out",
                      "--help",
                  })
             Assert.Contains(mode, CommandLine.Usage);

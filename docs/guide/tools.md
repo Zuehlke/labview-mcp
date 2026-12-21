@@ -6,12 +6,13 @@ counts on this page against the registration in the source, so they cannot drift
 
 ## What is served
 
-**139 tools over 23 RPCs.** Ninety-nine map to no RPC: `lvai_status`, `lvai_dump_schema`,
-`lvai_palette_index`, `lvai_example_index`, `lvai_set_vi_icon`, `lvai_render_diagrams`, `lvai_layout_diagram` and `lvai_discuss_file` — which compose three RPCs
-rather than wrapping one — `lvai_check_aixml`, which reads an AIXML file, `lvai_describe_class` and `lvai_describe_ctl`, which read a `.lvclass`
-and a `.ctl` off disk and need no LabVIEW at all, the knowledge tools below, and the five `pylv_*`
-tools. 43 carry `readOnlyHint`,
-74 carry `destructiveHint`, so a client can gate the writes.
+**120 tools over 7 RPCs.** Most map to no RPC of NI's: they compose a VI with the pylabview
+composer, read files, reach a running LabVIEW over its ActiveX server, or answer from the
+knowledge indexes below; the RPCs named in the tables are the routes kept for the `grpc` backend,
+which is disabled unless the user's settings file enables it. 31 carry `readOnlyHint`, 83 carry
+`destructiveHint`, so a client can gate the writes. The 19 tools that were NI's service and
+nothing else - `lvai_status`, the monitors, the info cache, palette find and drop, Discuss,
+apply, build and the rest - were removed on 2026-12-21 ([plan](../grpc-removal-plan.md)).
 
 The server also exposes its five embedded documents as **MCP resources** —
 `labview://aixml-reference`, `labview://dqmh-patterns`, `labview://lvproj-structure`,
@@ -30,23 +31,17 @@ reaches a running LabVIEW over its ActiveX server where a question needs one.
 
 | Tool | RPC |
 |---|---|
-| `lvai_status` | — (discovery + health + reflection) |
 | `lvai_describe_ctl` | — (reads the `.ctl` with pylabview; no LabVIEW) |
-| `lvai_dump_schema` | — (server reflection) |
 | `lvai_aixml_reference` | — (embedded [AIXML reference](../aixml-reference.md)) |
 | `lvai_dqmh_reference` | — (embedded [DQMH reference](../dqmh-patterns.md)) |
 | `lvai_lvproj_reference` | — (embedded [.lvproj reference](../lvproj-structure.md)) |
 | `lvai_lvlib_reference` | — (embedded [.lvlib/.lvclass reference](../lvlib-lvclass-structure.md)) |
 | `lvai_vi_server_reference` | — (embedded [VI Server catalogue](../vi-server-reference.md), queried row-wise) |
 | `lvai_palette_index` | — (scans the installed LabVIEW's `menus\*.mnu`) |
+| `lvai_example_index` | — (indexes the installed LabVIEW's shipping examples, cached per installation) |
 | `lvai_connector_pane` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + `RunVIAsTopLevel` + `ConvertVIToAIXML`, plus the embedded [pattern table](../connector-pane-patterns.tsv)) |
-| `lvai_get_application_configuration` | `GetApplicationConfiguration` |
 | `lvai_describe_vi` | `GetDescribeVIPromptInfo` |
 | `lvai_describe_project` | `GetDescribeProjectPromptInfo` |
-| `lvai_search_info_cache` | `SearchInfoCache` |
-| `lvai_lookup_info_cache_items` | `LookupInfoCacheItems` |
-| `lvai_filter_palette_search_candidates` | `FilterPaletteSearchCandidates` |
-| `lvai_filter_example_search_candidates` | `FilterExampleSearchCandidates` |
 | `lvai_convert_vi_to_aixml` | `ConvertVIToAIXML` |
 | `lvai_convert_vis_to_aixml` | — (batches `ConvertVIToAIXML`; cached exports come back concurrently, uncached ones queue through LabVIEW) |
 | `lvai_check_aixml` | — (pure text analysis; **needs no LabVIEW**) | **pre-flight check for the three faults `ValidateAIXML` was MEASURED to accept**: a `uid_parent` naming no element, which LabVIEW silently reparents to the top-level diagram so a node meant to sit inside a loop ends up outside it; a duplicate `uid`, silently renumbered so the export stops matching your file; and a Ring default outside its `values`. Deliberately does NOT check terminal names, types, wiring or cycles - LabVIEW does those well, and a second source of truth would drift |
@@ -70,7 +65,6 @@ reaches a running LabVIEW over its ActiveX server where a question needs one.
 | Tool | RPC | What it changes |
 |---|---|---|
 | `lvai_convert_aixml_to_vi` | `ConvertAIXMLToVI` | **creates/overwrites a `.vi`** |
-| `lvai_apply_aixml_to_vi` | `ApplyAIXMLToVI` | **CLOSED** — refuses unless `userAskedForThisByName`. It has never patched a VI from a third-party client, and since 2026-09-16 it says so with a silent `errorCode 0` instead of `Error 42`. Edit by regenerating |
 | `lvai_run_vi_as_top_level` | `RunVIAsTopLevel` | **executes code** (hardware, files, …) |
 | `lvai_set_vi_icon` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + `RunVIAsTopLevel`) | **replaces a `.vi`'s icon** and saves it in place. It flattens the icon's layers; `keepOwnLayer` re-applies only the class or library template instead and keeps the VI's own layer (unmeasured as a whole). [Class and library icons](../class-icons.md) |
 | `lvai_set_owner_icon` | — (same composition, project closed) | **sets a `.lvclass` or plain `.lvlib` icon** from a 32x32 PNG and saves the owner; with `applyToMembers` lays it onto member VIs as their template layer (`ApplyIconToVIs`) and **saves each member**, codes per member. Verified by reading the owner and every member back. [Class and library icons](../class-icons.md) Both backends (composed helpers over ActiveX on pylabview); the owner icon is read once and cached, keyed on its `NI.Lib.Icon` line. `docs/class-icons.md` §7. |
@@ -93,17 +87,12 @@ reaches a running LabVIEW over its ActiveX server where a question needs one.
 | `lvai_replace_primitive` | — (composes `OpenFile` + `RunVIAsTopLevel` over a helper, `lvai_replace_primitive`, + `lvai_exec_state`) | **replaces primitive nodes of an existing VI in place** - the IDE's right-click > Replace: `To Unsigned Word Integer` -> `To Long Integer` - and saves it. `{LV.Node}` `Replace` with the new primitive's NAME in `PaletteString`; the nodes are found by their `Style`, which is that name. A primitive of the same shape keeps every wire; a different shape breaks the VI, which is reported with LabVIEW's errors and a backup, never repaired. `dryRun` lists each match with index and position for `occurrences`; verified by listing the saved VI again. `docs/in-place-edits.md` |
 | `lvai_delete_node` | — (composes `pylv_extract` + `pylv-delete-node.py` + `pylv_rebuild` + `lvai_exec_state`) | **deletes ONE node of an existing VI in the file** - a subVI call or a primitive, chosen by uid, by qualified name (with `occurrence`) or by label - and keeps every other uid, position and wire. `bypass` reconnects a pass-through pair (`"auto"`: `error in`/`error out` and other same-stem pairs) so a chain stays closed; `deleteConstants` drops constants that fed only that node. Link records and `BDEx` are trimmed with it (a stale `BDEx` count is "VI has an error of type 200"), wires are routed again, compiled code stripped. `dryRun` answers what would change; the rebuilt file is checked before it replaces the VI, a backup is kept, `execState` is read; a VI LabVIEW cannot open afterwards is put back (`viDoesNotLoad`). A structure and a VI LabVIEW holds are refused. `docs/in-place-edits.md` §14 |
 | `lvai_insert_node` | — (composes the pylabview composer for a donor VI + `pylv_extract` + `pylv-insert-node.py` + `pylv_rebuild` + `lvai_exec_state`) | **puts ONE subVI (`call`) or primitive (`node`) into an existing wire in the file** - `fromUid`/`fromTerminal` to `toUid`/`toTerminal`, the new node's `input`/`output` named - placed beside the wire's source; every other uid, position and wire kept, the save version too. The node is composed in a donor VI, its types appended to the VI's type list and its link records added. `dryRun` answers what would change; the rebuilt file is checked before it replaces the VI, a backup is kept, `execState` is read; a broken result is `ok: false` with the backup named. `docs/in-place-edits.md` §15 |
-| `lvai_build_from_build_specification` | `BuildFromBuildSpecification` | writes build output |
 | `lvai_open_file` | `OpenFile` | IDE state |
-| `lvai_find_palette_item` | `FindPaletteItem` | IDE state |
-| `lvai_drop_palette_item` | `DropPaletteItem` | edits a block diagram |
-| `lvai_log_usage_data` | `LogUsageData` | writes telemetry |
 | `lvai_generate_vi` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + the pane measurement) | **creates a `.vi`** and reports a connector pane that breaches the style guide. `projectPath` / `searchDirs` (also on `lvai_generate_vis`, `lvai_convert_aixml_to_vi`) let the pylabview composer find callees and `Lib.lvlib:VI.vi` targets anywhere the project lists them; a target LabVIEW holds in memory is refused as `staleInMemory` with nothing written (issue #163) |
 | `lvai_make_malleable` | — (composes `lvai_generate_vi` + `pylv_extract` + a four-flag LVSR patch + `pylv_rebuild` + `lvai_exec_state`) | **creates a MALLEABLE VI (`.vim`)**, which AIXML cannot do alone: `ConvertAIXMLToVI` accepts a `.vim` path, answers `errorCode 0` and writes a VI that is `execState 0` while check, validate, convert and the pane measurement are all green — measured with NI's own VIM as the control, where the same diagram is eIdle as a `.vi` and eBad as a `.vim`, and a pure file copy to a `.vim` name breaks too. LabVIEW decides malleability from the EXTENSION at load and then needs the VI configured for inlining, which is a VI property AIXML cannot write. So this generates an ordinary `.vi` first, **gates on it being executable** — a diagram broken as a `.vi` is rescued by nothing below — then sets `ShouldInline`, `InlineStg`, `DebugCapable` and `SaveParallel`, rebuilds, and reads `execState` back, because that is the only cheap check that sees this failure. It does NOT close the project (a close SAVES LabVIEW's copy over the `.lvproj`), so when the target already existed it reports `staleReadRisk` rather than silently reading the copy LabVIEW still holds |
 | `lvai_set_vi_execution` | — (composes `lvai_close_active_project` + `pylv_extract` + an LVSR field patch + the compiled-code strip + `pylv_rebuild` + `lvai_exec_state` + a COM read-back) | **sets VI Properties > Execution on an existing VI**: reentrancy (none / shared / preallocated), inline, allow debugging, priority, preferred execution system, automatic error handling, run when opened, suspend when called, clear indicators, auto handle menus. Each setting's LVSR field was measured on 2026-11-11 (`docs/vi-execution-settings.md`). `inline: true` implies debugging off and preallocated reentrancy. An eBad result fails the call with LabVIEW's Error List, and so does a COM read-back that disagrees with the request; a VI LabVIEW cannot open any more is put back (`viDoesNotLoad`). With no setting given, it only reads |
 | `lvai_running_vi` | — (ActiveX, LabVIEW's main instance; a composed helper for Value (Signaling)) | **executes code** and leaves it RUNNING: `start` a VI and return, then `read`, `set`, `press` (a boolean's Value Change event), `signal` (Value (Signaling) in order) and `stop` (press a stop control, wait, else abort) over several calls - for an application, a tester or a Run VI that is operated while it runs (docs/running-vi.md) |
 | `lvai_run_vi_and_read_values` | — (same composition plus VI Server reads) | **executes code**, then reads every control and indicator back — use it whenever an output is not a string. Afterwards it closes a front panel the run left open (`closePanelAfterRun`), so a program that opens its own panel does not keep the VI in memory for the next generation (`Error 1357`) |
-| `lvai_discuss_file` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + `RunVIAsTopLevel`) | **puts NI's assistant into Discuss mode** on a `.vi` or `.lvproj`, launching the Nigel chat if it is not running — the IDE's "Discuss with Nigel" in its own two stages, `Launch Nigel Chat.vi` then `InvokeDiscussVI.vi`, driven over VI Server **by qualified name**. It does that rather than calling NI's menu callback — which is reachable as an AIXML `Call` and was the first route this shipped with — because the callback **returns nothing**, discarding InvokeDiscussVI's own error code; `discussErrorCode` is that discarded verdict and `ok` is gated on it. Measured: 181 ms against 667 ms through the callback. It is the EMITTING side; `lvai_monitor_discuss_vi` still cannot receive the event, and this does **not** unlock `lvai_apply_aixml_to_vi` — that is still `Error 42`. The extension is checked before the call, because the chat rejects a non-VI in its own window where no caller can read it |
 | `lvai_wire_dynamic_events` | — (composes `ValidateAIXML` + `ConvertAIXMLToVI` + `RunVIAsTopLevel`) | **branches an event registration refnum onto an Event Structure's DYNAMIC EVENT terminal** — the one connection AIXML cannot express, and therefore the only thing a regeneration loses once the refnum is authored into the structure as an ordinary `<Tunnel>`, which AIXML does keep. Without it a VI with user-event frames is `Execution:State` **0, broken**; with it, 1 — measured as a controlled pair. Both ends are found **by name** (`Event Registration Refnum`, which comes from the data type), and the net's source is walked to, because offering the structure's own tunnel is `Error 1062` — two sinks have no direction. `Auto Route?` is wired TRUE, and that is the whole difference between a wire and a ghost: at its FALSE default the connection is present in the signal's terminal list, the terminal's flag bit, the wire table, a live `Connected Wire` and `Is Broken?` — and LabVIEW draws **nothing**, with `Position` and `Bounds` identical either way. So `ok` is gated on the wire's END COUNT going 2 → 3, and the answer tells you to verify with `lvai_render_diagrams` **from a copy at a path LabVIEW has never loaded**. The Event Structure is found at ANY depth (NI's `Traverse for GObjects.vi`, `eventStructuresFound`). It also wires the RIGHT side - the structure's source-side refnum to `Unregister For Events` (`rightSide`, `wireRightSide`) - and sets `Use Default if Unwired` on any Case Structure output tunnel that wire created, in the pylabview bundle because AIXML refuses the property, touching only tunnels absent from a baseline extract (`useDefaultSet`); that round trip closes the active project (`projectClosed`) |
 | `lvai_generate_vi_with_events` | — (composes `ConvertAIXMLToVI` + `pylv_extract` + two helper scripts + `pylv_rebuild` + `lvai_exec_state`) | **creates a `.vi` whose Event Structure is actually REGISTERED**, which `lvai_generate_vi` cannot: it skips validation on purpose, because `ValidateAIXML` refuses every static event frame while `ConvertAIXMLToVI` on the same bytes writes the VI. Conversion keeps the frames and collapses `EventNodeEvents`, so this writes one EventSpec per frame plus the cached frame label — omitting that label leaves the IDE showing an event case with no event while an export, a render and `execState` are all green. No mapping argument: the selectors carry the control and the trigger. An unknown trigger and a dynamic user event are refused by name |
 | `lvai_set_event_data_fields` | — (composes `pylv_extract` + two helper scripts + `pylv_rebuild` + `lvai_exec_state`) | **points an Event Structure frame's Event Data Node at the PAYLOAD of the user event it handles** — the default shape of a user event, and the one thing generation cannot produce: LabVIEW's importer discards the field selection, because at conversion time the frame carries no registration and only `Source`, `Type` and `Time` exist. Third call of the route, after `lvai_generate_vi_with_events` and `lvai_wire_dynamic_events`. It REPURPOSES rows LabVIEW already made and MOVES an existing wire — nothing is composed, because inventing a `compressedWireTable` is what killed LabVIEW when this repository last added heap objects. So the AIXML must wire a labelled placeholder constant into a **primitive or subVI input**: a front-panel terminal and a tunnel carry no type, and the row takes its type from the sink. Field index **4 is the first payload item** — 0 Source, 1 Type, 2 Time, 3 UsrEvtRef — and two per frame is the ceiling, because the `Source` row carries no index to rewrite. A constant placeholder is KEPT (deleting one gives `load error code 6, Could not load block diagram`); a node placeholder is deleted, and the helper decides which from what it finds. Verifies on a COPY, because LabVIEW is still serving its own in-memory copy of the path just rebuilt |
@@ -192,19 +181,4 @@ Helper scripts that build on it ship in `scripts\`: `pylv-conpane.py` (repair a 
 pattern without regenerating), `pylv-place-labels.py` (put a diagram comment where you meant it),
 `pylv-retarget-subvi.py` (swap which subVI a call points at), `pylv-set-timedloop.py`,
 `pylv-decode-terminals.py`.
-
-### Monitors — inverted direction
-
-LabVIEW is the sender here: it pushes a work item when the user triggers an AI feature in the
-IDE, and the client answers on the request stream. This is the same hook NI's own
-`NigelLocalService` uses.
-
-| Tool | RPC |
-|---|---|
-| `lvai_monitor_code_completion` | `MonitorCodeCompletion` |
-| `lvai_monitor_discuss_vi` | `MonitorDiscussVI` |
-| `lvai_monitor_palette_searches` | `MonitorPaletteSearches` |
-| `lvai_monitor_example_searches` | `MonitorExampleSearches` |
-| `lvai_monitor_front_panel_cleanup` | `MonitorFrontPanelCleanup` |
-| `lvai_monitor_project_changes` | `MonitorProjectChanges` |
 

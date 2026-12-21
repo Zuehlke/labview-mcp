@@ -14,8 +14,8 @@ namespace LabVIEWMcp.Infra;
 ///
 /// TWO PLACES ENFORCE IT. <see cref="AixmlBackend.TryResolve(string?, string, out AixmlBackend.Choice, out string)"/>
 /// refuses a grpc choice before a route starts, and <see cref="LabVIEWMcp.Grpc.LvaiConnection"/>
-/// refuses to open a channel - so a tool that IS NI's service and takes no <c>backend</c> (palette
-/// find and drop, Discuss, the monitors, lvai_status) is refused too, and no port is searched.
+/// refuses to open a channel - so a path that IS NI's service and takes no <c>backend</c> is refused
+/// too, and no port is searched.
 ///
 /// The file is read on every check, like <see cref="ServerSettings.FilePath"/>: only a call that
 /// would reach NI's service asks, and an edit of the file needs no server restart.

@@ -188,7 +188,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
             if (aixmlSource is null || !File.Exists(aixmlSource))
                 return Json.Error("helperMissing",
                     $"The helper's AIXML source could not be located ({AddMethodHelperFileName} in " +
-                    "the folder lvai_status reports as scriptsDirectory). Pass helperAixmlPath.");
+                    "the folder pylv_status reports as scriptsDirectory). Pass helperAixmlPath.");
 
             var total = Stopwatch.StartNew();
             var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
@@ -1003,7 +1003,7 @@ internal sealed class LUnitTools(LvaiConnection connection)
             if (aixmlSource is null || !File.Exists(aixmlSource))
                 return Json.Error("helperMissing",
                     $"The helper's AIXML source could not be located ({RunTestsHelperFileName} in " +
-                    "the folder lvai_status reports as scriptsDirectory). Pass helperAixmlPath.");
+                    "the folder pylv_status reports as scriptsDirectory). Pass helperAixmlPath.");
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();

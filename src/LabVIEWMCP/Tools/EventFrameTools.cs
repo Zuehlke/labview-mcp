@@ -102,7 +102,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
             if (PyLabview.Locate() is not { } bundle)
                 return Json.Error("pylabviewNotAvailable", "The bundled pylabview interpreter was not found.");
             if (StatusTools.ScriptsDirectory() is not { } scripts)
-                return Json.Error("noScriptsDirectory", "No scripts folder next to the exe (lvai_status: scriptsDirectory).");
+                return Json.Error("noScriptsDirectory", "No scripts folder next to the exe (pylv_status: scriptsDirectory).");
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();

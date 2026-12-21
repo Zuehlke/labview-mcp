@@ -80,7 +80,7 @@ public sealed class ParallelCallsTests
         var calls = new ParallelCalls(() => clock.Now);
 
         clock.At(18, 10);
-        var a = calls.Enter("lvai_status");
+        var a = calls.Enter("lvai_labview_state");
         var b = calls.Enter("pylv_status");
         var c = calls.Enter("lvai_check_aixml");
         clock.At(18, 11);

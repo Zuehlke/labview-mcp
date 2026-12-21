@@ -70,16 +70,4 @@ public sealed class ExportTargetTests : IDisposable
         Assert.Equal("<settings/>", File.ReadAllText(kept));
         Assert.Equal(0, server.Service.CountOf("ConvertVIToAIXML"));
     }
-
-    [Fact]
-    public async Task The_schema_dump_keeps_an_existing_file()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        var kept = Write("notes.txt", "mine");
-
-        var answer = await new StatusTools(server.Connection).DumpSchemaAsync("summary", kept);
-
-        Assert.Equal("outputExists", Res.Str(answer, "errorKind"));
-        Assert.Equal("mine", File.ReadAllText(kept));
-    }
 }

@@ -18,10 +18,7 @@ internal static class CommandLine
         ["-h"] = false,
         ["-?"] = false,
         ["--version"] = false,
-        ["--selftest"] = false,
         ["--ensure-labview"] = false,
-        ["--dump-schema"] = true, // the file is optional; the value test below handles that
-        ["--watch"] = true,
         ["--diagram"] = true,
         ["--corpus"] = true, // the root is optional; the value test below handles that
         ["--examples"] = true,
@@ -32,7 +29,6 @@ internal static class CommandLine
         ["--refresh"] = false,
         ["--port"] = true,
         ["--lvversion"] = true,
-        ["--vi"] = true,
         ["--project"] = true,
         ["--timeout"] = true,
         ["--limit"] = true,
@@ -80,9 +76,6 @@ internal static class CommandLine
           LabVIEWMCP --tools [query]        list the tools --call can run
           LabVIEWMCP --describe-tool <tool> one tool's description and arguments, as JSON
           LabVIEWMCP --brief                the orchestrator brief a server hands its client
-          LabVIEWMCP --selftest             probe every read-only RPC and print a verdict table
-          LabVIEWMCP --dump-schema [file]   print/write the schema the running LabVIEW serves
-          LabVIEWMCP --watch <monitor>      wait for inbound LabVIEW events, minutes at a time
           LabVIEWMCP --diagram <vi>         save a VI's rendered block diagram as a PNG
           LabVIEWMCP --examples [query]     search the shipping examples (no LabVIEW needed)
           LabVIEWMCP --palette [query]      search the palette-reachable VIs (no LabVIEW needed)
@@ -121,9 +114,7 @@ internal static class CommandLine
           --lvversion <v>   LVVersion stamped into NEW .lvproj/.lvclass/.lvlib files,
                             as a year (2025) or a stamp (25008000). Detected from the
                             running LabVIEW otherwise; may not be NEWER than it
-          --vi <path>       VI used by --selftest (defaults to a shipped LabVIEW example)
-          --project <path>  .lvproj used by --selftest
-          --timeout <s>     how long --watch and --ensure-labview wait (default 300),
+          --timeout <s>     how long --ensure-labview waits (default 300),
                             and the per-VI budget for --corpus (default 90)
           --limit <n>       stop --corpus after n VIs; rows returned by --examples/--palette
           --include-specialised  let --examples list FPGA, Real-Time and toolkit examples too

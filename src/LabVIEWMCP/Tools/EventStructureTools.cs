@@ -135,7 +135,7 @@ internal sealed class EventStructureTools(LvaiConnection connection)
 
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("noScriptsDirectory",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     "scriptsDirectory. The helper scripts this tool drives live there.");
 
             // 1. the frames, off the selectors. Before anything is written: a refusal here costs

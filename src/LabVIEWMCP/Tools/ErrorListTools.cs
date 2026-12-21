@@ -338,7 +338,7 @@ internal sealed class ErrorListTools(LvaiConnection connection)
         catch (Exception e) when (e is not OperationCanceledException)
         {
             return (null, "NI's service, which generates this helper, did not answer: " + e.Message +
-                          " Check lvai_status.");
+                          " Check pylv_status.");
         }
     }
 }

@@ -39,7 +39,7 @@ internal sealed class LifecycleTools(LvaiConnection connection)
         The gRPC service comes up with LabVIEW, about 45 s after a cold start; while it is coming up,
         call again - the second call finds the instance and waits. A 'starting' that persists past
         about two minutes with LabVIEW visibly up: ask whoever is at the machine to open Nigel, then
-        call lvai_status once. For a long unattended wait use `LabVIEWMCP --ensure-labview`.
+        call pylv_status once. For a long unattended wait use `LabVIEWMCP --ensure-labview`.
         RESTART only when asked (`restart`): "ifNeeded" quits LabVIEW only when it holds something of
         an earlier build - a project or VI window open, a VI of the user's in memory - else nothing
         happens (`restart.restarted: false` with the reason); "always" quits regardless. Refused,

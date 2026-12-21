@@ -149,7 +149,7 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
         if (PyLabview.Locate() is not { } bundle)
             return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts)
-            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - lvai_status " +
+            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - pylv_status " +
                                                     "reports it as scriptsDirectory.");
         var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
 

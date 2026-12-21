@@ -33,8 +33,8 @@ They are being polite about it.
 
 * **It will break, and probably on a Tuesday.** A LabVIEW update, a tweak to the AI feature, a
   shifted comma in the AIXML dialect, a new .NET runtime, your MCP client developing opinions.
-  Any one of those is enough. After every LabVIEW upgrade, run `lvai_dump_schema` and find out
-  what moved while you were asleep.
+  Any one of those is enough. After every LabVIEW upgrade, run a small build and find out what
+  moved while you were asleep.
 * **When it breaks, it is not a LabVIEW bug.** Please do not open a ticket with NI about a tool
   NI did not write and cannot see. That burns an engineer's afternoon and gets you nowhere.
   Open an issue here instead, where somebody knows what actually happened.
@@ -77,7 +77,7 @@ loose on it.** Nothing here is covered by any warranty — see [LICENSE](../../L
 ## Caveats
 
 - **Private, undocumented NI interface.** No compatibility guarantee; expect changes between
-  LabVIEW versions. Run `lvai_dump_schema` after a LabVIEW upgrade.
+  LabVIEW versions; it is used only when the user's settings file enables it (`gRPC_enabled`).
 - **The port is ephemeral** — chosen at LabVIEW start, not configured. It is discovered by
   looking at `LabVIEW.exe`'s TCP listeners and probing each with a real `lvai.LVAI` call. A
   LabVIEW restart heals on the next tool call.
