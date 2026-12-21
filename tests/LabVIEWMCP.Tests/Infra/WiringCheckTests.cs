@@ -25,6 +25,7 @@ public sealed class WiringCheckTests
     [InlineData("find-by-key")]
     [InlineData("record-update")]
     [InlineData("accumulate-across-a-loop")]
+    [InlineData("chain")]
     public void A_skeleton_matches_the_export_of_the_VI_composed_from_it(string name)
     {
         var outcome = WiringCheck.Compare(Plan(name), Export(name));
@@ -59,6 +60,38 @@ public sealed class WiringCheckTests
 
         Assert.False(outcome.Matched);
         Assert.Contains(outcome.Differences, d => d.Code == "driver" && d.Message.Contains("Empty Array?"));
+    }
+
+    /// <summary>
+    /// Build Array's two `element` inputs are two slots. Until 2026-12-21 the second overwrote the
+    /// first in the check, so a Build Array fed First twice instead of First and Second matched.
+    /// Fixture: Chain.vi of the test project, composed and read back (C:\temp\WiringCheckTest).
+    /// </summary>
+    [Fact]
+    public void Each_repeated_element_input_of_a_Build_Array_is_its_own_slot()
+    {
+        var wrong = Export("chain").Replace("inputs=\"element:4210.Scaled,element:4211.Scaled\"",
+                                            "inputs=\"element:4210.Scaled,element:4210.Scaled\"");
+        Assert.NotEqual(Export("chain"), wrong);
+
+        var outcome = WiringCheck.Compare(Plan("chain"), wrong);
+
+        var difference = Assert.Single(outcome.Differences);
+        Assert.Equal("element#2", difference.Terminal);
+        var repaired = WiringCheck.Repair(wrong, outcome);
+        Assert.Contains("element:4210.Scaled,element:4211.Scaled", repaired.Xml);
+        Assert.True(WiringCheck.Compare(Plan("chain"), repaired.Xml!).Matched);
+    }
+
+    [Fact]
+    public void Exchanged_elements_of_a_Build_Array_are_found()
+    {
+        var swapped = Export("chain").Replace("inputs=\"element:4210.Scaled,element:4211.Scaled\"",
+                                              "inputs=\"element:4211.Scaled,element:4210.Scaled\"");
+
+        var outcome = WiringCheck.Compare(Plan("chain"), swapped);
+
+        Assert.Equal(["element", "element#2"], outcome.Differences.Select(d => d.Terminal).Order());
     }
 
     [Fact]

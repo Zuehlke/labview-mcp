@@ -1,0 +1,20 @@
+<VI _name="Chain.vi" description="Two calls of the same subVI in a chain\2C and a Build Array with two element inputs\3A First is X*2\2C Second is First*2\2C Both is [First\2C Second].">
+  <Control _name="X" type="double" description="Start value." uid="4200" uid_parent="root" value="0" conIdx="0" connection="recommended" outputs="value:4200.value" />
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" description="Error from earlier code." uid="4201" uid_parent="root" value="[false,0,]" conIdx="11" connection="required" outputs="value:4201.value" />
+  <Indicator _name="First" type="double" description="X * 2." uid="4220" uid_parent="root" value="0" conIdx="4" connection="recommended" inputs="value:4210.Scaled" />
+  <Indicator _name="Second" type="double" description="First * 2." uid="4221" uid_parent="root" value="0" conIdx="6" connection="recommended" inputs="value:4211.Scaled" />
+  <Indicator _name="Both" type="array{double}" description="[First\2C Second]." uid="4222" uid_parent="root" value="[]" conIdx="8" connection="recommended" inputs="value:4212.appended array" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" description="The error chain through both calls." uid="4299" uid_parent="root" value="[false,0,]" conIdx="15" connection="recommended" inputs="value:4211.error out" />
+  <Call uid="4210" uid_parent="root" target="Scale.vi" inputs="Value:4200.value,error in:4201.value" outputs="Scaled:4210.Scaled,error out:4210.error out" />
+  <Call uid="4211" uid_parent="root" target="Scale.vi" inputs="Value:4210.Scaled,error in:4210.error out" outputs="Scaled:4211.Scaled,error out:4211.error out" />
+  <Node _name="Build Array" uid="4212" uid_parent="root" inputs="element:4210.Scaled,element:4211.Scaled" outputs="appended array:4212.appended array" />
+  <FreeLabel comment="Scale twice\2C collect both results" uid="20273" uid_parent="root" />
+</VI>
+<?lvmcp pane="4833"?>
+<?lvmcp booleans latched="" switch="error in.status"?>
+<?lvmcp linkcheck mode="byDate" read="0" skippedByDate="1"?>
+<?lvmcp paneflags="0:0800,4:0900,6:0900,8:0900,11:1000,15:0900"?>
+<?lvmcp exec IsReentrant="0" PooledReentrancy="0" IsSubroutine="0" Priority="1" PrefExecSyst="-1" SaveParallel="0" InStBit4="0"?>
+<?lvmcp window left="25" top="94" width="663" height="457"?>
+<?lvmcp calllink uid="4210" tp="1" path="|Scale.vi"?>
+<?lvmcp calllink uid="4211" tp="1" path="|Scale.vi"?>

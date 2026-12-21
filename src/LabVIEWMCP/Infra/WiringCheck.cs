@@ -155,13 +155,27 @@ internal static class WiringCheck
     private static IEnumerable<(string Term, string Net)> Pairs(string? list, string what, string uid)
     {
         if (string.IsNullOrEmpty(list)) yield break;
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in list.Split(','))
         {
             if (entry.Length == 0) continue;
             var colon = entry.IndexOf(':');
             if (colon < 0) throw new FormatException($"{what}: uid {uid} has the entry \"{entry}\" with no terminal:net colon.");
-            yield return (Unescape(entry[..colon]), entry[(colon + 1)..]);
+            var term = Unescape(entry[..colon]);
+            // a REPEATING terminal (Build Array's `element`, Concatenate Strings' `string`) is one
+            // slot per entry, in order: the second is `element#2`, so none overwrites another
+            var n = seen.TryGetValue(term, out var count) ? count + 1 : 1;
+            seen[term] = n;
+            yield return (n == 1 ? term : $"{term}#{n}", entry[(colon + 1)..]);
         }
+    }
+
+    /// <summary>`element#2` -> (`element`, 2); a plain name -> (name, 1).</summary>
+    private static (string Name, int Occurrence) Slot(string term)
+    {
+        var hash = term.LastIndexOf('#');
+        return hash > 0 && int.TryParse(term[(hash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 1
+            ? (term[..hash], n) : (term, 1);
     }
 
     internal static string Unescape(string text) =>
@@ -468,8 +482,12 @@ internal static class WiringCheck
             else
             {
                 var entries = ((string?)target.Attribute("inputs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-                var index = entries.FindIndex(x => x.IndexOf(':') is var k and > 0 && Unescape(x[..k]) == term);
-                var entry = $"{EscapeTerm(term)}:{net}";
+                var (name, occurrence) = Slot(term);
+                var index = -1;
+                for (int i = 0, found = 0; i < entries.Count && index < 0; i++)
+                    if (entries[i].IndexOf(':') is var k and > 0 && Unescape(entries[i][..k]) == name && ++found == occurrence)
+                        index = i;
+                var entry = $"{EscapeTerm(name)}:{net}";
                 if (index >= 0) entries[index] = entries[index][..entries[index].IndexOf(':')] + ":" + net;
                 else entries.Add(entry);
                 target.SetAttributeValue("inputs", string.Join(",", entries));

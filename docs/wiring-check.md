@@ -26,6 +26,10 @@ back in the plan's terms:
 | `driver` | an input is driven by another output, or one side leaves it unwired |
 
 An inline expression on a `cond` (`529..not. x?`) names no net and is listed under `notChecked`.
+A REPEATING terminal is one slot per entry, in order: Build Array's second `element` is
+`element#2`. Until 2026-12-21 the second overwrote the first, so a Build Array fed First twice
+instead of First and Second matched its plan. The acceptance project found it (section 4). The
+reader keeps the order of such entries, measured on `Chain.vi`.
 
 **What a save changes, measured.** Four skeletons were composed and read back by our reader on
 2026-12-21: `error-case`, `find-by-key`, `record-update` and `accumulate-across-a-loop`. The
@@ -107,3 +111,11 @@ exchanged. The miswired VI is executable and its runs answer `ok` with no error.
 | `lvai_run_vi_and_read_values`, `Value` 3 and -1, `expectJson` `[{"Result":6,"error out.status":false},{"error out.code":5000}]` | `ok: true`, 2 of 2 sets passed | `ok: false`, `firstFailure` `set 0: error out.status expected false, read true` |
 
 Without `expectJson`, both batches answered `ok: true`.
+
+## 4. The acceptance project (2026-12-21)
+
+`C:\temp\WiringCheckTest` (outside the repository): three plans, three VIs miswired on purpose
+(`Gap Swapped`, `Chain Rewired`, `error-case Swapped`), the repository skeletons `error-case` and
+`accumulate-across-a-loop`, and repair candidates. `run_tests.py` drives a LabVIEWMCP.exe over stdio.
+On this branch's build, 26 of 26 cases passed: 10 for the check, 5 for the repair and 11 for
+`expectJson`.
