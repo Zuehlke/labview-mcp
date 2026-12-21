@@ -120,7 +120,9 @@ internal static class ResumableCall
                 return Refusal(Describe(otherFamily.Label ?? otherFamily.Key[(family.Length + 1)..]),
                     DateTimeOffset.Now - otherFamily.Started, otherFamily.Pid);
 
-            var (entry, collected) = await JobStore.FromOtherProcessAsync(fullKey, budget, ct, NewestLabviewStart());
+            var (entry, collected, lost) = await JobStore.FromOtherProcessAsync(fullKey, budget, ct, NewestLabviewStart());
+            if (lost)
+                return JobStore.Lost(entry!, entry!.Label ?? family);   // never run again in silence (issue #276)
             if (collected is not null)
                 return AnnotateFromProcess(collected, entry!);
             if (entry is not null)

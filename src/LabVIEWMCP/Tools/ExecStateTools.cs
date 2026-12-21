@@ -601,7 +601,7 @@ internal sealed class ExecStateTools
     /// wait behind the same dialog.
     /// </summary>
     private static bool Fatal(LabViewCom.ComException e) =>
-        e.Kind is "labviewNotRunning" or "comCallTimedOut" or "activeXNotRegistered" or "notWindows";
+        e.Kind is "labviewNotRunning" or "comCallTimedOut" or LabViewCom.NotStarted or "activeXNotRegistered" or "notWindows";
 
     /// <summary>One VI's executability over ActiveX, through the composed helper where it runs.</summary>
     internal static Task<ComReading> ReadOverComAsync(string viPath, int timeoutSeconds, CancellationToken ct) =>

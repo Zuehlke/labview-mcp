@@ -428,4 +428,40 @@ public sealed class ComValuesTests
         Assert.Contains("does not fit", Refusal("18446744073709551616", "uint64"));
         Assert.Contains("does not fit", Refusal("-1", "uint64"));
     }
+
+    /// <summary>
+    /// Issue #268: a flattened-XML 1D integer array crosses in the SAME carrier as the literal -
+    /// Int64[] for I64 and U32, UInt64[] for U64 - with the exact values. The XML route converted
+    /// every integer element with Convert.ToInt32 and threw OverflowException past int32.
+    /// </summary>
+    [Theory]
+    [InlineData("I32", "int32", "-2147483648")]
+    [InlineData("I64", "int64", "1")]
+    [InlineData("I64", "int64", "-9223372036854775808")]
+    [InlineData("I64", "int64", "9223372036854775807")]
+    [InlineData("U32", "uint32", "4294967295")]
+    [InlineData("U64", "uint64", "1")]
+    [InlineData("U64", "uint64", "18446744073709551615")]
+    public void Flattened_xml_integer_array_uses_the_literal_carrier(string tag, string element, string value)
+    {
+        var type = $"array{{{element}}}";
+        var xml = $"<Array><Dimsize>1</Dimsize><{tag}><Val>{value}</Val></{tag}></Array>";
+        var literal = Convert($"[{value}]", type);
+        var flattened = ComValues.FromLabviewXml(xml, type, out var problem);
+        Assert.True(problem is null, problem);
+        Assert.Equal(literal!.GetType(), flattened!.GetType());
+        Assert.Equal(value, System.Convert.ToString(((Array)flattened).GetValue(0), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Issue #268: a value past the element's range is still refused on the XML route.</summary>
+    [Theory]
+    [InlineData("I64", "int64", "9223372036854775808")]
+    [InlineData("U32", "uint32", "4294967296")]
+    [InlineData("U64", "uint64", "18446744073709551616")]
+    public void Flattened_xml_integer_array_out_of_range_is_refused(string tag, string element, string value)
+    {
+        var xml = $"<Array><Dimsize>1</Dimsize><{tag}><Val>{value}</Val></{tag}></Array>";
+        Assert.Null(ComValues.FromLabviewXml(xml, $"array{{{element}}}", out var problem));
+        Assert.Contains("does not fit", problem);
+    }
 }

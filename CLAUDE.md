@@ -657,7 +657,8 @@ productised (script, tool, tests, docs); a one-shot investigation of NI internal
 - **Check that the file exists before concluding anything about the machine.**
 - `No Error` does not mean the project became active - read `projectBecameActive`. The cause is
   LabVIEW lacking the foreground; the tool retries with it fronted.
-- A project with two same-named sibling folders, or a file listed twice, is `Error 74` on open.
+- A project with two same-named sibling folders, a file listed twice, or an item listed after a
+  target's `Dependencies`/`Build Specifications` is `Error 74` on open (`projectItemOrder`, #267).
   Write a minimal project with no empty folders.
 
 **Delacor's scripters save the project as they go;** an unsaved VI in the project folder raises a
@@ -707,7 +708,8 @@ session that added it**: the client fetched the tool list at session start.
 flight fails with `Connection closed`, and a NEW server process takes over (measured 2026-11-22).
 So every tool answers `stillRunning` after 50 s (`LateCalls`) with a `jobId`, and
 `lvai_job_status jobId` collects it (the same call again does too - a field build of 2026-11
-re-sent whole argument sets because it knew only that way); jobs
+re-sent whole argument sets because it knew only that way; a job whose process died with no
+answer is `outcomeUnknown` and is NOT run again, issue #276); jobs
 go to disk (`JobStore`) so the next process can hand them out, and a server waits for its jobs
 before it exits. `docs/dqmh-scripting.md` §9g.
 

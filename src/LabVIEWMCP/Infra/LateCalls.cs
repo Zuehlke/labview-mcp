@@ -83,7 +83,12 @@ internal static class LateCalls
         }
 
         // 2. the same call, late in the process this one replaced
-        var (entry, collected) = await JobStore.FromOtherProcessAsync(key, AnswerWithin, ct, null);
+        var (entry, collected, lost) = await JobStore.FromOtherProcessAsync(key, AnswerWithin, ct, null);
+        if (lost)
+        {
+            hold.Dispose();
+            return Text(JobStore.Lost(entry!, tool));
+        }
         if (collected is not null)
         {
             hold.Dispose();
@@ -239,6 +244,9 @@ internal static class LateCalls
         return r;
     }
 
+    private static CallToolResult Text(string json) =>
+        new() { Content = [new TextContentBlock { Text = json }] };
+
     private static CallToolResult Running(string tool, string key, TimeSpan ranFor, DateTimeOffset started,
                                           bool attached, int? process, JsonObject? progress)
     {
@@ -249,9 +257,10 @@ internal static class LateCalls
             ["errorKind"] = "stillRunning",
             ["error"] = $"The call is still running in the server; nothing has failed. It answers now " +
                         "because the client gives up at 60 s and then drops the connection. Collect " +
-                        $"its answer with lvai_job_status jobId \"{id}\" (nothing else to send), or call " +
-                        $"{tool} again with EXACTLY the same arguments: either waits for this run and " +
-                        "returns its answer. Do not start the same work another way meanwhile.",
+                        $"its answer with lvai_job_status jobId \"{id}\" (nothing else to send). Calling " +
+                        $"{tool} again with EXACTLY the same arguments waits for this run too. Neither " +
+                        "runs the work a second time: if the server process running it ends before it " +
+                        "answers, both answer outcomeUnknown. Do not start the same work another way meanwhile.",
             ["jobId"] = id,
             ["tool"] = tool,
             ["runningForSeconds"] = Math.Round(ranFor.TotalSeconds, 1),
@@ -285,7 +294,8 @@ internal static class LateCalls
             JobStore.Remove(entry.Key);
             return FromDisk(entry.Answer, entry);
         }
-        var (stillThere, answer) = await JobStore.FromOtherProcessAsync(entry.Key, budget, ct, null);
+        var (stillThere, answer, lost) = await JobStore.FromOtherProcessAsync(entry.Key, budget, ct, null);
+        if (lost) return Text(JobStore.Lost(stillThere!, stillThere!.Label ?? "the tool"));
         if (answer is not null) return FromDisk(answer, stillThere!);
         if (stillThere is null) return null;
         var latest = JobStore.Read(entry.Key) ?? stillThere;

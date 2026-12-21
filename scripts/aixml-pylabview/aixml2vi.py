@@ -21,6 +21,7 @@ Structures, subVI calls, clusters and arrays are refused by name rather than hal
 import collections
 import copy
 import csv
+import hashlib
 import html
 import json
 import os
@@ -346,6 +347,18 @@ _CTL_TYPEDEFS = {}
 CUSTOM_PREFIX = "ctlfile-"
 CUSTOM_COMPOSED_REPORT = "customControl "
 CUSTOM_NOT_COMPOSED_REPORT = "customControlNotComposed "
+def _file_digest(path):
+    """SHA-256 of a file's bytes, or None when it cannot be read."""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return None
+    return h.digest()
+
+
 _CUSTOM_PARTS = {}
 # bumped when what custom_control_parts writes changes, so no stale cut is read back
 CUSTOM_PARTS_FORMAT = "f1"
@@ -353,17 +366,15 @@ CUSTOM_PARTS_FORMAT = "f1"
 
 def custom_control_parts(path):
     """(overlay folder, class key, [part keys], None) for the front-panel object of a .ctl, cut off
-    the file on first use and cached by path, time and size - or (None, None, [], why not)."""
-    try:
-        st = os.stat(path)
-    except OSError:
+    the file on first use and cached by path and CONTENT (issue #273) - or (None, None, [], why not)."""
+    content = _file_digest(path)
+    if content is None:
         return None, None, [], "the file does not exist"
     norm = os.path.normcase(os.path.abspath(path))
-    key = (norm, st.st_mtime_ns, st.st_size)
+    key = (norm, content)
     if key in _CUSTOM_PARTS:
         return _CUSTOM_PARTS[key]
-    import hashlib
-    digest = hashlib.sha1(("%s|%d|%d" % key).encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha1(norm.encode("utf-8") + b"|" + content).hexdigest()[:16]
     cls = CUSTOM_PREFIX + digest
     root = os.path.join(tempfile.gettempdir(), "LabVIEWMCP", "ctlparts", CUSTOM_PARTS_FORMAT, digest)
     tmp = tempfile.mkdtemp(prefix="ctlx_")
@@ -397,11 +408,12 @@ def custom_control_parts(path):
 
 def ctl_typedef(path):
     """(the TypeDef a .ctl defines, its owner libraries, None) or (None, [], why not)."""
-    try:
-        st = os.stat(path)
-    except OSError:
+    # keyed on CONTENT, as _extract_callee: a .ctl replaced with the same size and write time kept
+    # its old type in the resident worker (issue #273)
+    content = _file_digest(path)
+    if content is None:
         return None, [], "the file does not exist"
-    key = (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size)
+    key = (os.path.normcase(os.path.abspath(path)), content)
     if key in _CTL_TYPEDEFS:
         return _CTL_TYPEDEFS[key]
     tmp = tempfile.mkdtemp(prefix="ctl_")
@@ -893,25 +905,27 @@ def _extract_callee(path):
     """A callee's bundle, extracted once per process - a coverage run meets the same vi.lib VIs
     hundreds of times. A callee pylabview cannot read in 30 s (several Wovalab VIs hang it) is
     refused, and remembered as refused."""
-    # keyed on the file's size and time too: in the server's resident worker (worker.py) this
-    # cache outlives one compose, and a callee rebuilt since must be read again
-    key = os.path.normcase(os.path.abspath(path))
-    try:
-        st = os.stat(resolve.materialize(path) or path)
-        key = (key, st.st_size, st.st_mtime_ns)
-    except OSError:
-        pass
-    got = _CALLEES.get(key)
+    # KEYED ON THE FILE'S CONTENT: in the server's resident worker (worker.py) this cache outlives
+    # one compose, and a callee rebuilt since must be read again. Size and write time were the key
+    # until 2026-12-21, and a callee replaced with the same size and the same nanosecond time kept
+    # its OLD connector pane: the warm worker accepted a renamed output's old label and saved stale
+    # panes at two call sites (issue #273). Hashing costs about 1 ms on a small VI, 5 ms at 1.25 MB.
+    # a member of an .llb CONTAINER has a virtual path through it; read its extracted file
+    real = resolve.materialize(path) or path
+    digest = _file_digest(real)
+    key = (os.path.normcase(os.path.abspath(path)), digest)
+    got = _CALLEES.get(key) if digest is not None else None
     if got is None:
         try:
-            # a member of an .llb CONTAINER has a virtual path through it; read its extracted file
-            real = resolve.materialize(path) or path
             d = tempfile.mkdtemp(prefix="callee_")
             _CALLEE_DIRS.append(d)
             got = lvheap.extract(real, d, timeout=30)
         except RuntimeError as ex:
             got = ex
-        _CALLEES[key] = got
+        # remembered only when the bytes read are still the bytes hashed: a file replaced while it
+        # was extracted is read again next time, never cached under the other content's key
+        if digest is not None and _file_digest(real) == digest:
+            _CALLEES[key] = got
     if isinstance(got, Exception):
         raise Unsupported("callee %s cannot be read: %s" % (os.path.basename(path), str(got).splitlines()[0][:400]))
     return got
@@ -3182,12 +3196,8 @@ def class_private_data(tree, search_dirs, resolver=None):
     # size and write time too: this module lives as long as the server's resident worker, and by the
     # path alone a class kept its OLD fields there after a rename - lvai_remove_class_field then
     # found no member using the field, removed it and left two accessors broken (2026-12-15)
-    key = os.path.normcase(owners[0])
-    try:
-        st = os.stat(resolve.materialize(owners[0]) or owners[0])
-        key = (key, st.st_size, st.st_mtime_ns)
-    except OSError:
-        pass
+    # (CONTENT since 2026-12-21, issue #273: the same size and write time is no proof of the same class)
+    key = (os.path.normcase(owners[0]), _file_digest(resolve.materialize(owners[0]) or owners[0]))
     if key not in _CLASS_DATA:
         import importlib.util
         spec = importlib.util.spec_from_file_location(

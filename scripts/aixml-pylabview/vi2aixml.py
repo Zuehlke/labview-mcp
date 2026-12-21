@@ -291,7 +291,10 @@ def empty_value(tree):
     if t == "TypeDef":
         return empty_value(kids[0]) if kids else "0"
     if t == "Cluster":
-        return "[%s]" % ",".join(empty_value(k) for k in kids)
+        parts = [empty_value(k) for k in kids]
+        if parts == [""]:
+            return '[""]'   # ONE empty string field: `[]` recomposed as no field (issue #270)
+        return "[%s]" % ",".join(parts)
     if t == "Array":
         return "[]"         # NI's exports: 356 array value=[] in the cache
     return {"Boolean": "false"}.get(t, "" if t in (
@@ -401,6 +404,10 @@ def _flat_decode(tree, b, pos):
 
         def nest(items, ds):
             if len(ds) == 1:
+                # ONE EMPTY STRING is `[""]`: written `[]` it read back as NO element, and a
+                # recompose saved a zero-element default where the VI had one (issue #270)
+                if items == [""] and _unwrap(kids[0]).get("Type") == "String":
+                    return '[""]'
                 return "[%s]" % ",".join(items)
             step = len(items) // ds[0] if ds[0] else 0
             return "[%s]" % ",".join(nest(items[i * step:(i + 1) * step], ds[1:]) for i in range(ds[0]))
@@ -410,6 +417,8 @@ def _flat_decode(tree, b, pos):
         for k in kids:
             v, pos = _flat_decode(k, b, pos)
             parts.append(v)
+        if parts == [""] and _unwrap(kids[0]).get("Type") == "String":
+            return '[""]', pos           # one empty string field, as for an array (issue #270)
         return "[%s]" % ",".join(parts), pos
     if t == "FixedPoint":
         return aixml2vi.fixed_text(tree, b, pos)
@@ -436,7 +445,12 @@ def _flat_decode(tree, b, pos):
         return str(struct.unpack(INT_FMT[t], b[pos:pos + n])[0]), pos + n
     if t == "String":
         n = struct.unpack(">I", b[pos:pos + 4])[0]
-        return escape_value(lvheap.value_text(b[pos + 4:pos + 4 + n])), pos + 4 + n
+        value = escape_value(lvheap.value_text(b[pos + 4:pos + 4 + n]))
+        # A QUOTE or an OPENING delimiter is data, not structure, to the composer's compound
+        # parser: raw, `"north"` came back as north and `[north` as a nested list (issue #270)
+        for char, escaped in (('"', r"\22"), ("[", r"\5B"), ("{", r"\7B"), ("}", r"\7D")):
+            value = value.replace(char, escaped)
+        return value, pos + 4 + n
     if t == "Path":
         n = struct.unpack(">I", b[pos + 4:pos + 8])[0]
         return _decode_value(tree, b[pos:pos + 8 + n].hex()), pos + 8 + n
@@ -895,7 +909,9 @@ def _file_key(path):
         st = os.stat(path)
     except OSError:
         return None
-    return (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size, FULL_LINK_CHECK)
+    # the CONTENT too: a file copied over another keeps its times (issue #269)
+    return (os.path.normcase(os.path.abspath(path)), st.st_mtime_ns, st.st_size, linkcache.digest(path),
+            FULL_LINK_CHECK)
 
 
 def newer_than(linked, holder):
@@ -905,13 +921,23 @@ def newer_than(linked, holder):
     proposal of 2026-11-18). Every one of the nine stale DQMH callers of the ATM build has an older
     write time than the .ctl and subVI it is stale against, and its Main.vi, newer than all 11 of
     its links, then reads none. A write time says nothing after a git checkout, which writes every
-    file anew in no particular order: FULL_LINK_CHECK reads them all. Unknown times read."""
+    file anew in no particular order: FULL_LINK_CHECK reads them all. Unknown times read.
+    A file skipped for this holder before is read again once its CONTENT differs from that skip
+    (linkcache.changed_since_skip): a replacement with an older write time (issue #269)."""
     if FULL_LINK_CHECK or not holder:
         return True
     try:
-        return os.stat(linked).st_mtime_ns > os.stat(holder).st_mtime_ns
+        newer = os.stat(linked).st_mtime_ns > os.stat(holder).st_mtime_ns
     except OSError:
         return True
+    if newer:
+        return True
+    # an OLDER replacement keeps an old write time - copied files carry every time over - so the
+    # content decides once this holder's skip was recorded (linkcache, issue #269)
+    if linkcache.changed_since_skip(linked, holder):
+        return True
+    linkcache.record_skip(linked, holder)
+    return False
 
 
 def _type_shape(tree, top=True):
@@ -920,7 +946,12 @@ def _type_shape(tree, top=True):
     (a typedef'd control relabelled in its caller keeps the typedef), not to the typedef."""
     attrs = tuple(sorted((k, v) for k, v in tree.attrib.items()
                          if k not in ("Format", "Nested") and not (top and k in ("Label", "HasLabel"))))
-    kids = tuple(_type_shape(c, False) if c.tag == "TypeDesc" else (c.tag, tuple(sorted(c.attrib.items())))
+    # An ENUM's items are EnumLabel TEXT, in order: a .ctl whose items were reordered or renamed
+    # with their count unchanged compared equal until 2026-12-21, so the stale embedded copy was
+    # kept and a caller's `Replay` read back as `Record` (issue #269). On drift mutate_value
+    # carries the value by ITEM, as LabVIEW does on load.
+    kids = tuple(_type_shape(c, False) if c.tag == "TypeDesc"
+                 else (c.tag, tuple(sorted(c.attrib.items())), (c.text or "") if c.tag == "EnumLabel" else None)
                  for c in tree)
     return (attrs, kids)
 
@@ -2302,7 +2333,8 @@ class Reader:
         if dd is None:
             return empty_value(tree)
         # pylabview renders DefaultData as MacRoman text with &#x..; escapes for unprintables
-        raw = dd.strip('"')
+        # ONE quote each side: strip('"') also ate a value's own closing quote (issue #270)
+        raw = dd.removeprefix('"').removesuffix('"')
         out = bytearray()
         i = 0
         while i < len(raw):
@@ -5260,6 +5292,7 @@ def main(argv):
         # fresh process saw the new one (issue #227). The by-date entries stay: they rest on times.
         linkcache.drop_full_check_entries()
     LINK_STATS.update(read=set(), skippedByDate=set())
+    linkcache.begin_read()
     src = argv[0]
     tmp = None
     if src.lower().endswith(".xml"):
@@ -5314,6 +5347,7 @@ def main(argv):
         text += '\n<?lvmcp typedef name="%s" status="%s" detail="%s"%s?>' % (
             html.escape(name, quote=True), status, html.escape(detail, quote=True),
             ' embedded="%s"' % html.escape(embedded[name], quote=True) if embedded.get(name) else "")
+    linkcache.end_read()
     if LINK_STATS["read"] or LINK_STATS["skippedByDate"]:
         # how the linked files were checked: a skipped one was written BEFORE this file, so its
         # copy here is taken as current (newer_than) - `--full-link-check` reads them all

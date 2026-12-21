@@ -153,9 +153,10 @@ internal static class VisInMemory
     /// <summary>
     /// service: NI's AI add-on (`LV AI …lvlibp:`), whose gRPC service this server used until 2026-12-21.
     /// labview: LabVIEW's own Getting Started window library (`GSW.lvlibp:`), measured in every
-    /// listing. helper: a labview-mcp helper or scratch VI - a name <paramref name="isHelper"/>
-    /// knows, one of the scratch names `LVMCP Validate…` / `LVMCP Convert…`, or a path in one of
-    /// our helper caches or under `user.lib\LV_MCP` (the placeholder sockets). installation: a
+    /// listing. helper: a labview-mcp helper or scratch VI - a path in one of our helper caches or
+    /// under `user.lib\LV_MCP` (the placeholder sockets), one of the scratch names `LVMCP
+    /// Validate…` / `LVMCP Convert…`, or - for a row with NO path only - a name
+    /// <paramref name="isHelper"/> knows. installation: a
     /// path under the running LabVIEW's own folder - vi.lib, user.lib, instr.lib, resource,
     /// LVAddons. other: everything else, which is somebody's code.
     /// </summary>
@@ -165,7 +166,12 @@ internal static class VisInMemory
         if (name.StartsWith("LV AI ", StringComparison.Ordinal) && name.Contains(".lvlibp:", StringComparison.Ordinal))
             return OriginService;
         if (name.StartsWith("GSW.lvlibp:", StringComparison.Ordinal)) return OriginLabView;
-        if (LabViewState.IsScratchTitle(name) || isHelper(name) || IsHelperPath(path)) return OriginHelper;
+        // A SAVED PATH DECIDES: every helper we compose lives in our own cache, so a VI saved
+        // anywhere else is somebody's code whatever its name. By its bare name alone a user's
+        // `lvai_exec_state.vi` counted as a helper, left `other` empty and made the listing
+        // answer onlyServiceAndHelpers (issue #277). The name decides only for a row with no path.
+        if (LabViewState.IsScratchTitle(name) || IsHelperPath(path) || (path is null && isHelper(name)))
+            return OriginHelper;
         if (path is not null && installationRoot is { Length: > 0 } root && Under(path, root)) return OriginInstallation;
         return OriginOther;
     }

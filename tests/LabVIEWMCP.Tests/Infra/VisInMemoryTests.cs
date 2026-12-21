@@ -191,4 +191,39 @@ public class VisInMemoryTests
         Assert.Empty(reading.Unreadable);
         Assert.Empty(reading.Modified);
     }
+
+    /// <summary>
+    /// Issue #277: a SAVED user VI outside our helper caches whose bare name is a helper's counted
+    /// as a helper, left `other` empty and made the listing answer onlyServiceAndHelpers. A saved
+    /// path now decides; the bare name only classifies a row with no path.
+    /// </summary>
+    [Fact]
+    public void Saved_user_vi_with_a_helper_basename_still_counts_as_other()
+    {
+        const string userPath = @"C:\ScopeDemo\User Project\lvai_exec_state.vi";
+        var helpers = VisInMemory.HelperNames([@"C:\ScopeDemo\distribution\scripts\lvai_exec_state.xml"], []);
+        var reading = VisInMemory.Parse([$"0\t0\t0\t{userPath}\tlvai_exec_state.vi"], helpers);
+
+        Assert.Equal(userPath, Assert.Single(reading.Other).Path);
+        Assert.False(reading.OnlyServiceAndHelpers);
+    }
+
+    /// <summary>Issue #277's controls: genuine helpers, scratch VIs, pathless rows and library-qualified names.</summary>
+    [Fact]
+    public void Helpers_are_still_told_by_their_cache_path_scratch_title_or_a_pathless_name()
+    {
+        var cache = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers-pylabview", "lv2026", "lvai_exec_state.vi");
+        var reading = VisInMemory.Parse(
+        [
+            $"0\t0\t0\t{cache}\tlvai_exec_state.vi",                       // a genuine helper, by its cache path
+            "0\t0\t0\tlvai_exec_state.vi",                                  // a legacy pathless row, by its name
+            "0\t0\t0\t<Not A Path>\tLVMCP Validate2.vi",                   // an unsaved scratch VI
+            "0\t0\t0\tC:\\Code\\My.lvlib\\x.vi\tMy.lvlib:lvai_exec_state.vi", // a library member is never a helper
+        ], Helpers);
+
+        Assert.Equal(VisInMemory.OriginHelper, reading.Entries[0].Origin);
+        Assert.Equal(VisInMemory.OriginHelper, reading.Entries[1].Origin);
+        Assert.Equal(VisInMemory.OriginHelper, reading.Entries[2].Origin);
+        Assert.Equal(VisInMemory.OriginOther, reading.Entries[3].Origin);
+    }
 }

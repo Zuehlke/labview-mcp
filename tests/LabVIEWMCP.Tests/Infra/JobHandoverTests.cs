@@ -87,18 +87,47 @@ public sealed class JobHandoverTests : IDisposable
         Assert.Equal(Other.Item1, (int)answer["runningInEarlierServerProcess"]!);
     }
 
+    /// <summary>
+    /// Issue #276: a job whose process died WITHOUT AN ANSWER may have changed files before it did.
+    /// The identical call ran the work again; it now answers outcomeUnknown and runs nothing, and
+    /// only the NEXT identical call - a deliberate retry - runs it anew.
+    /// </summary>
     [Fact]
-    public async Task A_job_whose_process_died_without_an_answer_is_run_here()
+    public async Task A_job_whose_process_died_without_an_answer_is_reported_unknown_not_run_again()
     {
         JobStore.IsAlive = _ => false;
-        AsOtherProcess(() => JobStore.Running("d|a", "d", DateTimeOffset.Now.AddSeconds(-60), null));
+        AsOtherProcess(() => JobStore.Running("d|a", "d", DateTimeOffset.Now.AddSeconds(-60), "module A"));
 
-        var answer = Parse(await ResumableCall.RunAsync("d", "a", TimeSpan.FromSeconds(5),
+        var lost = Parse(await ResumableCall.RunAsync("d", "a", TimeSpan.FromSeconds(5), MustNotRun, "again",
+            CancellationToken.None));
+        Assert.Equal("outcomeUnknown", (string?)lost["errorKind"]);
+        Assert.Contains("did NOT run it again", (string)lost["error"]!);
+        Assert.Null(JobStore.Read("d|a"));
+
+        var retried = Parse(await ResumableCall.RunAsync("d", "a", TimeSpan.FromSeconds(5),
             () => Task.FromResult("{\"ok\":true}"), "again", CancellationToken.None));
-
-        Assert.True((bool)answer["ok"]!);
-        Assert.Null(answer["answeredFromEarlierServerProcess"]);
+        Assert.True((bool)retried["ok"]!);
     }
+
+    /// <summary>Issue #276, the late-call route: the reporter's counter - 1 before the repeat, 1 after it.</summary>
+    [Fact]
+    public async Task A_late_call_whose_process_died_is_not_dispatched_again_by_its_repeat()
+    {
+        const string key = "lvai|lvai_add_to_library|{\"x\":1}";
+        JobStore.IsAlive = _ => false;
+        AsOtherProcess(() => JobStore.Running(key, "lvai", DateTimeOffset.Now.AddSeconds(-70), "lvai_add_to_library"));
+        var effects = 1;
+
+        var repeat = Parse(await LateCalls.RunAsync("lvai_add_to_library", key,
+            _ => { effects++; return Task.FromResult(new CallToolResult { Content = [new TextContentBlock { Text = "{\"ok\":true}" }] }); },
+            new NoHold(), CancellationToken.None));
+
+        Assert.Equal(1, effects);
+        Assert.Equal("outcomeUnknown", (string?)repeat["errorKind"]);
+        Assert.Equal(JobStore.IdOf(key), (string?)repeat["detail"]?["jobId"] ?? (string?)repeat["jobId"]);
+    }
+
+    private sealed class NoHold : IDisposable { public void Dispose() { } }
 
     [Fact]
     public async Task A_different_job_running_in_the_replaced_process_is_refused()

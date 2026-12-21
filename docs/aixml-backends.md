@@ -382,7 +382,7 @@ compose in a fresh one paid 1.38 s for imports. `LABVIEWMCP_PYTHON_WORKER=0` tur
 
 | tool | on `pylabview` |
 |---|---|
-| `lvai_validate_aixml` | composes into a scratch folder and deletes it; `validatedBy: composer`. errorCode 0 means the composer CAN build it — it does **not** type-check wiring the way NI's validation does |
+| `lvai_validate_aixml` | composes into a scratch folder and deletes it; `validatedBy: composer`. errorCode 0 means the composer CAN build it. An unwired REQUIRED subVI input or a wire no coercion fits into a fixed-type sink is named in `wiringFaults` and, with `strict`, refused as `composerRefused` (the composer's `--validate`, issue #272, 2026-12-21) - neither checks behaviour: a swapped same-type wire passes |
 | `lvai_convert_aixml_to_vi` | composes the VI, source-only — `sourceOnly` is read from the written file, not assumed. `executable` is read over ActiveX when LabVIEW is running, otherwise `executableNote` says it was not measured. `openVI` is not honoured (`openVINote`); overwriting a path LabVIEW may hold in memory gets a `memoryNote` — though measured, a VI read over ActiveX is released and LabVIEW reads the rewritten file the next time |
 | `lvai_convert_vi_to_aixml` | `vi2aixml.py`, through the export cache since 2026-10-15 under the reader's own key: a cached NI export of the VI is served first, then the reader's own, else a fresh read is cached (`CachedReader`, next sections). `exportBy` names whose export came back, `readerNote` carries the measured fidelity |
 | `lvai_generate_vi` | the validate step is SKIPPED and says so; the convert reads `executable` over ActiveX in its place and stops on a broken VI. **No step touches NI's service**: the diagram size is LabVIEW's own `PrintVIToHTML` over ActiveX, the connector pane is read from the FILE by `pylv-conpane.py`, `panePattern` rebuilds without closing a project. A VI with no conIdx at all has no pane — the composer writes none — and says so |
@@ -4459,6 +4459,18 @@ most code for the first time, so it has no baseline to compare one against.
   particular order, and a stale copy committed to the repository can look current. Copying in
   Explorer and unpacking a ZIP keep the times. `--full-link-check` on `vi2aixml.py`, or
   `LABVIEWMCP_FULL_LINK_CHECK=1` in the server's environment, reads every linked file.
+- **A REPLACEMENT WITH AN OLDER WRITE TIME is caught once the reader has seen the pair**
+  (2026-12-21, issue #269): Windows' `CopyFile`, `copy` and `shutil.copy2` carry write, creation
+  AND change time over (measured), so no file time tells a `.ctl` copied back from an older
+  version. Every skip by date is recorded per (holder, holder CONTENT, linked file) with the
+  linked file's content digest, in `reader-link-skips.json` in the cache folder
+  (`linkcache.changed_since_skip`); a later read of the same holder reads the linked file again
+  when its content differs - on every read, until the holder is saved. A replacement made before
+  the reader EVER read that holder is still taken on the date: the full check reads it. The
+  link caches are keyed on the content digest too. On the DQMH fixture: the replaced `.ctl` and
+  the reply payload nested in it read (2 of 14), drift reported, `Deposit Argument` carrying the
+  new fields (`ReaderTypedefDriftTests.A_ctl_replaced_with_an_older_time_after_a_read_is_read_again`).
+  Before: the earlier text of this section said only the full check finds such a file.
 - A typedef nested in an OLDER `.ctl` is still checked when the reader's VI links it itself (DQMH
   callers link every nested argument and reply typedef): the older outer copy is kept and the
   nested one resolved through the VI's own link. One the VI does not link is checked only by the

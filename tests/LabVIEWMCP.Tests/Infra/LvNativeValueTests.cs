@@ -231,4 +231,69 @@ public sealed class LvNativeValueTests
         Assert.Null(client["error out"]!["xml"]);
         Assert.False(client["error out"]!["value"]!["status"]!.GetValue<bool>());
     }
+
+    /// <summary>
+    /// Issue #271: an EMPTY array of clusters, read over ActiveX, came back as the JSON string
+    /// "[]" - ComValues built no XML for it, because the element template of a cluster needed a
+    /// value - while an empty DBL array was []. Both detailed and compact answers decode from
+    /// this element, so an empty JSON array here is one in both.
+    /// </summary>
+    [Theory]
+    [InlineData("array{cluster{int32.ID,double.Reading}}")]
+    [InlineData("array{cluster{string.Name,array{double}.Samples}}")]
+    [InlineData("array.2{cluster{int32.ID,bool.On}}")]
+    public void An_empty_array_of_clusters_reads_back_as_an_empty_json_array(string type)
+    {
+        object raw = type.StartsWith("array.2", StringComparison.Ordinal) ? new object[0, 0] : Array.Empty<object>();
+        var element = ComValues.ToLabviewXml("Records", type, raw);
+        Assert.NotNull(element);
+        var entry = new JsonObject { ["value"] = "[]", ["xml"] = element!.ToString() };
+        LvNativeValue.Fill(entry, element, includeXml: false);
+        Assert.True(entry["value"] is JsonArray { Count: 0 }, entry.ToJsonString());
+        Assert.False(entry.ContainsKey("xml"));
+    }
+
+    /// <summary>Issue #271's control: a populated record array and a string holding "[]" keep their values.</summary>
+    [Fact]
+    public void A_populated_record_array_and_a_bracket_string_are_unchanged()
+    {
+        var records = ComValues.ToLabviewXml("Records", "array{cluster{int32.ID,double.Reading}}",
+            new object[] { new object[] { 17, 2.5 } });
+        Assert.True(LvNativeValue.TryDecode(records!, out var populated));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("[{\"ID\":17,\"Reading\":2.5}]"), populated), populated?.ToJsonString());
+
+        var text = ComValues.ToLabviewXml("Text", "string", "[]");
+        Assert.True(LvNativeValue.TryDecode(text!, out var str));
+        Assert.Equal("[]", str!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// Issue #274: the predecessor of 1 and 1 read back as the same JSON number - 14 decimals
+    /// rounded 0.9999999999999999 to "1.00000000000000". Each double now reads back as itself,
+    /// in a scalar and inside a cluster array, and an exact value keeps LabVIEW's 14-decimal shape.
+    /// </summary>
+    [Theory]
+    [InlineData(0.9999999999999999)]
+    [InlineData(1.0)]
+    [InlineData(1.0000000000000002)]
+    [InlineData(0.1)]
+    [InlineData(1.2345678901234567e-7)]
+    [InlineData(-123456.78901234567)]
+    public void A_double_reads_back_exactly(double d)
+    {
+        var scalar = ComValues.ToLabviewXml("x", "double", d);
+        Assert.True(LvNativeValue.TryDecode(scalar!, out var value));
+        Assert.Equal(d, value!.GetValue<double>());
+
+        var records = ComValues.ToLabviewXml("r", "array{cluster{double.Reading}}", new object[] { new object[] { d } });
+        Assert.True(LvNativeValue.TryDecode(records!, out var array));
+        Assert.Equal(d, array![0]!["Reading"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void An_exact_double_keeps_the_fourteen_decimal_shape()
+    {
+        Assert.Equal("1.00000000000000", ComValues.ToLabviewXml("x", "double", 1.0)!.Element("Val")!.Value);
+        Assert.Equal("0.9999999999999999", ComValues.ToLabviewXml("x", "double", 0.9999999999999999)!.Element("Val")!.Value);
+    }
 }

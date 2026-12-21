@@ -115,32 +115,51 @@ internal static class JobStore
 
     /// <summary>
     /// The job under <paramref name="key"/> as ANOTHER process left it, waited on for at most
-    /// <paramref name="budget"/> while its owner still runs it. Answers (null, null) when there is
-    /// nothing to collect - no entry, this process's own, an owner that died without an answer, or
-    /// a stale answer (<see cref="ResumableCall.IsStale(DateTimeOffset,bool,TimeSpan,DateTimeOffset,DateTimeOffset?)"/>)
-    /// - and the caller runs the work itself; (entry, answer) when it collected the answer, which
-    /// removes the entry; (entry, null) when the other process is still at it.
+    /// <paramref name="budget"/> while its owner still runs it. Answers (null, null, false) when
+    /// there is nothing to collect - no entry, this process's own, or a stale answer
+    /// (<see cref="ResumableCall.IsStale(DateTimeOffset,bool,TimeSpan,DateTimeOffset,DateTimeOffset?)"/>)
+    /// - and the caller runs the work itself; (entry, answer, false) when it collected the answer,
+    /// which removes the entry; (entry, null, false) when the other process is still at it.
+    /// (entry, null, TRUE) when its owner ENDED WITHOUT AN ANSWER: the entry is removed, and the
+    /// caller must not run the work - it may have taken effect already (<see cref="Lost"/>).
     /// </summary>
-    internal static async Task<(Entry? Entry, string? Answer)> FromOtherProcessAsync(string key,
+    internal static async Task<(Entry? Entry, string? Answer, bool Lost)> FromOtherProcessAsync(string key,
         TimeSpan budget, CancellationToken ct, DateTimeOffset? labviewStarted)
     {
         var e = Read(key);
-        if (e is null || IsOwn(e)) return (null, null);
+        if (e is null || IsOwn(e)) return (null, null, false);
         var clock = Stopwatch.StartNew();
         while (e.Answer is null)
         {
-            if (!IsAlive(e)) { Remove(key); return (null, null); }
-            if (clock.Elapsed >= budget || ct.IsCancellationRequested) return (e, null);
+            // THE OWNER DIED WITHOUT AN ANSWER. Its work may have changed files before it did, so
+            // a call collecting it must not run that work again: until 2026-12-21 the entry was
+            // dropped and the identical call ran the work a second time (issue #276). The entry
+            // goes all the same, so the NEXT identical call - a deliberate retry - runs it anew.
+            if (!IsAlive(e)) { Remove(key); return (e, null, true); }
+            if (clock.Elapsed >= budget || ct.IsCancellationRequested) return (e, null, false);
             try { await Task.Delay(TimeSpan.FromMilliseconds(250), ct); }
-            catch (OperationCanceledException) { return (e, null); }
-            if (Read(key) is not { } next) return (null, null);  // collected meanwhile
+            catch (OperationCanceledException) { return (e, null, false); }
+            if (Read(key) is not { } next) return (null, null, false);  // collected meanwhile
             e = next;
         }
         Remove(key);
         if (ResumableCall.IsStale(e.Started, true, TimeSpan.FromSeconds(e.RanForSeconds), DateTimeOffset.Now, labviewStarted))
-            return (null, null);
-        return (e, e.Answer);
+            return (null, null, false);
+        return (e, e.Answer, false);
     }
+
+    /// <summary>
+    /// The answer for a job whose server process ended before it saved one: errorKind
+    /// `outcomeUnknown`, and nothing run again (issue #276).
+    /// </summary>
+    internal static string Lost(Entry entry, string tool) =>
+        Json.Error("outcomeUnknown",
+            $"An earlier run of exactly this {tool} call (job {IdOf(entry.Key)}) was started at " +
+            $"{entry.Started:HH:mm:ss} by server process {entry.Pid}, which ended before it saved an " +
+            "answer. Whether that run took effect is UNKNOWN, and this call did NOT run it again. Check " +
+            "what it would have changed - files, the project, LabVIEW's state - before you decide; " +
+            "calling again with the same arguments runs it anew.",
+            new { jobId = IdOf(entry.Key), tool, startedAt = entry.Started.ToString("HH:mm:ss"), lostWithServerProcess = entry.Pid });
 
     /// <summary>
     /// At shutdown: waits for every job still running in this process (<see cref="ResumableCall"/>,
