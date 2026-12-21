@@ -116,8 +116,14 @@ Without `expectJson`, both batches answered `ok: true`.
 
 ## 4. The acceptance project (2026-12-21)
 
-`C:\temp\WiringCheckTest` (outside the repository): three plans, three VIs miswired on purpose
-(`Gap Swapped`, `Chain Rewired`, `error-case Swapped`), the repository skeletons `error-case` and
-`accumulate-across-a-loop`, and repair candidates. `run_tests.py` drives a LabVIEWMCP.exe over stdio.
-On this branch's build, 26 of 26 cases passed: 10 for the check, 5 for the repair and 11 for
-`expectJson`.
+`C:\temp\WiringCheckTest` (outside the repository) holds three plans and four VIs miswired on
+purpose: `Gap Swapped`, `Chain Rewired`, `Chain First Wrong` and `error-case Swapped`. It also has
+the repository skeletons `error-case` and `accumulate-across-a-loop`, and repair candidates.
+`run_tests.py` drives a LabVIEWMCP.exe over stdio and checks this repository's files too.
+
+- On this branch's build, 41 of 41 cases passed: 10 repository checks, 13 for the check, 6 for the
+  repair and 12 for `expectJson`.
+- **Negative control**: the same cases against a build of commit 7804bc0b, before the
+  repeated-terminal fix, gave 37 of 41. Exactly the four repeated-terminal cases failed.
+  `Chain First Wrong.vi` matched its plan, and the repair of `Chain.rewired.xml` wrote into the
+  first slot.
