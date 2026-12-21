@@ -56,9 +56,9 @@ internal static class AixmlComposer
 
     /// <summary>The setup <see cref="Locate"/> answers while a <see cref="StandIn"/> is set: no file of it exists.</summary>
     internal static readonly Setup StandInSetup = new(
-        new PyLabview.Bundle(@"Z:\stand-in\pylabview", @"Z:\stand-in\python.exe", @"Z:\stand-ineadRSRC.py",
+        new PyLabview.Bundle(@"Z:\stand-in\pylabview", @"Z:\stand-in\python.exe", @"Z:\stand-in\readRSRC.py",
                              null, null, null, null, null, null, null),
-        @"Z:\stand-inixml-pylabview", @"Z:\stand-inixml-pylabview\parts");
+        @"Z:\stand-in\aixml-pylabview", @"Z:\stand-in\aixml-pylabview\parts");
 
     private static Result StandInRefusal(string what) =>
         new(false, true, $"UNSUPPORTED: the test's stand-in has no {what}", [], 0, 2);
@@ -114,7 +114,7 @@ internal static class AixmlComposer
     /// <summary>The backend picture for a status tool: the server default and whether pylabview can run.</summary>
     public static System.Text.Json.Nodes.JsonObject Describe()
     {
-        var serverDefault = AixmlBackend.ServerDefault();
+        var serverDefault = AixmlBackend.Current;
         var setup = Locate(out var missing);
         return new System.Text.Json.Nodes.JsonObject
         {

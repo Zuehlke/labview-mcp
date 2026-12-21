@@ -61,7 +61,7 @@ internal sealed class DqmhNewModuleTools
                      "server and the SAME call again collects the answer (the client gives up at 60 s) (at most 47: a larger value is capped below the server's own 50 s answer)")]
         int answerWithinSeconds = 45,
         CancellationToken ct = default) =>
-        await DqmhTools.WithBackendAsync("lvai_dqmh_new_module", () =>
+        await DqmhTools.WithBackendAsync(() =>
         {
             var options = new ModuleOptions((moduleDescription ?? "").Trim(),
                 (testerVirtualFolder ?? "").Trim(), (libraryVirtualFolder ?? "").Trim());

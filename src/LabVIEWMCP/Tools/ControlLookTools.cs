@@ -52,7 +52,7 @@ internal sealed class ControlLookTools
         [Description(PaletteLookReplace.RouteParameterDescription)] string? route = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_replace_controls", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var vi = Path.GetFullPath(viPath);
             if (!File.Exists(vi))

@@ -1,7 +1,7 @@
 # AIXML skeletons - complete, run VIs to copy shapes from
 
 Read THIS index first and then only the one file that fits. Each `.xml` is a whole VI that was
-generated on BOTH backends and RUN; copying an element out of it costs no lookup. One read of a
+generated on the composer (and, until 2026-12-21, on NI's converter) and RUN; copying an element out of it costs no lookup. One read of a
 skeleton replaces the `lvai_aixml_reference` lookups for every node in it.
 
 **Written in the SHORT form (2026-12-20)**: no `uid_parent` and no self-named `outputs` - the
@@ -52,7 +52,7 @@ most were `Merge Errors` (122 calls, 60 agents), `Select` (114), `Unbundle By Na
   releases the queue before the first `Enqueue` (Error 1 at `Enqueue Element`, `Handled` 0). The
   queue goes THROUGH the consumer loop - `Dequeue`'s `queue out` into an output tunnel - and only
   then into `Release Queue`. Validation and `execState` saw nothing; the run did.
-- **A file node with an empty path opens a dialog** and stops the service. The `Select` with a
+- **A file node with an empty path opens a dialog** and stops every scripted call. The `Select` with a
   relative path in front of `Read from Text File` / `Write to Text File` turns it into Error 1430.
 - **`Format Into String` takes exactly one `input 1`.** Several values are one `Format Into
   String` each, joined by `Concatenate Strings`.

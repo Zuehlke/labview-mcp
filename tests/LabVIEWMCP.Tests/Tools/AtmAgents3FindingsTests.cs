@@ -7,7 +7,8 @@ namespace LabVIEWMcp.Tests.Tools;
 /// <summary>
 /// The findings of the third agent-driven ATM cold build, 2026-09-25, offline: setup calls
 /// and labelled expectations in lvai_generate_test, compound literals for lvai_set_constant,
-/// several VIs per lvai_open_file, and the targets behind a bare Error 53. The live halves are in
+/// several VIs per lvai_open_file (the targets behind a bare Error 53 were NI validation's, removed
+/// 2026-12-21). The live halves are in
 /// docs/cold-build-atm-agents-pc.md.
 /// </summary>
 public sealed class AtmAgents3FindingsTests
@@ -211,28 +212,4 @@ public sealed class AtmAgents3FindingsTests
         Assert.Empty(ActionTools.ViPathList(null));
         Assert.Empty(ActionTools.ViPathList(" \n "));
     }
-
-    // ------------------------------------------------------------------ 4. Error 53 named
-
-    [Fact]
-    public void EveryUnsupportedSubVIIsNamed_WhateverElseTheRefusalLists()
-    {
-        var message = """
-            Validation failed.
-            Errors:
-            Unsupported SubVI: Find Account.vi
-            Object terminal not found for input: accounts
-            Unsupported SubVI: ATM.lvclass:Withdraw.vi
-            Unsupported SubVI: Find Account.vi
-            """;
-
-        Assert.Equal(["Find Account.vi", "ATM.lvclass:Withdraw.vi"], BulkTools.UnsupportedSubVIs(message));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("Errors:\nObject terminal not found for input: accounts")]
-    public void NoUnsupportedSubVILineNamesNothing(string? message) =>
-        Assert.Empty(BulkTools.UnsupportedSubVIs(message));
 }

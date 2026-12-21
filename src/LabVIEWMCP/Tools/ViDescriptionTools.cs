@@ -65,7 +65,7 @@ internal sealed class ViDescriptionTools
             through LabVIEW (project closed; the running LabVIEW's version).
             """)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_vi_descriptions", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var (entries, refusal) = Parse(entriesJson);
             if (refusal is not null) return refusal;

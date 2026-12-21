@@ -66,7 +66,7 @@ internal static class CachedReader
         var stored = AixmlExportStore.Save(viPath, aixmlPath, roots, AixmlBackend.PyLabview);
         var outcome = stored
             ? $"Written to the export cache under the reader's key - kept apart " +
-              "from NI's entries, so a grpc call is never served it."
+              "from NI's cached exports."
             : AixmlExportStore.IsCacheable(viPath, roots)
                 ? "Not cached: the entry could not be written - another call " +
                   "may have been storing the same VI at that moment; the next read retries."

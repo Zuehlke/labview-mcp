@@ -359,9 +359,8 @@ internal sealed class ClassTools
                                    "the file below - but anything reaching LabVIEW through " +
                                    "Project:Active Project next will find THIS project rather than " +
                                    "yours. Call lvai_close_active_project before continuing, or " +
-                                   "restart LabVIEW. The commonest cause is the service port " +
-                                   "moving mid-call, which reads as 'Could not find a port serving " +
-                                   "lvai.LVAI' and is not a failure of the class creation.",
+                                   "restart LabVIEW. Read the closeScratchProject step for why the " +
+                                   "close failed; it is not a failure of the class creation.",
                     });
 
                 steps.Add(userProject is { Length: > 0 }

@@ -254,9 +254,9 @@ Image Directory ┘                 ├─ Open VI Reference ─ Invoke Node ─
 
 Four details in that file that each cost a cycle to find — keep them if you ever edit it:
 
-- **String controls, not path controls.** `RunVIAsTopLevel` sets values through a variant and
-  cannot coerce a string to a path — it fails with *Error 91 … Control Value:Set*. Convert on
-  the diagram with `String To Path`.
+- **String controls, not path controls** - kept from NI's `RunVIAsTopLevel` (removed
+  2026-12-21), which could not coerce (*Error 91 … Control Value:Set*); the ActiveX run sets path
+  controls too. Convert on the diagram with `String To Path`.
 - **`Format` must be wired.** Unwired, LabVIEW prints the front panel only. `value="4"` is the
   complete format: connector pane, front panel, block diagram, hierarchy, controls.
 - **Create `Image Directory` yourself first.** A missing directory makes the Invoke Node error.

@@ -96,7 +96,7 @@ internal sealed class WireEventTools
         [Description("Local budget in seconds")]
         int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await BackendRoute.WithBackendAsync("lvai_wire_dynamic_events", () => Rpc.GuardAsync(async () =>
+        await BackendRoute.WithBackendAsync(() => Rpc.GuardAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No file at '{viPath}'.", viPath);

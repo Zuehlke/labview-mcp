@@ -130,7 +130,7 @@ internal sealed class TypedefTools
             """)]
         string? projectPath = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_bind_typedef_constants", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
@@ -834,7 +834,7 @@ internal sealed class TypedefTools
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(DotsRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_coercion_dots", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
@@ -1575,7 +1575,7 @@ internal sealed class TypedefTools
             Task<string> Bind() => BindPaneCoreAsync(viPath, lvclassPath, bindingsJson, projectPath, helperViPath,
                                                      helperAixmlPath, regenerateHelper, timeoutSeconds, route, ct);
             // No second run when the saved pane does not show the binding: `verified` false is the answer.
-            return await BackendRoute.WithBackendAsync("lvai_bind_pane_typedef", Bind);
+            return await BackendRoute.WithBackendAsync(Bind);
         });
 
     private async Task<string> BindPaneCoreAsync(
@@ -1986,7 +1986,7 @@ internal sealed class TypedefTools
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_resave_ctl", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(ctlPath)) return Json.Error("badArguments", $"No file at '{ctlPath}'.");
             if (Path.GetExtension(ctlPath) is not ".ctl")

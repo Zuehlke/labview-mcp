@@ -40,8 +40,6 @@ internal static class EventFrames
     internal sealed record Frame(int Index, string Selector, string? Control, string Trigger,
                                  string? UserEvent = null)
     {
-        internal bool NeedsRegistration => Control is not null || UserEvent is not null;
-
         /// <summary>The arguments <c>pylv-set-event-spec.py</c> takes for this frame, after
         /// the bundle, base name and <see cref="Index"/>. Kept here so the two registerable
         /// kinds cannot drift apart at the call site.</summary>

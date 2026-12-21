@@ -238,15 +238,17 @@ internal sealed class ClassMethodTools
                    Title = "Make generated VIs into dynamic dispatch class methods")]
     [Description("""
         Class: turn AIXML-generated VIs into class METHODS - class-typed pane, DYNAMIC DISPATCH,
-        class membership - for many methods in one call. MUTATING. AIXML cannot write a
-        class-typed terminal, so author the method with `path` stand-ins and repair it here.
+        class membership - for many methods in one call. MUTATING. The composer writes class-typed
+        terminals itself (one lvai_generate_vi, pattern 4815 - the first route); this tool repairs
+        AIXML authored with `path` stand-ins.
         Author against pane pattern 4815 (class in 11, error in 8, class out 3, error out 0); a
         conIdx not on the target pattern is refused before converting. Not for Actor Framework
         lifecycle overrides - use lvai_create_override.
         Project: pass projectPath - it is CLOSED for the conversions and OPENED (active) for the
         retype, and left open.
-        Each AIXML is VALIDATED first: a class-type refusal is converted anyway, any other fault
-        STOPS (`validateFirst: false` skips this).
+        Each AIXML is first COMPOSED to a scratch folder: a composer refusal STOPS before anything
+        is converted (`validateFirst: false` skips this). Wiring is not type-checked - read
+        lvai_exec_state.
         RE-RUN over an existing member: its class entry is dropped first (`dropExistingMembers`),
         which needs projectPath (else `memberAlreadyListedWithoutProject`) and the member's `aixml`
         (else `rerunNeedsAixml`); a LOADED caller refuses it (`memberHasLoadedCallers`, named);
@@ -281,8 +283,7 @@ internal sealed class ClassMethodTools
         [Description("Read each saved file back and confirm the terminals really are class-typed")]
         bool verify = true,
         [Description("""
-            Validate each AIXML first and stop on a fault that is not class-wire strictness. Turn
-            off only when a class-wire refusal is misclassified - and report it.
+            Compose each AIXML once to a scratch folder first and stop on a composer refusal.
             """)]
         bool validateFirst = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
@@ -508,61 +509,41 @@ internal sealed class ClassMethodTools
                     }
                 }
 
-                // The validator is STRICTER than the generator for a class wire, which is why
-                // this call converts without it. But "stricter" is not "useless": it is also
-                // the only thing that sees an ORDINARY wiring mistake, and skipping it
-                // outright is what let three overrides ship as `ok: true` and then answer
-                // Error 1003 at run time - measured 2026-09-07, with every file-level check
-                // green. So it runs, and its verdict is CLASSIFIED rather than obeyed.
+                // Each AIXML is COMPOSED once to a scratch folder first, so a document the composer
+                // refuses stops here, before the project is closed and anything converted. The
+                // composer does not type-check wiring, so `path` stand-ins on class terminals pass,
+                // and a wiring fault shows only in the method's execState (lvai_exec_state). Until
+                // NI's validator was removed (2026-12-21) its refusals were CLASSIFIED here -
+                // class-wire strictness converted through, an internal validator error too, the
+                // rest stopped (measured 2026-09-07: three overrides shipped `ok: true` and answered
+                // Error 1003 at run time when the step was skipped outright).
                 if (validateFirst)
                 {
                     var check = await new AixmlTools().ValidateAixmlAsync(
                         aixml, timeoutSeconds, ct: ct);
                     var message = (Read(check) as JsonObject)?["errorMessage"]?
                         .GetValue<string>() ?? "";
-                    // A COMPOSER refusal is never the class-wire strictness: the composer does
-                    // not type-check wiring at all, it refuses what it cannot BUILD. Measured
-                    // 2026-10-12: `Sensor.lvclass lists no member 'Read Value.vi'` mentions
-                    // `.lvclass`, was waved through as strictness, and the convert then
-                    // refused the same document a second time.
                     var composerRefused = (Read(check) as JsonObject)?["errorKind"]?
                         .GetValue<string>() == "composerRefused";
-                    var validatorFailed = Code(check) != 0 && !composerRefused
-                                          && IsValidatorInternalError(message);
-                    var classWire = Code(check) != 0 && !composerRefused && !validatorFailed
-                                    && IsClassTypeComplaint(message);
                     steps.Add(new JsonObject
                     {
                         ["step"] = "preValidate",
                         ["answer"] = Read(check),
                         ["verdict"] = Code(check) == 0 ? "clean"
-                            : validatorFailed ? "validatorFailed"
-                            : classWire ? "classWireStrictness" : "realFault",
+                            : composerRefused ? "composerRefused" : "realFault",
                         ["note"] = Code(check) == 0
-                            ? "The AIXML validates on its own, so nothing here is being waved through."
-                            : validatorFailed
-                                ? "NI's validator failed INSIDE itself (an error from its own Get Errors " +
-                                  "call) and gave no verdict on the document. Converting anyway, so " +
-                                  "nothing has checked this method's wiring: run lvai_exec_state on it."
-                            : classWire
-                                ? "Refused for a CLASS-TYPED wire, which is the documented case " +
-                                  "where ValidateAIXML is stricter than ConvertAIXMLToVI. " +
-                                  "Converting anyway - that is what this tool is for."
-                                : "Refused for something that is NOT a class-typed wire, so it " +
-                                  "is an ordinary fault the converter will happily write into a " +
-                                  "broken diagram. Stopped here instead: the measured symptom is " +
-                                  "Error 1003 at run time with every file-level check green.",
+                            ? "The composer builds this AIXML. It does not type-check wiring: read " +
+                              "the method's execState afterwards."
+                            : "The composer could not build this AIXML, so nothing of this member " +
+                              "was converted.",
                     });
 
-                    if (Code(check) != 0 && !classWire && !validatorFailed)
+                    if (Code(check) != 0)
                     {
                         preflightFailed[viPath] = ("preValidate", new JsonObject
                         {
                             ["errorMessage"] = message,
-                            ["hint"] = "Fix the AIXML and call again. If this really is the " +
-                                       "class-wire case and the classifier missed it, pass " +
-                                       "validateFirst: false - and say so, because the " +
-                                       "classifier then needs the message adding to it.",
+                            ["hint"] = "Fix the AIXML and call again.",
                             ["classEntry"] = "left as it was: nothing of this member was changed.",
                         });
                         continue;
@@ -1407,46 +1388,6 @@ internal sealed class ClassMethodTools
     }
 
     // ------------------------------------------------------------------ plumbing
-
-    /// <summary>
-    /// Is this validator refusal the documented CLASS-WIRE STRICTNESS, or an ordinary fault?
-    ///
-    /// The distinction is the whole value of running the validator at all here. Measured
-    /// 2026-09-01: <c>lvai_validate_aixml</c> refuses a class-typed wire with
-    /// <c>Error 53 ... the type of the source is Test Case.lvclass ... the type of the sink is
-    /// file path</c> while <c>ConvertAIXMLToVI</c> writes the same file with <c>errorCode 0</c>.
-    /// That case must NOT block - authoring against stand-ins and repairing afterwards is what
-    /// this tool exists for. Everything else must, because the converter writes a broken diagram
-    /// and the fault then surfaces as Error 1003 at RUN time, long after every file-level check
-    /// has passed it.
-    ///
-    /// Deliberately conservative: an unrecognised message counts as a real fault. Waving one
-    /// through is the failure this method was added to stop, and the caller has
-    /// <c>validateFirst: false</c> when the classifier is wrong.
-    /// </summary>
-    internal static bool IsClassTypeComplaint(string message)
-    {
-        var text = WithoutCallChain(message);
-        return text.Contains(".lvclass", StringComparison.OrdinalIgnoreCase)
-               || text.Contains("UDClassInst", StringComparison.OrdinalIgnoreCase)
-               || text.Contains("LabVIEW Object", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// The validator ITSELF failed and said nothing about the document. Measured 2026-10-17 on a
-    /// grpc build: <c>Error 1018 occurred at Invoke Node in LV AI gRPC
-    /// Service.lvlibp:...ValidateAIXML.vi-&gt;...LVAI.lvclass:Start Sync.vi ... Method Name: Get
-    /// Errors</c>. The classifier read the <c>.lvclass</c> of NI's own call chain as a class wire;
-    /// the convert then wrote a correct VI.
-    /// </summary>
-    internal static bool IsValidatorInternalError(string message) =>
-        message.Contains("Method Name: Get Errors", StringComparison.OrdinalIgnoreCase)
-        && message.Contains("ValidateAIXML.vi", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>A LabVIEW error message names where it occurred - "occurred at &lt;VI&gt;-&gt;&lt;VI&gt;..."
-    /// up to the end of that line - and those are the SERVICE's VIs, never the document's.</summary>
-    internal static string WithoutCallChain(string message) =>
-        System.Text.RegularExpressions.Regex.Replace(message, @"occurred at [^\r\n]*", "occurred at <call chain>");
 
     private static JsonNode? Read(string answer)
     {

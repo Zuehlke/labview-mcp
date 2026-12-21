@@ -74,7 +74,7 @@ internal sealed class EventDataFieldTools
         string? bundleDirectory = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         CancellationToken ct = default) =>
-        await BackendRoute.WithBackendAsync("lvai_set_event_data_fields", () => Rpc.GuardAsync(async () =>
+        await BackendRoute.WithBackendAsync(() => Rpc.GuardAsync(async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");

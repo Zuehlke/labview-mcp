@@ -61,7 +61,7 @@ internal sealed class ConstantTools
             "labview": VI Server's Value write, which saves the VI in the running version.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_constant", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" (default) or \"{LabViewRoute}\".");

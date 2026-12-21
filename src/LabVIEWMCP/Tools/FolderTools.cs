@@ -83,7 +83,7 @@ internal sealed class FolderTools
             the file and refuses a held owner (ownerInMemory); "labview" always goes through VI Server.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_move_to_folder", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"file\" or \"labview\" (omit for the default).");

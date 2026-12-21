@@ -94,7 +94,7 @@ internal sealed class DqmhFrameTools
             """)]
         string? handlersJson = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_place_handler", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(handlersJson))
                 return await PlaceOneAsync(moduleName, eventName, handlerViPath, dryRun, cleanUpDiagram,

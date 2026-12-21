@@ -60,7 +60,7 @@ internal sealed class LibraryCreateTools
         [Description("Local budget in seconds, per LabVIEW step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description(CreateRouteDescription)] string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_library", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // ---- everything that needs no LabVIEW, first ----
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;

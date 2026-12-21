@@ -47,7 +47,7 @@ internal sealed class LifecycleTools
         [Description("""
             Do NOT clear Documents\LabVIEW Data\LVAutoSave before starting LabVIEW (it is cleared
             only when this tool starts LabVIEW, because leftover data raises a modal recovery dialog
-            that stops the service).
+            that stops every scripted call).
             """)]
         bool keepAutoSave = false,
         CancellationToken ct = default,
@@ -178,7 +178,7 @@ internal sealed class LifecycleTools
                             // Naming the roots turns "found nothing" into something diagnosable:
                             // an empty or unexpected list points at the environment, not at LabVIEW.
                             rootsProbed = LabViewLocator.ProgramFilesRoots(),
-                            note = "LabVIEW NXG is excluded - it does not host the lvai service.",
+                            note = "LabVIEW NXG is excluded - it has no ActiveX VI Server this server attaches to.",
                         });
 
                 // Not "did the call return without error" but "is a LabVIEW still alive" - see

@@ -120,15 +120,14 @@ internal static class ReaderPrewarm
 
     /// <summary>
     /// Counts <paramref name="targets"/> as <see cref="RunCoreAsync"/> would judge them, with no
-    /// read: an NI entry, else an entry of the current reader (only when <paramref name="readerCounts"/>,
-    /// i.e. on the pylabview backend - grpc never serves one), else a failure the marker of the
+    /// read: an NI entry, else an entry of the current reader, else a failure the marker of the
     /// current reader records, else missing. A path outside the installations is not a target.
     /// </summary>
-    internal static Coverage Measure(IReadOnlyList<string> targets, bool readerCounts, string markerPath,
+    internal static Coverage Measure(IReadOnlyList<string> targets, string markerPath,
                                      IReadOnlyList<string>? roots = null)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var stamp = readerCounts ? AixmlExportStore.ReaderStamp() : null;
+        var stamp = AixmlExportStore.ReaderStamp();
         var marker = stamp is null ? null : LoadMarker(markerPath);
         var failed = marker is not null && marker.Stamp == stamp
             ? new HashSet<string>(marker.Failed, StringComparer.OrdinalIgnoreCase)
@@ -161,8 +160,7 @@ internal static class ReaderPrewarm
         if (ExampleIndex.TryGetBuilt() is not { } index)
             return new Coverage("unknown", 0, 0, 0, 0, 0, 0, 0, 0,
                                 "The example index is not built yet (the start-up builds it in about a minute); ask again.");
-        var readerCounts = AixmlBackend.ServerDefault().Name == AixmlBackend.PyLabview;
-        return Measure(Targets(index), readerCounts, MarkerPath());
+        return Measure(Targets(index), MarkerPath());
     }
 
     /// <summary>

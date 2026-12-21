@@ -96,18 +96,6 @@ public sealed class RunToolsTests : IDisposable
         Assert.Equal(0, _lv.Runs);
     }
 
-    /// <summary>The shipped AIXML must stay in the repository - the tool defaults to it.</summary>
-    [Fact]
-    public void Ships_its_helper_source()
-    {
-        var path = Res.FindRepoFile($"scripts/{RunTools.HelperAixmlFileName}");
-        Assert.NotNull(path);
-        var xml = File.ReadAllText(path!);
-        Assert.Contains("Ctrl Val.Get All", xml);
-        Assert.Contains("Ctrl Val.Set", xml);
-        Assert.Contains("Flatten To XML", xml);
-    }
-
     /// <summary>The week test of 2026-11-30: a library-private VI answered comCallFailed and nothing else.</summary>
     [Theory]
     [InlineData("LabVIEW: (Hex 0x56E) You attempted to open a VI Server reference to an out-of-scope VI.", true)]

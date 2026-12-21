@@ -32,8 +32,8 @@ internal sealed class PyLabviewTools
     [McpServerTool(Name = "pylv_status", ReadOnly = true, Title = "pylabview bundle status")]
     [Description("""
         Status, START HERE - the first call of every LabVIEW task. Needs NO running LabVIEW, no NI service and no Python installation. Reports the
-        bundled pylabview (directory, Python, pinned commit, name tables), the AIXML backend
-        default (`aixmlBackend`), `scriptsDirectory` (absolute path of the shipped helper scripts),
+        bundled pylabview (directory, Python, pinned commit, name tables), the AIXML composer
+        and reader (`aixmlBackend`: always pylabview), `scriptsDirectory` (absolute path of the shipped helper scripts),
         `serverVersion`, the running LabVIEWs and whether ActiveX may attach (`labview`),
         `labviewHealth` (DWarn events in NI's crash log of the LabVIEW ActiveX reaches - read it
         AFTER a failure, never as a gate; `lastCrash`: the newest Windows crash dump of LabVIEW,

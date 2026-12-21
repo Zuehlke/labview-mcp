@@ -37,8 +37,8 @@ internal sealed class ActionTools
             viPath, inputsJson, timeoutSeconds: timeoutSeconds, ct: ct, nativeValues: true, includeXml: false);
         if (JsonNode.Parse(run) is JsonObject answer)
         {
-            answer["ranAs"] = "lvai_run_vi_and_read_values over ActiveX - NI's RunVIAsTopLevel is " +
-                              "not reached, so values come back typed, not as strings";
+            answer["ranAs"] = "lvai_run_vi_and_read_values over ActiveX - values come back typed, " +
+                              "not as strings";
             return AixmlTools.WithBackend(Json.Document(answer), AixmlBackend.Current);
         }
         return run;

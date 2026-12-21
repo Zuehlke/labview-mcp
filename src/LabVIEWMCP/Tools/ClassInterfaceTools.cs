@@ -56,7 +56,7 @@ internal sealed class ClassInterfaceTools
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_class_interfaces", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var (plan, refusal) = Plan(classPath, addInterfaces, removeInterfaces);
             if (refusal is not null) return refusal;

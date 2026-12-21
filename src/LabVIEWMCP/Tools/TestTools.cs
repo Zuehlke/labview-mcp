@@ -463,7 +463,8 @@ internal sealed class TestTools
         //    LabVIEW's save dropped it - the project's top level, every time, measured 2026-09-25
         //    on four ATM suites - and a later listing then correctly treated it as placed by
         //    someone and left it there (docs/class-method-tooling.md D2).
-        if (!NotResolved(answer) && answer?["viExistsNow"]?.GetValue<bool>() is true)
+        var subjectRefused = NotResolved(answer, SubjectLeaf(subject.ViName));
+        if (!subjectRefused && answer?["viExistsNow"]?.GetValue<bool>() is true)
         {
             steps.Add(await ListInProjectAsync(project, testFolderName, [testViPath],
                                                timeoutSeconds, ct, reopen: false));
@@ -472,9 +473,9 @@ internal sealed class TestTools
         else
             steps.Add(await ReleaseProjectAsync(project, timeoutSeconds, ct));
 
-        if (NotResolved(answer))
-            return (null, "The subject was opened through its project and still did not resolve " +
-                          "as a Call target (Error 53 at conversion). Nothing was written.");
+        if (subjectRefused)
+            return (null, "The composer could not resolve the subject by file (near the test VI or " +
+                          "through projectPath). Nothing was written.");
 
         if (answer?["viExistsNow"]?.GetValue<bool>() is not true)
             return (Outcome(false, "generate", steps, total, testViPath, aixmlPath,
@@ -513,17 +514,36 @@ internal sealed class TestTools
         return route;
     }
 
-    /// <summary>The direct route's one reason to fall back after generating: the target never resolved.</summary>
-    // the subject did not resolve as a Call target: the composer refuses the document by name,
-    // "'<target>' is neither near the caller nor in the installation" (resolve.py). NI's route
-    // answered Error 53 with a `loadedSubVIs` list until 2026-12-21, and this test of it kept the
-    // placeholder fallback dead on the composer.
-    internal static bool NotResolved(JsonObject? generated) =>
+    /// <summary>
+    /// The direct route's one reason to fall back after generating: the SUBJECT never resolved. The
+    /// composer refuses the document by name, "'&lt;target&gt;' is neither near the caller nor in the
+    /// installation" (resolve.py); only a refused target that is the subject counts - a Caraya assert
+    /// or setup VI that did not resolve is an authoring fault the answer must show, which the
+    /// placeholder route would hide (second review, 2026-12-21). <paramref name="subjects"/> are
+    /// tokens a refused target must contain: the subject VI's file name, or `Class.lvclass`.
+    /// NI's route answered Error 53 with a `loadedSubVIs` list until 2026-12-21.
+    /// </summary>
+    internal static bool NotResolved(JsonObject? generated, params string[] subjects) =>
         generated?["failedAtStep"]?.GetValue<string>() == "convert" &&
-        // the whole answer: the refusal is in the convert step and in the outcome's message, and a
-        // compact answer may slim the step
-        generated.ToJsonString().Contains("neither near the caller nor in the installation",
-                                          StringComparison.Ordinal);
+        // every string of the answer: the refusal is in the convert step and in the outcome's
+        // message, and a compact answer may slim the step
+        Strings(generated).Any(text => RefusedTargets.Matches(text).Any(m =>
+            subjects.Any(s => s.Length > 0 &&
+                              m.Groups[1].Value.Contains(s, StringComparison.OrdinalIgnoreCase))));
+
+    private static readonly System.Text.RegularExpressions.Regex RefusedTargets =
+        new(@"'([^']+)' is neither near the caller nor in the installation");
+
+    private static IEnumerable<string> Strings(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => Strings(p.Value)),
+        JsonArray a => a.SelectMany(Strings),
+        JsonValue v when v.TryGetValue<string>(out var s) => [s],
+        _ => [],
+    };
+
+    /// <summary>The leaf of a subject's name: `Lib.lvlib:Foo.vi` and `Foo.vi` both give `Foo.vi`.</summary>
+    internal static string SubjectLeaf(string viName) => viName[(viName.LastIndexOf(':') + 1)..];
 
     [McpServerTool(Name = "lvai_generate_class_test", Destructive = false, OpenWorld = true,
                    Title = "Generate a Caraya round-trip test for a class's accessors")]
@@ -939,11 +959,11 @@ internal sealed class TestTools
             return null;
         }
 
-        if (NotResolved(answer))
+        if (NotResolved(answer, $"{className}.lvclass"))
         {
             await CloseAsync();
-            return (null, "The class was opened through its project and its accessors still did " +
-                          "not resolve as Call targets (Error 53 at conversion). Nothing was written.");
+            return (null, "The composer could not resolve the class's accessors by file (near the " +
+                          "test VI or through projectPath). Nothing was written.");
         }
         if (answer?["viExistsNow"]?.GetValue<bool>() is not true)
         {

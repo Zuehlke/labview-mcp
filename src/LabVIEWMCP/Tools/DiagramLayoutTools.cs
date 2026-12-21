@@ -62,8 +62,7 @@ internal sealed class DiagramLayoutTools
         [Description("After the save, give each fan of two or more constants into one node staggered wires of our own. Skipped on a VI with compiled code")] bool routeFans = true,
         [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_layout_diagram",
-            () => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, route: route)));
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(() => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, route: route)));
 
     internal const string RouteDescription =
         "Who writes the layout. Omitted (or \"auto\"): the FILE route, unless LabVIEW holds the VI in memory or " +
@@ -126,7 +125,7 @@ internal sealed class DiagramLayoutTools
         int answerWithinSeconds = 45,
         [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_layout_diagrams", () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(() =>
         {
             // every path is checked before anything is detached: a typo answers at once
             var targets = ResolveTargets(viPaths, out var refusal);

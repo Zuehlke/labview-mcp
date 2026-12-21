@@ -27,8 +27,8 @@ internal sealed class LabViewStateTools
     [McpServerTool(Name = "lvai_labview_state", ReadOnly = true,
                    Title = "LabVIEW from outside: processes, windows, dialogs, CPU")]
     [Description("""
-        Status: LabVIEW from OUTSIDE - makes NO LabVIEW call, so it answers while the service is
-        blocked. Lists LabVIEW processes (pid, start, path, whether this server
+        Status: LabVIEW from OUTSIDE - makes NO LabVIEW call, so it answers while LabVIEW is
+        blocked (a modal dialog, a hung call). Lists LabVIEW processes (pid, start, path, whether this server
         started one), the Nigel processes, the LVAutoSave folder and its file count, every LabVIEW
         window by kind, and one CPU sample.
         `unsaved` = window titles with `*` (labview-mcp scratch VIs marked `labviewMcpScratch`).
@@ -127,7 +127,7 @@ internal sealed class LabViewStateTools
         [Description("With context project or all: the .lvproj that must be the ACTIVE one. Another active project is refused, nothing is opened.")] string? projectPath = null,
         [Description("Local budget in seconds, per instance")] int timeoutSeconds = 60,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_vis_in_memory", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
             {
                 var asked = (context ?? Contexts.All).Trim().ToLowerInvariant();
                 if (!Contexts.Known.Contains(asked))
@@ -271,11 +271,13 @@ internal sealed class LabViewStateTools
         }
 
         var lines = GraftTools.StringArray(values, "lines");
-        // Both helper folders: a VI from either cache is ours, whichever backend left it in memory.
-        string[] helperFolders = [Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers"), ComposedHelpers.Root];
+        // The composed-helper cache: a VI from it is ours. NI's route kept its own folder
+        // (%TEMP%\LabVIEWMCP\helpers) until its removal on 2026-12-21; nothing writes there now.
         var helperNames = VisInMemory.HelperNames(
             Directory.EnumerateFiles(scripts!, "*.xml"),
-            helperFolders.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*.vi", SearchOption.AllDirectories)));
+            Directory.Exists(ComposedHelpers.Root)
+                ? Directory.EnumerateFiles(ComposedHelpers.Root, "*.vi", SearchOption.AllDirectories)
+                : []);
         // The running LabVIEW's own folder: what lies under it is the installation, not the user's.
         var installationRoot = LabViewState.Take(Win32LabViewMachine.Instance).Single?.Path is { } exe
             ? Path.GetDirectoryName(exe) : null;

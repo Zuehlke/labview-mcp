@@ -41,7 +41,7 @@ internal sealed class VITesterTools
         [Description("Absolute path to the test case .lvclass (or a TestSuite) to run")] string testPath,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_run_vitester_tests", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!ClassTools.ExistsOrInsideLlb(testPath))
                 return Json.Error("badArguments", $"No test case at '{testPath}'.", new { testPath });

@@ -49,14 +49,9 @@ internal static class AixmlBackend
     /// <summary>The tool a client called, for the answers that differ between a client call and an inner one.</summary>
     public static readonly AsyncLocal<string?> ClientTool = new();
 
-    /// <summary>Always pylabview; kept so the callers that asked need no change of their own.</summary>
-    public static string InEffect => PyLabview;
-
     public static string HelperFolder() => ComposedHelpers.Folder;
 
     public static string ExportName() => "the reader's export of the saved file (vi2aixml.py, not NI's converter)";
-
-    public static Choice ServerDefault() => Current;
 
     /// <summary>
     /// A start-up note for a flag or variable that still names a backend: null when it names

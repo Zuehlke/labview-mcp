@@ -63,7 +63,7 @@ internal sealed class DqmhTemplateTools
         string relativeSavePath = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_create_module_template", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(libraryPath))
                 return Json.Error("badArguments", "libraryPath is required.");

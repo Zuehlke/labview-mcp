@@ -8,9 +8,9 @@ namespace LabVIEWMcp.Tools;
 /// <summary>
 /// Generating a VI whose Event Structure is actually REGISTERED, in one call: the pylabview
 /// composer writes the registrations, the dynamic event wire and a user event's payload itself.
-/// <see cref="DataFieldNote"/> and <see cref="RunScriptAsync"/> stay from the route that
-/// restored the registrations after NI's converter (docs/labview-vit-templates.md has its
-/// measurements); the second is shared with the scripts other tools run.
+/// <see cref="RunScriptAsync"/> stays from the route that restored the registrations after NI's
+/// converter (docs/labview-vit-templates.md has its measurements), shared with the scripts other
+/// tools run.
 /// </summary>
 [McpServerToolType]
 internal sealed class EventStructureTools
@@ -48,79 +48,6 @@ internal sealed class EventStructureTools
     }
 
     // ---------------------------------------------------------------- plumbing
-
-    /// <summary>
-    /// What the conversion threw away from the Event Data Nodes, named per frame.
-    ///
-    /// THIS USED TO BE ONE BLANKET SENTENCE ENDING "so a frame needing `NewVal` must read the
-    /// control's terminal instead", and that advice HAS NO REFERENT FOR A USER EVENT - the payload
-    /// has no front-panel terminal to read. Measured 2026-09-11: following it produced a generated
-    /// producer/consumer whose user-event frame took its data out of front-panel Local Variables,
-    /// which is not the same value - a local reads whatever the panel holds at that instant, not
-    /// what the event carried - and the user corrected it by hand. So the note is split by kind
-    /// now, and it names the frames instead of leaving the reader to find them.
-    ///
-    /// AND IT IS ON EVERY OUTCOME, NOT ONLY THE SUCCESS ONE. It was on the success note alone for
-    /// about an hour on 2026-09-11, which served it on the path a user-event document never takes:
-    /// such a document ends at the verify step by design, pointing at
-    /// <c>lvai_wire_dynamic_events</c>. Measured on the user's own producer/consumer - the
-    /// per-frame fields were right there in the answer and the sentence explaining them was not.
-    /// Same shape as an embedded document nothing serves.
-    ///
-    /// <param name="afterWiringWillStillBeBad">Set on the user-event outcome, whose note ends by
-    /// sending the reader to <c>lvai_wire_dynamic_events</c>. When a wired field was dropped that
-    /// call will NOT make the VI executable, and saying so here is the difference between one
-    /// more call and a hunt through a diagram. Measured end to end 2026-09-11: wire + finish left
-    /// `execState 0`, because the Bundle By Name those wires fed requires every element input.</param>
-    /// Empty when the document asked only for the common three, which is the usual case.
-    /// </summary>
-    internal static string DataFieldNote(EventFrames.Reading reading, bool afterWiringWillStillBeBad)
-    {
-        if (reading.DataFieldLosses.Count == 0)
-            return "";
-
-        var lines = reading.DataFieldLosses.Select(loss =>
-        {
-            var frame = reading.Frames.FirstOrDefault(f => f.Index == loss.FrameIndex);
-            var what = frame?.UserEvent is { } ue ? $"user event <{ue}>"
-                     : frame?.Control is { } control ? $"'{control}'"
-                     : $"frame {loss.FrameIndex}";
-            var wired = loss.Wired.Length == 0
-                ? ""
-                : $", and the wire(s) from {string.Join(", ", loss.Wired)} went with them";
-            return $"frame {loss.FrameIndex} ({what}): {string.Join(", ", loss.Dropped)}{wired}";
-        });
-
-        var anyUserEvent = reading.DataFieldLosses.Any(loss =>
-            reading.Frames.FirstOrDefault(f => f.Index == loss.FrameIndex)?.UserEvent is not null);
-
-        var anyWireLost = reading.DataFieldLosses.Any(loss => loss.Wired.Length > 0);
-
-        return "THE EVENT DATA NODE'S FIELD SELECTION WAS DISCARDED, and this is the only place " +
-               "that says so - " + string.Join("; ", lines) + ". " +
-               (afterWiringWillStillBeBad && anyWireLost
-                   ? "SO THE NEXT CALL WILL NOT MAKE THIS VI EXECUTABLE: the wire is only half of " +
-                     "what is missing. Measured end to end - wire plus finish left execState 0, " +
-                     "because the node those wires fed requires every input it shows. Expect " +
-                     "eBad again and fix the fields, rather than reading it as the wiring having " +
-                     "failed. "
-                   : "") +
-               "AIXML expresses the selection (LabVIEW's own export writes exactly that " +
-               "attribute); ConvertAIXMLToVI drops it, because at conversion time the frame " +
-               "carries no registration yet and only Source, Type and Time exist. A wire " +
-               "authored from a dropped terminal is dropped WITH it, silently, so the consumer's " +
-               "input is now unwired. " +
-               (anyUserEvent
-                   ? "For the user-event frame(s) there is no substitute to reach for: the " +
-                     "payload arrives only through this node, so growing it and drawing those " +
-                     "wires stays an IDE gesture. Do NOT read a front-panel Local Variable " +
-                     "instead - it holds whatever the panel has at that instant rather than what " +
-                     "the event carried, which is a different value that looks right. "
-                   : "") +
-               "For a front-panel event, read the control's own TERMINAL inside its frame, which " +
-               "is what NI's templates do. docs/labview-vit-templates.md has the measurements, " +
-               "including why the heap route was tried and withdrawn. ";
-    }
 
     /// <summary>Run one helper script over a bundle. Internal because
     /// <see cref="WireEventTools"/> drives the same scripts for the step that can only

@@ -136,8 +136,7 @@ public class DqmhBackendTests
     public async Task The_whole_body_runs_and_pylabview_is_named_in_the_answer()
     {
         var ran = false;
-        var answer = JsonNode.Parse(await DqmhTools.WithBackendAsync("lvai_dqmh_new_event",
-            async () => { await Task.Yield(); ran = true; return """{"ok":true}"""; }))!;
+        var answer = JsonNode.Parse(await DqmhTools.WithBackendAsync(async () => { await Task.Yield(); ran = true; return """{"ok":true}"""; }))!;
 
         Assert.True(ran);
         Assert.True((bool?)answer["ok"]);

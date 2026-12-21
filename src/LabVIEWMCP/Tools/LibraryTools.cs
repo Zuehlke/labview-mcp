@@ -118,7 +118,7 @@ internal sealed class LibraryTools
             """)]
         bool listCallersOnly = false,
         [Description(AddRouteDescription)] string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_add_to_library", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (!File.Exists(libraryPath))
@@ -908,7 +908,7 @@ internal sealed class LibraryTools
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description(RemoveRouteDescription)] string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_remove_from_library", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             var library = Path.GetFullPath(libraryPath);

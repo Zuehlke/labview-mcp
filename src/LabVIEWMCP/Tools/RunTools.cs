@@ -19,19 +19,6 @@ namespace LabVIEWMcp.Tools;
 [McpServerToolType]
 internal sealed class RunTools
 {
-    /// <summary>
-    /// Name of the helper's AIXML source inside the scripts folder.
-    /// THE TYPED ONE IS THE DEFAULT since 2026-09-16. Its predecessor wired the incoming string
-    /// straight into Ctrl Val.Set, whose Value terminal is a Variant, so only a STRING control
-    /// could be set - and five separate agents each worked around that by generating throwaway
-    /// copies of the VI under test with the values baked into the control defaults. The typed
-    /// helper asks each control what it is (Class Name: String, Path, Digital, Boolean) and
-    /// converts before setting. Measured on one control of each type: path, DBL, I32 and boolean
-    /// all set correctly, the I32 from a DBL variant, which is why numerics need one case rather
-    /// than one per representation.
-    /// </summary>
-    internal const string HelperAixmlFileName = "lvai_run_and_read_typed.xml";
-
     [McpServerTool(Name = "lvai_run_vi_and_read_values", Destructive = true, OpenWorld = true,
                    Title = "Run a VI and read every control and indicator value back")]
     [Description("""
@@ -173,7 +160,7 @@ internal sealed class RunTools
         bool nativeValues = false, bool includeXml = true,
         IReadOnlyList<KeyValuePair<string, string>>? shownSignals = null)
     {
-        if (DefaultHelperAixmlPath(timed: true) is not { } aixml || !File.Exists(aixml))
+        if (DefaultHelperAixmlPath() is not { } aixml || !File.Exists(aixml))
             return Json.Error("helperMissing",
                 $"{TimedHelperAixmlFileName} is not in the scripts folder next to the exe.", new { viPath = target });
         string helper;
@@ -224,7 +211,7 @@ internal sealed class RunTools
         var errorXml = run.Outputs.GetValueOrDefault("error xml");
         var values = LvValuesXml.Parse(valuesXml);
         var rawHelperCode = HelperErrorCode(errorXml);
-        var endedOnItsOwn = TargetEndedBeforeAbort(true, rawHelperCode, errorXml);
+        var endedOnItsOwn = TargetEndedBeforeAbort(rawHelperCode, errorXml);
         var helperCode = endedOnItsOwn ? 0 : rawHelperCode;
         var signalErrorXml = run.Outputs.GetValueOrDefault("signal error xml");
         var signalsAnswer = SignalsAnswer(shownSignals ?? signals, signalGapMs, signalErrorXml);
@@ -760,9 +747,9 @@ internal sealed class RunTools
     /// <summary>The timed helper's count of latched Booleans it has focused for a key press.</summary>
     internal const string KeyPressesIndicatorName = "key presses";
 
-    private static string? DefaultHelperAixmlPath(bool timed = false) =>
+    private static string? DefaultHelperAixmlPath() =>
         StatusTools.ScriptsDirectory() is { } scripts
-            ? Path.Combine(scripts, timed ? TimedHelperAixmlFileName : HelperAixmlFileName)
+            ? Path.Combine(scripts, TimedHelperAixmlFileName)
             : null;
 
     /// <summary>
@@ -778,8 +765,8 @@ internal sealed class RunTools
     /// Whether a timed run's helper error is only its Abort VI finding the target already stopped:
     /// Error 1000 ("not in a state compatible with this operation") at Abort. Measured 2026-10-02.
     /// </summary>
-    internal static bool TargetEndedBeforeAbort(bool timed, int? helperCode, string? errorXml) =>
-        timed && helperCode == 1000 && (errorXml ?? "").Contains("Abort", StringComparison.OrdinalIgnoreCase);
+    internal static bool TargetEndedBeforeAbort(int? helperCode, string? errorXml) =>
+        helperCode == 1000 && (errorXml ?? "").Contains("Abort", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The text a helper put after `&lt;ERR&gt;` in its error's source - what Error Cluster From

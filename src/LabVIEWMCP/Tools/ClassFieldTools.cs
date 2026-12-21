@@ -83,7 +83,7 @@ internal sealed class ClassFieldTools
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_add_class_field", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // EVERY CHECK BELOW RUNS BEFORE LABVIEW. This changes a class's private data under
             // however many members it already has, and there is no undo for a half-applied one.

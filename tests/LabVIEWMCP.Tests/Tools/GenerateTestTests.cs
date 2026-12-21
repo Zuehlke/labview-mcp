@@ -104,13 +104,23 @@ public sealed class GenerateTestTests
                     }),
             };
 
-        Assert.True(TestTools.NotResolved(Answer("convert", notFound)));
-        // another refusal, or a failure at another step, is NOT a fallback: the placeholder route
-        // would fail the same way or worse, and the answer has to say so
-        Assert.False(TestTools.NotResolved(Answer("convert", "Node 'Frobnicate' has no part")));
-        Assert.False(TestTools.NotResolved(Answer("connectorPane", notFound)));
-        Assert.False(TestTools.NotResolved(Answer(null, notFound)));
-        Assert.False(TestTools.NotResolved(null));
+        const string subject = "Celsius To Fahrenheit.vi";
+        Assert.True(TestTools.NotResolved(Answer("convert", notFound), subject));
+        Assert.True(TestTools.NotResolved(Answer("convert", notFound),
+                                          TestTools.SubjectLeaf("Units.lvlib:Celsius To Fahrenheit.vi")));
+        // another refusal, a refused target that is NOT the subject (an assert, a setup VI), or a
+        // failure at another step, is NOT a fallback: the placeholder route would hide an authoring
+        // fault, and the answer has to say so
+        Assert.False(TestTools.NotResolved(Answer("convert", "Node 'Frobnicate' has no part"), subject));
+        Assert.False(TestTools.NotResolved(Answer("convert",
+            "Call 4300: 'Assert Equall.vi' is neither near the caller nor in the installation"), subject));
+        Assert.False(TestTools.NotResolved(Answer("connectorPane", notFound), subject));
+        Assert.False(TestTools.NotResolved(Answer(null, notFound), subject));
+        Assert.False(TestTools.NotResolved(null, subject));
+        // a class's member, by its class
+        Assert.True(TestTools.NotResolved(Answer("convert",
+            "Call 4210: 'Counter.lvclass:Read Count.vi' is neither near the caller nor in the installation"),
+            "Counter.lvclass"));
     }
 
     // ------------------------------------------------------------------ the diagram

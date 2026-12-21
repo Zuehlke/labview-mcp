@@ -66,7 +66,7 @@ internal sealed class LUnitTools
         Test: finish authored AIXML into LUnit - or JKI VI Tester, with classTerminalNames
         "TestCase in|TestCase out" - test METHODS of a test case class - convert, 4815
         pane, retype the class terminals, class membership, verify - many in one call. MUTATING.
-        Use this, not lvai_generate_vi: validation refuses the `path` stand-ins this route needs.
+        Use this, not lvai_generate_vi: a `path` stand-in leaves the method broken until this tool retypes it.
         AUTHOR the method with `path` stand-ins `<TestClassName> In` / `<TestClassName> Out` at
         conIdx 11 and 3, `error in (no error)` at 8, `error out` at 0; assert with e.g.
         target="Test Case.lvclass\3APass If Equal.vim" (its input is `LUnit Test Case In`).
@@ -111,7 +111,7 @@ internal sealed class LUnitTools
         bool cleanUpDiagram = true,
         [Description(ComposerSearch.SearchDirsDescription + " projectPath's folders are searched as well.")]
         string? searchDirs = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_lunit_add_test_method", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // THE PROJECT'S FOLDERS ARE SEARCHED FOR CALL TARGETS: a test method in tests\drv            // calling `drv.lvlib:Initialize.vi` from src\drv\ was refused for every method, "no
             // drv.lvlib in the installation or near the caller", with the library loaded and
@@ -608,7 +608,7 @@ internal sealed class LUnitTools
         lvai_swap_subvis, ready to paste. MUTATING (writes .xml, may install socket VIs in user.lib).
         Fields, types and sockets are derived from the class's accessors; YOU supply one
         NON-DEFAULT, distinct value per field, or a Write that stores nothing would pass.
-        A `timestamp` field gets no round trip (AIXML discards its literal) and is named under
+        A `timestamp` field gets no round trip (NI's removed converter discarded its literal) and is named under
         `roundTripsSkipped`; the other two tests still cover it.
         It does not create the test class, add, swap or run. Order: lvai_create_class -> RESTART
         LabVIEW -> this -> the .lvproj entry -> lvai_lunit_add_test_method -> lvai_swap_subvis (all
@@ -630,7 +630,7 @@ internal sealed class LUnitTools
         string? testMethodDirectory = null,
         [Description("Local budget in seconds, per placeholder")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_lunit_scaffold_class_tests", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(classPath))
                 return Json.Error("badArguments", $"No file at classPath '{classPath}'.");
@@ -840,7 +840,8 @@ internal sealed class LUnitTools
                 ["independenceSkipped"] = independenceSkipped
                     ? "'" + subject + "' has one private data field, so there is no OTHER Write that "
                       + "could disturb it and an independence test would assert what the round trip "
-                      + "already does - or, when the field's literal cannot survive the conversion, "
+                      + "already does - or, for a type the scaffold skips (NI's removed converter "
+                      + "discarded its literal), "
                       + "assert nothing at all. No file was written for it."
                     : null,
                 ["roundTripsSkipped"] = new JsonArray([.. vacuous.Select(f => (JsonNode)new JsonObject
@@ -878,9 +879,9 @@ internal sealed class LUnitTools
                     (vacuous.Count > 0
                         ? "NO round trip was written for " +
                           string.Join(", ", vacuous.Select(f => $"'{f.Name}'")) +
-                          " - see `roundTripsSkipped`: that type cannot carry a literal through the "
-                          + "conversion at all, so the test would have compared empty with empty and "
-                          + "passed. "
+                          " - see `roundTripsSkipped`: NI's converter (removed 2026-12-21) discarded "
+                          + "a non-empty literal of that type, so the test compared empty with empty "
+                          + "and passed; the scaffold still skips the type. "
                         : "") +
                     "Next: pass " +
                     "`methodsJson` to lvai_lunit_add_test_method with this test class and the " +
@@ -971,7 +972,7 @@ internal sealed class LUnitTools
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_run_lunit_tests", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(testPath))
                 return Json.Error("badArguments", $"No file at testPath '{testPath}'.");

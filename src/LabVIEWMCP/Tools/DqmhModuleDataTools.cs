@@ -45,7 +45,7 @@ internal sealed class DqmhModuleDataTools
         [Description("Report what would be added and change nothing")] bool dryRun = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_add_module_data", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             var (fields, refusal) = ParseFields(fieldsJson);
             if (refusal is not null) return Json.Error("badArguments", refusal);

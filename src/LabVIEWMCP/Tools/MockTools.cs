@@ -86,7 +86,7 @@ internal sealed class MockTools
         [Description("Local budget in seconds - LMock costs about 31 s on a cold session")]
         int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_generate_mock_class", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (Precheck(interfacePath, destinationPath, overwrite) is { } refusal) return refusal;
 

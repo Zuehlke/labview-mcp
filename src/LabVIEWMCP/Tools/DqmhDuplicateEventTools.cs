@@ -50,7 +50,7 @@ internal sealed class DqmhDuplicateEventTools
         [Description("Description of the copy; empty copies the source event's own")] string description = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_duplicate_event", () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(() =>
             DqmhTools.Routed(() => DuplicateAsync(moduleName, eventName, newEventName,
                 destinationModuleName, roundTripBroadcastName, description, timeoutSeconds, ct))));
 

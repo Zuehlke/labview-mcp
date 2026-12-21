@@ -95,7 +95,7 @@ internal sealed class ClassMembershipTools
         [Description("Local budget in seconds, per LabVIEW step")] int timeoutSeconds = 180,
         [Description(AddRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_add_to_class", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             // the unlisted callers are a refusal on LabVIEW's route only: the file route rewrites them

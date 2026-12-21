@@ -104,7 +104,7 @@ internal sealed class TypedefCreateTools
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(TypedefRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_typedef", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();

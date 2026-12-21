@@ -79,7 +79,7 @@ internal sealed class AfOverrideTools
         string? newViPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_override", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var (plan, refusal) = PlanCreate(classPath, parentMethod, newViPath);
             if (refusal is not null) return refusal;
@@ -506,7 +506,7 @@ internal sealed class AfOverrideTools
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_af_add_hook", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (AfOverrides.ParseShape(shape) is not { } parsed)
                 return Json.Error("badArguments",
@@ -715,7 +715,7 @@ internal sealed class AfOverrideTools
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_af_remove_hook", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var (target, targetError) = Target(overridePath, classPath);
             if (targetError is not null) return targetError;

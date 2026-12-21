@@ -1347,30 +1347,34 @@ was two controls: the static interface member returned its constant, and a wizar
 clean, so the owning libraries were not blocked. Running the skipped `lvai_validate_aixml` on the
 author's own source then named the fault **in 75 ms**.
 
-So the validator's strictness is a property of ONE case, not a reason to never call it. The tool now
-validates each method's AIXML and **classifies** the verdict:
+So the validator's strictness is a property of ONE case, not a reason to never call it. Since NI's
+validator was removed (2026-12-21) the tool puts each method's AIXML through the COMPOSER first and
+STOPS on any verdict but `clean`:
 
 | verdict | what happens |
 |---|---|
-| `clean` | convert, as before |
-| `validatorFailed` — NI's validator failed inside its own `Get Errors` call | convert anyway; nothing checked the wiring, so read the method with `lvai_exec_state` |
-| `classWireStrictness` — the message names a `.lvclass`, `UDClassInst` or `LabVIEW Object`, outside its `occurred at` call chain | convert anyway; this is what the tool is for |
-| `realFault` — anything else | **STOP**, with the validator's message and the AIXML path |
+| `clean` | the composer builds the AIXML; convert. The composer does NOT type-check wiring, so read the method with `lvai_exec_state` |
+| `composerRefused` — the composer cannot build the document (its `UNSUPPORTED` line) | **STOP**: nothing of this member is converted, the class entry is left as it was |
+| `realFault` — any other non-zero answer | **STOP**, with the message |
+
+History - while NI's validator ran, its refusals were CLASSIFIED: `validatorFailed` (NI's validator
+failed inside its own `Get Errors` call) and `classWireStrictness` (the message named a `.lvclass`,
+`UDClassInst` or `LabVIEW Object` outside its `occurred at` call chain) converted anyway, and only
+`realFault`, anything else, stopped. Both classifications went with the validator on 2026-12-21.
 
 **The call chain does not count, measured 2026-10-17 on a grpc build.** The validator answered
 `Error 1018 occurred at Invoke Node in LV AI gRPC Service.lvlibp:...ValidateAIXML.vi->...LVAI.lvclass:Start Sync.vi ... Method Name: Get Errors`.
 The `.lvclass` was NI's own service class in the call chain, and the classifier took it for a class
 wire. Nothing in the message was about the document, and the convert wrote a correct, executable
-method. It is `validatorFailed` now, and a class named only in the `occurred at` line is not a
-class-wire complaint.
+method. It was `validatorFailed` from then on, and a class named only in the `occurred at` line was
+not a class-wire complaint.
 
-The classifier is deliberately conservative: an unrecognised message counts as a real fault, because
-waving one through is the failure being fixed. `validateFirst: false` restores the old behaviour for
-a caller who finds the classifier wrong — and finding that is worth reporting, since the fix is to
-add the message to the list.
+The classifier was deliberately conservative: an unrecognised message counted as a real fault,
+because waving one through was the failure being fixed. `validateFirst: false` skips the step
+altogether.
 
-The step appears in each method's `steps` as `preValidate` with its `verdict`, so a class-wire
-refusal is visible rather than silently tolerated.
+The step appears in each method's `steps` as `preValidate` with its `verdict`, so a refusal is
+visible rather than silently tolerated.
 
 ### Re-running over an existing member left it WORSE than before the call
 

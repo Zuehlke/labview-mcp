@@ -80,14 +80,14 @@ public class ReaderPrewarmTests : IDisposable
         var marker = Path.Combine(_tree, "reader-prewarm.json");
         IReadOnlyList<string> roots = [install];
 
-        var cold = ReaderPrewarm.Measure([.. targets, outside], readerCounts: false, marker, roots);
+        var cold = ReaderPrewarm.Measure([.. targets, outside], marker, roots);
         Assert.Equal(("cold", 3, 0, 3), (cold.State, cold.Targets, cold.Cached, cold.Missing));
 
         var niExport = Path.Combine(_tree, "ni.xml");
         File.WriteAllText(niExport, "<VI _name=\"A.vi\"/>");
         Assert.True(AixmlExportStore.Save(targets[0], niExport, roots));
 
-        var partial = ReaderPrewarm.Measure(targets, readerCounts: false, marker, roots);
+        var partial = ReaderPrewarm.Measure(targets, marker, roots);
         Assert.Equal(("partial", 1, 1, 0, 2, 33), (partial.State, partial.Cached, partial.FromNi,
                                                    partial.FromReader, partial.Missing, partial.Percent));
 
@@ -96,17 +96,17 @@ public class ReaderPrewarmTests : IDisposable
         {
             File.WriteAllText(marker, JsonSerializer.Serialize(
                 new ReaderPrewarm.Marker(1, stamp, [targets[1]], "2026-11-07T00:00:00Z")));
-            var known = ReaderPrewarm.Measure(targets, readerCounts: true, marker, roots);
+            var known = ReaderPrewarm.Measure(targets, marker, roots);
             Assert.Equal((1, 1, 66), (known.Unreadable, known.Missing, known.Percent));
 
             // ... but one recorded by other reader code is: the new reader may read it
             File.WriteAllText(marker, JsonSerializer.Serialize(
                 new ReaderPrewarm.Marker(1, "OTHERSTAMP", [targets[1]], null)));
-            Assert.Equal(2, ReaderPrewarm.Measure(targets, readerCounts: true, marker, roots).Missing);
+            Assert.Equal(2, ReaderPrewarm.Measure(targets, marker, roots).Missing);
         }
 
         foreach (var t in targets.Skip(1)) Assert.True(AixmlExportStore.Save(t, niExport, roots));
-        var warm = ReaderPrewarm.Measure(targets, readerCounts: false, marker, roots);
+        var warm = ReaderPrewarm.Measure(targets, marker, roots);
         Assert.Equal(("warm", 3, 0, 100), (warm.State, warm.Cached, warm.Missing, warm.Percent));
     }
 

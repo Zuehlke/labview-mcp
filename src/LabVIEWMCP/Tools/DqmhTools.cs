@@ -122,7 +122,7 @@ internal sealed class DqmhTools
             """)]
         string? eventsJson = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => WithBackendAsync("lvai_dqmh_new_event", async () =>
+        await Rpc.GuardAsync(() => WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(moduleName))
                 return Json.Error("badArguments", "moduleName is required.");
@@ -393,8 +393,8 @@ internal sealed class DqmhTools
     /// `Ctrl Val.Set` accepts a string variant on a STRING control only. Every dialog-route helper
     /// takes strings, so nothing showed it - until the headless event wrapper, with an enum, two
     /// booleans and two paths, answered with every value missing, which read as "the project holds
-    /// no DQMH module". `lvai_run_and_read_typed.vi` converts each value to the control's type,
-    /// and is what lvai_run_vi_and_read_values has used since 2026-09-16.
+    /// no DQMH module". The ActiveX route converts each value to the control's type (the typed
+    /// helper `lvai_run_and_read_typed.vi` did on NI's route until 2026-12-21).
     /// </summary>
     internal async Task<(IReadOnlyList<LvValuesXml.Value>? Values, string? HelperError)> RunDetailedAsync(
         string scripts, string helperName, Dictionary<string, string> inputs,
@@ -424,8 +424,8 @@ internal sealed class DqmhTools
     /// ActiveX server, every export read by our own reader. The plumbing is
     /// <see cref="BackendRoute"/>'s, shared with every other route tool.
     /// </summary>
-    internal static Task<string> WithBackendAsync(string tool, Func<Task<string>> body) =>
-        BackendRoute.WithBackendAsync(tool, body);
+    internal static Task<string> WithBackendAsync(Func<Task<string>> body) =>
+        BackendRoute.WithBackendAsync(body);
 
     internal static Task<string> Routed(Func<Task<string>> body) => BackendRoute.Routed(body);
 

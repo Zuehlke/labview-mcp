@@ -137,9 +137,9 @@ So when the VI has one, validate the **untouched** export before promising anyth
 `CANNOT PROCEED` if it does not come back. Roughly four in five of NI's own do not.
 
 **REGENERATE A VI WITH AN EVENT STRUCTURE THROUGH `lvai_generate_vi_with_events`, NOT
-`lvai_generate_vi`.** The plain one validates first, and `ValidateAIXML` refuses every static
-event frame; a bare `ConvertAIXMLToVI` writes the frames but leaves their registration behind, so
-each comes back with an EMPTY event selector or as a Timeout frame. That is how a field edit of
+`lvai_generate_vi`.** `lvai_generate_vi_with_events` registers every front-panel frame (NI's
+validator, removed 2026-12-21, refused static frames); a bare convert wrote the frames but left
+their registration behind, so each came back with an EMPTY event selector or as a Timeout frame. That is how a field edit of
 2026-10-02 shipped: this agent did not have the tool, and two frames came back empty and a user
 event frame came back as a Timeout. The tool registers every front-panel frame from the selectors
 in your AIXML. A frame on a DYNAMIC (user event) registration is wired back with
@@ -691,12 +691,12 @@ Both, before any write.
    `lvai_run_vi_as_top_level` with
    `{"VI Path": "<target .vi>", "Read Back Path": "<scratch>\\icon_before.png"}`.
 
-   **Judge it by the file, not by `errorCode`**: 91 is the known `RunVIAsTopLevel` read-back
-   artifact and appears on success. The icon was saved if `icon_before.png` exists and is 32x32.
+   **Judge it by the file, not by `errorCode`**: the icon was saved if `icon_before.png` exists
+   and is 32x32.
 
    **Opening and closing a VI *reference* releases the VI**, so this backup does not burn the
-   path for the regeneration in Phase 6 — unlike `lvai_open_file` and `RunVIAsTopLevel` against
-   the target itself, which leave it loaded.
+   path for the regeneration in Phase 6 — unlike `lvai_open_file` against the target itself,
+   which leaves it loaded.
 
 3. Look at `icon_before.png`. If it is blank or the stock LabVIEW default, the VI effectively
    had no icon and Phase 8 will make one. **When in doubt, restore** — putting the original back
@@ -893,10 +893,10 @@ which sets the inputs, runs the target and reads every control and indicator bac
 Server. For an edit that is usually the one you want: a regression check you cannot read is not
 a regression check.
 
-`errorCode: 91` from `lvai_run_vi_as_top_level` appears *after* a correct run whenever an output
-cannot be read back through a variant; only `string` indicators survive that path. **Never report
-success from an empty answer** — switch tools rather than making the VI write to a file, which
-was the old workaround and cost about eight minutes of hand-built harness per VI.
+`lvai_run_vi_as_top_level` runs through `lvai_run_vi_and_read_values` over ActiveX (`ranAs`);
+values come back typed. **Never report success from an empty answer** — never make the VI write
+to a file instead, which was the old workaround and cost about eight minutes of hand-built
+harness per VI.
 
 ### Phase 7b — Re-place the comments, IF they were placed before
 
@@ -985,7 +985,7 @@ generation session, plus a whole extra tool call, against 0 ms now. Reaching for
 means you are reading a stale copy of this file.
 
 Judge the result by the `verified` field and by looking at the read-back PNG — **not** by
-`errorCode`, which is 91 on success. If you regenerate again afterwards, the icon is gone again:
+`errorCode`. If you regenerate again afterwards, the icon is gone again:
 re-apply it.
 
 ### Phase 9 — Report
@@ -1030,7 +1030,8 @@ re-apply it.
 - **`lvai_convert_aixml_to_vi` over an existing path destroys the icon** (measured on two VIs);
   two back-to-back generations to the same path both succeed.
 - **A helper that opens and closes a VI *reference* releases the VI**, while `lvai_open_file`
-  and `RunVIAsTopLevel` leave it loaded — which is exactly the `Error 1357` distinction.
+  leaves it loaded (and NI's removed `RunVIAsTopLevel` did) — which is exactly the `Error 1357`
+  distinction.
 - **NI's `RunVIAsTopLevel` (removed 2026-12-21) returned `errorCode 91` on a successful run**
   whenever an output could not be read back; only `string` indicators survived that path.
 - **A generated diagram cannot build a cluster.** `Bundle By Name`'s cluster input never receives

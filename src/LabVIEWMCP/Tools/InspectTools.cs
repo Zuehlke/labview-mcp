@@ -27,7 +27,7 @@ internal sealed class InspectTools
         [Description("Truncate each message's infoJson to this many characters (0 = unlimited)")]
         int maxContentChars = 0,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_describe_vi", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("viNotFound", $"No file at '{viPath}'.", new { viPath });
@@ -169,7 +169,7 @@ internal sealed class InspectTools
         [Description("Max stream messages to collect")] int maxMessages = 10,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_describe_project", () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(() =>
             Task.FromResult(WithSaveVersion(DescribeProjectCore(projectPath, maxMessages),
                                             projectPath))));
 

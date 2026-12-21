@@ -96,8 +96,8 @@ internal sealed class AixmlTools
         {
             if (AixmlComposer.Locate(out var missing) is not { } setup)
                 return Json.Error("backendNotAvailable", missing);
-            // NEWLINE separated, deliberately not Rpc.SplitList. That helper also splits on commas
-            // and semicolons, and both are legal characters in a Windows path - a VI under
+            // NEWLINE separated, deliberately not on commas or semicolons as well (the removed
+            // Rpc.SplitList did): both are legal characters in a Windows path - a VI under
             // `C:\Data\Rev 2, final\` would arrive as two nonexistent paths and be reported as two
             // failures. A line break cannot occur in a path: Path.GetInvalidFileNameChars covers
             // the control characters.
@@ -408,7 +408,7 @@ internal sealed class AixmlTools
         if (fatal.Count == 0) return null;
         return Json.Error("propertyNameWouldCrashLabview",
             "Nothing was sent to LabVIEW: this document uses a property name with its category "
-            + "dropped, and that was measured KILLING LabVIEW inside ConvertAIXMLToVI. Each finding "
+            + "dropped, and that was measured KILLING LabVIEW inside NI's ConvertAIXMLToVI (removed 2026-12-21). Each finding "
             + "names the full property. lvai_check_aixml with fix: true writes the full names into "
             + "the file (fields and terminal names), and lvai_generate_vi repairs it by itself; "
             + "allowUnknownPropertyNames: true sends the document anyway.",
@@ -806,7 +806,7 @@ internal sealed class AixmlTools
         string viPath, string aixmlPath, bool returnContent, int maxContentChars, int timeoutSeconds,
         bool refresh, IReadOnlyList<string>? roots, CancellationToken ct = default) =>
         ReadWithComposerAsync(viPath, aixmlPath, returnContent, maxContentChars, timeoutSeconds,
-                              AixmlBackend.ServerDefault(), ct, refresh, roots);
+                              AixmlBackend.Current, ct, refresh, roots);
 
     private static async Task<string> ReadWithComposerAsync(
         string viPath, string aixmlPath, bool returnContent, int maxContentChars, int timeoutSeconds,

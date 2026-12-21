@@ -62,7 +62,7 @@ internal sealed class ClassFieldEditTools
         [Description(RemoveRouteDescription)] string? route = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_remove_class_field", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (Precheck(lvclassPath, projectPath) is { } refusal) return refusal;
@@ -270,7 +270,7 @@ internal sealed class ClassFieldEditTools
         bool renameAccessors = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_rename_class_field", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (Precheck(lvclassPath, projectPath) is { } refusal) return refusal;
             var classPath = Path.GetFullPath(lvclassPath);

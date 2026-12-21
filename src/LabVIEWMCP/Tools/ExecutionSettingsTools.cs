@@ -78,7 +78,7 @@ internal sealed class ExecutionSettingsTools
         bool closeProject = true,
         [Description("Local budget in seconds, per step (default 120)")] int timeoutSeconds = 120,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_vi_execution", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");

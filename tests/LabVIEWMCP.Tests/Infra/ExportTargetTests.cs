@@ -46,11 +46,8 @@ public sealed class ExportTargetTests : IDisposable
     [InlineData(@"\\server.invalid\share\a.xml")]
     [InlineData("//server.invalid/share/a.xml")]
     [InlineData(@"\\?\UNC\server.invalid\share\a.xml")]
-    public void Another_machine_is_refused_without_being_asked(string path)
-    {
+    public void Another_machine_is_refused_without_being_asked(string path) =>
         Assert.Equal("exportTargetNotLocal", Res.Str(ExportTarget.AixmlRefusal(path)!, "errorKind"));
-        Assert.Equal("exportTargetNotLocal", Res.Str(ExportTarget.NewFileRefusal(path, "outputPath")!, "errorKind"));
-    }
 
     [Fact]
     public async Task The_export_tool_keeps_a_file_that_is_no_export()

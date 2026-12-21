@@ -72,7 +72,7 @@ internal sealed class OwnerDescriptionTools
             the file and refuses a held owner (ownerInMemory); "labview" always goes through VI Server.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_class_description", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != FileRoute && route != LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"{FileRoute}\" or \"{LabViewRoute}\" (omit for the default).");

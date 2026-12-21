@@ -780,11 +780,11 @@ internal sealed class MethodTestTools
         steps.Add(TestTools.GenerateStepBeforeSeeds(Read(generated)));
         var answer = Read(generated) as JsonObject;
 
-        if (TestTools.NotResolved(answer))
+        if (TestTools.NotResolved(answer, $"{className}.lvclass"))
         {
             await CloseAsync();
-            return (null, "The class was opened through its project and its members still did " +
-                          "not resolve as Call targets (Error 53 at conversion). Nothing was written.");
+            return (null, "The composer could not resolve the class's members by file (near the " +
+                          "test VI or through projectPath). Nothing was written.");
         }
         if (answer?["viExistsNow"]?.GetValue<bool>() is not true)
         {

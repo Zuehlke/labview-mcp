@@ -116,7 +116,7 @@ internal sealed class IconTools
                         "keepOwnLayer re-applies only the class or library template and sets no pixels; " +
                         "iconImagePath and line1/line2/line3 set the VI's pixels and flatten its layers. " +
                         "Pass one or the other.");
-                return await BackendRoute.WithBackendAsync("lvai_set_vi_icon", () => new OwnerIconTools().ReapplyTemplateAsync(
+                return await BackendRoute.WithBackendAsync(() => new OwnerIconTools().ReapplyTemplateAsync(
                     viPath, ownerPath, readBackPath, timeoutSeconds, ct));
             }
             if (ownerPath is { Length: > 0 })

@@ -3,7 +3,8 @@
 The user's report of 2026-09-26: exiting LabVIEW after a day of builds raised **"Save changes?
 (Exit)" with 54 affected items**, every one an unsaved `LVMCP Validate <hash>.vi` except a single
 `LVMCP Convert <hash>.vi`. Those are the scratch `_name`s our tools hand to NI's `ValidateAIXML` and
-`ConvertAIXMLToVI` so that a refusal cannot burn a document's real name (`Infra/ValidationScratch.cs`).
+`ConvertAIXMLToVI` so that a refusal cannot burn a document's real name (`Infra/ValidationScratch.cs`,
+deleted with NI's gRPC service on 2026-12-21: the composer writes no scratch VI into LabVIEW).
 NI's generator keeps a VI of that name in memory, and nothing released them.
 
 ## 1. They cannot be closed afterwards - measured
@@ -46,7 +47,7 @@ them is NOT measured.
 
 ## 2. What was changed: ONE validation name instead of one per call
 
-`ValidationScratch` now hands every VALIDATION the fixed name `LVMCP Validate.vi`; a CONVERSION keeps
+`ValidationScratch` handed every VALIDATION the fixed name `LVMCP Validate.vi`; a CONVERSION keeps
 a unique `LVMCP Convert <hash>.vi`, because a failed convert is measured to burn its name for the
 next convert. Measured before the change, on one name:
 

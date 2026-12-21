@@ -69,29 +69,27 @@ internal sealed class StatusTools
     /// like evidence of appending and is not - the second reading is a different, fast-growing
     /// file. Count the `#Date:` headers instead. An agent drew exactly that wrong conclusion here.
     /// </summary>
-    internal static JsonObject Health(int? connectedPort = null, (int Pid, int Release)? target = null)
+    internal static JsonObject Health((int Pid, int Release)? target = null)
     {
-        var health = HealthFromLog(connectedPort, target);
+        var health = HealthFromLog(target);
         // WHAT WINDOWS RECORDED, beside what NI's log says: a crash in Windows code never reaches
         // NI's log, and its last DWarn then passes for the crash (WerCrashDumps, 2026-12-11).
         health["lastCrash"] = WerCrashDumps.LastCrash();
         return health;
     }
 
-    private static JsonObject HealthFromLog(int? connectedPort, (int Pid, int Release)? target)
+    private static JsonObject HealthFromLog((int Pid, int Release)? target)
     {
         var temp = Path.GetTempPath();
         // THE LabVIEW BEING TALKED TO, not the newest log. Measured 2026-10-14 with LabVIEW 2020 and
         // 2026 running together: the 2020 log was written last, so this reported 2020's log and
-        // 2020's age beside a gRPC service that belonged to 2026. The owner of the connected port
-        // is the instance this answer is about - the rule LabViewVersionStamp already uses. With
-        // no port (pylabview, or the service down) the caller names the instance: the newest
-        // running one, which ActiveX attaches to.
+        // 2020's age beside a gRPC service that belonged to 2026. So the caller names the instance:
+        // the newest running one, which ActiveX attaches to (the owner of NI's gRPC port until that
+        // service was removed, 2026-12-21). With none named, the newest log.
         var (pid, release) = target is { } named
             ? ((int?)named.Pid, (int?)(named.Release > 0 ? named.Release : null))
-            : ConnectedLabView(connectedPort);
+            : (null, null);
         var matchedTo = release is null ? null
-            : target is null ? $"LabVIEW {release} serving port {connectedPort} (pid {pid})"
             : $"LabVIEW {release} (pid {pid}), the newest running - the one ActiveX attaches to";
         string? log = null;
         try
@@ -338,21 +336,6 @@ internal sealed class StatusTools
             if (!line.Contains(benign, StringComparison.Ordinal)) return true;
         }
         return false;
-    }
-
-    /// <summary>
-    /// Seconds since the youngest LabVIEW process started, or <c>null</c> when that cannot be read.
-    /// </summary>
-    /// <summary>
-    /// The pid and release of the LabVIEW listening on <paramref name="port"/>, or nulls when the
-    /// port is unknown, its owner cannot be read, or the owner's folder names no release.
-    /// </summary>
-    private static (int? Pid, int? Release) ConnectedLabView(int? port)
-    {
-        // the port of NI's gRPC service named the connected LabVIEW until the service was removed
-        // (2026-12-21); no port names one any more
-        _ = port;
-        return (null, null);
     }
 
     /// <summary>

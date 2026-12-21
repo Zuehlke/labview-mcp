@@ -24,7 +24,8 @@ internal sealed class PaletteTools
         design - use it, OpenG/JKI dependencies included. No running LabVIEW needed; cached per process.
         A MISS IS NOT PROOF A CALL IS ILLEGAL: targets resolve BY NAME against the installation -
         a library member by its qualifier, a loose vi.lib/user.lib VI by bare name, an `.llb`
-        member either way. Project-local code does not resolve unless loaded. Settle a target with a
+        member either way. Project-local code resolves BY FILE - near the caller, or through
+        projectPath/searchDirs on the generating call. Settle a target with a
         throwaway lvai_validate_aixml. lvai_aixml_reference section 9.
         A HIT PRINTS THE CALL TARGET: qualified where the palette or a library names the owner
         (`NI_AALPro.lvlib:FFT.vi`), extension-less for NI Vision's .llb members (`IMAQ Create`).

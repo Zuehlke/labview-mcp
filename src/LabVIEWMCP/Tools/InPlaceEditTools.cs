@@ -97,7 +97,7 @@ internal sealed class InPlaceEditTools
         string? editsJson = null,
         [Description(RepresentationRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_representation", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (RepresentationRoute(route, out var badRoute) is null) return badRoute!;
             if (editsJson is { Length: > 0 })
@@ -685,7 +685,7 @@ internal sealed class InPlaceEditTools
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         [Description(ReplaceRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_replace_primitive", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (RepresentationRoute(route, out var badRoute) is null) return badRoute!;
             if (Target(viPath, [".vi", ".vit", ".vim"]) is { } bad) return bad;

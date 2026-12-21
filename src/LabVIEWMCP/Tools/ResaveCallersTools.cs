@@ -34,7 +34,7 @@ internal sealed class ResaveCallersTools
         [Description("The .lvproj whose listed VIs are searched - opened, then closed")] string projectPath,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_resave_callers", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             static JsonArray Array(IEnumerable<string> paths) => new([.. paths.Select(p => (JsonNode)p)]);
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)

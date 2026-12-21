@@ -82,7 +82,7 @@ internal sealed class ClassBindTools
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         [Description(BindRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_bind_class_fields", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (!File.Exists(lvclassPath))

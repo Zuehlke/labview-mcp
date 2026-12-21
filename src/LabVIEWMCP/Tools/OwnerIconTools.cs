@@ -124,7 +124,7 @@ internal sealed class OwnerIconTools
             goes through LabVIEW.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_set_owner_icon", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // ---------------------------------------------------------- the files, no LabVIEW
             if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
@@ -410,7 +410,7 @@ internal sealed class OwnerIconTools
             LabVIEW's Get VI Icon and Get Icon.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_read_icons", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != IconTools.FileRoute && route != IconTools.LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"{IconTools.FileRoute}\" (default) or \"{IconTools.LabViewRoute}\".");

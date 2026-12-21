@@ -567,10 +567,11 @@ internal static class AixmlCheck
     /// XML is malformed, and both this checker and <c>scripts/aixml_lint.py</c> answered clean.
     ///
     /// AND THE STEP BEFORE IT POINTS ELSEWHERE, which is what made it expensive: inside
-    /// <c>lvai_add_class_method</c> the preceding validate refusal is classified
-    /// <c>classWireStrictness</c> - the documented case where the validator is stricter than the
-    /// converter - and converted through on purpose. So the real fault surfaced one step later
-    /// wearing a parser's message, after a verdict had already said "this refusal is expected".
+    /// <c>lvai_add_class_method</c> the preceding validate refusal was classified
+    /// <c>classWireStrictness</c> - the documented case where NI's validator was stricter than the
+    /// converter - and converted through on purpose (history: that classification was removed with
+    /// NI's validator on 2026-12-21). So the real fault surfaced one step later wearing a parser's
+    /// message, after a verdict had already said "this refusal is expected".
     ///
     /// SCOPED TO <c>Indicator</c> UNTIL 2026-09-15, AND THE SCOPE WAS WRONG. The failing documents
     /// happened to carry a <c>value</c> on every Control, so this said the Control case was
@@ -655,7 +656,7 @@ internal static class AixmlCheck
             if (TunnelId.IsMatch(id)) continue;
             findings.Add(new Finding(Severity.Error, "tunnelIdNotDirection",
                 $"Tunnel _id=\"{id}\": a tunnel's _id must be In<n> (input) or Out<n> (output), n from 1 - " +
-                "the prefix IS the direction. NI's schema refuses anything else (Error -2628), and the " +
+                "the prefix IS the direction. NI's schema refused anything else (Error -2628), and the " +
                 "pylabview composer refuses it by name.",
                 (string?)tunnel.Attribute("uid")));
         }
@@ -952,8 +953,8 @@ internal static class AixmlCheck
             findings.Add(new Finding(Severity.Warning, "enumValueIsALabel",
                 match >= 0
                     ? $"\"{name}\" has value=\"{value}\", which is the LABEL of item {match}, not "
-                      + $"an index. LabVIEW discards it and writes 0 - measured, with errorCode 0 "
-                      + $"from ValidateAIXML. Write value=\"{match}\"."
+                      + $"an index. LabVIEW discards it and writes 0 (measured on NI's converter, "
+                      + $"removed 2026-12-21). Write value=\"{match}\"."
                     : $"\"{name}\" has value=\"{value}\", which is neither an index nor one of its "
                       + $"item labels ({string.Join(", ", labels)}). LabVIEW writes 0. Not repaired "
                       + "here: nothing says which item was meant.", uid));
@@ -1210,9 +1211,10 @@ internal static class AixmlCheck
             findings.Add(new Finding(Severity.Warning, "webBrowserReferenceNotAuthorable",
                 $"This {{LV.WebBrowser}} {node.Attribute("_name")?.Value ?? "node"} is bound to a "
                 + $"front-panel control through {bound}, and AIXML cannot create a Web Browser control "
-                + "- it writes one as a STRING, so the node is bound to a string. Measured: "
-                + "ValidateAIXML answers `Invalid method`, and ConvertAIXMLToVI writes an eBad VI with "
-                + "the node retyped to {LV.String}; NI's own export of a Web Browser example does the "
+                + "- it writes one as a STRING, so the node is bound to a string. Measured (NI's "
+                + "converter, removed 2026-12-21): ValidateAIXML answered `Invalid method`, and "
+                + "ConvertAIXMLToVI wrote an eBad VI with the node retyped to {LV.String}; NI's own "
+                + "export of a Web Browser example does the "
                 + "same. The route that works: author a refnum STAND-IN control of type "
                 + "ref{LV.WebBrowser} and wire it into the node, put the program into a panel that "
                 + "holds the real control (lvai_graft_diagram allowNewControls), then turn the "

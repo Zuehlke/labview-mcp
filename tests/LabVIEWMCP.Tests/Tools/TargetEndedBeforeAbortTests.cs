@@ -22,18 +22,17 @@ public sealed class TargetEndedBeforeAbortTests
     {
         var code = RunTools.HelperErrorCode(AbortAnswered1000);
         Assert.Equal(1000, code);
-        Assert.True(RunTools.TargetEndedBeforeAbort(timed: true, code, AbortAnswered1000));
+        Assert.True(RunTools.TargetEndedBeforeAbort(code, AbortAnswered1000));
     }
 
-    /// <summary>The control arms: untimed runs have no Abort, and another code or source is a real failure.</summary>
+    /// <summary>The control arms: another code or source is a real failure.</summary>
     [Fact]
     public void Only_that_code_at_that_node_on_a_timed_run_counts()
     {
-        Assert.False(RunTools.TargetEndedBeforeAbort(timed: false, 1000, AbortAnswered1000));
-        Assert.False(RunTools.TargetEndedBeforeAbort(timed: true, 1055, AbortAnswered1000));
-        Assert.False(RunTools.TargetEndedBeforeAbort(timed: true, 1000,
+        Assert.False(RunTools.TargetEndedBeforeAbort(1055, AbortAnswered1000));
+        Assert.False(RunTools.TargetEndedBeforeAbort(1000,
             AbortAnswered1000.Replace("Abort VI", "Run VI")));
-        Assert.False(RunTools.TargetEndedBeforeAbort(timed: true, null, null));
+        Assert.False(RunTools.TargetEndedBeforeAbort(null, null));
     }
 
     [Fact]

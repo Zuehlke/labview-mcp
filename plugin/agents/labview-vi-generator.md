@@ -174,8 +174,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   of the saved `.vi` at a path LabVIEW has never loaded.
 
   Generating the event structure itself is `lvai_generate_vi_with_events`, not `lvai_generate_vi`:
-  the plain one validates first, and `ValidateAIXML` refuses every static event frame while
-  `ConvertAIXMLToVI` on the same bytes writes the VI.
+  `lvai_generate_vi_with_events` registers every front-panel frame (NI's validator, removed
+  2026-12-21, refused static frames).
 
 - **A third-party dependency is not a reason to rebuild, and not a question.** OpenG, MGI and JKI
   entries are in the index like any other. Call the VI and **name the dependency in the report** —
@@ -330,9 +330,9 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   literal: the `\3A` and `\5C` escapes get eaten and the failure arrives disguised as an XML parse
   error, which sends you looking in the wrong place.
 - **No XML comments in AIXML, and lowercase `true`/`false` on booleans.** Both fail in ways that
-  waste a whole cycle. A `<!-- … -->` anywhere makes `ValidateAIXML` answer `Error 42 ... Generic
-  error` with no line and no element — while its *real* messages are precise to the column, so the
-  generic one reads as a structural fault. Put notes in a `FreeLabel`, `comment`, or a
+  waste a whole cycle. No XML comment and no processing instruction before or inside `<VI>`:
+  before it the VI comes out EMPTY with `errorCode 0`; inside it, `Error 42`; after `</VI>` it is
+  ignored. Put notes in a `FreeLabel`, `comment`, or a
   `description`. And `value="TRUE"` on a boolean constant is silently read as **false**: it
   validates, generates, runs, and computes the wrong answer. Measured twice, both times on a CSV
   reader's `transpose?` input, both times diagnosed as "the terminal has no effect". Emit `true`.
@@ -691,10 +691,8 @@ impossible.
      Server, so the values arrive intact. That is the normal case: a VI whose outputs are all
      strings is the exception.
 
-   **`errorCode: 91` from `lvai_run_vi_as_top_level` is expected whenever an output cannot be
-   read back — it appears *after* the VI has run correctly.** It is `RunVIAsTopLevel` reading the
-   value back through a variant, not your VI failing. Never call an empty answer a success —
-   switch to `lvai_run_vi_and_read_values` and get the real values instead.
+   **`lvai_run_vi_as_top_level` runs through `lvai_run_vi_and_read_values` over ActiveX
+   (`ranAs`); values come back typed.** Never call an empty answer a success.
 
    **Do not build your own VI Server harness for this.** That was the old workaround and it cost
    about eight minutes per VI; the harness is shipped. Note also that `lvai_run_vi_and_read_values`
@@ -1053,7 +1051,7 @@ reaching for `System.Drawing`, you are working from a stale copy of this file.
 your lines are discarded.
 
 **Judge the result by the `verified` field and by looking at the read-back PNG — not by
-`errorCode`**, which is 91 on success for the same read-back reason as Phase 6.
+`errorCode`.**
 
 If you had to regenerate the VI after this, the icon is gone. Re-apply it.
 
@@ -1126,9 +1124,10 @@ Everything here was verified before this agent was written. Treat it as fact.
 - **Built-in functions are not in the palette index**, and a `Call` is the wrong construct for
   one anyway — primitives are `Node` elements. The palette's display label is not the AIXML node
   name either ("To XML" where AIXML wants "Flatten To XML").
-- **`lvai_convert_aixml_to_vi` over an existing path destroys the icon** (two VIs), and
-  `RunVIAsTopLevel` returns `errorCode 91` on a successful run whenever an output cannot be read
-  back through a variant. Both are why Phase 7 is last and judged by `verified`.
+- **`lvai_convert_aixml_to_vi` over an existing path destroys the icon** (two VIs) - why Phase 7
+  is last and judged by `verified`. `lvai_run_vi_as_top_level` runs through
+  `lvai_run_vi_and_read_values` over ActiveX (`ranAs`); values come back typed. Never call an empty
+  answer a success.
 - **`Error 1357` is caused by `lvai_open_file` alone**, and only the application instance that
   holds the VI can release it - the project's, for a VI opened through a project (`lvai_close_vi`).
   A helper VI you generate runs over ActiveX in LabVIEW's MAIN instance. Through NI's service

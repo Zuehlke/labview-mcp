@@ -264,10 +264,39 @@ the fake service and the gRPC-only CLI modes. `Grpc/LabViewLauncher.cs` and
   `eventTimeoutPylabviewOnly` and `nonFiniteConstantRefusedByNi`, which warned about NI only; four
   helper scripts nothing referenced deleted. Descriptions measured again: **336 405 -> 328 154
   bytes** (-8 251); 386 088 -> 328 154 over the whole removal (-15.0 %). Suite 5 462 / 5 462.
-- Left for later (no wrong advice, only dead weight): `openVI` (the composer never opens the VI,
-  but the flag still skips layout and clean-up), `maxMessages` on the describe tools,
-  `BackendRoute.WithBackendAsync`'s unused tool name, the `connectedPort` parameters, the
-  diagrams in `docs/diagrams/` and the NI addon inventory `docs/lvai-internal-vis.tsv`.
+- Left (no wrong advice, only dead weight): `openVI` (the composer never opens the VI, but the
+  flag still skips layout and clean-up), `maxMessages` on the describe tools, the diagrams in
+  `docs/diagrams/` and the NI addon inventory `docs/lvai-internal-vis.tsv`.
+
+#### Reviews after stage 3 (2026-12-21)
+
+Two rounds of independent reviews (code, lost tests, docs against code, shipping; then behaviour,
+run-time text, dead code) and a run of the built exe against LabVIEW found what the stages had
+missed. Fixed:
+
+- behaviour: the direct test route's placeholder fallback was dead (it waited for NI's
+  `loadedSubVIs`) and fires now only when the composer refuses the SUBJECT itself;
+  `pylv_route` check A searched neither the VI's folder nor its project, so every VI calling a
+  sibling was routed to pylabview (reproduced, then fixed); `lvai_run_vi_as_top_level` answered
+  values as text; `--ensure-labview` said READY at the splash screen; `--port` stopped the server
+  (accepted and ignored now, with a warning); `lvai_add_class_method`'s pre-check kept NI's
+  validator classifiers (`classWireStrictness`, `validatorFailed`) - it stops on any composer
+  refusal now; a composer refusal advised `backend grpc`; `aixml_lint.py` warned on every timestamp
+  and NaN; two stand-in paths carried raw control characters from a shell edit;
+- dead code: `connectedPort` (LabViewContext, LabViewVersionStamp, StatusTools),
+  `DataFieldNote`, `BackendRoute.OnPyLabview`, `WithBackendAsync`'s tool name, `AixmlBackend.InEffect`
+  and `ServerDefault()`, `ServerSettings.ReadFlag`, `ValidationScratch`, `SearchDialog`,
+  `DiagramCleanup.RunTidyConstantsAsync`, `Rpc.SplitList`/`ParseStringMap`,
+  `BulkTools.UnsupportedSubVIs`, `EventFrames.Frame.NeedsRegistration`, `ExportTarget.NewFileRefusal`,
+  and the scripts `lvai_run_and_read_typed.xml`, `lvbd_tidy_constants.xml`, `lvpane_probe.xml`,
+  `pylv-show-dynamic-events.py`;
+- text: agents, served documents, tool descriptions and answers that still advised removed
+  parameters, NI's messages or NI's route; new tests for what the port had left uncovered
+  (`pylv_status`, the timed helper's control names, `lvai_run_vi_as_top_level`, `pylv_route`'s
+  search, the retired settings).
+- Dead before this branch and left as it was: a handful of unused members (e.g.
+  `LabViewContext.ForgetCurrent`, `TempTree.CopyFolder`) and scripts nothing references; the CLI
+  reads `--no-tidy`, which `CommandLine` does not know (refused as an unknown flag).
 
 #### Release notes for the next release (MAJOR: v5.0.0)
 

@@ -50,11 +50,6 @@ public class NativeArrayInputTests
     public void What_has_no_literal_is_refused_by_name(string json, string expected) =>
         Assert.Contains(expected, Assert.Throws<ArgumentException>(() => Rpc.InputMap(json, "inputsJson")).Message);
 
-    [Fact]
-    public void A_route_that_takes_text_only_refuses_the_array() =>
-        Assert.Contains("'a' is a JSON array",
-            Assert.Throws<ArgumentException>(() => Rpc.ParseStringMap("""{"a":["x"]}""").ToList()).Message);
-
     [Theory]
     [InlineData("string", false)]
     [InlineData("double", false)]

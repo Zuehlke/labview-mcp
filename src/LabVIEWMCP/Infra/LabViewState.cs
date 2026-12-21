@@ -155,7 +155,8 @@ internal static class LabViewState
     /// The throwaway VI names this server hands LabVIEW and never saves under - and only those. Each
     /// is a `_name` substituted before a validate or convert so that a refusal cannot burn a real
     /// name; LabVIEW keeps the VI in memory, unsaved, and numbers a repeat (`LVMCP Validate2.vi`):
-    /// `LVMCP Validate` (Infra/ValidationScratch.cs), `LVMCP Convert` (BulkTools,
+    /// `LVMCP Validate` (NI's validation, removed 2026-12-21 - a LabVIEW that ran it still holds
+    /// one until it exits), `LVMCP Convert` (BulkTools,
     /// EventStructureTools), `LVMCP DQMH ` (DqmhHeadless), `LVMCP TD Carrier ` (TypedefCreateTools).
     /// The other `LVMCP …` names in the code - `Stub`, `ClsW`/`ClsR`/`Mth…` sockets, `Flat` - are
     /// FILES on disk, saved, and deliberately not here.

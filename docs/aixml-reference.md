@@ -2596,7 +2596,7 @@ truth that drifts. The tool says so in its own clean answer, so "nothing found" 
 | `lvai_generate_vi` / `lvai_generate_vis` | **blocks** on an error, as `step: check`, before LabVIEW is asked. Consistent with that tool's existing contract of stopping at the first failure and naming it |
 | `lvai_validate_aixml` | reports as `preCheck`, never blocks - `errorCode 0` there reads as "the file is fine", and for a dangling parent it is not |
 | `lvai_convert_aixml_to_vi` | reports as `preCheck`. **The most valuable of the three**, because this is the documented convert-WITHOUT-validating route for a class method, so nothing else looks at the file at all |
-| `lvai_placeholder_subvi`, `lvai_add_class_method`, `lvai_lunit_add_test_method` | inherit it - they go through the two methods above rather than the RPC |
+| `lvai_placeholder_subvi`, `lvai_add_class_method`, `lvai_lunit_add_test_method` | inherit it - they go through the two methods above rather than composing directly |
 | the seven `GenerateHelperAsync` callers (`RunTools`, `IconTools`, `PaneTools`, `ClassTools`, `CloseTools`, `DqmhTools`, `TypedefTools`) | **not wired, on purpose.** They generate this repository's OWN helpers from `scripts/*.xml` - files shipped with the build, never authored at run time, and measured silent. Checking them on every helper call is cost with no finding |
 
 The answer is omitted entirely when a file is clean, so a passing call is not made noisier by a check
@@ -3277,8 +3277,9 @@ was wrong. Feeding a deliberately bogus terminal name therefore probes resolutio
 | `openg_array.lvlib:Filter 1D Array__ogtk.vi`, a **palette** library | validated, generated and ran | **resolved** |
 | `Draw Image from File__ogtk.vi`, the **bare name** of that same kind of VI | `Unsupported SubVI: Draw Image from File__ogtk.vi` | **not resolved** |
 
-There is therefore **no target syntax that reaches your own code** — not a bare name, not a full
-path, and not a library-qualified name even while that library is open in LabVIEW.
+On NI's converter (history): there was therefore **no target syntax that reached your own code** —
+not a bare name, not a full path, and not a library-qualified name even while that library was open
+in LabVIEW. The composer resolves project-local code BY FILE (see the list below).
 
 ### Palette reachability is NOT the boundary. Findability by name is.
 
@@ -3330,7 +3331,9 @@ So the target is resolved **by name, against what the installation can find**:
 - **an `.llb` qualifier** — `VI Tester API.llb\3ARun VI Test.vi` is not a spelling of anything. An
   `.llb` is a path component, never a namespace; the qualifier is the owning `.lvlib`.
 - **a path** — never, in any spelling. Relative, absolute and symbolic-root forms were all refused.
-- **project-local code** — never, loose or in a project library, palette or not.
+- **project-local code** — resolved BY FILE by the composer: a VI near the caller, or in any folder
+  `projectPath`/`searchDirs` names on the generating call; nothing is opened (issue #163,
+  `docs/aixml-call-loaded-vi.md`). NI's converter (removed 2026-12-21) refused it unless it was loaded.
 
 #### `.llb` targets on the two backends (measured 2026-10-15)
 
@@ -3341,7 +3344,7 @@ under `LVAddons` 342 against 25, and **DAQmx's are FILES** (`DAQmx\read.llb`,
 `create\channels.llb`, `configure\task.llb`). Which kind a target sits in decided the pylabview
 answer until `resolve.py` learned to open a container (the right-hand column, same day). Each row: one `Call`, put through `ValidateAIXML` with a bogus
 terminal (an `Object terminal not found` answer means RESOLVED), then converted and `execState`
-read; pylabview through `lvai_convert_aixml_to_vi backend=pylabview` and `lvai_exec_state`. The
+read; pylabview through `lvai_convert_aixml_to_vi` (pylabview) and `lvai_exec_state`. The
 `gRPC` column is NI's converter, removed 2026-12-21, kept as history; the composer is the
 right-hand column.
 
@@ -3489,10 +3492,11 @@ broadly.
 > bug and is really a quoting bug. Escaped correctly the path arrives intact; it simply still does
 > not resolve.
 
-So a generated VI may freely call the palette — every `vi.lib` utility by bare file name, and every
-palette VI owned by a library by its qualified name. What it may not call is *your* code:
-project-local, library-local to the project you are editing, and even a loose `.vi` sitting in a
-directory — **as long as that code is not loaded.**
+On NI's converter (history): a generated VI could freely call the palette — every `vi.lib` utility
+by bare file name, and every palette VI owned by a library by its qualified name. What it could not
+call was *your* code: project-local, library-local to the project you are editing, and even a loose
+`.vi` sitting in a directory — **as long as that code was not loaded.** The composer resolves such
+code BY FILE (near the caller, or through `projectPath`/`searchDirs`; issue #163).
 
 > **PROJECT-LOCAL CODE THAT IS OPEN IN LabVIEW RESOLVES — for conversion, not for validation.**
 > Measured 2026-09-25 on NI's hint; this section said "may not call your code" without the

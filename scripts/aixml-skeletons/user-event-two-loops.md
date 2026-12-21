@@ -16,7 +16,7 @@ LabVIEW's own export of the finished VI:
 
 ## Why this prose is not in the file
 
-**An XML comment BEFORE `<VI>` makes `ConvertAIXMLToVI` write an EMPTY diagram at `errorCode 0`.**
+**An XML comment BEFORE `<VI>` makes the VI come out EMPTY at `errorCode 0`** (measured on NI's converter; the rule stands).
 A comment between children of `<VI>` is the loud case, `Error 42`. Measured 2026-09-11; the table in
 `docs/aixml-reference.md` has the A/B. So a skeleton documents itself in a sibling `.md`.
 

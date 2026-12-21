@@ -95,15 +95,10 @@ internal static class LabViewVersionStamp
     /// The stamp to write into a NEW file, and where it came from.
     ///
     /// Order: explicit override, then the running LabVIEW. Several LabVIEW processes of DIFFERENT
-    /// releases are resolved by asking which of them owns the gRPC port actually in use - that is
-    /// the connected instance by definition. Anything still ambiguous throws.
+    /// releases are ambiguous and throw. (Until NI's gRPC service was removed, 2026-12-21, the one
+    /// owning the service's port broke that tie; no caller had a port to pass on the pylabview route.)
     /// </summary>
-    /// <param name="connectedPort">
-    /// The port the gRPC connection is using, when it is known. Only consulted to break a tie
-    /// between running instances of different releases, so passing null costs nothing on the
-    /// ordinary one-instance station.
-    /// </param>
-    public static Resolution Resolve(int? connectedPort = null)
+    public static Resolution Resolve()
     {
         var running = RunningReleases();
 

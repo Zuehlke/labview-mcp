@@ -98,7 +98,7 @@ internal sealed class ActorFrameworkTools
         string? helperAixmlPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_message_class", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(actorClassPath))
                 throw new FileNotFoundException($"No .lvclass at '{actorClassPath}'.",

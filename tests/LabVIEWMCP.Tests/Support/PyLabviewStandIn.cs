@@ -23,9 +23,6 @@ internal sealed class PyLabviewStandIn
     /// <summary>When set, answers a composition: (aixmlPath, viPath). Default: writes a small file at viPath.</summary>
     public Func<string, string, AixmlComposer.Result>? OnCompose { get; set; }
 
-    /// <summary>The composer's report lines a default composition answers.</summary>
-    public string[] ComposeReport { get; set; } = [];
-
     /// <summary>The panel a VI is read to have; null makes the panel read fail.</summary>
     public List<AixmlComposer.PanelItem>? Panel { get; set; } = [];
 
@@ -82,7 +79,7 @@ internal sealed class PyLabviewStandIn
         if (OnCompose is { } answer) return answer(aixml, vi);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(vi))!);
         File.WriteAllText(vi, "STAND-IN-VI");
-        return Written(ComposeReport);
+        return Written();
     }
 
     private LabViewCom.RunResult Run(string vi, IReadOnlyList<LabViewCom.Input> inputs, IReadOnlyList<string> names)

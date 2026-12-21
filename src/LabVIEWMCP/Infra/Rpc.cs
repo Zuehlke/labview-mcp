@@ -46,34 +46,12 @@ internal static class Rpc
     public static int ClampToolWait(int timeoutSeconds) =>
         Math.Clamp(timeoutSeconds, 1, MaxToolWaitSeconds);
 
-    /// <summary>Split a comma/newline separated list, trimming blanks.</summary>
-    public static string[] SplitList(string? value) =>
-        string.IsNullOrWhiteSpace(value)
-            ? []
-            : value.Split([',', '\n', '\r', ';'], StringSplitOptions.RemoveEmptyEntries |
-                                                  StringSplitOptions.TrimEntries);
-
-    /// <summary>
-    /// Parse a JSON object into a flat string map, the shape RunVIAsTopLevel wants for
-    /// control values. Numbers and booleans are accepted and stringified, so {"X":3} and
-    /// {"X":"3"} behave the same — they are the same request on the wire. Note that this is
-    /// where the equivalence ends: LabVIEW does NOT coerce the string onto a numeric control,
-    /// it fails at Control Value:Set. Only the caller can fix that, by taking the value in as
-    /// a string control and converting on the diagram.
-    /// </summary>
-    public static IEnumerable<KeyValuePair<string, string>> ParseStringMap(
-        string? json, string parameterName = "json") =>
-        InputMap(json, parameterName).Select(i => i.FromArray
-            ? throw new ArgumentException(
-                $"{parameterName}: the value of '{i.Name}' is a JSON array, and this route takes TEXT - " +
-                "write an array or a cluster as LabVIEW XML (<Array>, <Cluster>).", parameterName)
-            : new KeyValuePair<string, string>(i.Name, i.Text));
-
     /// <summary>One input value: its text, and whether it was written as a native JSON array.</summary>
     internal readonly record struct InputValue(string Name, string Text, bool FromArray);
 
     /// <summary>
-    /// <see cref="ParseStringMap"/> for a route that knows each control's type: a native JSON array
+    /// A JSON object of control name -> value, for a route that knows each control's type. Numbers
+    /// and booleans are stringified, so {"X":3} and {"X":"3"} are the same; a native JSON array
     /// becomes the AIXML literal <see cref="ComValues.FromText"/> reads, and a JSON object is refused
     /// by name. Until 2026-12-17 both went through JsonNode.ToString(), which INDENTS: the line
     /// breaks hid the quotes from the literal's splitter, and <c>["alpha","beta"]</c> reached the VI

@@ -38,17 +38,6 @@ internal static class ExportTarget
             new { aiXmlFilePath = path });
     }
 
-    /// <summary>Null when <paramref name="path"/> is a local path where no file is yet.</summary>
-    internal static string? NewFileRefusal(string path, string argument)
-    {
-        if (Full(path, argument, out var full) is { } bad) return bad;
-        return File.Exists(full) || Directory.Exists(full)
-            ? Json.Error("outputExists",
-                $"'{path}' already exists and was left alone. Pass the path of a new file.",
-                new { outputPath = path })
-            : null;
-    }
-
     /// <summary>
     /// A path on another machine (`\\server\share`) or in the device namespace is refused before it
     /// is touched: opening it sends the user's Windows credentials to that host, and writing sends

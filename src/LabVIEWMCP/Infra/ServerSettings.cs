@@ -96,35 +96,6 @@ internal static class ServerSettings
         }
     }
 
-    /// <summary>
-    /// A switch of the settings file that is OFF unless the file says otherwise: true only for an
-    /// entry whose name matches <paramref name="key"/> without regard to case and whose value is
-    /// JSON <c>true</c> or the text "true" (any case - <c>True</c> is how an INI file spells it).
-    /// A missing file, a missing entry, any other value and a file that does not parse are false.
-    /// </summary>
-    public static bool ReadFlag(string key, string? path = null)
-    {
-        path ??= FilePath;
-        try
-        {
-            if (!System.IO.File.Exists(path)) return false;
-            using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(path), Options);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-            foreach (var entry in doc.RootElement.EnumerateObject())
-            {
-                if (!string.Equals(entry.Name, key, StringComparison.OrdinalIgnoreCase)) continue;
-                return entry.Value.ValueKind == JsonValueKind.True ||
-                       (entry.Value.ValueKind == JsonValueKind.String &&
-                        string.Equals(entry.Value.GetString()?.Trim(), "true", StringComparison.OrdinalIgnoreCase));
-            }
-            return false;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return false;
-        }
-    }
-
     /// <summary>The two keys of the removed backend switch (2026-10-13 to 2026-11-17).</summary>
     internal static readonly string[] RetiredKeys = ["aixmlBackend", "setDefaultDone", "gRPC_enabled"];
 

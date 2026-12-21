@@ -73,8 +73,7 @@ internal sealed class DqmhEventEditTools
         [Description("Event to remove, e.g. 'Do Something' or 'Do Something.vi'")] string eventName,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_remove_event",
-            () => RunAsync(new EditAction(
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(() => RunAsync(new EditAction(
             "remove", "lvdqmh_remove_event", RemoveTargets, moduleName, eventName, [],
             ["Dependent Broadcast?", "Dependent Broadcast Name"], null,
             SubHelpers: EventSubHelpers, Completion: RemoveCompletion), timeoutSeconds, ct)));
@@ -96,7 +95,7 @@ internal sealed class DqmhEventEditTools
                      "description, as Delacor's dialog pre-fills it")] string description = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_rename_event", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             var newName = (newEventName ?? "").Trim();
             if (newName.EndsWith(".vi", StringComparison.OrdinalIgnoreCase)) newName = newName[..^3];
@@ -132,8 +131,7 @@ internal sealed class DqmhEventEditTools
         string roundTripBroadcastName = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_convert_event",
-            () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(() =>
             {
                 var target = DqmhTools.ParseEventType(toEventType ?? "");
                 bool? roundTrip = target switch { 2 => false, 3 => true, _ => null };
@@ -169,7 +167,7 @@ internal sealed class DqmhEventEditTools
         [Description("The .lvproj to validate; empty means the ACTIVE project")] string projectPath = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_validate_module", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("scriptsMissing", "No scripts folder next to the exe.");
@@ -233,7 +231,7 @@ internal sealed class DqmhEventEditTools
         [Description("New module name, without .lvlib")] string newModuleName,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_rename_module", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             var newName = (newModuleName ?? "").Trim();
             if (newName.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase)) newName = newName[..^6];
@@ -267,7 +265,7 @@ internal sealed class DqmhEventEditTools
         [Description("Description of the new module's library")] string description = "",
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_duplicate_module", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             var newName = (newModuleName ?? "").Trim();
             if (newName.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase)) newName = newName[..^6];
@@ -306,7 +304,7 @@ internal sealed class DqmhEventEditTools
         [Description("Name of the new helper loop, e.g. 'Acquisition Loop'")] string helperLoopName,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_add_helper_loop", () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(() =>
         {
             var loop = (helperLoopName ?? "").Trim();
             if (loop.Length == 0)
@@ -377,8 +375,7 @@ internal sealed class DqmhEventEditTools
         [Description("Cloneable DQMH module, e.g. 'Heater' or 'Heater.lvlib'")] string moduleName,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_create_rt_tester",
-            () => RunAsync(new EditAction(
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(() => RunAsync(new EditAction(
             "create RT tester", "lvdqmh_create_rt_tester", RtTesterTargets, moduleName, null, [],
             ["RT Tester Path"], ctx => Task.FromResult(RtTesterConflict(ctx)),
             SubHelpers: TesterSubHelpers, Completion: RtTesterCompletion), timeoutSeconds, ct)));
@@ -395,8 +392,7 @@ internal sealed class DqmhEventEditTools
         [Description("DQMH module, e.g. 'Heater' or 'Heater.lvlib'")] string moduleName,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_remove_do_something",
-            () => RunAsync(new EditAction(
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(() => RunAsync(new EditAction(
             "remove Do Something", "lvdqmh_remove_do_something", RemoveDoSomethingTargets,
             moduleName, null, [], [], ctx => Task.FromResult(DoSomethingAbsent(ctx)),
             SubHelpers: TesterSubHelpers), timeoutSeconds, ct)));

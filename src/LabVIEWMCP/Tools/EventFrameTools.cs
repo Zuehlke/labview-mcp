@@ -83,7 +83,7 @@ internal sealed class EventFrameTools
         [Description("Local budget in seconds")]
         int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await BackendRoute.WithBackendAsync("lvai_add_event_frame", () => Rpc.GuardAsync(async () =>
+        await BackendRoute.WithBackendAsync(() => Rpc.GuardAsync(async () =>
         {
             var full = Path.GetFullPath(viPath);
             if (!File.Exists(full))

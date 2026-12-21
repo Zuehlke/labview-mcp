@@ -1178,22 +1178,6 @@ internal sealed class BulkTools
         get; init;
     }
 
-    /// <summary>
-    /// Every <c>Unsupported SubVI:</c> target in a validate refusal, whatever else it lists -
-    /// the list lvai_generate_vi_with_events names when ConvertAIXMLToVI's Error 53 names nothing.
-    /// </summary>
-    internal static IReadOnlyList<string> UnsupportedSubVIs(string? message)
-    {
-        const string prefix = "Unsupported SubVI:";
-        if (string.IsNullOrEmpty(message)) return [];
-        return [.. message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries |
-                                              StringSplitOptions.TrimEntries)
-                          .Where(l => l.StartsWith(prefix, StringComparison.Ordinal))
-                          .Select(l => l[prefix.Length..].Trim())
-                          .Where(n => n.Length > 0)
-                          .Distinct(StringComparer.Ordinal)];
-    }
-
     /// <summary>One entry in the `steps` array: the sub-tool's own answer, kept whole.</summary>
     private static JsonObject Step(string name, string answer) => new()
     {
@@ -1731,7 +1715,7 @@ internal sealed class BulkTools
             """)]
         bool gateOnExecState = true,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("pylv_apply", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");

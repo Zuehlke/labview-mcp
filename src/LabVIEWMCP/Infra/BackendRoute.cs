@@ -10,9 +10,6 @@ namespace LabVIEWMcp.Infra;
 /// </summary>
 internal static class BackendRoute
 {
-    /// <summary>Always true since NI's service was removed; kept for the callers that asked.</summary>
-    public static bool OnPyLabview => true;
-
     /// <summary>The backend name, for an answer that names it.</summary>
     public static string Current => AixmlBackend.PyLabview;
 
@@ -20,7 +17,7 @@ internal static class BackendRoute
     /// A tool's body with `backend` and `backendSource` added to the answer, and a
     /// <see cref="RouteException"/> answered by its own kind.
     /// </summary>
-    public static async Task<string> WithBackendAsync(string tool, Func<Task<string>> body) =>
+    public static async Task<string> WithBackendAsync(Func<Task<string>> body) =>
         AixmlTools.WithBackend(await Routed(body), AixmlBackend.Current);
 
     /// <summary>

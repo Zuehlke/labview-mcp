@@ -54,7 +54,7 @@ internal sealed class BindReferenceTools
         string bindingsJson,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_bind_control_references", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // ---- 0. arguments
             if (string.IsNullOrWhiteSpace(viPath) || string.IsNullOrWhiteSpace(bindingsJson))

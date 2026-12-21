@@ -76,7 +76,7 @@ internal sealed class DqmhUnitTestTools
         [Description("After filling: run setup.vi, the test and teardown.vi and answer `pass`")]
         bool runTest = false,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync("lvai_dqmh_new_unit_test", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(moduleName))
                 return Json.Error("badArguments", "moduleName is required.");
@@ -180,7 +180,7 @@ internal sealed class DqmhUnitTestTools
                 runs++;
                 if (run is null)
                     return Json.Error("helperMissing",
-                        $"{helperName} could not be run - the wrapper or lvai_run_and_read is missing.",
+                        $"{helperName} could not be run - {helperName}.xml is missing from the scripts folder.",
                         new { steps });
                 steps.Add(new JsonObject
                 {
