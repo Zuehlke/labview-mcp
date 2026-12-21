@@ -82,6 +82,8 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
         // LabVIEW at all: a convert beside coercion_dots refused the orchestrator's own project
         // open for 60 s (second fix test, 2026-11-30)
         "lvai_convert_vi_to_aixml", "lvai_convert_vis_to_aixml", "lvai_check_aixml",
+        // reads the VI with our reader and writes at most the repaired AIXML it was asked for
+        "lvai_check_wiring",
     };
 
     /// <summary>A later overlap seen by another process. Called under the gate.</summary>

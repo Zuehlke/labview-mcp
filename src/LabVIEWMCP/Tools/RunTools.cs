@@ -77,6 +77,17 @@ internal sealed class RunTools
             time limit and names the rest in `nextSet`.
             """)]
         string? inputSetsJson = null,
+        [Description("""
+            The values the run must produce, checked here: for one run an object of label ->
+            expected value, e.g. {"Gap":4.75,"Valid":true,"Status":"~ready","Point":{"x":1}}; with
+            inputSetsJson an array with one such object (or null) per set, in order. A number
+            matches within 1e-9 relative, a boolean exactly, a string as a running_vi expectation
+            (prefixes >=, <=, >, <, !=, ~), an array element by element, an object a cluster by the
+            elements it names; a name may be `Cluster.Element`. Each run answers `expectations`;
+            ok is false on any failure and `firstFailure` names it (`set 0: Gap expected 4.75,
+            read -4.75`). Write the expected values from the SPEC, never from an earlier run.
+            """)]
+        string? expectJson = null,
         CancellationToken ct = default)
     {
         if (!string.IsNullOrWhiteSpace(inputSetsJson))
@@ -87,6 +98,12 @@ internal sealed class RunTools
             List<JsonObject> sets;
             try { sets = RunBatch.ParseInputSets(inputSetsJson); }
             catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message, new { inputSetsJson }); }
+            List<JsonObject?>? expectations = null;
+            if (!string.IsNullOrWhiteSpace(expectJson))
+            {
+                try { expectations = RunExpectations.Parse(expectJson, sets.Count); }
+                catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message, new { expectJson, nothingRan = true }); }
+            }
 
             var wall = System.Diagnostics.Stopwatch.StartNew();
             var runs = new JsonArray();
@@ -106,7 +123,35 @@ internal sealed class RunTools
                     break;
                 }
             }
-            return Json.Document(RunBatch.Answer(viPath, sets.Count, runs, nextSet, wall.ElapsedMilliseconds));
+            var batch = RunBatch.Answer(viPath, sets.Count, runs, nextSet, wall.ElapsedMilliseconds);
+            if (expectations is not null)
+            {
+                int passed = 0, failed = 0, notRun = 0;
+                string? firstFailure = null;
+                for (var i = 0; i < expectations.Count; i++)
+                {
+                    if (expectations[i] is not { } expect) continue;
+                    if (i >= runs.Count || runs[i] is not JsonObject run) { notRun++; continue; }
+                    var ran = run["ok"]?.GetValue<bool>() == true;
+                    var failure = RunExpectations.Apply(run, expect, ran ? RunExpectations.BatchValues(run) : null, ran, $"set {i}");
+                    if (failure is null) passed++; else { failed++; firstFailure ??= failure; }
+                }
+                batch["expectations"] = new JsonObject { ["setsPassed"] = passed, ["setsFailed"] = failed, ["setsNotRun"] = notRun };
+                if (firstFailure is not null)
+                {
+                    batch["ok"] = false;
+                    batch["firstFailure"] = firstFailure;
+                }
+                batch["expectationsNote"] = RunExpectations.Note;
+            }
+            return Json.Document(batch);
+        }
+
+        List<JsonObject?>? single = null;
+        if (!string.IsNullOrWhiteSpace(expectJson))
+        {
+            try { single = RunExpectations.Parse(expectJson, null); }
+            catch (ArgumentException bad) { return Json.Error("badArguments", bad.Message, new { expectJson, nothingRan = true }); }
         }
 
         // THE CLIENT GETS NATIVE VALUES, THE SERVER'S OWN CALLERS KEEP THE XML. About thirty tools
@@ -119,6 +164,19 @@ internal sealed class RunTools
         if (!includeXml && dropped > 0)
             node["xmlOmitted"] = "Values are native JSON under `value`; their flattened XML is left out. " +
                                  "Pass includeXml: true to get it, e.g. to paste a value back in as an input.";
+        if (single?[0] is { } wanted)
+        {
+            var failed = node["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var ok) && !ok
+                         || node["errorCode"] is JsonValue code && code.TryGetValue<long>(out var c) && c != 0
+                         || node["values"] is not JsonObject;
+            var failure = RunExpectations.Apply(node, wanted, failed ? null : RunExpectations.NativeValues(node), !failed, "run");
+            if (failure is not null)
+            {
+                node["ok"] = false;
+                node["firstFailure"] = failure;
+            }
+            node["expectationsNote"] = RunExpectations.Note;
+        }
         return Json.Document(node);
     }
 

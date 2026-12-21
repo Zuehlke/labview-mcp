@@ -282,7 +282,10 @@ one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-o
 boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
 by name or index; an array as a JSON array, a cluster as one in element order, or either as
 LabVIEW's XML; a JSON object is refused); a value must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
-call per set. A VI that does not end runs only with `runForMs`. An event-driven VI is verified by DRIVING its events
+call per set. Their expected outputs go beside them (`expectJson`, written from the spec): the server
+compares, answers `ok` false and names `firstFailure` - a run that completes is not a right one.
+A wiring regression that runs clean (two exchanged operands) is found by `lvai_check_wiring`
+against the earlier export or the plan. `docs/wiring-check.md`. A VI that does not end runs only with `runForMs`. An event-driven VI is verified by DRIVING its events
 (`signalsJson`), not by a start-up snapshot. Never report success from an empty answer.
 
 **AN APPLICATION THAT KEEPS RUNNING IS DRIVEN WITH `lvai_running_vi`, ONE SCENARIO PER CALL**
@@ -769,6 +772,7 @@ document; `experiments/` does not ship.
 | Run a VI and read every value; drive events | `docs/vi-server-reference.md` | `lvai_run_vi_and_read_values` |
 | Start a VI, drive it while it runs (press, set, read), stop it | `docs/running-vi.md` | `lvai_running_vi` |
 | Is a VI broken, and why | `docs/error-list.md` | `lvai_exec_state`, `lvai_error_list` |
+| Does a VI carry its plan's wiring; repair an AIXML's input wires; expected run values | `docs/wiring-check.md` | `lvai_check_wiring`, `expectJson` on `lvai_run_vi_and_read_values` |
 | House rules of SAVED files, no LabVIEW; wirelint upstream version | `docs/offline-audit-evaluation.md` | `lvai_audit_files` |
 | LabVIEW's outside state; VIs in memory | `docs/labview-state.md` | `lvai_labview_state`, `lvai_vis_in_memory` |
 | Diagram size; layout | `docs/diagram-size.md`, `docs/diagram-layout.md` | `lvai_layout_diagram` |

@@ -1,0 +1,38 @@
+<VI _name="error-case.vi" description="Skeleton. Does its work only when there is no error\3A a Case Structure on the error cluster with the frames No Error and Error. Inside No Error it raises its OWN error for a bad input (Error Cluster From Error Code)\2C and the error leaves the case through ONE tunnel. Copy the shapes\2C not the file.">
+  <Control _name="Value" type="double" description="The value to work on; negative values are refused with error 5000." uid="4200" uid_parent="root" value="0" conIdx="0" connection="recommended" outputs="value:4200.value" />
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" description="Error from earlier code." uid="4201" uid_parent="root" value="[false,0,]" conIdx="11" connection="required" outputs="value:4201.value" />
+  <Indicator _name="Result" type="double" description="Twice Value; 0 when an error came in." uid="4250" uid_parent="root" value="0" conIdx="4" connection="recommended" inputs="value:20249.value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" description="error in\2C or the first error of this VI." uid="4299" uid_parent="root" value="[false,0,]" conIdx="15" connection="recommended" inputs="value:20253.value" />
+  <Structure _name="Case Structure" uid="4220" uid_parent="root" selectin="4201.value">
+    <Tunnel _id="In1" uid="20174" uid_parent="4220" inputs="value:4201.value" />
+    <Tunnel _id="In2" uid="20178" uid_parent="4220" inputs="value:4200.value" />
+    <CaseFrame selector="No Error" uid="20036" uid_parent="4220" selectout="" label="Double the value\2C refuse a negative one">
+      <Tunnel _id="In1" uid="20176" uid_parent="20036" outputs="value:20176.value" />
+      <Tunnel _id="In2" uid="20180" uid_parent="20036" outputs="value:20180.value" />
+      <Tunnel _id="Out1" uid="20251" uid_parent="20036" inputs="value:4234.x*y" />
+      <Tunnel _id="Out2" uid="20255" uid_parent="20036" inputs="value:4239.s? t\3Af" />
+      <Constant _name="two" type="double" uid="4233" uid_parent="20036" value="2" outputs="value:4233.value" />
+      <Constant _name="error code (0)" type="int32" uid="4236" uid_parent="20036" value="5000" outputs="value:4236.value" />
+      <Constant _name="error message" type="string" uid="4237" uid_parent="20036" value="Value must not be negative." outputs="value:4237.value" />
+      <Node _name="Multiply" uid="4234" uid_parent="20036" inputs="y:4233.value,x:20180.value" outputs="x*y:4234.x*y" />
+      <Node _name="Less Than 0?" uid="4235" uid_parent="20036" inputs="x:20180.value" outputs="x &lt; 0?:4235.x &lt; 0?" />
+      <Call uid="4238" uid_parent="20036" target="Error Cluster From Error Code.vi" inputs="is warning? (False):,show call chain? (False):,error in (no error):20176.value,error message (&quot;&quot;):4237.value,error code (0):4236.value" outputs="error out:4238.error out" />
+      <Node _name="Select" uid="4239" uid_parent="20036" inputs="f:20176.value,s:4235.x &lt; 0?,t:4238.error out" outputs="s? t\3Af:4239.s? t\3Af" />
+    </CaseFrame>
+    <CaseFrame selector="Error .." uid="20039" uid_parent="4220" selectout="" label="An error came in\3A pass it on\2C no result">
+      <Tunnel _id="In1" uid="20177" uid_parent="20039" outputs="value:20177.value" />
+      <Tunnel _id="In2" uid="20181" uid_parent="20039" outputs="value:" />
+      <Tunnel _id="Out1" uid="20252" uid_parent="20039" inputs="value:4245.value" />
+      <Tunnel _id="Out2" uid="20256" uid_parent="20039" inputs="value:20177.value" />
+      <Constant _name="no result" type="double" uid="4245" uid_parent="20039" value="0" outputs="value:4245.value" />
+    </CaseFrame>
+    <Tunnel _id="Out1" uid="20249" uid_parent="4220" outputs="value:20249.value" />
+    <Tunnel _id="Out2" uid="20253" uid_parent="4220" outputs="value:20253.value" />
+  </Structure>
+  <FreeLabel comment="Work only when no error came in" uid="20272" uid_parent="root" />
+</VI>
+<?lvmcp pane="4833"?>
+<?lvmcp booleans latched="" switch="error in.status"?>
+<?lvmcp paneflags="0:0800,4:0900,11:1000,15:0900"?>
+<?lvmcp exec IsReentrant="0" PooledReentrancy="0" IsSubroutine="0" Priority="1" PrefExecSyst="-1" SaveParallel="0" InStBit4="0"?>
+<?lvmcp calllink uid="4238" tp="0" path="&lt;vilib&gt;|Utility|error.llb|Error Cluster From Error Code.vi"?>
