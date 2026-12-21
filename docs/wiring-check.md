@@ -27,8 +27,10 @@ back in the plan's terms:
 
 An inline expression on a `cond` (`529..not. x?`) names no net and is listed under `notChecked`.
 A REPEATING terminal is one slot per entry, in order: Build Array's second `element` is
-`element#2`. Until 2026-12-21 the second overwrote the first, so a Build Array fed First twice
-instead of First and Second matched its plan. The acceptance project found it (section 4). The
+`element#2`. In the first version of the check (commit 7804bc0b) the later entry overwrote the
+earlier one, so only the LAST element was compared: a wrong FIRST element matched its plan, and a
+repair wrote into the first matching entry whatever slot was meant. Found while building the
+acceptance project (section 4). A wrong LAST element was found before the fix too. The
 reader keeps the order of such entries, measured on `Chain.vi`.
 
 **What a save changes, measured.** Four skeletons were composed and read back by our reader on

@@ -63,10 +63,27 @@ public sealed class WiringCheckTests
     }
 
     /// <summary>
-    /// Build Array's two `element` inputs are two slots. Until 2026-12-21 the second overwrote the
-    /// first in the check, so a Build Array fed First twice instead of First and Second matched.
+    /// Build Array's two `element` inputs are two slots. In the first version of the check the
+    /// later entry overwrote the earlier one, so only the LAST element was compared: a wrong FIRST
+    /// element matched the plan, and a repair wrote into the wrong slot.
     /// Fixture: Chain.vi of the test project, composed and read back (C:\temp\WiringCheckTest).
     /// </summary>
+    [Fact]
+    public void A_wrong_first_element_of_a_Build_Array_is_found()
+    {
+        // Second twice instead of First and Second: the last entry is right, the first is not
+        var wrong = Export("chain").Replace("inputs=\"element:4210.Scaled,element:4211.Scaled\"",
+                                            "inputs=\"element:4211.Scaled,element:4211.Scaled\"");
+        Assert.NotEqual(Export("chain"), wrong);
+
+        var outcome = WiringCheck.Compare(Plan("chain"), wrong);
+
+        Assert.Equal("element", Assert.Single(outcome.Differences).Terminal);
+        var repaired = WiringCheck.Repair(wrong, outcome);
+        Assert.Contains("element:4210.Scaled,element:4211.Scaled", repaired.Xml);
+        Assert.True(WiringCheck.Compare(Plan("chain"), repaired.Xml!).Matched);
+    }
+
     [Fact]
     public void Each_repeated_element_input_of_a_Build_Array_is_its_own_slot()
     {
