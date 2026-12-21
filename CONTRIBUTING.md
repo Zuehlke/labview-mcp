@@ -7,7 +7,6 @@ here to use the server, start at the [README](README.md) instead.
 
 - [Build and try it](#build-and-try-it)
 - [Where the caches live](#where-the-caches-live)
-- [`--corpus`, measuring the AIXML dialect](#--corpus--measuring-the-aixml-dialect-instead-of-guessing-at-it)
 - [Tests](#tests)
 - [Releasing a new version](#releasing-a-new-version)
 - [Layout](#layout)
@@ -29,32 +28,15 @@ dotnet build src/LabVIEWMCP/LabVIEWMCP.csproj -c Debug
 ```
 
 ```bash
-dotnet run --project src/LabVIEWMCP -c Debug -- --selftest
+dotnet run --project src/LabVIEWMCP -c Debug -- --tools
+dotnet run --project src/LabVIEWMCP -c Debug -- --call lvai_check_aixml --args args.json
 ```
 
-The self-test probes every non-mutating tool and prints a verdict table. Measured on
-LabVIEW 2026 Q3 x86:
-
-```
-  connected: port 49379 (via LabVIEW.exe listener)
-
-lvai_status                            PASS        203
-lvai_get_application_configuration     PASS         37
-lvai_dump_schema                       PASS          9
-lvai_search_info_cache                 PASS         28  1 msg, stream completed
-lvai_describe_vi                       PASS        167  1 msg, stream completed
-lvai_convert_vi_to_aixml               PASS         23  No Error
-lvai_validate_aixml                    PASS        270
-lvai_filter_example_search_candidates  PASS          7
-
-8 passed, 0 failed, 16 skipped
-```
+`--tools` lists every tool with no LabVIEW; `--call` runs one tool and prints its answer, here a
+check of an AIXML file with no LabVIEW either (`args.json`: `{"aiXmlFilePath": "C:\\x\\My.xml"}`).
+The pre-push hook ends with five such calls of the built exe (`.githooks/smoke-cli.ps1`).
 
 Other CLI modes:
-
-```bash
-dotnet run --project src/LabVIEWMCP -- --dump-schema schema.txt
-```
 
 | Flag | Meaning |
 |---|---|
@@ -73,24 +55,14 @@ dotnet run --project src/LabVIEWMCP -- --dump-schema schema.txt
 | `--help` | print the full list, from `CommandLine.Usage` |
 
 `--selftest`, `--dump-schema`, `--watch`, `--diagram`, `--corpus` and `--port` went with NI's gRPC
-service (2026-12-21, `docs/grpc-removal-plan.md`). `--aixml-backend` is accepted and ignored.
+service (2026-12-21, `docs/grpc-removal-plan.md`). `--aixml-backend` and `--port` are accepted and
+ignored, with a warning at start, so an old client configuration still starts the server.
 
 **Both hyphens matter.** An unrecognised flag is rejected with a usage message and exit
 code 2 — it is *not* ignored. It used to be, and the run then fell through to the default
 mode, the stdio MCP server, which waits on stdin forever: one missing hyphen was reported
-as a hang ([#7](https://github.com/Zuehlke/labview-mcp/issues/7)). `-selftest` now answers
-`Unknown option: -selftest - did you mean --selftest?`
-
-`--watch` and `--diagram` exist because of MCP transport limits. A monitor wait longer than
-about a minute is killed by the client (`MCP error -32001`), and a base64 PNG has no business
-travelling through a tool result just to be looked at. Both belong on the command line:
-
-```bash
-dotnet run --project src/LabVIEWMCP -- --diagram "C:\path\My.vi" --out diagram.png
-```
-
-`--diagram` is the only way to see what generated code actually looks like: AIXML carries no
-coordinates, so LabVIEW decides the whole layout. Generate, export the PNG, look, adjust.
+as a hang ([#7](https://github.com/Zuehlke/labview-mcp/issues/7)). `-tools` now answers
+`Unknown option: -tools - did you mean --tools?`
 
 ### Where the caches live
 
@@ -152,41 +124,12 @@ cache must not do — it describes one machine's LabVIEW.
 would cost a silent 55-second example rescan. The move only happens into an empty destination, and
 never when `LABVIEWMCP_CACHE_DIR` is set — an explicit location is the operator's decision.
 
-### `--corpus` — measuring the AIXML dialect instead of guessing at it
+### The AIXML corpus
 
-```bash
-dotnet run --project src/LabVIEWMCP -- --corpus --skip "VI Scripting"
-python scripts/aixml_corpus_report.py
-```
-
-Exports every VI under the tree and hands each export straight back to `ValidateAIXML`, one row
-per VI in `roundtrip.tsv` and every export kept. The exports are the point: they are LabVIEW's
-own spelling of every node it uses, which is the only reliable source for terminal names, for
-the **order** those terminals are listed in, and for attributes the reference has never seen.
-`scripts/aixml_corpus_report.py` turns the pile into four tables, the useful one being
-`undocumented.tsv` — nodes NI uses that `docs/aixml-reference.md` does not mention, most frequent
-first.
-
-**It opens each VI's owning project first**, and that is not a nicety. A VI exported on its own
-has unresolved subVIs and static VI references — which shows up mildly as `SubVI is missing` in the
-round trip, and expensively as LabVIEW spending *minutes* per VI searching the disk for
-dependencies it will never find. The same subtree that wedged the machine three times in a row
-round-tripped in milliseconds once the `.lvproj` was opened.
-
-FPGA and Real-Time examples are out of scope by default — they cannot run on a plain LabVIEW —
-and are listed in the results as excluded rather than dropped.
-
-Three more things the run has to survive, all measured rather than anticipated:
-
-- **A deadline does not stop LabVIEW.** Some examples keep a core busy for minutes inside
-  `ConvertVIToAIXML`, and every later RPC queues behind the one that timed out — so a naive sweep
-  loses not one VI but all of them, each to its own timeout. After a deadline the sweep therefore
-  waits for LabVIEW to answer again instead of asking. It does come back.
-- **A long output path fails as `Error 1 occurred at Write to Text File`**, which says nothing
-  about paths. The output directory is length-checked up front.
-- **It is resumable**, because an hour-long run will be interrupted. Rerunning skips what already
-  has a row, and a VI that was in flight when LabVIEW had to be killed is retired rather than
-  retried.
+`scripts/aixml_corpus_report.py` mines a directory of AIXML exports - one per shipping example -
+for the vocabulary a generator has to reproduce (`undocumented.tsv`: nodes NI uses that
+`docs/aixml-reference.md` does not mention). The `--corpus` sweep that filled such a directory ran
+on NI's gRPC service and went with it on 2026-12-21; a corpus it left still re-runs.
 
 
 ## Tests
@@ -215,18 +158,7 @@ service instead (`docs/grpc-removal-plan.md`).
 | The tools | argument checks, answer shapes, error paths, file routes |
 | `KnowledgeTools` | embedded documents byte-identical to `docs/`, section lookup, keyword aliases |
 | `Json` | answer encoding, slimming, error envelopes |
-| `CommandLine` | flag/value edge cases (missing value, flag-follows-flag, bad port) |
-| `SelfTest` | PASS/FAIL classification, and the `--selftest` run end to end |
-| `PortDiscovery` | env override validation, live listener enumeration |
-| `LvaiConnection` | lazy connect, caching, concurrent first calls, invalidate, retry-on-`Unavailable` |
-
-Two production bugs were found by writing these and are fixed:
-
-- `Rpc.ParseJson` caught only `InvalidProtocolBufferException`, so **malformed** JSON escaped
-  as an opaque `InvalidJsonException` instead of the intended helpful `ArgumentException`.
-- `MonitorTools` hung up immediately after writing a reply. Disposing an unfinished call sends
-  `RST_STREAM`, so the peer could cancel out **before reading the answer** — the reply was
-  silently lost. It now drains the response stream (5 s bound) so the call ends normally.
+| `CommandLine` | flag/value edge cases (missing value, flag-follows-flag, bad number) |
 
 ## Releasing a new version
 
@@ -366,7 +298,7 @@ docs/
   vi-server-methods.tsv         3078 Invoke Node targets with their terminals, 153 classes
   vi-server-properties.tsv      6412 Property Node fields
 
-scripts/                        copied next to the exe at build time; path in lvai_status
+scripts/                        copied next to the exe at build time; path in pylv_status
   generate_labview_doc.py       documentation JSON -> .docx + structure and UML diagrams
   lvdoc_print.xml               AIXML for the helper VI that exports icon + connector pane
   Export-VIDoc.ps1              same over ActiveX; fallback, does not work on every station

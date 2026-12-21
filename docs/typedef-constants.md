@@ -53,6 +53,9 @@ Measured on a pair of strict typedefs (a boolean and a colour box): both `2`, bo
 
 ## 3. Reading the pane's typedefs — `scripts/lvbd_pane_typedefs.xml`
 
+The helper was deleted on 2026-12-21; the pane's typedefs are read from the FILE now (§3a). This
+section records what it read through VI Server.
+
 `{LV.Control}` carries `Label`, `Is Typedef?`, `Typedef:Path` and `Typedef:VI`. Loop over
 `{LV.VI}` → `Front Panel` → `{LV.Panel}` `Controls[]` and read them.
 

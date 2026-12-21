@@ -309,7 +309,7 @@ overwrites to `*.bak-labviewmcp`.
 never has to guess a path — the working directory is whatever the client chose, and a binary-only
 install has no repository root.
 
-What still has to exist on the target machine: LabVIEW with its AI feature, the .NET 8 runtime,
+What still has to exist on the target machine: LabVIEW (its AI feature is not needed), the .NET 8 runtime,
 and — only for the documentation generator — `python-docx` and a Chromium browser.
 
 

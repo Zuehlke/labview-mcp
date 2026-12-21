@@ -44,6 +44,9 @@ internal static class CommandLine
         ["--fields"] = true,
         ["--parent"] = true,
         ["--aixml-backend"] = true,
+        // NI's gRPC port, removed 2026-12-21: accepted and ignored with a warning at start, so a
+        // client configuration that still passes it keeps starting the server
+        ["--port"] = true,
         ["--call"] = true,
         ["--args"] = true,
         ["--tools"] = true, // the query is optional; the value test below handles that

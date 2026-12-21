@@ -456,4 +456,25 @@ public sealed class AixmlBackendTests
         Assert.True(validate!["skipped"]!.GetValue<bool>());
         Assert.True(File.Exists(vi));
     }
+
+    /// <summary>
+    /// A flag or variable that still names a backend starts the server all the same: one naming
+    /// pylabview, auto or nothing says nothing, any other value is reported once as ignored.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("pylabview", null, false)]
+    [InlineData(null, " AUTO ", false)]
+    [InlineData("grpc", null, true)]
+    [InlineData(null, "grpc", true)]
+    public void A_retired_backend_setting_is_reported_not_obeyed(string? flag, string? variable, bool reported)
+    {
+        var note = AixmlBackend.RetiredSettingNote(flag, variable);
+        Assert.Equal(reported, note is not null);
+        if (reported)
+        {
+            Assert.Contains("is ignored", note);
+            Assert.Contains(flag is not null ? AixmlBackend.Flag : AixmlBackend.Variable, note);
+        }
+    }
 }

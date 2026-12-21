@@ -314,9 +314,21 @@ internal sealed class PyLabviewTools
                 var aixml = exported;
                 var silent = PyLabview.ScanSilentlyUnsupported(aixml);
 
-                // check A: the composer builds the untouched export into a scratch VI
-                var validate = JsonNode.Parse(await new AixmlTools().ValidateAixmlAsync(
-                    exportPath, timeoutSeconds, ct: ct));
+                // check A: the composer builds the untouched export into a scratch VI. The export
+                // lies in OUR scratch folder, which the composer's near-the-caller search skips, so
+                // the VI's own folder and its project's folders are named - as lvai_generate_vi
+                // resolves a Call next to the VI it writes, a sibling or project subVI resolves here too
+                var search = new List<string> { Path.GetDirectoryName(Path.GetFullPath(viPath))! };
+                if (AixmlTools.NearestProjectFolder(viPath) is { } projectFolder)
+                {
+                    search.Add(projectFolder);
+                    foreach (var project in Directory.EnumerateFiles(projectFolder, "*.lvproj"))
+                        search.AddRange(ComposerSearch.ProjectFolders(project));
+                }
+                JsonNode? validate;
+                using (ComposerSearch.Use([.. search.Distinct(StringComparer.OrdinalIgnoreCase)]))
+                    validate = JsonNode.Parse(await new AixmlTools().ValidateAixmlAsync(
+                        exportPath, timeoutSeconds, ct: ct));
                 var validateCode = validate?["errorCode"]?.GetValue<int>() ?? -1;
                 var message = validate?["errorMessage"]?.GetValue<string>() ?? "";
 

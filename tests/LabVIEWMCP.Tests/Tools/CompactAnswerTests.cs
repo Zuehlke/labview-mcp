@@ -227,7 +227,8 @@ public sealed class CompactAnswerTests
 
         var compact = Parse(await Tools().GenerateViToolAsync(aixml, dir.PathOf("A.vi"), measurePane: false));
         Assert.True(compact["ok"]!.GetValue<bool>());
-        // execState is the composer's own report on pylabview (the stand-in gives none): not asserted
+        // executability comes from the convert answer's own `executable` (no execState step any more)
+        Assert.True(compact["executable"]!.GetValue<bool>());
         // the composer's convert step carries its fields at the step, so the step itself is slimmed
         var convert = StepNamed(compact, "convert");
         Assert.True((convert["answer"]?["slimmed"] ?? convert["slimmed"])!.GetValue<bool>());

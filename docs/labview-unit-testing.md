@@ -708,8 +708,8 @@ link and the diagram will not compile. Neither mentions the pane.
 ## 3b. VI Server invocation
 
 Since a static Call is impossible, the test opens a reference to the subject and drives it. All of
-this is ordinary AIXML — the shapes were copied from the shipped helper
-`scripts/lvai_run_and_read.xml`:
+this is ordinary AIXML — the shapes were copied from the helper `scripts/lvai_run_and_read.xml`
+(deleted 2026-12-21; the run goes over ActiveX now, with no helper):
 
 ```
 String To Path -> Open VI Reference

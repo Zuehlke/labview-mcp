@@ -514,12 +514,16 @@ internal sealed class TestTools
     }
 
     /// <summary>The direct route's one reason to fall back after generating: the target never resolved.</summary>
+    // the subject did not resolve as a Call target: the composer refuses the document by name,
+    // "'<target>' is neither near the caller nor in the installation" (resolve.py). NI's route
+    // answered Error 53 with a `loadedSubVIs` list until 2026-12-21, and this test of it kept the
+    // placeholder fallback dead on the composer.
     internal static bool NotResolved(JsonObject? generated) =>
         generated?["failedAtStep"]?.GetValue<string>() == "convert" &&
-        generated["loadedSubVIs"] is not null &&
-        generated["steps"]?.AsArray().Any(s =>
-            s?["step"]?.GetValue<string>() == "convert" &&
-            s["errorCode"]?.GetValue<int>() == 53) == true;
+        // the whole answer: the refusal is in the convert step and in the outcome's message, and a
+        // compact answer may slim the step
+        generated.ToJsonString().Contains("neither near the caller nor in the installation",
+                                          StringComparison.Ordinal);
 
     [McpServerTool(Name = "lvai_generate_class_test", Destructive = false, OpenWorld = true,
                    Title = "Generate a Caraya round-trip test for a class's accessors")]

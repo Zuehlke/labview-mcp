@@ -30,7 +30,7 @@ internal sealed class ExampleTools
         upgrading LabVIEW or an add-on - every answer carries its build date.
         By default only plain-LabVIEW examples (NI-DAQmx counted as installed); those needing FPGA,
         Real-Time or a licensed toolkit are counted and shown with includeSpecialised. A VI absent
-        here may still have a description: lvai_filter_example_search_candidates reads any VI's.
+        here may still have a description: lvai_describe_vi reads any VI's.
         """)]
     public static string ExampleIndexTool(
         [Description("Words, e.g. 'TDMS', 'state machine'; EVERY word must appear in some field. " +

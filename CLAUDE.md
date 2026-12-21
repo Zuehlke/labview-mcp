@@ -93,7 +93,7 @@ each its own folder (`<project>\Tests\<ClassName>\`) and say so in its prompt.
 **PARALLEL AGENTS SHARE ONE LabVIEW, SO NO AGENT MAY OPEN OR CLOSE A PROJECT OR SWAP.** A project
 is global to the instance, and a close SAVES LabVIEW's copy over the `.lvproj`. Agents GENERATE; the
 orchestrator opens projects, SWAPS and lists VIs (`lvai_add_vis_to_project`, never by hand).
-Build by DEPENDENCY with NO project open, between waves too: on pylabview a caller resolves its
+Build by DEPENDENCY with NO project open, between waves too: a caller resolves its
 callees BY FILE (`projectPath`/`searchDirs` on the generating call, nothing opened; issue #163),
 so a builder starts as soon as ITS callees exist and are verified.
 The server ENFORCES it: `lvai_open_file` with a project and `lvai_close_active_project` are
@@ -146,7 +146,7 @@ the examples into the cache in the background after a start and deletes
 reader entries of older reader code (`ReaderPrewarm`; progress in `pylv_status readerPrewarm`,
 coverage - warm, partial, cold - in `exportCache`). Triage several
 candidates in ONE `lvai_convert_vis_to_aixml`; LabVIEW serialises the work, so fanning out
-`lvai_*` calls gains nothing - except GENERATING on pylabview: `lvai_generate_vis` runs independent
+`lvai_*` calls gains nothing - except GENERATING: `lvai_generate_vis` runs independent
 entries at once (12 test VIs 144 s before, 29 s now, 2026-12-17), callee listed before caller, a
 class member alone. `docs/bulk-operations.md`.
 
@@ -161,7 +161,7 @@ report as information and call it.
 - A library member needs its qualifier, `openg_picture.lvlib\3ADraw Image from File__ogtk.vi`.
   The qualifier is FLAT (no library folders). `lvai_palette_index` prints it where the `.mnu`'s
   containers or a library name the owner (`NI_AALPro.lvlib:FFT.vi`, since 2026-11-13); a BARE hit
-  refused as `Unsupported SubVI` is still a library member - get the qualifier from an export of a
+  refused as `... is neither near the caller nor in the installation` is still a library member - get the qualifier from an export of a
   VI that calls it, or settle both spellings in one throwaway validate. Never rebuild it.
 - NI Vision's `.llb` members carry NO extension: `target="IMAQ Create"`. An IMAQ Image
   (`ref{GenClassTagFlatten.IMAQImage.IMAQImage}`) is composed by the pylabview composer (NI's
@@ -200,11 +200,11 @@ to be written.
 `Less Than 0?` and kin, +1/-1 is `Increment`/`Decrement` (`primitiveForConstant`); an error cluster
 goes straight into `Not`/`And`/`Or` and a `stop` terminal, never via `Unbundle By Name status`
 (`errorStatusUnbundled`). `lvai_generate_vi` hides every constant's LABEL (`tidyConstants`; the
-text stays, so binding by label works; `labelVisible="true"` keeps one shown on pylabview;
+text stays, so binding by label works; `labelVisible="true"` keeps one shown;
 `label=` on a Constant is no attribute and is dropped in silence), shows white-space strings as codes and array constants at
 full size, and EVERY CLUSTER CONSTANT AS AN ICON (the user's wish; written as
 LabVIEW 2026 saves View Cluster as Icon, frame colour kept; a typedef-bound one too, 38 x 38 with the `.ctl`'s icon;
-arrays not - the flag does nothing on them) - on pylabview the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
+arrays not - the flag does nothing on them) - the COMPOSER does it, and writes the icon too (`--icon`, pixel-identical
 to LabVIEW's Set VI Icon), so neither saves through LabVIEW. The composer writes an error constant as NI's brown icon. `docs/aixml-reference.md` §9.
 
 **Wire a constant only where the callee marks the input `required`.** Validation enforces
@@ -261,8 +261,8 @@ a document (`propertyNameWouldCrashLabview`). `docs/aixml-reference.md`.
 **Always generate a VI into a project.** If none exists, write a minimal `.lvproj` (§2 of
 `lvai_lvproj_reference`) and list the VI in it. `ConvertAIXMLToVI` cannot overwrite a VI LabVIEW
 has loaded (`Error 1357`), and only `lvai_close_vi` releases it - which needs the project ACTIVE
-and the VI opened THROUGH it. A generated helper runs in the AI addon's application instance: it
-cannot see the IDE's windows, so a window measurement from it proves nothing.
+and the VI opened THROUGH it. A generated helper runs over ActiveX in LabVIEW's MAIN instance,
+not in a project's (through NI's service, removed 2026-12-21, it ran in the addon's own instance).
 `docs/vi-server-reference.md`.
 
 **Generate with `lvai_generate_vi` (or `lvai_generate_vis`), not validate-then-convert by hand.**
@@ -391,10 +391,10 @@ becomes a `path` element; bind the caller's cluster afterwards (`lvai_bind_pane_
 `lvai_swap_subvis` with the `.ctl` as the constant's class). `docs/typedef-constants.md`.
 
 **A DYNAMIC DISPATCH INPUT IS A REQUIRED TERMINAL**: leave it unwired and the test is `Error 1003`.
-Feed it a class constant: on pylabview `<Constant type="ref{UDClassInst}">`, its class taken from
-the Call it feeds (also behind a `To More Specific Class`) or named with `class=`; otherwise
-authored as a `path` constant and converted with `{LV.Constant}` `Replace` AFTER the nodes
-(`lvai_swap_subvis constantsJson`). `docs/labview-unit-testing.md` §3d.
+Feed it a class constant: `<Constant type="ref{UDClassInst}">`, its class taken from the Call it
+feeds (also behind a `To More Specific Class`) or named with `class=`. In an EXISTING VI a `path`
+constant is converted with `{LV.Constant}` `Replace` (`lvai_swap_subvis constantsJson`).
+`docs/labview-unit-testing.md` §3d.
 
 **`lvai_swap_subvis`:**
 - It needs an ACTIVE project - `{LV.SubVI}` `Replace` is a silent no-op outside the IDE's instance.
@@ -461,7 +461,7 @@ dialog that stopped every call for 601 s (2026-11-27, `docs/library-creation.md`
 **`lvai_add_class_method`** converts with `path` stand-ins, retypes the class terminals, adds the
 member, sets wire rules and saves VI and class. It VALIDATES first and converts through only the
 documented class-wire strictness. A re-run drops the class entry first and needs `projectPath`.
-**ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS** (measured 2026-11-29): `_name="X.lvclass\3AM.vi"`,
+**A CLASS METHOD IS COMPOSED IN ONE PASS** (measured 2026-11-29): `_name="X.lvclass\3AM.vi"`,
 `ref{UDClassInst}` terminals with `class="X.lvclass"` (or the `.lvclass` path) and
 `connection="dynamic"`, Unbundle/Bundle By Name on the class wire, `Call`s of sibling methods, and
 `<Node _name="Call Parent Class Method">` in an override - one `lvai_generate_vi` with `panePattern`
@@ -488,7 +488,7 @@ the project close, and the next child is created with NO parent and no error. Re
 from the `.ctl` after composing (step `controlLook`) - a BOUND instance, `TDCC` link in the file,
 value and wiring kept; a typedef another library owns as well (measured 2026-11-29: a
 `Shared.lvlib:Mode.ctl` control and indicator, a `Config.ctl` constant as a queue's element type,
-the value through the queue). ON pylabview THE COMPOSER BINDS a scalar typedef outside any
+the value through the queue). THE COMPOSER BINDS a scalar typedef outside any
 library IN THE FILE (holder, TDCC and VICC as LabVIEW writes them; step
 `typedefsBound`), with no LabVIEW save, so a PINNED project keeps it. A library's typedef, an array,
 a nested typedef or a non-typedef `.ctl` still goes to LabVIEW's Replace (`typedefNotBound`).
@@ -608,7 +608,7 @@ are regenerated. A latched button stays latched in the delivered VI. A control A
 
 `docs/pylabview-stale-compiled-code.md`.
 
-**A BOOLEAN'S MECHANICAL ACTION AND A VI'S WINDOW BEHAVIOR ARE AUTHORED** (measured 2026-11-29): `style` names all six actions on pylabview
+**A BOOLEAN'S MECHANICAL ACTION AND A VI'S WINDOW BEHAVIOR ARE AUTHORED** (measured 2026-11-29): `style` names all six actions
 (`switchWhenReleased`, `latchWhenReleased`, ...; `latched` is NI's Latch When Pressed), and
 `<?lvmcp window behavior="modal"?>` after `</VI>` makes a dialog. An existing VI:
 `lvai_set_vi_execution windowBehavior` - VI Server's write of the behavior changes nothing.
@@ -633,7 +633,7 @@ clean-up for it (Arrange FP moves and resizes the window). `docs/aixml-reference
   never a Local Variable as a substitute.
 - The composer writes the event data in one go; `lvai_set_event_data_fields` sets it on a VI it
   did not write.
-- **Route the registration refnum into the structure as a `<Tunnel>`**: on pylabview the composer
+- **Route the registration refnum into the structure as a `<Tunnel>`**: the composer
   then wires the dynamic terminal itself, SHOWS both dynamic terminals, drops a tunnel no frame
   reads, and feeds what reads the registration after the structure from the RIGHT terminal, as
   LabVIEW code passes it on (`dynout` after `</VI>` in an export); `lvai_wire_dynamic_events` does it
@@ -795,7 +795,7 @@ document; `experiments/` does not ship.
 | Change a numeric's representation, replace a primitive, delete a node or insert one into a wire, in place | `docs/in-place-edits.md` | `lvai_set_representation`, `lvai_replace_primitive`, `lvai_delete_node`, `lvai_insert_node` |
 | pylabview route and edits | `docs/pylabview-controls.md`, `docs/connector-pane-repair.md` | `pylv_route`, `pylv_apply` |
 | Stale compiled code | `docs/pylabview-stale-compiled-code.md` | `pylv_apply` |
-| Network streams; tag refnums; IVI on pylabview | `docs/network-streams.md`, `docs/aixml-backends.md` | — |
+| Network streams; tag refnums; IVI in the composer | `docs/network-streams.md`, `docs/aixml-backends.md` | — |
 | NI-IMAQdx and NI Vision (IMAQ) | `docs/imaq-support.md` | — |
 | What cold builds found | `docs/cold-build-*.md` | — |
 | Why a tool call failed with no detail | `docs/tool-argument-errors.md` | — |

@@ -114,4 +114,41 @@ public sealed class RunToolsTests : IDisposable
     [InlineData("LabVIEW: (Hex 0x7) File not found.", false)]
     public void A_private_library_member_is_named_as_such(string message, bool outOfScope) =>
         Assert.Equal(outOfScope, RunTools.OutOfScope(message));
+
+    /// <summary>
+    /// lvai_run_vi_as_top_level runs over ActiveX like lvai_run_vi_and_read_values since NI's
+    /// RunVIAsTopLevel went (2026-12-21): the inputs reach their controls, and the values come back
+    /// TYPED, without their flattened XML - the smoke run of 2026-12-21 found them as XML strings.
+    /// </summary>
+    [Fact]
+    public async Task Run_as_top_level_runs_over_activex_and_answers_typed_values()
+    {
+        var vi = WriteVi();
+        _lv.OnRun = (_, _, _) => new LabViewCom.RunResult(1, true, true, false, 1, [],
+            [new LabViewCom.Reading("loaded?", "True", null, true)]);
+
+        var answer = Res.Obj(await new ActionTools().RunViAsTopLevelAsync(vi, """{"mode":"fast"}"""));
+
+        var run = Assert.Single(_lv.RunCalls);
+        Assert.Equal(["mode"], run.Inputs.Select(i => i.Name));
+        Assert.Contains("ActiveX", answer["ranAs"]!.GetValue<string>());
+        var loaded = answer["values"]!["loaded?"]!;
+        Assert.True(loaded["value"]!.GetValue<bool>());
+        Assert.Null(loaded["xml"]);
+    }
+
+    /// <summary>
+    /// The control names runForMs and signalsJson write to in the timed helper: a renamed control
+    /// shows only as `inputNotSet` in a live run, so the shipped source is pinned here.
+    /// </summary>
+    [Fact]
+    public void The_timed_helper_carries_every_control_the_signal_route_sets()
+    {
+        var path = Res.FindRepoFile($"scripts/{RunTools.TimedHelperAixmlFileName}");
+        Assert.NotNull(path);
+        var xml = File.ReadAllText(path!);
+        foreach (var name in new[] { RunTools.RunForMsControlName, RunTools.SignalNamesControlName,
+                                     "Signal Values", "signal gap ms" })
+            Assert.Contains($"_name=\"{name}\"", xml);
+    }
 }

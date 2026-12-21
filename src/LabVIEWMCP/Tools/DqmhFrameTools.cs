@@ -176,7 +176,7 @@ internal sealed class DqmhFrameTools
             if (active is not true || string.IsNullOrEmpty(projectPath))
                 return Json.Error("noActiveProject",
                     "No project is active. Open the module's project with lvai_open_file " +
-                    "(projectPath + projectName) first.", new { activeProjectCheck = activeNote });
+                    "(projectPath) first.", new { activeProjectCheck = activeNote });
             if (ModuleFolder(projectPath, moduleName ?? "") is not { } folder)
                 return Json.Error("moduleNotFound",
                     $"The active project lists no library {DqmhHeadless.DelacorModuleName(moduleName ?? "")}.",

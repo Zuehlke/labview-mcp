@@ -117,7 +117,7 @@ internal sealed class DqmhNewModuleTools
             if (active is not true || string.IsNullOrEmpty(projectPath))
                 return Json.Error("noActiveProject",
                     "No project is active. A DQMH module is created INTO the active project - open " +
-                    "it with lvai_open_file (projectPath + projectName) first.",
+                    "it with lvai_open_file (projectPath) first.",
                     new { activeProjectCheck = activeNote });
             var projectDirectory = Path.GetDirectoryName(projectPath)!;
             var folder = string.IsNullOrWhiteSpace(saveFolder)

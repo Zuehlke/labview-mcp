@@ -49,13 +49,13 @@ Libraries and classes are a separate format, written up the same way in
 public**, and **which class derives from which** — `describe_project` reports `vis`, `libraries`
 and `classes` but has no field for either.
 
-**No RPC creates one.** The 23 RPCs act on VIs, and on projects that already exist:
-`ConvertAIXMLToVI` writes a `.vi`, `OpenFile` opens a path that has to be there already, and
-nothing writes a `.lvproj`. A new project is therefore made by writing the XML yourself and then
+**No generating tool creates one.** `lvai_generate_vi` and `lvai_convert_aixml_to_vi` write a
+`.vi`, `lvai_open_file` opens a path that has to be there already, and nothing generates a
+`.lvproj`. A new project is therefore made by writing the XML yourself and then
 making LabVIEW confirm it:
 
 1. Write the file (skeleton below) to the target path.
-2. `lvai_open_file` with `projectPath` + `projectName` — `errorCode 0` means LabVIEW parsed it.
+2. `lvai_open_file` with `projectPath` — `errorCode 0` means LabVIEW parsed it.
 3. `lvai_describe_project` — the check that actually matters. `OpenFile` reports on *opening*;
    `describe_project` reports on *content*, so it is what catches a file that parses while
    saying the wrong thing. A blank project answers with one `My Computer` target and empty

@@ -2769,8 +2769,8 @@ internal sealed class ClassTools
             ? "No class came back at all, so no project is ACTIVE - this is not a path problem, and " +
               "checking the spelling will waste your time. The measured cause is a project that was " +
               "never properly opened: a read tool such as lvai_describe_project loads a project " +
-              "without leaving one active. Open it with lvai_open_file passing projectPath AND " +
-              "projectName - not viPath, which silently takes a .lvproj as a VI - then resume from " +
+              "without leaving one active. Open it with lvai_open_file passing projectPath - not " +
+              "viPath, which refuses a .lvproj - then resume from " +
               "the nextFromField in this answer. Any work an earlier timed-out slice did is already " +
               "saved, so do not repeat that slice."
         : classIndex < 0

@@ -9,20 +9,12 @@ using ModelContextProtocol.Server;
 namespace LabVIEWMcp.Tools;
 
 /// <summary>
-/// Running a VI and actually READING ITS RESULT - the second COMPOSED tool, after
-/// lvai_set_vi_icon, and for the same kind of reason: the plain RPC cannot do it.
-///
-/// RunVIAsTopLevel marshals only strings, so a boolean, cluster, array or waveform indicator
-/// comes back empty with errorCode 91 AFTER the VI has already run correctly. Every generated
-/// VI with a non-string output therefore verifies to an empty answer, and the repository's own
-/// rule - "never report success from an empty answer" - leaves the caller building a VI Server
-/// harness by hand. This is that harness, shipped: scripts\lvai_run_and_read.xml sets the
-/// inputs, runs the target and flattens all its values to XML, so everything returns through a
-/// single STRING indicator that RunVIAsTopLevel can carry.
-///
-/// Measured, and the reason set-run-read must be ONE call: a RunVIAsTopLevel followed by a
-/// separate read of the same VI returns the target's DEFAULTS, not the values of that run. The
-/// two calls do not share the VI's data space. Details in docs/vi-server-reference.md.
+/// Running a VI and actually READING ITS RESULT, over ActiveX: set the controls, run, read every
+/// value back typed - in ONE call, because a separate read of the same VI after a run returned
+/// the target's DEFAULTS, not that run's values (docs/vi-server-reference.md). A run with
+/// `runForMs` or `signalsJson` goes through the timed helper, `scripts\lvai_run_for_ms.xml`.
+/// Until 2026-12-21 the default route was NI's RunVIAsTopLevel, which marshals only strings, behind
+/// a composed harness (`scripts\lvai_run_and_read.xml`, removed with NI's gRPC service).
 /// </summary>
 [McpServerToolType]
 internal sealed class RunTools
@@ -610,16 +602,6 @@ internal sealed class RunTools
             });
         return list;
     }
-
-    /// <summary>What a line feed and a carriage return travel as between this tool and the helper.</summary>
-    internal const string EncodedLf = "\u001E", EncodedCr = "\u001D";
-
-    /// <summary>The constant only a helper that decodes line breaks carries; its presence is the test.</summary>
-    internal const string LineBreakMarker = "encoded line feed";
-
-    /// <summary>A value with its line breaks encoded for the wire - the helper reverses it.</summary>
-    internal static string Encode(string value) =>
-        value.Replace("\r", EncodedCr).Replace("\n", EncodedLf);
 
     private static bool Breaks(string? s) =>
         s is not null && (s.Contains('\n') || s.Contains('\r'));

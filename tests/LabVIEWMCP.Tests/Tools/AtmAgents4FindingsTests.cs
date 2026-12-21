@@ -178,26 +178,6 @@ public sealed class AtmAgents4FindingsTests
         Assert.Equal(@"[a\2Cb,c]", ConstantTools.Unescape(@"[a\2Cb,c]"));
     }
 
-    [Fact]
-    public void TheTypedHelperDecodesBeforeTheCaseStructureSeesTheValue()
-    {
-        var helper = XElement.Parse(File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", RunTools.HelperAixmlFileName)));
-        var replaces = helper.Descendants("Node").Where(n => (string?)n.Attribute("_name") == "Search and Replace String").ToList();
-        Assert.Equal(2, replaces.Count);
-
-        var caseValue = helper.Descendants("Structure").Single(s => (string?)s.Attribute("_name") == "Case Structure")
-            .Elements("Tunnel").Single(t => (string?)t.Attribute("_id") == "In3");
-        Assert.Equal($"value:{replaces[1].Attribute("uid")!.Value}.result string", (string?)caseValue.Attribute("inputs"));
-        Assert.Equal("\\1E", (string?)helper.Descendants("Constant").Single(c => (string?)c.Attribute("_name") == RunTools.LineBreakMarker).Attribute("value"));
-    }
-
-    [Fact]
-    public void EncodingIsReversibleForLfAndCrlf()
-    {
-        Assert.Equal("a\u001Eb\u001D\u001Ec", RunTools.Encode("a\nb\r\nc"));
-        Assert.Equal("plain", RunTools.Encode("plain"));
-    }
-
     // ------------------------------------------------------------------ 6. suite name = test VI name
 
     [Fact]

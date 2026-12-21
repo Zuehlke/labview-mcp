@@ -74,6 +74,9 @@ if (CommandLine.StringArg(args, "--lvversion") is { Length: > 0 } wantedVersion)
 if (AixmlBackend.RetiredSettingNote(CommandLine.StringArg(args, AixmlBackend.Flag),
                                     Environment.GetEnvironmentVariable(AixmlBackend.Variable)) is { } retiredBackend)
     Console.Error.WriteLine($"warning: {retiredBackend}");
+if (CommandLine.HasFlag(args, "--port"))
+    Console.Error.WriteLine("warning: --port named the port of NI's gRPC service, which was removed on " +
+                            "2026-12-21; it is ignored. Remove it from the client's configuration.");
 
 // The settings file no longer chooses the backend (2026-11-17): drop the retired keys from an old
 // file, keeping labviewExe/labviewPref, and delete a file left empty. The old one stays as .bak.

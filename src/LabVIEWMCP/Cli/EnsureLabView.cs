@@ -87,11 +87,21 @@ internal static class EnsureLabView
         string? why = null;
         while (stopwatch.Elapsed < budget)
         {
+            // a main window can be the splash screen: READY only once LabVIEW answers a real
+            // ActiveX call, as lvai_ensure_labview checks it
             if ((why = LabViewCom.NotReady()) is null)
             {
-                Console.WriteLine();
-                Console.WriteLine($"  READY after {stopwatch.Elapsed.TotalSeconds:0.0}s");
-                return 0;
+                try
+                {
+                    var version = await LabViewCom.WithLabViewAsync(app =>
+                        app.GetType().InvokeMember("Version", System.Reflection.BindingFlags.GetProperty,
+                            null, app, null, System.Globalization.CultureInfo.InvariantCulture)?.ToString(),
+                        10, CancellationToken.None);
+                    Console.WriteLine();
+                    Console.WriteLine($"  READY after {stopwatch.Elapsed.TotalSeconds:0.0}s (LabVIEW {version})");
+                    return 0;
+                }
+                catch (Exception e) { why = e.Message; }
             }
             Console.Write(".");
             await Task.Delay(2000);

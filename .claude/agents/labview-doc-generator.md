@@ -187,15 +187,15 @@ For **every public `.vi` and `.vim`** (skip `.ctl` — see below), call
 `aiXmlFilePath` under your temp folder, then parse the files locally.
 
 **Do not use `lvai_describe_vi` for this.** Both return the same AIXML, but
-`describe_vi`'s `infoJson` also carries `viImage` — a base64 PNG of the block
-diagram, tens of kilobytes per VI — and it comes back through the tool result
-whether you want it or not. Over 24 VIs that is hundreds of kilobytes of base64
-in the transcript for data you never use. `convert_vi_to_aixml` with
-`returnContent: false` answers with four fields (`errorCode`, `xmlWritten`,
-`xmlPath`, `xmlBytes`) and puts the XML on disk where Python can read it.
+`describe_vi` puts the whole document inline in its `infoJson` (`viXml`), so it
+comes back through the tool result whether you want it or not. Over 24 VIs that
+is hundreds of kilobytes in the transcript for data you never use.
+`convert_vi_to_aixml` with `returnContent: false` answers with four fields
+(`errorCode`, `xmlWritten`, `xmlPath`, `xmlBytes`) and puts the XML on disk where
+Python can read it.
 
-A useful side effect: `xmlBytes` is the cheap health check. Anything in the
-100–200 byte range is the silent-failure case below.
+A useful side effect: `xmlWritten` and `xmlBytes` are the cheap health check - a VI with no
+written export is one of the failure cases below.
 
 From the AIXML take:
 
@@ -216,24 +216,25 @@ From the AIXML take:
 - Decode the AIXML escapes when writing text out: `\3A` → `:`, `\2C` → `,`, `\0A` → LF,
   `\0D` → CR.
 
-Three failure modes, all of them real and all of them reported rather than worked around:
+Failures are reported rather than worked around. `lvai_describe_vi` reads the FILE with the
+pylabview reader, and its answer says why it could not:
 
 | Symptom | Meaning | What you record |
 |---|---|---|
-| `errorCode 5001 — Unsupported VI type` | the file is a `.ctl` | `"unreadable": "typedef"` — typedefs cannot be read at all; list them in the inventory with their name and nothing else |
-| `errorCode 5002` | password-protected VI | `"unreadable": "password"` |
-| `viXml` is 100–200 bytes and contains only a bare `<VI …/>` | the diagram was **not** readable, and the RPC still returned `errorCode 0` | `"unreadable": "diagram-withheld"` — keep the description if it is there, but do not claim the VI is empty |
+| `ok: false` with `errorKind` (`viNotFound`, ...) | the call was refused; `error` says why | `"unreadable": "<errorKind>"` |
+| `errorCode` not 0 in `infoJson` and `viXml` empty | the reader could not read the file (a `.ctl` is no VI; a protected or damaged file); `errorMessage` says why | `"unreadable": "typedef"` for a `.ctl`, else `"unreadable": "<errorMessage>"` - list it in the inventory with its name and nothing else |
 
-**Token economy:** one `describe_vi` per public VI, `getNodesInfo: false`. A 40-VI library is
+**Token economy:** one `describe_vi` per public VI. A 40-VI library is
 40 calls; that is expected. Never call it for private members — they are not documented.
 
 ### Phase 4 — Icon and connector pane images
 
-The 23 lvai RPCs return a rendered *block diagram* but **no icon and no connector pane picture**.
-Measured against a live LabVIEW 2026, `describe_vi`'s `infoJson` has exactly these fields:
-`viName`, `viPath`, `viXml`, `viImage`, `controlsIndicators`, `subvisInfo`, `owningProjectPath`,
-`owningProjectName`, `errorCode`, `errorMessage`, `warnings`. There is no icon field and no
-connector-pane field — do not go looking again.
+No describe tool returns an icon or a connector pane picture. `describe_vi`'s `infoJson` has
+these fields: `viName`, `viPath`, `viXml`, `viImage`, `controlsIndicators`, `subvisInfo`,
+`owningProjectPath`, `owningProjectName`, `errorCode`, `errorMessage`, `warnings` (and
+`booleanActions`). `viImage` stays EMPTY - block diagram pictures come from
+`lvai_render_diagrams`. There is no icon field and no connector-pane field — do not go looking
+again.
 
 They come from LabVIEW's own documentation printer — reached **not** over ActiveX but by
 generating a three-node helper VI and running it. Verified end to end on LabVIEW 2026; the
@@ -496,8 +497,9 @@ spend no tool calls confirming it again.
   blob on every older version, never both (Phase 2), and the 6-bit decoder for the blob.
 - `<VI description>` is a **mandatory** AIXML attribute, and `Control`/`Indicator` carry
   `conIdx`, `type`, `value` and `description` — so the terminal table is pure text (Phase 3).
-- `describe_vi` cannot read a `.ctl` (5001) or a password-protected VI (5002), and a bare
-  `<VI …/>` export is a silent failure, not an empty VI (Phase 3).
+- `describe_vi` reads no `.ctl`, and a file the reader cannot read answers `errorCode` with
+  `errorMessage` and an empty `viXml` - unreadable, not an empty VI (Phase 3). (NI's removed
+  reader answered 5001 and 5002 for these, removed 2026-12-21.)
 - `PrintVIToHTML` exists in `labview.tlb` with the parameters and enums named in Phase 4;
   `LabVIEW.Application` is COM-registered on this machine.
 - `describe_project` reports `vis`, `libraries`, `classes`, `otherFiles`, `missingFiles`,

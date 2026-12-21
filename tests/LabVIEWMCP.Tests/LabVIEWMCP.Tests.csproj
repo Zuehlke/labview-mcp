@@ -22,7 +22,7 @@
          MEASURED, after two narrower attempts that both looked fixed and were not. Parallel:
          5 failing runs out of 15, a different test each time, always green on the retry. Serial:
          0 out of 15. Per-class [Collection] attributes did not do it (a class can reach the cache
-         without naming a cache type - lvai_status alone reads the add-on fingerprint), and an
+         without naming a cache type - pylv_status alone reads the add-on fingerprint), and an
          [assembly: CollectionBehavior] attribute was silently ignored by this runner.
 
          It costs 10 s -> 24 s, and that number is the proof the setting is live: an earlier

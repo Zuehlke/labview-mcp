@@ -93,4 +93,25 @@ public class ServerSettingsCleanupTests
             Assert.Equal("{ \"aixmlBackend\": ", File.ReadAllText(path));
         });
     }
+
+    /// <summary>
+    /// `gRPC_enabled` switched NI's service on until it was removed (2026-12-21); it goes like the
+    /// other retired keys, and the server never writes it.
+    /// </summary>
+    [Fact]
+    public void The_retired_grpc_switch_goes_too()
+    {
+        const string content = """
+            {
+              "gRPC_enabled": true,
+              "labviewExe": "C:\\LV\\LabVIEW.exe"
+            }
+            """;
+        WithFile(content, path =>
+        {
+            Assert.Equal(ServerSettings.Cleanup.Rewritten, ServerSettings.RemoveRetiredKeys(path));
+            Assert.DoesNotContain("gRPC_enabled", File.ReadAllText(path));
+            Assert.Equal(@"C:\LV\LabVIEW.exe", ServerSettings.ReadString("labviewExe", path));
+        });
+    }
 }

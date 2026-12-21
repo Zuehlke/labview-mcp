@@ -629,9 +629,9 @@ rather than a wrong type spelling.
 **An earlier revision of this section, written the same day, drew the wrong conclusion from that
 error.** It reported the rejection correctly and then declared that a 2D array "cannot be
 declared at all", advising two parallel 1D arrays as the workaround. That advice was unnecessary:
-only the *nested spelling* is refused. `scripts\lvai_run_and_read.xml` still takes its input names
-and values as two 1D lists — built under the wrong belief, harmless, and left alone because it
-works.
+only the *nested spelling* is refused. `scripts\lvai_run_and_read.xml` (deleted 2026-12-21; the
+run goes over ActiveX now, with no helper) took its input names and values as two 1D
+lists — built under the wrong belief, harmless, and left alone because it worked.
 
 A trailing `.Name` after a closing brace names the *instance*, not the type — a cluster
 field holding a queue reference reads
@@ -4497,7 +4497,8 @@ composition wrong: a `RunVIAsTopLevel` followed by a *separate* read of the same
 VI's **defaults** — `Y` empty, `dt = 1.0`, `loaded? = FALSE` — not the values of the run that
 just happened. The two calls do not share the VI's data space, and nothing about the answer
 looks stale. Hence one helper holding one VI reference across all three steps
-(`scripts\lvai_run_and_read.xml`), not two tidy calls.
+(`scripts\lvai_run_and_read.xml` then, deleted 2026-12-21; the ActiveX run
+now), not two tidy calls.
 
 Consequences for authoring:
 

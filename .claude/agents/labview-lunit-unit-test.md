@@ -36,7 +36,7 @@ omitClaudeMd: true
 
 Measured facts that each cost minutes when found at run time. Plan around them from the start.
 
-- **Compound literals on pylabview** (expected values and inputs): an array or cluster value needs
+- **Compound literals** (expected values and inputs): an array or cluster value needs
   brackets (`[true,false]`, `[,,]`), a boolean is `true`/`false`/`1`/`0`, a quoted item is taken VERBATIM (`["a,b",c]` is `a,b` and `c`), and a
   literal that does not fit its type is refused by name. The ATM build lost a failed run, a re-add and a re-run to this.
   `docs/aixml-backends.md`, "Compound literals".

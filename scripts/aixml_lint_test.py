@@ -714,21 +714,25 @@ def test_measured_against_labview(directory: str) -> None:
          'uid_parent="4300"/>'
          '</Structure>',
          "clean", None),
-        # MEASURED 2026-09-15 with a six-constant probe converted and exported back: string,
-        # path, double, int32 and bool all kept their literal; `timestamp` alone came back
-        # value="". LabVIEW ACCEPTS the document - errorCode 0, 4119 bytes - so this is a
-        # warning, and the damage is a generated round-trip test that compares the discarded
-        # value with the discarded Expected and passes while pinning nothing.
-        ("a timestamp carrying a value - ACCEPTED, and the value is DISCARDED",
+        # SINCE 2026-11-29 the composer writes a timestamp literal (NI's converter, removed
+        # 2026-12-21, discarded every value): seconds and ISO 8601 are clean, other text warns
+        ("a timestamp in LabVIEW seconds is a literal the composer writes",
          '<Constant _name="t" type="timestamp" value="3800000000" uid="4200" '
          'uid_parent="root" outputs="value:4200.value"/>',
+         "clean", None),
+        ("a timestamp in ISO 8601 is a literal the composer writes",
+         '<Constant _name="t" type="timestamp" value="2026-11-29T12\\3A34\\3A56Z" uid="4200" '
+         'uid_parent="root" outputs="value:4200.value"/>',
+         "clean", None),
+        ("a timestamp carrying no literal is refused by the composer",
+         '<Constant _name="t" type="timestamp" value="yesterday" uid="4200" '
+         'uid_parent="root" outputs="value:4200.value"/>',
          "warning", "timestamp-value-discarded"),
-        # MEASURED 2026-10-27: NI's ValidateAIXML refuses nan, NAN and Inf on a double
-        # Constant although its own export writes value="nan"; the composer takes it.
-        ("a NaN double constant - REFUSED by NI's validator, composed by pylabview",
+        # NaN on a double was refused only by NI's validator, removed 2026-12-21
+        ("a NaN double constant composes and must stay silent",
          '<Constant _name="x" type="double" value="nan" uid="4200" uid_parent="root" '
          'outputs="value:4200.value"/>',
-         "warning", "non-finite-constant-refused-by-ni"),
+         "clean", None),
         ("a finite double constant must stay silent",
          '<Constant _name="x" type="double" value="1.5" uid="4200" uid_parent="root" '
          'outputs="value:4200.value"/>',

@@ -136,7 +136,7 @@ they were all measured, most of them twice.
 
 - **`lvai_open_file` has NO `filePath` parameter.** A near-miss name is folded onto `viPath`, and a
   `.lvproj` passed as a VI comes back as `Error 7, File not found` for a file that plainly exists.
-  A project goes in `projectPath` **with** `projectName`.
+  A project goes in `projectPath`.
 
 - **Everything you write INTO the class is English by default** — class descriptions, field
   descriptions, VI descriptions. A German request does not imply German text; only an explicit
@@ -636,7 +636,7 @@ collide too. Two builds of the same spec on 2026-09-07 chose different layouts (
 throughout, one with the classes and all sixteen accessors at the project root and only the
 overrides in subfolders), which is how the inconsistency was noticed. Pick per-class, always.
 
-1. `lvai_open_file` with `projectPath` **and** `projectName`.
+1. `lvai_open_file` with `projectPath`.
 2. Per class: **call it with no `fromField` at all, and keep calling until `moreToDo` is false.**
    The default `-1` RESUMES from the class file's own member count, and one call now takes as many
    slices as fit `budgetSeconds`. `dynamicDispatch: true`, `accessUi: "R/W"`, `tidyProject` and
@@ -860,7 +860,7 @@ you can then see it — and **read the `.lvproj` afterwards**. Any item whose UR
 Measured on a clean run: nothing was adopted and the file needed no edit. Check anyway — the whole
 point is that you can see it rather than assume it.
 
-Then re-open the project for the user with `projectPath` + `projectName` if they will work in the
+Then re-open the project for the user with `projectPath` if they will work in the
 IDE. **No kill is needed**, and reaching for one here would only hide whether the close did its job.
 
 Confirm the folder afterwards: `2 × fields` accessor VIs per class, one `.lvclass` each, the
@@ -1246,7 +1246,7 @@ terminal a method needs. That is true of AIXML and false as a conclusion: author
 retypes the terminals through `{LV.Control}` `Replace`, sets dynamic dispatch, adds the member and
 saves the class — in one call. Four DAQmx methods were built that way and run.
 
-### Methods IN ONE PASS on pylabview - the first route (measured 2026-11-29)
+### Methods IN ONE PASS - the first route (measured 2026-11-29)
 
 Compose the method AS ITS MEMBER with one `lvai_generate_vi` (`panePattern` 4815, `projectPath`,
 the VI in the class's folder) - no stand-ins, no retype, no `lvai_add_class_method`:
@@ -1304,20 +1304,19 @@ class's accessors, or where the request asked for accessors anyway.
 ### Methods with real diagram logic What you must NOT do is produce a method VI that does not take the
 class wire and call it done.
 
-**A METHOD CANNOT READ ITS OWN FIELDS THROUGH AN AIXML `Call` TO ITS ACCESSORS** - which is why the
-DIRECT route above (the private data cluster as stand-in) comes first. Measured 2026-09-03:
+**A METHOD READS ITS OWN FIELDS DIRECTLY, NOT THROUGH `Call`s TO ITS ACCESSORS** - which is why the
+DIRECT route above (the private data cluster as stand-in) comes first. NI's converter (removed
+2026-12-21) refused such a `Call` with the class not loaded (measured 2026-09-03):
 
 ```
 <Call target="AnalogInput.lvclass\3ARead Physical Channel.vi" .../>
 → Error 53 ... Unsupported SubVI: AnalogInput.lvclass:Read Physical Channel.vi
 ```
 
-That was measured with the class NOT loaded, and it still describes your route: since 2026-09-25 a
-`Call` to a class member resolves once one member of the class is open through its project
-(`docs/aixml-call-loaded-vi.md` §4) - but `lvai_add_class_method` converts with the project CLOSED,
-which is exactly the state in which it does not, and its validate classifier would wave the
-`Unsupported SubVI: X.lvclass:…` refusal through as class-wire strictness. A method of the same
-class calling its own accessors on the loaded route is NOT measured, so do not reach for it here.
+The composer resolves a class member BY FILE, and a `Call` of a sibling method in a method
+composed in ONE PASS (above) is measured. A method calling its own accessors on the
+`lvai_add_class_method` stand-in route is NOT measured, so do not reach for it there; a refusal
+now reads `... is neither near the caller nor in the installation`.
 
 Without the direct route, a generated method either takes its parameters **on the connector pane** — which is honest, and
 what a DAQmx wrapper does anyway — or it reaches its accessors through the SOCKET route:

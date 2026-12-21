@@ -88,7 +88,7 @@
   <ItemGroup>
     <!-- The documentation generator is invoked as a FILE by an agent, so it cannot be an
          embedded resource. Copying scripts/ next to the exe gives it one absolute location
-         that works from any working directory - the path is reported by lvai_status as
+         that works from any working directory - the path is reported by pylv_status as
          scriptsDirectory. Same arrangement as the TestStand MCP server. -->
     <None Include="..\..\scripts\**\*"
           Link="scripts\%(RecursiveDir)%(Filename)%(Extension)"

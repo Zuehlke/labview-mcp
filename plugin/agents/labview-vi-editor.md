@@ -51,7 +51,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `Dequeue Element` `timeout in ms` on a shift register; a poll is a second While Loop paced by
   `Wait on Notification`. `docs/cold-build-atm-cld.md` §4,
   `scripts/aixml-skeletons/web-browser-title-poll.xml`.
-- **ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS**, one `lvai_generate_vi` into the
+- **A CLASS METHOD IS COMPOSED IN ONE PASS**, one `lvai_generate_vi` into the
   class's folder with `panePattern` 4815: `_name="X.lvclass\3AM.vi"`, class terminals
   `ref{UDClassInst}` with `class="X.lvclass"` (or the `.lvclass` path) and `connection="dynamic"`
   for dynamic dispatch (a class OUTPUT beside a dynamic input is `dynamic` too,
@@ -106,7 +106,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `docs/running-vi.md`.
 - **`Format Into String` `%g` prints 50 as `50.000000`**; `%d`, `%.0f` and `%#g` print `50`
   (measured by running, LabVIEW 2026, 2026-11-05). Use `%d`/`%.0f` for whole numbers.
-- **Compound literals on pylabview**: an array or cluster value needs brackets (`[true,false]`,
+- **Compound literals**: an array or cluster value needs brackets (`[true,false]`,
   `[,,]`), a boolean is `true`/`false`/`1`/`0`, a quoted item is taken VERBATIM (`["a,b",c]` is
   `a,b` and `c`), and a literal that does not fit its type is refused by name. `docs/aixml-backends.md`, "Compound literals".
 
@@ -160,8 +160,8 @@ Say it in the report either way, and verify it the only way that works: `lvai_re
 COPY of the saved `.vi` at a path LabVIEW has never loaded. `Auto Route?` defaults to FALSE, and
 with the default the connection is real in every readable form — signal list, terminal flag,
 `Connected Wire`, `Is Broken?` false, the VI unbroken — while LabVIEW draws nothing; and a render of
-the just-edited path has been measured showing the PRE-EDIT diagram, because the addon's application
-instance holds its own copy of the VI.
+the just-edited path has been measured showing the PRE-EDIT diagram, because an application
+instance still held its own copy of the VI.
 
 ## Hard rules
 
@@ -203,7 +203,7 @@ instance holds its own copy of the VI.
   failure arrives disguised as an XML parse error.
 - **If every `lvai_*` call suddenly stops answering, LabVIEW is probably waiting for a human.**
   A missing subVI opens a modal browser titled `Find the VI Named "…"` that blocks until somebody
-  answers it. No RPC returns and nothing times out, so it looks exactly like a hang. Do not retry
+  answers it. No call returns and nothing times out, so it looks exactly like a hang. Do not retry
   in a loop — report it and ask for the dialog to be cancelled. **A second, independent cause is
   the VI itself**: a palette VI whose path input reads `… (dialog if empty)` opens a file dialog
   on an empty path, so an unguarded file name hangs the session on ordinary input. If the VI you
@@ -351,7 +351,7 @@ generation skips it.
 
 **SEVERAL VIs, a folder or a whole project: ONE call to `lvai_layout_diagrams`**, never one
 `lvai_layout_diagram` per VI. `viPaths` takes one path per line, and a line naming a folder takes
-every `.vi` under it. On pylabview it lays out with `parallel` workers (default 4) in the server's
+every `.vi` under it. It lays out with `parallel` workers (default 4) in the server's
 own process - measured over 76 VIs, 35 s against 78 s one after the other. Read `failed`,
 `landedOff` and each failed row's `errorKind`; render a few representative VIs, not all of them.
 A batch that outlives `answerWithinSeconds` (default 45) answers `stillRunning` with `progress`;
@@ -577,55 +577,42 @@ the whole workflow is possible.
    take the nearest `.lvproj` at or above the VI's folder. Call `lvai_open_file` with that
    `projectPath` first. A VI read on its own has unresolved subVIs and static VI references, which
    makes the export **wrong** — and makes LabVIEW spend minutes searching the disk for the missing
-   dependencies while every other RPC queues behind it. Measured 2026-08-09: that is what a wedged
+   dependencies while every other LabVIEW call queues behind it. Measured 2026-08-09: that is what a wedged
    LabVIEW actually is, three hard restarts before the cause was found.
 1. `lvai_convert_vi_to_aixml` on the target, `returnContent: false`, into your scratch folder.
    **Check `xmlBytes`.** Anything in the 100–200 byte range is a bare `<VI …/>`: the diagram was
-   **not** readable and the RPC still answered `errorCode 0`. That is a silent failure, not an
+   **not** readable and the export still answered `errorCode 0`. That is a silent failure, not an
    empty VI — regenerating from it would replace the user's VI with nothing. Stop.
 2. `lvai_validate_aixml` on that **untouched** export (a scratch compose, `validatedBy: composer`).
 
-Step 2 is the decisive one. Your own callees resolve BY FILE: pass `projectPath` to
-`lvai_generate_vi` and open nothing ("The AIXML backend" point 2). Validation takes no
-`projectPath` and searches only beside the AIXML file, so a refusal `... neither near the caller nor
-in the installation` for code the PROJECT holds is no stop: prove the round trip with
-`lvai_generate_vi` and `projectPath` instead (below). The rest of this paragraph and the message
-table are NI's converter (removed 2026-12-21), kept because they explain the gate: **`ValidateAIXML` never
-resolved your own code** - not by bare name, not by path, not library-qualified - so a VI that calls
-a project-local subVI is always refused here. But **`ConvertAIXMLToVI` resolves a project VI by its
-bare name once that VI is LOADED** (`docs/aixml-call-loaded-vi.md`), and `lvai_generate_vi` converts
-past a refusal whose `Errors:` block names ONLY `Unsupported SubVI` lines, then gates on
-`execState`. So such a VI IS regenerable: open each callee named in the refusal through the project
-with `lvai_open_file` (never the VI you are editing - that one must stay unloaded, or the
-regeneration answers `Error 1357`), then regenerate with `lvai_generate_vi` and read `loadedSubVIs`.
-Plain VIs and class members are measured; a PROJECT-LIBRARY member (`X.lvlib:VI.vi`) as a target is
-NOT, so for one of those treat the refusal below as the old stop. A refusal that looks like this:
+Step 2 is the decisive one. Your own callees resolve BY FILE: near the caller, or anywhere
+`projectPath`/`searchDirs` on the generating call point to - nothing is opened, and a callee
+LabVIEW holds in memory changes nothing ("The AIXML backend" point 2). Validation takes no
+`projectPath` and searches only beside the AIXML file, so a refusal for code the PROJECT holds is
+no stop: prove the round trip with `lvai_generate_vi` and `projectPath` instead (below). A refusal
+that looks like this:
 
 ```
-Error 53 ... Manager call not supported.
-Errors:
-Unsupported SubVI: MyLib.lvlib:Helper.vi
-Object terminal not found for input: parameter 0:4971.value on Call
+UNSUPPORTED: 'MyLib.lvlib:Helper.vi' is neither near the caller nor in the installation (searched: ...; pass the tool projectPath or searchDirs)
 ```
 
-Read the two messages apart — the distinction is the whole diagnosis:
+Read the messages apart - the distinction is the whole diagnosis:
 
 | Message | Meaning |
 |---|---|
-| `Unsupported SubVI: X` | the target was **not resolved by the validator** → regenerable once X is loaded (open it through the project, then `lvai_generate_vi`); still a stop when X is a project-LIBRARY member (unmeasured). An INSTALLED VI in an `.llb` is not a stop by itself: on NI's converter a plain one resolved by bare name and a library member by its `lvlib:` qualifier, `.llb` folder or file alike - try the qualified spelling before giving up (CLAUDE.md, "A VI INSIDE AN `.llb`") |
-| `Object terminal not found` | the target **was** resolved, only a terminal name is wrong → fixable |
+| `... is neither near the caller nor in the installation` | the target was **not found as a file** → pass `projectPath` (or `searchDirs` naming its folder) to `lvai_generate_vi` and prove the round trip; a stop only when the file really is missing. An INSTALLED VI in an `.llb` is not a stop by itself: a plain one resolves by bare name and a library member by its `lvlib:` qualifier, `.llb` folder or file alike - try the qualified spelling before giving up (CLAUDE.md, "A VI INSIDE AN `.llb`"). NI's removed validator said `Unsupported SubVI` for the same case (removed 2026-12-21) |
+| `Node ... has no terminal ...` | the target **was** resolved, only a terminal name is wrong → fixable |
 
-The second line above is just a knock-on: an unresolved target has no terminals, so its wires
-fail too. Express VIs (`Ex_Inst_*.vi`) fail the same way.
+Express VIs (`Ex_Inst_*.vi`) failed the same way on NI's route; prove them with the round trip
+below too.
 
-**If the pristine export's refusal names ONLY unresolved calls of plain project VIs or class
+**If the pristine export's refusal names ONLY unresolved calls of project VIs, class or library
 members, PROVE THE ROUND TRIP before stopping.** `lvai_generate_vi` the UNTOUCHED export to a
 SCRATCH path (never the VI's own path) with `projectPath`, and read `executable`. `true` means the
 VI is regenerable: continue, and generate the edited version the same way later. Delete the scratch VI
 afterwards. Nothing of the user's has been touched by that probe.
 
-**Otherwise - any other refusal line, a project-LIBRARY member, or a probe that comes back not
-executable - stop.** An installed target in an `.llb` is not on that list: re-validate it with its
+**Otherwise - any other refusal line, or a probe that comes back not executable - stop.** An installed target in an `.llb` is not on that list: re-validate it with its
 `lvlib:` qualifier first (the owning `.lvlib` is in the VI's export, or ask `lvai_vi_terminals`), and
 stop only if that is refused too. The composer reaches the same targets, `.llb` FILES
 such as DAQmx's included, and takes a library member by its bare name as well. Nothing has been
@@ -639,8 +626,7 @@ Blocking calls (targets the generator cannot resolve):
   - MyLib.lvlib:Helper.vi
   - Utilities/Parse Line.vi
 
-Why: these targets did not resolve even with `projectPath` (or are of a kind the
-route is not measured for: a project-library member), so
+Why: these targets did not resolve even with `projectPath`, so
 these nodes cannot be written back.
 
 What can still be done:
@@ -649,8 +635,8 @@ What can still be done:
 ```
 
 This gate used to put most real application VIs out of reach, because 70 % of them call the
-project's own subVIs (`docs/aixml-gap-census.md`). Since the loaded route (2026-09-25) that share
-is reachable in principle; what still stops a VI is a project-library-member target or a
+project's own subVIs (`docs/aixml-gap-census.md`). Since callees resolve by file (`projectPath`)
+that share is reachable; what still stops a VI is a missing callee file or a
 construct AIXML cannot carry. An installed VI in an `.llb` does not (measured 2026-10-15).
 Find out in two calls rather than after an hour.
 
@@ -679,7 +665,7 @@ KEEP stays as it was.
 
 **The qualifier trap.** The index prints the `Call` target, qualified where it knows the owner
 (`NI_AALPro.lvlib:FFT.vi`; `:` is `\3A` in AIXML) - copy it. A BARE hit refused as
-`Unsupported SubVI` is still a library member: settle it with both spellings as two `Call`s in
+`... neither near the caller nor in the installation` is still a library member: settle it with both spellings as two `Call`s in
 one throwaway `lvai_validate_aixml`, never by rebuilding the VI. A polymorphic VI (FFT) needs
 `instance` and `adapt` from `lvai_vi_terminals`.
 
@@ -694,7 +680,7 @@ Both, before any write.
 
 1. **The `.vi` file** → copy it into your scratch folder. Not next to the original: a `.bak`
    beside a VI ends up in someone's project.
-2. **The icon.** No RPC reads it, so use the helper `lvdoc_get_icon.xml` in the folder
+2. **The icon.** No tool in your list reads it, so use the helper `lvdoc_get_icon.xml` in the folder
    `pylv_status` reports as `scriptsDirectory`. It is the read-only half of the verified
    `lvdoc_set_icon.xml` — same `Open VI Reference` → `Save VI Icon to File` → `Close Reference`
    chain with the two mutating nodes removed.
@@ -765,9 +751,10 @@ The documentation is part of this file, not a later step:
    [`docs/vi-server-reference.md`](../../docs/vi-server-reference.md). It needs the project both
    *active* in the IDE and *containing* the VI. `Error 1051` is the sibling: same filename,
    different path.
-   Do not try `FP.Close` or `Front Panel Window\3AOpen` = `False` from a helper you generate —
-   that runs in the **addon's** application instance, where the IDE's windows do not exist, so
-   it reports success and does nothing.
+   A helper you generate runs over ActiveX in LabVIEW's MAIN instance, so it does not reach a VI
+   held by a project's instance - use the recipe above or `lvai_close_vi`. (Through NI's removed
+   service, 2026-12-21, helpers ran in the addon's instance, where `FP.Close` reported success and
+   did nothing.)
 
 ### Phase 6g — A SUPPLIED front panel with an EMPTY diagram: scaffold, then graft
 
@@ -867,9 +854,7 @@ route costs minutes, and a subVI's panel carries nothing worth them.
    answer `Error 53` right after `FP.Open`, so the program opens its own panel (`FP.Open` on an
    unwired `{LV.VI}` reference) and POLLS - not in an Event Structure Timeout frame, which starves
    under events, but in a second loop paced by `Wait on Notification`, as
-   `scripts/aixml-skeletons/web-browser-title-poll.xml` does. `lvai_run_vi_and_read_values` closes
-   a panel the run left open (`panelClosedAfterRun`), which keeps the next regeneration from
-   answering `Error 1357`. `docs/keep-supplied-front-panel.md` §6g.
+   `scripts/aixml-skeletons/web-browser-title-poll.xml` does. `docs/keep-supplied-front-panel.md` §6g.
 6. **Keep the supplied icon** - Phase 8 has nothing to restore, and a new icon is only applied
    when the task asks for one.
 7. **Report the scaffold** as a by-product that can be deleted (and dropped from the project); it
@@ -1036,8 +1021,9 @@ re-apply it.
   absolute path and `lvlib:`-qualified name were all measured as `Unsupported SubVI`, the last one
   even with the library open in the IDE. **NI's `ConvertAIXMLToVI` resolved a LOADED project VI or
   class member by bare name** (measured 2026-09-25). The composer resolves them BY FILE.
-- **`Unsupported SubVI` means unresolved; `Object terminal not found` means resolved.** The
-  error message is the discriminator, which is what makes the Phase 2 gate cheap.
+- **`... is neither near the caller nor in the installation` means unresolved; `has no terminal`
+  means resolved** (NI's removed validator said `Unsupported SubVI` and `Object terminal not found`).
+  The error message is the discriminator, which is what makes the Phase 2 gate cheap.
 - **AIXML carries no coordinates, and the exporter drops decorations.** `FreeLabel` survives.
 - **A 100–200 byte export is a silent failure**, not an empty VI, and comes back with
   `errorCode 0`.

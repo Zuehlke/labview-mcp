@@ -35,7 +35,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   timeout is still best the consumer's `Dequeue Element` `timeout in ms` on a shift register (-1
   idle, N armed); a poll is a second While Loop paced by `Wait on Notification`.
   `docs/cold-build-atm-cld.md` §4, `scripts/aixml-skeletons/web-browser-title-poll.xml`.
-- **ON pylabview A CLASS METHOD IS COMPOSED IN ONE PASS**, one `lvai_generate_vi` into the
+- **A CLASS METHOD IS COMPOSED IN ONE PASS**, one `lvai_generate_vi` into the
   class's folder with `panePattern` 4815: `_name="X.lvclass\3AM.vi"`, class terminals
   `ref{UDClassInst}` with `class="X.lvclass"` (or the `.lvclass` path) and `connection="dynamic"`
   for dynamic dispatch (a class OUTPUT beside a dynamic input is `dynamic` too,
@@ -110,7 +110,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `docs/running-vi.md`.
 - **`Format Into String` `%g` prints 50 as `50.000000`**; `%d`, `%.0f` and `%#g` print `50`
   (measured by running, LabVIEW 2026, 2026-11-05). Use `%d`/`%.0f` for whole numbers.
-- **Compound literals on pylabview**: an array or cluster value needs brackets (`[true,false]`,
+- **Compound literals**: an array or cluster value needs brackets (`[true,false]`,
   `[,,]`), a boolean is `true`/`false`/`1`/`0`, a quoted item is taken VERBATIM (`["a,b",c]` is
   `a,b` and `c`), and a literal that does not fit its type is refused by name. `docs/aixml-backends.md`, "Compound literals".
 
@@ -338,7 +338,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   reader's `transpose?` input, both times diagnosed as "the terminal has no effect". Emit `true`.
 - **If every `lvai_*` call suddenly stops answering, LabVIEW is probably waiting for a human.**
   When a subVI cannot be found it opens a modal browser titled `Find the VI Named "…"` and blocks
-  until somebody answers it. No RPC returns and nothing times out on LabVIEW's side, so it is
+  until somebody answers it. No call returns and nothing times out on LabVIEW's side, so it is
   indistinguishable from a hang or a crash — hours went into diagnosing exactly that. Do not keep
   retrying: say so in the report and ask for the dialog to be cancelled. It is triggered by
   opening a VI or project whose dependencies are missing, so the example you picked to copy from
@@ -361,8 +361,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
 - **Validate, then prove it by running.** `lvai_validate_aixml` passing says nothing about
   behaviour. Never report success from an empty answer.
 - **Do not hand-edit a `.lvproj` the IDE has open.** The IDE keeps its own copy, does not reload
-  a file changed underneath it, and overwrites it on save. There is no `CloseFile` RPC, so this
-  step is the user's — ask for it in the report rather than editing anyway.
+  a file changed underneath it, and overwrites it on save. Closing a project the user has open is
+  not yours to do, so this step is the user's — ask for it in the report rather than editing anyway.
 
 ## Inputs (from the task prompt)
 
@@ -519,7 +519,8 @@ The third row is the one that gets forgotten. "Is this VI broken", "list a proje
 **The qualifier trap, before you write a `Call`.** The index prints the `Call` target, qualified
 where the palette or a library names the owner: `NI_AALPro.lvlib:FFT.vi`,
 `openg_picture.lvlib:Draw Image from File__ogtk.vi` (write `:` as `\3A` in AIXML). Copy it. A
-BARE `.vi` hit may still be library-owned: if it is refused as `Unsupported SubVI`, settle the
+BARE `.vi` hit may still be library-owned: if it is refused as `... is neither near the caller
+nor in the installation`, settle the
 qualifier by exporting a VI that already calls the target, or by putting **both spellings as two
 `Call`s into one throwaway `lvai_validate_aixml`**. Never conclude the VI is not callable and
 rebuild it from primitives — that mistake has been made four times, the last one a hand-built FFT.
@@ -544,7 +545,7 @@ the replacement and never bind a palette control as a typedef: they are plain cu
 above it, call `lvai_open_file` with that `projectPath` before exporting anything. A VI read on
 its own has unresolved subVIs and static VI references, and the cost is not cosmetic: LabVIEW
 searches the disk for the missing dependencies, a core at 100% for **minutes** per VI, and every
-later RPC queues behind it until the whole session looks dead. Measured 2026-08-09 on
+later LabVIEW call queues behind it until the whole session looks dead. Measured 2026-08-09 on
 `examples\Application Control\`: that subtree wedged LabVIEW three times and needed a hard restart
 each time; with the project opened first the same VIs exported in milliseconds. If an example
 still misbehaves afterwards, leave it and take the next candidate — do not fight it.
@@ -595,8 +596,8 @@ If you are building from scratch, read `lvai_aixml_reference` for the element gr
 
 ### Phase 5 — Project membership
 
-The RPCs do not do this: `lvai_convert_aixml_to_vi` takes a `viPath` and nothing else, and **no
-RPC writes a `.lvproj`**. **`lvai_add_vis_to_project` does it for you - use it, AFTER Phase 6 has
+Generation does not do this: `lvai_generate_vi` and `lvai_convert_aixml_to_vi` take `projectPath`
+and `searchDirs` only to find callees, and **no generating tool writes a `.lvproj`**. **`lvai_add_vis_to_project` does it for you - use it, AFTER Phase 6 has
 written the file**: it closes the project, lists the VIs under one folder as a file edit, moves an
 entry LabVIEW's save left at target level instead of listing it twice, and refuses a path with no
 file behind it. It was not on this agent's list until 2026-09-25, and the third ATM cold build left
@@ -624,7 +625,7 @@ directory too high, and it is why `../` prefixes 98.6 % of all URLs in the corpu
 **Order matters.** Edit the project **before** it is open in the IDE, and before you generate the
 VI. If the IDE has it open, stop and ask the user to close it — do not edit anyway, and do not
 try to work around it: the IDE does not reload a project changed underneath it, and its next save
-overwrites your edit. There is no `CloseFile` RPC.
+overwrites your edit. Closing it is the user's step.
 
 `describe_project` will list the new item under `missingFiles` until Phase 6 creates the file.
 That is expected, and it is the check that your `URL` is right.
@@ -996,9 +997,6 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    result while the script errors or returns a pending marker. `{LV.WebBrowser}` is NOT in
    `lvai_vi_server_reference`; take method terminal names from that skeleton or from an export of
    NI's examples under `examples\Controls and Indicators\Web Browser\`.
-   A run that opened the panel leaves it open; `lvai_run_vi_and_read_values` closes it again
-   afterwards (`panelClosedAfterRun`), which is what keeps the next regeneration onto that path
-   from answering `Error 1357`. Leave that on.
    ONE stand-in serves EVERY `{LV.WebBrowser}` node - the navigation methods (`NavigateBackward`,
    `NavigateForward`, `ReloadPage`, `StopLoadingPage`) exactly like `ExecuteJavaScript` - and one
    bind reconnects all of its sinks (`sinksReconnected` 2 for two loops, measured). Their method
@@ -1063,7 +1061,7 @@ If you had to regenerate the VI after this, the icon is gone. Re-apply it.
 
 Phase 0 step 4 told you whether the project pins an older save version. If it does,
 `lvai_generate_vi` writes the VI in the pinned version and SKIPS every step that would save it
-through the running LabVIEW (`savingStepsSkipped`: the panel clean-up). On pylabview the diagram
+through the running LabVIEW (`savingStepsSkipped`: the panel clean-up). The diagram
 is laid out IN THE FILE (`cleanUpDiagram` with `route: "file"`, since 2026-12-05), and the COMPOSER
 tidies the constants and draws the icon in the pinned version (`tidyConstants` and `icon` with
 `composed: true`). The user still gets a finished VI:
@@ -1131,10 +1129,11 @@ Everything here was verified before this agent was written. Treat it as fact.
 - **`lvai_convert_aixml_to_vi` over an existing path destroys the icon** (two VIs), and
   `RunVIAsTopLevel` returns `errorCode 91` on a successful run whenever an output cannot be read
   back through a variant. Both are why Phase 7 is last and judged by `verified`.
-- **`Error 1357` is caused by `lvai_open_file` alone**, and only the IDE's own application
-  instance can release it. A helper VI you generate runs in the **addon's** instance, cannot see
-  the IDE's windows, and reports success while doing nothing — `Front Panel Window\3AOpen` reads
-  `false` for a window plainly on screen.
+- **`Error 1357` is caused by `lvai_open_file` alone**, and only the application instance that
+  holds the VI can release it - the project's, for a VI opened through a project (`lvai_close_vi`).
+  A helper VI you generate runs over ActiveX in LabVIEW's MAIN instance. Through NI's service
+  (removed 2026-12-21) helpers ran in the addon's instance, could not see the IDE's windows, and
+  reported success while doing nothing.
 - **A `URL` in a `.lvproj` resolves against the project *file*, not its directory.**
 - **`describe_project` reports files, never folders** — it has no folder field at all, so an
   empty virtual folder is invisible to it. It does parse from disk even for an open project, so

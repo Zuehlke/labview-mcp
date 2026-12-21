@@ -1,8 +1,8 @@
 namespace LabVIEWMcp.Infra;
 
 /// <summary>
-/// Which files an EXPORT may write over. `lvai_convert_vi_to_aixml` and `lvai_dump_schema` are
-/// declared read-only and the plugin's hook and `.claude/settings.json` let them run without a
+/// Which files an EXPORT may write over. `lvai_convert_vi_to_aixml` (and `lvai_dump_schema`, removed
+/// with NI's gRPC service on 2026-12-21) are declared read-only and the plugin's hook and `.claude/settings.json` let them run without a
 /// prompt - yet both take an output path, and until 2026-12-16 the first DELETED whatever file that
 /// path named and the second overwrote it. Text inside a VI or a project is read by the model that
 /// fills in the path, so a path is not proof that the user chose it.

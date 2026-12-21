@@ -60,15 +60,14 @@ the HSE DQMH coding conventions (dokuwiki.hampel-soft.com, kb/bestpractices/codi
   after the arguments and `<field> in`, outputs after the reply fields and `<field> out`, no
   FGV or global inside.
 
-## Why the tools work: a `Call` reaches these VIs only once they are LOADED
+## Why the tools work: a wrapper calls Delacor's scripters as subVIs of ONE caller
 
-An AIXML `Call` naming a DQMH scripting VI is refused with **`Error 53, Unsupported SubVI`** while
-that VI is not in memory: generation resolves a target by name against `vi.lib`, `user.lib` and
-`LVAddons`, and the DQMH scripting VIs live under `project\Delacor\`. Opened first - THROUGH the
-project when one is active, or it is 53 again - the same `Call` converts, runs and keeps its links
-on disk. That is what makes a WRAPPER possible, and a wrapper is the way past the refnum problem of
-Phase 6, because parse and scripter then run as subVIs of ONE caller. The tools do all of this; you
-only need to know it to read an `Error 53` in a `steps` entry. `docs/dqmh-scripting.md` §9.
+An AIXML `Call` naming a DQMH scripting VI resolves BY FILE: the composer finds Delacor's VIs under
+LabVIEW's `project\Delacor\` folder, so the tools compose their wrappers with nothing opened
+(NI's removed converter needed each target LOADED first, removed 2026-12-21). That is what makes a
+WRAPPER possible, and a wrapper is the way past the refnum problem of Phase 6, because parse and
+scripter then run as subVIs of ONE caller. The tools do all of this; a `composeWrapper` step with a
+`problem` in `steps` names a wrapper that could not be composed. `docs/dqmh-scripting.md` §9.
 
 ## Building against a BUILD CONTRACT
 
@@ -140,7 +139,7 @@ refusal included (there under `detail`, beside `descriptions`):
 
 ## Phase 2 — build: ONE call
 
-1. **Open the project** with `lvai_open_file` (`projectPath` **and** `projectName`). Every DQMH
+1. **Open the project** with `lvai_open_file` (`projectPath`). Every DQMH
    tool answers `noActiveProject` otherwise.
 2. `lvai_dqmh_new_module` with `moduleName`, `moduleType` (the NAME), `includeDoSomething`, and
    `saveFolder` only if the user named one. Measured runs took 17-31 s, and on a freshly started
@@ -224,7 +223,7 @@ broadcast, so its `Reply Payload` is an INPUT on the broadcast half, not an outp
 - `moduleExecutable` and `completionNeeded` - a **Broadcast with arguments leaves Main.vi BROKEN**
   until its loose `#CodeNeeded` call is placed where the module fires it and wired. That is the
   module author's decision: say so, never wire constants into it (it would fire at module start);
-- `testerWiring`, `savedMembers`, `unsavedMembers` / `savingNote`;
+- `testerWiring`, `savedMembers`, `unsavedMembers`;
 - `projectHygiene` - finish with `lvai_close_active_project` WITH `projectPath`, whose sweep
   removes the helpers and the deleted carriers LabVIEW lists at the next save.
 
@@ -359,8 +358,8 @@ Say plainly:
 - that DQMH is a **third-party dependency** — the module will not open where DQMH is not installed.
   Name it as information, not as a question;
 - the route: the tool drove Delacor's scripting VIs through a generated wrapper calling them as
-  LOADED subVIs - per `CLAUDE.md`, say which route ran. No `lvai_*` RPC creates DQMH code, and a
-  `Call` reaches Delacor's VIs only once they are open (`Error 53` otherwise);
+  static subVIs - per `CLAUDE.md`, say which route ran. Only the `lvai_dqmh_*` tools create DQMH
+  code, through Delacor's own scripting;
 - what the close's sweep removed from the `.lvproj` (`projectSweep`).
 
 For an **event**, additionally:

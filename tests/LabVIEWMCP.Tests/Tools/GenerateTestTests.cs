@@ -91,19 +91,25 @@ public sealed class GenerateTestTests
     [Fact]
     public void OnlyANotLoadedTargetSendsTheDirectRouteBackToThePlaceholder()
     {
-        static System.Text.Json.Nodes.JsonObject Answer(string? failedAt, int convertCode, bool route) =>
-            System.Text.Json.Nodes.JsonNode.Parse($$"""
-                {"failedAtStep": {{(failedAt is null ? "null" : $"\"{failedAt}\"")}},
-                 {{(route ? "\"loadedSubVIs\": {\"route\":\"loadedSubVIs\"}," : "")}}
-                 "steps": [{"step":"validate","errorCode":1},{"step":"convert","errorCode":{{convertCode}}}]}
-                """)!.AsObject();
+        // the composer's refusal of a Call target it cannot find (resolve.py), as the convert step carries it
+        const string notFound = "'Celsius To Fahrenheit.vi' is neither near the caller nor in the installation";
+        static System.Text.Json.Nodes.JsonObject Answer(string? failedAt, string convertMessage) =>
+            new()
+            {
+                ["failedAtStep"] = failedAt,
+                ["steps"] = new System.Text.Json.Nodes.JsonArray(
+                    new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["step"] = "convert", ["errorKind"] = "composerRefused", ["errorMessage"] = convertMessage,
+                    }),
+            };
 
-        Assert.True(TestTools.NotResolved(Answer("convert", 53, route: true)));
-        // a typo on the call, a save failure, or a plain convert failure are NOT fallbacks: the
-        // placeholder route would fail the same way or worse, and the answer has to say so
-        Assert.False(TestTools.NotResolved(Answer("convert", 1, route: true)));
-        Assert.False(TestTools.NotResolved(Answer("convert", 53, route: false)));
-        Assert.False(TestTools.NotResolved(Answer(null, 0, route: true)));
+        Assert.True(TestTools.NotResolved(Answer("convert", notFound)));
+        // another refusal, or a failure at another step, is NOT a fallback: the placeholder route
+        // would fail the same way or worse, and the answer has to say so
+        Assert.False(TestTools.NotResolved(Answer("convert", "Node 'Frobnicate' has no part")));
+        Assert.False(TestTools.NotResolved(Answer("connectorPane", notFound)));
+        Assert.False(TestTools.NotResolved(Answer(null, notFound)));
         Assert.False(TestTools.NotResolved(null));
     }
 

@@ -1755,22 +1755,31 @@ def check_comment_length(elements: list[_El]) -> list[Finding]:
     return findings
 
 
+def _timestamp_literal(value: str) -> bool:
+    """True for what the composer reads as a timestamp literal: LabVIEW seconds since 1904, or
+    ISO 8601 (a trailing Z allowed) - as ComValues.Timestamp on the C# side."""
+    text = value.replace("\\2C", ",").replace("\\3A", ":").strip()
+    try:
+        float(text)
+        return True
+    except ValueError:
+        pass
+    try:
+        import datetime
+        datetime.datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+        return True
+    except ValueError:
+        return False
+
+
 def check_timestamp_values(elements: list[_El]) -> list[Finding]:
-    """A `timestamp` carrying a non-empty `value` - which ConvertAIXMLToVI DISCARDS.
+    """A `timestamp` carrying a `value` that is no timestamp literal.
 
-    MEASURED 2026-09-15 with a six-constant probe converted and exported back: string,
-    path, double, int32 and bool all kept their literal; `timestamp` alone came back
-    value="". errorCode 0 at every step, lint clean, nothing anywhere reported it.
-
-    WHY IT IS WORSE THAN A LOST CONSTANT: a generated round-trip test authors the written
-    value AND the expected value in the same document, so both vanish and the assertion
-    compares empty with empty and PASSES. Measured on a real LUnit suite 2026-09-14 - a
-    green test that pins nothing, beside a string field in the same suite that kept its
-    value on both sides.
-
-    Kept equal to AixmlCheck.CheckTimestampValues on the C# side, and scoped to the one
-    type that was measured - extending it to a type that "looks similar" is the guess this
-    repository keeps being caught by.
+    SINCE 2026-11-29 the composer WRITES a timestamp literal - ISO 8601 or LabVIEW seconds since
+    1904 - read back exactly by LabVIEW. NI's converter (removed 2026-12-21) discarded every
+    value, measured 2026-09-15, and a generated round-trip test then compared empty with empty
+    and PASSED; this check warned on every value until then. A value the composer cannot read
+    is refused by name. Kept equal to AixmlCheck.CheckTimestampValues on the C# side.
     """
     findings: list[Finding] = []
     for e in elements:
@@ -1779,7 +1788,7 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
         if not (e.el.get("type") or "").strip().startswith("timestamp"):
             continue
         value = e.el.get("value") or ""
-        if not value:
+        if not value or _timestamp_literal(value):
             continue
         findings.append(
             Finding(
@@ -1788,12 +1797,9 @@ def check_timestamp_values(elements: list[_El]) -> list[Finding]:
                 e.uid,
                 e.label(),
                 e.path,
-                f'this timestamp carries value="{value}" and ConvertAIXMLToVI discards it - the '
-                'export reads back value="" with errorCode 0 throughout. There is no non-empty '
-                "timestamp literal AIXML can express, so there is nothing to correct it to. It "
-                "matters because a generated round-trip test authors the written value and the "
-                "expected value in the same document: both vanish, and the assertion then "
-                "compares empty with empty and PASSES while pinning nothing.",
+                f'this timestamp carries value="{value}", which is no timestamp literal: the '
+                "composer refuses it. Write ISO 8601 (2026-11-29T12:34:56.789Z) or LabVIEW "
+                "seconds since 1904 (3847000000.5).",
             )
         )
     return findings
@@ -2019,36 +2025,6 @@ def check_window_trailer(text: str) -> list[Finding]:
                 findings.append(Finding(
                     "error", "window-trailer-value-invalid", None, key, "<?lvmcp window?>",
                     f'{key}="{value}" in <?lvmcp window?> {problem}; the composer refuses the document.'))
-    return findings
-
-
-def check_non_finite_constants(elements: list[_El]) -> list[Finding]:
-    """A double Constant whose value is NaN or infinity. NI's ValidateAIXML refuses it,
-    "Unrecognized or unsupported attribute set in Constant" - measured 2026-10-27 for `nan`,
-    `NAN` and `Inf` - although NI's OWN export writes a NaN constant as value="nan", so an
-    exported VI does not round-trip. The pylabview composer takes `nan` and the VI runs NaN,
-    so a warning. Kept equal to AixmlCheck.CheckNonFiniteConstants, scoped to what was measured.
-    """
-    findings: list[Finding] = []
-    for e in elements:
-        if e.tag != "Constant" or (e.el.get("type") or "").strip() != "double":
-            continue
-        value = e.el.get("value")
-        if value is None or value.strip().lower() not in ("nan", "inf"):
-            continue
-        findings.append(
-            Finding(
-                "warning",
-                "non-finite-constant-refused-by-ni",
-                e.uid,
-                e.label(),
-                e.path,
-                f'this double constant carries value="{value}". NI\'s ValidateAIXML refuses NaN '
-                "and infinity in every measured spelling (nan, NAN, Inf) although its own export "
-                'writes value="nan". The pylabview backend composes it and the VI runs NaN; on '
-                "grpc, compose this VI on pylabview or produce the value on the diagram (0/0).",
-            )
-        )
     return findings
 
 
@@ -2290,7 +2266,6 @@ def lint_file(path: str, new_vi: bool = False) -> list[Finding]:
         findings += check_required_input(elements)
     findings += check_indicator_values(elements)
     findings += check_timestamp_values(elements)
-    findings += check_non_finite_constants(elements)
     findings += check_front_panel_state(elements)
     findings += check_look(elements)
     try:

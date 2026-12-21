@@ -34,7 +34,7 @@ internal sealed class ActionTools
     {
         // the ActiveX run: refused on a broken VI, run with a deadline and an Abort
         var run = await new RunTools().RunViAndReadValuesAsync(
-            viPath, inputsJson, timeoutSeconds: timeoutSeconds, ct: ct);
+            viPath, inputsJson, timeoutSeconds: timeoutSeconds, ct: ct, nativeValues: true, includeXml: false);
         if (JsonNode.Parse(run) is JsonObject answer)
         {
             answer["ranAs"] = "lvai_run_vi_and_read_values over ActiveX - NI's RunVIAsTopLevel is " +

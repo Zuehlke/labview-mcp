@@ -536,7 +536,7 @@ internal sealed class DqmhEventEditTools
         if (active is false)
             return Json.Error("noActiveProject",
                 "No project is active. Delacor's scripting works on the ACTIVE project - open it " +
-                "with lvai_open_file (projectPath + projectName) first.",
+                "with lvai_open_file (projectPath) first.",
                 new { activeProjectCheck = activeNote });
 
         var headless = new DqmhHeadless();

@@ -508,7 +508,8 @@ about your XML. Do not read `Error 1018` as "my AIXML is broken".
 The second capability that had to be composed rather than called. `RunVIAsTopLevel` marshals only
 strings, so a generated VI with a `bool`, `cluster`, `array` or waveform output verifies to an
 empty answer with `errorCode 91` — *after* running correctly. Shipped as
-`lvai_run_vi_and_read_values`, helper source `scripts\lvai_run_and_read.xml`.
+`lvai_run_vi_and_read_values`, helper source `scripts\lvai_run_and_read.xml` then (deleted
+2026-12-21); the run goes over ActiveX now, with no helper.
 
 The chain, and why each link is what it is:
 
@@ -625,8 +626,8 @@ which is why this is a refnum error rather than LabVIEW's own control-name messa
 and it reads **0** for both refusals above; the only other tells were an empty `values` and a number
 buried in `helperErrorXml`. `helperErrorCode` and `helperFailed` now surface it directly.
 
-`lvai_run_and_read.vi` still ships as the string-only fallback and is reachable through
-`helperAixmlPath`. `lvai_run_for_ms.vi`, the `runForMs` runner, has **not** been given the typed
+`lvai_run_and_read.vi`, the string-only fallback once reachable through `helperAixmlPath`, was
+deleted on 2026-12-21. `lvai_run_for_ms.vi`, the `runForMs` runner, has **not** been given the typed
 setter — its use case is a top-level UI VI, which usually takes no inputs at all — and the tool's
 answer says so when inputs are passed alongside `runForMs`.
 
