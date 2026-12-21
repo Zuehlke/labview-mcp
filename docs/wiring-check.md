@@ -24,6 +24,7 @@ back in the plan's terms:
 | `unexpected` | an element of the candidate is not in the plan |
 | `moved` | an element sits in another structure or frame |
 | `driver` | an input is driven by another output, or one side leaves it unwired |
+| `panel` | a paired Control or Indicator has another type, connector pane slot (`conIdx`), connection or typedef (`ctl`). A connection left out beside a slot counts as `required`, as the composer and the reader read it |
 
 An inline expression on a `cond` (`529..not. x?`) names no net and is listed under `notChecked`.
 A REPEATING terminal is one slot per entry, in order: Build Array's second `element` is
@@ -59,8 +60,10 @@ still found (`A_rewired_repeated_call_is_found`).
 
 **Scope.** The proposal handled flat Control/Indicator/Call diagrams only. This check covers
 structures, frames, tunnels (linked by `_id` to the frame tunnel they continue), shift registers
-and every primitive. It compares wiring only. Values, types, the pane and behaviour are not
-compared: run the VI for those (section 2).
+and every primitive. It compares wiring and the identity of the panel terminals: type, pane
+slot, connection and typedef (`panel`). The proposal checked these too, and its repair refused a
+changed connector index. The first version here left them out (fixed 2026-12-21). Values and
+behaviour are not compared: run the VI for those (section 2).
 
 **When to use it.** After regenerating an EDITED VI, with the earlier export as the plan: only
 the differences Phase 1 of the editor named may appear (`labview-vi-editor`, Phase 7). Also to
@@ -69,9 +72,16 @@ confirm a VI against an approved plan from someone else.
 **Repair (#281).** With `candidateAixmlPath` and `repairedAixmlPath`, every differing INPUT wire
 of the candidate is set as the plan has it. The fix is mapped onto the candidate's own uids and
 nets, and the result is written to a NEW file. The plan and the candidate are never overwritten.
-Any `missing`, `unexpected` or `moved` element refuses the repair: that is a structural change,
+Any `missing`, `unexpected`, `moved` or `panel` difference refuses the repair: that is a structural change,
 and the plan itself is the thing to compose then. The repaired text is checked again before
-`matchedAfterRepair` is answered. A VI is never repaired in place: compose the plan again.
+`matchedAfterRepair` is answered.
+
+The repair EDITS THE CANDIDATE'S TEXT. It rewrites only the net of each repaired entry and keeps
+the entry order, the other entries, every other attribute, line breaks inside an element, the
+declaration and the trailer after `</VI>`. The first version re-serialised the document through
+XDocument. Measured on the `error-case` skeleton on 2026-12-21, that joined multi-line attributes,
+wrote `" />"` and added a blank line before `<VI>`, against #281's "formatting outside the
+repaired input values" being kept. Now the same repair changes one line. A VI is never repaired in place: compose the plan again.
 
 ## 2. `expectJson` on `lvai_run_vi_and_read_values` (#282)
 
@@ -121,9 +131,10 @@ purpose: `Gap Swapped`, `Chain Rewired`, `Chain First Wrong` and `error-case Swa
 the repository skeletons `error-case` and `accumulate-across-a-loop`, and repair candidates.
 `run_tests.py` drives a LabVIEWMCP.exe over stdio and checks this repository's files too.
 
-- On this branch's build, 41 of 41 cases passed: 10 repository checks, 13 for the check, 6 for the
-  repair and 12 for `expectJson`.
-- **Negative control**: the same cases against a build of commit 7804bc0b, before the
+- On this branch's build, 43 of 43 cases passed: 10 repository checks, 13 for the check, 8 for the
+  repair (one keeps the formatting of an authored file down to one changed line, one refuses a
+  moved `conIdx`) and 12 for `expectJson`.
+- **Negative control**: the 41 cases of that time against a build of commit 7804bc0b, before the
   repeated-terminal fix, gave 37 of 41. Exactly the four repeated-terminal cases failed.
   `Chain First Wrong.vi` matched its plan, and the repair of `Chain.rewired.xml` wrote into the
   first slot.

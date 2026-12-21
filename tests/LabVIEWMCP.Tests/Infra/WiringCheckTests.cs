@@ -184,6 +184,10 @@ public sealed class WiringCheckTests
     [InlineData("target=\"Read.vi\"", "target=\"Wrong.vi\"", "missing")]
     [InlineData("_name=\"Raw\"", "_name=\"Wrong\"", "unexpected")]
     [InlineData("</VI>", "<Call uid=\"9\" target=\"Extra.vi\"/></VI>", "unexpected")]
+    [InlineData("conIdx=\"3\"", "conIdx=\"6\"", "panel")]
+    [InlineData("_name=\"Raw\" type=\"double\"", "_name=\"Raw\" type=\"single\"", "panel")]
+    [InlineData("_name=\"Second\" type=\"double\" conIdx=\"1\"", "_name=\"Second\" type=\"double\" conIdx=\"1\" connection=\"optional\"", "panel")]
+    [InlineData("_name=\"First\" type=\"double\"", "_name=\"First\" type=\"double\" ctl=\"C\\3A\\5CReading.ctl\"", "panel")]
     public void A_changed_wire_or_element_is_a_difference(string old, string replacement, string code)
     {
         var candidate = Source.Replace(old, replacement);
@@ -244,8 +248,7 @@ public sealed class WiringCheckTests
 
         Assert.Null(repaired.Refusal);
         Assert.Equal(2, repaired.WiresChanged);
-        Assert.Contains("input:reading,offset:other", repaired.Xml);
-        Assert.True(WiringCheck.Compare(Source, repaired.Xml!).Matched);
+        Assert.Equal(Source, repaired.Xml);     // byte for byte: nothing but the two nets moved
     }
 
     [Fact]
@@ -270,7 +273,66 @@ public sealed class WiringCheckTests
 
         Assert.Null(repaired.Refusal);
         Assert.True(WiringCheck.Compare(Plan("error-case"), repaired.Xml!).Matched);
-        Assert.Contains("<?lvmcp pane=\"4833\"?>", repaired.Xml);   // the trailer after </VI> is kept
+        // byte for byte the candidate, its entry order included - only the two nets are set
+        Assert.Equal(swapped.Replace("inputs=\"t:20176.value,s:4235.x &lt; 0?,f:4238.error out\"",
+                                     "inputs=\"t:4238.error out,s:4235.x &lt; 0?,f:20176.value\""), repaired.Xml);
+    }
+
+    /// <summary>
+    /// #281 promises formatting outside the repaired values is kept. The first repair re-serialised
+    /// the document through XDocument: multi-line attributes joined, " />", the declaration moved
+    /// (measured 2026-12-21). An authored skeleton with a declaration, a multi-line Call and an
+    /// `&amp;lt;` in a net must come back exactly.
+    /// </summary>
+    [Fact]
+    public void A_repair_of_an_authored_file_changes_nothing_but_the_repaired_values()
+    {
+        var plan = Plan("error-case");
+        var swapped = plan.Replace("inputs=\"t:4238.error out,s:4235.x &lt; 0?,f:4231.value\"",
+                                   "inputs=\"f:4238.error out,s:4235.x &lt; 0?,t:4231.value\"");
+        Assert.NotEqual(plan, swapped);
+
+        var repaired = WiringCheck.Repair(swapped, WiringCheck.Compare(plan, swapped));
+
+        // the candidate's own entry order stays; only the nets of f and t are set
+        Assert.Equal(swapped.Replace("inputs=\"f:4238.error out,s:4235.x &lt; 0?,t:4231.value\"",
+                                     "inputs=\"f:4231.value,s:4235.x &lt; 0?,t:4238.error out\""), repaired.Xml);
+        Assert.True(WiringCheck.Compare(plan, repaired.Xml!).Matched);
+    }
+
+    [Fact]
+    public void An_input_list_the_candidate_lacks_is_inserted_after_the_element_name()
+    {
+        var candidate = Source.Replace("<Indicator uid=\"6\" _name=\"Raw\" type=\"double\" conIdx=\"3\" inputs=\"value:reading\"/>",
+                                       "<Indicator uid=\"6\" _name=\"Raw\" type=\"double\" conIdx=\"3\"/>");
+        Assert.NotEqual(Source, candidate);
+
+        var repaired = WiringCheck.Repair(candidate, WiringCheck.Compare(Source, candidate));
+
+        Assert.Contains("<Indicator inputs=\"value:reading\" uid=\"6\"", repaired.Xml);
+        Assert.True(WiringCheck.Compare(Source, repaired.Xml!).Matched);
+    }
+
+    /// <summary>#281 refused a changed connector index; a repair here must too.</summary>
+    [Fact]
+    public void A_moved_pane_slot_refuses_the_repair()
+    {
+        var candidate = Source.Replace("conIdx=\"3\"", "conIdx=\"6\"").Replace("input:reading,offset:other", "input:other,offset:reading");
+
+        var repaired = WiringCheck.Repair(candidate, WiringCheck.Compare(Source, candidate));
+
+        Assert.Null(repaired.Xml);
+        Assert.Contains("conIdx", repaired.Refusal);
+    }
+
+    /// <summary>A connection left out next to a conIdx is `required`, so writing it out changes nothing.</summary>
+    [Fact]
+    public void An_omitted_connection_beside_a_slot_reads_as_required()
+    {
+        var spelled = Source.Replace("_name=\"First\" type=\"double\" conIdx=\"0\"", "_name=\"First\" type=\"double\" conIdx=\"0\" connection=\"required\"");
+        Assert.NotEqual(Source, spelled);
+
+        Assert.True(WiringCheck.Compare(Source, spelled).Matched);
     }
 
     [Fact]

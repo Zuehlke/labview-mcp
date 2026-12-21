@@ -22,14 +22,16 @@ internal sealed class WiringTools
         a Subtract, an array bypassing a step, a chain wired around a repeated call. Uids, net names,
         `inputs` order, tunnel `_id`s and an error case's `Error ..` spelling may differ: elements
         are paired by kind, name or target and their wired neighbourhood. Structures, frames,
-        tunnels and shift registers are compared too. `differences` names each one in the plan's
-        terms (missing, unexpected, moved, driver); `matched` is true only with none. An inline
+        tunnels and shift registers are compared too, and each Control's and Indicator's type, pane
+        slot, connection and ctl. `differences` names each one in the plan's terms (missing,
+        unexpected, moved, driver, panel); `matched` is true only with none. An inline
         expression on a `cond` is listed under `notChecked`. Use it after regenerating an EDITED VI
         (plan: its earlier export; only the intended changes may differ) or to confirm a generated
         VI against its authored AIXML.
         With repairedAixmlPath and an AIXML candidate it writes the candidate with the plan's INPUT
-        wires restored - nothing else changes, and the original stays untouched; any missing, extra
-        or moved element refuses the repair.
+        wires restored - only those nets are edited in its text, the rest stays byte for byte, and
+        the original is untouched; a missing, extra or moved element or a panel difference refuses
+        the repair.
         """)]
     public async Task<string> CheckWiringAsync(
         [Description("Absolute path of the plan: the AIXML the VI is meant to carry")] string planAixmlPath,

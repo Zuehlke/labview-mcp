@@ -410,6 +410,17 @@ internal static class WiringCheck
                     $"in {CandidateParent(c)} in the candidate.",
                     p.Uid, c.Uid));
 
+        // THE PANEL TERMINAL ITSELF (#280: "panel terminal identities"; #281 refused a changed
+        // connector index): type, pane slot, connection and typedef of every paired Control and
+        // Indicator. A caller binds by slot, so a moved conIdx breaks it as surely as a wrong wire.
+        foreach (var (p, c) in pairs.Where(kv => kv.Key.Kind is "Control" or "Indicator"))
+            foreach (var (what, planned, found) in PanelFacts(p.Xml).Zip(PanelFacts(c.Xml),
+                         (a, b) => (a.What, a.Value, b.Value)))
+                if (!string.Equals(planned, found, StringComparison.OrdinalIgnoreCase))
+                    differences.Add(new Difference("panel",
+                        $"{Describe(p)}: {what} is {Quoted(planned)} in the plan, {Quoted(found)} in the candidate.",
+                        p.Uid, c.Uid));
+
         var wired = 0;
         foreach (var (p, c) in pairs)
         {
@@ -433,6 +444,23 @@ internal static class WiringCheck
         return new Outcome(differences.Count == 0, wired, differences, notChecked, pairs, plan, candidate);
     }
 
+    /// <summary>
+    /// What a panel terminal IS, apart from its wires, normalised so that only a real change differs:
+    /// the type without white space; the pane slot; its connection - written or, with a slot and none
+    /// written, `required` (the rule of the composer and the reader) - and its typedef path.
+    /// </summary>
+    private static IEnumerable<(string What, string Value)> PanelFacts(XElement e)
+    {
+        string A(string name) => Unescape((string?)e.Attribute(name) ?? "");
+        var slot = A("conIdx").Trim();
+        yield return ("its type", Regex.Replace(A("type"), @"\s+", ""));
+        yield return ("its connector pane slot (conIdx)", slot.Length == 0 ? "" : slot.TrimStart('0') is { Length: > 0 } n ? n : "0");
+        yield return ("its connection", slot.Length == 0 ? "" : A("connection") is { Length: > 0 } rule ? rule : "required");
+        yield return ("its typedef (ctl)", A("ctl").Replace('/', '\\').Trim());
+    }
+
+    private static string Quoted(string value) => value.Length == 0 ? "none" : $"\"{value}\"";
+
     // ---------------------------------------------------------------- repairing
 
     internal sealed record Repaired(string? Xml, int WiresChanged, string? Refusal);
@@ -450,13 +478,18 @@ internal static class WiringCheck
                                          string.Join(" ", structural.Select(d => d.Message)));
         if (outcome.Differences.Count == 0) return new Repaired(candidateXml, 0, null);
 
+        // THE CANDIDATE'S OWN TEXT IS EDITED, not re-serialised: an XDocument round trip joined
+        // multi-line attributes, wrote " />" and moved the declaration (measured 2026-12-21 on the
+        // error-case skeleton), against #281's "formatting outside the repaired input values kept".
+        // Only the value of each attribute a repair touches is rewritten, entry by entry.
         XDocument document;
-        try { document = XDocument.Parse(candidateXml, LoadOptions.PreserveWhitespace); }
+        try { document = XDocument.Parse(candidateXml, LoadOptions.SetLineInfo); }
         catch (XmlException e) { return new Repaired(null, 0, $"The candidate is not readable XML: {e.Message}"); }
         var byUid = document.Descendants().Where(e => e.Attribute("uid") is not null)
                             .GroupBy(e => (string)e.Attribute("uid")!).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        var changed = 0;
+        // (element, attribute) -> the slots to set in it: (terminal name, occurrence, net)
+        var wanted = new Dictionary<(XElement Element, string Attribute), List<(string Name, int Occurrence, string Net)>>();
         foreach (var difference in outcome.Differences)
         {
             var p = outcome.Plan.ByUid[difference.PlanUid!];
@@ -474,31 +507,73 @@ internal static class WiringCheck
 
             if (!byUid.TryGetValue(c.Uid, out var target))
                 return new Repaired(null, 0, $"Candidate uid {c.Uid} was not found again in its own text.");
-            if (term.StartsWith('@'))
+            var key = (target, term.StartsWith('@') ? term[1..] : "inputs");
+            if (!wanted.TryGetValue(key, out var slots)) wanted[key] = slots = [];
+            var (name, occurrence) = term.StartsWith('@') ? (term, 1) : Slot(term);
+            slots.Add((name, occurrence, net));
+        }
+
+        var lineStarts = new List<int> { 0 };
+        for (var i = 0; i < candidateXml.Length; i++)
+            if (candidateXml[i] == '\n') lineStarts.Add(i + 1);
+        int Offset(IXmlLineInfo info) => lineStarts[info.LineNumber - 1] + info.LinePosition - 1;
+
+        var edits = new List<(int Start, int Length, string Text)>();
+        foreach (var ((element, attributeName), slots) in wanted)
+        {
+            var attribute = element.Attribute(attributeName);
+            if (attribute is null)
             {
-                if (net.Length == 0) target.Attribute(term[1..])?.Remove();
-                else target.SetAttributeValue(term[1..], net);
+                // no such attribute yet: inserted right after the element's name
+                var value = attributeName == "inputs"
+                    ? string.Join(",", slots.Select(x => $"{XmlText(EscapeTerm(x.Name), '"')}:{XmlText(x.Net, '"')}"))
+                    : XmlText(slots[0].Net, '"');
+                var at = Offset(element);
+                if (candidateXml[at] == '<') at++;
+                at += element.Name.LocalName.Length;
+                edits.Add((at, 0, $" {attributeName}=\"{value}\""));
+                continue;
             }
+            var nameAt = Offset(attribute);
+            var equals = candidateXml.IndexOf('=', nameAt);
+            var open = equals;
+            while (open < candidateXml.Length && candidateXml[open] is not ('"' or '\'')) open++;
+            var quote = candidateXml[open];
+            var close = candidateXml.IndexOf(quote, open + 1);
+            if (equals < 0 || open >= candidateXml.Length || close < 0)
+                return new Repaired(null, 0, $"The {attributeName} of candidate uid {(string?)element.Attribute("uid")} was not found again in its own text.");
+            var raw = candidateXml[(open + 1)..close];
+
+            string rewritten;
+            if (attributeName != "inputs") rewritten = XmlText(slots[0].Net, quote);
             else
             {
-                var entries = ((string?)target.Attribute("inputs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-                var (name, occurrence) = Slot(term);
-                var index = -1;
-                for (int i = 0, found = 0; i < entries.Count && index < 0; i++)
-                    if (entries[i].IndexOf(':') is var k and > 0 && Unescape(entries[i][..k]) == name && ++found == occurrence)
-                        index = i;
-                var entry = $"{EscapeTerm(name)}:{net}";
-                if (index >= 0) entries[index] = entries[index][..entries[index].IndexOf(':')] + ":" + net;
-                else entries.Add(entry);
-                target.SetAttributeValue("inputs", string.Join(",", entries));
+                var entries = raw.Length == 0 ? [] : raw.Split(',').ToList();
+                foreach (var (name, occurrence, net) in slots)
+                {
+                    var index = -1;
+                    for (int i = 0, found = 0; i < entries.Count && index < 0; i++)
+                        if (entries[i].IndexOf(':') is var k and > 0
+                            && Unescape(System.Net.WebUtility.HtmlDecode(entries[i][..k])) == name && ++found == occurrence)
+                            index = i;
+                    if (index >= 0) entries[index] = entries[index][..(entries[index].IndexOf(':') + 1)] + XmlText(net, quote);
+                    else entries.Add($"{XmlText(EscapeTerm(name), quote)}:{XmlText(net, quote)}");
+                }
+                rewritten = string.Join(",", entries);
             }
-            changed++;
+            edits.Add((open + 1, close - open - 1, rewritten));
         }
-        var text = document.Declaration is null ? document.ToString(SaveOptions.DisableFormatting)
-            : document.Declaration + Environment.NewLine + document.ToString(SaveOptions.DisableFormatting);
-        // what followed </VI> (lvmcp processing instructions) is part of the document and kept by XDocument
-        return new Repaired(text, changed, null);
+
+        var text = candidateXml;
+        foreach (var (at, length, replacement) in edits.OrderByDescending(e => e.Start))
+            text = text[..at] + replacement + text[(at + length)..];
+        return new Repaired(text, outcome.Differences.Count, null);
     }
+
+    /// <summary>A value as XML attribute text inside <paramref name="quote"/> quotes.</summary>
+    private static string XmlText(string value, char quote) =>
+        value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+             .Replace(quote == '"' ? "\"" : "'", quote == '"' ? "&quot;" : "&apos;", StringComparison.Ordinal);
 
     private static string EscapeTerm(string term) =>
         term.Replace("\\", "\\5C", StringComparison.Ordinal).Replace(",", "\\2C", StringComparison.Ordinal)
