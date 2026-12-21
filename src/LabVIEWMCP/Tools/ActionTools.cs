@@ -227,6 +227,24 @@ internal sealed class ActionTools
                            + "itself. The project is not open, so editing the file now is safe.",
                 });
 
+        // AN ITEM AFTER Dependencies OR Build Specifications IS THE SAME Error 74 (issue #267,
+        // measured 2026-12-21 on LabVIEW 2026 32-bit: the same VI listed first opened, listed
+        // after Dependencies did not). LabVIEW writes those two items last in every target.
+        if (projectPath is { Length: > 0 }
+            && LvClass.ItemsAfterDependencies(projectPath) is { Count: > 0 } late)
+            return Json.Error("projectItemOrder",
+                $"'{Path.GetFileName(projectPath)}' lists {late.Count} item(s) after a target's Dependencies " +
+                "or Build Specifications: " + string.Join(", ", late.Select(d => $"'{d.Name}' (line {d.Line})")) +
+                ". LabVIEW answers Error 74 for such a project and opens nothing.",
+                new
+                {
+                    items = late.Select(d => new { name = d.Name, line = d.Line }),
+                    hint = "Move each listed <Item> above the target's Dependencies item - LabVIEW keeps "
+                           + "Dependencies and Build Specifications as the LAST two items of a target - "
+                           + "or list the VIs with lvai_add_vis_to_project. The project is not open, so "
+                           + "editing the file now is safe.",
+                });
+
         // TWO SAME-NAMED SIBLING FOLDERS ARE THE SAME Error 74, and no file is listed twice. Measured
         // 2026-09-26 on the eighth ATM build as an A/B on two throwaway projects: two empty `SubVIs`
         // folders gave 74, one opened with errorCode 0. It happened twice in that build, both times

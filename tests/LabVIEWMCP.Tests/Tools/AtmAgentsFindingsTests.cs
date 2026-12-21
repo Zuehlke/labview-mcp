@@ -196,4 +196,30 @@ public sealed class AtmAgentsFindingsTests
         Assert.Equal(kind, fault!.Kind);
         Assert.Contains(name, fault.Message);
     }
+
+    /// <summary>
+    /// Issue #267, measured 2026-12-21 on LabVIEW 2026 32-bit: an item after a target's Dependencies
+    /// or Build Specifications makes Project:Open answer Error 74. The three orders of the A/B.
+    /// </summary>
+    [Theory]
+    [InlineData("VI,Dependencies,Build", new string[0])]
+    [InlineData("Dependencies,VI,Build", new[] { "Probe.vi" })]
+    [InlineData("Dependencies,Build,VI", new[] { "Probe.vi" })]
+    public void An_item_after_dependencies_is_found_by_name(string order, string[] expected)
+    {
+        var items = order.Split(',').Select(kind => kind switch
+        {
+            "VI" => "\t\t<Item Name=\"Probe.vi\" Type=\"VI\" URL=\"../Probe.vi\"/>",
+            "Dependencies" => "\t\t<Item Name=\"Dependencies\" Type=\"Dependencies\"/>",
+            _ => "\t\t<Item Name=\"Build Specifications\" Type=\"Build\"/>",
+        });
+        var project = Path.Combine(Path.GetTempPath(), "order-" + Guid.NewGuid().ToString("n")[..8] + ".lvproj");
+        File.WriteAllText(project, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Project Type=\"Project\" LVVersion=\"26008000\">\n" +
+            "\t<Item Name=\"My Computer\" Type=\"My Computer\">\n" + string.Join("\n", items) + "\n\t</Item>\n</Project>\n");
+        try
+        {
+            Assert.Equal(expected, LvClass.ItemsAfterDependencies(project).Select(i => i.Name).ToArray());
+        }
+        finally { File.Delete(project); }
+    }
 }

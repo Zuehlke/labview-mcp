@@ -415,7 +415,13 @@ the VI in `vis` with its resolved absolute path and an empty `missingFiles`.
 2. Every file-backed `Item` has a `Type` consistent with its extension (§3).
 3. Every `URL` is relative or an `/<alias>/` — no drive letters.
 4. Virtual folders have no `URL`.
-5. `Dependencies` and `Build` items present under the target.
+5. `Dependencies` and `Build` items present under the target, as its LAST two items. An item
+   listed after either makes `Project:Open` answer **Error 74** and open nothing - measured
+   2026-12-21 on LabVIEW 2026 32-bit as an A/B on one VI (issue #267, first reported on 64-bit):
+   the VI listed first opened; the same VI after `Dependencies`, or after both, answered 74, while
+   `lvai_describe_project` read all three. `lvai_open_file` refuses such a project offline
+   (`projectItemOrder`, the items named with their lines); `lvai_add_vis_to_project` always
+   inserts above `Dependencies`.
 6. Properties alphabetical, and ahead of items.
 7. `SourceCount`/`DestinationCount` agree with the highest index used.
 8. Fresh GUIDs for every cache/GUID property.

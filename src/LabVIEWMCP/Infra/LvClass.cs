@@ -1483,6 +1483,38 @@ internal static class LvClass
         catch (System.Xml.XmlException) { return []; }
     }
 
+    /// <summary>
+    /// Every item a target lists AFTER its `Dependencies` or `Build Specifications` item, as
+    /// (name, line). LabVIEW writes those two last in each target and refuses a project that lists
+    /// anything after them with Error 74 at Project:Open - measured 2026-12-21 on LabVIEW 2026
+    /// 32-bit as an A/B on one VI (issue #267, reported on 64-bit): VI first opened, the VI after
+    /// Dependencies or after both answered 74; describe_project read all three. Empty when the file
+    /// cannot be read, so a bad read never blocks an open.
+    /// </summary>
+    public static IReadOnlyList<(string Name, int Line)> ItemsAfterDependencies(string projectPath)
+    {
+        try
+        {
+            var root = XmlFile.Load(projectPath, LoadOptions.SetLineInfo).Root;
+            if (root is null) return [];
+            var found = new List<(string, int)>();
+            foreach (var target in root.Elements("Item"))
+            {
+                var seenSpecial = false;
+                foreach (var item in target.Elements("Item"))
+                {
+                    if ((string?)item.Attribute("Type") is "Dependencies" or "Build") { seenSpecial = true; continue; }
+                    if (seenSpecial)
+                        found.Add(((string?)item.Attribute("Name") ?? "", ((System.Xml.IXmlLineInfo)item).LineNumber));
+                }
+            }
+            return found;
+        }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+        catch (System.Xml.XmlException) { return []; }
+    }
+
     public static int AddVisToProject(string projectPath, string folderName,
                                       IReadOnlyList<(string Name, string Url)> vis)
     {

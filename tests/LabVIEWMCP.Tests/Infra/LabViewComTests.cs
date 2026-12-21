@@ -37,4 +37,49 @@ public sealed class LabViewComTests
         Assert.Equal(0x80004u, LabViewCom.ActivationContext(64));   // LOCAL_SERVER | ACTIVATE_64_BIT_SERVER
         Assert.Equal(0x4u, LabViewCom.ActivationContext(null));
     }
+
+    /// <summary>
+    /// Issue #275: a call that reached LabVIEW and timed out released the ActiveX gate, the
+    /// cross-process turn and its place among the calls in flight AT ONCE, while its worker was
+    /// still blocked inside COM - a second worker entered beside it, and a project close passed the
+    /// overlap guard. Now all of them are held until the worker ends; a call refused meanwhile never
+    /// started (comCallNotStarted, safe to repeat), and once the worker ends the next call runs.
+    /// A barrier stands in for the blocked COM call.
+    /// </summary>
+    [Fact]
+    public async Task A_dispatched_call_that_times_out_keeps_its_locks_until_its_worker_ends()
+    {
+        using var barrier = new ManualResetEventSlim(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondRan = false;
+        LabViewCom.FakeApplication.Value = new object();
+        try
+        {
+            var first = LabViewCom.WithLabViewAsync(_ => { entered.TrySetResult(); barrier.Wait(); return 1; }, 1, default);
+            await entered.Task;
+            var late = await Assert.ThrowsAsync<LabViewCom.ComException>(() => first);
+            Assert.Equal("comCallTimedOut", late.Kind);
+            Assert.Contains("DISPATCHED", late.Message);
+
+            // the worker still counts as a call in flight: no project change under it
+            Assert.Contains(LabViewCom.StillRunningCall,
+                ParallelCalls.Shared.ProjectChangeRefusal("lvai_close_active_project") ?? "");
+
+            // and no second worker enters beside it
+            var refused = await Assert.ThrowsAsync<LabViewCom.ComException>(
+                () => LabViewCom.WithLabViewAsync(_ => { secondRan = true; return 2; }, 1, default));
+            Assert.Equal(LabViewCom.NotStarted, refused.Kind);
+            Assert.False(secondRan);
+
+            barrier.Set();
+            Assert.Equal(3, await LabViewCom.WithLabViewAsync(_ => 3, 10, default));
+            Assert.DoesNotContain(LabViewCom.StillRunningCall,
+                ParallelCalls.Shared.ProjectChangeRefusal("lvai_close_active_project") ?? "");
+        }
+        finally
+        {
+            barrier.Set();
+            LabViewCom.FakeApplication.Value = null;
+        }
+    }
 }

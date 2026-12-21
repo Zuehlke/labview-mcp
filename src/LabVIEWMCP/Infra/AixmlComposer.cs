@@ -208,10 +208,14 @@ internal static class AixmlComposer
     /// <summary>
     /// AIXML -> VI. The VI is written source-only; the bundle is a temporary folder. A Call target
     /// is resolved in the VI's own folder first, then in <paramref name="searchFolders"/>.
+    /// <paramref name="strict"/> composes with `--validate`: a wiring fault LabVIEW would load
+    /// broken - an unwired REQUIRED subVI input, a wire no coercion fits into a fixed-type sink -
+    /// is REFUSED by name instead of written and reported as a WARNING (issue #272).
     /// </summary>
     public static async Task<Result> ComposeAsync(Setup setup, string aixmlPath, string viPath,
                                                   IReadOnlyList<string> searchFolders,
-                                                  int timeoutSeconds, CancellationToken ct)
+                                                  int timeoutSeconds, CancellationToken ct,
+                                                  bool strict = false)
     {
         if (StandIn.Value is { } stand)
             return stand.Compose is { } compose ? await compose(aixmlPath, viPath, ct) : StandInRefusal("composer");
@@ -224,7 +228,7 @@ internal static class AixmlComposer
         var (pinnedRelease, pinNote) = PinnedTarget(viPath, targetRelease ?? parts);
         if (pinnedRelease is { } pinned) targetRelease = pinned;
         var result = await ComposeCoreAsync(setup, aixmlPath, viPath, searchFolders, targetRelease,
-                                            context, timeoutSeconds, ct);
+                                            context, timeoutSeconds, ct, strict);
         return result with
         {
             Warning = Join(WarningForOlderLabView(inUse, parts), pinNote),
@@ -272,7 +276,8 @@ internal static class AixmlComposer
     private static async Task<Result> ComposeCoreAsync(Setup setup, string aixmlPath, string viPath,
                                                        IReadOnlyList<string> searchFolders,
                                                        int? targetRelease, LabViewContext context,
-                                                       int timeoutSeconds, CancellationToken ct)
+                                                       int timeoutSeconds, CancellationToken ct,
+                                                       bool strict = false)
     {
         var target = Path.GetFullPath(viPath);
         if (Path.GetDirectoryName(target) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
@@ -284,6 +289,7 @@ internal static class AixmlComposer
         var args = new List<string> { "--parts", setup.PartsDirectory,
             "--rebuild-timeout", rebuildSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) };
         args.AddRange(ContextArgs(context));
+        if (strict) args.Add("--validate");
         if (DefaultPane.Value is { } pane)
         {
             args.Add("--default-pane");

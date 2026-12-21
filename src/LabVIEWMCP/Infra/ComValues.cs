@@ -210,7 +210,18 @@ internal static class ComValues
             }
         }
 
-        // A TYPED array for scalars, which is what LabVIEW's own ActiveX marshalling hands back.
+        return TypedArray(values, element, out problem);
+    }
+
+    /// <summary>
+    /// A 1D array's converted elements -> the carrier SetControlValue takes: a TYPED array for
+    /// scalars, which is what LabVIEW's own ActiveX marshalling hands back. The literal route and the
+    /// flattened-XML route share it: the XML route put every integer into an int[] until 2026-12-21
+    /// and threw OverflowException on an I64, U32 or U64 element past int32 (issue #268).
+    /// </summary>
+    private static object? TypedArray(List<object?> values, string element, out string? problem)
+    {
+        problem = null;
         return element switch
         {
             "string" or "path" => values.Cast<string>().ToArray(),
@@ -220,11 +231,10 @@ internal static class ComValues
             "int64" or "uint32" => values.Select(v => Convert.ToInt64(v, Invariant)).ToArray(),
             "uint64" => values.Select(v => Convert.ToUInt64(v, Invariant)).ToArray(),
             _ when Integers.ContainsKey(element) => values.Select(v => Convert.ToInt32(v, Invariant)).ToArray(),
-            // AN ARRAY OF CLUSTERS crosses as object[] of object[] - the shape the XML route below
-            // already built. Measured 2026-11-01 on the tank monitor's Write Alarm Log.vi: two
+            // AN ARRAY OF CLUSTERS crosses as object[] of object[] - the shape the XML route
+            // builds. Measured 2026-11-01 on the tank monitor's Write Alarm Log.vi: two
             // {Event Source, Event Text} clusters given as LabVIEW XML reached the CSV intact,
-            // while the same value as a literal was refused here by name, and the storage agent
-            // of that cold build ran the VI on grpc instead.
+            // while the same value as a literal was refused here by name.
             _ when Braces(FieldType(element)) is { Head: "cluster" } => values.ToArray(),
             _ => Refuse(out problem, $"an array of {element} cannot be set over COM by this server yet"),
         };
@@ -392,15 +402,7 @@ internal static class ComValues
                 values.Add(FromXmlElement(child, elementType, out problem));
                 if (problem is not null) return Refuse(out problem, $"array element: {problem}");
             }
-            return elementType switch
-            {
-                "string" or "path" => values.Cast<string>().ToArray(),
-                "bool" => values.Cast<bool>().ToArray(),
-                _ when Floats.Contains(elementType) => values.Select(v => Convert.ToDouble(v, Invariant)).ToArray(),
-                _ when Integers.ContainsKey(elementType) => values.Select(v => Convert.ToInt32(v, Invariant)).ToArray(),
-                _ when Braces(elementType) is { Head: "cluster" } => values.ToArray(),
-                _ => Refuse(out problem, $"an array of {elementType} cannot be set over COM by this server yet"),
-            };
+            return TypedArray(values, elementType, out problem);
         }
         if (Braces(type) is { Head: "cluster" } cluster)
         {
@@ -557,6 +559,9 @@ internal static class ComValues
     /// NumElts, Boolean as 0/1, I32 as an integer. A DBL is written with 14 decimals and below 0.01
     /// as `1.23400000000000E-3` - LabVIEW's shape, NOT its digits: it printed 5050 as
     /// `5049.99999999999999`, which no exact conversion reproduces, so compare numbers, not text.
+    /// A DBL that 14 decimals would ROUND to another double is written with its shortest
+    /// round-trip digits instead (issue #274: 0.9999999999999999 read back as 1, beside a
+    /// `x < 1?` that answered true), so the native JSON number is the exact value LabVIEW held.
     /// An enum's EW/EB/EL with its Choice list is LabVIEW's documented shape, not measured here.
     /// </summary>
     public static System.Xml.Linq.XElement? ToLabviewXml(string name, string type, object? value)
@@ -583,10 +588,15 @@ internal static class ComValues
         if (Braces(type) is { Head: "double" or "single" or "extended" } unit)
             return Scalar(Tags[unit.Head], name, LabviewText(unit.Head, value));
 
-        if (Braces(type) is { Head: "cluster" } cluster && value is Array fieldsValue)
+        // A NULL value is a TYPE TEMPLATE - the element an empty array carries - at every level: a
+        // cluster template's fields are templates too. Refused until 2026-12-21, so an EMPTY ARRAY OF
+        // CLUSTERS had no XML and lvai_run_vi_and_read_values answered it as the string "[]"
+        // (issue #271), where an empty DBL array was [].
+        if (Braces(type) is { Head: "cluster" } cluster && value is null or Array)
         {
             var fields = SplitTop(cluster.Body);
-            if (fields.Count != fieldsValue.Length) return null;
+            var fieldsValue = value as Array;
+            if (fieldsValue is not null && fields.Count != fieldsValue.Length) return null;
             var element = new System.Xml.Linq.XElement("Cluster",
                 new System.Xml.Linq.XElement("Name", name),
                 new System.Xml.Linq.XElement("NumElts", fields.Count));
@@ -595,13 +605,14 @@ internal static class ComValues
                 var field = fields[i];
                 var fieldType = FieldType(field);
                 var fieldName = field.Length > fieldType.Length ? field[(fieldType.Length + 1)..] : "";
-                if (ToLabviewXml(fieldName, fieldType, fieldsValue.GetValue(i)) is not { } child) return null;
+                if (ToLabviewXml(fieldName, fieldType, fieldsValue?.GetValue(i)) is not { } child) return null;
                 element.Add(child);
             }
             return element;
         }
 
-        if (ArrayShape(type) is { Rank: > 1 } shape && value is Array grid && grid.Rank == shape.Rank)
+        if (ArrayShape(type) is { Rank: > 1 } shape
+            && (value ?? Array.CreateInstance(typeof(object), new int[shape.Rank])) is Array grid && grid.Rank == shape.Rank)
         {
             // a Dimsize per dimension, then the elements row-major - which is .NET's enumeration
             // order of a rectangular array - unnamed, as LabVIEW writes an array's elements
@@ -611,8 +622,7 @@ internal static class ComValues
             if (grid.Length == 0)
             {
                 if (ToLabviewXml("", shape.Element, null) is not { } template) return null;
-                template.Element("Val")?.SetValue("");
-                element.Add(template);
+                element.Add(EmptyTemplate(template));
             }
             foreach (var item in grid)
             {
@@ -622,7 +632,7 @@ internal static class ComValues
             return element;
         }
 
-        if (Braces(type) is { Head: "array" } array && value is Array { Rank: 1 } items)
+        if (Braces(type) is { Head: "array" } array && (value ?? Array.Empty<object>()) is Array { Rank: 1 } items)
         {
             // AN ELEMENT MAY CARRY A LABEL - `array{string.String}`, as the reader writes a composed
             // helper's `node names found` - and the label is a name, not part of the type. Looking
@@ -638,8 +648,7 @@ internal static class ComValues
             if (items.Length == 0)
             {
                 if (ToLabviewXml(elementName, elementType, null) is not { } template) return null;
-                template.Element("Val")?.SetValue("");
-                element.Add(template);
+                element.Add(EmptyTemplate(template));
             }
             foreach (var item in items)
             {
@@ -652,6 +661,13 @@ internal static class ComValues
         return null;
     }
 
+    /// <summary>A type template with every Val emptied, a cluster's fields included.</summary>
+    private static System.Xml.Linq.XElement EmptyTemplate(System.Xml.Linq.XElement template)
+    {
+        foreach (var val in template.Descendants("Val")) val.SetValue("");
+        return template;
+    }
+
     private static string LabviewText(string type, object? value)
     {
         if (value is null) return type is "bool" ? "0" : type is "string" or "path" ? "" : "0";
@@ -659,11 +675,26 @@ internal static class ComValues
         if (Floats.Contains(type))
         {
             var d = Convert.ToDouble(value, Invariant);
+            string shaped;
             if (d == 0 || Math.Abs(d) >= 0.01 || double.IsNaN(d) || double.IsInfinity(d))
-                return d.ToString("F14", Invariant);
-            var exponent = (int)Math.Floor(Math.Log10(Math.Abs(d)));
-            var mantissa = d / Math.Pow(10, exponent);
-            return mantissa.ToString("F14", Invariant) + "E" + exponent.ToString(Invariant);
+                shaped = d.ToString("F14", Invariant);
+            else
+            {
+                var exponent = (int)Math.Floor(Math.Log10(Math.Abs(d)));
+                var mantissa = d / Math.Pow(10, exponent);
+                shaped = mantissa.ToString("F14", Invariant) + "E" + exponent.ToString(Invariant);
+            }
+            // LabVIEW's shape where it holds the value; the shortest exact digits where it does not
+            // (a SGL at its own precision: its float widened to double is not noise to report)
+            if (type == "single")
+                return !double.IsFinite(d)
+                       || (float.TryParse(shaped, NumberStyles.Float, Invariant, out var single) && single.Equals((float)d))
+                    ? shaped
+                    : ((float)d).ToString("R", Invariant);
+            return !double.IsFinite(d)
+                   || (double.TryParse(shaped, NumberStyles.Float, Invariant, out var back) && back.Equals(d))
+                ? shaped
+                : d.ToString("R", Invariant);
         }
         return value is IFormattable number ? number.ToString(null, Invariant) : value.ToString() ?? "";
     }

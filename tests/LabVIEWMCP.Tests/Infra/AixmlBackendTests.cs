@@ -277,6 +277,47 @@ public sealed class AixmlBackendTests
         Assert.Equal(before, Directory.GetFiles(Path.GetDirectoryName(xml)!));
     }
 
+    /// <summary>
+    /// Issue #272: a Call leaving a REQUIRED input unwired validated with errorCode 0, the fault
+    /// only a WARNING line in composerReport, and LabVIEW loaded the caller broken. Now the fault
+    /// is named in `wiringFaults`, and `strict` refuses the document as composerRefused.
+    /// </summary>
+    [Fact]
+    public async Task An_unwired_required_subvi_input_is_named_and_refused_when_strict()
+    {
+        if (!ComposerHere()) return;
+        using var dir = new TempTree("lvai-required");
+        var calleeXml = dir.PathOf("Evaluate Operands.xml");
+        await File.WriteAllTextAsync(calleeXml, """
+            <VI _name="Evaluate Operands.vi" description="Left minus Right.">
+              <Control _name="Left Operand" type="double" uid="4200" value="0" conIdx="0" connection="required" outputs="value:4200.value"/>
+              <Control _name="Right Operand" type="double" uid="4210" value="0" conIdx="1" connection="recommended" outputs="value:4210.value"/>
+              <Node _name="Subtract" inputs="x:4200.value,y:4210.value" outputs="x-y:4220.x-y" uid="4220"/>
+              <Indicator _name="Result" type="double" uid="4230" value="0" conIdx="4" connection="recommended" inputs="value:4220.x-y"/>
+            </VI>
+            """);
+        var callee = await new AixmlTools().ConvertAixmlToViAsync(calleeXml, dir.PathOf("Evaluate Operands.vi"), checkExecutable: false);
+        Assert.True(Res.Int(callee, "errorCode") == 0, callee);
+
+        var caller = dir.PathOf("Caller.xml");
+        await File.WriteAllTextAsync(caller, """
+            <VI _name="Caller.vi" description="Leaves a required input open.">
+              <Control _name="Right" type="double" uid="4300" value="3" outputs="value:4300.value"/>
+              <Call target="Evaluate Operands.vi" inputs="Right Operand:4300.value" outputs="Result:4310.Result" uid="4310"/>
+              <Indicator _name="Out" type="double" uid="4320" value="0" inputs="value:4310.Result"/>
+            </VI>
+            """);
+
+        var lenient = await new AixmlTools().ValidateAixmlAsync(caller);
+        Assert.True(Res.Int(lenient, "errorCode") == 0, lenient);
+        Assert.Contains("Left Operand", System.Text.Json.Nodes.JsonNode.Parse(lenient)!["wiringFaults"]!.ToJsonString());
+
+        var strict = await new AixmlTools().ValidateAixmlAsync(caller, strict: true);
+        Assert.NotEqual(0, Res.Int(strict, "errorCode"));
+        Assert.Equal("composerRefused", Res.Str(strict, "errorKind"));
+        Assert.Contains("Left Operand", Res.Str(strict, "errorMessage"));
+    }
+
     [Fact]
     public async Task A_composer_refusal_is_an_error_naming_the_node_and_writes_nothing()
     {

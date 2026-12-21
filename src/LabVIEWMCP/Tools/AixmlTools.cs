@@ -466,9 +466,10 @@ internal sealed class AixmlTools
     [Description("""
         Generate: validate an AIXML file without creating anything - the document is COMPOSED into
         a scratch folder and deleted, so errorCode 0 means the composer can build it; what it cannot
-        build it refuses by name (`composerRefused`). It does not type-check wiring, so a document
-        that composes can still load broken - convert it and read `executable`. lvai_generate_vi
-        runs the whole chain for you. Authoring rules: lvai_aixml_reference.
+        build it refuses by name (`composerRefused`). An unwired REQUIRED subVI input, or a wire no
+        coercion fits into an indicator or subVI input, is named in `wiringFaults` - and REFUSED
+        with `strict`. Neither proves behaviour (a swapped same-type wire passes): convert and run.
+        lvai_generate_vi runs the whole chain for you. Authoring rules: lvai_aixml_reference.
         """)]
     public async Task<string> ValidateAixmlAsync(
         [Description(@"Absolute path to the .xml file to validate")] string aiXmlFilePath,
@@ -478,12 +479,18 @@ internal sealed class AixmlTools
             refusing it; that shape has killed LabVIEW. Only for measuring it.
             """)]
         bool allowUnknownPropertyNames = false,
+        [Description("""
+            Refuse the document (errorCode non-zero, composerRefused) for a wiring fault LabVIEW
+            would load broken - an unwired required subVI input above all - instead of answering
+            errorCode 0 with it in `wiringFaults`. Default false.
+            """)]
+        bool strict = false,
         CancellationToken ct = default)
     {
         return WithBackend(await Rpc.GuardAsync(async () =>
         {
             if (CrashGuard(aiXmlFilePath, allowUnknownPropertyNames) is { } refusal) return refusal;
-            return await ValidateWithComposerAsync(aiXmlFilePath, timeoutSeconds, AixmlBackend.Current, ct);
+            return await ValidateWithComposerAsync(aiXmlFilePath, timeoutSeconds, AixmlBackend.Current, ct, strict);
         }), AixmlBackend.Current);
     }
 
@@ -655,7 +662,7 @@ internal sealed class AixmlTools
     }
 
     private static async Task<string> ValidateWithComposerAsync(
-        string aixmlPath, int timeoutSeconds, AixmlBackend.Choice choice, CancellationToken ct)
+        string aixmlPath, int timeoutSeconds, AixmlBackend.Choice choice, CancellationToken ct, bool strict = false)
     {
         if (AixmlComposer.Locate(out var missing) is not { } setup)
             return BackendNotAvailable(missing, choice);
@@ -667,16 +674,28 @@ internal sealed class AixmlTools
         {
             var result = await AixmlComposer.ComposeAsync(setup, symbolic.PathForLabview,
                 Path.Combine(scratch, Path.GetFileNameWithoutExtension(aixmlPath) + ".vi"),
-                SearchFolders(aixmlPath), timeoutSeconds, ct);
+                SearchFolders(aixmlPath), timeoutSeconds, ct, strict);
+            // THE WIRING FAULTS BY NAME (issue #272): an unwired required subVI input answered
+            // errorCode 0 with the fault only as a WARNING line in composerReport, and LabVIEW
+            // loaded the VI broken
+            var faults = WiringFaults(result.Report);
+            (string, JsonNode?)[] faultFacts = faults.Count > 0
+                ? [("wiringFaults", new JsonArray([.. faults.Select(f => (JsonNode)f)]))]
+                : [];
             return ComposerAnswer(result, choice,
                 [.. SymbolicFacts(symbolic),
                  ("validatedBy", JsonValue.Create("composer")),
+                 ("strict", JsonValue.Create(strict)),
+                 .. faultFacts,
                  ("validateNote", JsonValue.Create(
                      "The pylabview backend has no separate validation: this COMPOSED the VI into a " +
                      "scratch folder and deleted it. errorCode 0 means the composer can build the " +
-                     "document; it refuses by name what it cannot (errorKind composerRefused). It " +
-                     "does NOT type-check wiring, so a document that " +
-                     "composes can still load broken - convert it and read executable.")),
+                     "document; it refuses by name what it cannot (errorKind composerRefused). " +
+                     (strict
+                         ? "strict: a wiring fault LabVIEW would load broken was refused too. "
+                         : "A wiring fault LabVIEW would load broken is listed in wiringFaults, not " +
+                           "refused - pass strict to refuse it. ") +
+                     "Neither checks behaviour: convert it, read executable, and run it.")),
                  ("preCheck", PreCheckIfInteresting(aixmlPath))]);
         }
         finally
@@ -684,6 +703,16 @@ internal sealed class AixmlTools
             try { Directory.Delete(scratch, recursive: true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>The composer's `WARNING: wiring: ...` report lines, as the fault text alone.</summary>
+    internal static List<string> WiringFaults(IEnumerable<string> report)
+    {
+        const string prefix = "WARNING: wiring: ";
+        const string suffix = " - LabVIEW will load this VI broken";
+        return [.. report.Where(r => r.StartsWith(prefix, StringComparison.Ordinal))
+                         .Select(r => r[prefix.Length..] is var f && f.EndsWith(suffix, StringComparison.Ordinal)
+                             ? f[..^suffix.Length] : r[prefix.Length..])];
     }
 
     private async Task<string> ConvertWithComposerAsync(

@@ -63,6 +63,13 @@ internal static class LabViewCom
 
     internal static readonly AsyncLocal<Stand?> StandIn = new();
 
+    /// <summary>
+    /// TEST HOOK: the object <see cref="WithLabViewAsync{T}"/> hands its body instead of attaching
+    /// to LabVIEW, for its own async flow only - so a test can hold a worker inside "COM" and
+    /// measure what the gates do around it (issue #275). Never set outside tests.
+    /// </summary>
+    internal static readonly AsyncLocal<object?> FakeApplication = new();
+
     /// <summary>Why COM must not be used now, or null when a running LabVIEW can be attached.</summary>
     public static string? NotReady()
     {
@@ -94,7 +101,7 @@ internal static class LabViewCom
     {
         if (StandIn.Value is not null)
             throw new ComException("labviewNotRunning", "The test's LabVIEW stand-in does not answer this call.");
-        if (NotReady() is { } why) throw new ComException("labviewNotRunning", why);
+        if (FakeApplication.Value is null && NotReady() is { } why) throw new ComException("labviewNotRunning", why);
 
         // ONE ActiveX OPERATION AT A TIME, process-wide - and across the processes of the command
         // line (AcrossProcesses), where the gate below reaches only the one call. Measured 2026-10-14: lvai_exec_state's
@@ -104,14 +111,22 @@ internal static class LabViewCom
         // anyway, so waiting here costs nothing but the race.
         var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 3600));
         var clock = Stopwatch.StartNew();
-        var timedOut = new ComException("comCallTimedOut",
+        // NOT STARTED is its own kind: nothing reached LabVIEW, so calling again is safe. A call
+        // that reached it and did not answer is comCallTimedOut (issue #275).
+        var timedOut = new ComException(NotStarted,
             $"Another ActiveX call to LabVIEW was still running after {timeoutSeconds} s, so this " +
-            "one never started. Call again when it has finished.");
+            "one never started and changed nothing. Call again when it has finished.");
         TimeSpan Left() => budget - clock.Elapsed > TimeSpan.Zero ? budget - clock.Elapsed : TimeSpan.Zero;
         if (!await ComGate.WaitAsync(budget, ct)) throw timedOut;
+        // A WORKER LEFT RUNNING INSIDE LabVIEW - a timeout or a cancellation after dispatch - keeps
+        // every lock of this operation until it ends. They were released at once until 2026-12-21:
+        // a second worker entered while the first was still blocked in COM, and a project close
+        // passed the overlap guard in that window (issue #275).
+        var running = new System.Runtime.CompilerServices.StrongBox<Task?>();
         if (Lane.Value is not { } lane)
         {
             // the default: alone - after every lane operation still running has finished
+            IDisposable? turn = null;
             try
             {
                 Task idle;
@@ -119,10 +134,14 @@ internal static class LabViewCom
                 if (!await idle.WaitAsync(Left(), ct).ContinueWith(t => t.IsCompletedSuccessfully,
                         TaskScheduler.Default))
                     throw timedOut;
-                using var turn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut;
-                return await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct);
+                turn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut;
+                return await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct, running);
             }
-            finally { ComGate.Release(); }
+            finally
+            {
+                var held = turn;
+                ReleaseWhenSettled(running.Value, () => { held?.Dispose(); ComGate.Release(); });
+            }
         }
         // a LANE: alone within its lane, beside the other lanes. Only lvai_layout_diagrams opens
         // lanes, one per worker, each on VIs of its own and with helper VIs of its own
@@ -148,22 +167,55 @@ internal static class LabViewCom
             try { if (first) LanesTurn = await AcrossProcesses.LabViewTurnAsync(Left(), ct) ?? throw timedOut; }
             finally { ComGate.Release(); }
             if (!await gate.WaitAsync(Left(), ct)) throw timedOut;
-            try { return await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct); }
-            finally { gate.Release(); }
+            try { return await RunOnLabViewAsync(body, Left(), timeoutSeconds, ct, running); }
+            finally { if (running.Value is null) gate.Release(); }
         }
         finally
         {
-            lock (LaneCount)
+            // the lane, its gate and the shared turn too stay taken while a worker of it runs
+            ReleaseWhenSettled(running.Value, () =>
             {
-                if (--LaneCount.Value == 0)
+                if (running.Value is not null) gate.Release();
+                lock (LaneCount)
                 {
-                    LanesTurn?.Dispose();
-                    LanesTurn = null;
-                    LanesIdle.TrySetResult();
+                    if (--LaneCount.Value == 0)
+                    {
+                        LanesTurn?.Dispose();
+                        LanesTurn = null;
+                        LanesIdle.TrySetResult();
+                    }
                 }
-            }
+            });
         }
     }
+
+    /// <summary>The kind of a call that never reached LabVIEW because another one held it: safe to repeat.</summary>
+    public const string NotStarted = "comCallNotStarted";
+
+    /// <summary>
+    /// <paramref name="release"/> now when <paramref name="running"/> is null; otherwise once that
+    /// worker - still inside a COM call - has ended. Until then the worker counts as a call in
+    /// flight for the project-change guard (ParallelCalls), in this process and across processes,
+    /// so no project is opened or closed under it.
+    /// </summary>
+    private static void ReleaseWhenSettled(Task? running, Action release)
+    {
+        if (running is null || running.IsCompleted)
+        {
+            release();
+            return;
+        }
+        var inFlight = ParallelCalls.Shared.Enter(StillRunningCall);
+        _ = running.ContinueWith(_ =>
+        {
+            // the worker has ended: out of the calls in flight first, then the gates open
+            try { inFlight.Dispose(); }
+            finally { release(); }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>How a worker left running after its caller gave up is named among the calls in flight.</summary>
+    internal const string StillRunningCall = "an ActiveX call to LabVIEW still running after its caller's timeout";
 
     /// <summary>The gate <see cref="WithLabViewAsync{T}"/> holds for the length of one operation.</summary>
     private static readonly SemaphoreSlim ComGate = new(1, 1);
@@ -187,7 +239,8 @@ internal static class LabViewCom
     }
 
     private static async Task<T> RunOnLabViewAsync<T>(Func<object, T> body, TimeSpan remaining,
-                                                      int timeoutSeconds, CancellationToken ct)
+                                                      int timeoutSeconds, CancellationToken ct,
+                                                      System.Runtime.CompilerServices.StrongBox<Task?> running)
     {
         var work = Task.Factory.StartNew(() =>
         {
@@ -195,6 +248,7 @@ internal static class LabViewCom
             // where the platform analyzer looks (CA1416), and NotReady above cannot vouch for it
             if (!OperatingSystem.IsWindows())
                 throw new ComException("notWindows", "LabVIEW's ActiveX server is reachable on Windows only.");
+            if (FakeApplication.Value is { } fake) return body(fake);
             var app = Attach();
             try { return body(app); }
             finally { Release(app); }
@@ -204,17 +258,22 @@ internal static class LabViewCom
         {
             return await work.WaitAsync(remaining > TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1), ct);
         }
-        catch (TimeoutException)
+        catch (Exception e) when (e is TimeoutException or OperationCanceledException && !work.IsCompleted)
         {
             // The worker cannot be stopped - it is blocked inside a COM call - so its eventual
-            // outcome is observed and dropped rather than left to crash the finaliser.
-            _ = work.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            // outcome is observed and dropped rather than left to crash the finaliser, and the
+            // caller keeps its locks until it ends (issue #275)
+            running.Value = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            if (e is OperationCanceledException) throw;
             var windows = VisibleWindowTitles();
             throw new ComException("comCallTimedOut",
                 $"LabVIEW did not answer over COM within {timeoutSeconds} s. A COM call that does " +
                 "not return is almost always waiting behind a dialog; LabVIEW's visible windows: " +
                 (windows.Count == 0 ? "none" : string.Join(" | ", windows)) +
-                ". Close the dialog and call again.");
+                ". Close the dialog and call again. The call was DISPATCHED and may still take " +
+                "effect: this server holds further ActiveX calls and project changes until it " +
+                "ends, and an operation that changes files should be checked before it is repeated.");
         }
         catch (TargetInvocationException e) when (e.InnerException is not null)
         {
