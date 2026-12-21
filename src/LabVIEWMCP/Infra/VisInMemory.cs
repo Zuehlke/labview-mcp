@@ -151,7 +151,7 @@ internal static class VisInMemory
     }
 
     /// <summary>
-    /// service: NI's AI add-on (`LV AI …lvlibp:`), which hosts this very gRPC service.
+    /// service: NI's AI add-on (`LV AI …lvlibp:`), whose gRPC service this server used until 2026-12-21.
     /// labview: LabVIEW's own Getting Started window library (`GSW.lvlibp:`), measured in every
     /// listing. helper: a labview-mcp helper or scratch VI - a name <paramref name="isHelper"/>
     /// knows, one of the scratch names `LVMCP Validate…` / `LVMCP Convert…`, or a path in one of

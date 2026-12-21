@@ -50,7 +50,7 @@ public sealed class ClassMethodRerunPreflightTests
                 ["classTerminals"] = new JsonArray("Pump in", "Pump out"),
             }).ToJsonString();
 
-            var answer = (JsonObject)JsonNode.Parse(await new ClassMethodTools(null!)
+            var answer = (JsonObject)JsonNode.Parse(await new ClassMethodTools()
                 .AddClassMethodAsync(classPath, methods, projectPath: project))!;
 
             Assert.False(answer["ok"]!.GetValue<bool>());

@@ -17,7 +17,7 @@ namespace LabVIEWMcp.Tests.Tools;
 public class OwnerDescriptionToolsTests
 {
     private static JsonObject Set(string owner, string text) =>
-        (JsonObject)JsonNode.Parse(new OwnerDescriptionTools(null!)
+        (JsonObject)JsonNode.Parse(new OwnerDescriptionTools()
             .SetClassDescriptionAsync(owner, text).GetAwaiter().GetResult())!;
 
     private static string? Kind(JsonObject answer) => answer["errorKind"]?.GetValue<string>();

@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -20,11 +18,9 @@ namespace LabVIEWMcp.Tools;
 /// its tools, so a round trip is worth about 9.8 s and those 10 calls were about 100 s of pure
 /// latency.
 ///
-/// TWO TRAPS ARE ENCODED HERE rather than left to be rediscovered. The image directory MUST EXIST
-/// - LabVIEW answers <c>Error 118</c> and creates nothing - so this creates it. And the helper's
-/// own return value is unusable, exactly as in <see cref="IconTools"/>: RunVIAsTopLevel cannot
-/// marshal an int32 indicator back, so the verdict comes from the PNG files that appeared during
-/// the call, never from <c>errorCode</c>.
+/// A TRAP IS ENCODED HERE rather than left to be rediscovered. The image directory MUST EXIST
+/// - LabVIEW answers <c>Error 118</c> and creates nothing - so this creates it. The verdict comes
+/// from the PNG files that appeared during the call.
 ///
 /// The image FILE NAMES come from the HTML file's base name, not the VI's: LabVIEW writes
 /// <c>&lt;base&gt;d.png</c> for the top-level diagram and <c>&lt;base&gt;d1..dN.png</c> one per HIDDEN
@@ -32,11 +28,8 @@ namespace LabVIEWMcp.Tools;
 /// overwrite each other's pictures.
 /// </summary>
 [McpServerToolType]
-internal sealed class RenderTools(LvaiConnection connection)
+internal sealed class RenderTools
 {
-    /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
-    internal const string HelperAixmlFileName = "lvdoc_print.xml";
-
     [McpServerTool(Name = "lvai_render_diagrams", Destructive = false, OpenWorld = true,
                    Title = "Render VI block diagrams to PNG")]
     [Description("""
@@ -61,27 +54,14 @@ internal sealed class RenderTools(LvaiConnection connection)
             directory).
             """)]
         string? outputDirectory = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("Local budget in seconds, per VI")]
         int timeoutSeconds = 300,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null,
-        CancellationToken ct = default)
-    {
-        if (!AixmlBackend.TryResolve(backend, "lvai_render_diagrams", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
-        return AixmlBackend.Named(await RenderDiagramsCoreAsync(viPaths, outputDirectory, helperViPath,
-            helperAixmlPath, regenerateHelper, timeoutSeconds, choice, ct), choice);
-    }
+        CancellationToken ct = default) =>
+        AixmlBackend.Named(await RenderDiagramsCoreAsync(viPaths, outputDirectory, timeoutSeconds, ct),
+                           AixmlBackend.Current);
 
     private async Task<string> RenderDiagramsCoreAsync(
-        string viPaths, string? outputDirectory, string? helperViPath, string? helperAixmlPath,
-        bool regenerateHelper, int timeoutSeconds, AixmlBackend.Choice choice, CancellationToken ct)
+        string viPaths, string? outputDirectory, int timeoutSeconds, CancellationToken ct)
     {
         var targets = viPaths
             .Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -98,107 +78,9 @@ internal sealed class RenderTools(LvaiConnection connection)
                 "render anything, so a typo costs a message rather than a half-finished set.",
                 new { missing, requested = targets.Length });
 
-        if (choice.Name == AixmlBackend.PyLabview)
-        {
-            var renders = Path.GetFullPath(outputDirectory ?? DefaultOutputDirectory());
-            Directory.CreateDirectory(renders);
-            return await RenderOverComAllAsync(targets, renders, timeoutSeconds, ct);
-        }
-
-        var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
-            ?? throw new FileNotFoundException(
-                "The helper's AIXML source could not be located: no scripts folder next to the " +
-                "exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                $"explicitly, pointing at {HelperAixmlFileName}.");
-        if (!File.Exists(aixml))
-            throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
-
-        var outputs = Path.GetFullPath(outputDirectory ?? DefaultOutputDirectory());
-        Directory.CreateDirectory(outputs);
-
-        var helperVi = Path.GetFullPath(helperViPath ?? DefaultHelperViPath());
-        if (Path.GetDirectoryName(helperVi) is { Length: > 0 } helperDirectory)
-            Directory.CreateDirectory(helperDirectory);
-
-        var helperGenerated = false;
-        if (regenerateHelper || !File.Exists(helperVi))
-        {
-            if (await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct)
-                is { } generationFailure) return generationFailure;
-            helperGenerated = true;
-        }
-
-        var results = new JsonArray();
-        var renderedCount = 0;
-        var basesUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var toLabel = new List<(JsonObject Entry, string ViPath, List<string> Diagrams)>();
-
-        foreach (var target in targets)
-        {
-            var viPath = Path.GetFullPath(target);
-            // The HTML base name decides the PNG names, so it has to be unique per VI and free
-            // of characters LabVIEW strips. Spaces are the common case: "Clamp Array.vi" would
-            // otherwise collide with anything else whose name differs only by them.
-            // AND UNIQUE WITHIN THE CALL: two VIs of one file name from two folders - the main VI
-            // of three builds, measured 2026-09-25 - got one base, the later render overwrote the
-            // earlier PNGs, and all three answered `rendered: true` pointing at the same picture.
-            var htmlBase = UniqueBase(SafeBaseName(Path.GetFileNameWithoutExtension(viPath)), basesUsed);
-            var htmlPath = Path.Combine(outputs, htmlBase + ".html");
-
-            var startedUtc = DateTime.UtcNow;
-
-            var request = new RunVIAsTopLevelRequest { ViPath = helperVi };
-            request.Inputs["VI Path"] = viPath;
-            request.Inputs["HTML File Path"] = htmlPath;
-            request.Inputs["Image Directory"] = outputs;
-
-            var response = await connection.InvokeAsync((c, t) =>
-                c.RunVIAsTopLevelAsync(request,
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-            var diagrams = DiagramImages(outputs, htmlBase, startedUtc);
-            var rendered = diagrams.Count > 0;
-            if (rendered) renderedCount++;
-
-            var entry = new JsonObject
-            {
-                ["viPath"] = viPath,
-                ["rendered"] = rendered,
-                ["htmlPath"] = File.Exists(htmlPath) ? htmlPath : null,
-                ["diagrams"] = new JsonArray([.. diagrams.Select(d => JsonValue.Create(d))]),
-                ["diagramCount"] = diagrams.Count,
-                ["helperErrorCode"] = response.ErrorCode,
-            };
-            if (rendered) toLabel.Add((entry, viPath, diagrams));
-
-            if (!rendered)
-                entry["hint"] =
-                    "No diagram PNG appeared during this call. LabVIEW answers Error 118 when the " +
-                    "image directory does not exist - this tool creates it, so that is not the " +
-                    "cause here; the likelier one is that the VI could not be loaded. Read " +
-                    "helperErrorCode's message, and check the VI opens.";
-
-            results.Add(entry);
-        }
-        await LabelFramesAsync(toLabel, timeoutSeconds, ct);
-
-        return Json.Document(new JsonObject
-        {
-            // `ok` is every VI rendering, not the helper's errorCode - which is 91 on success.
-            ["ok"] = renderedCount == targets.Length,
-            ["requested"] = targets.Length,
-            ["rendered"] = renderedCount,
-            ["failed"] = targets.Length - renderedCount,
-            ["outputDirectory"] = outputs,
-            ["helperViPath"] = helperVi,
-            ["helperAixmlPath"] = Path.GetFullPath(aixml),
-            ["helperGenerated"] = helperGenerated,
-            ["results"] = results,
-            ["note"] =
-                FramesNote + " Looking is the only check that sees a clipped or obscured comment. " +
-                "errorCode 91 from the helper is the known RunVIAsTopLevel read-back artefact and " +
-                "does NOT mean the render failed.",
-        });
+        var renders = Path.GetFullPath(outputDirectory ?? DefaultOutputDirectory());
+        Directory.CreateDirectory(renders);
+        return await RenderOverComAllAsync(targets, renders, timeoutSeconds, ct);
     }
 
     /// <summary>
@@ -383,9 +265,8 @@ internal sealed class RenderTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The same measurement over ActiveX, for the pylabview backend: LabVIEW's own documentation
-    /// print, called on the VI directly instead of from a helper NI's service runs. Unknown, never
-    /// an exception, for the same reason as above.
+    /// The same measurement over ActiveX: LabVIEW's own documentation print, called on the VI
+    /// directly. Unknown, never an exception, for the same reason as above.
     /// </summary>
     internal static async Task<((int Width, int Height)? Size, string? Png)> TopLevelSizeOverComAsync(
         string viPath, int timeoutSeconds, CancellationToken ct)
@@ -405,7 +286,7 @@ internal sealed class RenderTools(LvaiConnection connection)
     /// <summary>
     /// One VI printed by LabVIEW's own Print.VI To HTML over ActiveX into <paramref name="folder"/>
     /// (created first - Error 118 otherwise), and the diagram PNGs this call wrote. The route the
-    /// `diagramSize` step and lvai_render_diagrams take on the pylabview backend. A COM refusal is
+    /// `diagramSize` step and lvai_render_diagrams take. A COM refusal is
     /// returned as its kind and text, never thrown, so one VI that will not load does not cost the
     /// others their pictures.
     /// </summary>
@@ -436,10 +317,9 @@ internal sealed class RenderTools(LvaiConnection connection)
     internal Func<string?>? ComNotReady { get; init; }
 
     /// <summary>
-    /// lvai_render_diagrams on the pylabview backend: every VI printed over ActiveX, nothing
-    /// through NI's service - no helper VI to build, none to run. The answer keeps the gRPC
-    /// route's shape (`ok`, `results`, `diagrams` per VI) so a reader parses both alike; what
-    /// differs is named. LabVIEW must already be running: this route never starts it.
+    /// lvai_render_diagrams: every VI printed over ActiveX - no helper VI to build, none to run
+    /// (`ok`, `results`, `diagrams` per VI). LabVIEW must already be running: this route never
+    /// starts it.
     /// </summary>
     private async Task<string> RenderOverComAllAsync(
         string[] targets, string outputs, int timeoutSeconds, CancellationToken ct)
@@ -506,50 +386,9 @@ internal sealed class RenderTools(LvaiConnection connection)
             ["renderedBy"] = "LabVIEW's Print.VI To HTML over ActiveX, format Standard - no helper " +
                              "VI and no NI service",
             ["results"] = results,
-            ["note"] =
-                FramesNote + " The helper arguments are not used on this backend.",
+            ["note"] = FramesNote,
         });
     }
-
-    /// <summary>
-    /// Generate the helper VI from its AIXML. Validated first - the shipped file is known-good
-    /// but it is a plain file a user can edit, and validation is the cheap failure path.
-    /// </summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode != 0)
-            return Json.Error("helperGenerationFailed",
-                $"The helper VI could not be generated: {generation.ErrorMessage}",
-                new { helperViPath = helperVi, errorCode = generation.ErrorCode });
-
-        return null;
-    }
-
-    private static string? DefaultHelperAixmlPath() =>
-        StatusTools.ScriptsDirectory() is { } scripts
-            ? Path.Combine(scripts, HelperAixmlFileName)
-            : null;
-
-    private static string DefaultHelperViPath() =>
-        Path.Combine(AixmlBackend.HelperFolder(), "lvdoc_print.vi");
 
     private static string DefaultOutputDirectory() =>
         Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "renders");

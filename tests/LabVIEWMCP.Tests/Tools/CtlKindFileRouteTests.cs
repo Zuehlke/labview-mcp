@@ -56,7 +56,7 @@ public sealed class CtlKindFileRouteTests : IDisposable
     private async Task<List<string>> KindFacts(string ctl)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(ctl, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(ctl, dir, annotate: false, 120, default))!;
         var main = XElement.Load(answer["mainXml"]!.GetValue<string>());
         var execution = main.Element("LVSR")!.Element("Section")!.Element("Execution")!;
         var vctp = new XElement(main.Element("VCTP")!.Element("Section")!);
@@ -79,7 +79,7 @@ public sealed class CtlKindFileRouteTests : IDisposable
     }
 
     private static async Task<JsonObject> SetKind(string ctl, string kind) =>
-        JsonNode.Parse(await new CtlKindTools(null!).SetCtlKindAsync(ctl, kind))!.AsObject();
+        JsonNode.Parse(await new CtlKindTools().SetCtlKindAsync(ctl, kind))!.AsObject();
 
     /// <summary>Every direction, on each of LabVIEW's saves: the file LabVIEW's own change wrote.</summary>
     [Theory]

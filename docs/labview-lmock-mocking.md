@@ -100,7 +100,8 @@ Two operational consequences, both worse than the error code suggests:
   disagree. Check `error out` first and the filesystem second; never infer success from a
   non-empty `Created Files`.
 - **EVERY LMock failure so far has raised a MODAL DIALOG** — 1055 for the missing project, 1704
-  for the wrong source type, both stopping the gRPC service until a human clicked Continue. The
+  for the wrong source type, both stopping every scripted call (then NI's gRPC service) until a
+  human clicked Continue. The
   error cluster is returned *as well*, but far too late to matter.
 
 So a productised `lvai_generate_mock_class` **must validate before it calls LMock, not after**:
@@ -120,7 +121,7 @@ Leaving that optional input unwired does **not** mean "do not add to a project".
 callee's default, and the default is TRUE — so LMock calls
 `LMock Add New Mock to Project.vi`, which reaches LabVIEW through `Project:Active Project` and
 answers **`Error 1055`** when no project is active. That error surfaced as an on-screen error
-dialog that a human had to dismiss, and **a modal dialog stops the whole gRPC service** until they
+dialog that a human had to dismiss, and **a modal dialog stops every scripted call** until they
 do.
 
 The files are all written first, so the run is not lost — but the session is blocked. So:
@@ -227,7 +228,7 @@ destination directory created, and — the part that matters most — the interf
 the file *before* LabVIEW is touched.
 
 **Its pre-flight is the design, not a convenience.** Both refusals measured here reached a human
-as a modal dialog, and a modal dialog stops the gRPC service until someone clicks Continue, so
+as a modal dialog, and a modal dialog stops every scripted call until someone clicks Continue, so
 "call LMock and read `error out`" is not a usable contract: by the time the cluster comes back the
 session is already blocked. Everything decidable from files is therefore decided from files —
 `NI.LVClass.IsInterface`, the destination's extension, whether it already exists — and `ok` is

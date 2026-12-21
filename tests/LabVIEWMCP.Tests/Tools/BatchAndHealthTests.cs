@@ -5,7 +5,7 @@ namespace LabVIEWMcp.Tests.Tools;
 
 /// <summary>
 /// The three changes made on 2026-09-03 after the third measured HAL build: a list parameter on
-/// the two socket-route tools, and a LabVIEW health prior in <c>lvai_status</c>.
+/// the two socket-route tools, and a LabVIEW health prior in <c>pylv_status</c>.
 ///
 /// All of it is checked offline. The batch paths are thin compositions over the single-VI paths -
 /// deliberately, because that is the shape <c>lvai_generate_vis</c> already proved and it keeps the
@@ -15,7 +15,7 @@ namespace LabVIEWMcp.Tests.Tools;
 /// </summary>
 public sealed class BatchAndHealthTests
 {
-    // ================================================================== lvai_status health
+    // ================================================================== pylv_status health
 
     [Fact]
     public void HealthReportsSomethingWhateverTheStationLooksLike()
@@ -100,7 +100,7 @@ public sealed class BatchAndHealthTests
 
     [Fact]
     public void HealthNeverThrows() =>
-        // It is called from lvai_status, which is the one tool that must answer when everything
+        // It is called from pylv_status, which is the one tool that must answer when everything
         // else is broken. A locked or vanished log must not take the status call down with it.
         Assert.Null(Record.Exception(() => StatusTools.Health()));
 
@@ -127,7 +127,7 @@ public sealed class BatchAndHealthTests
 
     // ================================================================== lvai_swap_subvis batching
 
-    private static readonly SwapTools Swap = new(null!);
+    private static readonly SwapTools Swap = new();
 
     [Theory]
     [InlineData("not json")]
@@ -156,7 +156,7 @@ public sealed class BatchAndHealthTests
 
     // ================================================================== lvai_placeholder_subvi
 
-    private static readonly PlaceholderTools Placeholders = new(null!);
+    private static readonly PlaceholderTools Placeholders = new();
 
     [Fact]
     public async Task AnEmptyPathListIsRefused()

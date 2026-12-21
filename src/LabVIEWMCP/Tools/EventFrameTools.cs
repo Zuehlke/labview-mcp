@@ -4,9 +4,7 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -38,7 +36,7 @@ namespace LabVIEWMcp.Tools;
 /// Delacor's (`notLaidOut.reason: dqmhMain`). A frame with no scripted wire is not laid out.
 /// </summary>
 [McpServerToolType]
-internal sealed class EventFrameTools(LvaiConnection connection)
+internal sealed class EventFrameTools
 {
     internal const string HelperAixmlFileName = "lvai_add_event_frame.xml";
     internal const string PlanScript = "pylv-event-frame.py";
@@ -85,24 +83,20 @@ internal sealed class EventFrameTools(LvaiConnection connection)
         [Description("Local budget in seconds")]
         int timeoutSeconds = 300,
         CancellationToken ct = default) =>
-        await BackendRoute.WithBackendAsync(null, "lvai_add_event_frame", () => Rpc.GuardAsync(async () =>
+        await BackendRoute.WithBackendAsync(() => Rpc.GuardAsync(async () =>
         {
             var full = Path.GetFullPath(viPath);
             if (!File.Exists(full))
                 return Json.Error("viNotFound", $"No file at '{full}'.", new { viPath = full });
             if (!Path.GetExtension(full).Equals(".vi", StringComparison.OrdinalIgnoreCase))
                 return Json.Error("targetIsNotAVi", $"'{Path.GetFileName(full)}' is not a .vi.", new { viPath = full });
-            if (!BackendRoute.OnPyLabview)
-                return Json.Error("pylabviewOnly",
-                    "lvai_add_event_frame runs on the pylabview backend only: its plan reads the file and its " +
-                    "helper is composed.", new { viPath = full });
             if (EventNames(events) is not { Count: > 0 } names)
                 return Json.Error("noEvents",
                     "Name at least one event: a JSON array of names, or one name.", new { events });
             if (PyLabview.Locate() is not { } bundle)
                 return Json.Error("pylabviewNotAvailable", "The bundled pylabview interpreter was not found.");
             if (StatusTools.ScriptsDirectory() is not { } scripts)
-                return Json.Error("noScriptsDirectory", "No scripts folder next to the exe (lvai_status: scriptsDirectory).");
+                return Json.Error("noScriptsDirectory", "No scripts folder next to the exe (pylv_status: scriptsDirectory).");
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
@@ -128,7 +122,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
 
             var useDefault = Strings(plan["useDefault"]);
             if (useDefault.Count > 0
-                && await new StaleInMemoryGuard(connection).ReadingAsync(10, ct) is { Read: true } reading
+                && await new StaleInMemoryGuard().ReadingAsync(10, ct) is { Read: true } reading
                 && reading.Held.ContainsKey(full))
                 return Json.Error("viInMemory",
                     "LabVIEW holds this VI, and its new frame needs Use Default if Unwired on an output tunnel - " +
@@ -140,7 +134,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
             // first (2026-12-16: copies with unresolved subVIs were edited and saved)
             if (!allowBroken
                 && InPlaceEditTools.BrokenBeforeRefusal(
-                    [new InPlaceEditTools.SavedFileState(full, await new ExecStateTools(connection).ReadAsync(full, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct))], allowBroken) is { } brokenRefusal)
+                    [new InPlaceEditTools.SavedFileState(full, await new ExecStateTools().ReadAsync(full, timeoutSeconds, ct: ct))], allowBroken) is { } brokenRefusal)
                 return brokenRefusal;
 
             // 2. THE LabVIEW STEP
@@ -162,8 +156,8 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                 ["Pass From"] = ArrayXml("Pass From", "I32", pairs.Select(p => p[0]!.ToString()).ToList()),
                 ["Pass To"] = ArrayXml("Pass To", "I32", pairs.Select(p => p[1]!.ToString()).ToList()),
             };
-            var runJson = await new RunTools(connection).RunViAndReadValuesAsync(helperVi, inputs.ToJsonString(),
-                timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct, nativeValues: true,
+            var runJson = await new RunTools().RunViAndReadValuesAsync(helperVi, inputs.ToJsonString(),
+                timeoutSeconds: timeoutSeconds, ct: ct, nativeValues: true,
                 includeXml: false);
             if (BackendRoute.RunRefusal(runJson) is { } refusal)
                 return Json.Error(refusal, "The composed helper did not run over ActiveX. Nothing was edited.",
@@ -194,8 +188,8 @@ internal sealed class EventFrameTools(LvaiConnection connection)
             JsonObject? cleaned = null;
             if ((plan["passThrough"] as JsonArray)?.Count > 0)
             {
-                cleaned = await new DiagramCleanup(connection).RunAsync(
-                    full, AixmlBackend.InEffect, timeoutSeconds, ct);
+                cleaned = await new DiagramCleanup().RunAsync(
+                    full, timeoutSeconds, ct);
                 steps.Add(cleaned.DeepClone());
             }
             var laidOut = cleaned?["ok"]?.GetValue<bool>() == true && cleaned["skipped"]?.GetValue<bool>() != true;
@@ -206,7 +200,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
                         ? new JsonObject { ["reason"] = "dqmhMain", ["note"] = cleaned["note"]?.DeepClone() }
                         : new JsonObject { ["reason"] = "layoutFailed", ["note"] = cleaned["note"]?.DeepClone() };
 
-            var stateJson = await new ExecStateTools(connection).ExecStateAsync(full, timeoutSeconds: timeoutSeconds, ct: ct);
+            var stateJson = await new ExecStateTools().ExecStateAsync(full, timeoutSeconds: timeoutSeconds, ct: ct);
             var state = JsonNode.Parse(stateJson)?.AsObject();
             var executable = state?["execState"]?.GetValue<int>() == 1;
             var answer = new JsonObject
@@ -349,7 +343,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "eventframe",
             Path.GetFileNameWithoutExtension(viPath) + "-" + Guid.NewGuid().ToString("N")[..7]);
         Directory.CreateDirectory(directory);
-        var extract = JsonNode.Parse(await new PyLabviewTools(connection)
+        var extract = JsonNode.Parse(await new PyLabviewTools()
             .ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct))?.AsObject();
         if (extract?["mainXml"]?.GetValue<string>() is not { Length: > 0 } mainXml)
         {
@@ -384,7 +378,7 @@ internal sealed class EventFrameTools(LvaiConnection connection)
             step["errorKind"] = "stripFailed";
             return step;
         }
-        var rebuild = JsonNode.Parse(await new PyLabviewTools(connection)
+        var rebuild = JsonNode.Parse(await new PyLabviewTools()
             .RebuildAsync(mainXml, viPath, timeoutSeconds, ct))?.AsObject();
         step["rebuild"] = rebuild?.DeepClone();
         step["ok"] = rebuild?["ok"]?.GetValue<bool>() is true;

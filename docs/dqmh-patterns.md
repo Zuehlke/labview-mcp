@@ -117,6 +117,15 @@ Note the `\3A` escape in call targets: a library-qualified subVI appears as
 
 ## 5. Consequences for generating code
 
+> **HISTORY, superseded.** This section was measured on NI's gRPC service (`ConvertVIToAIXML`,
+> `ValidateAIXML`, `ApplyAIXMLToVI`, `RunVIAsTopLevel`), which was removed from the server on
+> 2026-12-21. Today a module, its events and its unit tests are SCRIPTED through Delacor's own
+> scripters by the `lvai_dqmh_*` tools (`lvai_dqmh_new_module`, `lvai_dqmh_new_event`,
+> `lvai_dqmh_new_unit_test`, `lvai_dqmh_place_handler`, ...; `docs/dqmh-scripting.md`), and the
+> pylabview composer composes class objects and library-qualified calls that NI's converter
+> refused. The bullets below are kept for what they say about the framework and about NI's
+> converter; their conclusions ("cannot generate", "a manual step in the IDE") no longer hold.
+
 - **You cannot generate a DQMH module** — and this is not merely an observed limit.
   NI's published "not-yet-supported" list for the LabVIEW Coding Agent names **DQMH**
   explicitly, alongside QMH-with-Event-Structure and the Actor Framework. Four further
@@ -204,7 +213,9 @@ A module consumed as `.lvlibp` still exports full AIXML:
 
 So a project that links compiled modules can still be analysed end to end — no source
 checkout needed. Paths inside a `.lvlibp` are not real directories, so ordinary directory
-listing fails while the RPC succeeds; address VIs by their path *through* the `.lvlibp`.
+listing fails while the export succeeds; address VIs by their path *through* the `.lvlibp`.
+(Measured with NI's exporter, removed 2026-12-21; the pylabview reader on a `.lvlibp` was not
+measured for this section.)
 
 ## 7. Reading a DQMH project efficiently
 

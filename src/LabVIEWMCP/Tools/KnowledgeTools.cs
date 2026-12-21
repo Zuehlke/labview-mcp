@@ -288,7 +288,7 @@ internal sealed class KnowledgeTools
         virtual vs auto-populating folders, `URL` forms, property scopes, build specifications,
         formatting, and a minimal project to write (section 2). Read it before parsing or writing a
         `.lvproj`. Traps it documents: library members are NOT listed in the project (the `.lvlib`
-        owns them), and no RPC adds a file to a project - to list VIs use lvai_add_vis_to_project.
+        owns them); to list VIs in a project use lvai_add_vis_to_project.
         No arguments: a section list. section: that section, or 'all'; a value that is not a
         heading is looked up as a term (comma-separated list allowed).
         """)]
@@ -308,8 +308,7 @@ internal sealed class KnowledgeTools
     [Description("""
         Knowledge: the grammar of `.lvlib` and `.lvclass` files (docs/lvlib-lvclass-structure.md) -
         item types, where ACCESS SCOPE is recorded and inherited, and how a class names its parent
-        (including the encoded parent record). Read it before deciding what is public: no RPC
-        reports access scope. A `.lvlib` sets scope on the FOLDER (members inherit it); a
+        (including the encoded parent record). Read it before deciding what is public. A `.lvlib` sets scope on the FOLDER (members inherit it); a
         `.lvclass` records it per member.
         No arguments: a section list. section: that section, or 'all'; a value that is not a
         heading is looked up as a term (comma-separated list allowed).

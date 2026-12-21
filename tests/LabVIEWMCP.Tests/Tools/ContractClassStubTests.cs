@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -47,9 +46,7 @@ public sealed class ContractClassStubTests : IDisposable
                 "outputs": [ { "name": "Rate", "type": "double", "conIdx": 4, "connection": "recommended" },
                              { "name": "error out", "type": "{{err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
             """);
-        await using var server = await LvaiTestServer.StartAsync();
-
-        var answer = await new BuildContractTools(server.Connection).GenerateContractStubsAsync(contract);
+        var answer = await new BuildContractTools().GenerateContractStubsAsync(contract);
 
         Assert.True(Res.Bool(answer, "ok"), answer);
         Assert.Contains("\"classMembership\"", answer);
@@ -97,9 +94,7 @@ public sealed class ContractClassStubTests : IDisposable
                 "outputs": [ { "name": "Scaled", "type": "double", "conIdx": 4, "connection": "recommended" },
                              { "name": "error out", "type": "{{err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
             """);
-        await using var server = await LvaiTestServer.StartAsync();
-
-        var answer = await new BuildContractTools(server.Connection).GenerateContractStubsAsync(contract);
+        var answer = await new BuildContractTools().GenerateContractStubsAsync(contract);
 
         Assert.True(Res.Bool(answer, "ok"), answer);
         Assert.Contains("\"classMembership\"", answer);
@@ -143,8 +138,7 @@ public sealed class ContractClassStubTests : IDisposable
                 "inputs":  [ { "name": "error in", "type": "{{err}}", "conIdx": 11, "connection": "required" } ],
                 "outputs": [ { "name": "error out", "type": "{{err}}", "conIdx": 15, "connection": "recommended" } ] } ] }
             """);
-        await using var server = await LvaiTestServer.StartAsync();
-        var tools = new BuildContractTools(server.Connection);
+        var tools = new BuildContractTools();
 
         var classBefore = await File.ReadAllBytesAsync(cls);
         File.SetAttributes(cls, File.GetAttributes(cls) | FileAttributes.ReadOnly);

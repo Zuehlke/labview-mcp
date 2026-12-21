@@ -122,14 +122,14 @@ public sealed class AtmAgentsFindingsTests
         {
             var project = Project(dir, AtmShape);
             var answer = JsonNode.Parse(
-                ActionTools.OpenFilePrecheck(null, null, project, "ATM.lvproj")!)!;
+                ActionTools.OpenFilePrecheck(null, project)!)!;
             Assert.Equal("duplicateProjectEntries", (string?)answer["errorKind"]);
             Assert.Contains("Read Card.vi", (string?)answer["error"]);
             Assert.Contains("Error 74", (string?)answer["error"]);
 
             // control: the repaired project passes the pre-check
             LvClass.RemoveDuplicateViEntries(project);
-            Assert.Null(ActionTools.OpenFilePrecheck(null, null, project, "ATM.lvproj"));
+            Assert.Null(ActionTools.OpenFilePrecheck(null, project));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

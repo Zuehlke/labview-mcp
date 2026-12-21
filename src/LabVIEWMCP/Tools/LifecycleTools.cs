@@ -2,9 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -12,8 +10,7 @@ namespace LabVIEWMcp.Tools;
 /// <summary>
 /// Making sure LabVIEW is up, so the other tools have something to talk to.
 ///
-/// Every lvai_* tool needs a running LabVIEW: the gRPC server lives inside LabVIEW.exe. This
-/// starts one when none is running, choosing the installation without knowing any version
+/// Many lvai_* tools need a running LabVIEW, reached over ActiveX. This starts one when none is running, choosing the installation without knowing any version
 /// number in advance (see <see cref="LabViewLocator"/>).
 ///
 /// Deliberately a separate, explicit tool rather than something the connection does on its
@@ -22,7 +19,7 @@ namespace LabVIEWMcp.Tools;
 /// implicit auto-start would turn every read into a minute-long gamble.
 /// </summary>
 [McpServerToolType]
-internal sealed class LifecycleTools(LvaiConnection connection)
+internal sealed class LifecycleTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
@@ -30,16 +27,13 @@ internal sealed class LifecycleTools(LvaiConnection connection)
                    Title = "Make sure a LabVIEW instance is running")]
     [Description("""
         Status: makes sure a LabVIEW instance is running. A running one is used as-is; otherwise the
-        newest installed LabVIEW is launched, preferring 32-bit (the build hosting the AI gRPC
-        service). MUTATING: may start a visible IDE, and then first empties LVAutoSave (see
+        newest installed LabVIEW is launched, preferring 32-bit. MUTATING: may start a visible IDE, and then first empties LVAutoSave (see
         keepAutoSave). The launch is VERIFIED: only a process still alive two seconds later counts
         (`launchMethod`); if none survives the answer is `launch-did-not-survive` with every attempt.
         LabVIEW is started with explorer as its parent: `outsideServerTree: false` means it ends
         with this server process.
-        The gRPC service comes up with LabVIEW, about 45 s after a cold start; while it is coming up,
-        call again - the second call finds the instance and waits. A 'starting' that persists past
-        about two minutes with LabVIEW visibly up: ask whoever is at the machine to open Nigel, then
-        call lvai_status once. For a long unattended wait use `LabVIEWMCP --ensure-labview`.
+        READY means LabVIEW answers over ActiveX. While it is still loading, call again - the second
+        call finds the instance and waits. For a long unattended wait use `LabVIEWMCP --ensure-labview`.
         RESTART only when asked (`restart`): "ifNeeded" quits LabVIEW only when it holds something of
         an earlier build - a project or VI window open, a VI of the user's in memory - else nothing
         happens (`restart.restarted: false` with the reason); "always" quits regardless. Refused,
@@ -48,19 +42,15 @@ internal sealed class LifecycleTools(LvaiConnection connection)
         measured ignored); then LabVIEW starts as above. Use it between two builds of one application.
         """)]
     public async Task<string> EnsureLabViewAsync(
-        [Description("How long to wait for the gRPC service to answer, in seconds (capped at 45)")]
+        [Description("How long to wait for LabVIEW to answer, in seconds (capped at 45)")]
         int waitSeconds = 40,
         [Description("""
             Do NOT clear Documents\LabVIEW Data\LVAutoSave before starting LabVIEW (it is cleared
             only when this tool starts LabVIEW, because leftover data raises a modal recovery dialog
-            that stops the service).
+            that stops every scripted call).
             """)]
         bool keepAutoSave = false,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview READY means LabVIEW answers over ActiveX; nothing waits for NI's service.
-            """)]
-        string? backend = null,
         [Description("""
             Omit for no restart. "ifNeeded": quit and restart LabVIEW only when it holds something of an
             earlier build (open project or VI window, a user VI in memory); "always": regardless.
@@ -68,9 +58,7 @@ internal sealed class LifecycleTools(LvaiConnection connection)
             """)]
         string? restart = null)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_ensure_labview", out var choice, out var bad))
-            return AixmlBackend.Refusal(bad);
-
+        var choice = AixmlBackend.Current;
         JsonObject? restartReport = null;
         if (restart is { Length: > 0 })
         {
@@ -78,12 +66,12 @@ internal sealed class LifecycleTools(LvaiConnection connection)
                 return AixmlTools.WithBackend(Json.Error("badArguments",
                     $"restart '{restart}' is not one of \"{LabViewRestart.IfNeeded}\", \"{LabViewRestart.Always}\".",
                     new { restart }), choice);
-            var (report, refusal) = await RestartFirstAsync(restart, backend, ct);
+            var (report, refusal) = await RestartFirstAsync(restart, ct);
             if (refusal is not null) return AixmlTools.WithBackend(refusal, choice);
             restartReport = report;
         }
 
-        var answer = await EnsureCoreAsync(waitSeconds, keepAutoSave, choice.Name == AixmlBackend.PyLabview, ct);
+        var answer = await EnsureCoreAsync(waitSeconds, keepAutoSave, ct);
         if (restartReport is not null && JsonNode.Parse(answer) is JsonObject parsed)
         {
             var withRestart = new JsonObject { ["restart"] = restartReport };
@@ -97,8 +85,8 @@ internal sealed class LifecycleTools(LvaiConnection connection)
     /// The restart's first half: read LabVIEW from outside and its VIs in memory, decide, and quit it
     /// when needed (LabViewRestart). Answers the report for the answer, or the refusal to return.
     /// </summary>
-    private async Task<(JsonObject? Report, string? Refusal)> RestartFirstAsync(string mode, string? backend,
-                                                                                CancellationToken ct)
+    private static async Task<(JsonObject? Report, string? Refusal)> RestartFirstAsync(string mode,
+                                                                                       CancellationToken ct)
     {
         var machine = Win32LabViewMachine.Instance;
         var snapshot = LabViewState.Take(machine);
@@ -107,8 +95,8 @@ internal sealed class LifecycleTools(LvaiConnection connection)
         {
             try
             {
-                memory = LabViewRestart.FromVisInMemory(JsonNode.Parse(await new LabViewStateTools(connection)
-                    .VisInMemoryAsync(LabViewStateTools.Contexts.All, null, false, 60, backend, ct)));
+                memory = LabViewRestart.FromVisInMemory(JsonNode.Parse(await new LabViewStateTools()
+                    .VisInMemoryAsync(LabViewStateTools.Contexts.All, null, 60, ct)));
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException or IOException)
             {
@@ -146,8 +134,8 @@ internal sealed class LifecycleTools(LvaiConnection connection)
         return (report, null);
     }
 
-    private async Task<string> EnsureCoreAsync(int waitSeconds, bool keepAutoSave, bool overCom,
-                                               CancellationToken ct) =>
+    private static async Task<string> EnsureCoreAsync(int waitSeconds, bool keepAutoSave,
+                                                      CancellationToken ct) =>
         await Rpc.GuardAsync(async () =>
         {
             var budget = TimeSpan.FromSeconds(Rpc.ClampToolWait(waitSeconds));
@@ -190,7 +178,7 @@ internal sealed class LifecycleTools(LvaiConnection connection)
                             // Naming the roots turns "found nothing" into something diagnosable:
                             // an empty or unexpected list points at the environment, not at LabVIEW.
                             rootsProbed = LabViewLocator.ProgramFilesRoots(),
-                            note = "LabVIEW NXG is excluded - it does not host the lvai service.",
+                            note = "LabVIEW NXG is excluded - it has no ActiveX VI Server this server attaches to.",
                         });
 
                 // Not "did the call return without error" but "is a LabVIEW still alive" - see
@@ -235,75 +223,41 @@ internal sealed class LifecycleTools(LvaiConnection connection)
                     if (await LaunchAsync() is { } refusedLate) return refusedLate;
                 }
 
-                if (overCom)
+                // ready = a running LabVIEW with a window answers over ActiveX; NotReady keeps
+                // COM away from a LabVIEW still starting, which would launch a second one
+                if (LabViewCom.NotReady() is { } notYet)
+                    last = new InvalidOperationException(notYet);
+                else
                 {
-                    // ready = a running LabVIEW with a window answers over ActiveX; NotReady keeps
-                    // COM away from a LabVIEW still starting, which would launch a second one
-                    if (LabViewCom.NotReady() is { } notYet)
-                        last = new InvalidOperationException(notYet);
-                    else
+                    try
                     {
-                        try
+                        var version = await LabViewCom.WithLabViewAsync(app =>
+                            app.GetType().InvokeMember("Version", System.Reflection.BindingFlags.GetProperty,
+                                null, app, null, System.Globalization.CultureInfo.InvariantCulture)?.ToString(),
+                            10, token);
+                        return new JsonObject
                         {
-                            var version = await LabViewCom.WithLabViewAsync(app =>
-                                app.GetType().InvokeMember("Version", System.Reflection.BindingFlags.GetProperty,
-                                    null, app, null, System.Globalization.CultureInfo.InvariantCulture)?.ToString(),
-                                10, token);
-                            return new JsonObject
-                            {
-                                ["ok"] = true,
-                                ["state"] = "ready",
-                                ["readyMeans"] = "LabVIEW answers over ActiveX (the pylabview backend's route); NI's gRPC service was not asked",
-                                ["startedByThisCall"] = startedNow,
-                                ["launched"] = launched,
-                                ["launchMethod"] = launch?.Method,
-                ["launchParent"] = launch?.Parent,
-                ["outsideServerTree"] = launch?.OutsideServerTree,
-                                ["autoSaveCleared"] = autoSave?.Describe(),
-                                ["labviewVersion"] = version,
-                                ["waitedMs"] = stopwatch.ElapsedMilliseconds,
-                            }.ToJsonString(Indented);
-                        }
-                        catch (Exception e) when (!ct.IsCancellationRequested)
-                        {
-                            last = e;
-                        }
+                            ["ok"] = true,
+                            ["state"] = "ready",
+                            ["readyMeans"] = "LabVIEW answers over ActiveX",
+                            ["startedByThisCall"] = startedNow,
+                            ["launched"] = launched,
+                            ["launchMethod"] = launch?.Method,
+                            ["launchParent"] = launch?.Parent,
+                            ["outsideServerTree"] = launch?.OutsideServerTree,
+                            ["autoSaveCleared"] = autoSave?.Describe(),
+                            ["labviewVersion"] = version,
+                            ["waitedMs"] = stopwatch.ElapsedMilliseconds,
+                        }.ToJsonString(Indented);
                     }
-                    try { await Task.Delay(2000, token); }
-                    catch (OperationCanceledException) { /* budget spent */ }
-                    continue;
-                }
-                try
-                {
-                    connection.Invalidate();   // the port changes with every LabVIEW start
-                    var client = await connection.GetClientAsync(token);
-                    var config = await client.GetApplicationConfigurationAsync(
-                        new GetApplicationConfigurationRequest(),
-                        deadline: Rpc.Deadline(10), cancellationToken: token);
-
-                    return new JsonObject
+                    // The caller's own cancellation must still escape; only the budget is absorbed.
+                    catch (Exception e) when (!ct.IsCancellationRequested)
                     {
-                        ["ok"] = true,
-                        ["state"] = "ready",
-                        ["startedByThisCall"] = startedNow,
-                        ["launched"] = launched,
-                        ["launchMethod"] = launch?.Method,
-                ["launchParent"] = launch?.Parent,
-                ["outsideServerTree"] = launch?.OutsideServerTree,
-                    ["autoSaveCleared"] = autoSave?.Describe(),
-                        ["port"] = connection.Port,
-                        ["discoveredVia"] = connection.DiscoveredVia,
-                        ["applicationLanguage"] = config.Language,
-                        ["waitedMs"] = stopwatch.ElapsedMilliseconds,
-                    }.ToJsonString(Indented);
+                        last = e;
+                    }
                 }
-                // The caller's own cancellation must still escape; only the budget is absorbed.
-                catch (Exception e) when (!ct.IsCancellationRequested)
-                {
-                    last = e;
-                    try { await Task.Delay(2000, token); }
-                    catch (OperationCanceledException) { /* budget spent - the loop ends below */ }
-                }
+                try { await Task.Delay(2000, token); }
+                catch (OperationCanceledException) { /* budget spent - the loop ends below */ }
             }
 
             ct.ThrowIfCancellationRequested();
@@ -337,25 +291,14 @@ internal sealed class LifecycleTools(LvaiConnection connection)
                     ? "No LabVIEW process is running any more - it was started and did not stay up. " +
                       "Start LabVIEW by hand and call this tool again; the README's Troubleshooting " +
                       "table has the measurement behind this."
-                    // On pylabview readiness is ActiveX, and NI's service is never asked: the branch
-                    // test of 2026-12-15 read a gRPC "call again" text after a restart there.
-                    : overCom
-                    ? "LabVIEW is up but does not answer over ActiveX yet - it is still loading " +
+                    // Readiness is ActiveX, and NI's service is never asked: the branch test of
+                    // 2026-12-15 read a gRPC "call again" text after a restart.
+                    : "LabVIEW is up but does not answer over ActiveX yet - it is still loading " +
                       "(after a restart the quit took part of this call's budget). CALL THIS TOOL " +
-                      "AGAIN: measured 2026-12-15, the second call answered `ready` at once. NI's " +
-                      "gRPC service plays no part on the pylabview backend. Only if a second call " +
+                      "AGAIN: measured 2026-12-15, the second call answered `ready` at once. " +
+                      "Only if a second call " +
                       "also answers `starting` is something wrong - lvai_labview_state shows a " +
-                      "dialog that may hold LabVIEW."
-                    : "LabVIEW is up but its AI gRPC service is not answering yet. THIS IS THE " +
-                      "NORMAL COLD-START ANSWER, not a fault - CALL THIS TOOL AGAIN and it will " +
-                      "almost certainly answer `ready` at once. Measured four times on 2026-09-01: " +
-                      "the first call spent its whole 45 s budget and the second answered ready in " +
-                      "1.2 s, 12.1 s, 27.7 s and 1.2 s. Do NOT read `lastError: \"The operation " +
-                      "was canceled.\"` as a failure; it is this call's own budget expiring. Only " +
-                      "if a SECOND call also comes back `starting` is something wrong - the service " +
-                      "comes up with LabVIEW itself, about 45 s after a cold start (measured " +
-                      "2026-10-17); if it is still missing after about two minutes, ask the user to " +
-                      "open Nigel, or use the CLI --ensure-labview for an unattended long wait.",
+                      "dialog that may hold LabVIEW.",
             }.ToJsonString(Indented);
         });
 

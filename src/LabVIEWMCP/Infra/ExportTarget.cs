@@ -1,8 +1,8 @@
 namespace LabVIEWMcp.Infra;
 
 /// <summary>
-/// Which files an EXPORT may write over. `lvai_convert_vi_to_aixml` and `lvai_dump_schema` are
-/// declared read-only and the plugin's hook and `.claude/settings.json` let them run without a
+/// Which files an EXPORT may write over. `lvai_convert_vi_to_aixml` (and `lvai_dump_schema`, removed
+/// with NI's gRPC service on 2026-12-21) are declared read-only and the plugin's hook and `.claude/settings.json` let them run without a
 /// prompt - yet both take an output path, and until 2026-12-16 the first DELETED whatever file that
 /// path named and the second overwrote it. Text inside a VI or a project is read by the model that
 /// fills in the path, so a path is not proof that the user chose it.
@@ -36,17 +36,6 @@ internal static class ExportTarget
             "an export replaces only an earlier export. Pass another aiXmlFilePath, or delete the file " +
             "yourself if it is not needed.",
             new { aiXmlFilePath = path });
-    }
-
-    /// <summary>Null when <paramref name="path"/> is a local path where no file is yet.</summary>
-    internal static string? NewFileRefusal(string path, string argument)
-    {
-        if (Full(path, argument, out var full) is { } bad) return bad;
-        return File.Exists(full) || Directory.Exists(full)
-            ? Json.Error("outputExists",
-                $"'{path}' already exists and was left alone. Pass the path of a new file.",
-                new { outputPath = path })
-            : null;
     }
 
     /// <summary>

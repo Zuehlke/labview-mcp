@@ -1,4 +1,3 @@
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,10 +22,6 @@ public class DiagnosingToolTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        // The tools take a connection; nothing here connects, and the port is never discovered
-        // because no call is made.
-        services.AddSingleton(provider => new LvaiConnection(
-            provider.GetRequiredService<ILogger<LvaiConnection>>(), 1));
 
         services
             .AddMcpServer()

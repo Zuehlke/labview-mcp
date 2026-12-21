@@ -1132,7 +1132,7 @@ repair, and loading the hierarchy does not fix it (measured - a `lvai_describe_v
 whole hierarchy in left `execState` at 0).
 
 **AND REMOVE THE LIBRARY'S ITEM ENTRY BEFORE DELETING THE FILES.** A `.lvlib` listing a file that is
-not there opens LabVIEW's modal search dialog on load, and a modal stops the whole gRPC service. The
+not there opens LabVIEW's modal search dialog on load, and a modal stops every scripted call. The
 same rule as for a `.lvproj`, and the order is: entry out (project CLOSED), then the folder.
 
 ### 16b. What LabVIEW does for you, and what it does not
@@ -1318,7 +1318,7 @@ edited URL** rather than rewriting it — which is the real test, since its save
 `.lvproj` edit made at the wrong moment.
 
 **The hazard to respect is the modal.** A `.lvproj` or `.lvlib` naming a file that is not there
-opens LabVIEW's search dialog on load, and a modal stops the whole gRPC service. So probe with
+opens LabVIEW's search dialog on load, and a modal stops every scripted call. So probe with
 `lvai_exec_state` BEFORE opening the project: it opens a VI reference with no application instance,
 needs no project, and answers whether the links resolve — a cheap check that cannot wedge the
 service. Open the project only once it has passed.
@@ -1407,7 +1407,7 @@ condensed, and checked where it becomes a rule. Every entry says where its evide
   exits and the TREE stays in memory until LabVIEW restarts. **Register in an `init` member in
   series BEFORE Call Parent.** *documented; the hang and the fix reported.* A probe here could not
   settle it: a composed single-shot user-event handler never fired even in its control arm, and
-  the gRPC route refused to register it (`no dIdx on this event structure`) - a toolchain gap, not
+  the gRPC route (removed 2026-12-21) refused to register it (`no dIdx on this event structure`) - a toolchain gap, not
   evidence either way.
 - **`Register For Events` skips on an upstream error** - nothing is registered, and a loop whose
   only exit is the stop event hangs the actor. Generating an event nobody registered for does

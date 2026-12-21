@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Layout;
 using ModelContextProtocol.Server;
@@ -25,7 +24,7 @@ namespace LabVIEWMcp.Tools;
 /// docs/diagram-layout.md has the measurements.
 /// </summary>
 [McpServerToolType]
-internal sealed class DiagramLayoutTools(LvaiConnection connection)
+internal sealed class DiagramLayoutTools
 {
     internal const string DumpHelper = "lvbd_layout_dump.xml";
     internal const string ApplyHelper = "lvbd_layout_apply.xml";
@@ -61,11 +60,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         [Description("Where the PNGs go when render is true; a temp folder otherwise")] string? renderDirectory = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 240,
         [Description("After the save, give each fan of two or more constants into one node staggered wires of our own. Skipped on a VI with compiled code")] bool routeFans = true,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_layout_diagram",
-            () => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, route: route)));
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(() => LayoutCoreAsync(viPath, dryRun, verify, render, renderDirectory, timeoutSeconds, ct, routeFans, route: route)));
 
     internal const string RouteDescription =
         "Who writes the layout. Omitted (or \"auto\"): the FILE route, unless LabVIEW holds the VI in memory or " +
@@ -109,8 +106,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     [Description("""
         Layout: lvai_layout_diagram over MANY VIs in one call, each saved in place with a backup.
         viPaths: one absolute path per line; a FOLDER takes every .vi under it, so a whole project
-        is one call. `parallel` workers run side by side on pylabview only; on grpc the VIs run one
-        after another (`parallel` reported as 1). Answers one compact row per VI plus totals; a
+        is one call. `parallel` workers run side by side. Answers one compact row per VI plus totals; a
         failed VI is named with its errorKind and the others go on. Past answerWithinSeconds it
         answers `stillRunning` with `progress` (VIs done, failed, in work): the layout goes on in the
         server, and the SAME call again collects the whole answer. By default every VI is laid out
@@ -119,7 +115,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         """)]
     public async Task<string> LayoutDiagramsAsync(
         [Description("The VIs, one absolute path per line; a folder takes every .vi under it")] string viPaths,
-        [Description("Workers, 1-8. Parallel on pylabview only")] int parallel = 4,
+        [Description("Workers, 1-8")] int parallel = 4,
         [Description("Dump each diagram again afterwards and compare it with the plan")] bool verify = true,
         [Description("Local budget in seconds, per step and VI")] int timeoutSeconds = 240,
         [Description("Give each constant fan wire geometry of our own, as lvai_layout_diagram does")] bool routeFans = true,
@@ -127,17 +123,15 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                      "SAME call again collects the answer (the client gives up at 60 s). Default 45, " +
                      "at most 47: a larger value is capped below the server's own 50 s answer")]
         int answerWithinSeconds = 45,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(RouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        // the backend is resolved BEFORE the detached run starts, so the run inherits it
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_layout_diagrams", () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(() =>
         {
             // every path is checked before anything is detached: a typo answers at once
             var targets = ResolveTargets(viPaths, out var refusal);
             if (refusal is not null) return Task.FromResult(refusal);
             if (FileRoute(route, out var badRoute) is not { } fileRoute) return Task.FromResult(badRoute!);
-            var key = LayoutManyKey(targets!, parallel, verify, routeFans, BackendRoute.Current,
+            var key = LayoutManyKey(targets!, parallel, verify, routeFans,
                                     fileRoute ? "file" : IsAuto(route) ? AutoRoute : "labview");
             var progress = new LayoutProgress(targets!.Count);
             return ResumableCall.RunAsync("lvai_layout_diagrams", key, TimeSpan.FromSeconds(answerWithinSeconds),
@@ -194,9 +188,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     /// argument that changes the work. The budgets are left out - a repeat with a longer
     /// answerWithinSeconds still collects the run it repeats.
     /// </summary>
-    internal static string LayoutManyKey(IEnumerable<string> targets, int parallel, bool verify, bool routeFans, string backend,
+    internal static string LayoutManyKey(IEnumerable<string> targets, int parallel, bool verify, bool routeFans,
                                          string route = "labview") =>
-        string.Join("|", string.Join(";", targets.Select(t => t.ToUpperInvariant())), parallel, verify, routeFans, backend,
+        string.Join("|", string.Join(";", targets.Select(t => t.ToUpperInvariant())), parallel, verify, routeFans,
                     route);
 
     /// <summary>How far a running lvai_layout_diagrams got - read into its `stillRunning` answer.</summary>
@@ -229,10 +223,10 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                                                 bool routeFans, CancellationToken ct, LayoutProgress? progress = null,
                                                 string? route = null)
     {
-        var workers = BackendRoute.OnPyLabview ? Math.Clamp(parallel, 1, 8) : 1;
+        var workers = Math.Clamp(parallel, 1, 8);
         workers = Math.Min(workers, targets.Count);
         // ONE reading of LabVIEW's memory for the whole batch, before the first file is written
-        var memory = WantsFile(route) ? await new StaleInMemoryGuard(connection).ReadingAsync(MemoryCheckSeconds, ct) : null;
+        var memory = WantsFile(route) ? await new StaleInMemoryGuard().ReadingAsync(MemoryCheckSeconds, ct) : null;
         var queue = new System.Collections.Concurrent.ConcurrentQueue<(int Index, string Vi)>(targets.Select((v, i) => (i, v)));
         var rows = new JsonObject?[targets.Count];
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -289,16 +283,13 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             ["landedOff"] = off,
             ["route"] = rows.Select(r => r?["route"]?.GetValue<string>()).FirstOrDefault(r => r is not null),
             ["parallel"] = workers,
-            ["parallelNote"] = workers == 1 && parallel > 1 && !BackendRoute.OnPyLabview
-                ? "On grpc the VIs are laid out one after the other." : null,
             ["wallMs"] = clock.ElapsedMilliseconds,
             ["results"] = new JsonArray(rows.Select(r => (JsonNode?)r).ToArray()),
         });
     }
 
     /// <summary>
-    /// The whole layout of one VI - hold, dump, plan, apply, strip, verify, render - on the backend
-    /// the caller's route carries. The tool's body, and the `cleanUpDiagram` step every VI we write
+    /// The whole layout of one VI - hold, dump, plan, apply, strip, verify, render. The tool's body, and the `cleanUpDiagram` step every VI we write
     /// goes through (<see cref="DiagramCleanup"/>).
     /// </summary>
     internal async Task<string> LayoutCoreAsync(string viPath, bool dryRun, bool verify, bool render,
@@ -325,7 +316,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         string? fileRouteSkipped = null, memoryCheck = null;
         if (readFile && !dryRun && !string.IsNullOrWhiteSpace(viPath) && File.Exists(viPath))
         {
-            memory ??= await new StaleInMemoryGuard(connection).ReadingAsync(MemoryCheckSeconds, ct);
+            memory ??= await new StaleInMemoryGuard().ReadingAsync(MemoryCheckSeconds, ct);
             var path = Path.GetFullPath(viPath);
             if (memory.Held.TryGetValue(path, out var where))
             {
@@ -391,11 +382,11 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // ---- 1. read. On the file route the VI is extracted ONCE for every step that follows
             int? clustersAsIcons = null;
             if (readFile && Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_SHARE") != "0"
-                && await new DiagramCleanup(connection).ShareAsync(vi, timeoutSeconds, ct) is not null && !dryRun)
+                && await new DiagramCleanup().ShareAsync(vi, timeoutSeconds, ct) is not null && !dryRun)
                 // a cluster constant composed before 2026-12-08 becomes an icon, as the composer
                 // writes one now - before the dump, so the plan lays out the icon (docs/diagram-layout.md 8s)
-                clustersAsIcons = await new DiagramCleanup(connection).ClusterIconsAsync(vi, timeoutSeconds, ct);
-            var dump = readFile ? await new DiagramCleanup(connection).FileDumpAsync(vi, timeoutSeconds, ct)
+                clustersAsIcons = await new DiagramCleanup().ClusterIconsAsync(vi, timeoutSeconds, ct);
+            var dump = readFile ? await new DiagramCleanup().FileDumpAsync(vi, timeoutSeconds, ct)
                 : await DumpAsync(Path.Combine(scripts, DumpHelper), vi, timeoutSeconds, ct);
             if (dump.Failure is not null) return dump.Failure;
             var model = DiagramModel.Parse(dump.Lines!);
@@ -469,13 +460,13 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 if (kept)
                 {
                     if (hold is not null) { await hold.DisposeAsync(); hold = null; }
-                    answer["windowView"] = await new DiagramCleanup(connection).FitViewAsync(vi, timeoutSeconds, ct);
+                    answer["windowView"] = await new DiagramCleanup().FitViewAsync(vi, timeoutSeconds, ct);
                     Lap("fitView");
                     if (render)
                     {
                         var dir = renderDirectory ?? Path.Combine(work, "render");
-                        answer["render"] = JsonNode.Parse(await new RenderTools(connection).RenderDiagramsAsync(
-                            vi, dir, timeoutSeconds: timeoutSeconds, backend: BackendRoute.Current, ct: ct));
+                        answer["render"] = JsonNode.Parse(await new RenderTools().RenderDiagramsAsync(
+                            vi, dir, timeoutSeconds: timeoutSeconds, ct: ct));
                         Lap("render");
                     }
                     answer["ok"] = true;
@@ -494,7 +485,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                 Lap("release");
                 // the rebuild waits for the post pass where nothing reads the file in between
                 var defer = readFile && !verify && !NiFallbackEnabled && !compiledBefore;
-                var written = await new DiagramCleanup(connection).WritePlanAsync(vi, FilePlan(model, plan), work, timeoutSeconds, ct, defer);
+                var written = await new DiagramCleanup().WritePlanAsync(vi, FilePlan(model, plan), work, timeoutSeconds, ct, defer);
                 answer["fileApply"] = written;
                 Lap("fileApply");
                 if (written["ok"]?.GetValue<bool>() == true)
@@ -516,9 +507,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             JsonObject? run = new JsonObject();
             if (!ownWires)
             {
-            var helper = await GraftTools.HelperAsync(connection, Path.Combine(scripts, ApplyHelper), timeoutSeconds, ct);
+            var helper = await GraftTools.HelperAsync(Path.Combine(scripts, ApplyHelper), timeoutSeconds, ct);
             if (helper.Failure is not null) return helper.Failure;
-            run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(helper.Vi!,
+            run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(helper.Vi!,
                 ApplyInputs(vi, applyPlan).ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             }
             var values = run?["values"] as JsonObject;
@@ -606,7 +597,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             if (!compiledBefore && BulkTools.ContainsCompiledCode(vi))
             {
                 if (hold is not null) { await hold.DisposeAsync(); hold = null; }
-                answer["compiledCodeStripped"] = await new DiagramCleanup(connection).StripCompiledAsync(vi, timeoutSeconds, ct);
+                answer["compiledCodeStripped"] = await new DiagramCleanup().StripCompiledAsync(vi, timeoutSeconds, ct);
                 Lap("stripCompiled");
             }
 
@@ -615,7 +606,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             // steps apart - it measures, runs NI's clean-up and measures again
             if (hold is not null) { await hold.DisposeAsync(); hold = null; }
             if (!NiFallbackEnabled
-                && await new DiagramCleanup(connection).PostLayoutAsync(vi, routeFans, plan.CommentSizes, timeoutSeconds, ct) is { } post)
+                && await new DiagramCleanup().PostLayoutAsync(vi, routeFans, plan.CommentSizes, timeoutSeconds, ct) is { } post)
             {
                 if (routeFans) answer["fanRouting"] = post.Routing;
                 answer["windowView"] = post.View;
@@ -630,21 +621,21 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             }
 
             // the post pass did not run: the plan as written still has to reach the file
-            await new DiagramCleanup(connection).FlushAsync(vi, timeoutSeconds, ct);
+            await new DiagramCleanup().FlushAsync(vi, timeoutSeconds, ct);
 
             // ---- 5b. constant fans: wire geometry of our own, after the save whose Clean Up Wire
             // would replace it (measured on Find Account, docs/diagram-layout.md section 6g)
             if (routeFans)
             {
                 if (hold is not null) { await hold.DisposeAsync(); hold = null; }
-                answer["fanRouting"] = await new DiagramCleanup(connection).FanRouteAsync(vi, timeoutSeconds, ct, plan.CommentSizes);
+                answer["fanRouting"] = await new DiagramCleanup().FanRouteAsync(vi, timeoutSeconds, ct, plan.CommentSizes);
                 Lap("fanRouting");
             }
 
             // ---- 5c. the window's view over the code the layout moved: LabVIEW's save keeps the
             // old view, and a VI opened on an empty diagram (the user's screenshot, 2026-10-31)
             if (hold is not null) { await hold.DisposeAsync(); hold = null; }
-            answer["windowView"] = await new DiagramCleanup(connection).FitViewAsync(vi, timeoutSeconds, ct);
+            answer["windowView"] = await new DiagramCleanup().FitViewAsync(vi, timeoutSeconds, ct);
             Lap("fitView");
 
             // ---- 5d. our result as SAVED, measured: a tangled one is given to LabVIEW's Clean Up
@@ -672,8 +663,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
             if (render)
             {
                 var dir = renderDirectory ?? Path.Combine(work, "render");
-                answer["render"] = JsonNode.Parse(await new RenderTools(connection).RenderDiagramsAsync(
-                    vi, dir, timeoutSeconds: timeoutSeconds, backend: BackendRoute.Current, ct: ct));
+                answer["render"] = JsonNode.Parse(await new RenderTools().RenderDiagramsAsync(
+                    vi, dir, timeoutSeconds: timeoutSeconds, ct: ct));
                 Lap("render");
             }
             answer["ok"] = true;
@@ -706,8 +697,8 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     private async Task<bool> LoadsAfterRewriteAsync(string vi, string? savedByLabview, string backup,
                                                     JsonObject answer, int timeoutSeconds, CancellationToken ct)
     {
-        var states = new ExecStateTools(connection);
-        var first = await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+        var states = new ExecStateTools();
+        var first = await states.ReadAsync(vi, timeoutSeconds, ct);
         if (!LoadRefused(first)) return true;
 
         // the file route has no save of LabVIEW's to fall back on: the VI as it was
@@ -740,7 +731,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
                        "Report the VI.",
         };
         File.Copy(savedByLabview, vi, overwrite: true);
-        if (!LoadRefused(await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct))) return true;
+        if (!LoadRefused(await states.ReadAsync(vi, timeoutSeconds, ct))) return true;
 
         answer["ok"] = false;
         answer["errorKind"] = "loadFailed";
@@ -808,7 +799,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     private async Task TangledFallbackAsync(string vi, string scripts, string work, JsonObject answer,
                                             int timeoutSeconds, CancellationToken ct)
     {
-        var cleanup = new DiagramCleanup(connection);
+        var cleanup = new DiagramCleanup();
         var ours = await cleanup.WireMetricsAsync(vi, timeoutSeconds, ct);
         if (ours is null) { answer["wireMetrics"] = "not read"; return; }
         answer["wireMetrics"] = ours.ToJson();
@@ -823,7 +814,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         answer["tangledFallback"] = report;
         var oursCopy = Path.Combine(work, "ours-" + Path.GetFileName(vi));
         File.Copy(vi, oursCopy, overwrite: true);
-        var step = await cleanup.RunNiDiagramAsync(vi, BackendRoute.Current, timeoutSeconds, ct);
+        var step = await cleanup.RunNiDiagramAsync(vi, timeoutSeconds, ct);
         var ran = step["ok"]?.GetValue<bool>() == true && step["skipped"] is null;
         var ni = ran ? await cleanup.WireMetricsAsync(vi, timeoutSeconds, ct) : null;
         report["niRan"] = ran;
@@ -868,7 +859,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     {
         var report = new JsonObject { ["oursPlanned"] = ourCrossings };
         answer["niCleanup"] = report;
-        var step = await new DiagramCleanup(connection).RunNiDiagramAsync(vi, BackendRoute.Current, timeoutSeconds, ct);
+        var step = await new DiagramCleanup().RunNiDiagramAsync(vi, timeoutSeconds, ct);
         var ran = step["ok"]?.GetValue<bool>() == true && step["skipped"] is null;
         report["ran"] = ran;
         if (!ran)
@@ -910,7 +901,7 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
         {
             if (DiagramCleanup.Shared.TryGetValue(vi, out var shared))
                 return File.Exists(shared.Heap) ? (CommentArrows.Read(shared.Heap), null) : ([], null);
-            var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(vi, directory,
+            var extract = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, directory,
                 annotate: false, timeoutSeconds, ct: ct));
             if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
                 return ([], "not read: the pylabview extract failed");
@@ -930,9 +921,9 @@ internal sealed class DiagramLayoutTools(LvaiConnection connection)
     internal async Task<(List<string>? Lines, string? Failure)> DumpAsync(string aixml, string vi, int timeoutSeconds,
                                                                          CancellationToken ct)
     {
-        var helper = await GraftTools.HelperAsync(connection, aixml, timeoutSeconds, ct);
+        var helper = await GraftTools.HelperAsync(aixml, timeoutSeconds, ct);
         if (helper.Failure is not null) return (null, helper.Failure);
-        var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(helper.Vi!,
+        var run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(helper.Vi!,
             new JsonObject { ["vi path"] = vi }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
         var error = GraftTools.ReadHelperError(run);
         var lines = GraftTools.StringArray(run?["values"] as JsonObject, "lines");

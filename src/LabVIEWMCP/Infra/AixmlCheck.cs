@@ -152,7 +152,6 @@ internal static class AixmlCheck
         CheckTunnelIds(root, findings);
         CheckNetAttributes(root, findings);
         CheckTimestampValues(root, findings);
-        CheckNonFiniteConstants(root, findings);
         CheckEventTimeoutInput(root, findings);
         CheckCommentLength(root, findings);
         CheckControlReadBeforeWait(root, findings);
@@ -251,7 +250,7 @@ internal static class AixmlCheck
                     findings.Add(new Finding(Severity.Warning, "primitiveTerminalNearMiss",
                         $"\"{term}\" is not a terminal of {UnescapeAixml(name)}; did you mean \"{near}\"? "
                         + $"Terminal names are literal (known: {string.Join(", ", known.Order(StringComparer.Ordinal))}). "
-                        + "The pylabview composer refuses the node, NI's converter answers `Object terminal not found`.",
+                        + "The composer refuses the node.",
                         (string?)node.Attribute("uid")));
                 }
             }
@@ -312,8 +311,8 @@ internal static class AixmlCheck
             if (!releaseRead) { release = ReleaseInUse(); releaseRead = true; }
             var composes = release >= 2026;
             findings.Add(new Finding(composes ? Severity.Info : Severity.Warning, "classPropertyNodeNotComposable",
-                $"A Property Node on a LabVIEW class ({UnescapeAixml(type).Trim()}) is composed by the pylabview "
-                + "composer, the default backend, for LabVIEW 2026 only, and refused for an older "
+                $"A Property Node on a LabVIEW class ({UnescapeAixml(type).Trim()}) is composed by the "
+                + "composer for LabVIEW 2026 only, and refused for an older "
                 + "LabVIEW. There, call the class's accessor instead, one Call per field"
                 + (calls.Count > 0 ? $" ({string.Join(", ", calls)} by NI's default naming)" : "")
                 + ", with the class wire and the error wire chained through them; "
@@ -375,8 +374,8 @@ internal static class AixmlCheck
                 findings.Add(new Finding(Severity.Warning, "viServerClassUnknown",
                     $"{kind} type {cls} is not one of LabVIEW's VI Server classes "
                     + "(docs/vi-server-classes.tsv lists all 296). Check the spelling against "
-                    + "lvai_vi_server_reference; an invented class makes ValidateAIXML answer "
-                    + "`Invalid property ... the type of the source is void`.", uid));
+                    + "lvai_vi_server_reference; for an invented class NI's ValidateAIXML (removed "
+                    + "2026-12-21) answered `Invalid property ... the type of the source is void`.", uid));
                 continue;
             }
 
@@ -454,8 +453,8 @@ internal static class AixmlCheck
                     $"Method \"{name}\" on {cls} is in neither LabVIEW's catalogue nor any AIXML "
                     + "known to work"
                     + (near is null ? "" : $"; the nearest known name is \"{near}\"")
-                    + ". ValidateAIXML answers `Invalid method` for an invented one; what "
-                    + "ConvertAIXMLToVI does with it is not measured.", uid));
+                    + ". NI's ValidateAIXML (removed 2026-12-21) answered `Invalid method` for an "
+                    + "invented one; what the composer does with it is not measured.", uid));
             }
         }
     }
@@ -568,10 +567,11 @@ internal static class AixmlCheck
     /// XML is malformed, and both this checker and <c>scripts/aixml_lint.py</c> answered clean.
     ///
     /// AND THE STEP BEFORE IT POINTS ELSEWHERE, which is what made it expensive: inside
-    /// <c>lvai_add_class_method</c> the preceding validate refusal is classified
-    /// <c>classWireStrictness</c> - the documented case where the validator is stricter than the
-    /// converter - and converted through on purpose. So the real fault surfaced one step later
-    /// wearing a parser's message, after a verdict had already said "this refusal is expected".
+    /// <c>lvai_add_class_method</c> the preceding validate refusal was classified
+    /// <c>classWireStrictness</c> - the documented case where NI's validator was stricter than the
+    /// converter - and converted through on purpose (history: that classification was removed with
+    /// NI's validator on 2026-12-21). So the real fault surfaced one step later wearing a parser's
+    /// message, after a verdict had already said "this refusal is expected".
     ///
     /// SCOPED TO <c>Indicator</c> UNTIL 2026-09-15, AND THE SCOPE WAS WRONG. The failing documents
     /// happened to carry a <c>value</c> on every Control, so this said the Control case was
@@ -608,8 +608,8 @@ internal static class AixmlCheck
             findings.Add(new Finding(Severity.Error, "arrayNested",
                 $"{element.Name.LocalName} \"{name}\" has type=\"{type}\": an array nested in an " +
                 "array, which LabVIEW does not have. A multidimensional array is written " +
-                "array.N{...} - array.2{double} for 2D. NI's converter refuses the nested form " +
-                "with an Error 53 that names nothing; the pylabview composer writes a BROKEN VI.",
+                "array.N{...} - array.2{double} for 2D. The composer writes a BROKEN VI for the " +
+                "nested form.",
                 (string?)element.Attribute("uid")));
         }
     }
@@ -632,8 +632,8 @@ internal static class AixmlCheck
             findings.Add(new Finding(Severity.Error, "wireEndWithoutUid",
                 $"<{element.Name.LocalName}{(name.Length > 0 ? $" {name}" : "")}> carries inputs or " +
                 "outputs and has no uid. A net is named uid.terminal, so nothing can wire to it: " +
-                "give it uid (and uid_parent - its structure's uid, or root). NI's converter refuses " +
-                "the whole document for it with Error -2628."));
+                "give it uid (and uid_parent - its structure's uid, or root). The composer refuses " +
+                "it with a message that does not name the missing uid."));
         }
     }
 
@@ -656,7 +656,7 @@ internal static class AixmlCheck
             if (TunnelId.IsMatch(id)) continue;
             findings.Add(new Finding(Severity.Error, "tunnelIdNotDirection",
                 $"Tunnel _id=\"{id}\": a tunnel's _id must be In<n> (input) or Out<n> (output), n from 1 - " +
-                "the prefix IS the direction. NI's schema refuses anything else (Error -2628), and the " +
+                "the prefix IS the direction. NI's schema refused anything else (Error -2628), and the " +
                 "pylabview composer refuses it by name.",
                 (string?)tunnel.Attribute("uid")));
         }
@@ -676,11 +676,10 @@ internal static class AixmlCheck
             var literal = type is { Length: > 0 } ? Tools.TestTools.DefaultFor(type) : "";
 
             findings.Add(new Finding(Severity.Error, "indicatorWithoutValue",
-                $"{kind} \"{name}\" has no `value` attribute. ConvertAIXMLToVI refuses the "
-                + "WHOLE document for this - `Error -2628, An error occurred while parsing the "
-                + "document` - and writes nothing, measured 2026-09-14 on an Indicator and "
-                + "2026-09-15 on a Control and a Constant. The file is valid XML, so "
-                + "that message is about the SCHEMA, not about your quoting. Write "
+                $"{kind} \"{name}\" has no `value` attribute, which AIXML's closed schema "
+                + "requires: the WHOLE document is refused for it and nothing is written (measured "
+                + "2026-09-14 on an Indicator and 2026-09-15 on a Control and a Constant, with NI's "
+                + "converter, removed 2026-12-21). Write "
                 + $"value=\"{literal}\"" + (type is { Length: > 0 } ? $" for type {type}." : ".")
                 + (kind == "Constant"
                     ? " NOT repaired automatically, unlike an Indicator or a Control: on a "
@@ -758,18 +757,16 @@ internal static class AixmlCheck
             };
 
             findings.Add(new Finding(Severity.Error, "terminalWithoutNetAttribute",
-                $"{kind} \"{name}\" has no `{attribute}` attribute. ConvertAIXMLToVI refuses the "
-                + "WHOLE document for this - `Error -2628, An error occurred while parsing the "
-                + "document` - and writes nothing, even when the terminal is deliberately unwired. "
+                $"{kind} \"{name}\" has no `{attribute}` attribute, which AIXML's closed schema "
+                + "requires: the WHOLE document is refused for it and nothing is written, even when "
+                + "the terminal is deliberately unwired. "
                 + $"Write {spelling}"
                 + (nets.Count == 0
                     ? " - the attribute must be there, the net behind it need not."
                     : nets.Count == 1
                         ? $", because \"{nets[0]}\" is already read elsewhere in this document."
                         : " - several nets in this document name this uid, so which one belongs "
-                          + "here is the author's call and nothing is repaired.")
-                + " ValidateAIXML names this one with a line and a column; ConvertAIXMLToVI does "
-                + "not, which is why it is worth catching before either.",
+                          + "here is the author's call and nothing is repaired."),
                 uid));
         }
     }
@@ -956,8 +953,8 @@ internal static class AixmlCheck
             findings.Add(new Finding(Severity.Warning, "enumValueIsALabel",
                 match >= 0
                     ? $"\"{name}\" has value=\"{value}\", which is the LABEL of item {match}, not "
-                      + $"an index. LabVIEW discards it and writes 0 - measured, with errorCode 0 "
-                      + $"from ValidateAIXML. Write value=\"{match}\"."
+                      + $"an index. LabVIEW discards it and writes 0 (measured on NI's converter, "
+                      + $"removed 2026-12-21). Write value=\"{match}\"."
                     : $"\"{name}\" has value=\"{value}\", which is neither an index nor one of its "
                       + $"item labels ({string.Join(", ", labels)}). LabVIEW writes 0. Not repaired "
                       + "here: nothing says which item was meant.", uid));
@@ -1142,56 +1139,17 @@ internal static class AixmlCheck
             if (!DiscardsNonEmptyValue((string?)element.Attribute("type"))) continue;
             if ((string?)element.Attribute("value") is not { Length: > 0 } value) continue;
 
-            // SINCE 2026-11-29 the pylabview composer (the default) WRITES a timestamp literal -
-            // ISO 8601 or LabVIEW seconds - measured read back exactly by LabVIEW; only NI's
-            // converter still drops it. A literal it can read is information, one it cannot a
+            // SINCE 2026-11-29 the composer WRITES a timestamp literal - ISO 8601 or LabVIEW
+            // seconds - measured read back exactly by LabVIEW (NI's converter, removed 2026-12-21,
+            // dropped every value). A literal it can read is no finding; one it cannot is a
             // warning: the composer refuses that one by name.
             if (ComValues.Timestamp(LabVIEWMcp.Tools.ConstantTools.Unescape(value, keepSeparators: false)) is not null)
-            {
-                findings.Add(new Finding(Severity.Info, "timestampValueGrpcOnly",
-                    $"\"{element.Attribute("_name")?.Value ?? element.Name.LocalName}\" is a timestamp with " +
-                    $"value=\"{value}\": the pylabview composer (the default) writes it; NI's converter " +
-                    "(backend grpc) discards it and the VI comes out with an empty timestamp.",
-                    (string?)element.Attribute("uid")));
                 continue;
-            }
 
             findings.Add(new Finding(Severity.Warning, "timestampValueDiscarded",
                 $"\"{element.Attribute("_name")?.Value ?? element.Name.LocalName}\" is a timestamp "
-                + $"carrying value=\"{value}\", which is no timestamp literal: the pylabview composer "
-                + "refuses it, and NI's ConvertAIXMLToVI DISCARDS any value - measured, the export reads "
-                + "back value=\"\" with errorCode 0 throughout. Write ISO 8601 (2026-11-29T12:34:56.789Z) "
-                + "or LabVIEW seconds since 1904 (3847000000.5). It matters "
-                + "because a generated round-trip test authors the written value and the expected "
-                + "value in the same document: both vanish, the assertion compares empty with empty "
-                + "and PASSES while pinning nothing.",
-                (string?)element.Attribute("uid")));
-        }
-    }
-
-    /// <summary>
-    /// A <c>double</c> Constant whose value is NaN or infinity. NI's ValidateAIXML refuses it -
-    /// `Unrecognized or unsupported attribute set in Constant`, measured 2026-10-27 for `nan`,
-    /// `NAN` and `Inf` - although NI's OWN export writes a NaN constant as <c>value="nan"</c>, so
-    /// an exported VI does not round-trip. The pylabview composer takes `nan` and the VI runs NaN.
-    /// A WARNING, not an error: the document is right for one backend and refused by the other.
-    /// Scoped to what was measured - a double Constant - like <c>timestampValueDiscarded</c>.
-    /// </summary>
-    private static void CheckNonFiniteConstants(XElement root, List<Finding> findings)
-    {
-        foreach (var element in root.DescendantsAndSelf())
-        {
-            if (element.Name.LocalName != "Constant") continue;
-            if (((string?)element.Attribute("type"))?.Trim() != "double") continue;
-            if ((string?)element.Attribute("value") is not { } value) continue;
-            if (!IsNonFiniteLiteral(value)) continue;
-
-            findings.Add(new Finding(Severity.Warning, "nonFiniteConstantRefusedByNi",
-                $"\"{element.Attribute("_name")?.Value ?? "Constant"}\" is a double constant with "
-                + $"value=\"{value}\". NI's ValidateAIXML refuses NaN and infinity in every measured "
-                + "spelling (nan, NAN, Inf) although its own export writes value=\"nan\". The "
-                + "pylabview backend composes it and the VI runs NaN; on grpc, compose this VI on "
-                + "pylabview or produce the value on the diagram (0/0 gives NaN).",
+                + $"carrying value=\"{value}\", which is no timestamp literal: the composer refuses it. "
+                + "Write ISO 8601 (2026-11-29T12:34:56.789Z) or LabVIEW seconds since 1904 (3847000000.5).",
                 (string?)element.Attribute("uid")));
         }
     }
@@ -1199,10 +1157,10 @@ internal static class AixmlCheck
     /// <summary>
     /// <c>timeoutin="&lt;net&gt;"</c> on an Event Structure wires its TIMEOUT terminal, like a Case
     /// Structure's <c>selectin</c>. It is OUR attribute: NI's format has none for that terminal
-    /// (154 of 154 Event Structures in NI's exports), so NI's ValidateAIXML refuses the document
-    /// (<c>Error -2628</c>, closed schema) while the pylabview composer wires it - measured
-    /// 2026-11-19, a 50 ms timeout handled three times in 186 ms. A WARNING on an Event
-    /// Structure; an ERROR anywhere else, where no backend reads it.
+    /// (154 of 154 Event Structures in NI's exports); the composer wires it - measured 2026-11-19,
+    /// a 50 ms timeout handled three times in 186 ms. Fine on an Event Structure (NI's converter,
+    /// removed 2026-12-21, refused it, which was a warning until then); an ERROR anywhere else,
+    /// where nothing reads it.
     /// </summary>
     private static void CheckEventTimeoutInput(XElement root, List<Finding> findings)
     {
@@ -1216,22 +1174,11 @@ internal static class AixmlCheck
                 findings.Add(new Finding(Severity.Error, "timeoutinNotOnEventStructure",
                     $"timeoutin=\"{net}\" sits on a {element.Name.LocalName} "
                     + $"\"{element.Attribute("_name")?.Value}\"; only an Event Structure has a timeout "
-                    + "terminal, and no backend reads the attribute anywhere else.",
+                    + "terminal, and nothing reads the attribute anywhere else.",
                     (string?)element.Attribute("uid")));
-                continue;
             }
-            if (net.Length == 0) continue;
-            findings.Add(new Finding(Severity.Warning, "eventTimeoutPylabviewOnly",
-                $"The Event Structure's timeout is wired (timeoutin=\"{net}\"). The pylabview backend "
-                + "composes it; NI's format has no attribute for that terminal, so on grpc the whole "
-                + "document is refused (Error -2628). Generate this VI on pylabview, or on grpc time "
-                + "out through a Dequeue Element or Wait on Notification timeout instead.",
-                (string?)element.Attribute("uid")));
         }
     }
-
-    internal static bool IsNonFiniteLiteral(string value) =>
-        value.Trim().ToLowerInvariant() is "nan" or "inf";
 
     /// <summary>
     /// A <c>{LV.WebBrowser}</c> Property or Invoke Node BOUND to a front-panel control - through
@@ -1264,9 +1211,10 @@ internal static class AixmlCheck
             findings.Add(new Finding(Severity.Warning, "webBrowserReferenceNotAuthorable",
                 $"This {{LV.WebBrowser}} {node.Attribute("_name")?.Value ?? "node"} is bound to a "
                 + $"front-panel control through {bound}, and AIXML cannot create a Web Browser control "
-                + "- it writes one as a STRING, so the node is bound to a string. Measured: "
-                + "ValidateAIXML answers `Invalid method`, and ConvertAIXMLToVI writes an eBad VI with "
-                + "the node retyped to {LV.String}; NI's own export of a Web Browser example does the "
+                + "- it writes one as a STRING, so the node is bound to a string. Measured (NI's "
+                + "converter, removed 2026-12-21): ValidateAIXML answered `Invalid method`, and "
+                + "ConvertAIXMLToVI wrote an eBad VI with the node retyped to {LV.String}; NI's own "
+                + "export of a Web Browser example does the "
                 + "same. The route that works: author a refnum STAND-IN control of type "
                 + "ref{LV.WebBrowser} and wire it into the node, put the program into a panel that "
                 + "holds the real control (lvai_graft_diagram allowNewControls), then turn the "
@@ -1307,8 +1255,7 @@ internal static class AixmlCheck
             if (name is null || !XNodeCallRoutes.TryGetValue(name, out var route)) continue;
             findings.Add(new Finding(Severity.Error, "xnodeWrittenAsNode",
                 $"`{name}` is an XNode, not a primitive, so no AIXML `Node` can be named after it: "
-                + "NI's converter answers Error 53 \"Manager call not supported\" without naming it, "
-                + "and the pylabview composer refuses it. Either CALL THE XNODE - "
+                + "the composer refuses it. Either CALL THE XNODE - "
                 + $"`<Call target=\"{name}.xnode\" .../>` with inputs `input string`, `regular expression`, "
                 + "`offset (0)`, `ignore case? (F)`, `multiline? (F)`, `error in` and outputs `before match`, "
                 + "`whole match`, `after match`, `offset past match`, `error out`; lvai_generate_vi places "
@@ -1950,7 +1897,7 @@ internal static class AixmlCheck
             + (low.Count > 8 ? ", ..." : "") + "). LabVIEW may log `trying to override with "
             + "non-reserved UID` for these and substitute its own numbers - harmless to the VI, but "
             + "it fills the DWarn log, which saturates at 200 lines - 100 events, which is what "
-            + "`lvai_status` reports. Numbering above the ceiling, or "
+            + "`pylv_status` reports. Numbering above the ceiling, or "
             + "uid=\"0\" where nothing references the element, avoids it. NOT a defect: our own "
             + "helpers use low uids and log nothing, and why they differ is not established."));
     }
@@ -2183,8 +2130,8 @@ internal static class AixmlCheck
             terminal.SetAttributeValue("value", literal);
             repairs.Add(new Repair("indicatorWithoutValue",
                 $"{kind} \"{terminal.Attribute("_name")?.Value ?? kind}\" had no "
-                + $"`value`; set to \"{literal}\" for type {type}. Without it ConvertAIXMLToVI "
-                + "refuses the whole document with Error -2628 and writes nothing.",
+                + $"`value`; set to \"{literal}\" for type {type}. Without it the closed schema "
+                + "refuses the whole document and nothing is written.",
                 (string?)terminal.Attribute("uid")));
         }
 
@@ -2213,8 +2160,7 @@ internal static class AixmlCheck
                 $"{element.Name.LocalName} \"{element.Attribute("_name")?.Value ?? "terminal"}\" "
                 + $"had no `{attribute}`; set to \"value:{net}\""
                 + (net.Length == 0 ? " - the unwired spelling." : ".")
-                + " Without it ConvertAIXMLToVI refuses the whole document with Error -2628 and "
-                + "writes nothing.",
+                + " Without it the closed schema refuses the whole document and nothing is written.",
                 uid));
         }
 
@@ -2289,15 +2235,16 @@ internal static class AixmlCheck
             ["warnings"] = warnings,
             ["findings"] = Collapsed(findings),
             ["note"] = errors == 0 && warnings == 0
-                ? "Nothing found. This checks ONLY what ValidateAIXML was measured not to check - "
+                ? "Nothing found. This checks ONLY what composing was measured not to check - "
                   + "duplicate uids, a uid_parent naming no element, a Ring default outside its "
                   + "values, an enum value that is a label or out of range, a connector-pane "
                   + "terminal with no `connection` (which LabVIEW "
                   + "reads as required), and Property/Invoke names no source knows. Wiring, "
                   + "terminal names, types, cycles and case "
-                  + "completeness are LabVIEW's job and still need lvai_validate_aixml."
-                : "These are the gaps ValidateAIXML does not cover; it still has to run for "
-                  + "wiring, terminal names, types and structure completeness.",
+                  + "completeness are left to the composer and LabVIEW: lvai_generate_vi, or "
+                  + "lvai_convert_aixml_to_vi and its `executable`."
+                : "These are the gaps composing does not cover; wiring, terminal names, types and "
+                  + "structure completeness are left to the composer and LabVIEW.",
         };
     }
 }

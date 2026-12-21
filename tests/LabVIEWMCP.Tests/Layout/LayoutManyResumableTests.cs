@@ -41,13 +41,12 @@ public class LayoutManyResumableTests
     [Fact]
     public void The_key_ignores_case_and_budgets_but_not_the_work()
     {
-        var a = DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview");
-        Assert.Equal(a, DiagramLayoutTools.LayoutManyKey([@"c:\p\a.vi", @"C:\P\B.VI"], 4, true, true, "pylabview"));
-        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi"], 4, true, true, "pylabview"));
-        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, false, true, "pylabview"));
-        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "grpc"));
-        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview", route: "file"));
-        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, "pylabview", route: "auto"));
+        var a = DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true);
+        Assert.Equal(a, DiagramLayoutTools.LayoutManyKey([@"c:\p\a.vi", @"C:\P\B.VI"], 4, true, true));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi"], 4, true, true));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, false, true));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, route: "file"));
+        Assert.NotEqual(a, DiagramLayoutTools.LayoutManyKey([@"C:\P\A.vi", @"C:\P\B.vi"], 4, true, true, route: "auto"));
     }
 
     /// <summary>route: "file" is the file route ASKED for (a held VI refused); omitted or "auto" the
@@ -77,7 +76,7 @@ public class LayoutManyResumableTests
     [Fact]
     public async Task An_unknown_route_ends_the_layout_of_one_VI_with_no_file_touched()
     {
-        var answer = await new DiagramLayoutTools(null!).LayoutCoreAsync(@"C:\no\such.vi", dryRun: false, verify: true,
+        var answer = await new DiagramLayoutTools().LayoutCoreAsync(@"C:\no\such.vi", dryRun: false, verify: true,
             render: false, renderDirectory: null, timeoutSeconds: 5, CancellationToken.None, route: "pylabview");
         Assert.Contains("badArguments", answer);
     }

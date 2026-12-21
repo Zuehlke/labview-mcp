@@ -2,7 +2,7 @@
 name: labview-lunit-unit-test
 description: >-
   MUST BE USED whenever the user asks for LUnit tests - delegate to this agent instead of writing them directly in the main session. Writes and runs LUnit (Astemes) unit tests for LabVIEW code — creates the test case class off LUnit's own Test Case.lvclass, authors each test method, retypes its class-typed connector pane, makes it a class member, runs the suite through LUnit's execution API and reads the JUnit report. It does NOT run a negative control or set test-VI icons unless the task asks for them, and says so in its report when it did not. Use ONLY when the user explicitly asked for LUnit, e.g. "schreib LUnit Tests", "teste das mit LUnit", "add LUnit test cases" — the default unit-test framework in this repository is Caraya, and `labview-caraya-unit-test` is the agent for it and costs far fewer calls. LUNIT IS INSTALLED AND THE ROUTE IS MEASURED END TO END, 2026-09-01, in the 32-bit LabVIEW 2026 tree — one passing test, one deliberately failing negative control, report written. This file claimed the framework was absent until then, from a sweep of the 64-bit path; do not re-derive that. The evidence and every target spelling are in docs/labview-lunit-testing.md, which the agent reads in Phase 0. MUTATING — it writes .lvclass and .vi files, edits a .lvproj, RESTARTS LabVIEW between class creation and member addition (an unavoidable lock, Error 1562), and RUNS the code under test. IMPORTANT for the orchestrator, pass in the task prompt (a) what is to be tested, as .vi paths or a .lvclass path, (b) the target directory, (c) the .lvproj path if one exists, (d) any cases the user named. This agent NEVER invents an expectation it cannot justify from the code — where a correct value is genuinely unknown it returns a NEEDS CLARIFICATION block. Put those questions to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lvproj_reference, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_generate_vis, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_lunit_tests, mcp__labview__lvai_lunit_scaffold_class_tests, mcp__labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_palette_index, mcp__labview__lvai_example_index, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_connector_pane, mcp__labview__lvai_generate_vi, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_create_class, mcp__labview__lvai_describe_class, mcp__labview__lvai_describe_vi, mcp__labview__lvai_describe_project, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_set_vi_icon, mcp__labview__lvai_lvproj_reference, mcp__labview__pylv_apply, mcp__labview__lvai_placeholder_subvi, mcp__labview__lvai_swap_subvis, mcp__labview__lvai_generate_vis, mcp__labview__lvai_coercion_dots, mcp__labview__lvai_lunit_add_test_method, mcp__labview__lvai_run_lunit_tests, mcp__labview__lvai_lunit_scaffold_class_tests, mcp__labview__lvai_job_status
 omitClaudeMd: true
 ---
 
@@ -36,18 +36,16 @@ omitClaudeMd: true
 
 Measured facts that each cost minutes when found at run time. Plan around them from the start.
 
-- **Compound literals on pylabview** (expected values and inputs): an array or cluster value needs
-  brackets (`[true,false]`, `[,,]`), a boolean is `true`/`false`/`1`/`0` - `TRUE` on NI's backend
-  silently reads as false - a quoted item is taken VERBATIM (`["a,b",c]` is `a,b` and `c`), and a
-  literal that does not fit its type is refused by name. On NI's backend a quote is an ordinary
-  character. The ATM build lost a failed run, a re-add and a re-run to this.
+- **Compound literals** (expected values and inputs): an array or cluster value needs
+  brackets (`[true,false]`, `[,,]`), a boolean is `true`/`false`/`1`/`0`, a quoted item is taken VERBATIM (`["a,b",c]` is `a,b` and `c`), and a
+  literal that does not fit its type is refused by name. The ATM build lost a failed run, a re-add and a re-run to this.
   `docs/aixml-backends.md`, "Compound literals".
 - **A test method has the 1920 x 1080 budget too**: about THREE cases per method;
   `lvai_check_aixml` `diagramChain` before you add it. `docs/diagram-size.md` §5.
-- **A latched boolean IS driven through `signalsJson` on the pylabview backend** (the default):
+- **A latched boolean IS driven through `signalsJson`**:
   the button gets the key focus and a space bar is posted to its panel (`signals.latchedPressed`
-  counts the presses, since 2026-11-21). Only on grpc is it `Error 1193` - there, test what it
-  triggers through the handler subVI it calls, and say so. `docs/aixml-backends.md`.
+  counts the presses, since 2026-11-21; NI's service, removed 2026-12-21, refused it as
+  `Error 1193`). `docs/aixml-backends.md`.
 - **`Format Into String` `%g` prints 50 as `50.000000`**; `%d`, `%.0f` and `%#g` print `50`
   (measured by running, LabVIEW 2026, 2026-11-05). Derive an expected string from the format the
   subject actually uses.
@@ -56,8 +54,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
 
 ## Phase 0 — Confirm the station, then read the reference
 
-1. `pylv_status`, then `lvai_ensure_labview` until `state: ready` (`lvai_status` only when the
-   backend in force, `aixmlBackend.serverDefault`, is `grpc`). Then confirm the install root from the running process rather than assuming it:
+1. `pylv_status`, then `lvai_ensure_labview` until `state: ready`. Then confirm the install root from the running process rather than assuming it:
 
    ```bash
    powershell -Command "Get-Process LabVIEW | Select-Object -ExpandProperty Path"
@@ -271,8 +268,8 @@ hold for LUnit too.
   error at all**.
 
 - **THREE AIXML AUTHORING FACTS, each of which validates for one type and not another** — which is
-  what makes them expensive to find. NI's schema REQUIRES `outputs` on a `Control` and a `Constant` even when
-  nothing consumes the net (`Error -2628 ... missing required attribute 'outputs'`) - our tools
+  what makes them expensive to find. NI's schema (its converter, removed 2026-12-21) REQUIRED `outputs` on a `Control` and a
+  `Constant` even when nothing consumes the net (`Error -2628 ... missing required attribute 'outputs'`) - our tools
   write it back before anything reads the file, so leave it out, and `uid_parent` too
   (`lvai_aixml_reference section="What the server writes back"`). `type="double" value=""` is refused
   where `value=""` is fine for a string, as `Error 53 - Unrecognized or unsupported attribute set in
@@ -298,8 +295,8 @@ hold for LUnit too.
 - **Read the machine-readable report, not `error out`** — the error cluster carries the first
   failure only, so a partial run and a single failure are indistinguishable.
 
-- **No modal dialogs, ever.** A modal dialog stops LabVIEW's whole gRPC service until a human
-  dismisses it. Find this framework's equivalent of Caraya's `Interactive (T)` and turn it off.
+- **No modal dialogs, ever.** A modal dialog blocks LabVIEW, and every scripted call with
+  it, until a human dismisses it. Find this framework's equivalent of Caraya's `Interactive (T)` and turn it off.
 
 - **Generate with NO project active.** A VI generated while a project is open carries `VICD`
   compiled-code blocks, and a later swap then dies with `Error 7, Bad Linkage`, writing no report.
@@ -339,17 +336,15 @@ your answer.
 
 ## The AIXML backend - pylabview by default, a standing rule
 
-The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
-when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
-never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
-LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
+was removed from the server on 2026-12-21: no tool takes a `backend` argument. `pylv_status`
+answers `aixmlBackend` without LabVIEW. Below LabVIEW 2026 every compose warns
 (`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-**On `pylabview`:**
-
 1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
-   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
-   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events` is
+   the same call with the panel left alone; `lvai_wire_dynamic_events` and
+   `lvai_set_event_data_fields` are only for a VI the composer did not write.
 2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
    the parent two, the grandparent one), in the installation, and - with `projectPath` on
    `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
@@ -358,13 +353,11 @@ LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every co
 3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
    can be built; executability and a run stay the verdict.
 4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
-   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+   your AIXML: quote it verbatim and STOP that step.
 5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
    event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
-`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
-features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
+`lvai_run_vi_as_top_level` runs a VI exactly as `lvai_run_vi_and_read_values` does; use the latter.
 
 **A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
 `execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
@@ -395,8 +388,8 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
 only in their control: one call taking the group and one value). It knows **nothing about the
 application** - references and names, not application concepts - or it is rewritten, not reused.
 
-**To act on the caller's own controls, take a BOUND REFERENCE to each one** (both backends,
-measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
+**To act on the caller's own controls, take a BOUND REFERENCE to each one**
+(measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
 Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
 `{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or into a subVI refnum
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
@@ -437,16 +430,12 @@ and the repair is a full regeneration. Fewer and shorter comments win twice.
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the
 user's correction of 2026-09-16): its data comes from the `Event Data Node` - composed in the same
-`lvai_generate_vi` on pylabview; on grpc a labelled placeholder constant into a PRIM input plus
-`lvai_set_event_data_fields`.
+`lvai_generate_vi`; `lvai_set_event_data_fields` is only for a VI the composer did not write.
 
-**ON `grpc` ONLY, A VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED** (on
-`pylabview` a callee on disk resolves BY FILE - no open, no placeholder, no swap). Open each callee
-through its project (`lvai_open_file`), write the `Call` and generate with `lvai_generate_vi`: it
-converts past `ValidateAIXML`'s `Unsupported SubVI` and gates on `execState` (`loadedSubVIs`;
-`Error 53` at convert means a callee was not loaded). **Whoever opened a project closes it**
-(`lvai_close_active_project` with `projectPath`), or the next file edit of the `.lvproj` is lost to
-LabVIEW's save. Never open or close one while other agents run.
+**A `Call` TO PROJECT-LOCAL CODE RESOLVES BY FILE** - a callee on disk needs no open, no
+placeholder and no swap ("The AIXML backend" point 2). NI's converter (removed 2026-12-21) needed
+the callee LOADED instead. **Whoever opened a project closes it** (`lvai_close_active_project` with
+`projectPath`), or the next file edit of the `.lvproj` is lost to LabVIEW's save. Never open or close one while other agents run.
 
 **THE PLACEHOLDER ROUTE IS THE FALLBACK** when a callee cannot be loaded or resolved - most often
 because other agents share the LabVIEW (below), or a tool converts with the project CLOSED
@@ -457,7 +446,7 @@ nothing in the message about panes.
 **WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
 `lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file (pylabview) or its placeholder, and report any socket
+author the `Call` against the callee's file or its placeholder, and report any socket
 for the orchestrator to swap centrally.
 
 ## Related agents

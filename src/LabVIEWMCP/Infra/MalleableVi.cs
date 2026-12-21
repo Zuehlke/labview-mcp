@@ -51,8 +51,8 @@ internal static class MalleableVi
     /// and a refusal that does not say where to go only moves the cost.
     /// </summary>
     internal const string Refusal = """
-        A .vim TARGET WAS REFUSED, and nothing was written. ConvertAIXMLToVI would have accepted
-        it, answered errorCode 0 and produced a BROKEN malleable VI - execState 0, eBad - with
+        A .vim TARGET WAS REFUSED, and nothing was written. NI's converter (removed 2026-12-21)
+        accepted one, answered errorCode 0 and produced a BROKEN malleable VI - execState 0, eBad - with
         every cheap check still green.
         WHY: LabVIEW decides malleability from the file EXTENSION at load time and then requires
         the VI to be configured for inlining. VI properties are what AIXML cannot write, which is

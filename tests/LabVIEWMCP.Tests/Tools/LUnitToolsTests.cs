@@ -275,7 +275,7 @@ public sealed class LUnitToolsTests
             var aixml = Path.Combine(root, "touch.xml");
             File.WriteAllText(aixml, "<VI/>");
             var methods = new JsonArray(new JsonObject { ["aixml"] = aixml, ["vi"] = Path.Combine(root, "Touch.vi") });
-            var answer = (JsonObject)JsonNode.Parse(new LUnitTools(null!)
+            var answer = (JsonObject)JsonNode.Parse(new LUnitTools()
                 .AddTestMethodAsync(Path.Combine(root, "Cls.lvclass"), methods.ToJsonString())
                 .GetAwaiter().GetResult())!;
             Assert.Equal("memberExistsNeedsProjectPath", answer["errorKind"]?.GetValue<string>());

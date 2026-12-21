@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -42,7 +41,7 @@ namespace LabVIEWMcp.Tools;
 /// the saved stub rather than trusting any helper's answer.
 /// </summary>
 [McpServerToolType]
-internal sealed class TypedefFlattenTools(LvaiConnection connection)
+internal sealed class TypedefFlattenTools
 {
     internal const string TreeHelperFileName = "lvai_typedef_tree.xml";
     internal const string BindHelperFileName = "lvai_typedef_bind.xml";
@@ -102,9 +101,8 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
             """)]
         string route = "flag",
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_flatten_typedefs", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
@@ -380,29 +378,19 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
         answer["installed"] = installed;
         if (skipped.Count > 0) answer["skipped"] = skipped;
 
-        // ON PYLABVIEW lvai_open_file opens projects only, so the stub's panel is opened over
-        // ActiveX instead - the same editor, LabVIEW's main application instance
+        // lvai_open_file opens projects only, so the stub's panel is opened over ActiveX
+        // instead - the same editor, LabVIEW's main application instance
         JsonNode? open;
         bool opened;
-        if (BackendRoute.OnPyLabview)
+        try
         {
-            try
-            {
-                opened = await LabViewCom.OpenFrontPanelAsync(stubPath, timeoutSeconds, ct);
-                open = new JsonObject { ["via"] = "ActiveX", ["frontPanelOpen"] = opened };
-            }
-            catch (LabViewCom.ComException e)
-            {
-                opened = false;
-                open = new JsonObject { ["via"] = "ActiveX", ["errorKind"] = e.Kind, ["error"] = e.Message };
-            }
+            opened = await LabViewCom.OpenFrontPanelAsync(stubPath, timeoutSeconds, ct);
+            open = new JsonObject { ["via"] = "ActiveX", ["frontPanelOpen"] = opened };
         }
-        else
+        catch (LabViewCom.ComException e)
         {
-            open = Read(await new ActionTools(connection).OpenFileAsync(
-                viPath: stubPath, viName: Path.GetFileName(stubPath), projectPath: null,
-                projectName: null, checkActive: false, timeoutSeconds: timeoutSeconds, ct: ct));
-            opened = open?["errorCode"]?.GetValue<int>() is 0;
+            opened = false;
+            open = new JsonObject { ["via"] = "ActiveX", ["errorKind"] = e.Kind, ["error"] = e.Message };
         }
         answer["stubOpenedInEditor"] = opened;
         answer["stubOpenedNote"] =
@@ -521,9 +509,8 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
         };
         if (indexPath.Length > 0) inputs["index path"] = indexPath;
 
-        var values = ValuesOf(await new RunTools(connection).RunViAndReadValuesAsync(
-            HelperViPath(DisconHelperFileName), inputs.ToJsonString(), includeRawXml: false,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
+        var values = ValuesOf(await new RunTools().RunViAndReadValuesAsync(
+            HelperViPath(DisconHelperFileName), inputs.ToJsonString(), timeoutSeconds,
             ct: ct));
         if (values is null) return "the disconnect helper did not answer.";
 
@@ -824,7 +811,7 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
             Path.GetFileNameWithoutExtension(ctlPath) + "-" + Environment.ProcessId);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = Read(await py.ExtractAsync(ctlPath, bundle, annotate: false,
                                                      Math.Min(timeoutSeconds, 45), ct));
             if (extract?["mainXml"]?.GetValue<string>() is not { Length: > 0 } mainXml ||
@@ -887,9 +874,8 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
         var inputs = new JsonObject { ["vi path"] = Path.GetFullPath(filePath) };
         if (indexPath.Length > 0) inputs["index path"] = indexPath;
 
-        var values = ValuesOf(await new RunTools(connection).RunViAndReadValuesAsync(
-            helper, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+        var values = ValuesOf(await new RunTools().RunViAndReadValuesAsync(
+            helper, inputs.ToJsonString(), timeoutSeconds, ct: ct));
         if (values is null) return null;
 
         var labels = TypedefTools.StringArray(values, "labels");
@@ -923,9 +909,8 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
         };
         if (indexPath.Length > 0) inputs["index path"] = indexPath;
 
-        var values = ValuesOf(await new RunTools(connection).RunViAndReadValuesAsync(
-            HelperViPath(BindHelperFileName), inputs.ToJsonString(), includeRawXml: false,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
+        var values = ValuesOf(await new RunTools().RunViAndReadValuesAsync(
+            HelperViPath(BindHelperFileName), inputs.ToJsonString(), timeoutSeconds,
             ct: ct));
         if (values is null) return "the bind helper did not answer.";
 
@@ -947,7 +932,7 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
                                   "verify-" + Environment.ProcessId);
         try
         {
-            var extract = Read(await new PyLabviewTools(connection).ExtractAsync(
+            var extract = Read(await new PyLabviewTools().ExtractAsync(
                 viPath, bundle, annotate: false, Math.Min(timeoutSeconds, 45), ct));
             if (extract?["ok"]?.GetValue<bool>() is not true || !Directory.Exists(bundle)) return -1;
 
@@ -973,7 +958,7 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
         IEnumerable<string> names, int timeoutSeconds, CancellationToken ct)
     {
         if (StatusTools.ScriptsDirectory() is not { } scripts)
-            return "The helper scripts directory could not be located - lvai_status reports it as " +
+            return "The helper scripts directory could not be located - pylv_status reports it as " +
                    "scriptsDirectory.";
 
         foreach (var name in names)
@@ -987,7 +972,7 @@ internal sealed class TypedefFlattenTools(LvaiConnection connection)
 
             if (!HelperCache.NeedsRebuild(aixml, helper)) continue;
 
-            var convert = Read(await new AixmlTools(connection)
+            var convert = Read(await new AixmlTools()
                 .ConvertAixmlToViAsync(aixml, helper, false, timeoutSeconds, checkExecutable: false, ct: ct));
             if (convert?["errorCode"]?.GetValue<int>() is not 0)
                 return $"'{name}' could not be generated: " +

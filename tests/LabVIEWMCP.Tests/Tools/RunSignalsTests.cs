@@ -1,4 +1,3 @@
-using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -59,21 +58,6 @@ public sealed class RunSignalsTests
     [InlineData("""[{"value":"true"}]""")]
     public void AValueThatWouldMisalignThePairsIsRefused(string json) =>
         Assert.Throws<ArgumentException>(() => RunTools.ParseSignals(json));
-
-    /// <summary>
-    /// The shipped timed helper carries the signal step. Read from the real file, because the claim
-    /// is about what `scripts\lvai_run_for_ms.xml` contains.
-    /// </summary>
-    [Fact]
-    public void ShippedTimedHelperCanSignal() =>
-        Assert.True(RunTools.CanSignal(
-            Path.Combine(RepoTree.Root, "scripts", RunTools.TimedHelperAixmlFileName)));
-
-    /// <summary>The control arm: the untimed helper cannot, and a guard that accepted everything would pass the test above.</summary>
-    [Fact]
-    public void ShippedUntimedHelperCannotSignal() =>
-        Assert.False(RunTools.CanSignal(
-            Path.Combine(RepoTree.Root, "scripts", RunTools.HelperAixmlFileName)));
 
     // ---------------------------------------------- a bracket literal for a cluster or array
 

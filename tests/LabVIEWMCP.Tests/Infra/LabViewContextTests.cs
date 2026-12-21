@@ -164,11 +164,11 @@ public sealed class LabViewContextTests : IDisposable
              @"C:\git\MyProject\.lv-venv\.lvpm\labview.ini", @"C:\git\MyProject\MyProject.lvproj"]);
         var notes = new List<string>();
 
-        Assert.Equal(20, LabViewContext.Choose([plain, lvpm], @"C:\git\MyProject\sub\Caller.vi", null, notes).Pid);
+        Assert.Equal(20, LabViewContext.Choose([plain, lvpm], @"C:\git\MyProject\sub\Caller.vi", notes).Pid);
         Assert.Contains(notes, n => n.Contains("nearest"));
 
         notes.Clear();
-        var fallback = LabViewContext.Choose([plain, lvpm], @"D:\elsewhere\X.vi", null, notes);
+        var fallback = LabViewContext.Choose([plain, lvpm], @"D:\elsewhere\X.vi", notes);
         Assert.Contains(notes, n => n.Contains("none is tied to this call"));
         Assert.Contains(fallback.Pid, new[] { 10, 20 });
     }

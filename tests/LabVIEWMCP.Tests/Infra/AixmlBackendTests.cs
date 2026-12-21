@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -7,14 +6,15 @@ using Xunit;
 namespace LabVIEWMcp.Tests.Infra;
 
 /// <summary>
-/// The AIXML backend switch - NI's gRPC service or our own pylabview composer - added 2026-10-10.
+/// The pylabview AIXML backend - our own composer and reader - added 2026-10-10 beside NI's gRPC
+/// service, and the only backend since that service was removed (2026-12-21); the tests of the
+/// backend CHOICE went with it.
 ///
-/// THE PYLABVIEW HALF RUNS THE REAL COMPOSER AND READER through the real bundled interpreter, on a
+/// THESE TESTS RUN THE REAL COMPOSER AND READER through the real bundled interpreter, on a
 /// document from the composer's own suite (experiments/aixml-without-grpc/tests/t01_add.xml,
 /// verbatim). It needs no LabVIEW, so it is a real end-to-end check rather than a fixture; with no
 /// bundle or no composer in the checkout it is a SKIP, the same contract as the other pylabview
-/// tests. Every tool test also counts the RPCs the fake service saw, because "pylabview" that
-/// quietly reached NI's converter would pass every other assertion here.
+/// tests.
 /// </summary>
 public sealed class AixmlBackendTests
 {
@@ -36,71 +36,6 @@ public sealed class AixmlBackendTests
         </VI>
         """;
 
-    private const string Tool = "lvai_convert_aixml_to_vi";
-
-    private static AixmlBackend.Choice Resolve(string? perCall, string? clientTool = Tool,
-                                               string? flag = null, string? environment = null)
-    {
-        Assert.True(AixmlBackend.TryResolve(perCall, Tool, clientTool, flag, environment,
-                                            out var choice, out var error), error);
-        return choice;
-    }
-
-    // ------------------------------------------------------------ precedence
-
-    [Fact]
-    public void The_call_beats_the_flag_beats_the_environment_beats_the_default()
-    {
-        Assert.Equal(new AixmlBackend.Choice("grpc", "call"),
-                     Resolve("grpc", flag: "pylabview", environment: "pylabview"));
-        Assert.Equal(new AixmlBackend.Choice("pylabview", AixmlBackend.Flag),
-                     Resolve(null, flag: "pylabview", environment: "grpc"));
-        Assert.Equal(new AixmlBackend.Choice("pylabview", AixmlBackend.Variable),
-                     Resolve(null, environment: "pylabview"));
-        Assert.Equal(new AixmlBackend.Choice("pylabview", "default"), Resolve(null));
-    }
-
-    /// <summary>
-    /// The user's rule of 2026-11-22, "Default soll IMMER pylabview sein": an internal call with no
-    /// route choice follows the same chain as a client call - it used to fall back to grpc.
-    /// </summary>
-    [Fact]
-    public void An_internal_call_takes_the_server_default_never_grpc_by_omission()
-    {
-        Assert.Equal(new AixmlBackend.Choice("pylabview", "default"),
-                     Resolve(null, clientTool: "lvai_create_class"));
-        Assert.Equal(new AixmlBackend.Choice("pylabview", "default"), Resolve(null, clientTool: null));
-        Assert.Equal(new AixmlBackend.Choice("pylabview", AixmlBackend.Variable),
-                     Resolve(null, clientTool: "lvai_create_class", environment: "pylabview"));
-        Assert.Equal(new AixmlBackend.Choice("grpc", AixmlBackend.Flag),
-                     Resolve(null, clientTool: null, flag: "grpc"));
-    }
-
-    private static AixmlBackend.Choice ResolveWith(int? labviewInUse, string? perCall = null,
-                                                   string? clientTool = Tool, string? flag = null,
-                                                   string? environment = null)
-    {
-        Assert.True(AixmlBackend.TryResolve(perCall, Tool, clientTool, flag, environment, null,
-                                            () => labviewInUse, out var choice, out var error), error);
-        return choice;
-    }
-
-    /// <summary>
-    /// The user's decision of 2026-11-05: pylabview is the default on EVERY LabVIEW - it replaced
-    /// "grpc, except pylabview on a LabVIEW older than 2026". An explicit grpc anywhere above still
-    /// wins; an internal call takes the default too (2026-11-22).
-    /// </summary>
-    [Fact]
-    public void Pylabview_is_the_default_on_every_LabVIEW()
-    {
-        foreach (var release in new int?[] { 2019, 2025, 2026, 2027, null })
-            Assert.Equal(new AixmlBackend.Choice("pylabview", "default"), ResolveWith(release));
-
-        Assert.Equal(new AixmlBackend.Choice("grpc", "call"), ResolveWith(2026, perCall: "grpc"));
-        Assert.Equal(new AixmlBackend.Choice("grpc", AixmlBackend.Flag), ResolveWith(2026, flag: "grpc"));
-        Assert.Equal(new AixmlBackend.Choice("grpc", AixmlBackend.Variable), ResolveWith(2026, environment: "grpc"));
-        Assert.Equal("pylabview", ResolveWith(2026, clientTool: "lvai_create_class").Name);
-    }
 
     /// <summary>
     /// A composed VI carries the skeleton's version stamp, and LabVIEW opens no file of a later
@@ -140,16 +75,16 @@ public sealed class AixmlBackendTests
 
     /// <summary>
     /// LabVIEW 2019 gets the file written as 19, a note that a class-calling VI was not yet loaded in
-    /// LabVIEW 2019 itself, and no advice to use backend grpc, which 2019 does not have.
+    /// LabVIEW 2019 itself.
     /// </summary>
     [Fact]
-    public void The_composer_warns_LabVIEW_2019_about_classes_and_not_to_use_grpc()
+    public void The_composer_warns_LabVIEW_2019_about_classes()
     {
         var why = AixmlComposer.WarningForOlderLabView(2019, 2026);
         Assert.NotNull(why);
         Assert.Contains("written as a LabVIEW 2019 file", why);
         Assert.Contains("LabVIEW class was verified", why);
-        Assert.Contains("no way out", why);
+        Assert.DoesNotContain("grpc", why);
 
         var newer = AixmlComposer.WarningForOlderLabView(2020, 2026);
         Assert.NotNull(newer);
@@ -170,7 +105,7 @@ public sealed class AixmlBackendTests
         Assert.Contains("written as a LabVIEW 2015 file", why);
         Assert.Contains("No LabVIEW 2015 has loaded", why);
         Assert.Contains("channel wires before 2016", why);
-        Assert.Contains("no way out", why);
+        Assert.DoesNotContain("grpc", why);
         Assert.DoesNotContain("No LabVIEW 2019", AixmlComposer.WarningForOlderLabView(2019, 2026));
     }
 
@@ -207,71 +142,12 @@ public sealed class AixmlBackendTests
         Assert.Null(AixmlComposer.PartsRelease(RepoTree.Path("scripts")));
     }
 
-    [Fact]
-    public void An_unknown_name_is_refused_and_a_known_one_is_read_loosely()
-    {
-        Assert.False(AixmlBackend.TryResolve("nigel", Tool, Tool, null, null, out _, out var fromCall));
-        Assert.Contains("grpc, pylabview", fromCall);
-
-        Assert.False(AixmlBackend.TryResolve(null, Tool, Tool, null, "pylv", out _, out var fromEnv));
-        Assert.Contains(AixmlBackend.Variable, fromEnv);
-
-        Assert.Equal("pylabview", Resolve(" PyLabVIEW ").Name);
-    }
-
-    // ------------------------------------------------ no settings-file switch (removed 2026-11-17)
-
-    /// <summary>
-    /// The user's decision of 2026-11-17: the settings file no longer chooses the backend. With the
-    /// call, the flag and the variable silent - or saying "auto" - the default decides, and its
-    /// source says so.
-    /// </summary>
-    [Fact]
-    public void Nothing_named_or_auto_falls_to_the_pylabview_default()
-    {
-        Assert.Equal(new AixmlBackend.Choice("pylabview", "default"), ResolveWith(2026));
-        Assert.Equal("pylabview", ResolveWith(2026, flag: "auto").Name);
-        Assert.Equal("pylabview", ResolveWith(2025, environment: "AUTO").Name);
-        Assert.Equal(new AixmlBackend.Choice("grpc", AixmlBackend.Variable), ResolveWith(2026, environment: "grpc"));
-        Assert.Equal(new AixmlBackend.Choice("grpc", AixmlBackend.Flag), ResolveWith(2026, flag: "grpc"));
-    }
 
     [Fact]
     public void The_flag_is_known_to_the_command_line()
     {
         Assert.Empty(LabVIEWMcp.Cli.CommandLine.UnknownFlags(["--aixml-backend", "pylabview"]));
         Assert.Contains("--aixml-backend", LabVIEWMcp.Cli.CommandLine.Usage);
-    }
-
-    // ------------------------------------------------------------ the tools, grpc side
-
-    [Fact]
-    public async Task An_unknown_backend_is_refused_before_any_RPC()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        await File.WriteAllTextAsync(xml, Add);
-
-        var result = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("add.vi"), backend: "nigel");
-
-        Assert.Equal("unknownBackend", Res.Str(result, "errorKind"));
-        Assert.Equal(0, server.Service.CountOf("ConvertAIXMLToVI"));
-    }
-
-    [Fact]
-    public async Task The_grpc_route_names_itself_and_why()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        await File.WriteAllTextAsync(xml, Add);
-        var tools = new AixmlTools(server.Connection);
-
-        var named = await tools.ValidateAixmlAsync(xml, backend: "grpc");
-        Assert.Equal("grpc", Res.Str(named, "backend"));
-        Assert.Equal("call", Res.Str(named, "backendSource"));
-
-        Assert.Equal(1, server.Service.CountOf("ValidateAIXML"));
     }
 
     // ------------------------------------------------------------ the tools, pylabview side
@@ -348,36 +224,34 @@ public sealed class AixmlBackendTests
     public async Task Pylabview_converts_with_no_RPC_and_writes_a_source_only_VI()
     {
         if (!ComposerHere()) return;   // no bundle or no composer in this checkout
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        var vi = server.TempPath("add.vi");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("add.xml");
+        var vi = dir.PathOf("add.vi");
         await File.WriteAllTextAsync(xml, Add);
 
-        var result = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var result = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
 
         Assert.Equal(0, Res.Int(result, "errorCode"));
         Assert.Equal("pylabview", Res.Str(result, "backend"));
         Assert.True(Res.Bool(result, "sourceOnly"));
         Assert.True(new FileInfo(vi).Length > 1000);
         Assert.False(AixmlTools.ContainsCompiledCode(vi));
-        Assert.Equal(0, server.Service.CountOf("ConvertAIXMLToVI"));
-        Assert.Equal(0, server.Service.CountOf("ValidateAIXML"));
     }
 
     [Fact]
     public async Task Pylabview_reads_the_VI_back_with_its_wiring()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        var vi = server.TempPath("add.vi");
-        var back = server.TempPath("add-read.xml");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("add.xml");
+        var vi = dir.PathOf("add.vi");
+        var back = dir.PathOf("add-read.xml");
         await File.WriteAllTextAsync(xml, Add);
-        var tools = new AixmlTools(server.Connection);
-        await tools.ConvertAixmlToViAsync(xml, vi, checkExecutable: false, backend: "pylabview");
+        var tools = new AixmlTools();
+        await tools.ConvertAixmlToViAsync(xml, vi, checkExecutable: false);
 
-        var result = await tools.ConvertViToAixmlAsync(vi, back, backend: "pylabview");
+        var result = await tools.ConvertViToAixmlAsync(vi, back);
 
         Assert.Equal(0, Res.Int(result, "errorCode"));
         Assert.False(Res.Bool(result, "fromCache"));
@@ -385,37 +259,35 @@ public sealed class AixmlBackendTests
         Assert.Contains("_name=\"Add\"", text);
         Assert.Contains("x+y:4220.x+y", text);
         Assert.Contains("value:4220.x+y", text);
-        Assert.Equal(0, server.Service.CountOf("ConvertVIToAIXML"));
     }
 
     [Fact]
     public async Task Pylabview_validates_by_composing_into_scratch_and_leaves_nothing_behind()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("add.xml");
         await File.WriteAllTextAsync(xml, Add);
         var before = Directory.GetFiles(Path.GetDirectoryName(xml)!);
 
-        var result = await new AixmlTools(server.Connection).ValidateAixmlAsync(xml, backend: "pylabview");
+        var result = await new AixmlTools().ValidateAixmlAsync(xml);
 
         Assert.Equal(0, Res.Int(result, "errorCode"));
         Assert.Equal("composer", Res.Str(result, "validatedBy"));
         Assert.Equal(before, Directory.GetFiles(Path.GetDirectoryName(xml)!));
-        Assert.Equal(0, server.Service.CountOf("ValidateAIXML"));
     }
 
     [Fact]
     public async Task A_composer_refusal_is_an_error_naming_the_node_and_writes_nothing()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("refuse.xml");
-        var vi = server.TempPath("refuse.vi");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("refuse.xml");
+        var vi = dir.PathOf("refuse.vi");
         await File.WriteAllTextAsync(xml, Unbuildable);
 
-        var result = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var result = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(result, "errorCode"));
         Assert.Equal("composerRefused", Res.Str(result, "errorKind"));
@@ -432,12 +304,12 @@ public sealed class AixmlBackendTests
     public async Task The_pane_is_read_from_the_file_with_the_probe_verdict()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        var vi = server.TempPath("add.vi");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("add.xml");
+        var vi = dir.PathOf("add.vi");
         await File.WriteAllTextAsync(xml, Add);
-        await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
 
         var verdict = await PaneTools.MeasureWithPylabviewAsync(vi, 60, default);
 
@@ -452,13 +324,13 @@ public sealed class AixmlBackendTests
     public async Task A_VI_with_no_pane_is_measured_as_having_none()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("nopane.xml");
-        var vi = server.TempPath("nopane.vi");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("nopane.xml");
+        var vi = dir.PathOf("nopane.vi");
         await File.WriteAllTextAsync(xml, Add.Replace(" conIdx=\"0\"", "").Replace(" conIdx=\"1\"", "")
                                              .Replace(" conIdx=\"4\"", ""));
-        await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
 
         var verdict = await PaneTools.MeasureWithPylabviewAsync(vi, 60, default);
 
@@ -472,12 +344,12 @@ public sealed class AixmlBackendTests
     public async Task The_panel_is_listed_from_the_file_with_its_types()
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        var vi = server.TempPath("add.vi");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("add.xml");
+        var vi = dir.PathOf("add.vi");
         await File.WriteAllTextAsync(xml, Add);
-        await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
 
         var (panel, problem) = await AixmlComposer.ReadPanelAsync(setup, vi, 60, default);
 
@@ -495,23 +367,22 @@ public sealed class AixmlBackendTests
     [Fact]
     public async Task Signals_on_the_ActiveX_route_follow_the_grpc_rules_and_never_reach_NI()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = server.TempPath("any.vi");
+        using var dir = new TempTree("lvai-backend");
+        var vi = dir.PathOf("any.vi");
         await File.WriteAllBytesAsync(vi, [0]);
-        var run = new RunTools(server.Connection);
+        var run = new RunTools();
 
         var untimed = await run.RunViAndReadValuesAsync(
-            vi, signalsJson: """[{"control":"Stop","value":"true"}]""", backend: "pylabview");
+            vi, signalsJson: """[{"control":"Stop","value":"true"}]""");
         Assert.Equal("badArguments", Res.Str(untimed, "errorKind"));
         Assert.Contains("needs runForMs", Res.Str(untimed, "error"));
 
         var malformed = await run.RunViAndReadValuesAsync(
-            vi, runForMs: 300, signalsJson: """{"Stop":"true"}""", backend: "pylabview");
+            vi, runForMs: 300, signalsJson: """{"Stop":"true"}""");
         Assert.Equal("badArguments", Res.Str(malformed, "errorKind"));
 
         Assert.NotEqual("notAvailableOnBackend", Res.Str(untimed, "errorKind"));
         Assert.Equal("pylabview", Res.Str(untimed, "backend"));
-        Assert.Equal(0, server.Service.CountOf("RunVIAsTopLevel"));
     }
 
     /// <summary>The helper the signal route runs composes, source-only, with the parts as committed.</summary>
@@ -558,33 +429,52 @@ public sealed class AixmlBackendTests
     [Fact]
     public async Task Opening_a_missing_VI_is_refused_on_the_ActiveX_route_without_NI()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = server.TempPath("not-there.vi");
+        using var dir = new TempTree("lvai-backend");
+        var vi = dir.PathOf("not-there.vi");
 
-        var result = await new ActionTools(server.Connection).OpenFileAsync(viPath: vi, backend: "pylabview");
+        var result = await new ActionTools().OpenFileAsync(viPath: vi);
 
         Assert.Equal("fileNotFound", Res.Str(result, "errorKind"));
         Assert.Equal("pylabview", Res.Str(result, "backend"));
-        Assert.Equal(0, server.Service.CountOf("OpenFile"));
     }
 
     [Fact]
     public async Task Generate_vi_on_pylabview_skips_NI_validation_and_names_the_backend()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("add.xml");
-        var vi = server.TempPath("add.vi");
+        using var dir = new TempTree("lvai-backend");
+        var xml = dir.PathOf("add.xml");
+        var vi = dir.PathOf("add.vi");
         await File.WriteAllTextAsync(xml, Add);
 
-        var result = await new BulkTools(server.Connection).GenerateViAsync(
-            xml, vi, measurePane: false, measureDiagram: false, backend: "pylabview");
+        var result = await new BulkTools().GenerateViAsync(
+            xml, vi, measurePane: false, measureDiagram: false);
 
         Assert.Equal("pylabview", Res.Str(result, "backend"));
         var steps = Res.Arr(result, "steps");
         var validate = Assert.Single(steps, s => s?["step"]?.GetValue<string>() == "validate");
         Assert.True(validate!["skipped"]!.GetValue<bool>());
         Assert.True(File.Exists(vi));
-        Assert.Equal(0, server.Service.CountOf("ValidateAIXML"));
+    }
+
+    /// <summary>
+    /// A flag or variable that still names a backend starts the server all the same: one naming
+    /// pylabview, auto or nothing says nothing, any other value is reported once as ignored.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("pylabview", null, false)]
+    [InlineData(null, " AUTO ", false)]
+    [InlineData("grpc", null, true)]
+    [InlineData(null, "grpc", true)]
+    public void A_retired_backend_setting_is_reported_not_obeyed(string? flag, string? variable, bool reported)
+    {
+        var note = AixmlBackend.RetiredSettingNote(flag, variable);
+        Assert.Equal(reported, note is not null);
+        if (reported)
+        {
+            Assert.Contains("is ignored", note);
+            Assert.Contains(flag is not null ? AixmlBackend.Flag : AixmlBackend.Variable, note);
+        }
     }
 }

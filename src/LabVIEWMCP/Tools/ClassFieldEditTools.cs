@@ -9,9 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -29,7 +27,7 @@ namespace LabVIEWMcp.Tools;
 ///   that use the field loaded first and saved after; no file route rewrites a member's names.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassFieldEditTools(LvaiConnection connection)
+internal sealed class ClassFieldEditTools
 {
     internal const string DeleteHelper = "lvai_delete_class_field";
     internal const string RenameHelper = "lvai_rename_class_field";
@@ -63,9 +61,8 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
         bool removeAccessors = true,
         [Description(RemoveRouteDescription)] string? route = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_remove_class_field", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (Precheck(lvclassPath, projectPath) is { } refusal) return refusal;
@@ -124,7 +121,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
             JsonObject? skipped = null;
             if (!InPlaceEditTools.LabViewOnly(route))
             {
-                var fieldTools = new ClassFieldTools(connection);
+                var fieldTools = new ClassFieldTools();
                 var (edit, kind, detail) = await fieldTools.ComposePrivateDataAsync(classPath, before,
                     new ClassFieldTools.PrivateDataChange(kept, [], [], []), timeoutSeconds, ct);
                 if (edit is not null)
@@ -138,7 +135,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
 
             // ---- LabVIEW's route: each field deleted from the private data control, highest index first
             var steps = new JsonArray();
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var (deleteVi, _, failure) = await helpers.EnsureAsync(DeleteHelper, timeoutSeconds, ct);
             if (failure is not null) return failure;
             var (opened, openFailure) = await helpers.OpenProjectAsync(project, timeoutSeconds, ct);
@@ -167,8 +164,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
             }
             // THE PROJECT CLOSED BEFORE THE FILE EDIT: the accessors' items leave the .lvclass by a
             // text edit, which LabVIEW's next save of its copy would undo
-            var closed = await new CloseTools(connection).CloseActiveProjectAsync(projectPath: project, ct: ct,
-                backend: BackendRoute.Current);
+            var closed = await new CloseTools().CloseActiveProjectAsync(projectPath: project, ct: ct);
             steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = HousekeepingHelpers.Parse(closed) });
             if (failed is not null)
                 return Json.Document(new JsonObject
@@ -273,9 +269,8 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
         [Description("Rename the accessors named after the field and their Property Definition too (default true)")]
         bool renameAccessors = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_rename_class_field", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (Precheck(lvclassPath, projectPath) is { } refusal) return refusal;
             var classPath = Path.GetFullPath(lvclassPath);
@@ -318,7 +313,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
                 .Where(m => !renames.Any(r => string.Equals(r.From, m, StringComparison.OrdinalIgnoreCase))).ToList();
 
             var steps = new JsonArray();
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var built = new Dictionary<string, string>();
             foreach (var name in new[] { RenameHelper, RenameAccessorHelper, ClassMembershipTools.SaveHelper, SaveClassHelper })
             {
@@ -375,8 +370,7 @@ internal sealed class ClassFieldEditTools(LvaiConnection connection)
                 steps.Add(new JsonObject { ["step"] = "saveClass", ["helperError"] = ce });
                 problem = Problem(cv, "error out");
             }
-            var closed = await new CloseTools(connection).CloseActiveProjectAsync(projectPath: project, ct: ct,
-                backend: BackendRoute.Current);
+            var closed = await new CloseTools().CloseActiveProjectAsync(projectPath: project, ct: ct);
             steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = HousekeepingHelpers.Parse(closed) });
 
             // ---- after the close, in the file: the Property Definition, and the old accessor files

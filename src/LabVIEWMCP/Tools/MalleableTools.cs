@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -23,7 +22,7 @@ namespace LabVIEWMcp.Tools;
 /// linters are green on a broken <c>.vim</c>.
 /// </summary>
 [McpServerToolType]
-internal sealed class MalleableTools(LvaiConnection connection)
+internal sealed class MalleableTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
@@ -52,9 +51,8 @@ internal sealed class MalleableTools(LvaiConnection connection)
             """)]
         bool keepBundle = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_make_malleable", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
@@ -79,7 +77,7 @@ internal sealed class MalleableTools(LvaiConnection connection)
             var targetExisted = File.Exists(vim);
 
             // ---------------------------------------------------------------- 1. the ordinary VI
-            var generate = await new BulkTools(connection)
+            var generate = await new BulkTools()
                 .GenerateViAsync(aiXmlFilePath, intermediate, timeoutSeconds: timeoutSeconds, ct: ct, measureDiagram: false,
                                   cleanUpDiagram: true);
             steps.Add(new JsonObject { ["step"] = "generate", ["answer"] = Parse(generate) });
@@ -93,7 +91,7 @@ internal sealed class MalleableTools(LvaiConnection connection)
             // A diagram that is broken as an ordinary VI is not rescued by any flag below. Gating
             // here is what makes a failure name the real fault instead of arriving later as a
             // malleable VI that will not load.
-            var sourceState = await new ExecStateTools(connection)
+            var sourceState = await new ExecStateTools()
                 .ExecStateAsync(intermediate, timeoutSeconds: timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "execStateSource", ["answer"] = Parse(sourceState) });
             if (Parse(sourceState)?["execState"]?.GetValue<int>() != 1)
@@ -161,7 +159,7 @@ internal sealed class MalleableTools(LvaiConnection connection)
                     + $"{bundleDirectory}.", bundleDirectory);
 
             // ---------------------------------------------------------------- 6. the only real check
-            var state = await new ExecStateTools(connection)
+            var state = await new ExecStateTools()
                 .ExecStateAsync(vim, timeoutSeconds: timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "execState", ["answer"] = Parse(state) });
             var executable = Parse(state)?["execState"]?.GetValue<int>() == 1;

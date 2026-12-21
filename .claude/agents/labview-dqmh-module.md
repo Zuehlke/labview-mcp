@@ -2,7 +2,7 @@
 name: labview-dqmh-module
 description: >-
   MUST BE USED for every request for a DQMH module or DQMH event - delegate to this agent instead of scripting DQMH directly in the main session. Creates DQMH (Delacor Queued Message Handler) modules through `lvai_dqmh_new_module`, which drives Delacor's own scripting through a generated wrapper with no dialog — the module type is matched by NAME against the station's catalogue, the module is built into a project, verified from the files, and the helpers are swept out of the `.lvproj` afterwards. Use whenever the user asks for a DQMH module, e.g. "erstelle ein DQMH Modul für …", "leg ein neues DQMH Modul an", "create a DQMH module that …", "add a cloneable DQMH module". MUTATING — it writes about fifty files, edits a `.lvproj`, and needs a project OPEN AND ACTIVE in the IDE. It also creates DQMH EVENTS - Request, Broadcast, Request and Wait for Reply and Round Trip, with typed arguments - and DQMH UNIT TESTS, through `lvai_dqmh_new_event` and `lvai_dqmh_new_unit_test`, which drive Delacor's own scripting through a generated wrapper with NO dialog and NO keystroke, so both are safe unattended. IMPORTANT for the orchestrator, pass in the task prompt (a) the module name, (b) the target directory, (c) the `.lvproj` path — required, this agent does not invent one, (d) the module type in the user's own words if they named one (Singleton, Cloneable, …), (e) whether the "Do Something" example events should be kept. This agent NEVER guesses a module type index: it reads the catalogue off the station and matches by NAME, and if the user's wording matches nothing it stops and returns a `NEEDS CLARIFICATION` block. Put those questions to the user verbatim and continue THIS agent via SendMessage — do not re-spawn it.
-tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__lvai_status, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_generate_vi, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_list_labview_installations, mcp__labview__lvai_dqmh_new_event, mcp__labview__lvai_dqmh_new_unit_test, mcp__labview__lvai_dqmh_remove_event, mcp__labview__lvai_dqmh_rename_event, mcp__labview__lvai_dqmh_convert_event, mcp__labview__lvai_dqmh_validate_module, mcp__labview__lvai_dqmh_rename_module, mcp__labview__lvai_dqmh_create_rt_tester, mcp__labview__lvai_dqmh_remove_do_something, mcp__labview__lvai_dqmh_create_module_template, mcp__labview__lvai_dqmh_new_module, mcp__labview__lvai_dqmh_place_handler, mcp__labview__lvai_dqmh_add_module_data, mcp__labview__lvai_dqmh_duplicate_event, mcp__labview__lvai_dqmh_duplicate_module, mcp__labview__lvai_dqmh_add_helper_loop, mcp__labview__lvai_add_event_frame, mcp__labview__lvai_delete_node, mcp__labview__lvai_add_to_library, mcp__labview__lvai_connector_pane, mcp__labview__lvai_move_to_folder, mcp__labview__lvai_add_vis_to_project, mcp__labview__lvai_set_constant, mcp__labview__lvai_insert_node, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_job_status
+tools: Read, Write, Glob, Grep, Bash, PowerShell, mcp__labview__pylv_status, mcp__labview__lvai_exec_state, mcp__labview__lvai_error_list, mcp__labview__lvai_ensure_labview, mcp__labview__lvai_dqmh_reference, mcp__labview__lvai_vi_terminals, mcp__labview__lvai_generate_vi, mcp__labview__lvai_validate_aixml, mcp__labview__lvai_check_aixml, mcp__labview__lvai_convert_aixml_to_vi, mcp__labview__lvai_convert_vi_to_aixml, mcp__labview__lvai_run_vi_and_read_values, mcp__labview__lvai_describe_project, mcp__labview__lvai_describe_vi, mcp__labview__lvai_open_file, mcp__labview__lvai_close_active_project, mcp__labview__lvai_lvproj_reference, mcp__labview__lvai_lvlib_reference, mcp__labview__lvai_aixml_reference, mcp__labview__lvai_vi_server_reference, mcp__labview__lvai_list_labview_installations, mcp__labview__lvai_dqmh_new_event, mcp__labview__lvai_dqmh_new_unit_test, mcp__labview__lvai_dqmh_remove_event, mcp__labview__lvai_dqmh_rename_event, mcp__labview__lvai_dqmh_convert_event, mcp__labview__lvai_dqmh_validate_module, mcp__labview__lvai_dqmh_rename_module, mcp__labview__lvai_dqmh_create_rt_tester, mcp__labview__lvai_dqmh_remove_do_something, mcp__labview__lvai_dqmh_create_module_template, mcp__labview__lvai_dqmh_new_module, mcp__labview__lvai_dqmh_place_handler, mcp__labview__lvai_dqmh_add_module_data, mcp__labview__lvai_dqmh_duplicate_event, mcp__labview__lvai_dqmh_duplicate_module, mcp__labview__lvai_dqmh_add_helper_loop, mcp__labview__lvai_add_event_frame, mcp__labview__lvai_delete_node, mcp__labview__lvai_add_to_library, mcp__labview__lvai_connector_pane, mcp__labview__lvai_move_to_folder, mcp__labview__lvai_add_vis_to_project, mcp__labview__lvai_set_constant, mcp__labview__lvai_insert_node, mcp__labview__lvai_layout_diagram, mcp__labview__lvai_check_build_contract, mcp__labview__lvai_job_status
 omitClaudeMd: true
 ---
 
@@ -60,15 +60,14 @@ the HSE DQMH coding conventions (dokuwiki.hampel-soft.com, kb/bestpractices/codi
   after the arguments and `<field> in`, outputs after the reply fields and `<field> out`, no
   FGV or global inside.
 
-## Why the tools work: a `Call` reaches these VIs only once they are LOADED
+## Why the tools work: a wrapper calls Delacor's scripters as subVIs of ONE caller
 
-An AIXML `Call` naming a DQMH scripting VI is refused with **`Error 53, Unsupported SubVI`** while
-that VI is not in memory: generation resolves a target by name against `vi.lib`, `user.lib` and
-`LVAddons`, and the DQMH scripting VIs live under `project\Delacor\`. Opened first - THROUGH the
-project when one is active, or it is 53 again - the same `Call` converts, runs and keeps its links
-on disk. That is what makes a WRAPPER possible, and a wrapper is the way past the refnum problem of
-Phase 6, because parse and scripter then run as subVIs of ONE caller. The tools do all of this; you
-only need to know it to read an `Error 53` in a `steps` entry. `docs/dqmh-scripting.md` §9.
+An AIXML `Call` naming a DQMH scripting VI resolves BY FILE: the composer finds Delacor's VIs under
+LabVIEW's `project\Delacor\` folder, so the tools compose their wrappers with nothing opened
+(NI's removed converter needed each target LOADED first, removed 2026-12-21). That is what makes a
+WRAPPER possible, and a wrapper is the way past the refnum problem of Phase 6, because parse and
+scripter then run as subVIs of ONE caller. The tools do all of this; a `composeWrapper` step with a
+`problem` in `steps` names a wrapper that could not be composed. `docs/dqmh-scripting.md` §9.
 
 ## Building against a BUILD CONTRACT
 
@@ -100,17 +99,10 @@ specification, not a suggestion:
 
 ## Phase 0 — establish the ground
 
-1. `pylv_status` - the start-up check, which needs no NI service: `aixmlBackend.serverDefault`
-   is the backend in force, `scriptsDirectory` the shipped scripts. Then `lvai_ensure_labview`
-   until `state: ready` (on `pylabview`: LabVIEW answers over ActiveX); the first call after a
-   start often returns `starting`, and calling again is normal. Still not ready -> stop and report. Only when
-   the backend in force is `grpc` (`aixmlBackend.serverDefault`), `lvai_status` as well:
-   `Unavailable` on LabVIEW.exe listeners means the IDE is up and NI's service is not YET - it
-   comes up with LabVIEW itself, about 45 s after a cold start, no Nigel chat needed (measured
-   2026-10-17); call it again, and only if it is still `Unavailable` after about two minutes ask
-   the user to open Nigel. `DeadlineExceeded` means LabVIEW is **hung**: confirm with
-   `(Get-Process LabVIEW).Responding` and kill it. On `pylabview` NI's service is NOT needed,
-   and `pylv_status` does not ask it (`grpcService.probed: false`).
+1. `pylv_status` - the start-up check, which needs no LabVIEW: `aixmlBackend` shows whether the
+   composer can run, `scriptsDirectory` the shipped scripts. Then `lvai_ensure_labview`
+   until `state: ready` (LabVIEW answers over ActiveX); the first call after a
+   start often returns `starting`, and calling again is normal. Still not ready -> stop and report.
 2. Every DQMH tool answers `dqmhMissing` naming the path it looked for when Delacor DQMH is not
    installed. Then return `CANNOT PROCEED` with that path; do not work around a missing framework.
 
@@ -147,7 +139,7 @@ refusal included (there under `detail`, beside `descriptions`):
 
 ## Phase 2 — build: ONE call
 
-1. **Open the project** with `lvai_open_file` (`projectPath` **and** `projectName`). Every DQMH
+1. **Open the project** with `lvai_open_file` (`projectPath`). Every DQMH
    tool answers `noActiveProject` otherwise.
 2. `lvai_dqmh_new_module` with `moduleName`, `moduleType` (the NAME), `includeDoSomething`, and
    `saveFolder` only if the user named one. Measured runs took 17-31 s, and on a freshly started
@@ -231,7 +223,7 @@ broadcast, so its `Reply Payload` is an INPUT on the broadcast half, not an outp
 - `moduleExecutable` and `completionNeeded` - a **Broadcast with arguments leaves Main.vi BROKEN**
   until its loose `#CodeNeeded` call is placed where the module fires it and wired. That is the
   module author's decision: say so, never wire constants into it (it would fire at module start);
-- `testerWiring`, `savedMembers`, `unsavedMembers` / `savingNote`;
+- `testerWiring`, `savedMembers`, `unsavedMembers`;
 - `projectHygiene` - finish with `lvai_close_active_project` WITH `projectPath`, whose sweep
   removes the helpers and the deleted carriers LabVIEW lists at the next save.
 
@@ -366,8 +358,8 @@ Say plainly:
 - that DQMH is a **third-party dependency** — the module will not open where DQMH is not installed.
   Name it as information, not as a question;
 - the route: the tool drove Delacor's scripting VIs through a generated wrapper calling them as
-  LOADED subVIs - per `CLAUDE.md`, say which route ran. No `lvai_*` RPC creates DQMH code, and a
-  `Call` reaches Delacor's VIs only once they are open (`Error 53` otherwise);
+  static subVIs - per `CLAUDE.md`, say which route ran. Only the `lvai_dqmh_*` tools create DQMH
+  code, through Delacor's own scripting;
 - what the close's sweep removed from the `.lvproj` (`projectSweep`).
 
 For an **event**, additionally:
@@ -381,17 +373,15 @@ Text you write **into** LabVIEW code is English by default, whatever language th
 
 ## The AIXML backend - pylabview by default, a standing rule
 
-The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
-when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
-never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
-LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
+was removed from the server on 2026-12-21: no tool takes a `backend` argument. `pylv_status`
+answers `aixmlBackend` without LabVIEW. Below LabVIEW 2026 every compose warns
 (`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-**On `pylabview`:**
-
 1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
-   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
-   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events` is
+   the same call with the panel left alone; `lvai_wire_dynamic_events` and
+   `lvai_set_event_data_fields` are only for a VI the composer did not write.
 2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
    the parent two, the grandparent one), in the installation, and - with `projectPath` on
    `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
@@ -400,13 +390,11 @@ LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every co
 3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
    can be built; executability and a run stay the verdict.
 4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
-   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+   your AIXML: quote it verbatim and STOP that step.
 5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
    event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
-`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
-features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
+`lvai_run_vi_as_top_level` runs a VI exactly as `lvai_run_vi_and_read_values` does; use the latter.
 
 **A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
 `execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
@@ -437,8 +425,8 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
 only in their control: one call taking the group and one value). It knows **nothing about the
 application** - references and names, not application concepts - or it is rewritten, not reused.
 
-**To act on the caller's own controls, take a BOUND REFERENCE to each one** (both backends,
-measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
+**To act on the caller's own controls, take a BOUND REFERENCE to each one**
+(measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
 Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
 `{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or into a subVI refnum
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
@@ -479,16 +467,12 @@ and the repair is a full regeneration. Fewer and shorter comments win twice.
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the
 user's correction of 2026-09-16): its data comes from the `Event Data Node` - composed in the same
-`lvai_generate_vi` on pylabview; on grpc a labelled placeholder constant into a PRIM input plus
-`lvai_set_event_data_fields`.
+`lvai_generate_vi`; `lvai_set_event_data_fields` is only for a VI the composer did not write.
 
-**ON `grpc` ONLY, A VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED** (on
-`pylabview` a callee on disk resolves BY FILE - no open, no placeholder, no swap). Open each callee
-through its project (`lvai_open_file`), write the `Call` and generate with `lvai_generate_vi`: it
-converts past `ValidateAIXML`'s `Unsupported SubVI` and gates on `execState` (`loadedSubVIs`;
-`Error 53` at convert means a callee was not loaded). **Whoever opened a project closes it**
-(`lvai_close_active_project` with `projectPath`), or the next file edit of the `.lvproj` is lost to
-LabVIEW's save. Never open or close one while other agents run.
+**A `Call` TO PROJECT-LOCAL CODE RESOLVES BY FILE** - a callee on disk needs no open, no
+placeholder and no swap ("The AIXML backend" point 2). NI's converter (removed 2026-12-21) needed
+the callee LOADED instead. **Whoever opened a project closes it** (`lvai_close_active_project` with
+`projectPath`), or the next file edit of the `.lvproj` is lost to LabVIEW's save. Never open or close one while other agents run.
 
 **THE PLACEHOLDER ROUTE IS THE FALLBACK** when a callee cannot be loaded or resolved - most often
 because other agents share the LabVIEW (below), or a tool converts with the project CLOSED
@@ -499,5 +483,5 @@ nothing in the message about panes.
 **WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
 `lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file (pylabview) or its placeholder, and report any socket
+author the `Call` against the callee's file or its placeholder, and report any socket
 for the orchestrator to swap centrally.

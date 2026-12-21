@@ -65,7 +65,7 @@ public sealed class AddClassFieldFileRouteTests : IDisposable
         var lvclass = Copy();
         var before = File.ReadAllBytes(lvclass);
 
-        var answer = JsonNode.Parse(await new ClassFieldTools(null!).AddClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldTools().AddClassFieldAsync(
             lvclass, fields: "string.Hersteller,int32.Baujahr"))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -110,7 +110,7 @@ public sealed class AddClassFieldFileRouteTests : IDisposable
         var controlVersion = ControlVersion(Text(lvclass));
         Assert.NotEqual("25.0", controlVersion);
 
-        var answer = JsonNode.Parse(await new ClassFieldTools(null!).AddClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldTools().AddClassFieldAsync(
             lvclass, fields: "int32.Retries=3", route: "file"))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -134,7 +134,7 @@ public sealed class AddClassFieldFileRouteTests : IDisposable
         var lvclass = Copy();
         var before = File.ReadAllBytes(lvclass);
 
-        var answer = JsonNode.Parse(await new ClassFieldTools(null!).AddClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldTools().AddClassFieldAsync(
             lvclass, fields: "timestamp.Stamp", route: "file"))!;
 
         Assert.Equal("fileRouteRefused", answer["errorKind"]?.GetValue<string>());

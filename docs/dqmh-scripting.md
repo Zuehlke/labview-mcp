@@ -1130,7 +1130,7 @@ control per argument and nothing else, an empty one for no reply - and Delacor D
 carrier files after every scripted run, the empty ones included.
 
 **What the wrapper leaves out on purpose, and the tool does instead.** Four of the dialog's helpers
-answer a failed check with a MODAL dialog, and a modal stops the gRPC service:
+answer a failed check with a MODAL dialog, and a modal stops every scripted call:
 
 | Delacor VI | modal on | replaced by |
 |---|---|---|
@@ -1659,10 +1659,11 @@ Manager (DQMH 7.1.2, LabVIEW 2026, pylabview backend):
 
 ### 9i. Every DQMH tool on the pylabview backend - no NI service, measured 2026-10-13
 
-The user asked for a DQMH demo with NO gRPC, and every `lvai_dqmh_*` tool but the reference takes
-`backend` since. `grpc` is the route described above, unchanged. On `pylabview` the same wrappers
-are COMPOSED by our composer instead of converted by NI's, and run over LabVIEW's ActiveX server
-in its MAIN application instance instead of through `RunVIAsTopLevel`:
+The user asked for a DQMH demo with NO gRPC, and every `lvai_dqmh_*` tool but the reference took a
+`backend` from then on. Since 2026-12-21 the pylabview route is the ONLY one: NI's gRPC service was
+removed, and where the sections above name NI's converter or `RunVIAsTopLevel`, read this. The same
+wrappers are COMPOSED by our composer instead of converted by NI's, and run over LabVIEW's ActiveX
+server in its MAIN application instance instead of through `RunVIAsTopLevel`:
 
 - **Nothing is opened first.** The "open the targets through the project" step of section 9 exists
   because NI's converter resolves a `Call` to a project-library member only while it is LOADED. The
@@ -1674,13 +1675,13 @@ in its MAIN application instance instead of through `RunVIAsTopLevel`:
   lists it from the file although DQMH's source is locked. The template tool's metadata constant
   is read the same way.
 - **The answers are the same shape**: a composed helper's indicators are turned into the flattened
-  XML the gRPC run helper writes, so every check this document describes - dirty members, the
-  catalogue by name, `Scripted?`, the error cluster - reads both routes alike.
+  XML the gRPC run helper wrote, so every check this document describes - dirty members, the
+  catalogue by name, `Scripted?`, the error cluster - reads the same.
 
 Acceptance, raw stdio, `LABVIEW_GRPC_PORT=1` so that a call still reaching NI fails: a Singleton
 module without Do Something and one event of each of the four types, validator `PASS`, 112.7 s
 end to end (`docs/aixml-backends.md`, "Not covered, and not measured"). The `Save changes before
-closing?` watch is the same Win32 watch on both routes; whether it ANSWERED a dialog over ActiveX
+closing?` watch is the same Win32 watch it was on the grpc route; whether it ANSWERED a dialog over ActiveX
 was not recorded in that run.
 
 ## 10. DQMH 7.x - a second scripting layout, both supported (measured 2026-10-30)

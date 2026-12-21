@@ -47,9 +47,26 @@ internal static class LabViewCom
             ? Convert.ToInt32(m.Groups[1].Value, 16) : 0;
 
 
+    /// <summary>
+    /// TEST HOOK: LabVIEW as a unit test answers it, for its own async flow only - the ActiveX half
+    /// of <see cref="AixmlComposer.StandIn"/>. With it set, <see cref="NotReady"/> answers ready,
+    /// <see cref="RunAsync"/> and <see cref="ExecStateAsync"/> call its delegates, and every other
+    /// call that would attach to LabVIEW throws instead of reaching a real one.
+    /// </summary>
+    internal sealed class Stand
+    {
+        /// <summary>(viPath, inputs, names) -> the run.</summary>
+        public Func<string, IReadOnlyList<Input>, IReadOnlyList<string>, RunResult>? Run { get; init; }
+        /// <summary>viPath -> LabVIEW's Execution State (0 broken, 1 idle).</summary>
+        public Func<string, int>? ExecState { get; init; }
+    }
+
+    internal static readonly AsyncLocal<Stand?> StandIn = new();
+
     /// <summary>Why COM must not be used now, or null when a running LabVIEW can be attached.</summary>
     public static string? NotReady()
     {
+        if (StandIn.Value is not null) return null;
         var processes = LabVIEWMcp.Infra.LabViewPresence.Processes();
         try
         {
@@ -75,6 +92,8 @@ internal static class LabViewCom
     public static async Task<T> WithLabViewAsync<T>(Func<object, T> body, int timeoutSeconds,
                                                     CancellationToken ct)
     {
+        if (StandIn.Value is not null)
+            throw new ComException("labviewNotRunning", "The test's LabVIEW stand-in does not answer this call.");
         if (NotReady() is { } why) throw new ComException("labviewNotRunning", why);
 
         // ONE ActiveX OPERATION AT A TIME, process-wide - and across the processes of the command
@@ -293,6 +312,7 @@ internal static class LabViewCom
 
     /// <summary>A VI's Execution State: 0 eBad, 1 eIdle, 2 eRunTopLevel, 3 eRunning.</summary>
     public static Task<int> ExecStateAsync(string viPath, int timeoutSeconds, CancellationToken ct) =>
+        StandIn.Value is { ExecState: { } stand } ? Task.FromResult(stand(viPath)) :
         WithLabViewAsync(app => WithVi(app, viPath, vi => Convert.ToInt32(Get(vi, "ExecState"),
                                                                           CultureInfo.InvariantCulture)),
                          timeoutSeconds, ct);
@@ -400,7 +420,7 @@ internal static class LabViewCom
     public static IReadOnlySet<int> RunningPids()
     {
         var ids = new HashSet<int>();
-        foreach (var p in global::LabVIEWMcp.Grpc.LabViewLocator.RunningInstances())
+        foreach (var p in global::LabVIEWMcp.Infra.LabViewLocator.RunningInstances())
         {
             try { ids.Add(p.Id); }
             catch (InvalidOperationException) { }
@@ -455,6 +475,7 @@ internal static class LabViewCom
                                            int timeoutSeconds, CancellationToken ct,
                                            string? readBackHelper = null,
                                            string? namedSetHelper = null) =>
+        StandIn.Value is { Run: { } stand } ? Task.FromResult(stand(viPath, inputs, names)) :
         WithLabViewAsync(app => WithVi(app, viPath, vi =>
         {
             var state = Convert.ToInt32(Get(vi, "ExecState"), CultureInfo.InvariantCulture);
@@ -901,7 +922,7 @@ internal static class LabViewCom
                     if (!OperatingSystem.IsWindows()) continue;
                     var exe = process.MainModule?.FileName;
                     var folder = Path.GetFileName(Path.GetDirectoryName(exe ?? "") ?? "");
-                    if (!global::LabVIEWMcp.Grpc.LabViewLocator.TryParseRelease(folder, out var release)) continue;
+                    if (!global::LabVIEWMcp.Infra.LabViewLocator.TryParseRelease(folder, out var release)) continue;
                     var bits = !Environment.Is64BitOperatingSystem
                         ? 32
                         : IsWow64Process(process.Handle, out var wow64) ? (wow64 ? 32 : 64) : 0;

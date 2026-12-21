@@ -7,9 +7,8 @@ namespace LabVIEWMcp.Tests.Tools;
 /// <summary>
 /// What <c>lvai_add_to_library</c> refuses, and what it names an item by default.
 ///
-/// EVERY CHECK HERE RUNS BEFORE LABVIEW, which is why every test constructs the tool with
-/// <c>null!</c>: reaching the connection at all would throw, so a passing test is itself the proof
-/// that the guard came first. That matters more here than usual - <c>AddItem</c> runs against a
+/// EVERY CHECK HERE RUNS BEFORE LABVIEW, and each test asserts the refusal the guard answers before
+/// any LabVIEW step. That matters more here than usual - <c>AddItem</c> runs against a
 /// library LabVIEW holds OPEN, and there is no clean undo for a half-added one.
 ///
 /// THE POSITIVE PATHS ARE TESTED THROUGH A REFUSAL, deliberately. The name and type defaults cannot
@@ -67,7 +66,7 @@ public class LibraryToolsTests
     }
 
     private static JsonObject Add(string libraryPath, string itemsJson, string? folder = null) =>
-        (JsonObject)JsonNode.Parse(new LibraryTools(null!)
+        (JsonObject)JsonNode.Parse(new LibraryTools()
             .AddToLibraryAsync(libraryPath, itemsJson, folder)
             .GetAwaiter().GetResult())!;
 
@@ -532,7 +531,7 @@ public class LibraryToolsTests
     [Fact]
     public void ListCallersOnlyAnswersFromTheFilesWithoutLabVIEW()
     {
-        // null! connection: reaching LabVIEW would throw, so an answer proves it was not reached
+        // listCallersOnly answers from the files: no LabVIEW step runs
         var root = CopyRelinkFixture();
         try
         {
@@ -541,7 +540,7 @@ public class LibraryToolsTests
             var library = Path.Combine(root, "L.lvlib");
             File.WriteAllText(library,
                 "<?xml version='1.0' encoding='UTF-8'?>\n<Library LVVersion=\"26008000\"></Library>\n");
-            var answer = (JsonObject)JsonNode.Parse(new LibraryTools(null!)
+            var answer = (JsonObject)JsonNode.Parse(new LibraryTools()
                 .AddToLibraryAsync(library, Items(Path.Combine(root, "A.vi")), projectPath: project,
                                    listCallersOnly: true)
                 .GetAwaiter().GetResult())!;

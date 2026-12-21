@@ -143,7 +143,7 @@ public class ClassMembershipToolsTests
     public void TheToolRefusesBeforeReachingLabview()
     {
         using var tree = new Tree();
-        var answer = new ClassMembershipTools(null!)
+        var answer = new ClassMembershipTools()
             .AddToClassAsync(tree.Class, Paths(tree.Owned), tree.Project).GetAwaiter().GetResult();
 
         Assert.Equal("itemAlreadyOwned", JsonNode.Parse(answer)!["errorKind"]!.GetValue<string>());

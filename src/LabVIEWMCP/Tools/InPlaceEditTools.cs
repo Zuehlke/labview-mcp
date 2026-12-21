@@ -9,7 +9,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -30,7 +29,7 @@ namespace LabVIEWMcp.Tools;
 /// Both helpers save through one error chain, so a refused write leaves the file as it was.
 /// </summary>
 [McpServerToolType]
-internal sealed class InPlaceEditTools(LvaiConnection connection)
+internal sealed class InPlaceEditTools
 {
     internal const string RepresentationHelper = "lvai_set_representation";
     internal const string ReplaceHelper = "lvai_replace_primitive";
@@ -89,7 +88,6 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         [Description("Edit and save even when the VI, or a typedef caller, is NOT EXECUTABLE before the call (default false: refused as brokenBefore)")]
         bool allowBroken = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description("""
             SEVERAL FILES in one call, in place of filePath/controlsJson/constantsJson:
             [{"filePath":"C:\\p\\A.vi","controls":{"Flow":"I32"}},{"filePath":"C:\\p\\B.vi","constants":{"K":"I32"}}].
@@ -99,7 +97,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         string? editsJson = null,
         [Description(RepresentationRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_representation", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (RepresentationRoute(route, out var badRoute) is null) return badRoute!;
             if (editsJson is { Length: > 0 })
@@ -233,7 +231,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
             }
 
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var (helperVi, _, failure) = await helpers.EnsureAsync(RepresentationHelper, timeoutSeconds, ct);
             if (failure is not null) return failure;
 
@@ -257,9 +255,9 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             if (Unmatched(constants, constantLabels, "constantsJson", "block diagram numeric constant") is { } noConstant)
                 return noConstant;
 
-            var execState = new ExecStateTools(connection);
+            var execState = new ExecStateTools();
             var before = isCtl ? null : await execState.ReadAsync(
-                file, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                file, timeoutSeconds, ct: ct);
 
             // A TYPEDEF'S CALLERS are found and read BEFORE the write: a caller that is broken
             // already is refused like a broken target, and each one is compared after its save.
@@ -272,7 +270,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             var callerStates = new List<SavedFileState>();
             foreach (var caller in callers.Where(IsVi))
                 callerStates.Add(new SavedFileState(caller, await execState.ReadAsync(
-                    caller, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct)));
+                    caller, timeoutSeconds, ct: ct)));
             if (BrokenBeforeRefusal([new SavedFileState(file, before), .. callerStates], allowBroken) is { } brokenRefusal)
                 return brokenRefusal;
 
@@ -333,7 +331,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
             }
 
             var after = isCtl || !saved ? null : await execState.ReadAsync(
-                file, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                file, timeoutSeconds, ct: ct);
             var broke = before is { Broken: false } && after is { Broken: true };
             var unloadable = ExecStateReading.StoppedLoading(before, after);
 
@@ -402,7 +400,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
         if (!File.Exists(file)) return (Json.Error("fileNotFound", $"No file at '{file}'.", new { filePath = file }), null, null);
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(file, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
@@ -410,7 +408,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "set-representation", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
@@ -685,10 +683,9 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         [Description("Edit and save the VI even when it is NOT EXECUTABLE before the call (default false: refused as brokenBefore)")]
         bool allowBroken = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(ReplaceRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_replace_primitive", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (RepresentationRoute(route, out var badRoute) is null) return badRoute!;
             if (Target(viPath, [".vi", ".vit", ".vim"]) is { } bad) return bad;
@@ -718,7 +715,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                 fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
             }
 
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var (helperVi, _, failure) = await helpers.EnsureAsync(ReplaceHelper, timeoutSeconds, ct);
             if (failure is not null) return failure;
 
@@ -765,8 +762,8 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                                "`left`/`top` are each node's position on its diagram (lvai_render_diagrams shows it).",
                 });
 
-            var before = await new ExecStateTools(connection).ReadAsync(
-                vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            var before = await new ExecStateTools().ReadAsync(
+                vi, timeoutSeconds, ct: ct);
             if (BrokenBeforeRefusal([new SavedFileState(vi, before)], allowBroken) is { } brokenRefusal)
                 return brokenRefusal;
             var backup = Backup(vi);
@@ -800,8 +797,8 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
                            && after.Matches.Count == found.Matches.Count - indices!.Count
                            && toAfter == toBefore + indices.Count;
 
-            var state = saved ? await new ExecStateTools(connection).ReadAsync(
-                vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct) : null;
+            var state = saved ? await new ExecStateTools().ReadAsync(
+                vi, timeoutSeconds, ct: ct) : null;
             var broke = before is { Broken: false } && state is { Broken: true };
             var unloadable = ExecStateReading.StoppedLoading(before, state);
 
@@ -907,7 +904,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
     {
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(vi, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
@@ -915,7 +912,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "replace-primitive", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
@@ -1200,7 +1197,7 @@ internal sealed class InPlaceEditTools(LvaiConnection connection)
         var target = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "inplace",
                                   Path.GetFileNameWithoutExtension(file) + ".xml");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(
             file, target, returnContent: true, maxContentChars: 0, timeoutSeconds, refresh: true, ct: ct);
         try
         {

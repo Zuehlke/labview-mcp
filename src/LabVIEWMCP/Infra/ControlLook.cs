@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Tools;
 
 namespace LabVIEWMcp.Infra;
@@ -23,11 +22,11 @@ namespace LabVIEWMcp.Infra;
 ///
 /// Two ways to ask: a <c>ctl="…"</c> attribute on a Control or Indicator (any custom control; a
 /// path, absolute or relative to the LabVIEW installation), stripped before the document reaches
-/// either backend - NI's schema is closed - and <c>controlStyle</c>, which maps each terminal by type
+/// the composer - and <c>controlStyle</c>, which maps each terminal by type
 /// and direction to a control of a PALETTE: Fuse or Silver by role (<see cref="RoleCtl"/>), any folder
 /// of .ctl files by what its files hold (<see cref="PickFromCatalogue"/>). On pylabview the composer
 /// BUILDS such a control from the .ctl's own object since 2026-12-18 (issue #259: a Replace kept the
-/// classic control's colours, sizes and layout); the Replace below is the fallback and grpc's route.
+/// classic control's colours, sizes and layout); the Replace below is the fallback.
 /// </summary>
 internal static class ControlLook
 {
@@ -45,7 +44,7 @@ internal static class ControlLook
         type and object, and the best one per terminal is taken. "modern"/"default": LabVIEW's
         default controls (as omitted). lvai_generate_vi on pylabview BUILDS each control from its .ctl's own object,
         as a palette drop builds it (no classic colours, sizes or layout carried over; step
-        `customControlsComposed`); what cannot be built so, and every control on grpc, is composed
+        `customControlsComposed`); what cannot be built so is composed
         plain and REPLACED from its .ctl (step `controlLook`). A single control takes
         ctl="<path to .ctl>" in the AIXML instead; an explicit ctl wins over the style.
         """;
@@ -408,12 +407,12 @@ internal static class ControlLook
     /// colours its .ctl carries and the VI did not are in the saved panel (`lookColoursArrived`).
     /// Compiled code a save brought in is stripped again. Never throws for a LabVIEW refusal.
     /// </summary>
-    internal static async Task<JsonObject> RunAsync(LvaiConnection connection, string viPath, string backend,
+    internal static async Task<JsonObject> RunAsync(string viPath,
                                                     IReadOnlyList<Replacement> replacements,
                                                     int timeoutSeconds, CancellationToken ct)
     {
         var full = Path.GetFullPath(viPath);
-        var step = new JsonObject { ["step"] = "controlLook", ["backend"] = backend };
+        var step = new JsonObject { ["step"] = "controlLook", ["backend"] = AixmlBackend.PyLabview };
         if (replacements.Count == 0)
         {
             step["ok"] = true;
@@ -450,11 +449,11 @@ internal static class ControlLook
         {
             var entry = new JsonObject { [r.IsConstant ? "constant" : "control"] = r.Label, ["ctl"] = r.Ctl, ["origin"] = r.Origin };
             if (r.ArrayElement) entry["arrayElement"] = true;
-            var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+            var run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
                 r.IsConstant ? constantHelperVi! : r.ArrayElement ? arrayHelperVi! : helperVi, (r.IsConstant
                     ? new JsonObject { ["vi path"] = full, ["constant label"] = r.Label, ["ctl path"] = r.Ctl }
                     : new JsonObject { ["vi path"] = full, ["control name"] = r.Label, ["ctl path"] = r.Ctl })
-                .ToJsonString(), timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;
+                .ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             var error = CarayaRunTools.ErrorOut(run?["values"] as JsonObject);
             // a label no constant carries: 'constant found' is empty, whatever error Replace on the
             // null reference answered
@@ -549,7 +548,7 @@ internal static class ControlLook
         if (typesBefore is null || typesAfter is null)
             step["typesNotRead"] = "The pylabview reader could not read the VI, so `typeKept` was not measured.";
         if (!compiledBefore && BulkTools.ContainsCompiledCode(full))
-            step["compiledCodeStripped"] = await new DiagramCleanup(connection).StripCompiledAsync(full, timeoutSeconds, ct);
+            step["compiledCodeStripped"] = await new DiagramCleanup().StripCompiledAsync(full, timeoutSeconds, ct);
 
         var problems = new List<string>();
         if (failed > 0)

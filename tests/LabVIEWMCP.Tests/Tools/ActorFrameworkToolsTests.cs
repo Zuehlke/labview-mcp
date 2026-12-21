@@ -12,7 +12,7 @@ namespace LabVIEWMcp.Tests.Tools;
 /// half-built class that cannot simply be re-run over - <c>Copy Class.vi</c> does not overwrite and
 /// LabVIEW answers 1357 for a path it already holds. So the cheap questions - is this really an
 /// actor, is that really one of its methods, is there already a class at the destination - are
-/// answered from the files first, with the connection still unused (<c>null!</c> below proves it).
+/// answered from the files first, before any LabVIEW step.
 ///
 /// THE DEFAULT NAME AND FOLDER ARE TESTED THROUGH A REFUSAL, deliberately. `messageClassExists`
 /// reports the path it was about to write, so asserting on that path pins BOTH defaults -
@@ -82,7 +82,7 @@ public class ActorFrameworkToolsTests
 
     private static JsonObject Create(Tree tree, string method,
                                      string? className = null, string? directory = null) =>
-        (JsonObject)JsonNode.Parse(new ActorFrameworkTools(null!)
+        (JsonObject)JsonNode.Parse(new ActorFrameworkTools()
             .CreateMessageClassAsync(tree.ActorClassPath, method, className, directory)
             .GetAwaiter().GetResult())!;
 
@@ -192,7 +192,7 @@ public class ActorFrameworkToolsTests
         var answer = Create(tree, "Increment");
 
         // The message's Do.vi sits outside the actor's scope, so only a public method is callable
-        // from it - and the connection is null!, so this proves nothing reached LabVIEW.
+        // from it - refused from the files, before anything reaches LabVIEW.
         Assert.Equal("methodNotPublic", Kind(answer));
         Assert.Contains(named, answer["detail"]!["scope"]!.GetValue<string>());
     }

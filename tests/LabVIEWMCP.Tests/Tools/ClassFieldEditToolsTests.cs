@@ -51,7 +51,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         if (!Ready()) return;
         var (lvclass, project) = Copy();
 
-        var answer = JsonNode.Parse(await new ClassFieldEditTools(null!).RemoveClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldEditTools().RemoveClassFieldAsync(
             lvclass, fields: "Gain", projectPath: project))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -88,7 +88,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         var (lvclass, project) = Copy();
         var before = File.ReadAllBytes(lvclass);
 
-        var answer = JsonNode.Parse(await new ClassFieldEditTools(null!).RemoveClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldEditTools().RemoveClassFieldAsync(
             lvclass, fields: "Gain", projectPath: project, removeAccessors: false))!;
 
         Assert.Equal("fieldInUse", answer["errorKind"]?.GetValue<string>());
@@ -140,7 +140,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
             File.Copy(f, to);
         }
         var lvclass = Path.Combine(_dir, "Message", "Message.lvclass");
-        var answer = JsonNode.Parse(await new ClassFieldEditTools(null!).RemoveClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldEditTools().RemoveClassFieldAsync(
             lvclass, fields: "Tag", projectPath: Path.Combine(_dir, "InLib.lvproj"), route: "file"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
@@ -156,7 +156,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         var (lvclass, project) = CopyDynCaller();
         var before = File.ReadAllBytes(lvclass);
 
-        var answer = JsonNode.Parse(await new ClassFieldEditTools(null!).RemoveClassFieldAsync(
+        var answer = JsonNode.Parse(await new ClassFieldEditTools().RemoveClassFieldAsync(
             lvclass, fields: "Mode", projectPath: project))!;
 
         Assert.Equal("hasCallers", answer["errorKind"]?.GetValue<string>());
@@ -169,7 +169,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
     public async Task Unknown_and_taken_names_are_refused_by_the_rename()
     {
         var (lvclass, project) = Copy();
-        var tools = new ClassFieldEditTools(null!);
+        var tools = new ClassFieldEditTools();
 
         var unknown = JsonNode.Parse(await tools.RenameClassFieldAsync(lvclass, "Nope", "Other", project))!;
         Assert.Equal("fieldNotFound", unknown["errorKind"]?.GetValue<string>());
@@ -248,7 +248,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
         var before = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "remove-from-library", "before");
         var library = Path.Combine(before, "Lib", "Lib.lvlib");
         var vi = Path.Combine(Fixtures, "Pump", "Read Rate.vi");
-        var answer = JsonNode.Parse(await new LibraryTools(null!).RemoveFromLibraryAsync(library,
+        var answer = JsonNode.Parse(await new LibraryTools().RemoveFromLibraryAsync(library,
             Path.Combine(Fixtures, "Pump", "Pump.lvclass") + "\n" + vi, Path.Combine(before, "P.lvproj")))!;
         Assert.Equal("badArguments", answer["errorKind"]?.GetValue<string>());
         Assert.Contains("call of their own", answer["error"]!.GetValue<string>());
@@ -258,7 +258,7 @@ public sealed class ClassFieldEditToolsTests : IDisposable
     public async Task Resave_callers_refuses_a_file_it_cannot_take_and_answers_nothing_to_do_without_callers()
     {
         var (lvclass, project) = Copy();
-        var tools = new ResaveCallersTools(null!);
+        var tools = new ResaveCallersTools();
         var wrong = JsonNode.Parse(await tools.ResaveCallersAsync(lvclass, project))!;
         Assert.Equal("badArguments", wrong["errorKind"]?.GetValue<string>());
 

@@ -13,7 +13,7 @@ calls.json is a list. Each entry is one call, or {"parallel": [...]} to send sev
 reading any answer (how the exec-state/run race of docs/error-list.md 6e was reproduced):
 
     [
-      {"label": "status", "name": "lvai_status", "arguments": {}},
+      {"label": "status", "name": "pylv_status", "arguments": {}},
       {"parallel": [
         {"name": "lvai_exec_state", "arguments": {"viPath": "C:\\\\x\\\\A.vi"}},
         {"name": "lvai_run_vi_and_read_values", "arguments": {"viPath": "C:\\\\x\\\\A.vi"}}]}
@@ -23,7 +23,7 @@ THE PRIVATE TEMP. With a third argument the exe runs with TMP/TEMP set to that f
 cache path goes through Path.GetTempPath(), so a branch's helper VIs then never overwrite the
 installed plugin's in %TEMP%\\LabVIEWMCP. Two consequences, both measured: a LabVIEW STARTED
 by that exe inherits the private TEMP (restart it from a normal shell afterwards), and
-lvai_status reads LabVIEW's crash logs from TEMP, so it finds none there - run status calls
+pylv_status reads LabVIEW's crash logs from TEMP, so it finds none there - run status calls
 without the third argument.
 
 Write calls.json with an editor or a file-writing tool, never through a shell heredoc: the

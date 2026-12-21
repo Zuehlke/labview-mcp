@@ -2,9 +2,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -62,7 +60,7 @@ namespace LabVIEWMcp.Tools;
 /// tell two boolean constants apart.
 /// </summary>
 [McpServerToolType]
-internal sealed class TypedefTools(LvaiConnection connection)
+internal sealed class TypedefTools
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvbd_bind_constant.xml";
@@ -124,7 +122,6 @@ internal sealed class TypedefTools(LvaiConnection connection)
             """)]
         bool removeBadWires = true,
         [Description(BindRouteDescription)] string? route = null,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description("""
             The .lvproj that lists the VI. Used only on LabVIEW's route, which needs it OPEN and
             ACTIVE: the call opens it and closes it again if it opened it (`projectLeftOpen`).
@@ -133,7 +130,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             """)]
         string? projectPath = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_bind_typedef_constants", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
@@ -173,7 +170,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -200,7 +197,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             if (projectPath is { Length: > 0 })
             {
                 (var active, openStep) = await TypedefCreateTools.EnsureProjectActiveAsync(
-                    connection, Path.GetFullPath(projectPath), timeoutSeconds, ct);
+                    Path.GetFullPath(projectPath), timeoutSeconds, ct);
                 if (!active)
                     return Json.Error("projectDidNotBecomeActive",
                         "The project did not become active, and {LV.Constant} Replace is a SILENT no-op " +
@@ -247,7 +244,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 // generate calls issued together were measured at 559 ms against 543 ms sequentially -
                 // so there is nothing to win by fanning out, and each run saves the VI, which makes
                 // overlapping them actively unsafe.
-                var runner = new RunTools(connection);
+                var runner = new RunTools();
                 var answers = new List<string>(wanted.Length);
                 for (var i = 0; i < wanted.Length; i++)
                 {
@@ -260,8 +257,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                     }.ToJsonString();
 
                     answers.Add(await runner.RunViAndReadValuesAsync(
-                        helperVi, inputs, includeRawXml: false, helperViPath: null,
-                        helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+                        helperVi, inputs, timeoutSeconds, ct: ct));
                 }
 
                 // THE VERDICT IS A SWEEP, not the helper's own reading. The helper matches the subVI by
@@ -271,7 +267,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 // covers every node and is the only honest proof.
                 // THE CLEANUP RUNS BEFORE THE SWEEP, so the sweep reads the diagram as it is left.
                 var cleanup = removeBadWires
-                    ? await new BadWireCleanup(connection).RunAsync(viPath, timeoutSeconds, ct)
+                    ? await new BadWireCleanup().RunAsync(viPath, timeoutSeconds, ct)
                     : BadWireCleanup.Skipped("removeBadWires was false.");
 
                 var after = await CoercedTerminalsAsync(viPath, timeoutSeconds, ct: ct);
@@ -292,7 +288,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             finally
             {
                 if (openedHere)
-                    await new CloseTools(connection).CloseActiveProjectAsync(
+                    await new CloseTools().CloseActiveProjectAsync(
                         projectPath: Path.GetFullPath(projectPath!), timeoutSeconds: timeoutSeconds, ct: ct);
             }
         }));
@@ -315,7 +311,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             return (null, "fileKind", $"the file route edits .vi and .vit files, not {Path.GetExtension(file)}");
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(file, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
@@ -323,7 +319,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-constants", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
@@ -687,7 +683,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct) is not null)
                 return null;
 
-            var runner = new RunTools(connection);
+            var runner = new RunTools();
             var full = Path.GetFullPath(viPath);
 
             async Task<JsonObject?> Run(int nodeIndex)
@@ -696,9 +692,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 for (var attempt = 0; attempt < SweepAttempts; attempt++)
                 {
                     values = ValuesOf(await runner.RunViAndReadValuesAsync(
-                        helperVi, Inputs(full, nodeIndex),
-                        includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                        regenerateHelper: false, timeoutSeconds, ct: ct));
+                        helperVi, Inputs(full, nodeIndex), timeoutSeconds, ct: ct));
                     if (SweepRunRead(values, nodeIndex)) break;
                 }
                 return values;
@@ -737,9 +731,6 @@ internal sealed class TypedefTools(LvaiConnection connection)
         }
     }
 
-    /// <summary>Name of the pane-typedef probe's AIXML source inside the scripts folder.</summary>
-    internal const string PaneHelperAixmlFileName = "lvbd_pane_typedefs.xml";
-
     /// <summary>
     /// Which of a VI's front panel controls are typedef instances, as control name -> `.ctl` path.
     /// Only typedef-carrying controls appear; a plain control is simply absent.
@@ -753,53 +744,14 @@ internal sealed class TypedefTools(LvaiConnection connection)
     /// no LabVIEW is needed. Measured against this method's VI Server helper on eight VIs (af
     /// branch test, housekeeping fixtures): the same controls with the same paths, except a CLASS
     /// terminal, which the helper reports as `X.lvclass\X.ctl` (its private data) and the file does
-    /// not - the placeholder removed those again anyway. The helper route stays for grpc.
+    /// not - the placeholder removed those again anyway.
     /// Until that day this comment said the export could not name the `.ctl`, which was NI's
     /// export only.
     /// </summary>
     internal async Task<IReadOnlyDictionary<string, string>?> PaneTypedefsAsync(
         string viPath, int timeoutSeconds, CancellationToken ct)
     {
-        if (BackendRoute.OnPyLabview) return await PaneTypedefsFromFileAsync(viPath, timeoutSeconds, ct);
-        try
-        {
-            if (StatusTools.ScriptsDirectory() is not { } scripts) return null;
-            var aixml = Path.Combine(scripts, PaneHelperAixmlFileName);
-            if (!File.Exists(aixml)) return null;
-
-            var helperVi = Path.Combine(
-                AixmlBackend.HelperFolder(), "lvbd_pane_typedefs.vi");
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
-
-            if (!File.Exists(helperVi) &&
-                await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct) is not null)
-                return null;
-
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi,
-                new JsonObject { ["vi path"] = Path.GetFullPath(viPath) }.ToJsonString(),
-                includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
-
-            var values = ValuesOf(answer);
-            if (values is null) return null;
-
-            var names = StringArray(values, "control names");
-            var flags = BoolArray(values, "is typedef");
-            var paths = StringArray(values, "typedef paths");
-            if (names.Count == 0) return null;
-
-            var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (var i = 0; i < names.Count; i++)
-                if (i < flags.Count && flags[i] && names[i].Length > 0)
-                    map[names[i]] = i < paths.Count ? paths[i] : "";
-            return map;
-        }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            return null;
-        }
+        return await PaneTypedefsFromFileAsync(viPath, timeoutSeconds, ct);
     }
 
     /// <summary>The pylabview route of <see cref="PaneTypedefsAsync"/>: the reader's export, no LabVIEW.</summary>
@@ -811,9 +763,9 @@ internal sealed class TypedefTools(LvaiConnection connection)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+            var answer = await new AixmlTools().ConvertViToAixmlAsync(
                 Path.GetFullPath(viPath), target, returnContent: true, maxContentChars: 0,
-                timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
+                timeoutSeconds, ct: ct);
             return (JsonNode.Parse(answer) as JsonObject)?["xml"]?.GetValue<string>() is { Length: > 0 } xml
                 ? PaneTypedefsFromExport(xml)
                 : null;
@@ -880,10 +832,9 @@ internal sealed class TypedefTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(DotsRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_coercion_dots", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
@@ -906,7 +857,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var aixml = helperAixmlPath ?? DefaultDotsHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {DotsHelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -923,7 +874,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 helperGenerated = true;
             }
 
-            var runner = new RunTools(connection);
+            var runner = new RunTools();
             var full = Path.GetFullPath(viPath);
 
             var retriedRuns = 0;
@@ -933,9 +884,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 for (var attempt = 0; attempt < SweepAttempts; attempt++)
                 {
                     answer = await runner.RunViAndReadValuesAsync(
-                        helperVi, Inputs(full, nodeIndex),
-                        includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                        regenerateHelper: false, timeoutSeconds, ct: ct);
+                        helperVi, Inputs(full, nodeIndex), timeoutSeconds, ct: ct);
                     if (SweepRunRead(ValuesOf(answer), nodeIndex)) break;
                     if (attempt < SweepAttempts - 1) retriedRuns++;
                 }
@@ -1022,7 +971,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             return (null, "readerMissing", why);
 
         // a VI LabVIEW holds with UNSAVED changes is drawn from memory, not from the file
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(DiagramLayoutTools.MemoryCheckSeconds, ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(DiagramLayoutTools.MemoryCheckSeconds, ct);
         if (memory.Held.TryGetValue(full, out var where) && where.Modified)
             return (null, "viModifiedInMemory",
                 $"LabVIEW holds '{full}' with UNSAVED changes ({where.Context} instance): its dots are in memory, not in the file.");
@@ -1620,16 +1569,13 @@ internal sealed class TypedefTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         [Description(PaneBindRouteDescription)] string? route = null,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
             Task<string> Bind() => BindPaneCoreAsync(viPath, lvclassPath, bindingsJson, projectPath, helperViPath,
                                                      helperAixmlPath, regenerateHelper, timeoutSeconds, route, ct);
-            // No second run through NI's service when the saved pane does not show the binding: the
-            // fork this came from retried there, behind a probe of the service that this repository
-            // removed (#158), and gRPC is being phased out. `verified` false is the answer.
-            return await BackendRoute.WithBackendAsync(backend, "lvai_bind_pane_typedef", Bind);
+            // No second run when the saved pane does not show the binding: `verified` false is the answer.
+            return await BackendRoute.WithBackendAsync(Bind);
         });
 
     private async Task<string> BindPaneCoreAsync(
@@ -1720,9 +1666,8 @@ internal sealed class TypedefTools(LvaiConnection connection)
 
         if (projectPath is { Length: > 0 })
         {
-            var opened = await new ActionTools(connection).OpenFileAsync(
-                viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                projectName: Path.GetFileName(projectPath),
+            var opened = await new ActionTools().OpenFileAsync(
+                viPath: null, projectPath: Path.GetFullPath(projectPath),
                 checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject
             {
@@ -1747,10 +1692,9 @@ internal sealed class TypedefTools(LvaiConnection connection)
         if (!plain) inputValues["class path"] = Path.GetFullPath(lvclassPath!);
         var inputs = inputValues.ToJsonString();
 
-        var runner = new RunTools(connection);
+        var runner = new RunTools();
         var answer = await runner.RunViAndReadValuesAsync(
-            helperVi, inputs, includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            helperVi, inputs, timeoutSeconds, ct: ct);
         steps.Add(new JsonObject { ["step"] = "bind", ["answer"] = Parse(answer) });
 
         // A FIRST OPEN READS EVERY CONTROL NAME AS EMPTY, measured twice on one fixture. One
@@ -1761,8 +1705,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
         {
             retried = true;
             answer = await runner.RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "bindRetry", ["answer"] = Parse(answer) });
         }
 
@@ -1802,7 +1745,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             return (Json.Error("badArguments", $"No .ctl at '{gone.CtlPath}' for terminal '{gone.Terminal}'."), null, null);
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(file, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
@@ -1810,7 +1753,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bind-pane", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(file, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
@@ -2042,9 +1985,8 @@ internal sealed class TypedefTools(LvaiConnection connection)
         string? helperAixmlPath = null,
         [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_resave_ctl", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(ctlPath)) return Json.Error("badArguments", $"No file at '{ctlPath}'.");
             if (Path.GetExtension(ctlPath) is not ".ctl")
@@ -2082,7 +2024,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
             if (projectPath is { Length: > 0 })
             {
                 var (active, openStep) = await TypedefCreateTools.EnsureProjectActiveAsync(
-                    connection, Path.GetFullPath(projectPath), timeoutSeconds, ct);
+                    Path.GetFullPath(projectPath), timeoutSeconds, ct);
                 openedHere = active && openStep["alreadyActive"] is null;
                 steps.Add(openStep);
             }
@@ -2090,11 +2032,9 @@ internal sealed class TypedefTools(LvaiConnection connection)
             var before = await DescribeCtlOnDiskAsync(ctlPath, timeoutSeconds, ct);
             var bytesBefore = File.Info(ctlPath).Length;
 
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
+            var answer = await new RunTools().RunViAndReadValuesAsync(
                 helperVi,
-                new JsonObject { ["ctl path"] = Path.GetFullPath(ctlPath) }.ToJsonString(),
-                includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+                new JsonObject { ["ctl path"] = Path.GetFullPath(ctlPath) }.ToJsonString(), timeoutSeconds, ct: ct);
             var resaveAnswer = Parse(answer);
             steps.Add(new JsonObject { ["step"] = "resave", ["answer"] = resaveAnswer });
             // The helper's own error out decides as much as the file does: a file that already
@@ -2108,7 +2048,7 @@ internal sealed class TypedefTools(LvaiConnection connection)
                 steps.Add(new JsonObject
                 {
                     ["step"] = "closeProject",
-                    ["answer"] = Parse(await new CloseTools(connection).CloseActiveProjectAsync(
+                    ["answer"] = Parse(await new CloseTools().CloseActiveProjectAsync(
                         projectPath: Path.GetFullPath(projectPath!), timeoutSeconds: timeoutSeconds,
                         ct: ct)),
                 });
@@ -2328,60 +2268,14 @@ internal sealed class TypedefTools(LvaiConnection connection)
         value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
-    /// Validate then generate the helper VI. Returns null on success, or a ready-made error
-    /// payload. Mirrors <see cref="CloseTools"/>, including the Error 1051 advice: a failed
-    /// generation leaves the name occupied for the rest of the LabVIEW session.
+    /// The helper VI COMPOSED from <paramref name="aixml"/> into <paramref name="helperVi"/>.
+    /// Returns null on success, or a ready-made error payload.
     /// </summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        // ON PYLABVIEW the helper is COMPOSED, into the path the caller chose - which
-        // AixmlBackend.HelperFolder() already puts in helpers-pylabview on that route
-        if (BackendRoute.OnPyLabview)
-            return await BackendRoute.ConvertAsync(connection, aixml, helperVi, timeoutSeconds, ct)
-                is { } refused
-                ? Json.Error("helperNotComposable", refused, new { aiXmlPath = Path.GetFullPath(aixml) })
-                : null;
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = helperVi,
-                errorCode = generation.ErrorCode,
-                viExistsNow = File.Exists(helperVi),
-                hint = generation.ErrorCode switch
-                {
-                    1051 => "Error 1051 means a LabVIEW file of that NAME is already in memory - " +
-                            "and it is the destination FILENAME that is occupied, not the AIXML's " +
-                            "_name attribute: changing _name alone was measured to leave the same " +
-                            "error. Pass a different helperViPath, or restart LabVIEW.",
-                    7 => "Error 7 is LabVIEW refusing to save into " +
-                         $"'{Path.GetDirectoryName(helperVi)}'. That has been measured under " +
-                         "%LOCALAPPDATA%; pass helperViPath somewhere under %TEMP% instead.",
-                    _ => null,
-                },
-            });
-    }
+    private static async Task<string?> GenerateHelperAsync(
+        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct) =>
+        await BackendRoute.ConvertAsync(aixml, helperVi, timeoutSeconds, ct) is { } refused
+            ? Json.Error("helperNotComposable", refused, new { aiXmlPath = Path.GetFullPath(aixml) })
+            : null;
 
     private static string? DefaultHelperAixmlPath() =>
         StatusTools.ScriptsDirectory() is { } scripts

@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -11,13 +10,12 @@ namespace LabVIEWMcp.Tests.Tools;
 /// The findings of the fourth agent-driven ATM cold build, 2026-09-25, offline: a nested element
 /// whose uid_parent contradicts its nesting, parallel cases sharing a fixture, setup calls for a
 /// class method's test, a line break through lvai_set_constant, duplicate suite names, symbolic
-/// uids in LabVIEW's reserved range, and a route field that contradicted its own note. The live
+/// uids in LabVIEW's reserved range. The route field that contradicted its own note was NI's
+/// converter's, and its tests went with NI's gRPC service (2026-12-21). The live
 /// halves are in docs/cold-build-atm-agents-4.md.
 /// </summary>
 public sealed class AtmAgents4FindingsTests
 {
-    public AtmAgents4FindingsTests() => FakeGrpcBackend.Use();
-
     private const string Err = "cluster{bool.status,int32.code,string.source}";
 
     // ------------------------------------------------------------------ 2. nesting beats uid_parent
@@ -180,26 +178,6 @@ public sealed class AtmAgents4FindingsTests
         Assert.Equal(@"[a\2Cb,c]", ConstantTools.Unescape(@"[a\2Cb,c]"));
     }
 
-    [Fact]
-    public void TheTypedHelperDecodesBeforeTheCaseStructureSeesTheValue()
-    {
-        var helper = XElement.Parse(File.ReadAllText(Path.Combine(RepoTree.Root, "scripts", RunTools.HelperAixmlFileName)));
-        var replaces = helper.Descendants("Node").Where(n => (string?)n.Attribute("_name") == "Search and Replace String").ToList();
-        Assert.Equal(2, replaces.Count);
-
-        var caseValue = helper.Descendants("Structure").Single(s => (string?)s.Attribute("_name") == "Case Structure")
-            .Elements("Tunnel").Single(t => (string?)t.Attribute("_id") == "In3");
-        Assert.Equal($"value:{replaces[1].Attribute("uid")!.Value}.result string", (string?)caseValue.Attribute("inputs"));
-        Assert.Equal("\\1E", (string?)helper.Descendants("Constant").Single(c => (string?)c.Attribute("_name") == RunTools.LineBreakMarker).Attribute("value"));
-    }
-
-    [Fact]
-    public void EncodingIsReversibleForLfAndCrlf()
-    {
-        Assert.Equal("a\u001Eb\u001D\u001Ec", RunTools.Encode("a\nb\r\nc"));
-        Assert.Equal("plain", RunTools.Encode("plain"));
-    }
-
     // ------------------------------------------------------------------ 6. suite name = test VI name
 
     [Fact]
@@ -249,35 +227,5 @@ public sealed class AtmAgents4FindingsTests
             """);
         try { Assert.Equal(5001, SymbolicUids.Prepare(path).Map["b"]); }
         finally { File.Delete(path); }
-    }
-
-    // ------------------------------------------------------------------ 8. the route key says what happened
-
-    [Theory]
-    [InlineData(53, "Error 53 occurred at LV AI Core.lvlibp:VI generator.vi", false)]
-    [InlineData(1, "Error 1 occurred at LV AI Core.lvlibp:VI generator.vi", true)]
-    [InlineData(1051, "Error 1051 occurred at Invoke Node ... Save:Instrument", true)]
-    [InlineData(7, "Error 7 somewhere else", null)]
-    public void AFailedConversionSaysWhetherTheTargetsResolved(int code, string message, bool? resolved) =>
-        Assert.Equal(resolved, BulkTools.Resolution(code, message));
-
-    [Fact]
-    public async Task ANotLoadedAnswerListsTheTargetsAsNotResolved()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ErrorCodeByMethod["ValidateAIXML"] = 1;
-        server.Service.ErrorCodeByMethod["ConvertAIXMLToVI"] = 53;
-        server.Service.ErrorMessage =
-            "Error 53 occurred at LV AI Core.lvlibp:VI generator.vi\r\n\r\nPossible reason(s):\n\r\n" +
-            "LabVIEW: (Hex 0x35) Manager call not supported.\nErrors:\nUnsupported SubVI: Local.vi\r\n";
-        var aixml = server.TempPath("in.xml");
-        File.WriteAllText(aixml,
-            """<VI _name="Caller.vi" description="d"><FreeLabel comment="c" uid="4200" uid_parent="root"/></VI>""");
-
-        var result = await new BulkTools(server.Connection).GenerateViAsync(aixml, server.TempPath("Out.vi"));
-
-        var route = Res.Obj(result)["loadedSubVIs"]!.AsObject();
-        Assert.Equal("Local.vi", route["notResolvedAtConversion"]![0]!.GetValue<string>());
-        Assert.False(route.ContainsKey("resolvedAtConversion"));
     }
 }

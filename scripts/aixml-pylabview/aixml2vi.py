@@ -6145,8 +6145,8 @@ class Composer:
         the guard holds is what no adaptation may change, measured on NI's build of it:
           - a terminal the donor types as a QUEUE, NOTIFIER or USER EVENT refnum stays exactly
             that kind of refnum - an element type may change inside it, its kind may not. A
-            breach is REFUSED by name: a refusal costs a fallback to the grpc backend, a crash
-            costs LabVIEW and whatever else was open in it.
+            breach is REFUSED by name: a refusal costs this one document, a crash costs LabVIEW
+            and whatever else was open in it.
           - an ERROR OUTPUT stays an error cluster. A breach is only REPORTED: Close Reference on
             an array came out with an array `error out` (four cached NI exports), and LabVIEW
             loaded that VI executable anyway - it re-derives the type - so refusing it would turn
@@ -6160,8 +6160,9 @@ class Composer:
                     raise Unsupported(
                         "type guard: %s %s `%s` would be written as %s where the primitive carries a %s "
                         "refnum - refused, because LabVIEW dies loading such a VI ('I expected a "
-                        "container refnum here!'). Convert this document with backend grpc."
-                        % (name, el.get("uid"), tname, self._type_kind(n), d.get("RefType")))
+                        "container refnum here!'). Wire this terminal from a %s refnum of that kind."
+                        % (name, el.get("uid"), tname, self._type_kind(n), d.get("RefType"),
+                           d.get("RefType")))
             out = int(t.find("dco").findtext("objFlags") or 0) & 1
             if out and canon[j].startswith(b"error terminal") and d.get("Type") == "Cluster" \
                     and n.get("Type") != "Cluster":
@@ -15161,8 +15162,7 @@ class Composer:
                     # 2026-11-01 on a <Tunnel>); this said "not composable yet" until then, which
                     # an agent of the pump-station cold build read as a composer gap
                     raise Unsupported("net %r ends at a %s that has no uid - every element carrying "
-                                      "inputs or outputs needs uid and uid_parent (NI's converter "
-                                      "refuses it too, Error -2628)" % (net, missing[0][1]))
+                                      "inputs or outputs needs a uid" % (net, missing[0][1]))
                 raise Unsupported("net %r ends at %s %s of %s, which is not composable yet"
                                   % (net, missing[0][1], missing[0][0],
                                      (el0.get("_name") or el0.tag) if el0 is not None else "an element"))

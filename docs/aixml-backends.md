@@ -1,17 +1,60 @@
-# AIXML backends — NI's gRPC service or our pylabview composer
+# AIXML: the pylabview composer and reader, and what NI's service used to do
 
-Since 2026-10-10 the AIXML tools, and the two that RUN a VI, can do their work through either of
-two routes, and both stay in the tree side by side — the user's request was to be able to choose,
-not to replace one with the other.
+Every AIXML tool - generate, validate, convert in both directions, the terminal and pane reads,
+and the tools that RUN a VI - works through ONE route: our pylabview composer (`aixml2vi.py`) and
+reader (`vi2aixml.py`) from `scripts/aixml-pylabview`, run by the bundled interpreter, and
+LabVIEW's ActiveX server for what only a running LabVIEW can answer. NI's gRPC service inside
+LabVIEW's AI add-on ("Nigel") was a second route from 2026-10-10 and the default until 2026-11-05;
+it was removed from the server on 2026-12-21 (`docs/grpc-removal-plan.md`). What it did, how the
+server chose between the two, and the measurements that compared them are kept in the last
+section, "History: NI's gRPC service".
 
-| backend | what does the work | needs |
+## Current state (since 2026-12-21)
+
+| what | done by | needs |
 |---|---|---|
-| `grpc` (default) | NI's `ValidateAIXML`, `ConvertAIXMLToVI`, `ConvertVIToAIXML`, and helper VIs run by `RunVIAsTopLevel` | LabVIEW with its AI assistant (Nigel) running |
-| `pylabview` | FILES: `aixml2vi.py` / `vi2aixml.py` from `scripts/aixml-pylabview`, run by the bundled interpreter. A RUNNING LabVIEW, where a question needs one: LabVIEW's **ActiveX** server | the pylabview bundle, the composer and its parts — **no NI service**; LabVIEW only for executability, runs and renders |
+| write a VI from AIXML; validate (a scratch compose) | the composer | the pylabview bundle and the parts - no LabVIEW |
+| read a VI to AIXML; terminals; connector pane | the reader, `pylv-conpane.py`, from the FILE | no LabVIEW |
+| executability, a run, a render, the VI Server helpers | LabVIEW's **ActiveX** server (helpers composed, then run) | a RUNNING LabVIEW - it is attached to, never started |
+
+- **Every call runs on pylabview.** No tool takes a `backend` argument any more. The answers keep
+  their `backend` and `backendSource` fields, always `pylabview` / `default`
+  (`AixmlBackend.Named`), so a client reading them is not broken.
+- **Which LabVIEW, and with which INI**: `LabViewContext` - the settings file's `labviewExe` and
+  `labviewPref`, else the running LabVIEW with its `-pref` INI, else the one last seen running,
+  else the newest installed. `lvai_list_labview_installations` shows the choice and why; section
+  "Which LabVIEW, with which INI" below. The composer writes the file version of that LabVIEW
+  (section "Files for an older LabVIEW").
+- **The settings file**, `%USERPROFILE%\.labviewmcp\settings.json`, is optional and holds
+  `labviewExe`, `labviewPref` and `allowedNetworkHosts`. At every start the server strips the
+  retired keys `aixmlBackend`, `setDefaultDone` and `gRPC_enabled` from it
+  (`ServerSettings.RemoveRetiredKeys`): the other entries are written back as plain JSON, a file
+  left with none is deleted, the old file is kept as `settings.json.bak`, and one `info:` line
+  goes to stderr. `LABVIEWMCP_SETTINGS` points at another file.
+- **`--aixml-backend` and `LABVIEWMCP_AIXML_BACKEND` are accepted and ignored**, so an old server
+  registration still starts; a value other than `pylabview` or `auto` gets one warning at start
+  (`AixmlBackend.RetiredSettingNote`).
+- **The export cache keeps NI's old entries under the key `grpc`** (`AixmlBackend.Grpc`, no longer
+  a backend). A reader call is served a cached NI export of an unchanged installation file first,
+  then the reader's own, else it reads and caches (`CachedReader`; `exportBy` says whose). No NI
+  entry is written any more. Section "The reader's exports in the cache".
+- **Composed helpers** live in `%TEMP%\LabVIEWMCP\helpers-pylabview`, one subfolder per
+  installation; NI's built ones in `helpers` are neither written nor run.
+- **The station check is `pylv_status`**: server version, the composer and its parts
+  (`aixmlBackend`), the running LabVIEWs and whether ActiveX may attach, `labviewHealth`, the
+  export cache's coverage. `lvai_status` went with NI's service, and so did the 18 other tools that
+  were NI's service and nothing else (`lvai_apply_aixml_to_vi`, palette find and drop, Discuss,
+  the monitors, the info cache, build specifications, ...; `docs/grpc-removal-plan.md` §1.2 A).
+
+In the sections below, a comparison with `grpc` or with "NI's converter" is a measurement made
+while NI's service existed. Those comparisons stay where they are because they explain why the
+composer and the reader do what they do; nothing in them is advice to use NI's service.
+
+## Why ActiveX, and how it attaches
 
 **Why ActiveX.** Writing and reading a VI needs no LabVIEW at all, but three questions only a
 running LabVIEW can answer: is the VI executable, what does it compute, how big does its diagram
-render. On `grpc` those go through helper VIs NI's service runs. ActiveX (COM) is LabVIEW's own
+render. While NI's service existed those went through helper VIs it ran. ActiveX (COM) is LabVIEW's own
 automation interface on Windows, independent of Nigel, and the only other road into a running
 LabVIEW that needs nobody at the machine — the experiment verified its 88 tests that way
 (`lv-com.ps1`). `Infra/LabViewCom.cs` keeps its three rules: it attaches ONLY to a LabVIEW that is
@@ -30,6 +73,8 @@ user met five times in one build. `LabViewCom.Attach` now compares the LabVIEW p
 and after: a new one is released and ended at once, and the call answers `labviewNotAnswering`
 instead of running in a LabVIEW nobody asked for.
 
+## What the composer reaches
+
 The composer's reach is measured in `experiments/aixml-without-grpc/FINDINGS.md` (source tree
 only): 88 composition tests load and run; 252 of NI's 792 exports compose and 216 of those are
 executable, with no LabVIEW crash; the reader matches NI's own export in every fact for 143 of 768
@@ -40,74 +85,17 @@ malleable calls, error cases, flat sequence frames, and a call's terminal names 
 CALLEE's panel; 40 locked VIs and 23 stale cache entries are left out of that count. **Both
 directions together** - every composer test composed, READ back, composed again and run against
 its expectations - pass **129 of 130** the same night, user events, control-reference events,
-class calls and composed callees included; the one left needs the desktop's focus anyway. So it is a second converter with a known, smaller reach — not a stand-in that answers for the
+class calls and composed callees included; the one left needs the desktop's focus anyway. So it was then a second converter with a known, smaller reach — not a stand-in that answered for the
 first. **It refuses by name what it cannot build** (`errorKind: composerRefused`), which is what
-makes it safe to put behind a switch: it does not write a VI that is silently different.
+makes it safe as the only converter: it does not write a VI that is silently different.
 
-## Choosing one
+## Files for an older LabVIEW
 
-Highest wins:
+The LabVIEW in use (above) decides which file version the composer writes; `pylv_status` shows
+`labviewInUse` and `partsRelease`. "Such a LabVIEW" below is one OLDER than the parts, which are
+LabVIEW 2026's. The paragraphs are in the order the findings came.
 
-| # | where | `backendSource` in the answer |
-|---|---|---|
-| 1 | `backend` argument of the call | `call` |
-| 2 | `--aixml-backend <grpc\|pylabview\|auto>` on the server's command line | `--aixml-backend` |
-| 3 | `LABVIEWMCP_AIXML_BACKEND` in the server's environment (same three values) | `LABVIEWMCP_AIXML_BACKEND` |
-| 4 | nothing set | `default` (**pylabview**, since 2026-11-05) |
-
-**NI's gRPC service is DISABLED unless the settings file enables it - the user's decision of
-2026-12-04.** Only this entry in `%USERPROFILE%\.labviewmcp\settings.json` permits it:
-
-```json
-{ "gRPC_enabled": true }
-```
-
-- Absent file, absent entry or any other value: disabled. The name is matched without regard to
-  case; the value is JSON `true` or the text `"True"`.
-- **The entry PERMITS, it does not SELECT.** With it the backend is still pylabview unless rule 1,
-  2 or 3 of the table names grpc.
-- Disabled, a grpc choice is REFUSED whichever rule made it (`errorKind: grpcDisabled`, naming the
-  entry and the file) - `backend: "grpc"` on a call included. Until that day a prompt could switch
-  a call to NI's service by naming the backend.
-- The tools that ARE NI's service and take no `backend` - `lvai_find_palette_item`,
-  `lvai_drop_palette_item`, `lvai_discuss_file`, the monitors, the info cache, `lvai_status`'s
-  service check, the CLI's `--selftest`/`--validate`/`--watch` - are refused the same way: the
-  connection opens no channel and searches no port (`LvaiConnection.GetClientAsync`).
-- The file is read on every check, so an edit needs no server restart. It is the USER's to edit;
-  no tool writes the entry. `pylv_status` and `lvai_status` answer `grpcEnabled`.
-- A server started with `--aixml-backend grpc`, the variable set to `grpc` or `--port`, and no
-  entry, says so in one `warning:` line on stderr and refuses the calls.
-
-Code: `GrpcGate`; tests: `GrpcGateTests`. Not audited call by call: whether a step of a pylabview
-route still reaches NI's service without a `backend` choice. Such a step now answers
-`grpcDisabled` instead of using the service in silence.
-
-**pylabview is the default on every LabVIEW - the user's decision of 2026-11-05.** Before it, an
-omitted backend was grpc, and pylabview only on a LabVIEW older than 2026 (the rule of 2026-10-12,
-which the new default covers and replaces).
-
-**`auto` - in the flag or the variable - makes NO choice**, so the default decides. An unknown value
-is REFUSED by name. `pylv_status` shows the default in force and where it came from.
-
-**The settings-file switch is gone (the user's decision of 2026-11-17).** From 2026-10-13 the
-backend was chosen by `"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json`, a file the
-server created at its first start and switched to pylabview once on 2026-11-05 (marker
-`"setDefaultDone"`, old file kept as `settings.json.bak`). The server no longer creates, migrates
-or reads that entry. At every start it REMOVES `aixmlBackend` and `setDefaultDone` from an old
-file (`ServerSettings.RemoveRetiredKeys`, tested in `ServerSettingsCleanupTests`): the other entries
-are written back as plain JSON, a file left with none is deleted, the old file is kept as
-`settings.json.bak`, and one `info:` line goes to stderr. A file that does not parse is left alone.
-A `"grpc"` that was in the file is gone with it - use the flag or the variable instead.
-The file itself stays OPTIONAL, for `labviewExe` and `labviewPref` (`LabViewContext`) and, since
-2026-12-04, `gRPC_enabled` (above), which permits grpc and chooses nothing;
-`LABVIEWMCP_SETTINGS` points at another one - the test suite uses it to read none.
-
-**The former rule 5 (2026-10-12 to 2026-11-05)** made pylabview the default on a LabVIEW older
-than 2026, even LabVIEW 2025, which HAS NI's service. The default now covers it. "In use" - the
-newest RUNNING LabVIEW, else the newest INSTALLED - still decides which file version the composer
-writes; `pylv_status` shows `labviewInUse` and `partsRelease`.
-
-**AND THE COMPOSER WRITES FOR SUCH A LabVIEW AS THAT RELEASE - since the same evening, after the
+**AND THE COMPOSER WRITES FOR SUCH A LabVIEW AS THAT RELEASE - since the evening of 2026-10-12, after the
 user's LabVIEW 2025 station refused every composed VI with `Error 1125, File version is later
 than the current LabVIEW version`.** The server passes `--lv-version <N>` for a LabVIEW in use
 older than the parts and not older than 2020 (`AixmlComposer.TargetRelease`); the composer then
@@ -346,48 +334,9 @@ records, the empty variant's flattened stamp) - so whether an older LabVIEW load
 with that stamp or with its own, is open. **Nothing of this is measured on an older LabVIEW** -
 none is installed here; the rule and the warning are unit-tested, the ActiveX route and the reader
 on an older release are not. The measurement that settles it: compose with the older release's
-stamp and load the VI there. If a VI does not load, NI's service (`backend: "grpc"`) writes one
-for that station.
-
-The composer is the default with nothing set. NI's converter as the server default is the variable
-in the server registration (or `--aixml-backend grpc`) - and, since 2026-12-04, `"gRPC_enabled":
-true` in the settings file as well, without which every such call is refused:
-
-```json
-"labview": {
-  "command": "C:\\...\\LabVIEWMCP.exe",
-  "env": { "LABVIEWMCP_AIXML_BACKEND": "grpc" }
-}
-```
-
-An unknown name is refused, wherever it comes from (`errorKind: unknownBackend`, or exit 2 for the
-flag) — falling back to grpc would answer a question nobody asked. `pylv_status`, which needs no
-LabVIEW, reports the server default under `aixmlBackend` and whether the composer and its parts were
-found.
-
-**PYLABVIEW IS ALWAYS THE DEFAULT, for an internal call too** (the user's rule of 2026-11-22,
-"Default soll IMMER pylabview sein"). Until then this paragraph said "the server default reaches
-only a tool the CLIENT called": about forty places call `lvai_generate_vi` or the convert tools
-from C#, and an inner call that inherited no route choice fell back to `grpc`
-(`backendSource: internal call …`), on the reasoning that the class tools needed NI's converter.
-The whole class route - class, a method with an In Place Element on its private data, Caraya
-tests - has since run on pylabview alone (`docs/class-method-tooling.md` §4t). Now an inner call
-takes the route's choice in BOTH directions (`AixmlBackend.Inherited` holds `grpc` too), and with
-none it follows the same flag / variable / default chain as a client call (`AixmlBackend.InEffect`).
-An explicit `backend` argument still reaches any tool. The unit tests that drive tools against the
-FAKE of NI's service (`LvaiTestServer`) say so explicitly with `FakeGrpcBackend.Use()` - 81 of them
-had leaned on the old fallback. There is deliberately **no tool that switches
-the backend at run time**: parallel agents share one server, and one agent would switch it under
-the others.
-
-**A ROUTE TOOL HANDS ITS CHOICE DOWN** (since 2026-10-11; either backend since 2026-11-22). A tool
-that runs a whole route - the class tools, the test generators, the swap, the runner - and resolves to `pylabview` sets
-`AixmlBackend.Inherited`, and every call it makes inside that route with no `backend` of its own
-inherits it (`backendSource: inherited from <tool>`). Without that, a route promised to avoid NI's
-service had to pass `backend` to some thirty inner calls by hand, and one forgotten call would reach
-NI in the middle of it. It is an `AsyncLocal`: it ends with the tool that set it and never leaks
-into another client call. Helpers are composed into `%TEMP%\LabVIEWMCP\helpers-pylabview`, NI's built
-ones stay in `helpers`, so neither backend runs or overwrites the other's.
+stamp and load the VI there.
+(Until 2026-12-21 this paragraph ended: "If a VI does not load, NI's service (`backend:
+"grpc"`) writes one for that station." LabVIEW 2015 to 2025 are composer targets since, above.)
 
 ## The resident Python worker
 
@@ -437,7 +386,7 @@ compose in a fresh one paid 1.38 s for imports. `LABVIEWMCP_PYTHON_WORKER=0` tur
 | `lvai_convert_aixml_to_vi` | composes the VI, source-only — `sourceOnly` is read from the written file, not assumed. `executable` is read over ActiveX when LabVIEW is running, otherwise `executableNote` says it was not measured. `openVI` is not honoured (`openVINote`); overwriting a path LabVIEW may hold in memory gets a `memoryNote` — though measured, a VI read over ActiveX is released and LabVIEW reads the rewritten file the next time |
 | `lvai_convert_vi_to_aixml` | `vi2aixml.py`, through the export cache since 2026-10-15 under the reader's own key: a cached NI export of the VI is served first, then the reader's own, else a fresh read is cached (`CachedReader`, next sections). `exportBy` names whose export came back, `readerNote` carries the measured fidelity |
 | `lvai_generate_vi` | the validate step is SKIPPED and says so; the convert reads `executable` over ActiveX in its place and stops on a broken VI. **No step touches NI's service**: the diagram size is LabVIEW's own `PrintVIToHTML` over ActiveX, the connector pane is read from the FILE by `pylv-conpane.py`, `panePattern` rebuilds without closing a project. A VI with no conIdx at all has no pane — the composer writes none — and says so |
-| `lvai_generate_vis` | each entry as `lvai_generate_vi`, with the batch's backend |
+| `lvai_generate_vis` | each entry as `lvai_generate_vi` |
 | `lvai_open_file` | a PROJECT only: the composed `lvai_open_project` helper over ActiveX - `Project.Open` and `Open Window` in LabVIEW's main instance, which is the IDE's - then the same active-project check and foreground retry, then a REOPEN retry (`reopenRetry`): a project already LOADED but not active stays inactive however often it is opened, so it is saved and closed by path (`lvai_close_project.xml`) and opened again. **A VI opens too since 2026-10-16** - refused until then: with no project its front panel is opened in LabVIEW's main instance (0.1 s), with one it is opened THROUGH the project after it, by the composed `lvai_open_vi_in_project` helper (`Project.Open` - `Application` - `Open VI Reference` - `FP.Open`, unactivated), and `lvai_close_vi` then closes it on the same backend. `viPaths` as on grpc: `alsoOpened`, `allOpened` |
 | `lvai_close_active_project` | the composed close helper over ActiveX - the same Save and Close, the same sweep |
 | `lvai_create_class` | **no step touches NI's service**: throwaway project opened and closed, carrier composed, NI's own class provider run - all over ActiveX through composed helpers. `typedefFieldsJson` binds on the same route since 2026-10-16 - `lvai_bind_class_fields` inherits the backend, and the refusal had outlived the reason for it: measured, a `uint16` enum typedef made by `lvai_create_typedef` on pylabview bound (`typedefAfter 1`, in the file), and the accessors NI's wizard made over it are executable |
@@ -454,62 +403,14 @@ compose in a fresh one paid 1.38 s for imports. `LABVIEWMCP_PYTHON_WORKER=0` tur
 | `lvai_set_vi_icon` | the icon helper composed and run over ActiveX, judged by the same read-back file. Until 2026-10-11 it took the parameter and still called NI's `RunVIAsTopLevel` |
 | `lvai_exec_state` | the SAME `lvai_exec_state.xml` helper, COMPOSED and run over ActiveX, so linker errors are named as on grpc (`route: helper`) - `Missing subVI X.vi in VI Y.vi.`. Only when the helper cannot be composed or run is `ExecState` read directly over ActiveX, which has no linker-error property: then `route: direct`, `linkerErrorsAvailable: false` and `linkerErrorsUnavailableBecause`. A route on pylabview (`lvai_generate_test`, `lvai_add_class_method`, …) reads it the same way. Until 2026-10-12 the direct read was the only one, and `linkerErrors` was null for every VI |
 | `lvai_run_vi_and_read_values` | the panel's names and types read from the FILE (ActiveX can set and get a control by name but cannot list them), inputs converted by type, `SetControlValue` → `Run` → `GetControlValue`. **The answer has the gRPC shape**: the INDICATORS (as NI's helper reads them), each with LabVIEW's type tag (`DBL`), its `Val` text and LabVIEW's flattened `xml` - generated from the value and its type, measured identical to NI's on 11 of 11 values - plus the AIXML `literal`. A DBL keeps LabVIEW's shape, not its last digits (LabVIEW printed 5050 as `5049.99999999999999`). `runForMs` works — a snapshot, then Abort. Refused before anything runs: a control the panel does not have, a value that does not convert, a broken VI, a waveform, a refnum. A 2D (nD) array crosses as ONE rectangular array since 2026-10-15. **`signalsJson` runs the timed helper COMPOSED and run over ActiveX** (since 2026-10-15) against the target whose typed inputs were set first and whose reference is held - ActiveX itself has no Value (Signaling) |
-
 | `lvai_convert_vis_to_aixml` | since 2026-10-16: each VI through the reader and the export cache, as `lvai_convert_vi_to_aixml` reads one, four at a time in the Python workers; `exportBy` per row. Until then it took no `backend` and always asked NI's `ConvertVIToAIXML` |
 | `lvai_run_vi_as_top_level` | since 2026-10-16: `lvai_run_vi_and_read_values` over ActiveX, whose answer comes back (`ranAs` says so) - typed values instead of NI's string map |
 | `lvai_generate_vi_with_events` | since 2026-10-16: `lvai_generate_vi` on pylabview, ONE step - the composer registers every frame, wires the dynamic event terminal and reads a user event's payload itself (`route`) |
 | `lvai_wire_dynamic_events`, `lvai_set_event_data_fields` | since 2026-10-16, for a VI NI's converter built: the wiring helper composed and run over ActiveX (it still reaches the VI through the ACTIVE project, so with none open the answer is `noActiveProject` on both backends), the verify's execState over ActiveX and its row names read back by our reader. Measured end to end: LayoutCheck's main VI built by NI's route, then wired, repointed and run on pylabview - executable, 15 blocks written, NI's export of it identical to the all-grpc one. The row check had to learn the reader's shape: it lists only WIRED rows, so it judges by name where the counts differ |
 | `lvai_ensure_labview` | since 2026-10-16: READY means LabVIEW answers over ActiveX (`readyMeans`, `labviewVersion`), not that NI's service answers - a LabVIEW older than 2026 has none, and nothing on this backend waits for Nigel |
-| `lvai_error_list` | composed helper over ActiveX as before; NI's converter, its fallback when the composer cannot build the helper, is no longer tried on a server whose backend is pylabview |
+| `lvai_error_list` | composed helper over ActiveX; NI's converter, once its fallback when the composer could not build the helper, went with NI's service |
 
-**What still goes to NI's service on purpose** (the audit of 2026-10-16): `pylv_route`, whose
-question IS whether NI's converter rebuilds the VI; `lvai_find_palette_item` and
-`lvai_drop_palette_item`, NI's palette RPCs; `lvai_status`'s service check; and NI's own assistant
-tools (`lvai_discuss_file`, `lvai_apply_aixml_to_vi`, `lvai_build_from_build_specification`,
-`lvai_get_application_configuration`, `lvai_log_usage_data`, the info-cache, filter and monitor
-tools). Everything else has a pylabview route. A pylabview read may still SERVE a cached export
-NI's converter made earlier - by design, it is the higher-fidelity reading and costs no service.
-
-**THE START-UP CHECK IS `pylv_status` since 2026-11-06, not `lvai_status`.** A usage count over
-every local session transcript found `lvai_status` the only one of the NI-only tools still called
-(165 calls since 2026-10-15, every other one none) - as the first step of all eight agents, which
-then waited for NI's service on a backend that does not need it. And `lvai_status` answered
-nothing at all with the service down: its first RPC failed the whole call, taking
-`scriptsDirectory` (the doc agent's path to `lvdoc_print.xml`) and the crash-log count with it.
-Now:
-
-- `pylv_status` carries everything `lvai_status` reports that needs no service
-  (`StatusTools.ServiceIndependent`: `serverVersion`, `serverCommit`, `scriptsDirectory`,
-  `claudeAssetsDirectory`, `aiAddonFingerprint`, `aiAddonRecorded`), plus `labview` - the
-  running LabVIEWs from the process table and whether ActiveX may attach (`LabViewCom.NotReady`,
-  no COM call, so the tool still needs no LabVIEW) - and `labviewHealth`, matched to the NEWEST
-  running LabVIEW (the one ActiveX attaches to) where `lvai_status` matches it by the gRPC port's
-  owner. `grpcService` is `probed: false`: NI's service is NOT asked (see below).
-- `lvai_status` with the service down answers `ok: false` with its old `errorKind` and the same
-  service-independent fields and `labviewHealth`.
-- The agents start with `pylv_status`, then `lvai_ensure_labview` (ready = answers over ActiveX on
-  pylabview); `lvai_status` only where the backend in force is `grpc`. A `composerRefused` call is
-  reported with its `UNSUPPORTED` line and the step stops there. Until 2026-11-27 the agents
-  repeated it once with `backend: "grpc"`, and the tools' own messages advised generating the
-  same document on grpc; both were taken out on the user's decision that NI's service is used
-  only when the user asks for it.
-
-**On pylabview no TCP port is searched (2026-11-26, issue #157).** Until then `pylv_status` asked
-NI's service as a side fact (`grpcService.reachable`, 3 s budget). Finding the service's ephemeral
-port means sending a gRPC call to EVERY TCP listener LabVIEW.exe owns, in ascending port order
-(`PortDiscovery`), and those listeners are not all NI's: NI GOOP Development Suite keeps an HTTP
-listener inside LabVIEW on port 58693 (`resource\Framework\Providers\Open_GDS\SubVIs\
-GOOP_TcpIpListener.vi`) that opens its UML Modeller on a JSON request (`action` `OpenUMLEditor` or
-`OpenFile`). A user reported the Modeller popping up while the MCP worked, in LabVIEW 2026 with
-a GDS error dialog (Error 1 in `Write to Text File` in `UMLEditor Main.vi`). Measured here: with
-NI's service on 60074, 58693 was probed before it on every `pylv_status`. An HTTP/2 preface sent to
-58693 by hand was dropped by GOOP and opened nothing, and a DQMH build with a window and
-connection watcher running showed no Modeller - so the probe is not shown to be the trigger. It
-was removed anyway, because on pylabview it buys nothing. The gRPC tools still search when a call
-asks for `backend: "grpc"`; pin the port with `--port`/`LABVIEW_GRPC_PORT` to skip the search.
-ActiveX opens no TCP connection at all: it is COM to LabVIEW's registered server.
-
-Before either backend: `lvai_check_aixml`'s pre-checks, and the refusal of a property name with its
+Before the composer: `lvai_check_aixml`'s pre-checks, and the refusal of a property name with its
 category dropped (`propertyNameWouldCrashLabview`) — that document is wrong whichever converter
 reads it.
 
@@ -529,23 +430,6 @@ so a route reads it the same way. Composing the helper costs about 1.1 s, once p
 The input is READ BACK after the run and an answer whose path changed is not trusted: the
 composed helper is one VI for every server process on the LabVIEW, and a second caller can set its
 control between our set and our run. No missing-subVI search dialog appeared on either backend.
-
-**These 25 are the whole list, and every agent knows it since 2026-10-12.** It was 22 until a
-backend comparison the same day found the Caraya agent's two `lvai_vi_terminals` calls going
-through NI's `ConvertVIToAIXML` in the pylabview arm, so that arm was not NI-free; `lvai_vi_terminals`,
-`lvai_connector_pane` and `lvai_render_diagrams` joined then. Every other tool that
-reaches LabVIEW has no `backend` and still goes through NI's service - `lvai_generate_vi_with_events`,
-`lvai_wire_dynamic_events`, `lvai_set_event_data_fields`, `lvai_graft_diagram`, the LUnit
-tools among them. **That list was closed on 2026-10-13: 58 tools follow the switch now** - the
-twelve DQMH tools, then every other route tool (section "Every route tool without NI's service"
-below). What still has no `backend` either needs no LabVIEW, IS NI's service (Discuss, the
-monitors, the info cache, the search filters, palette find/drop, build specifications, usage
-log, `lvai_apply_aixml_to_vi`), or is the three-step gRPC event route the composer replaces. The eight `labview-*` agents carry one shared section, "The AIXML backend - grpc
-or pylabview": read the server default from `pylv_status` (now in every roster), compose an Event
-Structure in one `lvai_generate_vi` call instead of the three-step gRPC route, let a `Call` resolve
-by file instead of opening callees, treat `composerRefused` as a composer gap and repeat that one
-call on `grpc` only when NI's service is up. `signalsJson` works over ActiveX since 2026-10-15.
-`PluginAgentTests.EveryAgentCarriesTheBackendRuleAndMayReadTheBackend` keeps it in all eight.
 
 **A LATCHED button and a PATH control are driven by `signalsJson` since 2026-11-21** (pylabview).
 Found by an agent verifying the event-driven GUI of a nine-VI build (`C:	emp\Hint_Projext`): its
@@ -582,9 +466,6 @@ the path's text as LabVIEW XML). Both answers still said `ok: true`. Measured on
 - A path control takes its text (`String To Path`).
 - **A signal that fails now makes `ok` false**, on both backends, and `signals.latchedPressed`
   counts the presses; a press with no panel window to post to is `latchedNotPressed` and fails too.
-- The gRPC route runs the helper in ONE call of NI's service, with nobody to press the key: there a
-  latched Boolean is still Error 1193 (`press latched by key` is left empty), and the note says to
-  use `backend: pylabview`. `SignalLatchedTests` drives `t231` end to end when LabVIEW runs.
 
 ## Where the pylabview pieces are found
 
@@ -624,6 +505,8 @@ whose `lvaddoninfo.json` admits the LabVIEW - `MinimumSupportedLVVersion` agains
 `lvaddoninfo.json` is not loaded at all (below); a missing version or bitness FIELD admits. And a symbolic link
 (`<vilib>\…`) or a parent class's `/<vilib>/…` URL now tries EVERY root of its anchor - the first
 one lacking the file used to end the search, which is how an add-on's class read as missing.
+
+### Which LabVIEW, with which INI
 
 **WHICH LabVIEW, WITH WHICH INI - `LabViewContext`, since 2026-10-26 (issue #99 Phase 2).** lvpm
 starts LabVIEW with `-pref <repo>\.lv-venv\.lvpm\labview.ini`, whose
@@ -706,7 +589,8 @@ providers only.
 
 **Several LabVIEWs at once** (lvpm runs its own beside the "primary" one): the one whose command line
 is nearest the VI being composed or read - lvpm passes the project and keeps its INI in the
-repository - else the one serving the connected gRPC port, else the newest, said in the answer.
+repository - else the newest, said in the answer (while NI's service existed, the one serving its
+connected gRPC port came before the newest).
 `"labviewExe"` and `"labviewPref"` in `settings.json` pin it.
 
 **A START KEEPS THE `-pref` NOW.** `lvai_ensure_labview` and `--ensure-labview` started the NEWEST
@@ -764,45 +648,6 @@ provenance was touched; the diff of every part outside those fields is empty. Th
 that re-read a donor through `source` have done their job - `backfill_strs.py` and
 `attach_images.py` were removed since (git history), `repair_nested_types.py` stays because the
 composer's refusal of an old-format part names it; a re-run needs `<labview>` expanded first.
-
-## Measured, 2026-10-10
-
-- **Unit tests run the real composer and reader** on `t01_add.xml` from the composer's suite: convert,
-  read back with the wiring intact, validate leaving nothing behind, a named refusal, and
-  `lvai_generate_vi` skipping NI's validation — 0.5–1 s per call, and every test asserts the fake
-  NI service saw no conversion RPC.
-- **Over raw stdio, with no LabVIEW running**, the built exe with
-  `LABVIEWMCP_AIXML_BACKEND=pylabview`: `tools/list` shows `backend` on the five tools; a convert with
-  no argument answered `backend: pylabview`, `backendSource: LABVIEWMCP_AIXML_BACKEND`, 4295 bytes,
-  `sourceOnly: true`; the read-back took 0.43 s; `backend: grpc` on one call overrode the
-  environment and failed cleanly for want of LabVIEW.
-- **That first convert spent 6.5 of its 7.3 s** trying to reach LabVIEW for the executability check
-  with no LabVIEW process at all. It now asks the process table first: 0.52 s.
-- **ActiveX against NI's helper, LabVIEW running**: on a composed good VI and a deliberately
-  broken one (a string wired into `Add`) both answered 1 and 0 alike; ActiveX took 0.02-0.03 s,
-  the helper 0.74 s on its first call. Composing good, broken, good onto ONE path was read right
-  every time, so LabVIEW keeps no stale copy after an ActiveX read.
-- **Runs over ActiveX**: 11 of 11 cases of the composer's suite gave its expected outputs — double,
-  int32, boolean, a string with spaces, an array, a cluster in and out, an error cluster, an enum by
-  name and by index, a While Loop. The grpc route on the same VI read the same 7.25. An event loop
-  that never ends: `runForMs` 800 took a snapshot and aborted; without it a 5 s budget aborted at
-  3 s with `ok: false`; the VI read eIdle afterwards.
-- **The pane from the file matches NI's probe**: pattern 4833, 0 violations, 1 warning and the same
-  corrected assignment on both. `lvai_generate_vi` with every step on: about 1 s, NI's service never
-  touched.
-- **`lvai_create_class` with NI's service UNREACHABLE** (`LABVIEW_GRPC_PORT` set to a dead port, so
-  any hidden gRPC call would have failed): `ok: true` in 5.1 s, every step over ActiveX, and a class
-  that matches the same class created over grpc - 4 fields, 6681 bytes of private data, the `.lvclass`
-  files differing only in the binary blocks that carry the class name. The open/close cycle on its
-  own: before no active project (1055), after the composed open the requested project active at once
-  without fronting, after the composed close none again.
-- **Run answers alike on both backends**: 11 of 11 values of the composer's test VIs - names, LabVIEW
-  type tags and flattened XML - once the COM route generated LabVIEW's XML and read indicators only.
-- **`lvai_generate_vi` answered `ok: true` with nothing vouching for the VI** — NI's validation
-  skipped by design, executability unreadable without LabVIEW — and its note spoke only of the pane;
-  the reason sat inside the convert step. The note now says `NOTHING VOUCHES FOR THIS VI'S WIRING`
-  and why. `ok` stays true, as it does for `measurePane: false`: the VI is written, and the note
-  carries what was not checked.
 
 ## Could the helper-based tools run without NI's service? (measured 2026-10-10)
 
@@ -862,9 +707,9 @@ conversion is not executable either), a skeleton NI's converter refuses (`Error 
 `{{TYPE}}` templates. `experiments/aixml-without-grpc/FINDINGS.md` §7a, "Option 1" and the section
 after it.
 
-**A USER EVENT composes in ONE step on `pylabview`** - where the gRPC route needs three calls
+**A USER EVENT composes in ONE step on `pylabview`** - where NI's gRPC route needed three calls
 (generate, `lvai_wire_dynamic_events` with a project open, `lvai_set_event_data_fields`), because NI's
-converter cannot express the wire onto the dynamic event terminal or the payload field. The composer
+converter could not express the wire onto the dynamic event terminal or the payload field. The composer
 writes both, read off LabVIEW's own save of the finished skeleton: `Register For Events` is its own
 node class, the registration refnum becomes a four-ended wire onto the dynamic terminal, the frame's
 EventSpec has `dynIndex 1`, and the payload is field 4 of the data cluster. Measured: the skeleton
@@ -878,7 +723,7 @@ event's Source, and the producer/consumer CSV build had to repoint the node with
 (`docs/cold-build-pc-userevent-csv.md`). The event's own field of that name is then not reachable by
 name; name the payload field differently if a handler needs both. Several
 user events may share one registration (each frame's `dynIndex` is its event's position there, as in
-MGI's shipped `Actor Core.vi`) - and the gRPC route finishes that now as well (2026-10-11): it refused
+MGI's shipped `Actor Core.vi`) - and the gRPC route finished that as well (2026-10-11): it refused
 more than one user-event frame until then. `scripts/aixml-skeletons/user-event-two-loops.md`,
 `docs/labview-vit-templates.md` §5a.
 
@@ -992,7 +837,7 @@ qualified name. `experiments/aixml-without-grpc/FINDINGS.md` §7a, "XControl fac
 
 **The other members of an XControl compose too, since 2026-10-22**, and so do class members: the
 role (Facade, Method, Standard) is read from the `.xctl`, a Method VI gets its `VIMS` signature,
-and the reader writes after `</VI>` - where NI's service ignores it - the connector pane PATTERN
+and the reader writes after `</VI>` - where NI's service ignored it - the connector pane PATTERN
 (`<?lvmcp pane="4815"?>`, part of a subVI's link binding) and the class of every
 `ref{UDClassInst}` (`<?lvmcp classes uid=... names=...?>`), which AIXML does not name. Over all 23
 XControls of LabVIEW 2026: 3 625 VIs read, 2 764 of the 2 809 class-typed members composed load
@@ -1360,7 +1205,7 @@ Reference node. Proven by run, not by `execState` alone: the suite's `t166` pass
 reference to a composed subVI that sets the Y range and reads it back, and hides whichever of two
 controls a Case picked through one generic `{LV.Control}` property node; `t168` calls an Invoke
 Node (`Reinit To Dflt`) on a string and a numeric control through a `ref{LV.Control}` subVI
-terminal. NI's grpc route runs the same three cases with the same answers (callees loaded first, as
+terminal. NI's grpc route ran the same three cases with the same answers (callees loaded first, as
 for any Call to own code). A class missing from `parts/refnum-classes.tsv` is still refused by name
 (`ref{LV.SceneGraphDisplay}`). FINDINGS §7a, "Control references - NI's example".
 
@@ -1582,20 +1427,20 @@ turned out to be in the shared route, not in the composer; `docs/class-method-to
 ## Every route tool without NI's service (2026-10-13)
 
 The user's request after the DQMH switch: every tool that still went to NI's service alone. 21
-more tools take `backend` - `lvai_add_to_library`, `lvai_create_message_class`,
+more tools took `backend` - `lvai_add_to_library`, `lvai_create_message_class`,
 `lvai_generate_mock_class`, the three LUnit tools, `lvai_make_malleable`, `lvai_create_typedef`,
 `lvai_bind_typedef_constants`, `lvai_coercion_dots`, `lvai_bind_pane_typedef`, `lvai_resave_ctl`,
 `lvai_flatten_typedefs`, `lvai_bind_class_fields`, `lvai_add_class_field`, `lvai_graft_diagram`,
 `lvai_bind_control_references`, `lvai_set_constant`, `lvai_close_vi`, `lvai_describe_vi`,
 `lvai_describe_project` - and `pylv_apply`, whose project close and verify export followed only an
-inherited choice. **58 of the server's 99 tools follow the switch now.**
+inherited choice. **58 of the server's 99 tools followed the switch then.**
 
-**ONE SHARED ROUTE, `Infra/BackendRoute.cs`**, taken out of the DQMH work: the choice is resolved
-once per call and inherited by every inner step, a helper is composed into `helpers-pylabview`
-(`ComposedHelpers.EnsurePathAsync`, any AIXML path) or NI-built when stale, an export is read by
-`vi2aixml.py` on pylabview, and a step the route cannot take is answered by its own `errorKind`
-rather than sent to NI. Most tools needed nothing else, because their inner calls - generate,
-convert, export, run, close, open a project - were switchable already and inherit the choice.
+**ONE SHARED ROUTE, `Infra/BackendRoute.cs`**, taken out of the DQMH work: a helper is composed
+into `helpers-pylabview` (`ComposedHelpers.EnsurePathAsync`, any AIXML path), an export is read by
+`vi2aixml.py`, and a step the route cannot take is answered by its own `errorKind` rather than
+sent to NI. (Until 2026-12-21 it also resolved the backend choice once per call, handed it to every
+inner step and built NI's helper where grpc was chosen.) Most tools needed nothing else, because their inner calls - generate,
+convert, export, run, close, open a project - were switchable already and inherited the choice.
 
 **`lvai_describe_vi` and `lvai_describe_project` are answered from the FILES** on pylabview, in NI's
 stream shape with NI's keys (read off NI's answers for the same DQMH project and VI the same day):
@@ -1686,31 +1531,6 @@ VI's own verbatim, so an NI export's `\2C` landed in the composed VI as those th
 visible in `user.lib\LV_MCP` sockets composed since 2026-10-10. It unescapes both now.
 `tests/.../Infra/ReaderControlFileTests.cs` pins three real controls to NI's export of them, and
 fails on all three with the reader before the change.
-
-## NI's converter labels every Invoke Node `Instr` (measured 2026-10-14)
-
-Seen by the user on `lvai_vi_errors.vi` built through NI's service: the `Get Broken VI List` node,
-an `{LV.Application}` method, carried the header `Instr` where NI's own
-`AB_Get_Detailed_BrokenVI_Message.vi` shows `App`, and `Get Errors` showed `Instr` where NI's shows
-`VI`. **The AIXML was right** (`type="{LV.Application}"`, `type="{LV.VI}"`) and so was the VI: an
-export of the NI-built VI reads both classes back correctly, and both methods returned the right
-answers in every acceptance run. The header is a STRING in the diagram heap - the invoke node's
-`nodeName` - and NI's converter writes `"Instr"` into it whatever the class is:
-
-| built by | `Get Broken VI List` | `Get Errors` | `methCode` / `invokeFlags` |
-|---|---|---|---|
-| NI's own VI (`AB_Get_Detailed_BrokenVI_Message.vi`) | `nodeName "App"` | `nodeName "VI"` | 2429 / 201408, 1106 / 200408 |
-| our composer (`pylabview`) | `"App"` | `"VI"` | identical |
-| NI's converter (`grpc`) | **`"Instr"`** | **`"Instr"`** | identical |
-
-The same label is on `BD.CleanUp` and `Save.Instrument` in `lvai_cleanup_diagram.vi`, both ordinary
-public `{LV.VI}` methods, so it is not about the methods being unlisted. Only `oMId` differs besides
-the label, and that is the node's index into the VI's own object table. Property nodes built by NI's
-converter keep their real class (`App`, `Project`). So: **cosmetic, and NI's** - a reader of a
-grpc-built diagram sees `Instr` on every Invoke Node and has to take the class from the reference
-wire or an export. Not patched: the label is the converter's output, and editing heap strings after
-every conversion would be a pylabview step on every grpc build for a display defect. The composer,
-which the error-list helper prefers, writes the right label.
 
 ## A Bundle/Unbundle By Name drew only its first field (fixed 2026-10-14)
 
@@ -1871,18 +1691,18 @@ DAQmx terminal names still had to come from an NI example. The refusal was ours:
   no member '...'`, which the tools answer as `exportFailed`. `DAQmx Clear Task.vi` read in 0.65 s
   with the container already extracted.
 
-`InspectToolsTests` pins the gRPC half against the fake service (the request carries the path
-unchanged), `LlbPathTests` the split and the cache key, and `PylabviewLlbMemberReadTests` the
+`InspectToolsTests` pins that the path reaches the reader unchanged (it pinned the gRPC request
+until 2026-12-21), `LlbPathTests` the split and the cache key, and `PylabviewLlbMemberReadTests` the
 reader on the real DAQmx and EasyXML files, skipping where they are not installed.
-`lvai_describe_vi` on pylabview still checks `File.Exists` and refuses such a path.
+`lvai_describe_vi` still checks `File.Exists` and refuses such a path.
 
 **`lvai_run_vi_and_read_values` followed the same evening**, found by the live check after the
 client restart: it answered `viNotFound` for the EasyXML VI on pylabview and `FileNotFoundException`
 on grpc, both from our own `File.Exists`. Both take `LlbPath.Exists` now and hand the path through
-the `.llb` on unchanged - to NI's run helper, which opens it with `Open VI Reference`, and to
+the `.llb` on unchanged - to NI's run helper then, which opened it with `Open VI Reference`, and to
 ActiveX; the panel's names come from the reader, which materializes the member as above.
-`RunToolsTests` pins the grpc half against the fake service, with a path through a missing `.llb`
-as the control.
+`RunToolsTests` pins that the path goes to LabVIEW unchanged (until 2026-12-21 against the fake
+service, with a path through a missing `.llb` as the control).
 
 ## The reader's exports in the cache, and two reader gaps a caller saw (2026-10-15)
 
@@ -1901,12 +1721,14 @@ records `Backend`. The hash covers:
 **Why apart rather than shared, although the formats are the same:** the reader matches NI's
 export in every fact for 392 of 747 VIs (attributes 95.5 %, wires 93.5 %). One shared entry per VI
 would hand a grpc caller a reader export labelled as NI's whenever the reader happened to export
-first. So the rule is ASYMMETRIC (`Infra/CachedReader.cs`): **a grpc call is served only NI's
+first. So the rule was ASYMMETRIC (`Infra/CachedReader.cs`): **a grpc call was served only NI's
 entries; a pylabview read takes NI's cached export FIRST** - the higher-fidelity reading, and
 serving a file needs no NI service - **then its own, else it reads and caches.** Every reader route
 goes through it: `lvai_convert_vi_to_aixml`, `lvai_vi_terminals`, the describe tools' export
 (`BackendRoute.ExportAsync`) and `lvai_connector_pane`'s terminal read. The installation-only rule
-is unchanged: the user's own code is never cached, whoever reads it.
+is unchanged: the user's own code is never cached, whoever reads it. **Since NI's service was
+removed (2026-12-21) no NI entry is written any more**; the old ones keep their key, `grpc`
+(`AixmlBackend.Grpc`, no longer a backend), and a reader call is still served one first.
 
 **And the cold `.llb` demo build found two reader gaps a caller sees, both fixed:**
 
@@ -1940,7 +1762,7 @@ the two reader tests fail on the old reader, the preference test fails with the 
 
 ## The examples are read into the cache in the background (2026-11-07)
 
-The user's decision of 2026-11-07: on the pylabview backend the server fills the export cache with
+The user's decision of 2026-11-07: the server fills the export cache with
 the READER's exports of the shipping examples after every start (`Infra/ReaderPrewarm.cs`). The
 argument against pre-warming in `AixmlExportStore` was about NI's converter - 52 minutes of
 LabVIEW time, leaked handles, LabVIEW recycled along the way - and does not hold for a reader that
@@ -1958,7 +1780,7 @@ the reader's code hash, so EVERY reader update made every example cold again for
 - **Stale entries:** before it reads, every reader entry of OTHER reader code is deleted
   (`AixmlExportStore.ReapStaleReader`) - such an entry can never be hit again, and until now none
   was ever removed: the cache of 2026-11-07 held 95 reader entries under 11 hashes.
-- Only on the pylabview backend; `LABVIEWMCP_READER_PREWARM=0` switches it off.
+- `LABVIEWMCP_READER_PREWARM=0` switches it off (while there were two backends it ran on pylabview only).
 - **Is the cache warm? `pylv_status`'s `exportCache`** (the user's request of 2026-11-07: "check at
   start-up whether the cache has a sensible size"). It counts the run's targets from the FILES on
   every call, so the answer is there right after a start, not only when a run has finished:
@@ -1968,8 +1790,8 @@ the reader's code hash, so EVERY reader update made every example cold again for
     `unreadable` (failures of the CURRENT reader, which are not retried), `percent` and `checkedMs`.
   - **Coverage, not size, is the measure.** A cache full of reader entries of OLDER reader code is
     large and serves nothing - exactly the state of the morning of 2026-11-07 - and a size
-    threshold would depend on the installation's add-ons. On grpc only NI's entries count, because
-    grpc never serves a reader entry.
+    threshold would depend on the installation's add-ons. (On grpc only NI's entries counted, because
+    grpc never served a reader entry.)
   - Measured 2026-11-07 after a client restart (commit 7d700680): `warm`, 939 of 939 cached, all
     `fromReader`, **`checkedMs` 231** - cheap enough to compute on every call.
 
@@ -2180,8 +2002,8 @@ reader took 0.73 s and 1.30 s per run, against 0.09 s and 0.10 s inside LabVIEW 
 
 **A composed helper is rebuilt by CONTENT as well as by timestamp.** Its `.parts` stamp carries a
 hash of its AIXML, so an older AIXML restored with its own older timestamp rebuilds the helper.
-Before that, the AIXML had to be NEWER than the VI. The gRPC route keeps its narrow
-timestamp-only rule (`HelperCache`), because there a rebuild runs `ValidateAIXML`, which has
+Before that, the AIXML had to be NEWER than the VI. The gRPC route kept its narrow
+timestamp-only rule (`HelperCache`), because there a rebuild ran `ValidateAIXML`, which has
 crashed LabVIEW.
 
 **`LabViewCom.HoldAsync` keeps a VI loaded** until its answer is disposed: a reference held on a
@@ -2477,7 +2299,7 @@ two VIs to NI's converter and hand-patch a third. All four are closed on `pylabv
   output typed `SubArray` (a disabled index) is `subarray`, as NI writes both.
 - **Iteration parallelism.** NI's AIXML has no spelling for it and its export drops it, so it is
   an instruction after `</VI>` - `<?lvmcp parallel uid="<For Loop uid>" workers="16"?>` - which
-  NI's service ignores (on grpc the loop stays sequential) and the composer turns into NI's own
+  NI's service ignored (on grpc the loop stayed sequential) and the composer turns into NI's own
   shape: a `parForWorkers` DCO beside N, its inner terminal on the loop's sRN,
   `<ParForWorkers uid=…/>` and `ParForNumStaticWorkers`. The reader writes the instruction back.
   Measured as an A/B on the reader's piece parser, everything else equal: 2.48 s without, 0.97 s
@@ -2723,8 +2545,8 @@ a fresh file under a new name.
   the plain and the signalled path. The composer needed one table fix for it: primitive 8202,
   `Flattened String To Variant`, had its two inputs and not its `Variant` output (slot 3),
   `error in` (4) or `error out`.
-- **On grpc NOTHING EXTRA IS NEEDED, measured the same day.** NI's typed run helper
-  (`lvai_run_and_read_typed`) sets such a control through VI Server's `Ctrl Val.Set` with the name
+- **On grpc NOTHING EXTRA WAS NEEDED, measured the same day.** NI's typed run helper
+  (`lvai_run_and_read_typed`) set such a control through VI Server's `Ctrl Val.Set` with the name
   as a string variant, and VI Server coerces it where ActiveX does not: the same `Equal?` witness,
   built by NI's converter, answered True for `PXI1Slot2`, False for `Other` and False with no
   input. Cross-checked both ways - the pylabview-composed witness run on grpc, and the grpc-built
@@ -2847,7 +2669,7 @@ suite test and every shipped helper document with no LabVIEW and lists each guar
 **What the guard does NOT do.** It checks a few invariants of kind, not the whole type: a wrong
 element type inside a queue refnum, or a wrong type on any other terminal, still passes. The
 complete check is a comparison with NI's build of the same document, terminal by terminal. That
-needs NI's service and is not built.
+needed NI's service and was not built; it went with the service on 2026-12-21.
 
 - Run `guard_sweep.py` after any change to the retyping code.
 - Read every line it prints: a refusal there is either a false alarm to fix in the guard, or a
@@ -2951,8 +2773,8 @@ the composer did not.
 refused (two were before the `0` exception). Composed, `[",,","",""]`, `["a,b",c]` and
 `[TRUE, False, 1]` ran in LabVIEW 2026 as `",,"`/empty/empty, `a,b`/`c` and true/false/true.
 
-**On NI's backend** a quote is still an ordinary character (`docs/aixml-reference.md` §6), and
-`TRUE` still runs as false (§11). This section changes only the composer.
+**On NI's backend** (removed 2026-12-21) a quote was still an ordinary character (`docs/aixml-reference.md` §6), and
+`TRUE` ran as false (§11). This section changes only the composer.
 
 Test: `PylabviewLiteralTests`.
 
@@ -3715,7 +3537,7 @@ The same `--panel` route, and `{LV.Control}` `Indicator` = false on a composed i
 extended-precision complex control and indicator: To Single and To Extended Precision Complex
 verify wired.
 
-### Physical units composed (2026-12-10)
+### A numeric WITH A PHYSICAL UNIT: physical units composed (2026-12-10)
 
 **Symptom**: `type 'double{m^-3 kg}' is not composable yet` - the reader had spelt numerics with a
 unit since 2026-10-15, the composer refused them. NI's Map Collection example holds densities in
@@ -4085,7 +3907,7 @@ composer (`Composer.add_clfn`) registers the types, renumbers the uids, pairs a 
 with the n-th terminal of that name, and writes the NEXF record naming the new uid
 (`write_clfn_links`); a TpVal 1 path of more than one component is re-anchored on the composed
 file where the original's library is found. Without the instruction - a document from NI's
-export - the CLFN is still refused, now by name. NI's service ignores what stands after `</VI>`
+export - the CLFN is still refused, now by name. NI's service ignored what stands after `</VI>`
 (`aixml-frontpanel-extension.md`).
 
 **A NEW CLFN is DECLARED** (issue #183, 2026-12-07): `library=`, `function=`,
@@ -4166,7 +3988,7 @@ frame 0x400000.
 flat one): one `<Diagram>` per frame in order; a tunnel as an outer `<Tunnel>` on the structure
 (uid the outer terminal) plus one half per frame inside that frame's `<Diagram>` with the same
 `_id`, as a Case Structure's tunnels are written; a sequence local as halves only, `_id`
-`Local<n>`, the writing frame's half carrying `inputs`. NI's service would refuse `<Diagram>` in a
+`Local<n>`, the writing frame's half carrying `inputs`. NI's service refused `<Diagram>` in a
 stacked sequence; the form is for the pylabview route, like everything after `</VI>`.
 
 **The composer** keeps the sequence among its case structures without a selector
@@ -4388,22 +4210,22 @@ what a map holds through `Look In Map`.
   on 2026-10-27, and the gRPC-built demo acquired 100 samples and wrote a TDMS file). What is
   missing is the run of a *composed* one, not a device.
 - **ActiveX is Windows only and needs a running LabVIEW**; it never starts one, so with no LabVIEW
-  the pylabview backend writes and reads VIs and reports executability as not measured.
+  the server writes and reads VIs and reports executability as not measured.
 - **`lvai_connector_pane` on pylabview does not MEASURE the pane's orientation** - the slot
-  positions come from the pattern table, where the probe reads the VI's own `Terminal Bounds[]`.
+  positions come from the pattern table, where NI's probe on grpc read the VI's own `Terminal Bounds[]`.
   For the 8 patterns found in two orientations (4815 among them, so every class member) the answer
-  says so; a rotated pane there is only seen on `grpc`. `lvai_render_diagrams` and
-  `lvai_connector_pane` follow the switch since 2026-10-12 (previous section).
-- **Still on gRPC**: `pylv_route` (its check A IS NI's validation), the palette RPCs, build
-  specifications, and NI's own assistant features (the list under "What each tool does on
-  `pylabview`"). This bullet named `lvai_convert_vis_to_aixml`, `lvai_run_vi_as_top_level` and
-  the three-step event route as well until 2026-11-06; all three have followed the switch since
-  2026-10-16 (the table above).
+  says so; a rotated pane there was seen only on `grpc`. `lvai_render_diagrams` and
+  `lvai_connector_pane` run on pylabview since 2026-10-12 (previous section).
+- **Gone with NI's service on 2026-12-21**: the palette RPCs, build specifications and NI's own
+  assistant features (History, "What still went to NI's service"). `pylv_route`'s check A, NI's
+  validation until then, is a composer build of the untouched export. This bullet
+  named `lvai_convert_vis_to_aixml`, `lvai_run_vi_as_top_level` and the three-step event route as well
+  until 2026-11-06; all three ran on pylabview since 2026-10-16 (the table above).
 - **THE DQMH TOOLS RUN WITHOUT NI's SERVICE since 2026-10-13** - the user's request, for a DQMH
   demo built with no gRPC at all. The gap was the C# routing, never the composer: all 17
   `scripts\lvdqmh_*.xml` composed and loaded executable over ActiveX before a line changed
   (`helper_coverage.py --skip-ni lvdqmh`, 84 s, 0 crashes). Every `lvai_dqmh_*` tool but the
-  reference takes `backend` now (`DqmhTools.WithBackendAsync`), and on `pylabview` the eight
+  reference took `backend` then (`DqmhTools.WithBackendAsync`), and on `pylabview` the eight
   places that called NI directly go elsewhere: the run helper becomes a direct ActiveX run whose
   panel the reader lists, the wrappers and argument carriers are COMPOSED (no `ValidateAIXML`; the
   composer's refusal names the bad type), Main.vi, the handler and Delacor's template VI are read by
@@ -4431,11 +4253,11 @@ what a map holds through `Look In Map`.
   was 24 s slower, most of it in the module and the first event. That arm ran FIRST and composed
   its helpers and read their panels cold, while NI's helpers were cached from earlier sessions, so
   the order was not separated from the route.
-- **Not measured yet**: the server default through a real Claude client (a new parameter is only
-  visible after the client restarts), and the new `backend` parameters of the class and test tools
-  likewise - they were measured over raw stdio only; and whether LabVIEW's ActiveX server is on by
-  default on every installation — it answered here with no configuration change. (ActiveX on a VI
-  calling project-local code IS measured now: the Caraya suites above call the class's own members.)
+- **Not measured yet**: whether LabVIEW's ActiveX server is on by default on every installation -
+  it answered here with no configuration change. (ActiveX on a VI calling project-local code IS
+  measured now: the Caraya suites above call the class's own members.) The server default and the
+  `backend` parameters of the class and test tools were measured over raw stdio only, never through
+  a real Claude client, until both were removed on 2026-12-21.
 
 ## The reader swapped Enabled and Disabled on a Diagram Disable (fixed 2026-11-09, issue #129)
 
@@ -4484,7 +4306,7 @@ that pair from it, and threads a value that skips frames through each frame in b
 LabVIEW does when a wire is dragged across. A value a middle frame hands to the OUTSIDE is threaded
 the same way to the last frame and leaves through its right edge (it sat on the middle frame's
 bottom edge and ran under every later frame). The joining wire of a pair is written with NI's
-zero-length table `01`. On the grpc backend the route is NI's converter's and unchanged.
+zero-length table `01`. On the grpc backend the route stayed NI's converter's.
 `t210_flat_sequence_frame_tunnels`; experiments/aixml-without-grpc/FINDINGS.md, "Frame-to-frame
 tunnels of a Flat Sequence".
 
@@ -4493,8 +4315,8 @@ tunnels of a Flat Sequence".
 The IMAQ Image is a user-defined tag FLATTEN refnum (RefType 29, `UsrDefTagFlt`), which NI's export
 writes `ref{GenClassTagFlatten.IMAQImage.IMAQImage}`. pylabview could not read it (it dropped its
 type name, `usrdeftagflt-type-name` in patches.json) nor rebuild its client Tag (`tag-empty-ident`);
-the reader now names it, and the COMPOSER builds it - which NI's converter cannot: it writes a
-`Generic Tag Thing` refnum and NI's own export of `Acquire Single Image (Snap).vi` comes back
+the reader now names it, and the COMPOSER builds it - which NI's converter could not: it wrote a
+`Generic Tag Thing` refnum and NI's own export of `Acquire Single Image (Snap).vi` came back
 broken on gRPC, while the composer's build of the same document is executable. A null IMAQ Image
 constant is 20 bytes, not a null refnum's 4.
 
@@ -4684,8 +4506,8 @@ changed file is older than its caller: not read by date, found by the full check
 with `lvai_create_typedef`; `Caller.vi` an Outer typedef constant `[[1.5],7]` into Unbundle By Name
 `Count` (`lvai_generate_vi`, the constant bound with `lvai_swap_subvis constantsJson`). Then
 `Inner.ctl` saved again by LabVIEW with A and B; `Outer.ctl` and `Caller.vi` left untouched on disk
-(write times 18:10:40, 18:11:14; Inner 18:11:33). NI's converter (grpc, `refresh`) LOADS the VI, so
-its export is LabVIEW's own view.
+(write times 18:10:40, 18:11:14; Inner 18:11:33). NI's converter (grpc, `refresh`) LOADED the VI, so
+its export was LabVIEW's own view.
 
 | reader | Outer constant | Unbundle field | vs NI's export |
 |---|---|---|---|
@@ -4853,7 +4675,7 @@ indicator the same VI read -7 (the previous -7.25, converted) and then 7 - the d
 `data type` input, not the double of the part. `access` left unwired allowed the write. The reader
 reads all four nodes back with their wiring.
 
-NI's converter still refuses Open and Read (`Unsupported node type`), so these compose on the
+NI's converter refused Open and Read (`Unsupported node type`), so these compose on the
 pylabview backend only - closed that way by the user's decision of 2026-11-29 (the request asked
 for both backends; gRPC is not invested in, and NI's refusal is in NI's code).
 
@@ -5070,9 +4892,9 @@ path named, before the VI was read - and the tool is declared read-only and runs
 file. Now an existing file is replaced only when it opens as an AIXML document (first characters,
 so a truncated export still counts; an empty file too). Refused with nothing touched:
 `exportTargetNotAnExport`, `exportTargetNotXml` (the path does not end in `.xml`) and
-`exportTargetNotLocal` (`\\server\share`, the device namespace). `lvai_dump_schema` writes
-`outputPath` only as a NEW local file (`outputExists`); `--dump-schema <file>` still writes over its
-earlier dump, because a person typed that path.
+`exportTargetNotLocal` (`\\server\share`, the device namespace). `lvai_dump_schema` wrote
+`outputPath` only as a NEW local file (`outputExists`) and `--dump-schema <file>` over its
+earlier dump, because a person typed that path - both removed with NI's service on 2026-12-21.
 
 ## An array inside an array's element cluster came out a String (fixed 2026-12-17, issue #257)
 
@@ -5136,7 +4958,268 @@ cluster arrays in clusters in cluster arrays, error clusters in an array and in 
 map - all drawn in place. A VI composed before this keeps its empty clusters until it is composed
 again. Not measured: a cluster inside a refnum control (left as it was).
 
-## Where NI's gRPC interface comes from
+## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
+
+**Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
+tools had two backends side by side - the user's request was to be able to choose, not to replace
+one with the other - until the user decided on 2026-11-24 that pylabview comes first, on 2026-11-27
+that NI's service is used only on request, on 2026-12-04 that it is disabled unless the settings
+file enables it, and on 2026-12-21 that it goes. The text below is kept as it stood, because many
+rules of `CLAUDE.md` and the served documents were measured against it.
+
+### The two backends as they stood
+
+| backend | what does the work | needs |
+|---|---|---|
+| `grpc` (default) | NI's `ValidateAIXML`, `ConvertAIXMLToVI`, `ConvertVIToAIXML`, and helper VIs run by `RunVIAsTopLevel` | LabVIEW with its AI assistant (Nigel) running |
+| `pylabview` | FILES: `aixml2vi.py` / `vi2aixml.py` from `scripts/aixml-pylabview`, run by the bundled interpreter. A RUNNING LabVIEW, where a question needs one: LabVIEW's **ActiveX** server | the pylabview bundle, the composer and its parts — **no NI service**; LabVIEW only for executability, runs and renders |
+
+### Choosing one
+
+Highest wins:
+
+| # | where | `backendSource` in the answer |
+|---|---|---|
+| 1 | `backend` argument of the call | `call` |
+| 2 | `--aixml-backend <grpc\|pylabview\|auto>` on the server's command line | `--aixml-backend` |
+| 3 | `LABVIEWMCP_AIXML_BACKEND` in the server's environment (same three values) | `LABVIEWMCP_AIXML_BACKEND` |
+| 4 | nothing set | `default` (**pylabview**, since 2026-11-05) |
+
+**NI's gRPC service is DISABLED unless the settings file enables it - the user's decision of
+2026-12-04.** Only this entry in `%USERPROFILE%\.labviewmcp\settings.json` permits it:
+
+```json
+{ "gRPC_enabled": true }
+```
+
+- Absent file, absent entry or any other value: disabled. The name is matched without regard to
+  case; the value is JSON `true` or the text `"True"`.
+- **The entry PERMITS, it does not SELECT.** With it the backend is still pylabview unless rule 1,
+  2 or 3 of the table names grpc.
+- Disabled, a grpc choice is REFUSED whichever rule made it (`errorKind: grpcDisabled`, naming the
+  entry and the file) - `backend: "grpc"` on a call included. Until that day a prompt could switch
+  a call to NI's service by naming the backend.
+- What IS NI's service and takes no `backend` - the CLI's `--validate` - is refused the same way:
+  the connection opens no channel and searches no port (`LvaiConnection.GetClientAsync`). The tools
+  that were NI's service and nothing else (palette find and drop, Discuss, the monitors, the info
+  cache, `lvai_status`'s service check, `--selftest`, `--watch`, ...) were REMOVED on 2026-12-21
+  (`docs/grpc-removal-plan.md`); this paragraph listed them as refused until then.
+- The file is read on every check, so an edit needs no server restart. It is the USER's to edit;
+  no tool writes the entry. `pylv_status` answers `grpcEnabled`.
+- A server started with `--aixml-backend grpc`, the variable set to `grpc` or `--port`, and no
+  entry, says so in one `warning:` line on stderr and refuses the calls.
+
+Code: `GrpcGate`; tests: `GrpcGateTests`. Not audited call by call: whether a step of a pylabview
+route still reaches NI's service without a `backend` choice. Such a step now answers
+`grpcDisabled` instead of using the service in silence.
+
+**pylabview is the default on every LabVIEW - the user's decision of 2026-11-05.** Before it, an
+omitted backend was grpc, and pylabview only on a LabVIEW older than 2026 (the rule of 2026-10-12,
+which the new default covers and replaces).
+
+**`auto` - in the flag or the variable - makes NO choice**, so the default decides. An unknown value
+is REFUSED by name. `pylv_status` shows the default in force and where it came from.
+
+**The settings-file switch is gone (the user's decision of 2026-11-17).** From 2026-10-13 the
+backend was chosen by `"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json`, a file the
+server created at its first start and switched to pylabview once on 2026-11-05 (marker
+`"setDefaultDone"`, old file kept as `settings.json.bak`). The server no longer creates, migrates
+or reads that entry. At every start it REMOVES `aixmlBackend` and `setDefaultDone` from an old
+file (`ServerSettings.RemoveRetiredKeys`, tested in `ServerSettingsCleanupTests`): the other entries
+are written back as plain JSON, a file left with none is deleted, the old file is kept as
+`settings.json.bak`, and one `info:` line goes to stderr. A file that does not parse is left alone.
+A `"grpc"` that was in the file is gone with it - use the flag or the variable instead.
+The file itself stays OPTIONAL, for `labviewExe` and `labviewPref` (`LabViewContext`) and, since
+2026-12-04, `gRPC_enabled` (above), which permits grpc and chooses nothing;
+`LABVIEWMCP_SETTINGS` points at another one - the test suite uses it to read none.
+
+**The former rule 5 (2026-10-12 to 2026-11-05)** made pylabview the default on a LabVIEW older
+than 2026, even LabVIEW 2025, which HAS NI's service. The default now covers it. "In use" - the
+newest RUNNING LabVIEW, else the newest INSTALLED - still decides which file version the composer
+writes; `pylv_status` shows `labviewInUse` and `partsRelease`.
+
+### The server default, internal calls and inherited choices
+
+The composer is the default with nothing set. NI's converter as the server default is the variable
+in the server registration (or `--aixml-backend grpc`) - and, since 2026-12-04, `"gRPC_enabled":
+true` in the settings file as well, without which every such call is refused:
+
+```json
+"labview": {
+  "command": "C:\\...\\LabVIEWMCP.exe",
+  "env": { "LABVIEWMCP_AIXML_BACKEND": "grpc" }
+}
+```
+
+An unknown name is refused, wherever it comes from (`errorKind: unknownBackend`, or exit 2 for the
+flag) — falling back to grpc would answer a question nobody asked. `pylv_status`, which needs no
+LabVIEW, reports the server default under `aixmlBackend` and whether the composer and its parts were
+found.
+
+**PYLABVIEW IS ALWAYS THE DEFAULT, for an internal call too** (the user's rule of 2026-11-22,
+"Default soll IMMER pylabview sein"). Until then this paragraph said "the server default reaches
+only a tool the CLIENT called": about forty places call `lvai_generate_vi` or the convert tools
+from C#, and an inner call that inherited no route choice fell back to `grpc`
+(`backendSource: internal call …`), on the reasoning that the class tools needed NI's converter.
+The whole class route - class, a method with an In Place Element on its private data, Caraya
+tests - has since run on pylabview alone (`docs/class-method-tooling.md` §4t). Now an inner call
+takes the route's choice in BOTH directions (`AixmlBackend.Inherited` holds `grpc` too), and with
+none it follows the same flag / variable / default chain as a client call (`AixmlBackend.InEffect`).
+An explicit `backend` argument still reaches any tool. The unit tests that drive tools against the
+FAKE of NI's service (`LvaiTestServer`) say so explicitly with `FakeGrpcBackend.Use()` - 81 of them
+had leaned on the old fallback. There is deliberately **no tool that switches
+the backend at run time**: parallel agents share one server, and one agent would switch it under
+the others.
+
+**A ROUTE TOOL HANDS ITS CHOICE DOWN** (since 2026-10-11; either backend since 2026-11-22). A tool
+that runs a whole route - the class tools, the test generators, the swap, the runner - and resolves to `pylabview` sets
+`AixmlBackend.Inherited`, and every call it makes inside that route with no `backend` of its own
+inherits it (`backendSource: inherited from <tool>`). Without that, a route promised to avoid NI's
+service had to pass `backend` to some thirty inner calls by hand, and one forgotten call would reach
+NI in the middle of it. It is an `AsyncLocal`: it ends with the tool that set it and never leaks
+into another client call. Helpers are composed into `%TEMP%\LabVIEWMCP\helpers-pylabview`, NI's built
+ones stay in `helpers`, so neither backend runs or overwrites the other's.
+
+### What still went to NI's service, and the start-up check (2026-10-16 to 2026-12-21)
+
+**What still goes to NI's service on purpose** (the audit of 2026-10-16): `pylv_route`, whose
+question IS whether NI's converter rebuilds the VI; `lvai_find_palette_item` and
+`lvai_drop_palette_item`, NI's palette RPCs; `lvai_status`'s service check; and NI's own assistant
+tools (`lvai_discuss_file`, `lvai_apply_aixml_to_vi`, `lvai_build_from_build_specification`,
+`lvai_get_application_configuration`, `lvai_log_usage_data`, the info-cache, filter and monitor
+tools). Everything else has a pylabview route. A pylabview read may still SERVE a cached export
+NI's converter made earlier - by design, it is the higher-fidelity reading and costs no service.
+
+**THE START-UP CHECK IS `pylv_status` since 2026-11-06, not `lvai_status`.** (`lvai_status` itself was
+removed on 2026-12-21, `docs/grpc-removal-plan.md`; what follows is how it stood before.) A usage count over
+every local session transcript found `lvai_status` the only one of the NI-only tools still called
+(165 calls since 2026-10-15, every other one none) - as the first step of all eight agents, which
+then waited for NI's service on a backend that does not need it. And `lvai_status` answered
+nothing at all with the service down: its first RPC failed the whole call, taking
+`scriptsDirectory` (the doc agent's path to `lvdoc_print.xml`) and the crash-log count with it.
+Now:
+
+- `pylv_status` carries everything `lvai_status` reports that needs no service
+  (`StatusTools.ServiceIndependent`: `serverVersion`, `serverCommit`, `scriptsDirectory`,
+  `claudeAssetsDirectory`, `aiAddonFingerprint`, `aiAddonRecorded`), plus `labview` - the
+  running LabVIEWs from the process table and whether ActiveX may attach (`LabViewCom.NotReady`,
+  no COM call, so the tool still needs no LabVIEW) - and `labviewHealth`, matched to the NEWEST
+  running LabVIEW (the one ActiveX attaches to) where `lvai_status` matches it by the gRPC port's
+  owner. `grpcService` is `probed: false`: NI's service is NOT asked (see below).
+- `lvai_status` with the service down answers `ok: false` with its old `errorKind` and the same
+  service-independent fields and `labviewHealth`.
+- The agents start with `pylv_status`, then `lvai_ensure_labview` (ready = answers over ActiveX on
+  pylabview); `lvai_status` only where the backend in force is `grpc`. A `composerRefused` call is
+  reported with its `UNSUPPORTED` line and the step stops there. Until 2026-11-27 the agents
+  repeated it once with `backend: "grpc"`, and the tools' own messages advised generating the
+  same document on grpc; both were taken out on the user's decision that NI's service is used
+  only when the user asks for it.
+
+**On pylabview no TCP port is searched (2026-11-26, issue #157).** Until then `pylv_status` asked
+NI's service as a side fact (`grpcService.reachable`, 3 s budget). Finding the service's ephemeral
+port means sending a gRPC call to EVERY TCP listener LabVIEW.exe owns, in ascending port order
+(`PortDiscovery`), and those listeners are not all NI's: NI GOOP Development Suite keeps an HTTP
+listener inside LabVIEW on port 58693 (`resource\Framework\Providers\Open_GDS\SubVIs\
+GOOP_TcpIpListener.vi`) that opens its UML Modeller on a JSON request (`action` `OpenUMLEditor` or
+`OpenFile`). A user reported the Modeller popping up while the MCP worked, in LabVIEW 2026 with
+a GDS error dialog (Error 1 in `Write to Text File` in `UMLEditor Main.vi`). Measured here: with
+NI's service on 60074, 58693 was probed before it on every `pylv_status`. An HTTP/2 preface sent to
+58693 by hand was dropped by GOOP and opened nothing, and a DQMH build with a window and
+connection watcher running showed no Modeller - so the probe is not shown to be the trigger. It
+was removed anyway, because on pylabview it buys nothing. The gRPC tools still search when a call
+asks for `backend: "grpc"`; pin the port with `--port`/`LABVIEW_GRPC_PORT` to skip the search.
+ActiveX opens no TCP connection at all: it is COM to LabVIEW's registered server.
+
+### The list of tools that followed the switch (2026-10-12 and 2026-10-13)
+
+**These 25 are the whole list, and every agent knows it since 2026-10-12.** It was 22 until a
+backend comparison the same day found the Caraya agent's two `lvai_vi_terminals` calls going
+through NI's `ConvertVIToAIXML` in the pylabview arm, so that arm was not NI-free; `lvai_vi_terminals`,
+`lvai_connector_pane` and `lvai_render_diagrams` joined then. Every other tool that
+reaches LabVIEW has no `backend` and still goes through NI's service - `lvai_generate_vi_with_events`,
+`lvai_wire_dynamic_events`, `lvai_set_event_data_fields`, `lvai_graft_diagram`, the LUnit
+tools among them. **That list was closed on 2026-10-13: 58 tools follow the switch now** - the
+twelve DQMH tools, then every other route tool (section "Every route tool without NI's service"
+below). What still has no `backend` either needs no LabVIEW, IS NI's service (Discuss, the
+monitors, the info cache, the search filters, palette find/drop, build specifications, usage
+log, `lvai_apply_aixml_to_vi`), or is the three-step gRPC event route the composer replaces. The eight `labview-*` agents carry one shared section, "The AIXML backend - grpc
+or pylabview": read the server default from `pylv_status` (now in every roster), compose an Event
+Structure in one `lvai_generate_vi` call instead of the three-step gRPC route, let a `Call` resolve
+by file instead of opening callees, treat `composerRefused` as a composer gap and repeat that one
+call on `grpc` only when NI's service is up. `signalsJson` works over ActiveX since 2026-10-15.
+`PluginAgentTests.EveryAgentCarriesTheBackendRuleAndMayReadTheBackend` keeps it in all eight.
+
+### A latched Boolean on the gRPC route (2026-11-21)
+
+- The gRPC route runs the helper in ONE call of NI's service, with nobody to press the key: there a
+  latched Boolean is still Error 1193 (`press latched by key` is left empty), and the note says to
+  use `backend: pylabview`. `SignalLatchedTests` drives `t231` end to end when LabVIEW runs.
+
+### Measured, 2026-10-10
+
+- **Unit tests run the real composer and reader** on `t01_add.xml` from the composer's suite: convert,
+  read back with the wiring intact, validate leaving nothing behind, a named refusal, and
+  `lvai_generate_vi` skipping NI's validation — 0.5–1 s per call, and every test asserts the fake
+  NI service saw no conversion RPC.
+- **Over raw stdio, with no LabVIEW running**, the built exe with
+  `LABVIEWMCP_AIXML_BACKEND=pylabview`: `tools/list` shows `backend` on the five tools; a convert with
+  no argument answered `backend: pylabview`, `backendSource: LABVIEWMCP_AIXML_BACKEND`, 4295 bytes,
+  `sourceOnly: true`; the read-back took 0.43 s; `backend: grpc` on one call overrode the
+  environment and failed cleanly for want of LabVIEW.
+- **That first convert spent 6.5 of its 7.3 s** trying to reach LabVIEW for the executability check
+  with no LabVIEW process at all. It now asks the process table first: 0.52 s.
+- **ActiveX against NI's helper, LabVIEW running**: on a composed good VI and a deliberately
+  broken one (a string wired into `Add`) both answered 1 and 0 alike; ActiveX took 0.02-0.03 s,
+  the helper 0.74 s on its first call. Composing good, broken, good onto ONE path was read right
+  every time, so LabVIEW keeps no stale copy after an ActiveX read.
+- **Runs over ActiveX**: 11 of 11 cases of the composer's suite gave its expected outputs — double,
+  int32, boolean, a string with spaces, an array, a cluster in and out, an error cluster, an enum by
+  name and by index, a While Loop. The grpc route on the same VI read the same 7.25. An event loop
+  that never ends: `runForMs` 800 took a snapshot and aborted; without it a 5 s budget aborted at
+  3 s with `ok: false`; the VI read eIdle afterwards.
+- **The pane from the file matches NI's probe**: pattern 4833, 0 violations, 1 warning and the same
+  corrected assignment on both. `lvai_generate_vi` with every step on: about 1 s, NI's service never
+  touched.
+- **`lvai_create_class` with NI's service UNREACHABLE** (`LABVIEW_GRPC_PORT` set to a dead port, so
+  any hidden gRPC call would have failed): `ok: true` in 5.1 s, every step over ActiveX, and a class
+  that matches the same class created over grpc - 4 fields, 6681 bytes of private data, the `.lvclass`
+  files differing only in the binary blocks that carry the class name. The open/close cycle on its
+  own: before no active project (1055), after the composed open the requested project active at once
+  without fronting, after the composed close none again.
+- **Run answers alike on both backends**: 11 of 11 values of the composer's test VIs - names, LabVIEW
+  type tags and flattened XML - once the COM route generated LabVIEW's XML and read indicators only.
+- **`lvai_generate_vi` answered `ok: true` with nothing vouching for the VI** — NI's validation
+  skipped by design, executability unreadable without LabVIEW — and its note spoke only of the pane;
+  the reason sat inside the convert step. The note now says `NOTHING VOUCHES FOR THIS VI'S WIRING`
+  and why. `ok` stays true, as it does for `measurePane: false`: the VI is written, and the note
+  carries what was not checked.
+
+### NI's converter labels every Invoke Node `Instr` (measured 2026-10-14)
+
+Seen by the user on `lvai_vi_errors.vi` built through NI's service: the `Get Broken VI List` node,
+an `{LV.Application}` method, carried the header `Instr` where NI's own
+`AB_Get_Detailed_BrokenVI_Message.vi` shows `App`, and `Get Errors` showed `Instr` where NI's shows
+`VI`. **The AIXML was right** (`type="{LV.Application}"`, `type="{LV.VI}"`) and so was the VI: an
+export of the NI-built VI reads both classes back correctly, and both methods returned the right
+answers in every acceptance run. The header is a STRING in the diagram heap - the invoke node's
+`nodeName` - and NI's converter writes `"Instr"` into it whatever the class is:
+
+| built by | `Get Broken VI List` | `Get Errors` | `methCode` / `invokeFlags` |
+|---|---|---|---|
+| NI's own VI (`AB_Get_Detailed_BrokenVI_Message.vi`) | `nodeName "App"` | `nodeName "VI"` | 2429 / 201408, 1106 / 200408 |
+| our composer (`pylabview`) | `"App"` | `"VI"` | identical |
+| NI's converter (`grpc`) | **`"Instr"`** | **`"Instr"`** | identical |
+
+The same label is on `BD.CleanUp` and `Save.Instrument` in `lvai_cleanup_diagram.vi`, both ordinary
+public `{LV.VI}` methods, so it is not about the methods being unlisted. Only `oMId` differs besides
+the label, and that is the node's index into the VI's own object table. Property nodes built by NI's
+converter keep their real class (`App`, `Project`). So: **cosmetic, and NI's** - a reader of a
+grpc-built diagram sees `Instr` on every Invoke Node and has to take the class from the reference
+wire or an export. Not patched: the label is the converter's output, and editing heap strings after
+every conversion would be a pylabview step on every grpc build for a display defect. The composer,
+which the error-list helper prefers, writes the right label.
+
+### Where NI's gRPC interface comes from
 
 `labview_grpc_server.dll`, shipped in the `lvai` LVAddon, is NI's open-source
 [grpc-labview](https://github.com/ni/grpc-labview). It is a *generic* gRPC server, which is why no
@@ -5144,10 +5227,10 @@ again. Not measured: a cluster inside a refnum control (left as it was).
 
 That server has **gRPC server reflection** compiled in, so the schema was recovered by asking the
 running LabVIEW itself. The result is in
-[`Protos/lvai_grpc_interface.proto`](../src/LabVIEWMCP/Protos/lvai_grpc_interface.proto). It compiles
-with `protoc`, and its generated stubs return live data.
+`Protos/lvai_grpc_interface.proto` (removed with the service on 2026-12-21; in git history). It compiled
+with `protoc`, and its generated stubs returned live data.
 
-`lvai_dump_schema` re-reads the schema from whatever LabVIEW is running, so you can catch drift
-instead of trusting this checked-in copy.
+`lvai_dump_schema` re-read the schema from whatever LabVIEW was running, to catch drift
+instead of trusting the checked-in copy.
 
 This section stood in the README until 2026-12-16, when the README stopped describing the gRPC route.

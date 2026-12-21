@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -47,39 +46,19 @@ public sealed class ExportTargetTests : IDisposable
     [InlineData(@"\\server.invalid\share\a.xml")]
     [InlineData("//server.invalid/share/a.xml")]
     [InlineData(@"\\?\UNC\server.invalid\share\a.xml")]
-    public void Another_machine_is_refused_without_being_asked(string path)
-    {
+    public void Another_machine_is_refused_without_being_asked(string path) =>
         Assert.Equal("exportTargetNotLocal", Res.Str(ExportTarget.AixmlRefusal(path)!, "errorKind"));
-        Assert.Equal("exportTargetNotLocal", Res.Str(ExportTarget.NewFileRefusal(path, "outputPath")!, "errorKind"));
-    }
 
-    [Theory]
-    [InlineData("grpc")]
-    [InlineData("pylabview")]
-    public async Task The_export_tool_keeps_a_file_that_is_no_export(string backend)
+    [Fact]
+    public async Task The_export_tool_keeps_a_file_that_is_no_export()
     {
-        if (backend == "pylabview" && AixmlComposer.Locate(out _) is null) return;
-        FakeGrpcBackend.Use();
-        await using var server = await LvaiTestServer.StartAsync();
+        var lv = PyLabviewStandIn.Use();
         var kept = Write("settings.xml", "<settings/>");
 
-        var answer = await new AixmlTools(server.Connection).ConvertViToAixmlAsync(
-            Path.Combine(_dir, "No Such.vi"), kept, backend: backend);
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(Path.Combine(_dir, "No Such.vi"), kept);
 
         Assert.Equal("exportTargetNotAnExport", Res.Str(answer, "errorKind"));
         Assert.Equal("<settings/>", File.ReadAllText(kept));
-        Assert.Equal(0, server.Service.CountOf("ConvertVIToAIXML"));
-    }
-
-    [Fact]
-    public async Task The_schema_dump_keeps_an_existing_file()
-    {
-        await using var server = await LvaiTestServer.StartAsync();
-        var kept = Write("notes.txt", "mine");
-
-        var answer = await new StatusTools(server.Connection).DumpSchemaAsync("summary", kept);
-
-        Assert.Equal("outputExists", Res.Str(answer, "errorKind"));
-        Assert.Equal("mine", File.ReadAllText(kept));
+        Assert.Equal(0, lv.Reads);
     }
 }

@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Tools;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabVIEWMcp.Cli;
 
@@ -21,7 +19,7 @@ namespace LabVIEWMcp.Cli;
 /// </summary>
 internal static class Classes
 {
-    public static async Task<int> CreateAsync(int? port, string? className, string? directory,
+    public static async Task<int> CreateAsync(string? className, string? directory,
                                               string? fields, string? parentPath,
                                               string? projectPath, int timeoutSeconds)
     {
@@ -33,11 +31,9 @@ internal static class Classes
             return 2;
         }
 
-        var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
-        await using var _ = connection;
 
         var stopwatch = Stopwatch.StartNew();
-        var answer = await new ClassTools(connection).CreateClassAsync(
+        var answer = await new ClassTools().CreateClassAsync(
             className, directory, fields, parentPath, projectPath,
             verify: true, overwrite: false, settleMs: 400, keepCarrier: true,
             timeoutSeconds: timeoutSeconds);
@@ -58,7 +54,7 @@ internal static class Classes
     /// out loud: the class reference is found among <c>Project:Active Project</c>'s classes, so a
     /// headless run against a closed project reports <c>classIndex</c> -1 rather than working.
     /// </summary>
-    public static async Task<int> CreateAccessorsAsync(int? port, string? lvclassPath,
+    public static async Task<int> CreateAccessorsAsync(string? lvclassPath,
                                                        bool staticDispatch, string? accessUi,
                                                        bool tidy, string? projectPath,
                                                        int timeoutSeconds)
@@ -71,16 +67,13 @@ internal static class Classes
             return 2;
         }
 
-        var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
-        await using var _ = connection;
 
         var stopwatch = Stopwatch.StartNew();
-        var answer = await new ClassTools(connection).CreateAccessorsAsync(
+        var answer = await new ClassTools().CreateAccessorsAsync(
             lvclassPath, dynamicDispatch: !staticDispatch, accessUi: accessUi ?? "R/W",
             includeErrorTerminals: true, makeAvailableThroughPropertyNodes: false,
             virtualFolderName: "", tidyProject: tidy, closeProject: false,
             projectPath: projectPath,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
             timeoutSeconds: timeoutSeconds);
         stopwatch.Stop();
 
@@ -99,12 +92,8 @@ internal static class Classes
             return 2;
         }
 
-        // No connection is used, but the tool takes one; a null-logger instance costs nothing and
-        // is never dialled because DescribeClassAsync only reads the file.
-        var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, null);
-        await using var _ = connection;
 
-        var answer = await new ClassTools(connection).DescribeClassAsync(lvclassPath);
+        var answer = await new ClassTools().DescribeClassAsync(lvclassPath);
         Console.WriteLine(answer);
         return answer.Contains("\"ok\": true", StringComparison.Ordinal) ? 0 : 1;
     }
@@ -126,7 +115,7 @@ internal static class Classes
     /// there is nothing legitimate to save anyway: the classes are already written by
     /// Save All This Library, and the .lvproj by lvai_create_class.
     /// </summary>
-    public static async Task<int> FinishProjectAsync(int? port, string? projectPath,
+    public static async Task<int> FinishProjectAsync(string? projectPath,
                                                      int timeoutSeconds)
     {
         if (string.IsNullOrWhiteSpace(projectPath) || !File.Exists(projectPath))
@@ -150,14 +139,11 @@ internal static class Classes
             try { lv.Kill(); lv.WaitForExit(30_000); killed++; } catch { }
         }
 
-        var restarted = killed > 0 && await EnsureLabView.RunAsync(port, timeoutSeconds) == 0;
+        var restarted = killed > 0 && await EnsureLabView.RunAsync(timeoutSeconds) == 0;
         if (restarted)
         {
-            var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
-            await using var _ = connection;
-            await new ActionTools(connection).OpenFileAsync(
-                viPath: null, viName: null, projectPath: projectPath,
-                projectName: Path.GetFileName(projectPath), checkActive: true,
+            await new ActionTools().OpenFileAsync(
+                viPath: null, projectPath: projectPath, checkActive: true,
                 timeoutSeconds: timeoutSeconds);
         }
 

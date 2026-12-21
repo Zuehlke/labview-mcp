@@ -9,9 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -45,7 +43,7 @@ namespace LabVIEWMcp.Tools;
 /// <see cref="ListFileThreshold"/> members, which is built offline and UNMEASURED.
 /// </summary>
 [McpServerToolType]
-internal sealed class OwnerIconTools(LvaiConnection connection)
+internal sealed class OwnerIconTools
 {
     internal const string CarrierHelper = "lvai_icon_carrier";
     internal const string SetClassIconHelper = "lvai_icon_set_class_icon";
@@ -116,12 +114,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             missing. Keep it short: a PNG path over 259 characters is refused.
             """)]
         string? readBackDir = null,
-        [Description("Where to keep the generated helper VIs. Defaults to %TEMP%\\LabVIEWMCP\\helpers")]
-        string? helperDirectory = null,
-        [Description("Regenerate the helper VIs even when they are current")]
-        bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("Keep every member's whole result and every step; by default only failed members and steps.")]
         bool verbose = false,
@@ -131,7 +124,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             goes through LabVIEW.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_owner_icon", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // ---------------------------------------------------------- the files, no LabVIEW
             if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
@@ -179,7 +172,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
                 }
                 else
                 {
-                    var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(owner.Path), timeoutSeconds, ct);
+                    var guard = await new OwnerMemoryGuard().CheckAsync(OwnerFile.Read(owner.Path), timeoutSeconds, ct);
                     if (!guard.Held)
                         return WriteIconFile(owner, Path.GetFullPath(pngPath), source, offCube, ownerPng, guard.Check);
                     if (route == OwnerDescriptionTools.FileRoute)
@@ -220,8 +213,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             var generated = new JsonArray();
             foreach (var name in needed)
             {
-                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, helperDirectory,
-                                                                 regenerateHelpers, timeoutSeconds, ct);
+                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, timeoutSeconds, ct);
                 if (failure is not null) return failure;
                 helpers[name] = vi;
                 if (made) generated.Add(name);
@@ -410,12 +402,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             (keyed on the file's NI.Lib.Icon line, so never stale on a change).
             """)]
         bool refreshOwnerIcons = false,
-        [Description("Where to keep the generated helper VIs. Defaults to %TEMP%\\LabVIEWMCP\\helpers")]
-        string? helperDirectory = null,
-        [Description("Regenerate the helper VIs even when they are current")]
-        bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("""
             How icons are read: "file" (default) from the VI's icon resources and the owner's
@@ -423,7 +410,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             LabVIEW's Get VI Icon and Get Icon.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_read_icons", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != IconTools.FileRoute && route != IconTools.LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"{IconTools.FileRoute}\" (default) or \"{IconTools.LabViewRoute}\".");
@@ -493,8 +480,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
             var generated = new JsonArray();
             foreach (var name in needed)
             {
-                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, helperDirectory,
-                                                                 regenerateHelpers, timeoutSeconds, ct);
+                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, timeoutSeconds, ct);
                 if (failure is not null) return failure;
                 helpers[name] = vi;
                 if (made) generated.Add(name);
@@ -662,8 +648,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     /// because an own layer of editable TEXT, made in the icon editor, has not been run.
     /// </summary>
     internal async Task<string> ReapplyTemplateAsync(string viPath, string? ownerPath,
-        string? readBackPath, string? helperDirectory, bool regenerateHelpers, int timeoutSeconds,
-        CancellationToken ct)
+        string? readBackPath, int timeoutSeconds, CancellationToken ct)
     {
         var vi = Path.GetFullPath(viPath);
         if (!string.Equals(Path.GetExtension(vi), ".vi", StringComparison.OrdinalIgnoreCase))
@@ -728,8 +713,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         var generated = new JsonArray();
         foreach (var name in needed)
         {
-            var (helperVi, made, failure) = await EnsureHelperAsync(scripts!, name, helperDirectory,
-                                                                   regenerateHelpers, timeoutSeconds, ct);
+            var (helperVi, made, failure) = await EnsureHelperAsync(scripts!, name, timeoutSeconds, ct);
             if (failure is not null) return failure;
             helpers[name] = helperVi;
             if (made) generated.Add(name);
@@ -1381,7 +1365,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     private static string? MissingHelpers(string? scripts, IEnumerable<string> names)
     {
         if (scripts is null)
-            return Json.Error("scriptsMissing", "No scripts folder next to the exe (lvai_status reports it " +
+            return Json.Error("scriptsMissing", "No scripts folder next to the exe (pylv_status reports it " +
                                                 "as scriptsDirectory), so the helper AIXML cannot be found.");
         var missing = names.Where(n => !File.Exists(Path.Combine(scripts, n + ".xml"))).ToList();
         return missing.Count == 0 ? null : Json.Error("scriptsMissing",
@@ -1398,7 +1382,7 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     /// </summary>
     private async Task<string?> RefuseOpenProjectAsync(int timeoutSeconds, JsonArray warnings, CancellationToken ct)
     {
-        var (active, note, path) = await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+        var (active, note, path) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
         if (active is true)
             return Json.Error("projectOpen",
                 "A project is open and active in LabVIEW. The icon helpers must run with the project CLOSED - " +
@@ -1414,10 +1398,8 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
     private async Task<(JsonObject? Values, JsonNode? Answer)> RunAsync(string helperVi, JsonObject inputs,
         int timeoutSeconds, CancellationToken ct)
     {
-        var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-            helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
-            backend: DqmhTools.OnPyLabview ? AixmlBackend.PyLabview : AixmlBackend.Grpc, ct: ct);
+        var answer = await new RunTools().RunViAndReadValuesAsync(
+            helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
         JsonNode? node;
         try { node = JsonNode.Parse(answer); }
         catch (JsonException) { node = JsonValue.Create(answer); }
@@ -1436,55 +1418,18 @@ internal sealed class OwnerIconTools(LvaiConnection connection)
         return copy;
     }
 
-    /// <summary>Generate a helper once, regenerate it when its AIXML changed (HelperCache).</summary>
+    /// <summary>The composed helper for <paramref name="name"/>, or the refusal.</summary>
     private async Task<(string Vi, bool Generated, string? Failure)> EnsureHelperAsync(string scripts,
-        string name, string? helperDirectory, bool force, int timeoutSeconds, CancellationToken ct)
+        string name, int timeoutSeconds, CancellationToken ct)
     {
         var aixml = Path.Combine(scripts, name + ".xml");
-        // ON pylabview THE HELPER IS COMPOSED and run over ActiveX (RunAsync follows the same
-        // backend), so no icon tool needs NI's service there.
-        if (DqmhTools.OnPyLabview)
-        {
-            var (composed, problem) = await ComposedHelpers.EnsureAsync(name + ".xml", timeoutSeconds, ct);
-            return composed is not null
-                ? (composed, false, null)
-                : ("", false, Json.Error("helperNotComposable",
-                    $"The helper {name}.xml could not be composed for the pylabview backend: {problem}",
-                    new { aiXmlPath = aixml }));
-        }
-        var folder = Path.GetFullPath(helperDirectory ?? Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers"));
-        Directory.CreateDirectory(folder);
-        var vi = Path.Combine(folder, name + ".vi");
-        if (!force && !HelperCache.NeedsRebuild(aixml, vi)) return (vi, false, null);
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
-            return (vi, false, Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = aixml, errorCode = validation.ErrorCode }));
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = vi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (generation.ErrorCode == 0 && File.Exists(vi)) return (vi, true, null);
-
-        return (vi, false, Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{vi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = vi,
-                errorCode = generation.ErrorCode,
-                hint = generation.ErrorCode == 1051
-                    ? "Error 1051: a VI of that name is already in LabVIEW's memory, and a failed generation " +
-                      "keeps the name occupied for the session. Pass another helperDirectory, or restart LabVIEW."
-                    : null,
-            }));
+        // THE HELPER IS COMPOSED and run over ActiveX (RunAsync routes the same way).
+        var (composed, problem) = await ComposedHelpers.EnsureAsync(name + ".xml", timeoutSeconds, ct);
+        return composed is not null
+            ? (composed, false, null)
+            : ("", false, Json.Error("helperNotComposable",
+                $"The helper {name}.xml could not be composed: {problem}",
+                new { aiXmlPath = aixml }));
     }
 
     /// <summary>

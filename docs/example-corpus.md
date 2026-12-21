@@ -243,6 +243,9 @@ caller actually wants to see.
 
 ## 5. What the RPCs do and do not give you
 
+The three tools below were REMOVED on 2026-12-21 with NI's gRPC tools (`docs/grpc-removal-plan.md`);
+the measurements stay as the reason discovery is our own index.
+
 `lvai_filter_example_search_candidates` — **not a search.** It takes paths you already have and
 returns a description per path. Measured:
 

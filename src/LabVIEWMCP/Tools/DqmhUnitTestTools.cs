@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -26,7 +24,7 @@ namespace LabVIEWMcp.Tools;
 /// that matches nothing scripts nothing - measured, no file touched - so the retry is free.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhUnitTestTools(LvaiConnection connection)
+internal sealed class DqmhUnitTestTools
 {
     private const string HelperName = "lvdqmh_new_unit_test";
 
@@ -65,7 +63,6 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
         string eventName,
         [Description("Local budget in seconds; the scripting itself takes about a second")]
         int timeoutSeconds = 600,
-        [Description(DqmhTools.BackendDescription)] string? backend = null,
         [Description("""
             Fill the test: the request's arguments as a JSON object of name -> value text,
             e.g. {"Item Name":"Washer","Quantity":"12"}. An argument left out keeps its default.
@@ -79,7 +76,7 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
         [Description("After filling: run setup.vi, the test and teardown.vi and answer `pass`")]
         bool runTest = false,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(backend, "lvai_dqmh_new_unit_test", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(moduleName))
                 return Json.Error("badArguments", "moduleName is required.");
@@ -102,7 +99,7 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
                 || !File.Exists(Path.Combine(scripts, HelperName + ".xml")))
                 return Json.Error("scriptsMissing",
                     $"{HelperName}.xml was not found in the scripts folder next to the exe - " +
-                    "lvai_status reports that folder as scriptsDirectory.");
+                    "pylv_status reports that folder as scriptsDirectory.");
 
             if (DqmhLayout.Resolve(scripts, HelperName, Targets) is not { } route)
                 return Json.Error("dqmhMissing", DqmhLayout.MissingMessage("Script Unit Test.vi"),
@@ -113,16 +110,16 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
             var steps = new JsonArray();
 
             var (active, activeNote, projectPath) =
-                await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+                await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (active is false)
                 return Json.Error("noActiveProject",
                     "No project is active. Delacor's scripting works on the ACTIVE project - open " +
-                    "it with lvai_open_file (projectPath + projectName) first.",
+                    "it with lvai_open_file (projectPath) first.",
                     new { activeProjectCheck = activeNote });
 
             // ---- 1. the wrapper, generated against LOADED Delacor VIs --------------------------
-            var dqmh = new DqmhTools(connection);
-            var headless = new DqmhHeadless(connection);
+            var dqmh = new DqmhTools();
+            var headless = new DqmhHeadless();
             if (await headless.EnsureWrapperAsync(scripts, helperName, targets, projectPath, steps,
                     timeoutSeconds, ct) is { } wrapperError)
                 return wrapperError;
@@ -183,7 +180,7 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
                 runs++;
                 if (run is null)
                     return Json.Error("helperMissing",
-                        $"{helperName} could not be run - the wrapper or lvai_run_and_read is missing.",
+                        $"{helperName} could not be run - {helperName}.xml is missing from the scripts folder.",
                         new { steps });
                 steps.Add(new JsonObject
                 {
@@ -311,7 +308,7 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
             return step;
         }
         step["testVi"] = testVi;
-        var headless = new DqmhHeadless(connection);
+        var headless = new DqmhHeadless();
         var (testXml, _, testError) = await headless.ExportAsync(testVi, "dqmh-unit-test", timeoutSeconds, ct);
         var (requestXml, _, requestError) = await headless.ExportAsync(requestVi, "dqmh-request", timeoutSeconds, ct);
         if (testXml is null || ViTerminals.Parse(requestXml) is not { } request)
@@ -336,21 +333,19 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
         // project before its state is read. Measured 2026-11-18: read the other way round, a filled
         // test that ran and passed answered execState 0 - it calls `Inventory.lvlib:...`, and a VI
         // read outside the project's instance does not see the library the project holds.
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-            projectPath: Path.GetFullPath(projectPath), timeoutSeconds: timeoutSeconds, ct: ct,
-            backend: BackendRoute.Current);
+        var closed = await new CloseTools().CloseActiveProjectAsync(
+            projectPath: Path.GetFullPath(projectPath), timeoutSeconds: timeoutSeconds, ct: ct);
         step["closeProject"] = (JsonNode.Parse(closed) as JsonObject)?["closed"]?.DeepClone();
         string generated;
         try
         {
-            generated = await new BulkTools(connection).GenerateViAsync(source, testVi, panePattern: 4815,
+            generated = await new BulkTools().GenerateViAsync(source, testVi, panePattern: 4815,
                 timeoutSeconds: timeoutSeconds, ct: ct, measureDiagram: true, icon: "none", cleanUpPanel: false);
         }
         finally { if (File.Exists(source)) File.Delete(source); }
         var generation = JsonNode.Parse(generated) as JsonObject;
-        var opened = JsonNode.Parse(await new ActionTools(connection).OpenFileAsync(
-            viPath: testVi, viName: Path.GetFileName(testVi), projectPath: Path.GetFullPath(projectPath),
-            projectName: Path.GetFileName(projectPath), checkActive: true, timeoutSeconds: timeoutSeconds,
+        var opened = JsonNode.Parse(await new ActionTools().OpenFileAsync(
+            viPath: testVi, projectPath: Path.GetFullPath(projectPath), checkActive: true, timeoutSeconds: timeoutSeconds,
             ct: ct)) as JsonObject;
         var reopenFailure = opened?["projectBecameActive"]?.GetValue<bool>() == true ? null : "project not active";
         var exec = await headless.ExecStateAsync(testVi, timeoutSeconds, ct);
@@ -368,7 +363,7 @@ internal sealed class DqmhUnitTestTools(LvaiConnection connection)
         if (run)
         {
             var runs = new JsonArray();
-            var runner = new RunTools(connection);
+            var runner = new RunTools();
             var dir = Path.GetDirectoryName(testVi)!;
             bool? pass = null;
             foreach (var vi in new[] { Path.Combine(dir, module.Replace(".lvlib", "") + " setup.vi"), testVi,

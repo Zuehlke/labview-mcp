@@ -477,21 +477,8 @@ public sealed class GraftToolsTests
         Assert.Equal("0", (string?)root.Element("Dimsize"));
         var template = Assert.Single(root.Elements("String"));
         Assert.Equal("", template.Element("Val")!.Value);
-        Assert.False(RunTools.EmptyArrayWithoutTemplate(RunTools.CompoundValue(xml)!));
         // and it reads back as empty, through the same reader the answers go through
         Assert.Empty(GraftTools.StringArray(new JsonObject { ["a"] = new JsonObject { ["xml"] = xml } }, "a"));
-    }
-
-    [Fact]
-    public void The_run_tool_recognises_an_empty_array_with_no_template()
-    {
-        Assert.True(RunTools.EmptyArrayWithoutTemplate(
-            RunTools.CompoundValue("<Array><Name>x</Name><Dimsize>0</Dimsize></Array>")!));
-        Assert.False(RunTools.EmptyArrayWithoutTemplate(
-            RunTools.CompoundValue("<Array><Name>x</Name><Dimsize>1</Dimsize><String><Name></Name><Val>a</Val></String></Array>")!));
-        // a non-empty cluster holding an empty array without a template is the same fault, one level in
-        Assert.True(RunTools.EmptyArrayWithoutTemplate(RunTools.CompoundValue(
-            "<Cluster><Name>c</Name><NumElts>1</NumElts><Array><Name>a</Name><Dimsize>0</Dimsize></Array></Cluster>")!));
     }
 
     [Fact]

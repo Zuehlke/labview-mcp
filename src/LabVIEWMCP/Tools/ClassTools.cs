@@ -2,9 +2,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -38,7 +36,7 @@ namespace LabVIEWMcp.Tools;
 /// four traps in it.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassTools(LvaiConnection connection)
+internal sealed class ClassTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
@@ -114,12 +112,8 @@ internal sealed class ClassTools(LvaiConnection connection)
             """)]
         bool keepCarrier = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null)
+        CancellationToken ct = default)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_create_class", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
             // ---- arguments, all of it before anything is written -------------------------
@@ -140,15 +134,13 @@ internal sealed class ClassTools(LvaiConnection connection)
             // a `typedef.X` marker in fields decides where X's placeholder sits.
             var (typedefFields, typedefRefusal) = TypedefFieldRequest(typedefFieldsJson, parsed, projectPath);
             if (typedefRefusal is not null) return typedefRefusal;
-            // refused on pylabview until 2026-10-16, while lvai_bind_class_fields - the binding
-            // step - inherits the route's backend like every other inner call
             parsed = WithTypedefPlaceholders(parsed, typedefFields);
 
             // pylabview is NO LONGER a precondition here. It was, while the private data control
             // was built by converting a generated VI; LabVIEW's own provider VIs need none of it.
             if (StatusTools.ScriptsDirectory() is null)
                 return Json.Error("noScriptsDirectory",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     $"scriptsDirectory. {CreateClassHelperAixmlFileName} lives there.");
 
             if (parentClassPath is { Length: > 0 } && !ExistsOrInsideLlb(parentClassPath))
@@ -188,7 +180,7 @@ internal sealed class ClassTools(LvaiConnection connection)
             // message that points at the project rather than at the version. See
             // LabViewVersionStamp: this REFUSES rather than guessing.
             LabViewVersionStamp.Resolution stamp;
-            try { stamp = LabViewVersionStamp.Resolve(connection.Port); }
+            try { stamp = LabViewVersionStamp.Resolve(); }
             catch (LabViewVersionStamp.UnknownVersionException unknown)
             { return Json.Error("lvVersionUnknown", unknown.Message); }
 
@@ -220,7 +212,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                 //        what made `Project:Active Project` answer nothing and the accessor phase
                 //        report Error 1055.
                 //    None of it can happen to a project LabVIEW never sees.
-                if (await ReleaseActiveUserProjectAsync(projectPath, timeoutSeconds, ct, choice.Name)
+                if (await ReleaseActiveUserProjectAsync(projectPath, timeoutSeconds, ct)
                     is { } released)
                     steps.Add(released);
                 var userProject = EnsureUserProject(projectPath, classPath, parentClassPath,
@@ -265,9 +257,9 @@ internal sealed class ClassTools(LvaiConnection connection)
                     });
                 }
 
-                var opened = await new ActionTools(connection).OpenFileAsync(
-                    viPath: null, viName: null, projectUsed, Path.GetFileName(projectUsed), true,
-                    timeoutSeconds, ct: ct, backend: choice.Name);
+                var opened = await new ActionTools().OpenFileAsync(
+                    viPath: null, projectUsed, true,
+                    timeoutSeconds, ct: ct);
                 steps.Add(Step("openProject", opened));
                 if (ErrorCode(opened) is not 0)
                     return Outcome(false, "openProject", steps, total, classPath, null,
@@ -285,10 +277,9 @@ internal sealed class ClassTools(LvaiConnection connection)
                     carrierAixml, LvClass.CarrierAixml(className, parsed), ct);
                 var carrierPath = Path.Combine(work, $"{className}-fields.vi");
 
-                var carrier = await new BulkTools(connection).GenerateViAsync(
+                var carrier = await new BulkTools().GenerateViAsync(
                     carrierAixml, carrierPath, openVI: false, measurePane: false,
-                    panePattern: null, timeoutSeconds, ct: ct, measureDiagram: false,
-                    backend: choice.Name);
+                    panePattern: null, timeoutSeconds, ct: ct, measureDiagram: false);
                 steps.Add(Step("carrier", carrier));
                 if (!File.Exists(carrierPath))
                     return Outcome(false, "carrier", steps, total, classPath, null,
@@ -298,8 +289,7 @@ internal sealed class ClassTools(LvaiConnection connection)
 
                 // 3. NI's Add Class + Add Member Data, in one helper run
                 var helperRun = await RunCreateClassHelperAsync(
-                    classPath, parentClassPath, carrierPath, interfacePaths, timeoutSeconds, ct: ct,
-                    backend: choice.Name);
+                    classPath, parentClassPath, carrierPath, interfacePaths, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "provider", ["answer"] = Parsed(helperRun) });
 
                 var provider = ReadProviderRun(helperRun);
@@ -339,9 +329,9 @@ internal sealed class ClassTools(LvaiConnection connection)
                 //    And the entry goes into a file LabVIEW has never opened, so there is nothing
                 //    to race with and nothing to overwrite it. The wait-for-release step that used
                 //    to guard this is gone with the reason for it.
-                var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
-                    timeoutSeconds: timeoutSeconds, ct: ct, backend: choice.Name);
+                var closed = await new CloseTools().CloseActiveProjectAsync(
+                    
+                    timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(Step("closeScratchProject", closed));
 
                 // A FAILED CLOSE IS A CONSEQUENCE FOR THE NEXT CALL, so it must not stay buried in
@@ -369,9 +359,8 @@ internal sealed class ClassTools(LvaiConnection connection)
                                    "the file below - but anything reaching LabVIEW through " +
                                    "Project:Active Project next will find THIS project rather than " +
                                    "yours. Call lvai_close_active_project before continuing, or " +
-                                   "restart LabVIEW. The commonest cause is the service port " +
-                                   "moving mid-call, which reads as 'Could not find a port serving " +
-                                   "lvai.LVAI' and is not a failure of the class creation.",
+                                   "restart LabVIEW. Read the closeScratchProject step for why the " +
+                                   "close failed; it is not a failure of the class creation.",
                     });
 
                 steps.Add(userProject is { Length: > 0 }
@@ -532,7 +521,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                 // next `--finish-project` or a reboot clears. Litter is the cheaper failure.
                 if (keepCarrier is false) TryDeleteDirectory(work);
             }
-        }), choice);
+        }), AixmlBackend.Current);
     }
 
     // ---------------------------------------------------------------- create interface
@@ -629,9 +618,9 @@ internal sealed class ClassTools(LvaiConnection connection)
         if (fields.Count == 0) return true;
         var bindings = new JsonArray([.. fields.Select(f => (JsonNode)new JsonObject
         { ["field"] = f.Field, ["ctlPath"] = f.CtlPath })]);
-        var bound = Parsed(await new ClassBindTools(connection).BindClassFieldsAsync(
+        var bound = Parsed(await new ClassBindTools().BindClassFieldsAsync(
             classPath, bindings.ToJsonString(), userProject, timeoutSeconds: timeoutSeconds, ct: ct));
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+        var closed = await new CloseTools().CloseActiveProjectAsync(
             projectPath: userProject, timeoutSeconds: timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
         {
@@ -685,12 +674,8 @@ internal sealed class ClassTools(LvaiConnection connection)
             """)]
         int settleMs = 400,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null)
+        CancellationToken ct = default)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_create_interface", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(interfaceName))
@@ -705,7 +690,7 @@ internal sealed class ClassTools(LvaiConnection connection)
 
             if (StatusTools.ScriptsDirectory() is null)
                 return Json.Error("noScriptsDirectory",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     $"scriptsDirectory. {CreateInterfaceHelperAixmlFileName} lives there.");
 
             List<string> parents;
@@ -723,7 +708,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                     "reports isInterface and the member list.");
 
             LabViewVersionStamp.Resolution stamp;
-            try { stamp = LabViewVersionStamp.Resolve(connection.Port); }
+            try { stamp = LabViewVersionStamp.Resolve(); }
             catch (LabViewVersionStamp.UnknownVersionException unknown)
             { return Json.Error("lvVersionUnknown", unknown.Message); }
 
@@ -741,7 +726,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                 // file on close, and keeps it in memory afterwards. A project LabVIEW never sees
                 // cannot suffer any of it. `parentClassPath` is null throughout - an interface has
                 // no parent class, and NI's provider has no terminal for one.
-                if (await ReleaseActiveUserProjectAsync(projectPath, timeoutSeconds, ct, choice.Name)
+                if (await ReleaseActiveUserProjectAsync(projectPath, timeoutSeconds, ct)
                     is { } released)
                     steps.Add(released);
                 var userProject = EnsureUserProject(projectPath, interfacePath, null,
@@ -773,9 +758,9 @@ internal sealed class ClassTools(LvaiConnection connection)
                     });
                 }
 
-                var opened = await new ActionTools(connection).OpenFileAsync(
-                    viPath: null, viName: null, projectUsed, Path.GetFileName(projectUsed), true,
-                    timeoutSeconds, ct: ct, backend: choice.Name);
+                var opened = await new ActionTools().OpenFileAsync(
+                    viPath: null, projectUsed, true,
+                    timeoutSeconds, ct: ct);
                 steps.Add(Step("openProject", opened));
                 if (ErrorCode(opened) is not 0)
                     return Outcome(false, "openProject", steps, total, interfacePath, null,
@@ -783,7 +768,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                             "NI's interface provider has nothing to work in."));
 
                 var helperRun = await RunCreateInterfaceHelperAsync(
-                    interfacePath, parents, timeoutSeconds, ct: ct, backend: choice.Name);
+                    interfacePath, parents, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "provider", ["answer"] = Parsed(helperRun) });
 
                 var provider = ReadInterfaceProviderRun(helperRun);
@@ -794,9 +779,9 @@ internal sealed class ClassTools(LvaiConnection connection)
                         + "all; Error 1614 means a file of this name is still in LabVIEW's memory "
                         + "from an earlier run whose refnum leaked.");
 
-                var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
-                    timeoutSeconds: timeoutSeconds, ct: ct, backend: choice.Name);
+                var closed = await new CloseTools().CloseActiveProjectAsync(
+                    
+                    timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(Step("closeScratchProject", closed));
 
                 steps.Add(userProject is { Length: > 0 }
@@ -888,7 +873,7 @@ internal sealed class ClassTools(LvaiConnection connection)
             {
                 TryDeleteDirectory(work);
             }
-        }), choice);
+        }), AixmlBackend.Current);
     }
 
     private static (int ErrorCode, int ParentsOpened) ReadInterfaceProviderRun(string answer)
@@ -904,37 +889,21 @@ internal sealed class ClassTools(LvaiConnection connection)
 
     private async Task<string> RunCreateInterfaceHelperAsync(
         string interfacePath, IReadOnlyList<string> parents, int timeoutSeconds,
-        CancellationToken ct, string? backend = null)
+        CancellationToken ct)
     {
-        // unset means the route's own choice, else the server default (pylabview)
-        backend ??= AixmlBackend.InEffect;
         var aixml = StatusTools.ScriptsDirectory() is { } scripts
             ? Path.Combine(scripts, CreateInterfaceHelperAixmlFileName) : null;
         if (aixml is null || !File.Exists(aixml))
             return Json.Error("noHelperAixml",
                 $"The helper's AIXML source could not be found " +
                 $"({CreateInterfaceHelperAixmlFileName} in the scripts folder next to the exe; " +
-                "lvai_status reports it as scriptsDirectory).");
+                "pylv_status reports it as scriptsDirectory).");
 
-        var helperVi = Path.Combine(AixmlBackend.HelperFolder(),
-                                    "lvai_create_interface.vi");
-        if (backend == AixmlBackend.PyLabview)
-        {
-            // COMPOSED and run over ActiveX, as lvai_create_class does - NI's interface provider is
-            // the same VI either way, and it reaches the IDE through Project:Active Project from
-            // LabVIEW's main instance as well as from the add-on's.
-            var (composed, problem) = await ComposedHelpers.EnsureAsync(
-                CreateInterfaceHelperAixmlFileName, timeoutSeconds, ct);
-            if (composed is null) return Json.Error("helperNotComposable", problem!);
-            helperVi = composed;
-        }
-        else
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-            if (HelperNeedsRebuild(aixml, helperVi) &&
-                await GenerateAccessorHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct) is { } failure)
-                return failure;
-        }
+        // COMPOSED and run over ActiveX, as lvai_create_class does - NI's interface provider
+        // reaches the IDE through Project:Active Project from LabVIEW's main instance.
+        var (helperVi, problem) = await ComposedHelpers.EnsureAsync(
+            CreateInterfaceHelperAixmlFileName, timeoutSeconds, ct);
+        if (helperVi is null) return Json.Error("helperNotComposable", problem!);
 
         // ONLY THE INPUTS THAT HAVE A VALUE - the runner pairs names and values by POSITION and
         // refuses an empty one, which would shift every later input onto the wrong control. A
@@ -951,9 +920,8 @@ internal sealed class ClassTools(LvaiConnection connection)
                 parents.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        return await new RunTools(connection).RunViAndReadValuesAsync(
-            helperVi, inputObject.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, backend: backend, ct: ct);
+        return await new RunTools().RunViAndReadValuesAsync(
+            helperVi, inputObject.ToJsonString(), timeoutSeconds, ct: ct);
     }
 
     // ---------------------------------------------------------------- describe
@@ -1181,8 +1149,8 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// <summary>
     /// The project NI's provider will work in. It is prepared BEFORE the class exists, so the
     /// class itself is deliberately not listed yet - a project naming a file that is not there
-    /// sends LabVIEW hunting for it on open, and that is a modal dialog which stops the whole
-    /// gRPC service. <see cref="AddClassToProject"/> adds it afterwards.
+    /// sends LabVIEW hunting for it on open, and that is a modal dialog which stops every
+    /// call. <see cref="AddClassToProject"/> adds it afterwards.
     ///
     /// A PARENT, though, must be listed and open before the run: NI's VI looks for it among the
     /// active project's classes, and answers -1 rather than an error when it is absent.
@@ -1201,7 +1169,7 @@ internal sealed class ClassTools(LvaiConnection connection)
         var full = Path.GetFullPath(projectPath);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         // An EMPTY project, not one listing the class: LabVIEW opens a modal search dialog for a
-        // project item whose file is not there yet, and a modal dialog stops the gRPC service.
+        // project item whose file is not there yet, and a modal dialog stops every call.
         if (!File.Exists(full)) LvTextFile.WriteNew(full, LvClass.Project([], lvVersion));
 
         // The parent is listed for the READER's benefit - a hierarchy the project does not show is
@@ -1604,37 +1572,21 @@ internal sealed class ClassTools(LvaiConnection connection)
     private async Task<string> RunCreateClassHelperAsync(
         string classPath, string? parentClassPath, string carrierPath,
         IReadOnlyList<string> parentInterfaces, int timeoutSeconds,
-        CancellationToken ct, string? backend = null)
+        CancellationToken ct)
     {
-        // unset means the route's own choice, else the server default (pylabview)
-        backend ??= AixmlBackend.InEffect;
         var aixml = StatusTools.ScriptsDirectory() is { } scripts
             ? Path.Combine(scripts, CreateClassHelperAixmlFileName) : null;
         if (aixml is null || !File.Exists(aixml))
             return Json.Error("noHelperAixml",
                 $"The helper's AIXML source could not be found ({CreateClassHelperAixmlFileName} " +
-                "in the scripts folder next to the exe; lvai_status reports it as " +
+                "in the scripts folder next to the exe; pylv_status reports it as " +
                 "scriptsDirectory).");
 
-        var helperVi = Path.Combine(AixmlBackend.HelperFolder(),
-                                    "lvai_create_class.vi");
-        if (backend == AixmlBackend.PyLabview)
-        {
-            // COMPOSED and run over ActiveX: NI's class provider is the same VI either way, only
-            // the road to it changes. It runs in LabVIEW's main instance and reaches the IDE's
-            // through Project:Active Project, exactly as from the add-on's instance.
-            var (composed, problem) = await ComposedHelpers.EnsureAsync(
-                CreateClassHelperAixmlFileName, timeoutSeconds, ct);
-            if (composed is null) return Json.Error("helperNotComposable", problem!);
-            helperVi = composed;
-        }
-        else
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-            if (HelperNeedsRebuild(aixml, helperVi) &&
-                await GenerateAccessorHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct) is { } failure)
-                return failure;
-        }
+        // COMPOSED and run over ActiveX: NI's class provider runs in LabVIEW's main instance and
+        // reaches the IDE's through Project:Active Project.
+        var (helperVi, problem) = await ComposedHelpers.EnsureAsync(
+            CreateClassHelperAixmlFileName, timeoutSeconds, ct);
+        if (helperVi is null) return Json.Error("helperNotComposable", problem!);
 
         // ONLY THE INPUTS THAT HAVE A VALUE. The runner pairs names and values by POSITION and
         // refuses an empty one outright, because an empty value does not survive its split and
@@ -1673,9 +1625,8 @@ internal sealed class ClassTools(LvaiConnection connection)
 
         var inputs = inputObject.ToJsonString();
 
-        return await new RunTools(connection).RunViAndReadValuesAsync(
-            helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-            regenerateHelper: false, timeoutSeconds, backend: backend, ct: ct);
+        return await new RunTools().RunViAndReadValuesAsync(
+            helperVi, inputs, timeoutSeconds, ct: ct);
     }
 
 
@@ -1783,7 +1734,7 @@ internal sealed class ClassTools(LvaiConnection connection)
                    $"'File version is later than the current LabVIEW version' - so the stamp " +
                    $"written into it ({stamp.Stamp}, from {stamp.Source}) is NEWER than the " +
                    "LabVIEW this server is connected to. Nothing was written. Check which LabVIEW " +
-                   "is actually serving the gRPC port, and set " +
+                   "is actually running, and set " +
                    $"{LabViewVersionStamp.OverrideVariable}=<year> or --lvversion <year> to the " +
                    "release it really is.";
 
@@ -1824,16 +1775,16 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// a project LabVIEW does not hold, rewriting a pinned save version. Null when not active.
     /// </summary>
     private async Task<JsonObject?> ReleaseActiveUserProjectAsync(string? userProject, int timeoutSeconds,
-                                                                  CancellationToken ct, string backend)
+                                                                  CancellationToken ct)
     {
         if (userProject is not { Length: > 0 } || !File.Exists(userProject)) return null;
         var full = Path.GetFullPath(userProject);
-        var (active, _, activePath) = await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct, backend);
+        var (active, _, activePath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
         if (active != true || activePath is not { Length: > 0 }
             || !string.Equals(Path.GetFullPath(activePath), full, StringComparison.OrdinalIgnoreCase))
             return null;
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-            projectPath: full, timeoutSeconds: timeoutSeconds, ct: ct, backend: backend);
+        var closed = await new CloseTools().CloseActiveProjectAsync(
+            projectPath: full, timeoutSeconds: timeoutSeconds, ct: ct);
         return new JsonObject
         {
             ["step"] = "releaseUserProject",
@@ -1936,12 +1887,6 @@ internal sealed class ClassTools(LvaiConnection connection)
             (`projectPathFrom`).
             """)]
         string? projectPath = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             Seconds this call may keep starting slices before answering with moreToDo; checked
             BETWEEN slices, so one slow slice can overrun it. Keep it under the client's ~60 s.
@@ -1949,16 +1894,12 @@ internal sealed class ClassTools(LvaiConnection connection)
         int budgetSeconds = 45,
         [Description("Local budget in seconds")] int timeoutSeconds = 600,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null,
         [Description("""
             Draw an icon on each new accessor (class word banner, READ/WRITE and the field). A class
             with its own icon keeps the wizard's template. Reported under `icons`, never gating.
             """)]
         bool setIcons = true)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_create_accessors", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
             if (!File.Exists(lvclassPath))
@@ -1987,35 +1928,20 @@ internal sealed class ClassTools(LvaiConnection connection)
                     "make accessors for.",
                     new { className = info.ClassName });
 
-            var aixml = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
+            var aixml = (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, AccessorHelperAixmlFileName) : null)
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                    $"explicitly, pointing at {AccessorHelperAixmlFileName}.");
+                    "the exe (pylv_status reports it as scriptsDirectory).");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
-            var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
-                AixmlBackend.HelperFolder(), "lvai_create_accessors.vi"));
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
-
-            var helperGenerated = false;
-            if (choice.Name == AixmlBackend.PyLabview)
-            {
-                // COMPOSED and run over ActiveX - NI's accessor wizard is the same VI either way
-                var (composed, problem) = await ComposedHelpers.EnsureAsync(
-                    AccessorHelperAixmlFileName, timeoutSeconds, ct);
-                if (composed is null) return Json.Error("helperNotComposable", problem!);
-                helperVi = composed;
-            }
-            else if (regenerateHelper || HelperNeedsRebuild(aixml, helperVi))
-            {
-                if (await GenerateAccessorHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct)
-                    is { } failure) return failure;
-                helperGenerated = true;
-            }
+            // COMPOSED and run over ActiveX
+            var (composed, problem) = await ComposedHelpers.EnsureAsync(
+                AccessorHelperAixmlFileName, timeoutSeconds, ct);
+            if (composed is null) return Json.Error("helperNotComposable", problem!);
+            var helperVi = composed;
+            const bool helperGenerated = false;
 
             // How many accessors one field produces, which is what turns a member count back into a
             // field offset. "R/W" is two, either one alone is one.
@@ -2101,8 +2027,8 @@ internal sealed class ClassTools(LvaiConnection connection)
             string projectPathFrom = projectPath is { Length: > 0 } ? "argument" : "none";
             if (projectPath is not { Length: > 0 })
             {
-                var (activeNow, _, activePath) = await new ActionTools(connection)
-                    .ProjectIsActiveAsync(timeoutSeconds, ct, choice.Name);
+                var (activeNow, _, activePath) = await new ActionTools()
+                    .ProjectIsActiveAsync(timeoutSeconds, ct);
                 if (activeNow == true && activePath is { Length: > 0 } && File.Exists(activePath))
                     (projectPath, projectPathFrom) = (activePath, "activeProject");
                 else if (FindProjectNear(lvclassPath) is { } near && ListsFile(near, lvclassPath))
@@ -2112,15 +2038,14 @@ internal sealed class ClassTools(LvaiConnection connection)
             JsonObject? projectSourceOnly = null;
             if (projectPath is { Length: > 0 } && File.Exists(projectPath))
                 projectSourceOnly = await MakeProjectSourceOnlyAsync(
-                    Path.GetFullPath(projectPath), timeoutSeconds, ct, choice.Name);
+                    Path.GetFullPath(projectPath), timeoutSeconds, ct);
 
             JsonNode? projectOpened = null;
             if (projectPath is { Length: > 0 })
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
-                    checkActive: true, timeoutSeconds, ct: ct, backend: choice.Name);
+                var opened = await new ActionTools().OpenFileAsync(
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
+                    checkActive: true, timeoutSeconds, ct: ct);
                 projectOpened = Parsed(opened);
             }
 
@@ -2161,10 +2086,8 @@ internal sealed class ClassTools(LvaiConnection connection)
                 var membersBefore = LvClass.Read(lvclassPath).Members.Count;
                 var withAccessorsBefore = FieldsWithAccessorsOnDisk(lvclassPath, accessIndex, fieldNames);
 
-                var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                    helperVi, inputObject.ToJsonString(), includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
-                    backend: choice.Name, ct: ct);
+                var answer = await new RunTools().RunViAndReadValuesAsync(
+                    helperVi, inputObject.ToJsonString(), timeoutSeconds, ct: ct);
 
                 verdict = DescribeAccessorRun(answer, lvclassPath, pdcName, helperVi, aixml,
                     fromField, membersBefore, helperGenerated);
@@ -2218,7 +2141,6 @@ internal sealed class ClassTools(LvaiConnection connection)
                 }
 
                 fromField = next;
-                helperGenerated = false;   // it was generated at most once, on the first slice
             }
 
             // The last slice's answer IS the answer - every field a caller already reads stays where
@@ -2259,8 +2181,8 @@ internal sealed class ClassTools(LvaiConnection connection)
                 {
                     var icons = new JsonArray();
                     foreach (var vi in createdPaths.Distinct(StringComparer.OrdinalIgnoreCase))
-                        icons.Add(await DefaultIcon.ApplyAsync(connection, vi, null,
-                            DefaultIcon.Kind.ClassMember, lvclassPath, choice.Name, timeoutSeconds, ct));
+                        icons.Add(await DefaultIcon.ApplyAsync(vi, null,
+                            DefaultIcon.Kind.ClassMember, lvclassPath, timeoutSeconds, ct));
                     final["icons"] = icons;
                     final["iconsSet"] = icons.Count(i => i?["ok"]?.GetValue<bool>() == true && i["skipped"] is null);
                 }
@@ -2321,8 +2243,8 @@ internal sealed class ClassTools(LvaiConnection connection)
             if (!tidyProject || !Succeeded(verdict)) return verdict;
 
             return await TidyProjectAsync(verdict, lvclassPath, helperVi, projectPath,
-                closeProject, timeoutSeconds, ct: ct, backend: choice.Name);
-        }), choice);
+                closeProject, timeoutSeconds, ct: ct);
+        }), AixmlBackend.Current);
     }
 
     /// <summary>The four blocks a VI saved WITH compiled code carries, and a source-only one does not.</summary>
@@ -2386,7 +2308,7 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// the user owns - for items created in that project from now on.
     /// </summary>
     private async Task<JsonObject> MakeProjectSourceOnlyAsync(string project, int timeoutSeconds,
-                                                              CancellationToken ct, string backend)
+                                                              CancellationToken ct)
     {
         string text;
         try { text = File.ReadAllText(project); }
@@ -2398,15 +2320,15 @@ internal sealed class ClassTools(LvaiConnection connection)
         if (before is true)
             return new JsonObject { ["before"] = true, ["action"] = "alreadyTrue" };
 
-        var actions = new ActionTools(connection);
-        var (active, _, activePath) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct, backend);
+        var actions = new ActionTools();
+        var (active, _, activePath) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct);
         var result = new JsonObject { ["before"] = before };
         if (active == true && activePath is { Length: > 0 }
             && string.Equals(Path.GetFullPath(activePath), project, StringComparison.OrdinalIgnoreCase))
         {
-            var closed = Parsed(await new CloseTools(connection).CloseActiveProjectAsync(
-                helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
-                timeoutSeconds: timeoutSeconds, ct: ct, backend: backend)) as JsonObject;
+            var closed = Parsed(await new CloseTools().CloseActiveProjectAsync(
+                
+                timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             result["closedActiveProject"] = closed?["closed"]?.GetValue<bool>() == true;
         }
         else
@@ -2453,10 +2375,8 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// </summary>
     private async Task<string> TidyProjectAsync(
         string verdict, string lvclassPath, string helperVi, string? projectPath,
-        bool closeProject, int timeoutSeconds, CancellationToken ct, string? backend = null)
+        bool closeProject, int timeoutSeconds, CancellationToken ct)
     {
-        // unset means the route's own choice, else the server default (pylabview)
-        backend ??= AixmlBackend.InEffect;
         // NOT BY DEFAULT, and the reason is measured. Saving and closing the project immediately
         // after an accessor run KILLED LabVIEW on 2026-08-26: eight
         // `BadLinkerObjs.cpp(276) … LinkIdentity "Bus.lvclass:Bus.ctl" … is NOT a bad subObj`
@@ -2464,9 +2384,9 @@ internal sealed class ClassTools(LvaiConnection connection)
         // was gone at 14:53:15. The three accessor runs before it had survived ten minutes. Each
         // operation is fine on its own; back to back they are not.
         var close = closeProject
-            ? await new CloseTools(connection).CloseActiveProjectAsync(
-                helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds: timeoutSeconds,
-                ct: ct, backend: backend)
+            ? await new CloseTools().CloseActiveProjectAsync(
+                timeoutSeconds: timeoutSeconds,
+                ct: ct)
             : null;
 
         // RELEASING THE HELPER FROM MEMORY IS NOT REACHABLE, and the attempt was removed rather
@@ -2848,8 +2768,8 @@ internal sealed class ClassTools(LvaiConnection connection)
             ? "No class came back at all, so no project is ACTIVE - this is not a path problem, and " +
               "checking the spelling will waste your time. The measured cause is a project that was " +
               "never properly opened: a read tool such as lvai_describe_project loads a project " +
-              "without leaving one active. Open it with lvai_open_file passing projectPath AND " +
-              "projectName - not viPath, which silently takes a .lvproj as a VI - then resume from " +
+              "without leaving one active. Open it with lvai_open_file passing projectPath - not " +
+              "viPath, which refuses a .lvproj - then resume from " +
               "the nextFromField in this answer. Any work an earlier timed-out slice did is already " +
               "saved, so do not repeat that slice."
         : classIndex < 0
@@ -3062,48 +2982,4 @@ internal sealed class ClassTools(LvaiConnection connection)
     /// <summary>One indicator's plain value out of the runner's `values` map, or null.</summary>
     private static string? Value(JsonObject? values, string name) =>
         values?[name] is JsonObject entry ? entry["value"]?.GetValue<string>() : null;
-
-    /// <summary>Validate then generate the accessor helper. Null on success, else an error payload.</summary>
-    // A CHANGED HELPER AIXML MUST REGENERATE THE CACHED .vi, and it did not until 2026-08-31. The
-    // cache was keyed on existence alone - `!File.Exists(helperVi)` - so editing a helper under
-    // scripts\ left LabVIEW running the PREVIOUS build's VI, silently, with nothing in any answer
-    // to say so. Same shape as the embedded-but-unshipped documents: the file in the repository was
-    // not the file in use. Found while adding parentInterfaces to lvai_create_class.xml, where the
-    // new controls simply were not there at run time.
-    //
-    // The timestamp is the whole check and it is deliberately narrow. CLAUDE.md warns against
-    // deleting this cache to force a rebuild, because validating a helper is what killed LabVIEW
-    // three times in one afternoon, and a development loop that regenerates every iteration pays
-    // that risk every iteration. An AIXML that has genuinely changed is the one sanctioned case.
-    // The check itself now lives in Infra/HelperCache, because every other helper-caching site in
-    // this server had the same latent bug and none of them could reach a private method here.
-    private static bool HelperNeedsRebuild(string aixml, string helperVi) =>
-        HelperCache.NeedsRebuild(aixml, helperVi);
-
-    private async Task<string?> GenerateAccessorHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new { helperViPath = helperVi, errorCode = generation.ErrorCode });
-    }
 }

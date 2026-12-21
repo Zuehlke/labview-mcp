@@ -135,7 +135,7 @@ public sealed class OwnerIconPropertyTests : IDisposable
         var flathead = Path.Combine(fixtures, "basic-interfaces", "Flathead", "Flathead.lvclass");
         var weather = Path.Combine(fixtures, "housekeeping", "Weather Monitor Views.lvlib");
         var outDir = Path.Combine(_dir, "out");
-        var answer = JsonNode.Parse(await new OwnerIconTools(null!).ReadIconsAsync(
+        var answer = JsonNode.Parse(await new OwnerIconTools().ReadIconsAsync(
             flathead + "\n" + weather, outDir, baseDir: fixtures))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());

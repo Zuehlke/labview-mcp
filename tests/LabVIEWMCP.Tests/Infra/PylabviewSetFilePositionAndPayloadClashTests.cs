@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -59,13 +58,13 @@ public sealed class PylabviewSetFilePositionAndPayloadClashTests
     public async Task Set_File_Position_composes_and_reads_back_with_NIs_terminal_names()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("sfp.xml");
-        var vi = server.TempPath("sfp.vi");
+        using var tree = new TempTree("pylv-sfp");
+        var xml = tree.PathOf("sfp.xml");
+        var vi = tree.PathOf("sfp.vi");
         await File.WriteAllTextAsync(xml, SetFilePositionProbe);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var node = (await ReadAsync(vi)).Descendants("Node")
@@ -95,11 +94,11 @@ public sealed class PylabviewSetFilePositionAndPayloadClashTests
             .Replace("y:4280.value", "y:4244.Last");
         Assert.DoesNotContain("4280", doc);
 
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("clash.xml");
+        using var tree = new TempTree("pylv-sfp");
+        var xml = tree.PathOf("clash.xml");
         await File.WriteAllTextAsync(xml, doc);
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("clash.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("clash.vi"), checkExecutable: false);
 
         Assert.Equal(0, Res.Int(composed, "errorCode"));
         var report = Res.Arr(composed, "composerReport").Select(r => r!.GetValue<string>()).ToList();

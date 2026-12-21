@@ -1,5 +1,5 @@
 // The file-level checks, stage maps and refusals of lvai_create_override, lvai_af_add_hook and
-// lvai_af_remove_hook - every one answered before LabVIEW, which a null connection proves.
+// lvai_af_remove_hook - every one answered before LabVIEW, before any LabVIEW step.
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
 using LabVIEWMcp.Tools;
@@ -186,7 +186,7 @@ public sealed class AfOverrideToolsTests
     public async Task The_tool_refuses_from_the_files_with_no_LabVIEW()
     {
         using var tree = new Tree(actorMembers: ["Actor Core.vi"]);
-        var answer = await new AfOverrideTools(null!).CreateOverrideAsync(tree.Actor, "Actor Core");
+        var answer = await new AfOverrideTools().CreateOverrideAsync(tree.Actor, "Actor Core");
         Assert.Equal("overrideAlreadyExists", Kind(answer));
     }
 
@@ -261,7 +261,7 @@ public sealed class AfOverrideToolsTests
 
     private static string AddHook(Tree tree, string shape, string overrideFile = "Actor Core.vi",
                                   bool allowHe = false) =>
-        new AfOverrideTools(null!).AddHookAsync(Path.Combine(tree.ActorFolder, overrideFile), tree.Actor,
+        new AfOverrideTools().AddHookAsync(Path.Combine(tree.ActorFolder, overrideFile), tree.Actor,
             Path.Combine(tree.ActorFolder, "hook.vi"), shape,
             allowHandleErrorBeforeCallParent: allowHe).GetAwaiter().GetResult();
 
@@ -480,7 +480,7 @@ public sealed class AfOverrideToolsTests
     public async Task Remove_refuses_an_empty_name_or_a_negative_occurrence_before_LabVIEW()
     {
         using var tree = new Tree(actorMembers: ["Actor Core.vi"]);
-        var tools = new AfOverrideTools(null!);
+        var tools = new AfOverrideTools();
         var vi = Path.Combine(tree.ActorFolder, "Actor Core.vi");
         Assert.Equal("badArguments", Kind(await tools.RemoveHookAsync(vi, tree.Actor, " ")));
         Assert.Equal("badArguments", Kind(await tools.RemoveHookAsync(vi, tree.Actor, "hook", -1)));

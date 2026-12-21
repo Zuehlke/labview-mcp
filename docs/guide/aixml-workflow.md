@@ -26,8 +26,8 @@ The working loop:
 2. `lvai_convert_vi_to_aixml` on a VI that already resembles the target → study the dialect
 3. edit the XML
 4. `lvai_validate_aixml` — the cheap failure path, always do this
-5. `lvai_convert_aixml_to_vi` to a scratch path — `lvai_apply_aixml_to_vi` does **not** work and
-   is refused by default, see [safety.md](safety.md#caveats)
+5. `lvai_convert_aixml_to_vi` to a scratch path — there is no in-place apply: NI's
+   `ApplyAIXMLToVI` never patched a VI from this client, and its tool was removed on 2026-12-21
 6. `--diagram` on the result — AIXML has no coordinates, so LabVIEW picks the whole layout and
    looking is the only way to know what you got
 
@@ -45,17 +45,17 @@ embedded in the assembly and served by `lvai_lvproj_reference`.
 
 Libraries and classes are a separate format, written up the same way in
 [`docs/lvlib-lvclass-structure.md`](../lvlib-lvclass-structure.md) (census over 318 `.lvlib` and
-`.lvclass` files). It answers the two questions the gRPC interface cannot: **which members are
+`.lvclass` files). It answers the two questions NI's gRPC interface could not (removed 2026-12-21): **which members are
 public**, and **which class derives from which** — `describe_project` reports `vis`, `libraries`
 and `classes` but has no field for either.
 
-**No RPC creates one.** The 23 RPCs act on VIs, and on projects that already exist:
-`ConvertAIXMLToVI` writes a `.vi`, `OpenFile` opens a path that has to be there already, and
-nothing writes a `.lvproj`. A new project is therefore made by writing the XML yourself and then
+**No generating tool creates one.** `lvai_generate_vi` and `lvai_convert_aixml_to_vi` write a
+`.vi`, `lvai_open_file` opens a path that has to be there already, and nothing generates a
+`.lvproj`. A new project is therefore made by writing the XML yourself and then
 making LabVIEW confirm it:
 
 1. Write the file (skeleton below) to the target path.
-2. `lvai_open_file` with `projectPath` + `projectName` — `errorCode 0` means LabVIEW parsed it.
+2. `lvai_open_file` with `projectPath` — `errorCode 0` means LabVIEW parsed it.
 3. `lvai_describe_project` — the check that actually matters. `OpenFile` reports on *opening*;
    `describe_project` reports on *content*, so it is what catches a file that parses while
    saying the wrong thing. A blank project answers with one `My Computer` target and empty

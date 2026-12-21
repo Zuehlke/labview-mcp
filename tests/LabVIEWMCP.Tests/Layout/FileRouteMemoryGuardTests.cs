@@ -39,7 +39,7 @@ public sealed class FileRouteMemoryGuardTests : IDisposable
         var stamp = File.GetLastWriteTimeUtc(vi);
         Holds((vi.ToUpperInvariant(), "project", true));
 
-        var answer = await new DiagramLayoutTools(null!).LayoutCoreAsync(vi, dryRun: false, verify: true,
+        var answer = await new DiagramLayoutTools().LayoutCoreAsync(vi, dryRun: false, verify: true,
             render: false, renderDirectory: null, 60, default, route: "file");
 
         var o = (JsonObject)JsonNode.Parse(answer)!;
@@ -57,7 +57,7 @@ public sealed class FileRouteMemoryGuardTests : IDisposable
     {
         var vi = Existing("A.vi");
         Holds((vi, "main", false));
-        var reading = await new StaleInMemoryGuard(null!).ReadingAsync(5, default);
+        var reading = await new StaleInMemoryGuard().ReadingAsync(5, default);
         Assert.True(reading.Read);
         Assert.True(reading.Held.ContainsKey(vi.ToLowerInvariant()));
     }
@@ -66,10 +66,10 @@ public sealed class FileRouteMemoryGuardTests : IDisposable
     public async Task A_reading_that_fails_is_unknown_not_an_error()
     {
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(null);
-        Assert.False((await new StaleInMemoryGuard(null!).ReadingAsync(5, default)).Read);
+        Assert.False((await new StaleInMemoryGuard().ReadingAsync(5, default)).Read);
 
         StaleInMemoryGuard.Override = () => throw new InvalidOperationException("helper broke");
-        Assert.False((await new StaleInMemoryGuard(null!).ReadingAsync(5, default)).Read);
+        Assert.False((await new StaleInMemoryGuard().ReadingAsync(5, default)).Read);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class FileRouteMemoryGuardTests : IDisposable
     {
         StaleInMemoryGuard.Override = () => new TaskCompletionSource<Dictionary<string, (string, bool)>?>().Task;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var reading = await new StaleInMemoryGuard(null!).ReadingAsync(1, default);
+        var reading = await new StaleInMemoryGuard().ReadingAsync(1, default);
         Assert.False(reading.Read);
         Assert.Empty(reading.Held);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10));

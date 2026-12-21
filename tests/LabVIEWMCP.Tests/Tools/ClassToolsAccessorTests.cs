@@ -153,7 +153,7 @@ public class ClassToolsAccessorTests
         var hint = result["hint"]!.GetValue<string>();
         Assert.Contains("no project is ACTIVE", hint);
         Assert.Contains("never properly opened", hint);
-        Assert.Contains("projectName", hint);
+        Assert.Contains("lvai_open_file passing projectPath", hint);
         Assert.DoesNotContain("path mismatch", hint);
         // And the answer still says where to pick up, which is the whole point of resuming.
         Assert.NotNull(result["nextFromField"]);

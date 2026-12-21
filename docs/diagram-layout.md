@@ -932,8 +932,8 @@ worker never shares a VI with another.
 | 8 | 31.8 s | 76 of 76 |
 
 The first call with a new number of workers composes that many helper sets (63 s for four instead
-of 35). Four is the default. On grpc the tool runs one VI after the other: NI's service running two
-helper VIs at once is not measured.
+of 35). Four is the default. (On grpc, removed 2026-12-21, the tool ran one VI after the other: NI's
+service running two helper VIs at once was never measured.)
 
 ### 6k. Layout at compose time on pylabview: measured, not built, 2026-10-19
 
@@ -3452,7 +3452,7 @@ A model with little context reads `ok` and stops. So every answer that wrote a V
 |---|---|
 | `layoutFailed` | the `cleanUpDiagram` step ran and did not finish (the VI is as generated) - since 2026-12-16 also when it THREW: a pylabview script past its 45 s ended the whole call as `TimeoutException`, `written: false`, over a written VI (issue #243) |
 | `notAsked` | `cleanUpDiagram`/`measureDiagram` false - right for a helper, wrong for a deliverable |
-| `skipped` | asked for, but no step ran (`savingStepsSkipped` on grpc for a pinned project) |
+| `skipped` | asked for, but no step ran (read `savingStepsSkipped`) |
 | `openVI` | `openVI` skips the clean-ups |
 | `dqmhMain` | a DQMH Main.vi, left as Delacor drew it on purpose |
 | `convertOnly` | the client's own `lvai_convert_aixml_to_vi`; the server's tools that convert inside a pipeline are not marked |

@@ -1,9 +1,14 @@
 # The VI Server catalogue: methods and properties for generated VIs
 
-`RunVIAsTopLevel` plus `ConvertAIXMLToVI` turn the whole VI Server API into something this MCP
-server can reach: generate a VI that calls the method you need, run it, read the result. That is
-how the documentation agent gets a VI's icon and connector pane, neither of which any of the 23
-RPCs returns.
+Generating a VI with the pylabview composer and running it over ActiveX turns the whole VI Server
+API into something this MCP server can reach: generate a VI that calls the method you need, run
+it, read the result. That is how the documentation agent gets a VI's icon and connector pane.
+Until 2026-12-21 the same was done with NI's gRPC RPCs `ConvertAIXMLToVI` and `RunVIAsTopLevel`
+(23 RPCs, none of which returned an icon or a pane); NI's service was removed from the server
+that day (`docs/grpc-removal-plan.md`). Where this document names an RPC, `ValidateAIXML`, the
+addon's packed libraries or "the service", it records how a finding was MEASURED - history; the
+VI Server facts (names, terminals, application instances, what a property returns) are
+LabVIEW's and stand.
 
 The obstacle is naming. An Invoke Node in AIXML is identified by a `target` string, and that
 string **cannot be looked up from outside LabVIEW**: method names are binary IDs inside a `.vi`
@@ -40,12 +45,12 @@ control whose type is a LabVIEW class), `Library` and `LabVIEWClassConstant`. `L
 "Rows added without a harvest" below - so 139 of the 296 are in neither TSV now.
 
 So **a class absent from the two TSVs is not absent from LabVIEW** — check `vi-server-classes.tsv`
-first, then probe its members with `ValidateAIXML` against a negative control: an invented class
-answers `Invalid property` with *"the type of the source is void"*, a real one only complains that
-`reference` is unwired, and an invented method answers `Invalid method`. The message does not name
-the offending node, so batch candidates and count the lines. That route confirmed `Add Item` and
-`Save` on `{LV.LVClassLibrary}` and refused fourteen invented names; `lvclass-creation.md` §5 has
-the run.
+first. (History: NI's `ValidateAIXML`, removed 2026-12-21, refused invented names - probed against
+a negative control, an invented class answered `Invalid property` with *"the type of the source is
+void"*, a real one only complained that `reference` was unwired, and an invented method answered
+`Invalid method`. That route confirmed `Add Item` and `Save` on `{LV.LVClassLibrary}` and refused
+fourteen invented names; `lvclass-creation.md` §5 has the run.) The composer's handling of such a
+name is not measured; the check today is a generated VI's `executable` / `lvai_exec_state`.
 
 Tab-separated so a single `grep` answers "what do I wire to this node":
 
@@ -241,8 +246,10 @@ graph classes is in `aixml-reference.md` §8, "Sub-object properties".
 ### Probing for a name instead of building the node by hand
 
 The recipe above needs a person at the IDE, which is why the project surface stayed a blank for so
-long. It does not have to: **`ValidateAIXML` rejects an invented method name and accepts a real
-one**, so a candidate can be tested from here, in one call, without LabVIEW ever running the node.
+long. It did not have to: **NI's `ValidateAIXML` rejected an invented method name and accepted a
+real one**, so a candidate could be tested in one call, without LabVIEW ever running the node.
+(History: NI's ValidateAIXML, removed 2026-12-21, refused invented names.) The composer's handling
+of such a name is not measured; the check today is a generated VI's `executable` / `lvai_exec_state`.
 
 The control is what makes it a measurement rather than a hopeful guess. Measured on
 `{LV.Project}`:
@@ -270,7 +277,7 @@ Terminals come from the same trick one step further: generate the probe VI and e
 
 — `reference` and `error in`, and **no save parameter**, which is why the shipped helper calls
 `Save` first: an unsaved project would risk LabVIEW's modal save prompt, and a modal dialog stops
-the gRPC service until a human dismisses it.
+every scripted call into LabVIEW until a human dismisses it.
 
 Verified by A/B, since validation says nothing about behaviour: run the helper → `status 0`; run it
 again → `Error 1055`, no active project. The project really is gone.
@@ -489,7 +496,8 @@ and kept refusing it on every retry — **a failed generation leaves that name o
 for the rest of the session**, so retrying the same path can never succeed. Renaming the target
 fixed it immediately.
 
-**Never call this service concurrently — one RPC at a time.** That first failure happened while a
+**Never call this service concurrently — one RPC at a time.** (History: NI's service, removed
+2026-12-21.) That first failure happened while a
 second `ConvertAIXMLToVI` ran at the same moment, which was only a suspicion when it was written
 here. A second, cleaner observation settled it: two `ValidateAIXML` calls issued in parallel *both*
 came back with `Error 1018 … Unspecified error occurred` and `Method Name: Get Errors`, and each of
@@ -502,7 +510,8 @@ about your XML. Do not read `Error 1018` as "my AIXML is broken".
 The second capability that had to be composed rather than called. `RunVIAsTopLevel` marshals only
 strings, so a generated VI with a `bool`, `cluster`, `array` or waveform output verifies to an
 empty answer with `errorCode 91` — *after* running correctly. Shipped as
-`lvai_run_vi_and_read_values`, helper source `scripts\lvai_run_and_read.xml`.
+`lvai_run_vi_and_read_values`, helper source `scripts\lvai_run_and_read.xml` then (deleted
+2026-12-21); the run goes over ActiveX now, with no helper.
 
 The chain, and why each link is what it is:
 
@@ -566,7 +575,8 @@ controls can be set" until the limit was measured as a *cost* rather than a cave
 into the control defaults, because a VI taking a path or a number could not be driven at all. The
 asymmetry was not the point; it was the largest recurring tax of the run.
 
-`lvai_run_and_read_typed.vi` is now the default helper. Values still arrive as TEXT — the wire
+`lvai_run_and_read_typed.vi` was then the default helper (deleted 2026-12-21: the ActiveX run sets
+the controls itself, typed). Values still arrived as TEXT — the wire
 format is unchanged, two newline-separated lists paired by position — and the helper types them:
 
 1. `{LV.VI}` `Front Panel` → `{LV.Panel}` `Controls[]`, then one loop reading `Label.Text`.
@@ -619,8 +629,8 @@ which is why this is a refnum error rather than LabVIEW's own control-name messa
 and it reads **0** for both refusals above; the only other tells were an empty `values` and a number
 buried in `helperErrorXml`. `helperErrorCode` and `helperFailed` now surface it directly.
 
-`lvai_run_and_read.vi` still ships as the string-only fallback and is reachable through
-`helperAixmlPath`. `lvai_run_for_ms.vi`, the `runForMs` runner, has **not** been given the typed
+`lvai_run_and_read.vi`, the string-only fallback once reachable through `helperAixmlPath`, was
+deleted on 2026-12-21. `lvai_run_for_ms.vi`, the `runForMs` runner, has **not** been given the typed
 setter — its use case is a top-level UI VI, which usually takes no inputs at all — and the tool's
 answer says so when inputs are passed alongside `runForMs`.
 
@@ -655,7 +665,8 @@ value goes to `valueDetails` with its unit (measured on the branch test project,
 The third capability with no RPC behind it, and the one that catches a whole class of silent defect:
 nothing in the `lvai` surface reports a VI's connector pane, so a generated pane can only be
 *assumed* correct — and on 2026-08-13 that assumption put two inputs of `DaqReadAndTDMS.vi` on the
-output edge. Shipped as **`lvai_connector_pane`**; helper source `scripts\lvpane_probe.xml`, and
+output edge. Shipped as **`lvai_connector_pane`** (it reads the pattern from the file with `pylv-conpane.py`
+since 2026-12-21; the helper source was `scripts\lvpane_probe.xml`, deleted then), and
 `scripts\lvpane_sweep.xml` for the bulk form that walks a list of VIs in one run (measured at about
 200 ms per VI over vi.lib, and it is what harvested the pattern table).
 
@@ -894,8 +905,9 @@ Two things fell out of establishing it, both cheap to know:
 - **NI's helper cannot be borrowed.** `LV AI Plugins.lvlib\3AGet editor app ref.vi` is refused by
   `ValidateAIXML` — *"This VI cannot access the referenced item in private scope"* — while
   `lv_discuss_file_with_nigel.vi` in the **same library** resolves and runs. So library membership
-  is not the question; **access scope is**, and it is worth one throwaway validate before designing
-  around any VI in that tree. The *technique* is public, and the walk is a dozen ordinary nodes.
+  is not the question; **access scope is**. (History: NI's ValidateAIXML, removed 2026-12-21,
+  refused it.) The composer's handling of a private-scope target is not measured; the check today
+  is a generated VI's `executable` / `lvai_exec_state`, before designing around any VI in that tree. The *technique* is public, and the walk is a dozen ordinary nodes.
 - **`Front Panel Window\3AOpen` is truthful once you are in the right context**, reading `true` for
   a panel this document elsewhere records as reading `false`. That earlier finding was the addon's
   instance, and index 0 above reproduces it.
@@ -988,8 +1000,9 @@ side.
 drops — `XML generator.vi` takes a **`vi` reference** as well as a `vi path` and returns
 `conversion messages` and `terminal wire name`; `VI generator.vi` takes an **`app ref`**, so its
 target application instance is selectable; `Apply code changes.vi` takes `vi ref` plus
-`changes (UTF-8 encoded XML)` with none of the gRPC gate that makes `ApplyAIXMLToVI` answer
-`Error 42` (§14 of the AIXML reference). Also present: `Generate VI BD image.vi`,
+`changes (UTF-8 encoded XML)` with none of the gRPC gate that made `ApplyAIXMLToVI` answer
+`Error 42` (§14 of the AIXML reference; the RPC and `lvai_apply_aixml_to_vi` were removed on
+2026-12-21). Also present: `Generate VI BD image.vi`,
 `Get front panel info.vi`, `Arrange front panel.vi`, `Open VI in best context.vi`,
 `Run from PPL or loose VI.vi`, `Undo and erase transaction.vi`, and a `SearchInfoCache.vi` with
 `Filters`, `Offset`, `Limit` and `Case Sensitive`.
@@ -1066,7 +1079,7 @@ it, so it is plainly doing *something* internally. Eliminated one at a time:
 
 The last row extends §14 of [`aixml-reference.md`](aixml-reference.md): the attachment gates more
 than the RPC, because calling the core VI directly does not unlock it either. `ConvertAIXMLToVI`
-remains the only write path.
+remained the only write path; since 2026-12-21 every VI is written by the pylabview composer.
 
 ### `OpenFile` answering `errorCode 0` does not mean a window opened
 
@@ -1116,7 +1129,9 @@ code input is `[error code] (0)`. That one call decided this whole section.
 
 ## What this opens up
 
-Gaps in the RPC surface that a generated helper VI could close, none of them attempted yet:
+Gaps in NI's RPC surface (history, as listed before 2026-12-21) that a generated helper VI could
+close - some since shipped as tools (`lvai_exec_state` for a broken VI; `lvai_create_library`,
+`lvai_create_class` through NI's providers):
 
 ### Two traps in the palette index
 
@@ -1151,8 +1166,10 @@ Measured 2026-08-28, while trying to bind a class private data field to a typede
 **The catalogue did not list `{LV.LVClassLibrary}` at all** — 153 classes, and that was not one of
 them (it has rows since 2026-10-12, below). It is nevertheless a real class with a real `Private Data Control` property, which hands back
 a VI reference to the control. Same lesson as `{LV.Project}`, which the catalogue also omits while
-`Save` and `Close` work: **a catalogue miss is not evidence that a property does not exist.** Settle
-it with a throwaway `ValidateAIXML`, which accepts a real name and refuses an invented one.
+`Save` and `Close` work: **a catalogue miss is not evidence that a property does not exist.**
+(History: NI's ValidateAIXML, removed 2026-12-21, refused invented names and settled such a case.)
+The composer's handling of such a name is not measured; the check today is a generated VI's
+`executable` / `lvai_exec_state`.
 
 **Two routes reach the same control.** `{LV.LVClassLibrary}` `Private Data Control`, or
 `Open VI Reference` on the control's **synthetic path** — `…\X.lvclass\X.ctl`, which does not exist

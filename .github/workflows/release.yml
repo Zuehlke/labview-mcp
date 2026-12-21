@@ -80,9 +80,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Embedded-documentation verification failed" }
 
       # 3. Publish the shippable binary: self-contained single file, native libraries included
-      #    for self-extract, and PublishTrimmed=false. Trimming strips the protobuf/gRPC
-      #    reflection metadata the schema-recovery path depends on, and the failure only shows
-      #    up at runtime as an empty schema dump — so trimming must stay off.
+      #    for self-extract, and PublishTrimmed=false. The server binds tool arguments and
+      #    writes JSON by reflection (the MCP SDK, System.Text.Json), and a trimmed build fails
+      #    only at runtime - so trimming stays off. (Until 2026-12-21 the reason was the
+      #    protobuf/gRPC reflection metadata of NI's service.)
       #
       #    -p:Version stamps the tag into the Win32 version resource, so the exe names the release
       #    it came from in Explorer → Properties → Details and through `--version`. The csproj
@@ -186,7 +187,7 @@ jobs:
 
           # the repository's scripts/, placed NEXT TO the exe as bin/scripts/. The server locates
           # its helper scripts as AppContext.BaseDirectory\scripts (StatusTools.ScriptsDirectory,
-          # reported by lvai_status as scriptsDirectory) — i.e. <exe dir>\scripts. The doc agent
+          # reported by pylv_status as scriptsDirectory) — i.e. <exe dir>\scripts. The doc agent
           # reads that same path to find generate_labview_doc.py. If scripts sat at the staging
           # root instead, scriptsDirectory would be null on a plugin install (no repository for the
           # documented fallback), breaking lvai_set_vi_icon, lvai_close_vi, lvai_run_vi_and_read_values
@@ -345,7 +346,7 @@ jobs:
 
       # 5b2. The pylabview AIXML composer ships as bin/scripts/aixml-pylabview (since 2026-10-12),
       #      code AND parts, carried by the scripts/* copy above. AixmlComposer.Locate() requires
-      #      the three modules and parts/skeleton/skeleton.xml; without either, backend=pylabview
+      #      the three modules and parts/skeleton/skeleton.xml; without either, every AIXML call
       #      answers backendNotAvailable on every plugin install.
       - name: Assert the AIXML composer and its parts are staged
         shell: pwsh

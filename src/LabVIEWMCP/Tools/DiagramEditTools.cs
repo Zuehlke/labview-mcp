@@ -10,14 +10,13 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
 
 [McpServerToolType]
-internal sealed class DiagramEditTools(LvaiConnection connection)
+internal sealed class DiagramEditTools
 {
     internal const string DeleteScript = "pylv-delete-node.py";
     internal const string InsertScript = "pylv-insert-node.py";
@@ -199,7 +198,7 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
         if (!dryRun)
         {
             // a file LabVIEW holds would be served from memory, and its next save would undo this
-            var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             if (memory.Held.TryGetValue(vi, out var where))
                 return Json.Error("viInMemory",
                     $"LabVIEW holds the VI in memory ({where.Context} instance" + (where.Modified ? ", with UNSAVED changes" : "") +
@@ -211,7 +210,7 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "diagram-edit", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
@@ -279,7 +278,7 @@ internal sealed class DiagramEditTools(LvaiConnection connection)
                 var before = RunningLabViews();
                 var reading = ReadExecState is { } read
                     ? await read(vi)
-                    : await new ExecStateTools(connection).ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+                    : await new ExecStateTools().ReadAsync(vi, timeoutSeconds, ct);
                 var gone = reading is null ? before.Except(RunningLabViews()).ToArray() : [];
                 if (gone.Length > 0)
                 {

@@ -4,9 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -26,7 +24,7 @@ namespace LabVIEWMcp.Tools;
 /// through the typed run helper, reading its output, and the window layer DqmhDialogWatch uses.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhTools(LvaiConnection connection)
+internal sealed class DqmhTools
 {
     private static readonly string[] EventTypes =
         ["Request", "Broadcast", "Request and Wait for Reply", "Round Trip"];
@@ -111,7 +109,6 @@ internal sealed class DqmhTools(LvaiConnection connection)
         [Description("Answer within this many seconds; past it the work continues and the SAME " +
                      "call again collects the answer (the client gives up at 60 s) (at most 47: a larger value is capped below the server's own 50 s answer)")]
         int answerWithinSeconds = 45,
-        [Description(BackendDescription)] string? backend = null,
         [Description("""
             SEVERAL EVENTS IN ONE CALL, instead of eventName and the per-event arguments:
             [{"eventName":"Set Gain","arguments":[{"name":"Gain","type":"double"}]},
@@ -125,7 +122,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
             """)]
         string? eventsJson = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => WithBackendAsync(backend, "lvai_dqmh_new_event", async () =>
+        await Rpc.GuardAsync(() => WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(moduleName))
                 return Json.Error("badArguments", "moduleName is required.");
@@ -146,13 +143,12 @@ internal sealed class DqmhTools(LvaiConnection connection)
                         return refused;
                 if (StatusTools.ScriptsDirectory() is not { } batchScripts)
                     return Json.Error("scriptsMissing",
-                        "No scripts folder next to the exe - lvai_status reports it as " +
+                        "No scripts folder next to the exe - pylv_status reports it as " +
                         "scriptsDirectory. The DQMH helpers live there.");
 
-                var onBackend = OnPyLabview ? AixmlBackend.PyLabview : AixmlBackend.Grpc;
                 var progress = new JsonObject { ["eventsDone"] = 0, ["eventsRequested"] = batch.Count };
                 return await ResumableCall.RunAsync("lvai_dqmh_new_event",
-                    string.Join("|", moduleName.Trim(), "batch", eventsJson, onBackend),
+                    string.Join("|", moduleName.Trim(), "batch", eventsJson, AixmlBackend.PyLabview),
                     TimeSpan.FromSeconds(answerWithinSeconds),
                     async () =>
                     {
@@ -163,7 +159,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
                                 t => string.Equals(t, e.EventType ?? "Request", StringComparison.OrdinalIgnoreCase));
                             var scopeOf = Array.FindIndex(RequestScopings, sc => string.Equals(sc,
                                 e.RequestScoping ?? RequestScopings[0], StringComparison.OrdinalIgnoreCase));
-                            var one = JsonNode.Parse(await new DqmhHeadless(connection).NewEventAsync(
+                            var one = JsonNode.Parse(await new DqmhHeadless().NewEventAsync(
                                 this, batchScripts, moduleName, e.EventName, typeOf, EventTypes[typeOf],
                                 ParseArguments(e.ArgumentsJson)!, ParseArguments(e.ReplyArgumentsJson)!,
                                 e.RoundTripBroadcastName, e.Description, e.AddTesterButton, timeoutSeconds,
@@ -197,7 +193,7 @@ internal sealed class DqmhTools(LvaiConnection connection)
 
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("scriptsMissing",
-                    "No scripts folder next to the exe - lvai_status reports it as " +
+                    "No scripts folder next to the exe - pylv_status reports it as " +
                     "scriptsDirectory. The DQMH helpers live there.");
 
             // The first event on a freshly started LabVIEW outlived the client's 60 s on grpc
@@ -206,11 +202,10 @@ internal sealed class DqmhTools(LvaiConnection connection)
             // lvai_dqmh_new_module, and the SAME call collects the answer.
             var key = string.Join("|", moduleName.Trim(), eventName.Trim(), EventTypes[typeIndex],
                 argumentsJson, replyArgumentsJson, (roundTripBroadcastName ?? "").Trim(), description,
-                addTesterButton, RequestScopings[scoping], loop,
-                OnPyLabview ? AixmlBackend.PyLabview : AixmlBackend.Grpc);
+                addTesterButton, RequestScopings[scoping], loop, AixmlBackend.PyLabview);
             return await ResumableCall.RunAsync("lvai_dqmh_new_event", key,
                 TimeSpan.FromSeconds(answerWithinSeconds),
-                () => new DqmhHeadless(connection).NewEventAsync(
+                () => new DqmhHeadless().NewEventAsync(
                     this, scripts, moduleName, eventName, typeIndex, EventTypes[typeIndex],
                     arguments, replyArguments, roundTripBroadcastName ?? "", description,
                     addTesterButton, timeoutSeconds, CancellationToken.None, scoping, loop),
@@ -263,11 +258,6 @@ internal sealed class DqmhTools(LvaiConnection connection)
             ? Json.Error("badArguments", scopingProblem, new { eventName })
             : null;
     }
-
-    /// <summary>The `backend` parameter text every DQMH tool shares.</summary>
-    internal const string BackendDescription = AixmlBackend.RouteParameterDescription + """
-         Either way the project must be open and active.
-        """;
 
     // ------------------------------------------------------------------ the arguments carrier
 
@@ -338,48 +328,21 @@ internal sealed class DqmhTools(LvaiConnection connection)
         var aixml = Path.ChangeExtension(carrierVi, ".xml");
         await File.WriteAllTextAsync(aixml, CarrierAixml(arguments, carrierVi), new UTF8Encoding(false), ct);
 
-        if (OnPyLabview)
-        {
-            // COMPOSED, and the composer's refusal is the validation: it names the element it
-            // cannot build, which for a carrier is an argument type it does not know.
-            var setup = Setup();
-            var composed = await AixmlComposer.ComposeAsync(setup, aixml, carrierVi, [],
-                                                            timeoutSeconds, ct);
-            if (composed.Refused)
-                return Json.Error("carrierAixmlInvalid",
-                    "The pylabview composer refuses the arguments carrier. The most likely cause is " +
-                    "an argument type it does not know - it takes AIXML type names such as string, " +
-                    "double, int32, bool, path.",
-                    new { errorMessage = composed.Message, aiXmlPath = aixml });
-            if (!composed.Written || !File.Exists(carrierVi))
-                return Json.Error("carrierGenerationFailed",
-                    $"Could not compose the arguments carrier: {composed.Message}",
-                    new { carrierViPath = carrierVi });
-            return null;
-        }
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (validation.ErrorCode != 0)
+        // COMPOSED, and the composer's refusal is the validation: it names the element it
+        // cannot build, which for a carrier is an argument type it does not know.
+        var setup = Setup();
+        var composed = await AixmlComposer.ComposeAsync(setup, aixml, carrierVi, [],
+                                                        timeoutSeconds, ct);
+        if (composed.Refused)
             return Json.Error("carrierAixmlInvalid",
-                "The generated arguments carrier does not validate. The most likely cause is an " +
-                "argument type AIXML does not know - it takes AIXML type names such as string, " +
+                "The pylabview composer refuses the arguments carrier. The most likely cause is " +
+                "an argument type it does not know - it takes AIXML type names such as string, " +
                 "double, int32, bool, path.",
-                new { errorMessage = validation.ErrorMessage, aiXmlPath = aixml });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = carrierVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        if (generation.ErrorCode != 0 || !File.Exists(carrierVi))
+                new { errorMessage = composed.Message, aiXmlPath = aixml });
+        if (!composed.Written || !File.Exists(carrierVi))
             return Json.Error("carrierGenerationFailed",
-                $"Could not generate the arguments carrier: {generation.ErrorMessage}",
-                new { carrierViPath = carrierVi, errorCode = generation.ErrorCode });
-
+                $"Could not compose the arguments carrier: {composed.Message}",
+                new { carrierViPath = carrierVi });
         return null;
     }
 
@@ -430,8 +393,8 @@ internal sealed class DqmhTools(LvaiConnection connection)
     /// `Ctrl Val.Set` accepts a string variant on a STRING control only. Every dialog-route helper
     /// takes strings, so nothing showed it - until the headless event wrapper, with an enum, two
     /// booleans and two paths, answered with every value missing, which read as "the project holds
-    /// no DQMH module". `lvai_run_and_read_typed.vi` converts each value to the control's type,
-    /// and is what lvai_run_vi_and_read_values has used since 2026-09-16.
+    /// no DQMH module". The ActiveX route converts each value to the control's type (the typed
+    /// helper `lvai_run_and_read_typed.vi` did on NI's route until 2026-12-21).
     /// </summary>
     internal async Task<(IReadOnlyList<LvValuesXml.Value>? Values, string? HelperError)> RunDetailedAsync(
         string scripts, string helperName, Dictionary<string, string> inputs,
@@ -440,79 +403,29 @@ internal sealed class DqmhTools(LvaiConnection connection)
         var aixml = Path.Combine(scripts, helperName + ".xml");
         if (!File.Exists(aixml)) return (null, null);
 
-        if (OnPyLabview)
-            return await RunOverComAsync(await ComposedHelperAsync(helperName, timeoutSeconds, ct),
-                                         inputs, timeoutSeconds, ct);
-
-        var helperVi = Path.Combine(HelperDirectory(), helperName + ".vi");
-        if (!File.Exists(helperVi) && await EnsureAsync(aixml, helperVi, timeoutSeconds, ct: ct) is false)
-            return (null, null);
-        return await RunViDetailedAsync(scripts, helperVi, inputs, timeoutSeconds, ct);
+        return await RunOverComAsync(await ComposedHelperAsync(helperName, timeoutSeconds, ct),
+                                     inputs, timeoutSeconds, ct);
     }
 
     /// <summary>
-    /// Run ANY VI on disk through the typed run helper - Delacor's own headless VIs need no
-    /// wrapper of ours, only this.
+    /// Run ANY VI on disk over ActiveX - Delacor's own headless VIs need no wrapper of ours, only
+    /// this.
     /// </summary>
-    internal async Task<(IReadOnlyList<LvValuesXml.Value>? Values, string? HelperError)> RunViDetailedAsync(
+    internal Task<(IReadOnlyList<LvValuesXml.Value>? Values, string? HelperError)> RunViDetailedAsync(
         string scripts, string targetVi, Dictionary<string, string> inputs,
-        int timeoutSeconds, CancellationToken ct)
-    {
-        if (OnPyLabview) return await RunOverComAsync(targetVi, inputs, timeoutSeconds, ct);
-
-        var helperVi = targetVi;
-        var wrapperAixml = Path.Combine(scripts, RunTools.HelperAixmlFileName);
-        var wrapperVi = Path.Combine(HelperDirectory(),
-            Path.ChangeExtension(RunTools.HelperAixmlFileName, ".vi"));
-        if (HelperCache.NeedsRebuild(wrapperAixml, wrapperVi)
-            && await EnsureAsync(wrapperAixml, wrapperVi, timeoutSeconds, ct: ct) is false)
-            return (null, null);
-
-        var request = new RunVIAsTopLevelRequest { ViPath = wrapperVi };
-        request.Inputs["VI Path"] = helperVi;
-        request.Inputs["Input Names"] = string.Join("\n", inputs.Keys);
-        request.Inputs["Input Values"] = string.Join("\n", inputs.Values.Select(RunTools.Encode));
-
-        var response = await connection.InvokeAsync((c, t) =>
-            c.RunVIAsTopLevelAsync(request,
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        response.Outputs.TryGetValue("values xml", out var valuesXml);
-        response.Outputs.TryGetValue("error xml", out var errorXml);
-        var helperFailed = !string.IsNullOrEmpty(errorXml)
-                           && ValueAfter(errorXml, "status") is "1";
-        return (LvValuesXml.Parse(valuesXml), helperFailed ? errorXml : null);
-    }
-
-    internal async Task<bool> EnsureAsync(
-        string aixml, string vi, int timeoutSeconds, CancellationToken ct)
-    {
-        if (!File.Exists(aixml)) return false;
-        Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
-        if (OnPyLabview)
-            return (await AixmlComposer.ComposeAsync(Setup(), aixml, vi,
-                        [ComposedHelpers.Folder], timeoutSeconds, ct)).Written && File.Exists(vi);
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = vi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-        return generation.ErrorCode == 0 && File.Exists(vi);
-    }
+        int timeoutSeconds, CancellationToken ct) =>
+        RunOverComAsync(targetVi, inputs, timeoutSeconds, ct);
 
     // ------------------------------------------------------------------ the backend
 
     /// <summary>
-    /// Whether this DQMH call runs WITHOUT NI's service: every helper and wrapper composed by our
+    /// Every DQMH call runs WITHOUT NI's service: every helper and wrapper composed by our
     /// pylabview composer into %TEMP%\LabVIEWMCP\helpers-pylabview, every run over LabVIEW's
-    /// ActiveX server, every export read by our own reader. The choice and its plumbing are
+    /// ActiveX server, every export read by our own reader. The plumbing is
     /// <see cref="BackendRoute"/>'s, shared with every other route tool.
     /// </summary>
-    internal static bool OnPyLabview => BackendRoute.OnPyLabview;
-
-    internal static Task<string> WithBackendAsync(string? backend, string tool, Func<Task<string>> body) =>
-        BackendRoute.WithBackendAsync(backend, tool, body);
+    internal static Task<string> WithBackendAsync(Func<Task<string>> body) =>
+        BackendRoute.WithBackendAsync(body);
 
     internal static Task<string> Routed(Func<Task<string>> body) => BackendRoute.Routed(body);
 
@@ -520,13 +433,11 @@ internal sealed class DqmhTools(LvaiConnection connection)
     internal sealed class RunTimedOutException(string message) : Exception(message);
 
     /// <summary>
-    /// Whether a run failed by NOT RETURNING - NI's DeadlineExceeded, or the ActiveX route's own
-    /// deadline. The scripted runs answer both as `scriptingTimedOut`: a Delacor scripter that
-    /// raises a modal stops either route the same way.
+    /// Whether a run failed by NOT RETURNING - the ActiveX route's own deadline. The scripted runs
+    /// answer it as `scriptingTimedOut`: a Delacor scripter that raises a modal stops the run.
     /// </summary>
     internal static bool IsTimeout(Exception e) => e switch
     {
-        global::Grpc.Core.RpcException rpc => rpc.StatusCode is global::Grpc.Core.StatusCode.DeadlineExceeded,
         RunTimedOutException => true,
         LabViewCom.ComException com => com.Kind == "comCallTimedOut",
         _ => false,
@@ -795,9 +706,6 @@ internal sealed class DqmhTools(LvaiConnection connection)
         .Replace("\\", "\\5C").Replace(":", "\\3A")
         .Replace("&", "&amp;").Replace("\"", "&quot;")
         .Replace("<", "&lt;").Replace(">", "&gt;");
-
-    internal static string HelperDirectory() =>
-        Path.Combine(AixmlBackend.HelperFolder());
 
     // ------------------------------------------------------------------ the window layer
 

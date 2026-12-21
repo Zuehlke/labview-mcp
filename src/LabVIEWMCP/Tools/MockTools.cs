@@ -3,9 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -42,7 +40,7 @@ namespace LabVIEWMcp.Tools;
 /// success from a non-empty list. docs/labview-lmock-mocking.md has every measurement.
 /// </summary>
 [McpServerToolType]
-internal sealed class MockTools(LvaiConnection connection)
+internal sealed class MockTools
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lmock_generate_mock.xml";
@@ -54,7 +52,7 @@ internal sealed class MockTools(LvaiConnection connection)
         override and one `When <Method>.vi` per dynamic dispatch member - through LMock's own
         generator. MUTATING.
         The source MUST be an interface; an ordinary class is refused here from the file, because
-        LMock's refusal is a MODAL dialog that stops the gRPC service.
+        LMock's refusal is a MODAL dialog that blocks LabVIEW.
         To list the mock in a project pass `projectPath`, NOT `addToProject`: the entry is a file
         edit with the active project CLOSED first. An `addToProject` entry is lost on the next
         project close, and with no active project it is Error 1055 as a modal dialog.
@@ -85,13 +83,10 @@ internal sealed class MockTools(LvaiConnection connection)
         string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("Local budget in seconds - LMock costs about 31 s on a cold session")]
         int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_generate_mock_class", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (Precheck(interfacePath, destinationPath, overwrite) is { } refusal) return refusal;
 
@@ -106,7 +101,7 @@ internal sealed class MockTools(LvaiConnection connection)
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -115,11 +110,7 @@ internal sealed class MockTools(LvaiConnection connection)
             if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
                 Directory.CreateDirectory(directory);
 
-            var (builtVi, failure, helperGenerated) = await BackendRoute.HelperAsync(aixml, helperVi,
-                regenerateHelper, () => GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct),
-                timeoutSeconds, ct);
-            if (failure is not null) return failure;
-            helperVi = builtVi;
+            helperVi = await BackendRoute.HelperAsync(aixml, helperVi, timeoutSeconds, ct);
 
             // Paths cross as STRINGS and are converted on the helper's diagram: a VI Server
             // control value will not coerce a string into a path, and fails before the VI runs.
@@ -130,9 +121,8 @@ internal sealed class MockTools(LvaiConnection connection)
             }.ToJsonString();
 
             var wall = System.Diagnostics.Stopwatch.StartNew();
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+            var answer = await new RunTools().RunViAndReadValuesAsync(
+                helperVi, inputs, timeoutSeconds, ct: ct);
             if (BackendRoute.RunRefusal(answer) is { } runRefusal)
                 return Json.Error(runRefusal, "The LMock helper did not run.",
                     new JsonObject { ["answer"] = JsonNode.Parse(answer) });
@@ -175,7 +165,7 @@ internal sealed class MockTools(LvaiConnection connection)
                 };
 
             return Describe(answer, source, destination, addToProject, helperVi, aixml,
-                            helperGenerated, wall.ElapsedMilliseconds, projectEntry);
+                            helperGenerated: false, wall.ElapsedMilliseconds, projectEntry);
         }));
 
     // ------------------------------------------------------------------ the project entry
@@ -210,8 +200,7 @@ internal sealed class MockTools(LvaiConnection connection)
                         + "the project entry was skipped.",
             };
 
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+        var closed = await new CloseTools().CloseActiveProjectAsync(
             timeoutSeconds: timeoutSeconds, ct: ct);
 
         // Error 1055 means nothing was active, which is the state this is trying to reach.
@@ -332,7 +321,7 @@ internal sealed class MockTools(LvaiConnection connection)
             return Json.Error("sourceIsNotAnInterface",
                 $"'{info.ClassName}.lvclass' is an ordinary class, not an interface, and LMock " +
                 "mocks interfaces only. Calling it anyway answers Error 1704 AND raises a modal " +
-                "dialog that stops this gRPC service until someone dismisses it, which is why " +
+                "dialog that blocks LabVIEW until someone dismisses it, which is why " +
                 "this is refused here instead.",
                 new
                 {
@@ -530,57 +519,6 @@ internal sealed class MockTools(LvaiConnection connection)
     }
 
     // ------------------------------------------------------------------ helper plumbing
-
-    /// <summary>
-    /// Validate then generate the helper VI. Returns null on success, or a ready-made error
-    /// payload carrying the two failures that have their own advice.
-    /// </summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new
-                {
-                    aiXmlPath = Path.GetFullPath(aixml),
-                    errorCode = validation.ErrorCode,
-                    hint = "An 'Unsupported SubVI' naming LMock means LMock is not installed on " +
-                           "this station. Its API lives in vi.lib\\Astemes\\LMock.",
-                });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = helperVi,
-                errorCode = generation.ErrorCode,
-                viExistsNow = File.Exists(helperVi),
-                hint = generation.ErrorCode switch
-                {
-                    1051 => "Error 1051 means a VI of that name is already in LabVIEW's memory - " +
-                            "and a failed generation leaves the name occupied for the rest of the " +
-                            "session. Pass a different helperViPath, or restart LabVIEW.",
-                    7 => "Error 7 is LabVIEW refusing to save into " +
-                         $"'{Path.GetDirectoryName(helperVi)}'. Pass helperViPath somewhere else.",
-                    _ => null,
-                },
-            });
-    }
 
     private static string? DefaultHelperAixmlPath() =>
         StatusTools.ScriptsDirectory() is { } scripts

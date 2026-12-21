@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Grpc;
 
 namespace LabVIEWMcp.Tools;
 
@@ -56,17 +55,16 @@ internal static class OwnerMembershipFileRoute
     /// (null, kind, detail) when the add is not the file route's.
     /// </summary>
     internal static async Task<(JsonObject? Answer, string? Kind, string? Detail)> AddAsync(
-        LvaiConnection connection, Request request, int timeoutSeconds, CancellationToken ct)
+        Request request, int timeoutSeconds, CancellationToken ct)
     {
-        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
         var ownerPath = request.OwnerPath;
         var owner = OwnerFile.Read(ownerPath);
-        var guard = await new OwnerMemoryGuard(connection).CheckAsync(owner, timeoutSeconds, ct);
+        var guard = await new OwnerMemoryGuard().CheckAsync(owner, timeoutSeconds, ct);
         if (guard.Held) return (null, "ownerInMemory", guard.Reason);
         var edits = FileEdits(request.Items, owner, request.Callers);
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (edits.FirstOrDefault(e => memory.Held.ContainsKey(e.Path)) is { } held)
             return (null, "viInMemory", $"LabVIEW holds '{held.Path}' in memory ({memory.Held[held.Path].Context} instance)");
 
@@ -76,7 +74,7 @@ internal static class OwnerMembershipFileRoute
         var members = Names(owner.Items.Select(i => i.ResolvedPath).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase));
         var work =Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "add-to-owner", Guid.NewGuid().ToString("N")[..12]);
-        var py = new PyLabviewTools(connection);
+        var py = new PyLabviewTools();
         var composed = new List<(FileEdit Edit, string Rebuilt, JsonNode? Answer)>();
         try
         {

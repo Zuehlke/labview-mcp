@@ -34,7 +34,7 @@ public sealed class ExecutionSettingsToolsTests : IDisposable
     private static bool Ready() => PyLabview.Locate() is not null && StatusTools.ScriptsDirectory() is not null;
 
     private async Task<JsonNode> SetPriorityAsync() =>
-        JsonNode.Parse(await new ExecutionSettingsTools(null!).SetViExecutionAsync(
+        JsonNode.Parse(await new ExecutionSettingsTools().SetViExecutionAsync(
             _vi, priority: "high", closeProject: false))!;
 
     private static ExecStateReading Unopened => new(-1, "", 42, "LabVIEW load error code 6");

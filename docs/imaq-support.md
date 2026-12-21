@@ -59,7 +59,8 @@ NI's export of the 43 top-level IMAQdx examples (gRPC, 2026-11-13, cached):
 `UsrDefTagFlt` refnum of `Ident="Generic Tag Thing"` with no type name, and its build of its own
 export of `Acquire Single Image (Snap).vi` is BROKEN on the first image wire: "The type of the
 source is typedef 'IMAQ Image.ctl' IMAQImage ... The type of the sink is Generic Tag Thing ()". So
-an IMAQ application cannot be generated on the gRPC backend at all.
+an IMAQ application could not be generated on the gRPC backend at all (removed 2026-12-21; the
+composer below is the only route now).
 
 ## 4. How the composer builds them (pylabview backend)
 

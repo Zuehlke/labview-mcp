@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Mine an AIXML export corpus for the vocabulary a generator has to reproduce.
 
-Input is the directory `LabVIEWMCP --corpus` fills: one .xml per example VI, plus
-roundtrip.tsv. Nothing here talks to LabVIEW - the exports are the measurement, this is
+Input is a directory the `LabVIEWMCP --corpus` sweep filled: one .xml per example VI, plus
+roundtrip.tsv. That sweep ran on NI's gRPC service and was removed with it on 2026-12-21; a
+corpus it left still re-runs here. Nothing here talks to LabVIEW - the exports are the measurement, this is
 only the arithmetic on top of them, so it re-runs in seconds while a sweep takes an hour.
 
 What it answers, in order of how expensive the mistake is:

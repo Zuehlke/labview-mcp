@@ -1,13 +1,10 @@
 using System.Diagnostics;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabVIEWMcp.Cli;
 
 /// <summary>
-/// Start LabVIEW if needed and wait — properly — until its AI gRPC service answers.
+/// Start LabVIEW if needed and wait — properly — until ActiveX can attach to it.
 ///
 /// The MCP tool of the same purpose is capped at 45 s because the client kills longer calls.
 /// A cold LabVIEW start regularly exceeds that, so the unattended path lives here, where
@@ -18,7 +15,7 @@ namespace LabVIEWMcp.Cli;
 /// </summary>
 internal static class EnsureLabView
 {
-    public static async Task<int> RunAsync(int? port, int timeoutSeconds, bool keepAutoSave = false)
+    public static async Task<int> RunAsync(int timeoutSeconds, bool keepAutoSave = false)
     {
         Console.WriteLine("LabVIEW readiness");
         Console.WriteLine("=================");
@@ -32,7 +29,7 @@ internal static class EnsureLabView
         else
         {
             // BEFORE the launch, never after: leftover auto-save data makes LabVIEW raise a
-            // recovery dialog on start, and a modal dialog stops the whole gRPC service until a
+            // recovery dialog on start, and a modal dialog stops every call until a
             // human dismisses it. Clearing it afterwards would be too late to prevent that.
             if (keepAutoSave)
             {
@@ -81,37 +78,38 @@ internal static class EnsureLabView
             Console.WriteLine($"  launched via '{launch.Method}' (pid {launch.Pid}, parent {launch.Parent}).");
         }
 
-        var connection = new LvaiConnection(NullLogger<LvaiConnection>.Instance, port);
-        await using var _ = connection;
-
+        // READY MEANS ActiveX CAN ATTACH - what every tool reaches LabVIEW through since NI's gRPC
+        // service was removed (2026-12-21). It waited for that service until then.
         var budget = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 5, 3600));
         var stopwatch = Stopwatch.StartNew();
-        Console.WriteLine($"  waiting up to {budget.TotalSeconds:0}s for the AI gRPC service ...");
+        Console.WriteLine($"  waiting up to {budget.TotalSeconds:0}s until ActiveX can attach ...");
 
+        string? why = null;
         while (stopwatch.Elapsed < budget)
         {
-            try
+            // a main window can be the splash screen: READY only once LabVIEW answers a real
+            // ActiveX call, as lvai_ensure_labview checks it
+            if ((why = LabViewCom.NotReady()) is null)
             {
-                connection.Invalidate();       // the port is new on every LabVIEW start
-                var client = await connection.GetClientAsync();
-                await client.GetApplicationConfigurationAsync(
-                    new GetApplicationConfigurationRequest(), deadline: Rpc.Deadline(10));
-
-                Console.WriteLine();
-                Console.WriteLine($"  READY after {stopwatch.Elapsed.TotalSeconds:0.0}s " +
-                                  $"- port {connection.Port} (via {connection.DiscoveredVia})");
-                return 0;
+                try
+                {
+                    var version = await LabViewCom.WithLabViewAsync(app =>
+                        app.GetType().InvokeMember("Version", System.Reflection.BindingFlags.GetProperty,
+                            null, app, null, System.Globalization.CultureInfo.InvariantCulture)?.ToString(),
+                        10, CancellationToken.None);
+                    Console.WriteLine();
+                    Console.WriteLine($"  READY after {stopwatch.Elapsed.TotalSeconds:0.0}s (LabVIEW {version})");
+                    return 0;
+                }
+                catch (Exception e) { why = e.Message; }
             }
-            catch
-            {
-                Console.Write(".");
-                await Task.Delay(2000);
-            }
+            Console.Write(".");
+            await Task.Delay(2000);
         }
 
         Console.WriteLine();
-        Console.Error.WriteLine($"  still not answering after {budget.TotalSeconds:0}s.");
-        Console.Error.WriteLine("  LabVIEW may be showing a dialog, or the AI feature is not active.");
+        Console.Error.WriteLine($"  still not ready after {budget.TotalSeconds:0}s: {why}");
+        Console.Error.WriteLine("  LabVIEW may be showing a dialog.");
         return 1;
     }
 }

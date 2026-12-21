@@ -3,9 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -39,7 +37,7 @@ namespace LabVIEWMcp.Tools;
 /// unwired is `Execution:State` 0, `eBad`; with the branch it is 1.
 /// </summary>
 [McpServerToolType]
-internal sealed class WireEventTools(LvaiConnection connection)
+internal sealed class WireEventTools
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvai_wire_dyn_events.xml";
@@ -58,7 +56,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
     [Description("""
         Edit: wire a VI's event registration refnum onto its Event Structure's DYNAMIC EVENT
         terminal and save the VI - the one connection AIXML cannot express; without it a VI with
-        user-event frames does not run. Second step after lvai_generate_vi_with_events (grpc).
+        user-event frames does not run. A VI the pylabview composer wrote is already wired and is
+        answered as such.
         PRECONDITION: a project OPEN and ACTIVE in the IDE.
         SOURCE (`sourceFrom`): preferred, the structure's own Event Registration Refnum TUNNEL -
         author it in AIXML so the route survives regeneration; fallback, the Register For Events
@@ -84,8 +83,6 @@ internal sealed class WireEventTools(LvaiConnection connection)
         string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             Rewrite the user-event EventSpecs after wiring and rebuild; false leaves such a VI eBad.
             Closes the active project (saving it) when there is something to finish.
@@ -98,12 +95,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
         bool wireRightSide = true,
         [Description("Local budget in seconds")]
         int timeoutSeconds = 300,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription + """
-             A VI the pylabview composer wrote is already wired and is answered as such.
-            """)]
-        string? backend = null) =>
-        await BackendRoute.WithBackendAsync(backend, "lvai_wire_dynamic_events", () => Rpc.GuardAsync(async () =>
+        CancellationToken ct = default) =>
+        await BackendRoute.WithBackendAsync(() => Rpc.GuardAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No file at '{viPath}'.", viPath);
@@ -117,7 +110,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -127,16 +120,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
                 Directory.CreateDirectory(directory);
 
             var stale = IsStale(aixml, helperVi);
-            var helperGenerated = false;
-            if (BackendRoute.OnPyLabview)
-                helperVi = await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct,
-                                                                  Path.GetFileName(helperVi));
-            else if (regenerateHelper || stale || !File.Exists(helperVi))
-            {
-                if (await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct)
-                    is { } generationFailure) return generationFailure;
-                helperGenerated = true;
-            }
+            helperVi = await BackendRoute.ComposedHelperAsync(aixml, timeoutSeconds, ct,
+                                                              Path.GetFileName(helperVi));
 
             var bytesBefore = File.Info(viPath).Length;
 
@@ -154,43 +139,23 @@ internal sealed class WireEventTools(LvaiConnection connection)
                 : ((Baseline?)null, new JsonObject { ["skipped"] = "wireRightSideFalse" });
 
             var stopwatch = Stopwatch.StartNew();
-            IDictionary<string, string> outputs;
-            JsonObject payload;
-            if (BackendRoute.OnPyLabview)
-            {
-                // over ActiveX: the run answers typed values; the indicators are read back into
-                // the same name -> text map NI's RunVIAsTopLevel gives - a scalar's text, an
-                // array's or cluster's flattened XML, which is what the parsers below read
-                var run = await new RunTools(connection).RunViAndReadValuesAsync(helperVi,
-                    new JsonObject
-                    {
-                        ["VI Path"] = Path.GetFullPath(viPath),
-                        // text, as on grpc; the helper wires the right side unless this reads FALSE
-                        ["wire right side"] = wireRightSide ? "TRUE" : "FALSE",
-                    }.ToJsonString(),
-                    timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
-                stopwatch.Stop();
-                if (BackendRoute.RunRefusal(run) is { } refusal)
-                    return Json.Error(refusal, "The composed wiring helper did not run over ActiveX.",
-                        new { helperViPath = helperVi, answer = JsonNode.Parse(run) });
-                outputs = OutputsOf(JsonNode.Parse(run) as JsonObject);
-                payload = new JsonObject { ["errorCode"] = 0, ["errorMessage"] = "No Error", ["via"] = "ActiveX" };
-            }
-            else
-            {
-                var request = new RunVIAsTopLevelRequest { ViPath = helperVi };
-                request.Inputs["VI Path"] = Path.GetFullPath(viPath);
-                // Text, because the runner's inputs are strings; the helper wires the right side
-                // unless this reads FALSE.
-                request.Inputs["wire right side"] = wireRightSide ? "TRUE" : "FALSE";
-                var response = await connection.InvokeAsync((c, t) =>
-                    c.RunVIAsTopLevelAsync(request,
-                        deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-                stopwatch.Stop();
-                outputs = response.Outputs;
-                payload = Json.Node(response).AsObject();
-                payload.Remove("outputs");
-            }
+            // over ActiveX: the run answers typed values; the indicators are read back into a
+            // name -> text map - a scalar's text, an array's or cluster's flattened XML, which is
+            // what the parsers below read
+            var run = await new RunTools().RunViAndReadValuesAsync(helperVi,
+                new JsonObject
+                {
+                    ["VI Path"] = Path.GetFullPath(viPath),
+                    // text; the helper wires the right side unless this reads FALSE
+                    ["wire right side"] = wireRightSide ? "TRUE" : "FALSE",
+                }.ToJsonString(),
+                timeoutSeconds: timeoutSeconds, ct: ct);
+            stopwatch.Stop();
+            if (BackendRoute.RunRefusal(run) is { } refusal)
+                return Json.Error(refusal, "The composed wiring helper did not run over ActiveX.",
+                    new { helperViPath = helperVi, answer = JsonNode.Parse(run) });
+            IDictionary<string, string> outputs = OutputsOf(JsonNode.Parse(run) as JsonObject);
+            var payload = new JsonObject { ["errorCode"] = 0, ["errorMessage"] = "No Error", ["via"] = "ActiveX" };
             var found = Flag(outputs, "found");
             var chainCode = Number(outputs, "code");
             var chainSource = Text(outputs, "source");
@@ -204,10 +169,10 @@ internal sealed class WireEventTools(LvaiConnection connection)
             var eventStructures = Number(outputs, "event structures");
 
             // Over ActiveX the helper's code IS read back - the 1055 of the Project:Active Project
-            // read with no project open, everything after it skipped and the class list empty -
-            // where NI's run reads none (Error 91). Given as NI's shape, it gets NI's verdict,
-            // noActiveProject, not noRefnumSourceFound about a diagram nobody read (2026-10-16).
-            var classifiedCode = BackendRoute.OnPyLabview && chainCode == 1055
+            // read with no project open, everything after it skipped and the class list empty.
+            // It gets the verdict noActiveProject, not noRefnumSourceFound about a diagram nobody
+            // read (2026-10-16).
+            var classifiedCode = chainCode == 1055
                                  && topClasses.All(string.IsNullOrWhiteSpace) ? null : chainCode;
             var outcome = Classify(found, classifiedCode, sourceFrom, wiredBefore, endsAfter, broken,
                                    chainSource, topClasses, eventStructures);
@@ -244,7 +209,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
                 File.Exists(viPath) ? File.Info(viPath).Length : 0L);
             payload["helperViPath"] = JsonValue.Create(helperVi);
             payload["helperAixmlPath"] = JsonValue.Create(Path.GetFullPath(aixml));
-            payload["helperGenerated"] = JsonValue.Create(helperGenerated);
+            payload["helperGenerated"] = JsonValue.Create(false);
             payload["helperWasStale"] = JsonValue.Create(stale);
             payload["elapsedMs"] = JsonValue.Create(stopwatch.ElapsedMilliseconds);
             payload["readBeforeWiring"] = JsonValue.Create(before is not null);
@@ -366,8 +331,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
                     "connected, so the VI was NOT saved and not laid out: it is as it was.");
             if (payload["ok"]?.GetValue<bool>() == true && !untouched)
             {
-                var cleaned = await new DiagramCleanup(connection).RunAsync(
-                    viPath, AixmlBackend.InEffect, timeoutSeconds, ct);
+                var cleaned = await new DiagramCleanup().RunAsync(
+                    viPath, timeoutSeconds, ct);
                 payload["cleanUpDiagram"] = cleaned;
                 if (cleaned["ok"]?.GetValue<bool>() != true)
                     payload["note"] = JsonValue.Create($"{payload["note"]?.GetValue<string>()} The block " +
@@ -377,9 +342,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
                 // returns at its verify step for such a VI, before its own size step, so the main
                 // VI of every producer/consumer build came back unmeasured (the gRPC cold build of
                 // LayoutCheck, 2026-10-16). The chain needs the AIXML, which this tool never sees.
-                var size = await new BulkTools(connection).DiagramSizeStepAsync(
-                    null, viPath, timeoutSeconds, ct,
-                    overCom: AixmlBackend.InEffect == AixmlBackend.PyLabview);
+                var size = await new BulkTools().DiagramSizeStepAsync(
+                    null, viPath, timeoutSeconds, ct, overCom: true);
                 payload["diagramSize"] = size;
                 if (size["note"]?.GetValue<string>() is { Length: > 0 } sizeNote)
                     payload["note"] = JsonValue.Create($"{payload["note"]?.GetValue<string>()}{sizeNote}");
@@ -469,7 +433,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
         {
             step["ok"] = true;
             step["skipped"] = "noScriptsDirectory";
-            step["note"] = "No scripts folder next to the exe - lvai_status reports it as "
+            step["note"] = "No scripts folder next to the exe - pylv_status reports it as "
                 + "scriptsDirectory - so the helper scripts are unreachable.";
             return step;
         }
@@ -484,7 +448,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
 
         // The VI is still loaded in LabVIEW here; READING the file is fine, and it is current
         // because the wiring helper saved it.
-        var extractJson = await new PyLabviewTools(connection)
+        var extractJson = await new PyLabviewTools()
             .ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct);
         var extract = JsonNode.Parse(extractJson)?.AsObject();
         steps.Add(new JsonObject { ["step"] = "extract", ["answer"] = extract?.DeepClone() });
@@ -584,15 +548,14 @@ internal sealed class WireEventTools(LvaiConnection connection)
         }
 
         // Release the path. Error 1055 means no project was active, which is the end state wanted.
-        var closeJson = await new CloseTools(connection).CloseActiveProjectAsync(
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds: timeoutSeconds,
-            ct: ct);
+        var closeJson = await new CloseTools().CloseActiveProjectAsync(
+            timeoutSeconds: timeoutSeconds, ct: ct);
         var close = JsonNode.Parse(closeJson)?.AsObject();
         steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = close?.DeepClone() });
         step["projectClosed"] = close?["closed"]?.GetValue<bool>() is true;
         step["projectClosedFor"] = closedFor;
 
-        var rebuildJson = await new PyLabviewTools(connection)
+        var rebuildJson = await new PyLabviewTools()
             .RebuildAsync(mainXml, viPath, timeoutSeconds, ct);
         var rebuild = JsonNode.Parse(rebuildJson)?.AsObject();
         steps.Add(new JsonObject { ["step"] = "rebuild", ["answer"] = rebuild?.DeepClone() });
@@ -606,8 +569,8 @@ internal sealed class WireEventTools(LvaiConnection connection)
         }
 
         // The only check that sees an unfinished frame or an unwired case tunnel.
-        var stateJson = await new ExecStateTools(connection).ExecStateAsync(
-            viPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+        var stateJson = await new ExecStateTools().ExecStateAsync(
+            viPath,
             timeoutSeconds, ct: ct);
         var state = JsonNode.Parse(stateJson)?.AsObject();
         steps.Add(new JsonObject { ["step"] = "verify", ["answer"] = state?.DeepClone() });
@@ -654,7 +617,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
         try
         {
             Directory.CreateDirectory(directory);
-            var json = await new PyLabviewTools(connection)
+            var json = await new PyLabviewTools()
                 .ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct);
             var answer = JsonNode.Parse(json)?.AsObject();
             if (answer?["mainXml"]?.GetValue<string>() is { Length: > 0 } mainXml)
@@ -850,7 +813,7 @@ internal sealed class WireEventTools(LvaiConnection connection)
             Path.GetFileNameWithoutExtension(viPath) + "-before-" + Environment.ProcessId + "-"
             + Guid.NewGuid().ToString("N")[..7]);
         Directory.CreateDirectory(directory);
-        var json = await new PyLabviewTools(connection)
+        var json = await new PyLabviewTools()
             .ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct);
         if (JsonNode.Parse(json)?["mainXml"]?.GetValue<string>() is { Length: > 0 } mainXml)
             return (directory, Path.GetFileNameWithoutExtension(mainXml));
@@ -1136,38 +1099,5 @@ internal sealed class WireEventTools(LvaiConnection connection)
     {
         if (!File.Exists(helperViPath) || !File.Exists(aixmlPath)) return false;
         return File.GetLastWriteTimeUtc(aixmlPath) > File.GetLastWriteTimeUtc(helperViPath);
-    }
-
-    /// <summary>Validate then generate the helper VI; null on success, else an error payload.</summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = helperVi,
-                errorCode = generation.ErrorCode,
-                viExistsNow = File.Exists(helperVi),
-            });
     }
 }

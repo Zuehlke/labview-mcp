@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -20,8 +19,6 @@ namespace LabVIEWMcp.Tests.Infra;
 /// </summary>
 public sealed class ViServerNameCheckTests
 {
-    public ViServerNameCheckTests() => FakeGrpcBackend.Use();
-
     private const string Crashing = """
         <?xml version="1.0" encoding="utf-8"?>
         <VI _name="ppn.vi" description="Probe: property nodes reading and writing, on This VI and on an opened application reference, and an invoke node.">
@@ -244,47 +241,47 @@ public sealed class ViServerNameCheckTests
         Assert.Contains("property-on-sub-object", lint);
     }
 
-    // ------------------------------------------------- the RPC tools refuse BEFORE the RPC
+    // ------------------------------------------- the tools refuse BEFORE LabVIEW is asked
 
     [Fact]
     public async Task Convert_refuses_the_crashing_document_without_calling_LabVIEW()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("crash.xml");
-        await File.WriteAllTextAsync(xml, Crashing);
+        var lv = PyLabviewStandIn.Use();
+        using var tree = new TempTree("lvmcp-crash-");
+        var xml = tree.Write("crash.xml", Crashing);
 
-        var result = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(xml, server.TempPath("crash.vi"));
+        var result = await new AixmlTools().ConvertAixmlToViAsync(xml, tree.PathOf("crash.vi"));
 
         Assert.Equal("propertyNameWouldCrashLabview", Res.Str(result, "errorKind"));
-        Assert.Equal(0, server.Service.CountOf("ConvertAIXMLToVI"));
+        Assert.Equal(0, lv.Composes);
     }
 
     [Fact]
     public async Task Validate_refuses_it_too_and_the_override_sends_it()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("crash.xml");
-        await File.WriteAllTextAsync(xml, Crashing);
-        var tools = new AixmlTools(server.Connection);
+        var lv = PyLabviewStandIn.Use();
+        using var tree = new TempTree("lvmcp-crash-");
+        var xml = tree.Write("crash.xml", Crashing);
+        var tools = new AixmlTools();
 
         var refused = await tools.ValidateAixmlAsync(xml);
         Assert.Equal("propertyNameWouldCrashLabview", Res.Str(refused, "errorKind"));
-        Assert.Equal(0, server.Service.CountOf("ValidateAIXML"));
+        Assert.Equal(0, lv.Composes);
 
         await tools.ValidateAixmlAsync(xml, allowUnknownPropertyNames: true);
-        Assert.Equal(1, server.Service.CountOf("ValidateAIXML"));
+        Assert.Equal(1, lv.Composes);
     }
 
     [Fact]
     public async Task Convert_sends_the_converting_document()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("ok.xml");
-        await File.WriteAllTextAsync(xml, Converting);
+        var lv = PyLabviewStandIn.Use();
+        using var tree = new TempTree("lvmcp-ok-");
+        var xml = tree.Write("ok.xml", Converting);
 
-        await new AixmlTools(server.Connection).ConvertAixmlToViAsync(xml, server.TempPath("ok.vi"), checkExecutable: false);
+        await new AixmlTools().ConvertAixmlToViAsync(xml, tree.PathOf("ok.vi"), checkExecutable: false);
 
-        Assert.Equal(1, server.Service.CountOf("ConvertAIXMLToVI"));
+        Assert.Equal(1, lv.Composes);
     }
 
     /// <summary>

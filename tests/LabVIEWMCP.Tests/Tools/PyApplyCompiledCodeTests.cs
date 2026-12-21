@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -86,8 +85,7 @@ public sealed class PyApplyCompiledCodeTests : IDisposable
         if (PyLabview.Locate() is null) return;
         var vi = CopyOfFixture();
 
-        await using var server = await LvaiTestServer.StartAsync();
-        var answer = JsonNode.Parse(await new BulkTools(server.Connection).PyApplyAsync(
+        var answer = JsonNode.Parse(await new BulkTools().PyApplyAsync(
             vi, """[{"op":"conpane","pattern":4834}]""", closeProject: false, verify: false))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -112,8 +110,7 @@ public sealed class PyApplyCompiledCodeTests : IDisposable
         var vi = CopyOfFixture();
         var before = await File.ReadAllBytesAsync(vi);
 
-        await using var server = await LvaiTestServer.StartAsync();
-        var answer = JsonNode.Parse(await new BulkTools(server.Connection).PyApplyAsync(
+        var answer = JsonNode.Parse(await new BulkTools().PyApplyAsync(
             vi, operationsJson: null, closeProject: false, verify: false))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());

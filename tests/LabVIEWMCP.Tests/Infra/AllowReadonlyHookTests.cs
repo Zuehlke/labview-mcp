@@ -34,7 +34,7 @@ public sealed class AllowReadonlyHookTests
     public async Task A_read_of_a_local_file_runs_without_a_prompt()
     {
         Assert.Contains("allow", await RunAsync("lvai_describe_vi", new { viPath = @"C:\p\My.vi" }));
-        Assert.Contains("allow", await RunAsync("lvai_status", new { }));
+        Assert.Contains("allow", await RunAsync("pylv_status", new { }));
         Assert.Contains("allow", await RunAsync("lvai_convert_vi_to_aixml",
             new { viPath = @"C:\p\My.vi", aiXmlFilePath = "C:/p/My.xml", returnContent = true, timeoutSeconds = 60 }));
     }

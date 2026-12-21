@@ -46,7 +46,7 @@ public sealed class BatchAnswerTests
     [Fact]
     public async Task Exec_state_with_nothing_asked_is_refused_by_name()
     {
-        var answer = Parse(await new ExecStateTools(null!).ExecStateAsync());
+        var answer = Parse(await new ExecStateTools().ExecStateAsync());
         Assert.False(answer["ok"]!.GetValue<bool>());
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("viPaths", answer["error"]!.GetValue<string>());
@@ -56,7 +56,7 @@ public sealed class BatchAnswerTests
     public async Task Exec_state_batch_sorts_the_verdicts_and_keeps_every_answer()
     {
         var calls = new List<string>();
-        var tools = new ExecStateTools(null!)
+        var tools = new ExecStateTools()
         {
             SingleOverride = vi =>
             {
@@ -94,7 +94,7 @@ public sealed class BatchAnswerTests
     [Fact]
     public async Task Exec_state_batch_names_the_load_error_of_a_VI_that_never_opened()
     {
-        var tools = new ExecStateTools(null!)
+        var tools = new ExecStateTools()
         {
             SingleOverride = vi => Task.FromResult(vi == A
                 ? State(A, 1)
@@ -121,7 +121,7 @@ public sealed class BatchAnswerTests
     [Fact]
     public async Task Exec_state_batch_of_executable_VIs_is_ok_and_allExecutable()
     {
-        var tools = new ExecStateTools(null!) { SingleOverride = vi => Task.FromResult(State(vi, 1)) };
+        var tools = new ExecStateTools() { SingleOverride = vi => Task.FromResult(State(vi, 1)) };
         var answer = Parse(await tools.ExecStateAsync(A, viPaths: B));
         Assert.True(answer["ok"]!.GetValue<bool>());
         Assert.True(answer["allExecutable"]!.GetValue<bool>());
@@ -131,7 +131,7 @@ public sealed class BatchAnswerTests
     [Fact]
     public async Task One_VI_that_throws_does_not_lose_the_others()
     {
-        var tools = new ExecStateTools(null!)
+        var tools = new ExecStateTools()
         {
             SingleOverride = vi => vi == B
                 ? throw new InvalidOperationException("boom")
@@ -149,7 +149,7 @@ public sealed class BatchAnswerTests
     public async Task A_single_viPath_still_gets_the_single_answer_shape()
     {
         // No override is consulted on the single route: a missing file answers viNotFound as before.
-        var answer = Parse(await new ExecStateTools(null!).ExecStateAsync(@"C:\fixtures\does-not-exist.vi"));
+        var answer = Parse(await new ExecStateTools().ExecStateAsync(@"C:\fixtures\does-not-exist.vi"));
         Assert.Equal("viNotFound", answer["errorKind"]!.GetValue<string>());
         Assert.Null(answer["results"]);
     }
@@ -207,7 +207,7 @@ public sealed class BatchAnswerTests
     public async Task Icon_batch_calls_each_entry_once_and_folds_the_verdicts()
     {
         var seen = new List<IconTools.IconEntry>();
-        var tools = new IconTools(null!)
+        var tools = new IconTools()
         {
             SingleOverride = e =>
             {
@@ -240,7 +240,7 @@ public sealed class BatchAnswerTests
     [InlineData(true)]
     public async Task Icon_batch_is_compact_unless_verbose(bool verbose)
     {
-        var tools = new IconTools(null!)
+        var tools = new IconTools()
         {
             SingleOverride = e => Task.FromResult(new JsonObject
             {
@@ -277,7 +277,7 @@ public sealed class BatchAnswerTests
     [Fact]
     public async Task Icon_with_nothing_asked_is_refused_by_name()
     {
-        var answer = Parse(await new IconTools(null!).SetViIconAsync());
+        var answer = Parse(await new IconTools().SetViIconAsync());
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
         Assert.Contains("iconsJson", answer["error"]!.GetValue<string>());
     }

@@ -1,9 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -14,16 +12,14 @@ namespace LabVIEWMcp.Tools;
 /// that make this more than an editor assistant.
 /// </summary>
 [McpServerToolType]
-internal sealed class ActionTools(LvaiConnection connection)
+internal sealed class ActionTools
 {
     [McpServerTool(Name = "lvai_run_vi_as_top_level", Destructive = true, OpenWorld = true,
                    Title = "Run a VI as top level")]
     [Description("""
-        Run: EXECUTE a VI in LabVIEW with control values and return its indicator values (RPC
-        RunVIAsTopLevel). MUTATING - side effects are whatever the VI does (hardware, files).
-        On grpc values cross as STRINGS and are not coerced: a numeric or path control fails with
-        errorCode 91 BEFORE the run, and an array/cluster indicator gives 91 AFTER a correct run
-        (not proof of failure). For any non-string value use lvai_run_vi_and_read_values instead.
+        Run: EXECUTE a VI in LabVIEW with control values and return its indicator values, as
+        lvai_run_vi_and_read_values does: typed inputs and outputs. MUTATING - side effects are
+        whatever the VI does (hardware, files).
         Inspect the VI with lvai_describe_vi before running it.
         """)]
     public async Task<string> RunViAsTopLevelAsync(
@@ -34,74 +30,19 @@ internal sealed class ActionTools(LvaiConnection connection)
         string? inputsJson = null,
         [Description("Local budget in seconds - raise it for long-running VIs")]
         int timeoutSeconds = 300,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview it runs as lvai_run_vi_and_read_values does: typed inputs and outputs.
-            """)]
-        string? backend = null)
+        CancellationToken ct = default)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_run_vi_as_top_level", out var choice, out var bad))
-            return AixmlBackend.Refusal(bad);
-        if (choice.Name == AixmlBackend.PyLabview)
+        // the ActiveX run: refused on a broken VI, run with a deadline and an Abort
+        var run = await new RunTools().RunViAndReadValuesAsync(
+            viPath, inputsJson, timeoutSeconds: timeoutSeconds, ct: ct, nativeValues: true, includeXml: false);
+        if (JsonNode.Parse(run) is JsonObject answer)
         {
-            // the ActiveX run: refused on a broken VI, run with a deadline and an Abort
-            var run = await new RunTools(connection).RunViAndReadValuesAsync(
-                viPath, inputsJson, timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
-            if (JsonNode.Parse(run) is JsonObject answer)
-            {
-                answer["ranAs"] = "lvai_run_vi_and_read_values over ActiveX - NI's RunVIAsTopLevel is " +
-                                  "not reached on this backend, so values come back typed, not as strings";
-                return AixmlTools.WithBackend(Json.Document(answer), choice);
-            }
-            return run;
+            answer["ranAs"] = "lvai_run_vi_and_read_values over ActiveX - values come back typed, " +
+                              "not as strings";
+            return AixmlTools.WithBackend(Json.Document(answer), AixmlBackend.Current);
         }
-        return AixmlTools.WithBackend(await RunViAsTopLevelGrpcAsync(viPath, inputsJson, timeoutSeconds, ct), choice);
+        return run;
     }
-
-    private async Task<string> RunViAsTopLevelGrpcAsync(string viPath, string? inputsJson, int timeoutSeconds,
-                                                        CancellationToken ct) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var request = new RunVIAsTopLevelRequest { ViPath = viPath };
-            foreach (var (key, value) in Rpc.ParseStringMap(inputsJson, nameof(inputsJson)))
-                request.Inputs[key] = value;
-
-            var stopwatch = Stopwatch.StartNew();
-            var response = await connection.InvokeAsync((c, t) =>
-                c.RunVIAsTopLevelAsync(request,
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            stopwatch.Stop();
-
-            return Json.Message(response,
-                ("inputsSent", JsonValue.Create(request.Inputs.Count)),
-                ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds)));
-        });
-
-    [McpServerTool(Name = "lvai_build_from_build_specification", Destructive = true, OpenWorld = true,
-                   Title = "Build a project build specification")]
-    [Description("""
-        Build: run a build specification of a .lvproj and return the generated files (RPC
-        BuildFromBuildSpecification). MUTATING - writes build output; can take minutes.
-        """)]
-    public async Task<string> BuildFromBuildSpecificationAsync(
-        [Description(@"Absolute path to the .lvproj")] string projectPath,
-        [Description("Exact name of the build specification as it appears in the project")]
-        string buildSpecificationName,
-        [Description("Local budget in seconds - builds are slow")] int timeoutSeconds = 900,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var stopwatch = Stopwatch.StartNew();
-            var response = await connection.InvokeAsync((c, t) =>
-                c.BuildFromBuildSpecificationAsync(new BuildFromBuildSpecificationRequest
-                {
-                    ProjectPath = projectPath,
-                    BuildSpecificationName = buildSpecificationName,
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            stopwatch.Stop();
-
-            return Json.Message(response, ("elapsedMs", JsonValue.Create(stopwatch.ElapsedMilliseconds)));
-        });
 
     /// <summary>
     /// The path when it carries the extension it does NOT belong to, else null. Compared on the
@@ -145,7 +86,7 @@ internal sealed class ActionTools(LvaiConnection connection)
         // 2026-09-18: everything in the ADDON's application instance kept working - a placeholder
         // was generated, exported and installed in 382 ms - while everything needing the IDE's
         // instance failed, `{LV.Control} Replace` answering 1154 on a fresh stub and a reused one
-        // alike. `lvai_status` said ok, dwarnCount 0, looksDegraded false throughout.
+        // alike. `pylv_status` said ok, dwarnCount 0, looksDegraded false throughout.
         // 1025 HAS A KNOWN CAUSE AND IT IS NOT THE ONE THIS HINT USED TO GIVE. Measured
         // 2026-09-18: a `.lvproj` that DOES NOT EXIST answers `Error 1025, Application Reference
         // is invalid`, proven by an A/B in one directory. The precheck refuses that before LabVIEW
@@ -195,18 +136,16 @@ internal sealed class ActionTools(LvaiConnection connection)
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     internal static string? OpenFilePrecheck(
-        string? viPath, string? viName, string? projectPath, string? projectName)
+        string? viPath, string? projectPath)
     {
         if (SwappedPath(viPath, ".lvproj") is { } projectAsVi)
             return Json.Error("badArguments",
-                $"viPath is a project file ({projectAsVi}). A .lvproj must go in projectPath, "
-                + "with projectName alongside it; passed as a VI, LabVIEW answers 'Error 7, File "
-                + "not found'.");
+                $"viPath is a project file ({projectAsVi}). A .lvproj must go in projectPath; "
+                + "passed as a VI, LabVIEW answers 'Error 7, File not found'.");
 
         if (SwappedPath(projectPath, ".vi") is { } viAsProject)
             return Json.Error("badArguments",
-                $"projectPath is a VI ({viAsProject}). A .vi must go in viPath, with viName "
-                + "alongside it.");
+                $"projectPath is a VI ({viAsProject}). A .vi must go in viPath.");
 
         // NOTHING TO OPEN. The two guards above catch a path in the WRONG parameter; this one
         // catches a path in NO parameter, which is the same fault arriving through a door they do
@@ -224,9 +163,9 @@ internal sealed class ActionTools(LvaiConnection connection)
                 + "named, which reads as a broken installation rather than as a bad call.",
                 new
                 {
-                    received = new { viPath, viName, projectPath, projectName },
-                    hint = "A .vi goes in viPath with viName; a .lvproj goes in projectPath with "
-                           + "projectName. There is no `path` or `filePath` parameter.",
+                    received = new { viPath, projectPath },
+                    hint = "A .vi goes in viPath; a .lvproj goes in projectPath. There is no `path` "
+                           + "or `filePath` parameter.",
                 });
 
         // A PATH THAT DOES NOT EXIST, which is the fault this guard was missing and the most
@@ -240,10 +179,10 @@ internal sealed class ActionTools(LvaiConnection connection)
         // that the .lvproj was there. A VI is NOT the same case - a missing .vi answers the honest
         // `Error 7, File not found` - but both are checked here, because one File.Exists costs
         // nothing and a caller cannot be expected to know which of the two LabVIEW will lie about.
-        foreach (var (label, path, sibling) in new[]
+        foreach (var (label, path) in new[]
                  {
-                     ("viPath", viPath, "viName"),
-                     ("projectPath", projectPath, "projectName"),
+                     ("viPath", viPath),
+                     ("projectPath", projectPath),
                  })
         {
             if (path is not { Length: > 0 } || File.Exists(path)) continue;
@@ -264,9 +203,8 @@ internal sealed class ActionTools(LvaiConnection connection)
                           + "the path before reading 1025 as a broken LabVIEW: a project may also "
                           + "live one directory up, or a class may belong to a project named after "
                           + "something else entirely."
-                        : "LabVIEW answers 'Error 7, File not found' for a .vi that is not there, "
-                          + $"which is honest - but the {sibling} you passed cannot make a missing "
-                          + "file open, so the call is refused here rather than spent.",
+                        : "LabVIEW answers 'Error 7, File not found' for a .vi that is not there; "
+                          + "the call is refused here rather than spent.",
                 });
         }
 
@@ -313,10 +251,9 @@ internal sealed class ActionTools(LvaiConnection connection)
     [McpServerTool(Name = "lvai_open_file", Destructive = true, OpenWorld = true,
                    Title = "Open a VI or project in the LabVIEW IDE")]
     [Description("""
-        Project: open a VI and/or a project in the running LabVIEW IDE (RPC OpenFile). MUTATING
-        (IDE state, visible on screen). Pass the VI pair (viPath + viName), the project pair
-        (projectPath + projectName), or both; there is NO `path`/`filePath` parameter, and a call
-        naming no file is refused. A path that does not exist is refused as `fileNotFound`
+        Project: open a VI and/or a project in the running LabVIEW IDE. MUTATING
+        (IDE state, visible on screen). Pass viPath, projectPath, or both; there is NO
+        `path`/`filePath` parameter, and a call naming no file is refused. A path that does not exist is refused as `fileNotFound`
         (LabVIEW would answer a misleading Error 1025).
         `No Error` does not mean a project became ACTIVE, which class-editing tools need: the
         answer reports `projectBecameActive`, and `errorKind: projectDidNotBecomeActive` when not
@@ -329,9 +266,7 @@ internal sealed class ActionTools(LvaiConnection connection)
         """)]
     public async Task<string> OpenFileAsync(
         [Description(@"Absolute path to the .vi, or empty")] string? viPath = null,
-        [Description("VI name, or empty")] string? viName = null,
         [Description(@"Absolute path to the .lvproj, or empty")] string? projectPath = null,
-        [Description("Project name, or empty")] string? projectName = null,
         [Description("""
             After opening a project, read Project:Active Project back and report
             `projectBecameActive`. Ignored without projectPath.
@@ -340,171 +275,16 @@ internal sealed class ActionTools(LvaiConnection connection)
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         CancellationToken ct = default,
         [Description("""
-            More VIs to open, ONE ABSOLUTE PATH PER LINE, each through the project pair when given;
+            More VIs to open, ONE ABSOLUTE PATH PER LINE, each through the project when given;
             the first stands in for an empty viPath. `alsoOpened` reports each one's error code.
             """)]
-        string? viPaths = null,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null)
-    {
-        if (!AixmlBackend.TryResolve(backend, "lvai_open_file", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
-        if (choice.Name == AixmlBackend.PyLabview)
-            return AixmlTools.WithBackend(await Rpc.GuardAsync(() =>
-                OpenProjectOverComAsync(viPath, projectPath, viPaths, checkActive, timeoutSeconds, ct)),
-                choice);
-        return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
-        {
-            // FORWARD SLASHES ARE NORMALISED FIRST. Measured 2026-09-30 as an A/B on one existing
-            // project: `C:/Temp/.../Accept.lvproj` answered Error 1025 twice - the code LabVIEW gives
-            // a project it cannot find - and the same path with backslashes opened at once. .NET's
-            // File.Exists accepts both, so the pre-check passed and the 1025 read like a broken IDE;
-            // it cost a LabVIEW restart that was never needed.
-            viPath = NormalizedPath(viPath);
-            projectPath = NormalizedPath(projectPath);
-            var extra = ViPathList(viPaths).Select(p => NormalizedPath(p)!).ToList();
-            if (viPath is not { Length: > 0 } && extra.Count > 0)
-            {
-                viPath = extra[0];
-                viName = Path.GetFileName(viPath);
-                extra.RemoveAt(0);
-            }
-            foreach (var more in extra.Where(p => !File.Exists(p)))
-                return Json.Error("fileNotFound", $"viPaths names a file that does not exist: {more}",
-                    new { checkedPath = more, openedNothing = true });
-
-            if (extra.Count > 0)
-            {
-                // the backend this call resolved to, passed on: left out, the inner call resolved it
-                // afresh as a CLIENT call of lvai_open_file and took the server's default - pylabview
-                // on this station - and a grpc call with viPaths was refused as "not built for the
-                // pylabview backend" (the gRPC cold build of LayoutCheck, 2026-10-16)
-                var first = await OpenFileAsync(viPath, viName, projectPath, projectName,
-                                                checkActive, timeoutSeconds, ct, backend: choice.Name);
-                var answer = JsonNode.Parse(first) as JsonObject;
-                if (answer is null || answer["errorCode"]?.GetValue<int>() is not 0)
-                    return first;                        // the first refusal says why; stop there
-                var also = new JsonArray();
-                foreach (var more in extra)
-                {
-                    var r = await connection.InvokeAsync((c, t) =>
-                        c.OpenFileAsync(new OpenFileRequest
-                        {
-                            ViPath = more,
-                            ViName = Path.GetFileName(more),
-                            ProjectPath = projectPath ?? "",
-                            ProjectName = projectName ?? "",
-                        }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-                    also.Add(new JsonObject
-                    {
-                        ["viPath"] = more,
-                        ["errorCode"] = r.ErrorCode,
-                        ["errorMessage"] = r.ErrorMessage,
-                    });
-                }
-                answer["alsoOpened"] = also;
-                answer["allOpened"] = also.All(a => a!["errorCode"]!.GetValue<int>() == 0);
-                return Json.Document(answer);
-            }
-
-            if (OpenFilePrecheck(viPath, viName, projectPath, projectName) is { } refusal)
-                return refusal;
-
-            var response = await connection.InvokeAsync((c, t) =>
-                c.OpenFileAsync(new OpenFileRequest
-                {
-                    ViPath = viPath ?? "",
-                    ViName = viName ?? "",
-                    ProjectPath = projectPath ?? "",
-                    ProjectName = projectName ?? "",
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-            if (projectPath is not { Length: > 0 } || !checkActive)
-                return Json.Message(response);
-
-            var (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct: ct);
-
-            // THE MEASURED CAUSE IS THE FOREGROUND WINDOW, AND THAT IS AUTOMATABLE - this tool
-            // reported the remedy as a human action ("bring its window to the front") from
-            // 2026-09-03 until 2026-09-14, which stops an unattended run dead. Measured on a cold
-            // build: the open answered No Error with projectBecameActive false, SetForegroundWindow
-            // on LabVIEW's MainWindowHandle followed by one more open answered true.
-            //
-            // It is a RETRY, not a precondition: fronting a window is visible to whoever is at the
-            // machine, so it happens only once the cheap read has already said the open did not
-            // take. `foregroundRetry` says whether it ran and whether it helped.
-            JsonNode? retry = null;
-            if (active is false && LabViewWindow.BringToFront() is { } fronted)
-            {
-                var again = await connection.InvokeAsync((c, t) =>
-                    c.OpenFileAsync(new OpenFileRequest
-                    {
-                        ViPath = viPath ?? "",
-                        ViName = viName ?? "",
-                        ProjectPath = projectPath ?? "",
-                        ProjectName = projectName ?? "",
-                    }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync,
-                    ct);
-
-                var (activeNow, noteNow, activePathNow) = await ProjectIsActiveAsync(timeoutSeconds, ct: ct);
-                retry = new JsonObject
-                {
-                    ["ran"] = true,
-                    ["frontedProcessId"] = fronted,
-                    ["openErrorCode"] = again.ErrorCode,
-                    ["projectBecameActive"] = activeNow,
-                    ["note"] = activeNow is true
-                        ? "The first open left no active project; fronting LabVIEW and opening " +
-                          "again took. That is the measured cause, now handled here."
-                        : "Fronting LabVIEW did not help either, so the cause is something else - " +
-                          "read activeProjectCheck.",
-                };
-                active = activeNow;
-                note = noteNow;
-                activePath = activePathNow;
-            }
-
-            // WHICH project is active is REPORTED, not enforced. The reporting is the measured
-            // win: an Error 1055 from a later class call used to say nothing about what LabVIEW
-            // was looking at, and two arms of an A/B were spent on that on 2026-09-18.
-            //
-            // The MISMATCH below has never been observed firing, and that is why it only
-            // annotates rather than turning `projectBecameActive` false. Probed the same day:
-            // opening project A while B was active SWITCHED correctly, so the case this was
-            // written for does not arise that way. A guard that refuses a working call on an
-            // unproven rule is worse than the silence it replaces - and two paths can differ
-            // by spelling alone.
-            var wanted = string.IsNullOrWhiteSpace(projectPath) ? null : Path.GetFullPath(projectPath);
-            var mismatch = active is true && wanted is not null &&
-                           !string.IsNullOrWhiteSpace(activePath) &&
-                           !string.Equals(Path.GetFullPath(activePath), wanted,
-                                          StringComparison.OrdinalIgnoreCase);
-            if (mismatch)
-                note = $"A project is active but it is NOT the one asked for: '{activePath}' is " +
-                       $"active, '{wanted}' was requested. OBSERVED 2026-09-18, and the trigger is " +
-                       "an open that FAILED: the requested project never loaded and the one from " +
-                       "before is still active, so read errorCode first - this line describes the " +
-                       "state found, not a switch that went wrong. On a SUCCESSFUL open a second " +
-                       "project switches correctly, which is why this is reported and not treated " +
-                       "as a failure. If a later call answers Error 1055, close the active project " +
-                       "and open again.";
-
-            return Json.Message(response,
-                ("projectBecameActive", JsonValue.Create(active)),
-                ("activeProjectPathDiffers", mismatch ? JsonValue.Create(true) : null),
-                ("activeProjectPath", JsonValue.Create(activePath)),
-                ("activeProjectCheck", JsonValue.Create(note)),
-                ("foregroundRetry", retry),
-                ("errorKind", active is false
-                    ? JsonValue.Create("projectDidNotBecomeActive") : null),
-                ("hint", active is false
-                    ? JsonValue.Create(NoActiveProjectHint(response.ErrorCode, retry is not null))
-                    : null));
-        }), choice);
-    }
+        string? viPaths = null) =>
+        AixmlTools.WithBackend(await Rpc.GuardAsync(() =>
+            OpenProjectOverComAsync(viPath, projectPath, viPaths, checkActive, timeoutSeconds, ct)),
+            AixmlBackend.Current);
 
     /// <summary>
-    /// lvai_open_file on the pylabview backend: a PROJECT opened by the composed lvai_open_project
+    /// lvai_open_file: a PROJECT opened by the composed lvai_open_project
     /// helper over ActiveX - Project.Open and Open Window, in LabVIEW's main instance, which is the
     /// IDE's. Measured 2026-10-10: the project was the active one at once, and the composed close
     /// closed it again. The answer keeps lvai_open_file's fields.
@@ -515,6 +295,11 @@ internal sealed class ActionTools(LvaiConnection connection)
     {
         viPath = NormalizedPath(viPath);
         projectPath = NormalizedPath(projectPath);
+        // A PATH IN THE WRONG PARAMETER is refused by name, as on NI's former route: this route checked
+        // projectPath alone, so a .lvproj in viPath answered fileNotFound or was opened as a VI
+        // (found 2026-12-21 while moving the tests off NI's service)
+        if (SwappedPath(viPath, ".lvproj") is not null || SwappedPath(projectPath, ".vi") is not null)
+            return OpenFilePrecheck(viPath, projectPath)!;
         // the VIs, viPath first: opened LOOSE in LabVIEW's main instance with no project, and
         // THROUGH the project once it is open with one - NI's OpenFile does the same with a pair.
         // Refused here until 2026-10-16, which sent every caller that needed a VI loaded to NI's
@@ -528,10 +313,11 @@ internal sealed class ActionTools(LvaiConnection connection)
         if (projectPath is not { Length: > 0 })
         {
             if (vis.Count == 0)
-                return Json.Error("badArguments", "Name the .lvproj in projectPath, or a VI in viPath / viPaths.");
+                return Json.Error("badArguments", "Neither a project nor a VI was given, so there is nothing to open. " +
+                                                  "Name the .lvproj in projectPath, or a VI in viPath / viPaths.");
             return Json.Document(await OpenVisOverComAsync(vis, null, timeoutSeconds, ct));
         }
-        if (OpenFilePrecheck(null, null, projectPath, Path.GetFileName(projectPath)) is { } refusal)
+        if (OpenFilePrecheck(null, projectPath) is { } refusal)
             return refusal;
 
         var (helper, problem) = await ComposedHelpers.EnsureAsync("lvai_open_project.xml", timeoutSeconds, ct);
@@ -540,9 +326,9 @@ internal sealed class ActionTools(LvaiConnection connection)
 
         async Task<(int Code, string Source, string? Failure)> OpenAsync()
         {
-            var run = await new RunTools(connection).RunViAndReadValuesAsync(
+            var run = await new RunTools().RunViAndReadValuesAsync(
                 helper, new JsonObject { ["project path"] = projectPath }.ToJsonString(),
-                timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
+                timeoutSeconds: timeoutSeconds, ct: ct);
             var answer = JsonNode.Parse(run) as JsonObject;
             if (answer?["ok"]?.GetValue<bool>() is not true) return (-1, "", run);
             var xml = answer["values"]?["error out"]?["xml"]?.GetValue<string>() ?? "";
@@ -567,12 +353,12 @@ internal sealed class ActionTools(LvaiConnection connection)
             return Json.Document(result);
         }
 
-        var (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct, AixmlBackend.PyLabview);
+        var (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct);
         JsonObject? retry = null;
         if (active is false && LabViewWindow.BringToFront() is { } fronted)
         {
             var (againCode, _, _) = await OpenAsync();
-            (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct, AixmlBackend.PyLabview);
+            (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct);
             retry = new JsonObject
             {
                 ["ran"] = true, ["frontedProcessId"] = fronted, ["openErrorCode"] = againCode,
@@ -594,14 +380,14 @@ internal sealed class ActionTools(LvaiConnection connection)
                 reopen = new JsonObject { ["ran"] = false, ["reason"] = closerProblem };
             else
             {
-                var closed = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+                var closed = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
                     closer, new JsonObject { ["project path"] = projectPath }.ToJsonString(),
-                    timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct)) as JsonObject;
+                    timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
                 var closeXml = closed?["values"]?["error out"]?["xml"]?.GetValue<string>() ?? "";
                 var closeCode = System.Text.RegularExpressions.Regex.Match(
                     closeXml, @"<Name>code</Name>\s*<Val>(-?\d+)");
                 var (againCode, _, _) = await OpenAsync();
-                (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct, AixmlBackend.PyLabview);
+                (active, note, activePath) = await ProjectIsActiveAsync(timeoutSeconds, ct);
                 reopen = new JsonObject
                 {
                     ["ran"] = true,
@@ -625,7 +411,7 @@ internal sealed class ActionTools(LvaiConnection connection)
         return Json.Document(result);
     }
 
-    /// <summary>The composed helper that opens a VI through its project (pylabview backend).</summary>
+    /// <summary>The composed helper that opens a VI through its project </summary>
     internal const string OpenViInProjectHelperAixmlFileName = "lvai_open_vi_in_project.xml";
 
     /// <summary>
@@ -664,9 +450,9 @@ internal sealed class ActionTools(LvaiConnection connection)
             }
             else
             {
-                var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+                var run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
                     helper, new JsonObject { ["project path"] = projectPath, ["vi path"] = vi }.ToJsonString(),
-                    timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct)) as JsonObject;
+                    timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
                 var xml = run?["values"]?["error out"]?["xml"]?.GetValue<string>() ?? "";
                 var c = System.Text.RegularExpressions.Regex.Match(xml, @"<Name>code</Name>\s*<Val>(-?\d+)");
                 var src = System.Text.RegularExpressions.Regex.Match(xml, @"<Name>source</Name>\s*<Val>([^<]*)");
@@ -716,7 +502,7 @@ internal sealed class ActionTools(LvaiConnection connection)
     /// <summary>
     /// Save and close the project at <paramref name="projectPath"/> whether or not it is the active
     /// one - the composed <c>lvai_close_project</c> helper over ActiveX, LabVIEW's main instance,
-    /// which is where projects are opened on either backend. Used before a FILE edit of a project
+    /// which is where projects are opened. Used before a FILE edit of a project
     /// LabVIEW may hold loaded but inactive, which no "close the active project" reaches. A project
     /// LabVIEW does not hold is opened, saved and closed again - harmless, a few seconds.
     /// </summary>
@@ -727,9 +513,9 @@ internal sealed class ActionTools(LvaiConnection connection)
             CloseProjectHelperAixmlFileName, timeoutSeconds, ct);
         if (closer is null) return new JsonObject { ["ran"] = false, ["reason"] = problem };
 
-        var closed = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+        var closed = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
             closer, new JsonObject { ["project path"] = projectPath }.ToJsonString(),
-            timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct)) as JsonObject;
+            timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
         var xml = closed?["values"]?["error out"]?["xml"]?.GetValue<string>() ?? "";
         var code = System.Text.RegularExpressions.Regex.Match(xml, @"<Name>code</Name>\s*<Val>(-?\d+)");
         return new JsonObject
@@ -745,73 +531,16 @@ internal sealed class ActionTools(LvaiConnection connection)
     /// reference again. <c>Error 1055</c> is the ANSWER - no project active - and not a fault.
     ///
     /// Returns null when the check itself could not run, which must never be reported as "no
-    /// project": a missing helper is not evidence about the IDE's state.
+    /// project": a missing helper is not evidence about the IDE's state. The COMPOSED
+    /// lvai_active_project helper runs over ActiveX.
     /// </summary>
     internal async Task<(bool? Active, string Note, string? Path)> ProjectIsActiveAsync(
-        int timeoutSeconds, CancellationToken ct, string? backend = null)
-    {
-        // unset means the route's own choice, else the server default (pylabview)
-        backend ??= AixmlBackend.InEffect;
-        if (backend == AixmlBackend.PyLabview)
-            return await ProjectIsActiveOverComAsync(timeoutSeconds, ct);
-
-        var source = StatusTools.ScriptsDirectory() is { } scripts
-            ? Path.Combine(scripts, "lvai_active_project.xml") : null;
-        if (source is null || !File.Exists(source))
-            return (null, "not checked - lvai_active_project.xml was not found beside the exe.", null);
-
-        var helper = Path.Combine(AixmlBackend.HelperFolder(),
-                                  "lvai_active_project.vi");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(helper)!);
-            if (!File.Exists(helper))
-            {
-                await new BulkTools(connection).GenerateViAsync(
-                    source, helper, openVI: false, measurePane: false, panePattern: null,
-                    timeoutSeconds, ct: ct, measureDiagram: false);
-                if (!File.Exists(helper))
-                    return (null, "not checked - the read-only helper could not be generated.", null);
-            }
-
-            var run = await new RunTools(connection).RunViAndReadValuesAsync(
-                helper, "{}", includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
-
-            var values = (JsonNode.Parse(run) as JsonObject)?["values"] as JsonObject;
-            var code = (values?["code"] as JsonObject)?["value"]?.GetValue<string>();
-            if (!int.TryParse(code, out var errorCode))
-                return (null, "not checked - the helper returned no error code.", null);
-
-            // WHICH project, not merely whether one is active. `a project is active` is not the
-            // question a caller is asking - it wants ITS project active, and the two differ after
-            // any tool that opens and closes a project of its own.
-            var activePath = (values?["project path"] as JsonObject)?["value"]?.GetValue<string>();
-            NetworkPaths.Trust(activePath);   // the user has it open: its share is one they chose
-            return errorCode == 0
-                ? (true, "a project is active: " +
-                         (string.IsNullOrWhiteSpace(activePath) ? "(path not reported)" : activePath),
-                   activePath)
-                : (false, $"NO project is active - Project:Active Project answered {errorCode}. " +
-                          "1055 is the expected code for that state.", null);
-        }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-        {
-            return (null, $"not checked - {failure.Message}", null);
-        }
-    }
-
-    /// <summary>
-    /// The same check with the COMPOSED lvai_active_project helper over ActiveX - the pylabview
-    /// backend's. The run answer has the gRPC shape, so it is read the same way.
-    /// </summary>
-    private async Task<(bool? Active, string Note, string? Path)> ProjectIsActiveOverComAsync(
         int timeoutSeconds, CancellationToken ct)
     {
         var (helper, problem) = await ComposedHelpers.EnsureAsync("lvai_active_project.xml", timeoutSeconds, ct);
         if (helper is null) return (null, "not checked - " + problem, null);
-        var run = await new RunTools(connection).RunViAndReadValuesAsync(
-            helper, "{}", timeoutSeconds: timeoutSeconds, backend: AixmlBackend.PyLabview, ct: ct);
+        var run = await new RunTools().RunViAndReadValuesAsync(
+            helper, "{}", timeoutSeconds: timeoutSeconds, ct: ct);
         var values = (JsonNode.Parse(run) as JsonObject)?["values"] as JsonObject;
         var code = (values?["code"] as JsonObject)?["value"]?.GetValue<string>();
         if (!int.TryParse(code, out var errorCode))
@@ -824,71 +553,5 @@ internal sealed class ActionTools(LvaiConnection connection)
             : (false, $"NO project is active - Project:Active Project answered {errorCode}. " +
                       "1055 is the expected code for that state.", null);
     }
-
-    [McpServerTool(Name = "lvai_find_palette_item", Destructive = true,
-                   Title = "Highlight a palette item in the IDE")]
-    [Description("""
-        Knowledge: highlight the palette item with a GUID in the IDE (RPC FindPaletteItem) - a UI
-        action, useful to confirm a GUID resolves.
-        """)]
-    public async Task<string> FindPaletteItemAsync(
-        [Description("Palette item GUID")] string guid,
-        [Description("Local budget in seconds")] int timeoutSeconds = 60,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.FindPaletteItemAsync(new FindPaletteItemRequest { Guid = guid },
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
-
-    [McpServerTool(Name = "lvai_drop_palette_item", Destructive = true, OpenWorld = true,
-                   Title = "Drop a palette item onto a VI")]
-    [Description("""
-        Edit: drop the palette item with a GUID onto a VI's block diagram (RPC DropPaletteItem).
-        MUTATING, with no control over placement or wiring - generate through AIXML when you need
-        either.
-        """)]
-    public async Task<string> DropPaletteItemAsync(
-        [Description("Palette item GUID")] string guid,
-        [Description(@"Absolute path to the target .vi")] string? viPath = null,
-        [Description("VI name, or empty")] string? viName = null,
-        [Description(@"Absolute path to the owning .lvproj, or empty")] string? projectPath = null,
-        [Description("Project name, or empty")] string? projectName = null,
-        [Description("Local budget in seconds")] int timeoutSeconds = 120,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.DropPaletteItemAsync(new DropPaletteItemRequest
-                {
-                    Guid = guid,
-                    ViPath = viPath ?? "",
-                    ViName = viName ?? "",
-                    ProjectPath = projectPath ?? "",
-                    ProjectName = projectName ?? "",
-                }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
-
-    [McpServerTool(Name = "lvai_log_usage_data", Destructive = true, Idempotent = false,
-                   Title = "Write a usage-telemetry key/value")]
-    [Description("""
-        Status: write a key/value pair into LabVIEW's usage telemetry (RPC LogUsageData). Rarely
-        needed.
-        """)]
-    public async Task<string> LogUsageDataAsync(
-        [Description("Telemetry key")] string key,
-        [Description("Telemetry value")] string value,
-        [Description("Local budget in seconds")] int timeoutSeconds = 30,
-        CancellationToken ct = default) =>
-        await Rpc.GuardAsync(async () =>
-        {
-            var response = await connection.InvokeAsync((c, t) =>
-                c.LogUsageDataAsync(new LogUsageDataRequest { Key = key, Value = value },
-                    deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-            return Json.Message(response);
-        });
 
 }

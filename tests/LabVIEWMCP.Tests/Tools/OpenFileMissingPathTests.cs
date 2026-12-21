@@ -17,9 +17,7 @@ public class OpenFileMissingPathTests
 {
     private static JsonElement Refusal(string? viPath = null, string? projectPath = null)
     {
-        var json = ActionTools.OpenFilePrecheck(
-            viPath, viPath is null ? null : "x.vi",
-            projectPath, projectPath is null ? null : "x.lvproj");
+        var json = ActionTools.OpenFilePrecheck(viPath, projectPath);
         Assert.NotNull(json);
         return JsonDocument.Parse(json!).RootElement;
     }
@@ -61,7 +59,7 @@ public class OpenFileMissingPathTests
         File.WriteAllText(real, "<Project/>");
         try
         {
-            Assert.Null(ActionTools.OpenFilePrecheck(null, null, real, "x.lvproj"));
+            Assert.Null(ActionTools.OpenFilePrecheck(null, real));
         }
         finally { File.Delete(real); }
     }

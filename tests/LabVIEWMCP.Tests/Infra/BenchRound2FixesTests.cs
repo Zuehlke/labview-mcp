@@ -5,7 +5,6 @@
 // =============================================================================
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -183,12 +182,10 @@ public sealed class BenchRound2FixesTests : IDisposable
     public async Task A_qualified_call_composes_with_a_literal_colon_or_the_escape(string target)
     {
         if (AixmlComposer.Locate(out _) is null || !InstalledAalBase()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("mean.xml");
-        await File.WriteAllTextAsync(xml, Mean.Replace("{0}", target));
+        var xml = Write("mean.xml", Mean.Replace("{0}", target));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("Mean Probe.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, Path.Combine(_dir, "Mean Probe.vi"), checkExecutable: false);
 
         Assert.True(Res.Int(composed, "errorCode") == 0, Res.Str(composed, "errorMessage"));
     }
@@ -222,9 +219,7 @@ public sealed class BenchRound2FixesTests : IDisposable
                 "outputs": [ { "name": "Next", "type": "uint16", "conIdx": 3, "connection": "recommended" },
                              { "name": "error out", "type": "{{err}}", "conIdx": 0, "connection": "recommended" } ] } ] }
             """);
-        await using var server = await LvaiTestServer.StartAsync();
-
-        var answer = await new BuildContractTools(server.Connection).CheckBuildContractAsync(contract);
+        var answer = await new BuildContractTools().CheckBuildContractAsync(contract);
 
         Assert.DoesNotContain("patternUnknown", answer);
         Assert.True(Res.Int(answer, "stationPanePattern") > 0, answer);

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 
-namespace LabVIEWMcp.Grpc;
+namespace LabVIEWMcp.Infra;
 
 /// <summary>One LabVIEW installation found on this machine.</summary>
 /// <param name="ExePath">Full path to LabVIEW.exe.</param>

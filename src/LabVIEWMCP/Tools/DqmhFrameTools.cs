@@ -4,9 +4,7 @@ using System.Security;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -23,7 +21,7 @@ namespace LabVIEWMcp.Tools;
 /// Object in the frame, Connect Wire per pair, the `#CodeNeeded` text deleted, Main.vi saved.
 /// </summary>
 [McpServerToolType]
-internal sealed class DqmhFrameTools(LvaiConnection connection)
+internal sealed class DqmhFrameTools
 {
     private const string Helper = "lvdqmh_place_frame_handler";
     private const string ConnectHelper = "lvbd_connect_by_names";
@@ -88,7 +86,6 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
         [Description("Report what would be wired and change nothing")] bool dryRun = false,
         [Description("Lay out the whole Main.vi after wiring. Default true; false only when asked")] bool cleanUpDiagram = true,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(DqmhTools.BackendDescription)] string? backend = null,
         [Description("""
             SEVERAL HANDLERS IN ONE CALL, instead of eventName/handlerViPath:
             [{"eventName":"Verify Account","handlerViPath":"C:\\...\\Verify Account Core.vi"}, ...].
@@ -97,7 +94,7 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
             """)]
         string? handlersJson = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(backend, "lvai_dqmh_place_handler", async () =>
+        await Rpc.GuardAsync(() => DqmhTools.WithBackendAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(handlersJson))
                 return await PlaceOneAsync(moduleName, eventName, handlerViPath, dryRun, cleanUpDiagram,
@@ -144,15 +141,14 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
             if (anyPlaced)
             {
                 if (cleanUpDiagram)
-                    cleanUp = await new DiagramCleanup(connection).RunAsync(mainVi!, DqmhTools.OnPyLabview
-                        ? AixmlBackend.PyLabview : AixmlBackend.Grpc, timeoutSeconds, ct, includeDqmhMain: true);
-                var (_, _, projectPath) = await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+                    cleanUp = await new DiagramCleanup().RunAsync(mainVi!, timeoutSeconds, ct, includeDqmhMain: true);
+                var (_, _, projectPath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
                 if (!string.IsNullOrEmpty(projectPath))
                 {
-                    sourceOnly = await new DiagramCleanup(connection).SourceOnlyInProjectAsync(mainVi!, projectPath, timeoutSeconds, ct);
+                    sourceOnly = await new DiagramCleanup().SourceOnlyInProjectAsync(mainVi!, projectPath, timeoutSeconds, ct);
                     DiagramCleanup.NoteStripped(cleanUp, sourceOnly);
                 }
-                mainAfter = await new DqmhHeadless(connection).ExecStateAsync(mainVi!, timeoutSeconds, ct);
+                mainAfter = await new DqmhHeadless().ExecStateAsync(mainVi!, timeoutSeconds, ct);
             }
             return Json.Document(DqmhBatch.HandlersAnswer(moduleName, handlers.Count, placed, nextHandler, allOk,
                 dryRun, mainVi, cleanUp, sourceOnly, mainAfter, wall.ElapsedMilliseconds));
@@ -176,11 +172,11 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
             var stopwatch = Stopwatch.StartNew();
             var steps = new JsonArray();
             var (active, activeNote, projectPath) =
-                await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+                await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (active is not true || string.IsNullOrEmpty(projectPath))
                 return Json.Error("noActiveProject",
                     "No project is active. Open the module's project with lvai_open_file " +
-                    "(projectPath + projectName) first.", new { activeProjectCheck = activeNote });
+                    "(projectPath) first.", new { activeProjectCheck = activeNote });
             if (ModuleFolder(projectPath, moduleName ?? "") is not { } folder)
                 return Json.Error("moduleNotFound",
                     $"The active project lists no library {DqmhHeadless.DelacorModuleName(moduleName ?? "")}.",
@@ -194,11 +190,11 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
                 return Json.Error("handlerUnreadable", $"The handler could not be exported: {exportError}");
 
             // ---- 2. the frame, read without changing anything ----------------------------------
-            var headless = new DqmhHeadless(connection);
+            var headless = new DqmhHeadless();
             if (await headless.EnsureWrapperAsync(scripts, Helper, [], projectPath, steps,
                     timeoutSeconds, ct, [ConnectHelper, SpliceHelper]) is { } wrapperError)
                 return wrapperError;
-            var dqmh = new DqmhTools(connection);
+            var dqmh = new DqmhTools();
             var (dry, dryError) = await dqmh.RunDetailedAsync(scripts, Helper, new()
             {
                 ["Main VI Path"] = mainVi,
@@ -352,7 +348,7 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
                 var donorVi = Path.Combine(work, donorName);
                 await File.WriteAllTextAsync(donorXml, ModuleDataDonorAixml(donorName, dataType,
                     [.. plan.Reads.Select(r => r.From)], [.. plan.Writes.Select(w => w.To)]), ct);
-                var donorProblem = await BackendRoute.ConvertAsync(connection, donorXml, donorVi, timeoutSeconds, ct);
+                var donorProblem = await BackendRoute.ConvertAsync(donorXml, donorVi, timeoutSeconds, ct);
                 moduleData = new JsonObject { ["type"] = dataType, ["donor"] = donorProblem is null ? donorVi : null };
                 if (donorProblem is not null)
                 {
@@ -399,15 +395,14 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
             JsonObject? cleanUp = null;
             if (cleanUpDiagram && error is null)
             {
-                cleanUp = await new DiagramCleanup(connection).RunAsync(mainVi, DqmhTools.OnPyLabview
-                    ? AixmlBackend.PyLabview : AixmlBackend.Grpc, timeoutSeconds, ct, includeDqmhMain: true);
+                cleanUp = await new DiagramCleanup().RunAsync(mainVi, timeoutSeconds, ct, includeDqmhMain: true);
                 steps.Add(cleanUp.DeepClone());
             }
             // ---- 6. source only: Delacor's Main.vi carries compiled code, and the saves above kept it
             JsonObject? sourceOnly = null;
             if (finish && error is null)
             {
-                sourceOnly = await new DiagramCleanup(connection).SourceOnlyInProjectAsync(mainVi, projectPath, timeoutSeconds, ct);
+                sourceOnly = await new DiagramCleanup().SourceOnlyInProjectAsync(mainVi, projectPath, timeoutSeconds, ct);
                 steps.Add(sourceOnly.DeepClone());
                 DiagramCleanup.NoteStripped(cleanUp, sourceOnly);
             }
@@ -751,7 +746,7 @@ internal sealed class DqmhFrameTools(LvaiConnection connection)
     private async Task<(List<string> Inputs, List<string> Outputs, string? Error)> HandlerTerminalsAsync(
         string vi, int timeoutSeconds, CancellationToken ct)
     {
-        var (aixml, _, message) = await new DqmhHeadless(connection).ExportAsync(
+        var (aixml, _, message) = await new DqmhHeadless().ExportAsync(
             vi, "dqmh-handler", timeoutSeconds, ct);
         if (aixml is null) return ([], [], message);
         var root = XDocument.Parse(aixml).Root!;

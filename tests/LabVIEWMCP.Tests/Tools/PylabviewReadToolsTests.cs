@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -11,12 +10,12 @@ namespace LabVIEWMcp.Tests.Tools;
 /// The four tools a backend comparison on 2026-10-12 caught still reaching NI's service, or not
 /// saying which backend ran: lvai_vi_terminals and lvai_connector_pane (the Caraya agent's terminal
 /// lookups went through NI's ConvertVIToAIXML in the "pylabview" arm), lvai_render_diagrams, and
-/// lvai_run_caraya_tests, which took `backend` and named it in no answer.
+/// lvai_run_caraya_tests, which named the backend in no answer. NI's service is gone since
+/// 2026-12-21 (docs/grpc-removal-plan.md); what stays is that each reads on pylabview and says so.
 ///
-/// THE PYLABVIEW HALF RUNS THE REAL READER AND pylv-conpane.py through the bundled interpreter, as
-/// <see cref="LabVIEWMcp.Tests.Infra.AixmlBackendTests"/> does, and SKIPS without the bundle. Every
-/// test counts the RPCs the fake NI service saw: "pylabview" that quietly reached NI would pass
-/// every other assertion. Nothing here reaches LabVIEW - the ActiveX print is a seam.
+/// THESE TESTS RUN THE REAL READER AND pylv-conpane.py through the bundled interpreter, as
+/// <see cref="LabVIEWMcp.Tests.Infra.AixmlBackendTests"/> does, and SKIP without the bundle.
+/// Nothing here reaches LabVIEW - the ActiveX print is a seam.
 /// </summary>
 public sealed class PylabviewReadToolsTests
 {
@@ -32,22 +31,13 @@ public sealed class PylabviewReadToolsTests
 
     private static bool ComposerHere() => AixmlComposer.Locate(out _) is not null;
 
-    private static async Task<string> ComposeAsync(LvaiTestServer server, string aixml, string name = "add")
+    private static async Task<string> ComposeAsync(TempTree tree, string aixml, string name = "add")
     {
-        var xml = server.TempPath(name + ".xml");
-        var vi = server.TempPath(name + ".vi");
-        await File.WriteAllTextAsync(xml, aixml);
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var xml = tree.Write(name + ".xml", aixml);
+        var vi = tree.PathOf(name + ".vi");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
         return vi;
-    }
-
-    /// <summary>No call to NI's service of any kind - the whole point of the backend.</summary>
-    private static void NiNeverAsked(LvaiTestServer server)
-    {
-        foreach (var rpc in new[] { "ConvertVIToAIXML", "ConvertAIXMLToVI", "ValidateAIXML", "RunVIAsTopLevel" })
-            Assert.Equal(0, server.Service.CountOf(rpc));
     }
 
     // ------------------------------------------------------------ lvai_vi_terminals
@@ -56,18 +46,17 @@ public sealed class PylabviewReadToolsTests
     public async Task Terminals_on_pylabview_are_the_readers_and_NI_is_never_asked()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = await ComposeAsync(server, Add);
+        using var tree = new TempTree("lvmcp-pyread-");
+        var vi = await ComposeAsync(tree, Add);
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(vi, backend: "pylabview");
+        var result = await new InspectTools().ViTerminalsAsync(vi);
 
         Assert.Contains("a\t[double] conIdx 0, recommended", result);
         Assert.Contains("sum\t[double] conIdx 4, recommended", result);
         Assert.Contains(@"inputs=""a:,b:""", result);
         Assert.Contains("vi2aixml.py", result);
         Assert.DoesNotContain("Exported from LabVIEW", result);
-        Assert.EndsWith("backend: pylabview - backendSource: call", result.TrimEnd());
-        NiNeverAsked(server);
+        Assert.EndsWith("backend: pylabview - backendSource: default", result.TrimEnd());
     }
 
     /// <summary>
@@ -79,19 +68,17 @@ public sealed class PylabviewReadToolsTests
     public async Task An_installation_VI_is_read_by_the_reader_and_the_cache_is_left_alone()
     {
         if (!ComposerHere()) return;
-        var install = LabVIEWMcp.Grpc.LabViewLocator.Select(LabVIEWMcp.Grpc.LabViewLocator.Discover());
+        var install = LabViewLocator.Select(LabViewLocator.Discover());
         var bounds = install is null ? null
             : Path.Combine(Path.GetDirectoryName(install.ExePath)!, "vi.lib", "Utility", "AggHandler", "Bounds.vi");
         if (bounds is null || !File.Exists(bounds) || !AixmlExportStore.IsCacheable(bounds, null)) return;
-        await using var server = await LvaiTestServer.StartAsync();
         var cachedBefore = AixmlExportStore.CachedUtc(bounds);
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(bounds, backend: "pylabview");
+        var result = await new InspectTools().ViTerminalsAsync(bounds);
 
         Assert.Contains("vi2aixml.py", result);
         Assert.DoesNotContain("served from the cache", result);
         Assert.Equal(cachedBefore, AixmlExportStore.CachedUtc(bounds));
-        NiNeverAsked(server);
     }
 
     // ------------------------------------------------------------ lvai_connector_pane
@@ -100,10 +87,10 @@ public sealed class PylabviewReadToolsTests
     public async Task The_pane_on_pylabview_has_the_probe_answers_shape_and_reaches_nothing_of_NIs()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = await ComposeAsync(server, Add);
+        using var tree = new TempTree("lvmcp-pyread-");
+        var vi = await ComposeAsync(tree, Add);
 
-        var result = await new PaneTools(server.Connection).ConnectorPaneAsync(vi, backend: "pylabview");
+        var result = await new PaneTools().ConnectorPaneAsync(vi);
 
         Assert.Contains("connector pane pattern 4833", result);
         Assert.Contains("MEASURED PATTERN TABLE", result);
@@ -113,8 +100,7 @@ public sealed class PylabviewReadToolsTests
         Assert.Contains("VERDICT: 0 violation(s), 1 warning(s).", result);
         Assert.Contains("[warning] b (conIdx 1)", result);
         Assert.DoesNotContain("NOTE: pylv-conpane.py", result);   // both readings of the file agree
-        Assert.EndsWith("backend: pylabview - backendSource: call", result.TrimEnd());
-        NiNeverAsked(server);
+        Assert.EndsWith("backend: pylabview - backendSource: default", result.TrimEnd());
     }
 
     /// <summary>The reader-and-table verdict and pylv-conpane.py's own count the same findings.</summary>
@@ -122,8 +108,8 @@ public sealed class PylabviewReadToolsTests
     public async Task The_file_route_counts_what_pylv_conpane_counts()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = await ComposeAsync(server, Add);
+        using var tree = new TempTree("lvmcp-pyread-");
+        var vi = await ComposeAsync(tree, Add);
 
         var joined = await PaneTools.MeasureFromFileAsync(vi, 60, default);
         var script = await PaneTools.MeasureWithPylabviewAsync(vi, 60, default);
@@ -137,34 +123,24 @@ public sealed class PylabviewReadToolsTests
     public async Task A_VI_with_no_pane_says_so_through_the_tool_as_well()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = await ComposeAsync(server, Add.Replace(" conIdx=\"0\"", "").Replace(" conIdx=\"1\"", "")
+        using var tree = new TempTree("lvmcp-pyread-");
+        var vi = await ComposeAsync(tree, Add.Replace(" conIdx=\"0\"", "").Replace(" conIdx=\"1\"", "")
                                               .Replace(" conIdx=\"4\"", ""), "nopane");
 
-        var result = await new PaneTools(server.Connection).ConnectorPaneAsync(vi, backend: "pylabview");
+        var result = await new PaneTools().ConnectorPaneAsync(vi);
 
         Assert.Contains("NO connector pane", result);
-        Assert.EndsWith("backend: pylabview - backendSource: call", result.TrimEnd());
-        NiNeverAsked(server);
+        Assert.EndsWith("backend: pylabview - backendSource: default", result.TrimEnd());
     }
 
     /// <summary>A pattern lookup reads a table: no backend ran, so none is named and none refused.</summary>
     [Fact]
     public async Task A_pattern_lookup_names_no_backend()
     {
-        var result = await new PaneTools(null!).ConnectorPaneAsync(pattern: 4815, backend: "pylabview");
+        var result = await new PaneTools().ConnectorPaneAsync(pattern: 4815);
 
         Assert.Contains("Pattern 4815", result);
         Assert.DoesNotContain("backendSource", result);
-    }
-
-    [Fact]
-    public async Task A_measurement_with_an_unknown_backend_is_refused()
-    {
-        var result = await new PaneTools(null!).ConnectorPaneAsync(
-            Path.Combine(Path.GetTempPath(), "any.vi"), backend: "nigel");
-
-        Assert.Equal("unknownBackend", Res.Str(result, "errorKind"));
     }
 
     /// <summary>
@@ -199,17 +175,16 @@ public sealed class PylabviewReadToolsTests
 
     /// <summary>
     /// On pylabview each VI is printed over ActiveX - here a seam writing what LabVIEW writes,
-    /// `&lt;base&gt;d.png` and one `&lt;base&gt;dN.png` per Case frame - and NI's service builds and
-    /// runs no helper. The answer keeps the gRPC shape.
+    /// `&lt;base&gt;d.png` and one `&lt;base&gt;dN.png` per Case frame - and no helper VI is built or
+    /// run. The answer keeps the shape the gRPC route had.
     /// </summary>
     [Fact]
     public async Task Render_on_pylabview_prints_over_ActiveX_and_builds_no_helper()
     {
-        await using var server = await LvaiTestServer.StartAsync();
         var vi = FreshVi("Clamp Array.vi");
         var output = Path.Combine(Path.GetDirectoryName(vi)!, "out");
         var printed = new List<string>();
-        var tools = new RenderTools(server.Connection)
+        var tools = new RenderTools()
         {
             ComNotReady = () => null,
             PrintOverCom = (path, html, images, _, _) =>
@@ -223,26 +198,24 @@ public sealed class PylabviewReadToolsTests
             },
         };
 
-        var result = await tools.RenderDiagramsAsync(vi, outputDirectory: output, backend: "pylabview");
+        var result = await tools.RenderDiagramsAsync(vi, outputDirectory: output);
 
         Assert.True(Res.Bool(result, "ok"));
         Assert.Equal("pylabview", Res.Str(result, "backend"));
-        Assert.Equal("call", Res.Str(result, "backendSource"));
+        Assert.Equal("default", Res.Str(result, "backendSource"));
         Assert.Contains("ActiveX", Res.Str(result, "renderedBy"));
         Assert.False(Res.Has(result, "helperViPath"));
         var entry = Res.Arr(result, "results")[0]!;
         Assert.Equal(2, entry["diagramCount"]!.GetValue<int>());
         Assert.EndsWith("ClampArrayd.png", entry["diagrams"]![0]!.GetValue<string>());
         Assert.Equal([Path.GetFullPath(vi)], printed);
-        NiNeverAsked(server);
     }
 
     [Fact]
     public async Task A_print_LabVIEW_refuses_is_named_for_that_VI()
     {
-        await using var server = await LvaiTestServer.StartAsync();
         var vi = FreshVi("Broken.vi");
-        var tools = new RenderTools(server.Connection)
+        var tools = new RenderTools()
         {
             ComNotReady = () => null,
             PrintOverCom = (_, _, _, _, _) => throw new LabViewCom.ComException(
@@ -250,60 +223,47 @@ public sealed class PylabviewReadToolsTests
         };
 
         var result = await tools.RenderDiagramsAsync(
-            vi, outputDirectory: Path.Combine(Path.GetDirectoryName(vi)!, "out"), backend: "pylabview");
+            vi, outputDirectory: Path.Combine(Path.GetDirectoryName(vi)!, "out"));
 
         Assert.False(Res.Bool(result, "ok"));
         var entry = Res.Arr(result, "results")[0]!;
         Assert.False(entry["rendered"]!.GetValue<bool>());
         Assert.Equal(LabViewCom.ViNotOpened, entry["errorKind"]!.GetValue<string>());
         Assert.Contains("Error 74", entry["error"]!.GetValue<string>());
-        NiNeverAsked(server);
     }
 
     /// <summary>The ActiveX route never starts LabVIEW, so with none running it refuses up front.</summary>
     [Fact]
     public async Task Render_on_pylabview_with_no_LabVIEW_is_refused_before_any_print()
     {
-        await using var server = await LvaiTestServer.StartAsync();
         var printed = 0;
-        var tools = new RenderTools(server.Connection)
+        var tools = new RenderTools()
         {
             ComNotReady = () => "LabVIEW is not running.",
             PrintOverCom = (_, _, _, _, _) => { printed++; return Task.FromResult(true); },
         };
 
-        var result = await tools.RenderDiagramsAsync(FreshVi("Any.vi"), backend: "pylabview");
+        var result = await tools.RenderDiagramsAsync(FreshVi("Any.vi"));
 
         Assert.Equal("labviewNotRunning", Res.Str(result, "errorKind"));
         Assert.Equal("pylabview", Res.Str(result, "backend"));
         Assert.Equal(0, printed);
-        NiNeverAsked(server);
-    }
-
-    [Fact]
-    public async Task Render_refuses_an_unknown_backend()
-    {
-        var result = await new RenderTools(null!).RenderDiagramsAsync(FreshVi("Any.vi"), backend: "nigel");
-
-        Assert.Equal("unknownBackend", Res.Str(result, "errorKind"));
     }
 
     // ------------------------------------------------------------ lvai_run_caraya_tests
 
-    [Theory]
-    [InlineData("pylabview")]
-    [InlineData("grpc")]
-    public async Task The_Caraya_run_names_its_backend(string backend)
+    [Fact]
+    public async Task The_Caraya_run_names_its_backend()
     {
-        await using var server = await LvaiTestServer.StartAsync();
+        var lv = PyLabviewStandIn.Use();
+        using var tree = new TempTree("lvmcp-caraya-");
 
-        var result = await new CarayaRunTools(server.Connection).RunCarayaTestsAsync(
-            server.TempPath("No Such Runner.vi"), backend: backend);
+        var result = await new CarayaRunTools().RunCarayaTestsAsync(tree.PathOf("No Such Runner.vi"));
 
         Assert.Equal("fileNotFound", Res.Str(result, "errorKind"));
-        Assert.Equal(backend, Res.Str(result, "backend"));
-        Assert.Equal("call", Res.Str(result, "backendSource"));
-        Assert.Equal(0, server.Service.CountOf("RunVIAsTopLevel"));
+        Assert.Equal("pylabview", Res.Str(result, "backend"));
+        Assert.Equal("default", Res.Str(result, "backendSource"));
+        Assert.Equal(0, lv.Runs);
     }
 
     // ------------------------------------------------------------ the reader's wire rules

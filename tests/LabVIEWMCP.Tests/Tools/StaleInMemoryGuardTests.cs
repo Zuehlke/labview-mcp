@@ -32,7 +32,7 @@ public sealed class StaleInMemoryGuardTests : IDisposable
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
             held.ToDictionary(h => h.Path, h => (h.Context, h.Modified), StringComparer.OrdinalIgnoreCase));
 
-    private static StaleInMemoryGuard Guard() => new(null!);
+    private static StaleInMemoryGuard Guard() => new();
 
     [Fact]
     public async Task A_held_path_is_refused_with_nothing_written()

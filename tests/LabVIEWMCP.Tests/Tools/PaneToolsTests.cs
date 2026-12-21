@@ -7,60 +7,6 @@ using Xunit;
 namespace LabVIEWMcp.Tests.Tools;
 
 /// <summary>
-/// Reading the probe helper's answer. The pattern arrives as a STRING, because
-/// `lvai_run_vi_and_read_values` renders every indicator as text - so "0" and "" and "not a number"
-/// all have to be told apart from a real measurement.
-/// </summary>
-public class PaneToolsMeasurementTests
-{
-    private static string Runner(string? pattern, string? bounds) =>
-        new JsonObject
-        {
-            ["errorCode"] = 0,
-            ["values"] = new JsonObject
-            {
-                ["pattern"] = pattern is null
-                    ? null
-                    : new JsonObject { ["type"] = "String", ["value"] = pattern },
-                ["bounds"] = bounds is null
-                    ? null
-                    : new JsonObject { ["type"] = "String", ["value"] = bounds },
-            },
-        }.ToJsonString();
-
-    [Fact]
-    public void Reads_the_pattern_and_the_bounds()
-    {
-        var measurement = PaneTools.Measurement(Runner("4833", "<Array>...</Array>"));
-
-        Assert.NotNull(measurement);
-        Assert.Equal(4833, measurement.Value.Pattern);
-        Assert.Equal("<Array>...</Array>", measurement.Value.Bounds);
-    }
-
-    [Fact]
-    public void A_missing_pattern_is_not_a_measurement() =>
-        Assert.Null(PaneTools.Measurement(Runner(null, "<Array/>")));
-
-    [Fact]
-    public void A_missing_bounds_array_is_not_a_measurement() =>
-        Assert.Null(PaneTools.Measurement(Runner("4833", null)));
-
-    [Fact]
-    public void A_non_numeric_pattern_is_not_a_measurement() =>
-        Assert.Null(PaneTools.Measurement(Runner("", "<Array/>")));
-
-    /// <summary>A guard failure carries ok:false, and must not be read as a pane.</summary>
-    [Fact]
-    public void A_failed_call_is_not_a_measurement() =>
-        Assert.Null(PaneTools.Measurement(
-            new JsonObject { ["ok"] = false, ["error"] = "no LabVIEW" }.ToJsonString()));
-
-    [Fact]
-    public void Nonsense_is_not_a_measurement() => Assert.Null(PaneTools.Measurement("<html>"));
-}
-
-/// <summary>
 /// The whole answer for one VI. Pinned on `DaqReadAndTDMS.vi` in both states, because the point of
 /// the tool is that it would have caught what shipped.
 /// </summary>
@@ -200,7 +146,7 @@ public class PaneToolsCatalogueTests
 
         Assert.Contains("NOT MEASURED", rendered);
         Assert.Contains("UNKNOWN", rendered);
-        Assert.Contains("read-only", rendered);
+        Assert.Contains("pylv-conpane.py", rendered);
         Assert.DoesNotContain("conIdx 0", rendered);
     }
 

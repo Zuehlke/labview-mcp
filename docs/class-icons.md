@@ -6,8 +6,8 @@ pixel by pixel, and `lvai_set_vi_icon keepOwnLayer` re-applies only the class or
 one VI instead of flattening its icon. They exist because the route under them has **four silent
 failures**: four ways to get `errorCode 0` and no change on disk.
 
-**Both backends and an owner-icon cache since 2026-10-17** (§7): the three tools take `backend`,
-and a class's or library's icon is read through LabVIEW once and kept - the user's wish.
+**Both backends and an owner-icon cache since 2026-10-17** (§7): the three tools took a `backend`
+until the grpc route was removed on 2026-12-21, and a class's or library's icon is read through LabVIEW once and kept - the user's wish.
 
 The route was measured in a pilot project before the tools existed. The tools carry its helpers over
 (`scripts\lvai_icon_*.xml`, each naming the run that measured it). What the tools themselves add,
@@ -311,7 +311,8 @@ from the image). The composer's three resources matched LabVIEW's with 0 differi
 written white. The composer takes a 32x32 image only.
 
 Only the VI the icon was drawn for gets it: a helper composed in the same call under another path
-does not. gRPC, `openVI: true` and the class tools keep LabVIEW's route; `"none"` still leaves the
+does not. `openVI: true` and the class tools keep LabVIEW's route (and so did gRPC, removed
+2026-12-21); `"none"` still leaves the
 blank icon. A composer that does not report `icon written from ...` falls back to LabVIEW's route.
 Tests: `tests/LabVIEWMCP.Tests/Infra/ComposerTidyAndIconTests.cs`.
 

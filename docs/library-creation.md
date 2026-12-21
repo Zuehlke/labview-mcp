@@ -55,8 +55,8 @@ still refused rather than read as target level.
 
 ## 3. Measured 2026-10-17, both backends
 
-The same call list on pylabview and grpc, each in a fresh project with two generated VIs
-(`Double It.vi`, `Triple It.vi`):
+The same call list on pylabview and grpc (the latter removed 2026-12-21), each in a fresh project
+with two generated VIs (`Double It.vi`, `Triple It.vi`):
 
 | step | pylabview | grpc |
 |---|---|---|
@@ -77,8 +77,9 @@ Those entries now count as removed: a 20.0 project with A.vi and B.vi in folder 
 
 **A fixture difference found on the way, not a defect of these tools**: a `<FreeLabel _name="c">`
 composed without complaint on pylabview and was refused by NI's schema on grpc (`attribute '_name'
-is not declared for element 'FreeLabel'`). The composer is more lenient than `ValidateAIXML` about
-undeclared attributes; an AIXML document meant for both backends is only proven by grpc.
+is not declared for element 'FreeLabel'`). The composer is more lenient than NI's `ValidateAIXML` was about
+undeclared attributes; since NI's service was removed (2026-12-21) the composer's reading is the
+only one, and it ignores an undeclared attribute (measured 2026-12-21, `docs/grpc-removal-plan.md`).
 
 ## 4. Access scope and virtual folders (2026-11-11)
 
@@ -134,7 +135,7 @@ for itself (its `LIBN` block) decide the name -
 - a loose file, a new path and a CLASS member (an owner chain with a `.lvclass` in it) change
   nothing - the class tools give their members their class themselves.
 
-`LibraryMembershipTests`. The grpc route is unchanged and was not measured for this.
+`LibraryMembershipTests`. The grpc route (removed 2026-12-21) was not measured for this.
 
 ## 6. Callers outside the items relink only while loaded (2026-11-23)
 

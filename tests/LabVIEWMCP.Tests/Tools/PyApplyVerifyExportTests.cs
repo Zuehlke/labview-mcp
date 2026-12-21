@@ -1,21 +1,20 @@
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Tests.Fakes;
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
 namespace LabVIEWMcp.Tests.Tools;
 
-/// <summary>Exercises the verification export through the fake LVAI service, with no LabVIEW.</summary>
+/// <summary>Exercises the verification export with the reader answered by the test (PyLabviewStandIn).</summary>
 public sealed class PyApplyVerifyExportTests : IDisposable
 {
     private readonly List<string> _exports = [];
-
-    public PyApplyVerifyExportTests() => FakeGrpcBackend.Use();
+    private readonly TempTree _dir = new("lvai-verify-export");
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
 
     [Fact]
     public async Task ASecondViOfTheSameNameCannotReuseTheFirstVisTargets()
     {
-        await using var server = await LvaiTestServer.StartAsync();
         var name = $"Caller-{Guid.NewGuid():N}.vi";
         const string xml = """
             <VI>
@@ -24,25 +23,24 @@ public sealed class PyApplyVerifyExportTests : IDisposable
             </VI>
             <?lvmcp pane="4815"?>
             """;
-        server.Service.XmlFileContent = xml;
+        _lv.ReadXml = xml;
 
-        var first = await ExportAsync(server, server.TempPath(name));
+        var first = await ExportAsync(_dir.PathOf(name));
         Assert.True(first["ran"]!.GetValue<bool>());
         Assert.Equal(["A.vi", "Z.vi"], first["callTargets"]!.AsArray()
             .Select(target => target!.GetValue<string>()));
-        var firstPath = ExportedTo(server);
+        var firstPath = ExportedTo();
         // a verified export leaves no folder behind
         Assert.Null(first["exportPath"]);
         Assert.False(Directory.Exists(Path.GetDirectoryName(firstPath)));
 
-        server.Service.XmlFileContent = null;
-        server.Service.ErrorCode = 7;
+        _lv.ReadXml = null;
 
-        var second = await ExportAsync(server, server.TempPath(name));
-        var secondPath = ExportedTo(server);
+        var second = await ExportAsync(_dir.PathOf(name));
+        var secondPath = ExportedTo();
         Assert.NotEqual(firstPath, secondPath);
         Assert.False(second["ran"]!.GetValue<bool>());
-        Assert.Equal(7, second["errorCode"]!.GetValue<int>());
+        Assert.NotEqual(0, second["errorCode"]!.GetValue<int>());
         Assert.Empty(second["callTargets"]!.AsArray());
         // nothing was written, so nothing is kept to inspect
         Assert.Null(second["exportPath"]);
@@ -67,25 +65,26 @@ public sealed class PyApplyVerifyExportTests : IDisposable
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    private static string ExportedTo(LvaiTestServer server) =>
-        server.Service.Last<LabVIEWMcp.Lvai.ConvertVIToAIXMLRequest>("ConvertVIToAIXML").AiXMLFilePath;
+    private string ExportedTo() => _lv.ReadTargets[^1];
 
     [Theory]
-    [InlineData(0, null)]
-    [InlineData(0, "")]
-    [InlineData(0, "<VI><Call target=\"Truncated.vi\"/>")]
-    [InlineData(0, "<Other><Call target=\"Wrong Root.vi\"/></Other>")]
-    [InlineData(7, "<VI><Call target=\"Partial.vi\"/>")]
-    public async Task MissingEmptyOrFailedExportsDoNotVerifyCallTargets(int code, string? content)
+    [InlineData(false, null)]
+    [InlineData(false, "")]
+    [InlineData(false, "<VI><Call target=\"Truncated.vi\"/>")]
+    [InlineData(false, "<Other><Call target=\"Wrong Root.vi\"/></Other>")]
+    [InlineData(true, "<VI><Call target=\"Partial.vi\"/>")]
+    public async Task MissingEmptyOrFailedExportsDoNotVerifyCallTargets(bool failed, string? content)
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ErrorCode = code;
-        server.Service.XmlFileContent = content;
+        _lv.OnRead = (_, target) =>
+        {
+            if (content is not null) File.WriteAllText(target, content);
+            return failed ? PyLabviewStandIn.Failed() : PyLabviewStandIn.Written();
+        };
 
-        var step = await ExportAsync(server, server.TempPath($"Caller-{Guid.NewGuid():N}.vi"));
+        var step = await ExportAsync(_dir.PathOf($"Caller-{Guid.NewGuid():N}.vi"));
 
         Assert.False(step["ran"]!.GetValue<bool>());
-        Assert.Equal(code, step["errorCode"]!.GetValue<int>());
+        Assert.Equal(failed, step["errorCode"]!.GetValue<int>() != 0);
         Assert.Empty(step["callTargets"]!.AsArray());
         if (content is not null)
             Assert.Equal(content, await File.ReadAllTextAsync(step["exportPath"]!.GetValue<string>()));
@@ -94,10 +93,9 @@ public sealed class PyApplyVerifyExportTests : IDisposable
     [Fact]
     public async Task AnExportThatDisappearsBeforeItIsReadDoesNotVerifyCallTargets()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = """<VI><Call target="Fresh.vi"/></VI>""";
+        _lv.ReadXml = """<VI><Call target="Fresh.vi"/></VI>""";
 
-        var step = await ExportAsync(server, server.TempPath("Caller.vi"), openRead: path =>
+        var step = await ExportAsync(_dir.PathOf("Caller.vi"), openRead: path =>
         {
             Assert.True(File.Exists(path));
             File.Delete(path);
@@ -109,13 +107,12 @@ public sealed class PyApplyVerifyExportTests : IDisposable
         Assert.Empty(step["callTargets"]!.AsArray());
         // the file is gone, so nothing is kept; the note still names where it was
         Assert.Null(step["exportPath"]);
-        Assert.Contains(ExportedTo(server), step["note"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(ExportedTo(), step["note"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task<JsonObject> ExportAsync(LvaiTestServer server, string viPath,
-                                               Func<string, Stream>? openRead = null)
+    private async Task<JsonObject> ExportAsync(string viPath, Func<string, Stream>? openRead = null)
     {
-        var step = await new BulkTools(server.Connection).VerifyExportAsync(
+        var step = await new BulkTools().VerifyExportAsync(
             viPath, timeoutSeconds: 10, openRead: openRead);
         if (step["exportPath"]?.GetValue<string>() is { } kept) _exports.Add(kept);
         return step;
@@ -123,6 +120,7 @@ public sealed class PyApplyVerifyExportTests : IDisposable
 
     public void Dispose()
     {
+        _dir.Dispose();
         var verificationRoot = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "verify");
         foreach (var export in _exports.Distinct())
         {

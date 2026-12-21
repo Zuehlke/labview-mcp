@@ -87,13 +87,13 @@ public sealed class OwnerXmlEditTests : IDisposable
     {
         var lib = Path.Combine(_dir, "Dosing Line.lvlib");
         File.Copy(Fixture(@"owner-edit\Dosing Line.lvlib"), lib);
-        var d = JsonNode.Parse(await new OwnerDescriptionTools(null!).SetClassDescriptionAsync(lib, Text))!;
+        var d = JsonNode.Parse(await new OwnerDescriptionTools().SetClassDescriptionAsync(lib, Text))!;
         Assert.True(d["ok"]!.GetValue<bool>(), d.ToJsonString());
         Assert.Equal("file", d["route"]!.GetValue<string>());
-        var m = JsonNode.Parse(await new FolderTools(null!).MoveToFolderAsync(lib, "API", "[\"Scale Flow.vi\"]"))!;
+        var m = JsonNode.Parse(await new FolderTools().MoveToFolderAsync(lib, "API", "[\"Scale Flow.vi\"]"))!;
         Assert.True(m["ok"]!.GetValue<bool>(), m.ToJsonString());
         Assert.Equal("file", m["route"]!.GetValue<string>());
-        m = JsonNode.Parse(await new FolderTools(null!).MoveToFolderAsync(lib, "Format", "[\"Format Flow.vi\"]"))!;
+        m = JsonNode.Parse(await new FolderTools().MoveToFolderAsync(lib, "Format", "[\"Format Flow.vi\"]"))!;
         Assert.True(m["ok"]!.GetValue<bool>(), m.ToJsonString());
         Assert.True(m["folderCreated"]!.GetValue<bool>());
         Assert.Equal(File.ReadAllBytes(Fixture(@"owner-edit\Dosing Line step1 by-labview.lvlib")), File.ReadAllBytes(lib));
@@ -116,7 +116,7 @@ public sealed class OwnerXmlEditTests : IDisposable
         OwnerMemoryGuard.ActiveProjectOverride = () => Task.FromResult<string?>(project);
         var before = File.ReadAllBytes(lib);
 
-        var answer = JsonNode.Parse(await new FolderTools(null!).MoveToFolderAsync(
+        var answer = JsonNode.Parse(await new FolderTools().MoveToFolderAsync(
             lib, "API", "[\"Scale Flow.vi\"]", route: "file"))!;
 
         Assert.Equal("ownerInMemory", answer["errorKind"]!.GetValue<string>());
@@ -146,7 +146,7 @@ public sealed class OwnerXmlEditTests : IDisposable
         OwnerMemoryGuard.ActiveProjectOverride = () => Task.FromResult<string?>(project);
         var before = File.ReadAllBytes(lib);
 
-        var answer = JsonNode.Parse(await new OwnerDescriptionTools(null!).SetClassDescriptionAsync(
+        var answer = JsonNode.Parse(await new OwnerDescriptionTools().SetClassDescriptionAsync(
             lib, "x", route: "file"))!;
 
         Assert.Equal("ownerInMemory", answer["errorKind"]!.GetValue<string>());
@@ -182,7 +182,7 @@ public sealed class OwnerXmlEditTests : IDisposable
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
             new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [member] = ("main", false) });
 
-        var answer = JsonNode.Parse(await new OwnerDescriptionTools(null!).SetClassDescriptionAsync(
+        var answer = JsonNode.Parse(await new OwnerDescriptionTools().SetClassDescriptionAsync(
             lib, "x", route: "file"))!;
 
         Assert.Equal("ownerInMemory", answer["errorKind"]!.GetValue<string>());
@@ -191,7 +191,7 @@ public sealed class OwnerXmlEditTests : IDisposable
     [Fact]
     public async Task An_unknown_route_is_refused()
     {
-        var answer = JsonNode.Parse(await new FolderTools(null!).MoveToFolderAsync(
+        var answer = JsonNode.Parse(await new FolderTools().MoveToFolderAsync(
             Fixture(@"owner-edit\Dosing Line.lvlib"), "API", "[\"Scale Flow.vi\"]", route: "disk"))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
     }

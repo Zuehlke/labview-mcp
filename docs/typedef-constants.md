@@ -53,6 +53,9 @@ Measured on a pair of strict typedefs (a boolean and a colour box): both `2`, bo
 
 ## 3. Reading the pane's typedefs — `scripts/lvbd_pane_typedefs.xml`
 
+The helper was deleted on 2026-12-21; the pane's typedefs are read from the FILE now (§3a). This
+section records what it read through VI Server.
+
 `{LV.Control}` carries `Label`, `Is Typedef?`, `Typedef:Path` and `Typedef:VI`. Loop over
 `{LV.VI}` → `Front Panel` → `{LV.Panel}` `Controls[]` and read them.
 
@@ -71,7 +74,7 @@ nothing is wired *into* it; the bare type travels into whatever consumes the wir
 the typedef binding after a generated test, no longer runs this helper on the pylabview backend. It
 reads the reader's export instead: the reader writes `ctl=` on every Control and Indicator bound to
 a typedef, from the file's TDCC links (`docs/aixml-reference.md`, since 2026-11-29). No LabVIEW is
-needed. The helper stays for grpc. This section and the method's comment said until that day that
+needed. The helper stayed for grpc, removed 2026-12-21. This section and the method's comment said until that day that
 the export names neither the `.ctl` nor its library. That was NI's export only.
 
 Measured against the helper on eight VIs (the af branch test's Mode Check, Job Refs, Check

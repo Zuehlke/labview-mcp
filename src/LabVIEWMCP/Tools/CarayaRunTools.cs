@@ -3,9 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -24,7 +22,7 @@ namespace LabVIEWMcp.Tools;
 /// green report beside a runner that failed to start reads exactly like a pass.
 /// </summary>
 [McpServerToolType]
-internal sealed class CarayaRunTools(LvaiConnection connection)
+internal sealed class CarayaRunTools
 {
     [McpServerTool(Name = "lvai_run_caraya_tests", Destructive = true, OpenWorld = true,
                    Title = "Run a Caraya suite runner and read its JUnit report")]
@@ -53,17 +51,14 @@ internal sealed class CarayaRunTools(LvaiConnection connection)
         string? fixturesJson = null,
         [Description("Local budget in seconds - a suite runs every test VI in it")]
         int timeoutSeconds = 600,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null)
+        CancellationToken ct = default)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_run_caraya_tests", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
         // Every answer names the backend that ran - the run's own answer had neither field until
         // 2026-10-12, so a suite run on pylabview read exactly like one on grpc.
         return AixmlBackend.Named(await RunCarayaTestsCoreAsync(runnerViPath, reportPath, fixturesJson,
             timeoutSeconds, ct, () => DateTime.UtcNow, (runner, timeout, token) =>
-                new RunTools(connection).RunViAndReadValuesAsync(
-                    runner, inputsJson: null, timeoutSeconds: timeout, ct: token)), choice);
+                new RunTools().RunViAndReadValuesAsync(
+                    runner, inputsJson: null, timeoutSeconds: timeout, ct: token)), AixmlBackend.Current);
     }
 
     internal static async Task<string> RunCarayaTestsCoreAsync(

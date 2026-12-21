@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -40,7 +39,7 @@ namespace LabVIEWMcp.Tools;
 /// visible rather than discovered weeks later.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassBindTools(LvaiConnection connection)
+internal sealed class ClassBindTools
 {
     internal const string ExportHelperFileName = "lvpdc_export.xml";
     internal const string BindHelperFileName = "lvpdc_bind_typedef.xml";
@@ -81,10 +80,9 @@ internal sealed class ClassBindTools(LvaiConnection connection)
         [Description("Where to keep the generated helper VIs")] string? helperDirectory = null,
         [Description("Regenerate the helper VIs even when they exist")] bool regenerateHelpers = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(BindRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_bind_class_fields", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             if (!File.Exists(lvclassPath))
@@ -212,12 +210,12 @@ internal sealed class ClassBindTools(LvaiConnection connection)
                 if (source is null || !File.Exists(source))
                     return Json.Error("helperMissing",
                         $"The helper's AIXML source could not be located ({name} in the folder " +
-                        "lvai_status reports as scriptsDirectory).");
+                        "pylv_status reports as scriptsDirectory).");
 
                 var vi = Path.Combine(helperFolder, Path.ChangeExtension(name, ".vi"));
                 if (regenerateHelpers || HelperCache.NeedsRebuild(source, vi))
                 {
-                    var built = await new BulkTools(connection).GenerateViAsync(
+                    var built = await new BulkTools().GenerateViAsync(
                         source, vi, openVI: false, measurePane: false, panePattern: null,
                         timeoutSeconds, ct: ct, measureDiagram: false);
                     if (!File.Exists(vi))
@@ -236,9 +234,8 @@ internal sealed class ClassBindTools(LvaiConnection connection)
             // ---- 4. The project, open and ACTIVE - and left that way.
             if (projectPath is { Length: > 0 })
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                var opened = await new ActionTools().OpenFileAsync(
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject
                 {
@@ -391,13 +388,12 @@ internal sealed class ClassBindTools(LvaiConnection connection)
     private async Task<(JsonObject? Answer, string? Kind, string? Detail)> BindInFileAsync(
         string classPath, List<Binding> bindings, PrivateDataFields before, int timeoutSeconds, CancellationToken ct)
     {
-        if (!BackendRoute.OnPyLabview) return (null, "backend", "the file route is the pylabview backend's");
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
         if (bindings.FirstOrDefault(b => b.Verdict.Bindable is false) is { } plain)
             return (null, "notTypedef",
                 $"'{Path.GetFileName(plain.CtlPath)}' is no typedef; force installs its type with no link, which is LabVIEW's to do");
-        var guard = await new OwnerMemoryGuard(connection).CheckAsync(OwnerFile.Read(classPath), timeoutSeconds, ct);
+        var guard = await new OwnerMemoryGuard().CheckAsync(OwnerFile.Read(classPath), timeoutSeconds, ct);
         if (guard.Held) return (null, "ownerInMemory", guard.Reason);
 
         var (text, style) = LvTextFile.Read(classPath);
@@ -443,7 +439,7 @@ internal sealed class ClassBindTools(LvaiConnection connection)
         {
             var source = Path.Combine(work, ctlName);
             await File.WriteAllBytesAsync(source, control, ct);
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(source, Path.Combine(work, "x"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
@@ -572,9 +568,8 @@ internal sealed class ClassBindTools(LvaiConnection connection)
 
     private async Task<string> RunHelperAsync(string helperVi, JsonObject inputs,
                                               int timeoutSeconds, CancellationToken ct) =>
-        await new RunTools(connection).RunViAndReadValuesAsync(
-            helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+        await new RunTools().RunViAndReadValuesAsync(
+            helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
 
     private static JsonNode? Read(string answer)
     {

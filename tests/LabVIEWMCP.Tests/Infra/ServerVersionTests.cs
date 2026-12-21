@@ -9,7 +9,7 @@ namespace LabVIEWMcp.Tests.Infra;
 /// <see cref="ServerVersion.Read"/> is exercised directly - there is no way to make the running
 /// test assembly carry six different InformationalVersions.
 ///
-/// The rule the tests encode: a version reader must NEVER throw. It is called by lvai_status and
+/// The rule the tests encode: a version reader must NEVER throw. It is called by pylv_status and
 /// pylv_status, and those are the two tools someone reaches for when an install is already
 /// suspected of being broken. A reader that can fail there turns "your bundle is missing" into
 /// an unhandled exception with no diagnosis at all.

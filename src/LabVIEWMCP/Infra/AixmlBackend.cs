@@ -1,48 +1,26 @@
 namespace LabVIEWMcp.Infra;
 
 /// <summary>
-/// Which converter turns AIXML into a VI and back: NI's gRPC service (Nigel) or our own pylabview
-/// composer (<see cref="AixmlComposer"/>). Both stay in the tree side by side - the user's request
-/// of 2026-10-10 - and nothing switches between them on its own.
+/// The AIXML backend: our own pylabview composer and reader (<see cref="AixmlComposer"/>) with
+/// LabVIEW over ActiveX. NI's gRPC service was the second backend until the user removed it on
+/// 2026-12-21 (docs/grpc-removal-plan.md); what chose between the two - the `backend` argument,
+/// `--aixml-backend`, LABVIEWMCP_AIXML_BACKEND, the gRPC_enabled gate - is gone with it. The
+/// flag and the variable are still ACCEPTED so an old configuration starts; a value naming grpc is
+/// reported once at start and changes nothing (<see cref="RetiredSettingNote"/>).
 ///
-/// PRECEDENCE, highest first:
-///   1. the `backend` argument of the call
-///   2. `--aixml-backend` on the server's command line
-///   3. the LABVIEWMCP_AIXML_BACKEND environment variable
-///   4. pylabview - the user's decision of 2026-11-05: our own composer is the default on every
-///      LabVIEW. It replaced "grpc, except pylabview on a LabVIEW older than 2026" (the rule of
-///      2026-10-12), which this default covers. "auto" in 2. or 3. makes no choice, so this decides.
-///
-/// GRPC, WHICHEVER RULE NAMES IT, IS REFUSED unless the settings file carries
-/// <c>"gRPC_enabled": true</c> (<see cref="GrpcGate"/>, the user's decision of 2026-12-04). That
-/// entry permits the choice; it does not make it.
-///
-/// The settings file (%USERPROFILE%\.labviewmcp\settings.json) chose the backend from 2026-10-13
-/// until the user removed that switch on 2026-11-17: an `aixmlBackend` entry still in an old file
-/// is IGNORED. The file keeps only the optional labviewExe/labviewPref (<see cref="ServerSettings"/>).
-///
-/// PYLABVIEW IS ALWAYS THE DEFAULT - for an internal call too (the user's rule of 2026-11-22: "Default
-/// soll IMMER pylabview sein"). Until then an internal call that inherited no route choice fell
-/// back to grpc, on the 2026-11-05 reasoning that the class tools and test generators depended on
-/// NI's converter; the whole class route (class, method with an In Place Element on its private
-/// data, exec state) has since been measured on pylabview alone. Now an inner call takes the
-/// route's choice in BOTH directions (<see cref="Inherited"/> holds grpc as well), and with no
-/// route choice it follows the same flag / variable / default chain as a client call.
+/// The answers keep their `backend` / `backendSource` fields (<see cref="Named"/>), now always
+/// "pylabview" / "default", so a client reading them is not broken by the removal.
 /// </summary>
 internal static class AixmlBackend
 {
+    /// <summary>
+    /// The KEY of NI's converter exports in the export cache - entries written while NI's service
+    /// existed are still served to the reader (<see cref="CachedReader"/>). Not a backend any more.
+    /// </summary>
     public const string Grpc = "grpc";
     public const string PyLabview = "pylabview";
     public const string Variable = "LABVIEWMCP_AIXML_BACKEND";
     public const string Flag = "--aixml-backend";
-
-    public static readonly string[] Names = [Grpc, PyLabview];
-
-    /// <summary>
-    /// The first LabVIEW release on which NI's converter is the default. An older LabVIEW in use
-    /// makes pylabview the default instead - the user's rule of 2026-10-12.
-    /// </summary>
-    public const int FirstGrpcRelease = 2026;
 
     /// <summary>
     /// The LabVIEW release in use: the one <see cref="LabViewContext"/> chooses - the settings
@@ -63,178 +41,33 @@ internal static class AixmlBackend
         }
     }
 
-    /// <summary>The backend when nothing names one - the user's decision of 2026-11-05.</summary>
-    public const string Default = PyLabview;
-
-    /// <summary>The MCP tool the client invoked in this async flow; set by DiagnosingTool.</summary>
-    public static readonly AsyncLocal<string?> ClientTool = new();
-
-    /// <summary>
-    /// The backend a tool chose for its WHOLE ROUTE, which every internal call it makes inherits
-    /// when that call names none (since 2026-10-11). Without it a tool asked to run on pylabview
-    /// had to pass `backend` to each of its thirty-odd inner calls by hand, and one forgotten call
-    /// would quietly reach NI's service in the middle of a route promised to avoid it. Holds grpc
-    /// too since 2026-11-22, so null means "no route choice" and falls to <see cref="Default"/>,
-    /// never to grpc. AsyncLocal, so it reaches the tool's own awaited calls and nothing outside them.
-    /// </summary>
-    public static readonly AsyncLocal<Choice?> Inherited = new();
-
-    /// <summary>
-    /// The backend in force for this flow: the route's inherited choice, else the server default
-    /// (flag, variable, pylabview). Never grpc by omission - the user's rule of 2026-11-22.
-    /// </summary>
-    public static string InEffect => Inherited.Value?.Name ?? ServerDefault().Name;
-
-    /// <summary>
-    /// The folder helper VIs are built in for the backend in force: NI's converter writes
-    /// <c>%TEMP%\LabVIEWMCP\helpers</c>, the composer <c>helpers-pylabview</c> - the folder
-    /// <see cref="ComposedHelpers"/> uses, one subfolder per installation since 2026-12-07 - so a
-    /// route on one backend never runs, or overwrites, a helper the other one built.
-    /// </summary>
-    public static string HelperFolder() =>
-        InEffect == PyLabview ? ComposedHelpers.Folder : Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers");
-
-    /// <summary>
-    /// What a verification export IS on the route in force, for an answer's wording: NI's
-    /// converter on grpc, our reader on pylabview. A note saying "LabVIEW's own export" about the
-    /// reader's output claims a second opinion that was never asked for.
-    /// </summary>
-    public static string ExportName() =>
-        InEffect == PyLabview
-            ? "the reader's export of the saved file (vi2aixml.py, not NI's converter)"
-            : "LabVIEW's own export";
-
-    private static string? _flagValue;
-
-    /// <summary>The backend named on the command line, already checked by <see cref="NormaliseSetting"/> - "auto" included.</summary>
-    public static void SetFromCommandLine(string name) => _flagValue = name;
-
-    /// <summary>What was chosen, and which of the four rules chose it - every answer says both.</summary>
     internal sealed record Choice(string Name, string Source);
 
-    /// <summary>A known backend name in its canonical spelling, or null.</summary>
-    public static string? Normalise(string? value) =>
-        value?.Trim().ToLowerInvariant() is { } v && Names.Contains(v) ? v : null;
+    /// <summary>The one backend, as the answers name it.</summary>
+    public static readonly Choice Current = new(PyLabview, "default");
 
-    /// <summary>What a SERVER-WIDE setting may say: a backend, or "auto" to leave it to the rules below.</summary>
-    public static readonly string[] SettingNames = [Grpc, PyLabview, Auto];
+    /// <summary>The tool a client called, for the answers that differ between a client call and an inner one.</summary>
+    public static readonly AsyncLocal<string?> ClientTool = new();
 
-    /// <summary>The value that leaves the choice to the server: its default, pylabview.</summary>
-    public const string Auto = "auto";
+    public static string HelperFolder() => ComposedHelpers.Folder;
 
-    /// <summary>A known setting value in its canonical spelling, or null.</summary>
-    public static string? NormaliseSetting(string? value) =>
-        value?.Trim().ToLowerInvariant() is { } v && SettingNames.Contains(v) ? v : null;
+    public static string ExportName() => "the reader's export of the saved file (vi2aixml.py, not NI's converter)";
 
     /// <summary>
-    /// The backend for a call to <paramref name="tool"/>. False, with the refusal in
-    /// <paramref name="error"/>, when a name somewhere in the chain is not a backend - an unknown
-    /// value is refused rather than ignored, because falling back to grpc would answer a question
-    /// nobody asked.
+    /// A start-up note for a flag or variable that still names a backend: null when it names
+    /// pylabview, "auto" or nothing, which mean what the server does anyway.
     /// </summary>
-    public static bool TryResolve(string? perCall, string tool, out Choice choice, out string error)
+    public static string? RetiredSettingNote(string? flagValue, string? environmentValue)
     {
-        var resolved = TryResolve(perCall, tool, ClientTool.Value, _flagValue,
-                                  Environment.GetEnvironmentVariable(Variable), Inherited.Value,
-                                  LabViewInUse, out choice, out error);
-        // NI's service only where the user's settings file permits it (GrpcGate, 2026-12-04) -
-        // whichever rule named it: the call, an inherited route, the flag or the variable.
-        if (resolved && choice.Name == Grpc && !GrpcGate.Enabled)
+        foreach (var (value, where) in new[] { (flagValue, Flag), (environmentValue, Variable) })
         {
-            error = GrpcGate.Message;
-            return false;
+            var v = value?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(v) || v is PyLabview or "auto") continue;
+            return $"{where} '{value}' is ignored: NI's gRPC service was removed from this server on " +
+                   "2026-12-21 and every call runs on pylabview. Remove the setting.";
         }
-        // A route hands its choice down, either backend: every inner call this tool makes from here
-        // on inherits it. Set in the CALLER's async context (this method is synchronous), so it ends
-        // with the tool that resolved it.
-        if (resolved && Inherited.Value is null)
-            Inherited.Value = new Choice(choice.Name, $"inherited from {tool}");
-        return resolved;
+        return null;
     }
-
-    /// <summary>The same, with every input explicit - this is what the tests exercise.</summary>
-    internal static bool TryResolve(string? perCall, string tool, string? clientTool,
-                                    string? flagValue, string? environmentValue,
-                                    out Choice choice, out string error) =>
-        TryResolve(perCall, tool, clientTool, flagValue, environmentValue, inherited: null,
-                   out choice, out error);
-
-    /// <summary>The same, with the inherited choice explicit as well.</summary>
-    internal static bool TryResolve(string? perCall, string tool, string? clientTool,
-                                    string? flagValue, string? environmentValue, Choice? inherited,
-                                    out Choice choice, out string error) =>
-        TryResolve(perCall, tool, clientTool, flagValue, environmentValue, inherited,
-                   () => null, out choice, out error);
-
-    /// <summary>
-    /// The same, with the LabVIEW release in use as well - asked only when every rule above it is
-    /// silent, because finding it reads the process table.
-    /// </summary>
-    internal static bool TryResolve(string? perCall, string tool, string? clientTool,
-                                    string? flagValue, string? environmentValue, Choice? inherited,
-                                    Func<int?> labviewInUse, out Choice choice, out string error)
-    {
-        choice = new Choice(Default, "default");
-        error = "";
-
-        if (!string.IsNullOrWhiteSpace(perCall))
-        {
-            if (Normalise(perCall) is not { } named)
-            {
-                error = $"backend '{perCall}' is not one of: {string.Join(", ", Names)}.";
-                return false;
-            }
-            choice = new Choice(named, "call");
-            return true;
-        }
-
-        if (inherited is not null && !string.Equals(clientTool, tool, StringComparison.Ordinal))
-        {
-            choice = inherited;
-            return true;
-        }
-
-        // "auto" in the flag or the variable makes no choice: the next rule down decides
-        if (!string.IsNullOrWhiteSpace(flagValue) && NormaliseSetting(flagValue) != Auto)
-        {
-            choice = new Choice(Normalise(flagValue) ?? Grpc, Flag);
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(environmentValue))
-        {
-            if (NormaliseSetting(environmentValue) is not { } fromEnvironment)
-            {
-                error = $"{Variable}='{environmentValue}' is not one of: {string.Join(", ", SettingNames)}. " +
-                        "Fix the variable in the server's configuration, or pass backend on the call.";
-                return false;
-            }
-            if (fromEnvironment != Auto)
-            {
-                choice = new Choice(fromEnvironment, Variable);
-                return true;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>What a client is told when it names no backend: the server default, for status tools.</summary>
-    public static Choice ServerDefault()
-    {
-        if (!string.IsNullOrWhiteSpace(_flagValue) && _flagValue != Auto)
-            return new Choice(_flagValue, Flag);
-        var environment = Environment.GetEnvironmentVariable(Variable);
-        if (!string.IsNullOrWhiteSpace(environment) && NormaliseSetting(environment) != Auto)
-            return new Choice(Normalise(environment) ?? $"invalid: {environment}", Variable);
-        return new Choice(Default, "default");
-    }
-
-    /// <summary>The refusal for an unknown backend, in the shape every tool error has.</summary>
-    public static string Refusal(string error) =>
-        error == GrpcGate.Message
-            ? GrpcGate.Refusal()
-            : Json.Error("unknownBackend", error, new { accepted = Names });
 
     /// <summary>
     /// The backend named in an answer of EITHER shape. Most tools answer JSON, and there it is two
@@ -262,18 +95,4 @@ internal static class AixmlBackend
                $"backend: {choice.Name} - backendSource: {choice.Source}";
     }
 
-    /// <summary>
-    /// The parameter text for a tool that runs a whole ROUTE - a test generator, a swap, a runner -
-    /// whose inner conversions, runs and helpers all follow the one choice.
-    ///
-    /// SHORT ON PURPOSE: this text is served once per tool that takes `backend`, about
-    /// sixty times in every request, and almost every caller should omit the argument. The full
-    /// explanation is in docs/aixml-backends.md and docs/tool-descriptions-archive.md.
-    /// </summary>
-    public const string RouteParameterDescription =
-        "Omit it: pylabview, the default. \"grpc\" only when the user asks and their settings file enables it; every step of the call follows it. docs/aixml-backends.md.";
-
-    /// <summary>The parameter text, shared so the tools describe it alike - short, see above.</summary>
-    public const string ParameterDescription =
-        "Omit it: pylabview, the default. \"grpc\" only when the user asks and their settings file enables it. docs/aixml-backends.md.";
 }

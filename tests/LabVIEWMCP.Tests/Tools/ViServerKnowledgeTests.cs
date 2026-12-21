@@ -323,7 +323,7 @@ public class ViServerKnowledgeTests
     [Fact]
     public void TheIconHelpersAreShippedAsScripts()
     {
-        // Both are read by an agent at run time from lvai_status -> scriptsDirectory, so they
+        // Both are read by an agent at run time from pylv_status -> scriptsDirectory, so they
         // have to exist in scripts/ and be AIXML, not prose.
         foreach (var name in new[] { "lvdoc_set_icon.xml", "lvdoc_get_icon.xml" })
         {

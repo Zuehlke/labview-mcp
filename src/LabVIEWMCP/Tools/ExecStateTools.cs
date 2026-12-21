@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -74,7 +72,7 @@ internal sealed record ExecStateReading(int State, string LinkerErrors, int Code
 /// answers -1 and callers are expected to branch on it.
 /// </summary>
 [McpServerToolType]
-internal sealed class ExecStateTools(LvaiConnection connection)
+internal sealed class ExecStateTools
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvai_exec_state.xml";
@@ -110,18 +108,11 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     public async Task<string> ExecStateAsync(
         [Description("Absolute path to the .vi to interrogate. Optional when viPaths is given.")]
         string? viPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
-        [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.ParameterDescription + """
-             On pylabview LabVIEW must already be running - this never starts it; if its helper
-            cannot run, the state is read without linker errors (`linkerErrorsAvailable: false`).
+        [Description("""
+            Local budget in seconds. LabVIEW must already be running - this never starts it; if its
+            helper cannot run, the state is read without linker errors (`linkerErrorsAvailable: false`).
             """)]
-        string? backend = null,
+        int timeoutSeconds = 300,
         [Description("Absolute .vi paths, ONE PER LINE, for several VIs in one answer. May be combined with viPath.")]
         string? viPaths = null,
         CancellationToken ct = default,
@@ -132,8 +123,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
         if (paths.Count == 0)
             return BatchAnswer.NothingAsked("lvai_exec_state", "viPath", "viPaths");
         if (paths.Count == 1 && viPaths is null)
-            return await ExecStateOneAsync(paths[0], helperAixmlPath, helperViPath, regenerateHelper,
-                                           timeoutSeconds, backend, ct);
+            return await ExecStateOneAsync(paths[0], timeoutSeconds, ct);
 
         var items = new List<(string, string)>(paths.Count);
         // the toolkit the VIs share stays loaded from one to the next: four Caraya test VIs took
@@ -147,8 +137,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
                 if (SingleOverride is null) await toolkits.AddAsync(p, timeoutSeconds, ct);
                 answer = SingleOverride is { } single
                     ? await single(p)
-                    : await ExecStateOneAsync(p, helperAixmlPath, helperViPath, regenerateHelper,
-                                              timeoutSeconds, backend, ct);
+                    : await ExecStateOneAsync(p, timeoutSeconds, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -212,7 +201,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
         if (reduced.Count == 0) return batch;
 
         var common = Json.Hoist(reduced, SharedKeys);
-        // what is null on every executable VI (no helper path on grpc) says nothing
+        // what is null on every executable VI says nothing
         foreach (var key in common.Where(p => p.Value is null).Select(p => p.Key).ToList())
             common.Remove(key);
         foreach (var c in reduced)
@@ -309,82 +298,29 @@ internal sealed class ExecStateTools(LvaiConnection connection)
                " - LabVIEW did not open the file, so this is no verdict about whether it runs.";
     }
 
-    private async Task<string> ExecStateOneAsync(string viPath, string? helperAixmlPath, string? helperViPath,
-                                                 bool regenerateHelper, int timeoutSeconds, string? backend,
-                                                 CancellationToken ct)
+    private async Task<string> ExecStateOneAsync(string viPath, int timeoutSeconds, CancellationToken ct)
     {
         var full = Path.GetFullPath(viPath);
         if (!File.Exists(full))
             return Json.Error("viNotFound", $"No file at '{full}'.", new { viPath = full });
 
-        if (!AixmlBackend.TryResolve(backend, "lvai_exec_state", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
-        if (choice.Name == AixmlBackend.PyLabview)
+        // the class check reads files and, at most, a pane through pylabview
+        var com = await ExecStateOverComAsync(full, timeoutSeconds, ct);
+        if (JsonNode.Parse(com) is JsonObject comAnswer && comAnswer["ok"]?.GetValue<bool>() == true)
         {
-            // THE SAME CLASS CHECK ON BOTH BACKENDS: it reads files and, at most, a pane through
-            // pylabview - nothing on it belongs to NI's service, so the ActiveX answer carries it too.
-            var com = await ExecStateOverComAsync(full, timeoutSeconds, ct);
-            if (JsonNode.Parse(com) is JsonObject comAnswer && comAnswer["ok"]?.GetValue<bool>() == true)
-            {
-                await AttachInterfaceOverridesAsync(comAnswer, full,
-                    comAnswer["broken"]?.GetValue<bool>() == true,
-                    comAnswer["couldNotOpen"]?.GetValue<bool>() == true, timeoutSeconds, ct);
-                await AttachReentrancyAsync(comAnswer, full, comAnswer["couldNotOpen"]?.GetValue<bool>() == true,
-                                            timeoutSeconds, ct);
-                com = Json.Document(comAnswer);
-            }
-            return AixmlTools.WithBackend(com, choice);
+            await AttachInterfaceOverridesAsync(comAnswer, full,
+                comAnswer["broken"]?.GetValue<bool>() == true,
+                comAnswer["couldNotOpen"]?.GetValue<bool>() == true, timeoutSeconds, ct);
+            await AttachReentrancyAsync(comAnswer, full, comAnswer["couldNotOpen"]?.GetValue<bool>() == true,
+                                        timeoutSeconds, ct);
+            com = Json.Document(comAnswer);
         }
-
-        var reading = await ReadAsync(full, helperAixmlPath, helperViPath, regenerateHelper,
-            timeoutSeconds, ct: ct);
-
-        if (reading is null)
-            return Json.Error("helperUnavailable",
-                "The executability helper could not be generated or run, so nothing is known " +
-                "about this VI. That is not a clean bill of health.",
-                new { viPath = full });
-
-        var answer = JsonNode.Parse(Json.Object(new
-        {
-            ok = true,
-            viPath = full,
-            execState = reading.State,
-            broken = reading.Broken,
-            couldNotOpen = reading.CouldNotOpen,
-            meaning = Meaning(reading.State),
-            instance = reading.Instance,
-            linkerErrors = reading.LinkerErrors,
-            linkerErrorsAvailable = true,
-            errors = ErrorsJson(reading),
-            errorsRead = reading.Errors is not null && !reading.ErrorsDerived,
-            errorsNotReadBecause = ErrorsNotReadBecause(reading),
-            errorsDerivedBecause = ErrorsDerivedBecause(reading),
-            errorsFromInstance = reading.ErrorsInstance,
-            errorsInstanceNote = ErrorsInstanceNote(reading),
-            code = reading.Code,
-            source = reading.Source,
-            note = reading.CouldNotOpen
-                ? "The reference never opened, so this says NOTHING about the VI - read code and " +
-                  "source. It is reported as -1 rather than 0 precisely so it cannot be mistaken " +
-                  "for eBad."
-                : reading.Broken
-                    ? BrokenNote(reading, "A retarget that breaks the connector pane contract " +
-                      "shows up exactly here and nowhere else - callTargets and a clean AIXML " +
-                      "export are both green in that state.")
-                    : "Executable. This says nothing about whether it does the right thing; it " +
-                      "says LabVIEW can run it.",
-        }))!.AsObject();
-
-        await AttachInterfaceOverridesAsync(answer, full, reading.Broken, reading.CouldNotOpen,
-                                            timeoutSeconds, ct);
-        await AttachReentrancyAsync(answer, full, reading.CouldNotOpen, timeoutSeconds, ct);
-        return Json.Document(answer);
+        return AixmlTools.WithBackend(com, AixmlBackend.Current);
     }
 
     /// <summary>
     /// `reentrant` and `reentrancyType` ("shared clones" / "preallocated" / null) as LabVIEW reads
-    /// them over ActiveX, on both backends - the check two agents of the 2026-11-11 practice build
+    /// them over ActiveX - the check two agents of the 2026-11-11 practice build
     /// could not make (their PowerShell COM bound to nothing) and settled from the file instead. A
     /// read that fails is named in `reentrancyNotReadBecause` and changes nothing else.
     /// </summary>
@@ -411,7 +347,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     /// <summary>
     /// ONLY A BROKEN VI PAYS FOR THE CLASS CHECK. It is file reads plus, for an interface member
     /// that records no IsStaticMethod, one pylabview read of its pane - no LabVIEW, but not free,
-    /// and an executable VI has nothing for it to explain. Shared by both backends' answers.
+    /// and an executable VI has nothing for it to explain.
     /// </summary>
     private static async Task AttachInterfaceOverridesAsync(JsonObject answer, string full, bool broken,
                                                             bool couldNotOpen, int timeoutSeconds,
@@ -439,9 +375,8 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// The pylabview backend's answer: the SAME helper as the grpc route - lvai_exec_state.xml,
-    /// composed by our composer and run over LabVIEW's ActiveX server - so linker errors are named
-    /// here too. Until 2026-10-12 this read <c>ExecState</c> directly over ActiveX and answered
+    /// The answer: the helper lvai_exec_state.xml, composed by our composer and run over LabVIEW's
+    /// ActiveX server - so linker errors are named. Until 2026-10-12 this read <c>ExecState</c> directly over ActiveX and answered
     /// <c>linkerErrors: null</c> for every VI, broken or not, because ActiveX has no linker-error
     /// property; the direct read is now only the fallback, and the answer then says so.
     /// </summary>
@@ -457,7 +392,7 @@ internal sealed class ExecStateTools(LvaiConnection connection)
         return ComAnswer(viPath, read);
     }
 
-    /// <summary>The tool's answer for one ActiveX reading - the grpc answer's fields, plus how it was read.</summary>
+    /// <summary>The tool's answer for one ActiveX reading, with how it was read.</summary>
     internal static string ComAnswer(string viPath, ComReading read)
     {
         var r = read.Reading;
@@ -773,9 +708,8 @@ internal sealed class ExecStateTools(LvaiConnection connection)
                           System.Globalization.CultureInfo.InvariantCulture, out var state))
             return (null, $"the helper answered an exec state that is not a number: '{Read("exec state")}'");
 
-        // LF, as the grpc route answers: over ActiveX the same flattened XML arrives with CRLF line
-        // ends (measured 2026-10-12 on one VI, both backends), and a parser written for one
-        // backend must read the other
+        // LF, as NI's service answered: over ActiveX the same flattened XML arrives with CRLF line
+        // ends (measured 2026-10-12 on one VI, both backends), and the parsers read LF
         return (new ExecStateReading(
             state,
             Read("linker errors xml")!.ReplaceLineEndings("\n"),
@@ -1014,11 +948,10 @@ internal sealed class ExecStateTools(LvaiConnection connection)
     /// Null is deliberately distinct from a reading of 0: "no measurement" is not "broken".
     /// </summary>
     internal async Task<ExecStateReading?> ReadAsync(
-        string viPath, string? helperAixmlPath, string? helperViPath, bool regenerateHelper,
-        int timeoutSeconds, CancellationToken ct)
+        string viPath, int timeoutSeconds, CancellationToken ct)
     {
-        // a route on pylabview reads it as lvai_exec_state does there: the composed helper over
-        // ActiveX, linker errors included, and the direct ActiveX read only as its fallback.
+        // a route reads it as lvai_exec_state does: the composed helper over ActiveX, linker
+        // errors included, and the direct ActiveX read only as its fallback.
         // A VI LabVIEW REFUSED TO OPEN is a reading - CouldNotOpen, with LabVIEW's code and text -
         // not a missing one: as null it reached the caller as "could not be read", and a composed
         // test LabVIEW refused as Error 74 came back with no reason (bug report of 2026-10-12).
@@ -1026,102 +959,16 @@ internal sealed class ExecStateTools(LvaiConnection connection)
         // helper against 20 ms direct on an intact caller (grpc: 68 ms), and 178 ms against 119 ms
         // on one whose subVI was missing (grpc: 171 ms) - where the cause is what a route needs.
         // Composing the helper costs about 1.1 s, once per parts change.
-        if (AixmlBackend.InEffect == AixmlBackend.PyLabview)
-        {
-            try
-            {
-                return (await (ComRouteOverride is { } route
-                    ? ReadOverComAsync(viPath, timeoutSeconds, route, ct)
-                    : ReadOverComAsync(viPath, timeoutSeconds, ct))).Reading;
-            }
-            catch (LabViewCom.ComException) { return null; }
-        }
-
         try
         {
-            var aixml = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
-                ? Path.Combine(scripts, HelperAixmlFileName)
-                : null);
-            if (aixml is null || !File.Exists(aixml)) return null;
-
-            var helperVi = helperViPath ?? Path.Combine(
-                AixmlBackend.HelperFolder(), "lvai_exec_state.vi");
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
-
-            if ((regenerateHelper || HelperCache.NeedsRebuild(aixml, helperVi)) &&
-                await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct) is not null)
-                return null;
-
-            async Task<ExecStateReading?> RunOnce()
-            {
-                var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                    helperVi,
-                    new JsonObject { ["vi path"] = Path.GetFullPath(viPath) }.ToJsonString(),
-                    includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                    regenerateHelper: false, timeoutSeconds, ct: ct);
-
-                if (JsonNode.Parse(answer) is not JsonObject payload ||
-                    payload["values"] is not JsonObject values)
-                    return null;
-
-                var state = Value(values, "exec state");
-                if (state is null || !int.TryParse(state, out var parsed)) return null;
-
-                return new ExecStateReading(
-                    parsed,
-                    Value(values, "linker errors xml") ?? "",
-                    int.TryParse(Value(values, "code"), out var code) ? code : 0,
-                    Value(values, "source") ?? "",
-                    Errors: ErrorLines(name => Value(values, name)),
-                    GetErrorsCode: GetErrorsCodeOf(name => Value(values, name)),
-                    Instance: InstanceOf(Value(values, InstanceReadBack)));
-            }
-
-            // the same retry as the ActiveX route: measured 2026-10-14 on this route too - a grpc
-            // convert issued beside six composer-route calls came back eBad with its lines unread
-            var reading = await RunOnce();
-            if (NeedsErrorsRetry(reading) && await RunOnce() is { Errors: not null } retried)
-                reading = retried;
-            return WithDerivedErrors(reading);
+            return (await (ComRouteOverride is { } route
+                ? ReadOverComAsync(viPath, timeoutSeconds, route, ct)
+                : ReadOverComAsync(viPath, timeoutSeconds, ct))).Reading;
         }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            return null;
-        }
+        catch (LabViewCom.ComException) { return null; }
     }
-
-    private static string? Value(JsonObject values, string name) =>
-        values[name] is JsonObject entry ? entry["value"]?.GetValue<string>() : null;
 
     /// <summary>The helper's `instance` answer, or null for a helper that has none (or answers nonsense).</summary>
     internal static string? InstanceOf(string? text) =>
         text?.Trim() is "project" or "own" ? text.Trim() : null;
-
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new { helperViPath = helperVi, errorCode = generation.ErrorCode });
-    }
 }

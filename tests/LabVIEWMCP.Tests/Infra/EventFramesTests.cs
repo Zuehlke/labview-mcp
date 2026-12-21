@@ -69,7 +69,6 @@ public sealed class EventFramesTests : IDisposable
         Assert.Equal([0, 1, 2], reading.Frames.Select(f => f.Index));
         Assert.Equal(["stop", "Button 1", "Setpoint"], reading.Frames.Select(f => f.Control));
         Assert.All(reading.Frames, f => Assert.Equal("Value Change", f.Trigger));
-        Assert.All(reading.Frames, f => Assert.True(f.NeedsRegistration));
     }
 
     /// <summary>
@@ -109,7 +108,7 @@ public sealed class EventFramesTests : IDisposable
     /// (its position still consumes a diagramIdx) and not registered.
     /// </summary>
     [Fact]
-    public void ListsATimeoutFrameButDoesNotRegisterIt()
+    public void ListsATimeoutFrameWithNoControl()
     {
         var reading = EventFrames.Read(Document("Timeout", Button1));
 
@@ -118,11 +117,9 @@ public sealed class EventFramesTests : IDisposable
 
         Assert.Null(reading.Frames[0].Control);
         Assert.Equal("Timeout", reading.Frames[0].Trigger);
-        Assert.False(reading.Frames[0].NeedsRegistration);
 
         // the button is frame ONE, not frame zero - the Timeout took the position
         Assert.Equal(1, reading.Frames[1].Index);
-        Assert.True(reading.Frames[1].NeedsRegistration);
     }
 
     /// <summary>
@@ -163,7 +160,6 @@ public sealed class EventFramesTests : IDisposable
         Assert.Equal("MeinEvent", frame.UserEvent);
         Assert.Null(frame.Control);
         Assert.Equal("User Event", frame.Trigger);
-        Assert.True(frame.NeedsRegistration);
     }
 
     /// <summary>

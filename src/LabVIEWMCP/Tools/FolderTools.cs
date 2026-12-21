@@ -5,7 +5,6 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -33,7 +32,7 @@ namespace LabVIEWMcp.Tools;
 /// finds a folder by NAME with Get All Descendents - takes it only when its name is unique.
 /// </summary>
 [McpServerToolType]
-internal sealed class FolderTools(LvaiConnection connection)
+internal sealed class FolderTools
 {
     internal const string ClassHelper = "lvai_move_to_folder_class";
     internal const string LibraryHelper = "lvai_move_to_folder_library";
@@ -78,14 +77,13 @@ internal sealed class FolderTools(LvaiConnection connection)
         string? projectPath = null,
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default,
         [Description("""
             Omit for the default: the file, or VI Server when LabVIEW holds the owner. "file" writes
             the file and refuses a held owner (ownerInMemory); "labview" always goes through VI Server.
             """)]
         string? route = null) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_move_to_folder", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (route is { Length: > 0 } && route != OwnerDescriptionTools.FileRoute && route != OwnerDescriptionTools.LabViewRoute)
                 return Json.Error("badArguments", $"route '{route}' is not known: \"file\" or \"labview\" (omit for the default).");
@@ -106,7 +104,7 @@ internal sealed class FolderTools(LvaiConnection connection)
 
             if (route != OwnerDescriptionTools.LabViewRoute)
             {
-                var guard = await new OwnerMemoryGuard(connection).CheckAsync(owner, timeoutSeconds, ct);
+                var guard = await new OwnerMemoryGuard().CheckAsync(owner, timeoutSeconds, ct);
                 if (!guard.Held) return WriteFile(owner, plan, guard.Check);
                 if (route == OwnerDescriptionTools.FileRoute)
                     return Json.Error("ownerInMemory",
@@ -128,7 +126,7 @@ internal sealed class FolderTools(LvaiConnection connection)
                     "hold the owner) and call again without route=\"labview\".",
                     new { ownerPath = owner.Path, folder = plan.Folder });
 
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var steps = new JsonArray();
             var (helperVi, generated, failure) = await helpers.EnsureAsync(
                 owner.IsClass ? ClassHelper : LibraryHelper, timeoutSeconds, ct);

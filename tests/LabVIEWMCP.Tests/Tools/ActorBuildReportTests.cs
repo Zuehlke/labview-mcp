@@ -92,14 +92,4 @@ public sealed class ActorBuildReportTests
             Assert.True(File.Exists(System.IO.Path.Combine(dir, "parts", part)), part);
         Assert.Contains("\"sharedVariableDynamicOpen\")", File.ReadAllText(System.IO.Path.Combine(dir, "aixml2vi.py")));
     }
-
-    /// <summary>The window trailer is reported as ignored on grpc only when it asks for more than
-    /// the default.</summary>
-    [Theory]
-    [InlineData("<?lvmcp window behavior=\"modal\"?>", true)]
-    [InlineData("<?lvmcp window behavior=\"floating\"?>", true)]
-    [InlineData("<?lvmcp window behavior=\"default\"?>", false)]
-    [InlineData("", false)]
-    public void AWindowTrailerAsksForABehavior(string trailer, bool asks) =>
-        Assert.Equal(asks, BulkTools.AsksForWindowBehavior("<VI _name=\"a.vi\" description=\"\"></VI>\n" + trailer));
 }

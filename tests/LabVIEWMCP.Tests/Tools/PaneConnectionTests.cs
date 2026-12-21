@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -223,8 +222,7 @@ public sealed class PaneConnectionTests : IDisposable
         File.Copy(Fixture("base", "Pane Subject.vi"), vi);
         File.Copy(Fixture("base", "Pane Caller.vi"), Path.Combine(work, "Pane Caller.vi"));
 
-        await using var server = await LvaiTestServer.StartAsync();
-        var answer = JsonNode.Parse(await new BulkTools(server.Connection).PyApplyAsync(
+        var answer = JsonNode.Parse(await new BulkTools().PyApplyAsync(
             vi, """[{"op":"connection","terminal":"B","connection":"required"}]""",
             closeProject: false, verify: false))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -257,8 +255,7 @@ public sealed class PaneConnectionTests : IDisposable
         File.Copy(Fixture("base", "Pane Subject.vi"), vi);
         File.Copy(Fixture("base", "Pane Caller.vi"), Path.Combine(work, "Pane Caller.vi"));
 
-        await using var server = await LvaiTestServer.StartAsync();
-        var answer = JsonNode.Parse(await new BulkTools(server.Connection).PyApplyAsync(
+        var answer = JsonNode.Parse(await new BulkTools().PyApplyAsync(
             vi, """[{"op":"conpane","pattern":4835}]""", closeProject: false, verify: false))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
 

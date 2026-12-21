@@ -40,10 +40,10 @@ and the same helper run twice:
 | helper run through | instance | list |
 |---|---|---|
 | ActiveX (`LabViewCom.RunAsync`) | the IDE's main instance | `broken_add.vi`, with its error |
-| NI's `RunVIAsTopLevel` (`lvai_run_vi_and_read_values` on grpc) | the AI addon's own instance | **empty, no error** |
+| NI's `RunVIAsTopLevel` (`lvai_run_vi_and_read_values` on grpc, removed 2026-12-21) | the AI addon's own instance | **empty, no error** |
 
-So the helper must run over ActiveX. Through NI's service it answers a clean, empty list, which reads
-exactly like "nothing is broken".
+So the helper runs over ActiveX. Through NI's service (removed 2026-12-21) it answered a clean,
+empty list, which reads exactly like "nothing is broken".
 
 A VI opened inside a project lives in **that project's** instance. Measured with a one-VI project
 `ErrListProbe.lvproj` active and `broken_add.vi` still open loose: the main instance listed
@@ -80,11 +80,12 @@ that checks executability through it - `lvai_exec_state`, the `execState` step o
 and the test generators, `lvai_convert_aixml_to_vi`'s `executable` (on the composer route only when
 the VI is broken, through the composed helper) - answers `errors`, each line with its explanation.
 For a file on disk the instance question of section 2 does not arise: a VI opened by path is
-answered wherever the helper runs, measured on both backends with a broken VI NOT in memory:
+answered wherever the helper runs, measured on both backends of the time with a broken VI NOT in
+memory:
 
 | route | execState | linker errors | Get Errors |
 |---|---|---|---|
-| grpc, NI-converted helper | 0 | `The VI is not executable.  The full development version of LabVIEW is required to fix the errors.` | `Add: Contains unwired or bad terminal` |
+| grpc (removed 2026-12-21), NI-converted helper | 0 | `The VI is not executable.  The full development version of LabVIEW is required to fix the errors.` | `Add: Contains unwired or bad terminal` |
 | pylabview, composed helper over ActiveX | 0 | the same | the same |
 | an executable VI | 1 | empty | empty list, code 0 |
 
@@ -92,8 +93,8 @@ So for a fault in a VI's OWN diagram the linker text never had the cause; `error
 
 `Get Errors` runs on its OWN error chain: on a VI that is running it answers `1073`, and that must
 not turn a good state reading into an error. The answer then says `errorsRead: false` - not read,
-which is not the same as none. A helper built before this change is rebuilt automatically, because
-the grpc route now checks the AIXML's timestamp like every other helper (it checked existence only).
+which is not the same as none. A helper built before this change is rebuilt automatically (the
+grpc route, removed 2026-12-21, was the one that had checked only the AIXML's existence).
 
 
 ## 6. Acceptance after a restart, 2026-10-14
@@ -150,7 +151,7 @@ if it ever comes back after the retry, `errorsNotReadBecause` names the code aga
 After the next restart everything above held again, and a nine-call parallel round showed the miss
 on the OTHER route: a grpc `convert` answered `errors: null` with no reason at all - its warning
 still claiming `errors` held the lines. The retry and the reason had been built into the ActiveX
-route only. The grpc route (`ExecStateTools.ReadAsync`) now retries the same way, and `convert`
+route only. The grpc route (`ExecStateTools.ReadAsync`, removed 2026-12-21) then retried the same way, and `convert`
 carries `errorsNotReadBecause` and words its warning by what was actually read. A six-call mixed
 round afterwards (two grpc, four composer) answered every one with its lines.
 

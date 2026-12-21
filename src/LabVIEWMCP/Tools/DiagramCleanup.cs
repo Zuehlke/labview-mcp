@@ -1,8 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 
 namespace LabVIEWMcp.Tools;
 
@@ -26,7 +24,7 @@ namespace LabVIEWMcp.Tools;
 /// only with pylabview (pylv-strip-compiled.py), and the answer says so. A VI that already carried
 /// compiled code - NI's converter writes it - is left as it was.
 /// </summary>
-internal sealed class DiagramCleanup(LvaiConnection connection)
+internal sealed class DiagramCleanup
 {
     /// <summary>What the `engine` field of a `cleanUpDiagram` step names.</summary>
     internal const string Engine = "lvai_layout_diagram";
@@ -46,24 +44,6 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
 
     private static readonly Kind Panel = new("cleanUpPanel", PanelHelperFileName, "front panel",
         "LabVIEW's Clean Up Panel algorithm (Arrange FP) ran and the VI was saved in place");
-
-    /// <summary>
-    /// The block diagram CONSTANTS the way a LabVIEW developer places them - the user's rule of
-    /// 2026-11-11 after user-forum feedback: no label (hidden, so a tool that finds a constant by
-    /// its label still does), a white-space-only string in '\' Codes Display, an array constant
-    /// showing all its elements (1..20). Both backends write every constant with its label shown,
-    /// a blank string as blank and an array as one element (measured on a probe the same day).
-    /// Runs before the layout, which then lays out the constants' real sizes.
-    /// </summary>
-    internal const string TidyConstantsHelperFileName = "lvbd_tidy_constants.xml";
-
-    private static readonly Kind Constants = new("tidyConstants", TidyConstantsHelperFileName, "block diagram constants",
-        "Every block diagram constant was tidied (label hidden, white-space strings as codes, arrays sized) and the VI saved in place");
-
-    /// <summary>The `tidyConstants` step for one VI (see <see cref="TidyConstantsHelperFileName"/>).</summary>
-    public Task<JsonObject> RunTidyConstantsAsync(string viPath, string backend, int timeoutSeconds,
-                                                  CancellationToken ct) =>
-        RunAsync(Constants, viPath, backend, timeoutSeconds, ct);
 
     /// <summary>LabVIEW's own Clean Up Diagram (<c>{LV.VI}</c> <c>BD.CleanUp</c>, then
     /// <c>Save.Instrument</c>): the fallback <see cref="DiagramLayoutTools.LayoutCoreAsync"/> tries
@@ -90,7 +70,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// <summary>LabVIEW's Clean Up Diagram on one VI, saved in place; compiled code a save brought
     /// in is stripped again. Never throws for a LabVIEW refusal: read `ok`. Serialised across
     /// parallel workers and tried again on a transient error (`attempts` in the answer).</summary>
-    public async Task<JsonObject> RunNiDiagramAsync(string viPath, string backend, int timeoutSeconds,
+    public async Task<JsonObject> RunNiDiagramAsync(string viPath, int timeoutSeconds,
                                                     CancellationToken ct)
     {
         await NiCleanUpGate.WaitAsync(ct);
@@ -99,7 +79,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             JsonObject step = new();
             for (var attempt = 1; attempt <= NiCleanUpAttempts; attempt++)
             {
-                step = await RunAsync(NiDiagram, viPath, backend, timeoutSeconds, ct);
+                step = await RunAsync(NiDiagram, viPath, timeoutSeconds, ct);
                 step["attempts"] = attempt;
                 if (step["ok"]?.GetValue<bool>() == true
                     || !IsTransientCleanUpError(step["helperErrorCode"]?.GetValue<int?>())) break;
@@ -127,12 +107,12 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// <paramref name="route"/>: "labview" for a tool that has just SCRIPTED into the loaded VI (the
     /// VI is in memory by construction, docs/diagram-layout.md 8j); lvai_generate_vi passes "auto",
     /// the file route that steps aside for a VI LabVIEW holds.</summary>
-    public async Task<JsonObject> RunAsync(string viPath, string backend, int timeoutSeconds,
+    public async Task<JsonObject> RunAsync(string viPath, int timeoutSeconds,
                                            CancellationToken ct, bool includeDqmhMain = false,
                                            string route = "labview")
     {
         var full = Path.GetFullPath(viPath);
-        var step = new JsonObject { ["step"] = "cleanUpDiagram", ["backend"] = backend, ["engine"] = Engine };
+        var step = new JsonObject { ["step"] = "cleanUpDiagram", ["backend"] = BackendRoute.Current, ["engine"] = Engine };
         if (!File.Exists(full)) return Fail(step, "There is no VI at " + full + " to clean up.");
         if (!includeDqmhMain && IsDqmhMain(full)) return DqmhSkipped(step);
 
@@ -141,9 +121,8 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         JsonObject? answer;
         try
         {
-            answer = JsonNode.Parse(await BackendRoute.WithBackendAsync(backend, "cleanUpDiagram",
-                () => Layout?.Invoke(full, ct)
-                      ?? new DiagramLayoutTools(connection).LayoutCoreAsync(full, dryRun: false, verify: false,
+            answer = JsonNode.Parse(await BackendRoute.WithBackendAsync(() => Layout?.Invoke(full, ct)
+                      ?? new DiagramLayoutTools().LayoutCoreAsync(full, dryRun: false, verify: false,
                                                                      render: false, renderDirectory: null,
                                                                      timeoutSeconds, ct, route: route))) as JsonObject;
         }
@@ -238,14 +217,14 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// through a helper and saved through LabVIEW. A VI LabVIEW holds, a turned pane or a pattern
     /// never measured goes to LabVIEW's route still (`fileRouteSkipped`).
     /// </summary>
-    public async Task<JsonObject> RunPanelAsync(string viPath, string backend, int timeoutSeconds,
+    public async Task<JsonObject> RunPanelAsync(string viPath, int timeoutSeconds,
                                                 CancellationToken ct)
     {
         var full = Path.GetFullPath(viPath);
-        if (!File.Exists(full) || IsDqmhMain(full)) return await RunAsync(Panel, viPath, backend, timeoutSeconds, ct);
-        var (done, kind, detail) = await ArrangePanelInFileAsync(full, backend, timeoutSeconds, ct);
+        if (!File.Exists(full) || IsDqmhMain(full)) return await RunAsync(Panel, viPath, timeoutSeconds, ct);
+        var (done, kind, detail) = await ArrangePanelInFileAsync(full, timeoutSeconds, ct);
         if (done is not null) return done;
-        var step = await RunAsync(Panel, viPath, backend, timeoutSeconds, ct);
+        var step = await RunAsync(Panel, viPath, timeoutSeconds, ct);
         step["route"] = "labview";
         step["fileRouteSkipped"] = new JsonObject { ["reason"] = kind, ["detail"] = detail };
         return step;
@@ -263,23 +242,23 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// <summary>The file route of the panel step: (the step, null, null) when it ran or skipped
     /// a tab/splitter panel, (null, kind, detail) when LabVIEW's route must take it.</summary>
     private async Task<(JsonObject? Step, string? Kind, string? Detail)> ArrangePanelInFileAsync(
-        string full, string backend, int timeoutSeconds, CancellationToken ct)
+        string full, int timeoutSeconds, CancellationToken ct)
     {
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(full, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");
 
         var step = new JsonObject
         {
-            ["step"] = Panel.Step, ["backend"] = backend, ["route"] = "file", ["engine"] = PanelFileEngine,
+            ["step"] = Panel.Step, ["backend"] = BackendRoute.Current, ["route"] = "file", ["engine"] = PanelFileEngine,
         };
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "arrange-panel", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(full, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml)) return (null, "extractFailed", "pylabview could not read the VI");
@@ -323,11 +302,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         }
     }
 
-    private async Task<JsonObject> RunAsync(Kind kind, string viPath, string backend, int timeoutSeconds,
+    private async Task<JsonObject> RunAsync(Kind kind, string viPath, int timeoutSeconds,
                                             CancellationToken ct)
     {
         var full = Path.GetFullPath(viPath);
-        var step = new JsonObject { ["step"] = kind.Step, ["backend"] = backend };
+        var step = new JsonObject { ["step"] = kind.Step, ["backend"] = BackendRoute.Current };
         if (!File.Exists(full)) return Fail(step, "There is no VI at " + full + " to clean up.");
         if (IsDqmhMain(full)) return kind == NiDiagram ? NiSkippedOnDqmhMain(step) : DqmhSkipped(step);
 
@@ -335,37 +314,12 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var writtenBefore = File.GetLastWriteTimeUtc(full);
         var helperFile = kind.Helper;
 
-        string helperVi;
-        if (backend == AixmlBackend.PyLabview)
-        {
-            var (composed, problem) = await ComposedHelpers.EnsureAsync(helperFile, timeoutSeconds, ct);
-            if (composed is null) return Fail(step, "The clean-up helper could not be composed: " + problem);
-            helperVi = composed;
-        }
-        else
-        {
-            var source = StatusTools.ScriptsDirectory() is { } scripts
-                ? Path.Combine(scripts, helperFile) : null;
-            if (source is null || !File.Exists(source))
-                return Fail(step, $"{helperFile} was not found in the scripts folder beside the server.");
-            helperVi = Path.Combine(AixmlBackend.HelperFolder(), Path.ChangeExtension(helperFile, ".vi"));
-            Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
-            if (HelperCache.NeedsRebuild(source, helperVi))
-            {
-                var built = await new BulkTools(connection).GenerateViAsync(
-                    source, helperVi, openVI: false, measurePane: false, panePattern: null,
-                    timeoutSeconds, ct: ct, measureDiagram: false, backend: backend);
-                if (!File.Exists(helperVi))
-                {
-                    step["helper"] = JsonNode.Parse(built);
-                    return Fail(step, "The clean-up helper could not be generated.");
-                }
-            }
-        }
+        var (helperVi, problem) = await ComposedHelpers.EnsureAsync(helperFile, timeoutSeconds, ct);
+        if (helperVi is null) return Fail(step, "The clean-up helper could not be composed: " + problem);
 
-        var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+        var run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
             helperVi, new JsonObject { ["vi path"] = full }.ToJsonString(),
-            timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;
+            timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
         var error = CarayaRunTools.ErrorOut(run?["values"] as JsonObject);
         var code = error?["code"]?.GetValue<int?>();
         var saved = File.GetLastWriteTimeUtc(full) > writtenBefore;
@@ -380,10 +334,6 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
                            "arrangement answers with a modal dialog, so it was left as generated.";
             return step;
         }
-        if (kind == Constants && run?["values"] is JsonObject counts)
-            foreach (var (field, key) in new[] { ("constants seen", "constantsSeen"), ("strings escaped", "stringsEscaped"),
-                                                 ("arrays sized", "arraysSized") })
-                if (counts[field] is JsonObject entry) step[key] = (entry["value"] ?? entry["literal"])?.DeepClone();
         if (code is not 0 || !saved)
         {
             step["run"] = run;
@@ -452,15 +402,12 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     /// <summary>The `imageDisplay` step: every display of <paramref name="displays"/> replaced and
     /// the VI saved; compiled code a save brought in is stripped again. Never throws for a LabVIEW
     /// refusal: read `ok`, and `replaced` / `failed` per control.</summary>
-    public async Task<JsonObject> RunImageDisplaysAsync(string viPath, string backend,
+    public async Task<JsonObject> RunImageDisplaysAsync(string viPath,
                                                         IReadOnlyList<(string Label, string Ctl)> displays,
                                                         int timeoutSeconds, CancellationToken ct)
     {
         var full = Path.GetFullPath(viPath);
-        var step = new JsonObject { ["step"] = "imageDisplay", ["backend"] = backend };
-        if (backend != AixmlBackend.PyLabview)
-            return Fail(step, "An Image Display is placed after the pylabview composer only; NI's " +
-                              "converter builds the IMAQ Image itself wrongly (docs/imaq-support.md).");
+        var step = new JsonObject { ["step"] = "imageDisplay", ["backend"] = BackendRoute.Current };
         if (ImageDisplayLlb() is not { } llb)
             return Fail(step, "NI Vision Common's Image Display Controls.llb was not found in the add-ons " +
                               "LabVIEW loads or in its vi.lib - the controls stay plain IMAQ Image refnums.");
@@ -472,11 +419,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var failed = new JsonArray();
         foreach (var (label, ctl) in displays)
         {
-            var run = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(
+            var run = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(
                 helperVi, new JsonObject
                 {
                     ["vi path"] = full, ["control name"] = label, ["ctl path"] = Path.Combine(llb, ctl),
-                }.ToJsonString(), timeoutSeconds: timeoutSeconds, backend: backend, ct: ct)) as JsonObject;
+                }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             var error = CarayaRunTools.ErrorOut(run?["values"] as JsonObject);
             if (error?["code"]?.GetValue<int?>() is 0)
                 replaced.Add(new JsonObject { ["control"] = label, ["ctl"] = ctl });
@@ -517,7 +464,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
                File.Exists(Path.Combine(folder, "Broadcast Events--cluster.ctl"));
     }
 
-    /// <summary>The panel helper's `arranged` boolean, read off either backend's answer; null when
+    /// <summary>The panel helper's `arranged` boolean, read off the run's answer; null when
     /// it is not there.</summary>
     internal static bool? Arranged(JsonObject? values)
     {
@@ -546,7 +493,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "cleanup", Path.GetRandomFileName());
         try
         {
-            var pylv = new PyLabviewTools(connection);
+            var pylv = new PyLabviewTools();
             var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false,
                                                                  timeoutSeconds, ct: ct));
             if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
@@ -609,12 +556,11 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
                            "with lvai_close_active_project, which strips it then (`deferredSourceOnly`).";
             return step;
         }
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-            projectPath: Path.GetFullPath(projectPath), timeoutSeconds: timeoutSeconds, ct: ct,
-            backend: BackendRoute.Current);
+        var closed = await new CloseTools().CloseActiveProjectAsync(
+            projectPath: Path.GetFullPath(projectPath), timeoutSeconds: timeoutSeconds, ct: ct);
         step["closeProject"] = SafeParse(closed);
         step["strip"] = await StripCompiledAsync(viPath, timeoutSeconds, ct);
-        var (opened, openFailure) = await new HousekeepingHelpers(connection).OpenProjectAsync(projectPath, timeoutSeconds, ct);
+        var (opened, openFailure) = await new HousekeepingHelpers().OpenProjectAsync(projectPath, timeoutSeconds, ct);
         step["reopenProject"] = openFailure is null ? opened?.DeepClone() : SafeParse(openFailure);
         var stripped = !BulkTools.ContainsCompiledCode(viPath);
         step["sourceOnly"] = stripped;
@@ -677,7 +623,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "fanroute", Path.GetRandomFileName());
         try
         {
-            var pylv = new PyLabviewTools(connection);
+            var pylv = new PyLabviewTools();
             var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false,
                                                                  timeoutSeconds, ct: ct));
             if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
@@ -758,7 +704,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     internal async Task<SharedExtract?> ShareAsync(string viPath, int timeoutSeconds, CancellationToken ct)
     {
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "shared", Path.GetRandomFileName());
-        var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+        var extract = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
         if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
         {
             try { Directory.Delete(directory, recursive: true); } catch { /* best effort */ }
@@ -777,7 +723,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
     internal async Task<bool> FlushAsync(string viPath, int timeoutSeconds, CancellationToken ct)
     {
         if (!Shared.TryGetValue(viPath, out var shared) || !shared.Dirty) return true;
-        var rebuild = JsonNode.Parse(await new PyLabviewTools(connection).RebuildAsync(shared.MainXml, viPath, timeoutSeconds, ct: ct));
+        var rebuild = JsonNode.Parse(await new PyLabviewTools().RebuildAsync(shared.MainXml, viPath, timeoutSeconds, ct: ct));
         shared.Dirty = false;
         return rebuild?["ok"]?.GetValue<bool>() == true;
     }
@@ -835,7 +781,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
             }
             else
             {
-                var extract = JsonNode.Parse(await new PyLabviewTools(connection).ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
+                var extract = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(viPath, directory, annotate: false, timeoutSeconds, ct: ct));
                 if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)
                     return (null, Json.Error("extractFailed", "The VI could not be extracted.", new { viPath }));
                 heap = Path.Combine(directory, Path.GetFileNameWithoutExtension(mainXml) + "_BDHb.xml");
@@ -869,7 +815,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var planPath = Path.Combine(work, "plan.json");
         await File.WriteAllTextAsync(planPath, filePlan.ToJsonString(), ct);
         answer["planPath"] = planPath;
-        var pylv = new PyLabviewTools(connection);
+        var pylv = new PyLabviewTools();
         string mainXml, heap;
         Shared.TryGetValue(viPath, out var shared);
         if (shared is not null) (mainXml, heap) = (shared.MainXml, shared.Heap);
@@ -935,7 +881,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "postlayout", Path.GetRandomFileName());
         try
         {
-            var pylv = new PyLabviewTools(connection);
+            var pylv = new PyLabviewTools();
             string mainXml, heap;
             Shared.TryGetValue(viPath, out var shared);
             if (shared is not null)
@@ -1076,7 +1022,7 @@ internal sealed class DiagramCleanup(LvaiConnection connection)
         var directory = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "fitview", Path.GetRandomFileName());
         try
         {
-            var pylv = new PyLabviewTools(connection);
+            var pylv = new PyLabviewTools();
             var extract = JsonNode.Parse(await pylv.ExtractAsync(viPath, directory, annotate: false,
                                                                  timeoutSeconds, ct: ct));
             if (extract?["mainXml"]?.GetValue<string>() is not { } mainXml)

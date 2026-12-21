@@ -6,7 +6,6 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -41,7 +40,7 @@ namespace LabVIEWMcp.Tools;
 /// someone's unsaved edits.
 /// </summary>
 [McpServerToolType]
-internal sealed class ClassMembershipTools(LvaiConnection connection)
+internal sealed class ClassMembershipTools
 {
     internal const string AddHelper = "lvai_add_to_class";
     internal const string SaveHelper = "lvai_save_modified_vis";
@@ -94,10 +93,9 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
         bool acceptUnlistedCallers = false,
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds, per LabVIEW step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(AddRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_add_to_class", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (InPlaceEditTools.RepresentationRoute(route, out var badRoute) is not { } fileOnly) return badRoute!;
             // the unlisted callers are a refusal on LabVIEW's route only: the file route rewrites them
@@ -108,7 +106,7 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
             JsonObject? skipped = null;
             if (!InPlaceEditTools.LabViewOnly(route))
             {
-                var (answer, why, detail) = await OwnerMembershipFileRoute.AddAsync(connection,
+                var (answer, why, detail) = await OwnerMembershipFileRoute.AddAsync(
                     new OwnerMembershipFileRoute.Request(plan.ClassPath!, plan.Items, plan.Folder, PrivateScope: false,
                         [.. plan.Callers, .. plan.UnlistedCallers], plan.ProjectPath), timeoutSeconds, ct);
                 if (answer is not null)
@@ -153,7 +151,7 @@ internal sealed class ClassMembershipTools(LvaiConnection connection)
     {
         {
 
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var steps = new JsonArray();
             var (addVi, addGenerated, addFailure) = await helpers.EnsureAsync(AddHelper, timeoutSeconds, ct);
             if (addFailure is not null) return addFailure;

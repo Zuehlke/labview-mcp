@@ -1,7 +1,7 @@
 # `accumulate-across-a-loop.xml`
 
 The header this skeleton used to carry inline. **An XML comment inside an AIXML document makes
-`ConvertAIXMLToVI` write an EMPTY diagram at `errorCode 0`** - measured 2026-09-11 - so every
+the VI come out EMPTY at `errorCode 0`** (measured 2026-09-11 on NI's converter; the rule stands) - so every
 skeleton documents itself in a sibling `.md`. See `docs/aixml-reference.md`.
 
 SKELETON - accumulate one block per iteration instead of keeping only the last.

@@ -34,7 +34,15 @@ public sealed class CallProgressTests : IDisposable
         JobStore.Self = _self;
         JobStore.IsAlive = _alive;
         LateCalls.AnswerWithin = _within;
-        Directory.Delete(_folder, recursive: true);
+        // A job a test left running may still be writing its `.json.<pid>.tmp` here when the class
+        // is disposed (seen 2026-12-21 in a full-suite run, never alone): the folder is scratch, so
+        // its removal is retried briefly instead of failing a test that already passed.
+        for (var attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(_folder, recursive: true); return; }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(50); }
+            catch (IOException) { return; }
+        }
     }
 
     private sealed class Hold : IDisposable { public void Dispose() { } }

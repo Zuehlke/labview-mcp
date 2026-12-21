@@ -235,7 +235,6 @@ actual mistake, and that each suggested tag is one the script would then accept.
 |---|---|---|
 | the exe's Win32 version resource | `dotnet publish -p:Version=X.Y.Z` | Explorer → Properties → Details, or `(Get-Item …).VersionInfo` |
 | the managed assembly | same property; the SDK appends `+<sha>` | `LabVIEWMCP.exe --version` |
-| `lvai_status` | `serverVersion`, `serverCommit` | needs LabVIEW running |
 | `pylv_status` | `serverVersion`, `serverCommit` | **needs no LabVIEW** — including on its `notProvisioned` failure path |
 | `plugin.json` `version` | substituted at staging from the `0.0.0` placeholder | `claude plugin list`, `claude plugin details` |
 | `VERSION.txt` at the archive root | written at staging | `Get-Content <install>\VERSION.txt` |

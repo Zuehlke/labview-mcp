@@ -4274,3 +4274,155 @@ locks the exe), and after either command the `lvai_*` tools are gone until the c
   `build.ps1`'s output** - only the release workflow's archive. The plugin IS that archive
   unpacked. Two lists decide what ships, the `.csproj` and `release.yml`'s staging step: a file
   named individually must be added to both. `docs/release-versioning.md`.
+
+---
+
+# CLAUDE.md passages before the removal of NI's gRPC service (2026-12-21)
+
+NI's gRPC service was removed from the server on 2026-12-21 (`docs/grpc-removal-plan.md`). These are
+the passages of `CLAUDE.md` that change made untrue, VERBATIM as they stood that day, in file
+order; each was replaced by a single-route rule or dropped. The NI-converter findings behind them
+are in `docs/aixml-backends.md`, section "History: NI's gRPC service".
+
+`docs/` (the pointer after each rule) and, verbatim as of 2026-11-01 and 2026-12-19, in
+`docs/claude-md-archive.md`.
+
+---
+
+an export depends on its subVIs too. So browsing examples is cheap - browse. On the pylabview
+backend the server reads the examples into the cache in the background after a start and deletes
+
+---
+
+  (`ref{GenClassTagFlatten.IMAQImage.IMAQImage}`) composes only on the pylabview backend - NI's
+  converter builds it as `Generic Tag Thing` and breaks the VI. `style="Image Display"` on it
+
+---
+
+- **Project-local code resolves BY FILE on pylabview**: near the caller, or anywhere the project
+  lists with `projectPath` on the generating call - nothing is opened (`docs/aixml-backends.md`,
+  issue #163). On grpc it resolves by bare name once it is LOADED (`lvai_open_file`, through its
+  project when one is active). `ValidateAIXML` still refuses it, so use `lvai_generate_vi`, which
+  converts past an `Unsupported SubVI` refusal and gates on executability. A `.ctl` is never a
+  `Call` target. `docs/aixml-call-loaded-vi.md`.
+
+---
+
+Every validation leaves a scratch `LVMCP Validate.vi` (numbered `…2`, `…3`) in memory that cannot
+be closed; "Don't Save - All" at exit is always safe. `docs/scratch-vis-in-memory.md`.
+
+---
+
+**A SKELETON BEFORE A LOOKUP**: `scripts/aixml-skeletons/README.md` indexes whole VIs that were
+generated on both backends and run - clusters
+
+---
+
+it. A new one is added only after it was generated on BOTH backends and RUN (a `Release Queue`
+
+---
+
+TEXT attributes - `description`,
+a `FreeLabel`'s `comment`, a structure's `label` - take a RAW comma and colon on both backends
+(measured 2026-11-18)
+
+---
+
+the ones others read (`AixmlShorthand`, before the check, the composer and NI's service). A written
+
+---
+
+call per set. A VI that does not end runs only with `runForMs` - the untimed
+helper blocks the whole gRPC service. An event-driven VI
+
+---
+
+**PYLABVIEW FIRST; gRPC IS BEING PHASED OUT** (the user's decision of 2026-11-24). Work looks at
+the pylabview backend; NI's gRPC service is not to be supported in the medium term. No compromise
+for gRPC's sake: when an architecture or performance decision has to choose, pylabview wins, and a
+feature is not held back because gRPC cannot do it (LVOOP class property nodes, issue #153, exist
+only there). gRPC code is not removed unasked - it is no longer invested in.
+**NI's SERVICE IS USED ONLY WHEN THE USER ASKS FOR IT** (the user's decision of 2026-11-27): no
+tool, agent or message switches to `backend: "grpc"` on its own or advises it. A `composerRefused`
+is reported with its `UNSUPPORTED` line and the step stops. `docs/aixml-backends.md`.
+**AND IT IS DISABLED UNLESS THE USER'S SETTINGS FILE SAYS `"gRPC_enabled": true`** (the user's
+decision of 2026-12-04; absent means false). The entry permits grpc and selects nothing: disabled,
+`backend: "grpc"`, the flag and the variable are all refused (`grpcDisabled`), and so is every
+tool that is NI's service (`GrpcGate`). Never
+write the entry for the user.
+
+**The AIXML tools have two backends**, NI's gRPC service and our pylabview composer, chosen by
+the call's `backend`, `--aixml-backend` or `LABVIEWMCP_AIXML_BACKEND`; with none of them,
+**pylabview** (the user's decision of 2026-11-05) -
+ALWAYS, for a tool's internal calls too (the user's rule of 2026-11-22). A test against the fake gRPC service says so with `FakeGrpcBackend.Use()`.
+`"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json` chooses NOTHING (the server strips both retired keys from an old file at start, `.bak` kept); that
+file is optional and holds only `labviewExe`/`labviewPref`, `gRPC_enabled` and `allowedNetworkHosts`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
+only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
+`docs/aixml-backends.md`.
+
+---
+
+outside the catalogue is named by the reader (`lookNotCarried`), never dropped in silence;
+stripped and reported on grpc (`frontPanelStateIgnored`). The panel WINDOW too:
+
+---
+
+clean-up for it (Arrange FP moves and resizes the window); ignored and reported on grpc
+(`windowTrailerIgnored`). `docs/aixml-reference.md` §9.
+
+---
+
+- On grpc: a labelled placeholder constant into a prim input, then `lvai_set_event_data_fields`.
+  On pylabview the composer writes it in one go.
+
+---
+
+modal `Save changes before closing?` that stops the gRPC service. The DQMH tools refuse while
+
+---
+
+**A modal dialog stops the whole gRPC service.** Anything that can raise one
+
+---
+
+running LabVIEW (`savingStepsSkipped`: the clean-ups; on grpc also tidy and icon, which the
+composer writes itself). Every tool answer gets
+
+---
+
+- The gRPC service logs separately, under `%ProgramData%\National Instruments\AIAssistants\Logs`
+  (newest file).
+
+---
+
+| AIXML without NI's service; which LabVIEW and INI the server uses | `docs/aixml-backends.md` | `backend`, `lvai_list_labview_installations` |
+
+---
+
+since 1904, which the pylabview composer writes and NI's converter discards (2026-11-29,
+
+---
+
+`description`. A missing or undeclared attribute costs the whole document as `Error -2628` with
+nothing written - and only `lvai_validate_aixml` names the cause (line and column); convert does
+not. `docs/cold-build-conveyorrig.md`.
+
+---
+
+**A property name with its category dropped KILLS LabVIEW in `ConvertAIXMLToVI`**
+(`read+Version Number` for `Application\3AVersion Number`). Convert and validate refuse such a
+document before the RPC (`propertyNameWouldCrashLabview`). `docs/aixml-reference.md`.
+
+---
+
+**Validate, then verify by RUNNING.** Validation says nothing about behaviour, and for a class wire
+it is STRICTER than conversion (convert writes, validate refuses). Run with
+
+---
+
+| a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |
+
+---
+
+- Validation is not risk-free: helpers are validated once and cached under
+  `%TEMP%\LabVIEWMCP\helpers\` - do not clear that cache without cause.

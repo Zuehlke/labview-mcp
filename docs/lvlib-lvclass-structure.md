@@ -10,7 +10,7 @@ Counts are given throughout because they say how safe a rule is: `85/85` is a ru
 anecdote.
 
 This document exists because two things a documentation tool needs are **only** in these files and
-nowhere in the gRPC interface: **which members are public**, and **which class derives from which**.
+nowhere in NI's gRPC interface (removed from the server 2026-12-21): **which members are public**, and **which class derives from which**.
 `lvai_describe_project` reports `vis`, `libraries` and `classes` but has no field for either.
 
 For the project file that references these, see [`lvproj-structure.md`](lvproj-structure.md).

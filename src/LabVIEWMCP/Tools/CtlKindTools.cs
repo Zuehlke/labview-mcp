@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Grpc;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -22,7 +21,7 @@ namespace LabVIEWMcp.Tools;
 /// The lead came from an outside hand-over; the measurement is our own.
 /// </summary>
 [McpServerToolType]
-internal sealed class CtlKindTools(LvaiConnection connection)
+internal sealed class CtlKindTools
 {
     internal const string ScriptFileName = "pylv-ctl-kind.py";
 
@@ -77,7 +76,7 @@ internal sealed class CtlKindTools(LvaiConnection connection)
                 return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
 
             // A .ctl LabVIEW holds would be saved over this file from memory, or go on serving the old kind.
-            var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+            var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
             if (memory.Held.ContainsKey(path))
                 return Json.Error("ctlInMemory",
                     "LabVIEW holds this .ctl in memory, so a change in the file would not reach it and its next " +
@@ -89,7 +88,7 @@ internal sealed class CtlKindTools(LvaiConnection connection)
             var steps = new JsonArray();
             try
             {
-                var py = new PyLabviewTools(connection);
+                var py = new PyLabviewTools();
                 var extract = JsonNode.Parse(await py.ExtractAsync(path, Path.Combine(work, "x"), annotate: false, timeoutSeconds, ct));
                 var mainXml = extract?["mainXml"]?.GetValue<string>();
                 if (mainXml is null || !File.Exists(mainXml))

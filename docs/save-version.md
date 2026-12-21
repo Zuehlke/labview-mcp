@@ -64,7 +64,7 @@ version). The size measurement still runs (a render saves nothing). The constant
 are written by the COMPOSER on pylabview since 2026-12-04, in the file's own version, and are no
 longer skipped; until that day they were, and a pinned VI came out with labels showing and
 LabVIEW's blank icon (`docs/aixml-reference.md` "The constant tidy is the COMPOSER's",
-`docs/class-icons.md` §9). On grpc all four are still skipped. The PANEL clean-up was LabVIEW's Arrange FP until 2026-12-06 (this text said on 2026-12-05 that
+`docs/class-icons.md` §9). On grpc (removed 2026-12-21) all four stayed skipped. The PANEL clean-up was LabVIEW's Arrange FP until 2026-12-06 (this text said on 2026-12-05 that
 it stays so, an own panel layout not being wanted); since 2026-12-06 it is NI's Arrange FP PORTED
 and written into the file (`docs/panel-layout.md`), so it would keep the pin - but WHEN it runs did
 not change (the user's word), so a pinned VI still keeps the composer's panel. Measured 2026-12-04 with a branch build over raw stdio: a VI generated into a project pinned to
@@ -172,8 +172,8 @@ left out on purpose: the check needs the target installed on the PC.
   but opening the project for it clashes with the rule that no tool opens or closes a project while
   agents work in parallel, and a newer LabVIEW closing an older project rewrites the `.lvproj`
   (measured in the 21.0 project). Not attempted.
-- **NI's converter** (`backend: grpc`) writes the running LabVIEW's version; only the composer takes
-  a target version.
+- **NI's converter** (`backend: grpc`, removed 2026-12-21) wrote the running LabVIEW's version; the
+  composer, now the only route, takes a target version.
 - **`.lvversion` files** and a library's or class's own save version are not read: not measured here.
 
 ## 5. A project's pin is not honoured by a save through VI Server, also with the project active (measured 2026-11-19)

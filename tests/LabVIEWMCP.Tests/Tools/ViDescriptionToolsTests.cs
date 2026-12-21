@@ -50,7 +50,7 @@ public class ViDescriptionToolsTests
     [Fact]
     public void TheToolRefusesBeforeReachingLabview()
     {
-        var answer = new ViDescriptionTools(null!)
+        var answer = new ViDescriptionTools()
             .SetViDescriptionsAsync(Entries((GetCost, "A → B"))).GetAwaiter().GetResult();
 
         Assert.Equal("textNotCp1252", Kind(answer));

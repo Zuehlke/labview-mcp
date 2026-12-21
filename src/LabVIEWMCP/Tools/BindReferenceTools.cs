@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -29,7 +28,7 @@ namespace LabVIEWMcp.Tools;
 /// control feeding exactly the sinks its stand-in fed - read from an export afterwards.
 /// </summary>
 [McpServerToolType]
-internal sealed class BindReferenceTools(LvaiConnection connection)
+internal sealed class BindReferenceTools
 {
     internal const string HelperFileName = "lvbd_bind_control_refs.xml";
 
@@ -54,9 +53,8 @@ internal sealed class BindReferenceTools(LvaiConnection connection)
         [Description("""JSON object, stand-in label -> control label, e.g. {"WB Ref":"Web Browser Control"}""")]
         string bindingsJson,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_bind_control_references", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             // ---- 0. arguments
             if (string.IsNullOrWhiteSpace(viPath) || string.IsNullOrWhiteSpace(bindingsJson))
@@ -73,7 +71,7 @@ internal sealed class BindReferenceTools(LvaiConnection connection)
             // ---- 1. what the VI carries
             var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "bindrefs",
                                     Guid.NewGuid().ToString("N")[..12]);
-            var before = await GraftTools.ExportAsync(connection, vi, Path.Combine(work, "before.xml"),
+            var before = await GraftTools.ExportAsync(vi, Path.Combine(work, "before.xml"),
                                                       timeoutSeconds, ct);
             if (before is null)
                 return Json.Error("exportFailed", $"'{Path.GetFileName(vi)}' could not be exported.");
@@ -83,7 +81,7 @@ internal sealed class BindReferenceTools(LvaiConnection connection)
             // ---- 2. the helper
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("noScriptsDirectory", "The scripts folder next to the exe is missing.");
-            var helper = await GraftTools.HelperAsync(connection, Path.Combine(scripts, HelperFileName),
+            var helper = await GraftTools.HelperAsync(Path.Combine(scripts, HelperFileName),
                                                       timeoutSeconds, ct);
             if (helper.Failure is not null) return helper.Failure;
 
@@ -92,7 +90,7 @@ internal sealed class BindReferenceTools(LvaiConnection connection)
             File.Copy(vi, backup, overwrite: true);
 
             // ---- 3. bind
-            var answer = JsonNode.Parse(await new RunTools(connection).RunViAndReadValuesAsync(helper.Vi!,
+            var answer = JsonNode.Parse(await new RunTools().RunViAndReadValuesAsync(helper.Vi!,
                 new JsonObject
                 {
                     ["Target Path"] = vi,
@@ -109,13 +107,13 @@ internal sealed class BindReferenceTools(LvaiConnection connection)
                 return Failed(error, vi, backup, bindings, codes);
 
             // ---- 3b. SCRIPTED WIRES ARE ALWAYS FOLLOWED BY A LAYOUT (the user's rule of 2026-11-12)
-            var cleanUp = await new DiagramCleanup(connection).RunAsync(vi, BackendRoute.Current, timeoutSeconds, ct);
+            var cleanUp = await new DiagramCleanup().RunAsync(vi, timeoutSeconds, ct);
 
             // ---- 4. the verdict, from the file
-            var exec = JsonNode.Parse(await new ExecStateTools(connection).ExecStateAsync(
+            var exec = JsonNode.Parse(await new ExecStateTools().ExecStateAsync(
                 vi, timeoutSeconds: timeoutSeconds, ct: ct));
             var execState = (int?)exec?["execState"];
-            var after = await GraftTools.ExportAsync(connection, vi, Path.Combine(work, "after.xml"),
+            var after = await GraftTools.ExportAsync(vi, Path.Combine(work, "after.xml"),
                                                      timeoutSeconds, ct);
             var verdict = after is null ? null : Verify(before, after, bindings);
             var ok = execState == 1 && verdict is { Clean: true };

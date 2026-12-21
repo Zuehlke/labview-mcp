@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -31,7 +30,7 @@ namespace LabVIEWMcp.Tools;
 /// anything else is refused by name at validation rather than guessed at.
 /// </summary>
 [McpServerToolType]
-internal sealed class TestTools(LvaiConnection connection)
+internal sealed class TestTools
 {
     private const string DefineTest = @"Caraya.lvlib\3ATest.lvclass\3ADefine Test.vi";
     private const string AssertEqual =
@@ -53,7 +52,7 @@ internal sealed class TestTools(LvaiConnection connection)
     /// `projectPath` - the build's own. Measured 2026-11-05 (ATM DQMH cold build 5): the Caraya
     /// agent could keep the orchestrator's project open only by passing a scratch .lvproj that was
     /// never opened (docs/cold-build-atm-dqmh-cold-5.md §3). An AsyncLocal, like
-    /// <see cref="AixmlBackend.Inherited"/>, so every helper of one call sees it and no other call.
+    /// <see cref="AixmlBackend.ClientTool"/>, so every helper of one call sees it and no other call.
     /// </summary>
     internal static readonly AsyncLocal<bool> LeaveProjectOpen = new();
 
@@ -173,13 +172,10 @@ internal sealed class TestTools(LvaiConnection connection)
         string testFolderName = "Tests",
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(MeasureTestDiagramDescription)] bool measureDiagram = true,
         [Description(LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
         await TestTools.KeepingPreviousTestAsync(() => Rpc.GuardAsync(async () =>
         {
-            if (!AixmlBackend.TryResolve(backend, "lvai_generate_test", out _, out var badBackend))
-                return AixmlBackend.Refusal(badBackend);
             if (!File.Exists(viPath))
                 return Json.Error("badArguments", $"No file at viPath '{viPath}'.");
             LeaveProjectOpen.Value = leaveProjectOpen;
@@ -230,17 +226,8 @@ internal sealed class TestTools(LvaiConnection connection)
                     "is called by name and must be opened through the project first. The direct " +
                     $"route did not run: {route["reason"]}", route: route);
 
-            // THE GRPC PLACEHOLDER ROUTE ENDS IN A PYLABVIEW RETARGET, which closes the active
-            // project first (stale compiled code otherwise) - exactly what leaveProjectOpen
-            // forbids. Refused here, before anything is written; pylabview swaps instead.
-            if (leaveProjectOpen && AixmlBackend.InEffect != AixmlBackend.PyLabview)
-                return Outcome(false, "placeholder", steps, total, testViPath, null,
-                    "leaveProjectOpen, and the direct route did not run, so the placeholder route " +
-                    "would end in a pylabview retarget that CLOSES the active project. Nothing was " +
-                    $"written. The direct route's reason: {route["reason"]}", route: route);
-
             // 1. the call node AIXML is allowed to create
-            var placeholder = await new PlaceholderTools(connection)
+            var placeholder = await new PlaceholderTools()
                 .PlaceholderSubViAsync(viPath, refresh: false, viPaths: null,
                                        timeoutSeconds: timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "placeholder", ["answer"] = Read(placeholder) });
@@ -270,10 +257,10 @@ internal sealed class TestTools(LvaiConnection connection)
                                          Path.ChangeExtension(Path.GetFileName(testViPath), ".xml"));
             Directory.CreateDirectory(Path.GetDirectoryName(aixmlPath)!);
             await File.WriteAllTextAsync(aixmlPath, await CarayaAssert.AdaptToInstalledAsync(
-                connection, TestAixml(testViPath, subjectName, stubName, cases, terminals),
+                TestAixml(testViPath, subjectName, stubName, cases, terminals),
                 timeoutSeconds, ct), ct);
 
-            var generated = await new BulkTools(connection).GenerateViAsync(
+            var generated = await new BulkTools().GenerateViAsync(
                 aixmlPath, testViPath, openVI: false, measurePane: true, panePattern: null,
                 timeoutSeconds, ct: ct, measureDiagram: measureDiagram);
             steps.Add(new JsonObject { ["step"] = "generate", ["answer"] = Read(generated) });
@@ -283,75 +270,40 @@ internal sealed class TestTools(LvaiConnection connection)
                     "The test VI was not written. The generate step carries LabVIEW's own message.",
                     route: route);
 
-            // 3. point the call node at the subject
-            // ON PYLABVIEW WITH LabVIEW's OWN REPLACE, not the pylabview retarget. Measured
-            // 2026-10-11 with NI's service unreachable: the retarget answered ok - its verify reads
-            // link NAMES - and the test VI, one folder below its subject, then failed to load with
+            // 3. point the call node at the subject, WITH LabVIEW's OWN REPLACE, not the pylabview
+            // retarget. Measured 2026-10-11: the retarget answered ok - its verify reads link
+            // NAMES - and the test VI, one folder below its subject, then failed to load with
             // Error 7 Bad Linkage, the case docs/labview-unit-testing.md §3 records for this route.
-            // gRPC never meets it because its direct route names the subject; pylabview has no
-            // direct route, and {LV.SubVI} Replace run over ActiveX - in LabVIEW's main instance,
-            // with no project needed - is what the class and method tests already swap with.
-            if (AixmlBackend.InEffect == AixmlBackend.PyLabview)
+            // {LV.SubVI} Replace run over ActiveX - in LabVIEW's main instance, with no project
+            // needed - is what the class and method tests already swap with.
+            // ONE CALL PER NODE: every case calls the same stub, and a swap replaces one node
+            // per call (measured to N=3, CLAUDE.md) - so repeat until no socket is left, and
+            // stop early on a call that landed nothing.
+            JsonObject? swapAnswer = null;
+            for (var round = 0; round < Math.Max(1, cases.Count); round++)
             {
-                // ONE CALL PER NODE: every case calls the same stub, and a swap replaces one node
-                // per call (measured to N=3, CLAUDE.md) - so repeat until no socket is left, and
-                // stop early on a call that landed nothing.
-                JsonObject? swapAnswer = null;
-                for (var round = 0; round < Math.Max(1, cases.Count); round++)
-                {
-                    var swapped = await new SwapTools(connection).SwapSubVisAsync(
-                        testViPath,
-                        new JsonArray(new JsonObject
-                        { ["socket"] = stubName, ["target"] = Path.GetFullPath(viPath) }).ToJsonString(),
-                        null, verify: true, verbose: false, helperViPath: null, helperAixmlPath: null,
-                        regenerateHelper: false, editsJson: null, timeoutSeconds, ct: ct);
-                    steps.Add(new JsonObject { ["step"] = "swap", ["round"] = round + 1, ["answer"] = Read(swapped) });
-                    swapAnswer = Read(swapped) as JsonObject;
-                    if (swapAnswer?["ok"]?.GetValue<bool>() is true
-                        || swapAnswer?["nodesSwapped"]?.GetValue<int>() is not > 0)
-                        break;
-                }
-                if (swapAnswer is null || swapAnswer["ok"]?.GetValue<bool>() is not true)
-                    return Outcome(false, "swap", steps, total, testViPath, aixmlPath,
-                        "THE TEST VI WAS WRITTEN and still calls the placeholder, so it would test " +
-                        "nothing. Read the swap step.", route: route);
-                return Outcome(true, null, steps, total, testViPath, aixmlPath,
-                    $"Generated. {cases.Count} case(s), each a static call to " +
-                    $"'{Path.GetFileName(viPath)}', linked by LabVIEW's own Replace. Run it through " +
-                    "Caraya's runner with a Report Path ending in .xml and read the JUnit report - the " +
-                    "VI's own error cluster carries only the first failed assertion.",
-                    swapAnswer["callTargets"]?.DeepClone(), route, ExpectedConstants(cases, terminals));
+                var swapped = await new SwapTools().SwapSubVisAsync(
+                    testViPath,
+                    new JsonArray(new JsonObject
+                    { ["socket"] = stubName, ["target"] = Path.GetFullPath(viPath) }).ToJsonString(),
+                    null, verify: true, verbose: false, helperViPath: null, helperAixmlPath: null,
+                    regenerateHelper: false, editsJson: null, timeoutSeconds, ct: ct);
+                steps.Add(new JsonObject { ["step"] = "swap", ["round"] = round + 1, ["answer"] = Read(swapped) });
+                swapAnswer = Read(swapped) as JsonObject;
+                if (swapAnswer?["ok"]?.GetValue<bool>() is true
+                    || swapAnswer?["nodesSwapped"]?.GetValue<int>() is not > 0)
+                    break;
             }
-
-            var retarget = new JsonArray(new JsonObject
-            {
-                ["op"] = "retarget",
-                ["from"] = stubName,
-                ["to"] = Path.GetFileName(viPath),
-                ["path"] = Path.GetFullPath(viPath),
-            }).ToJsonString();
-
-            var applied = await new BulkTools(connection).PyApplyAsync(
-                testViPath, retarget, closeProject: true, verify: true, bundleDirectory: null,
-                timeoutSeconds, ct: ct);
-            steps.Add(new JsonObject { ["step"] = "retarget", ["answer"] = Read(applied) });
-
-            if ((Read(applied) as JsonObject)?["ok"]?.GetValue<bool>() is not true)
-                return Outcome(false, "retarget", steps, total, testViPath, aixmlPath,
-                    "THE TEST VI WAS WRITTEN and is sound - what failed is repointing its call " +
-                    $"from '{stubName}' at the subject, so it still calls the placeholder and " +
-                    "would test nothing. Read the retarget step.", route: route);
-
-            // LabVIEW's own export of the result is the only thing that proves the swap landed.
-            var targets = (Read(applied) as JsonObject)?["steps"]?.AsArray()
-                .Select(s => s?["callTargets"]).FirstOrDefault(t => t is not null);
-
+            if (swapAnswer is null || swapAnswer["ok"]?.GetValue<bool>() is not true)
+                return Outcome(false, "swap", steps, total, testViPath, aixmlPath,
+                    "THE TEST VI WAS WRITTEN and still calls the placeholder, so it would test " +
+                    "nothing. Read the swap step.", route: route);
             return Outcome(true, null, steps, total, testViPath, aixmlPath,
                 $"Generated. {cases.Count} case(s), each a static call to " +
-                $"'{Path.GetFileName(viPath)}'. Run it through Caraya's runner with a Report Path " +
-                "ending in .xml and read the JUnit report - the VI's own error cluster carries " +
-                "only the first failed assertion.", targets?.DeepClone(), route,
-                ExpectedConstants(cases, terminals));
+                $"'{Path.GetFileName(viPath)}', linked by LabVIEW's own Replace. Run it through " +
+                "Caraya's runner with a Report Path ending in .xml and read the JUnit report - the " +
+                "VI's own error cluster carries only the first failed assertion.",
+                swapAnswer["callTargets"]?.DeepClone(), route, ExpectedConstants(cases, terminals));
         }));
 
     /// <summary>
@@ -409,7 +361,7 @@ internal sealed class TestTools(LvaiConnection connection)
         var exportPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
                                       $"direct-subject-{Environment.ProcessId}.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
-        var export = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var export = await new AixmlTools().ConvertViToAixmlAsync(
             viPath, exportPath, returnContent: true, maxContentChars: 0,
             timeoutSeconds: timeoutSeconds, refresh: false, ct: ct);
         if (Read(export)?["xml"]?.GetValue<string>() is not { Length: > 0 } subjectXml ||
@@ -424,7 +376,7 @@ internal sealed class TestTools(LvaiConnection connection)
         // its terminals carry the typedef and only the constants the test wires in are bare.
         // PANE TERMINALS ONLY - the Call below lists every one of them, and a front-panel object
         // with no conIdx in that list is `Error 1 ... An input parameter is invalid` (2026-10-12).
-        var typedefs = await new TypedefTools(connection).PaneTypedefsAsync(viPath, timeoutSeconds, ct);
+        var typedefs = await new TypedefTools().PaneTypedefsAsync(viPath, timeoutSeconds, ct);
         var terminals = Terminal.From(PlaceholderTools.Terminals(subject, typedefs));
         var offPane = Terminal.From(PlaceholderTools.OffPane(subject));
         steps.Add(new JsonObject
@@ -474,51 +426,32 @@ internal sealed class TestTools(LvaiConnection connection)
             });
         }
 
-        // 3. load the subject - and every setup VI - THROUGH its project, which is what makes
-        //    them resolvable. ON PYLABVIEW NOTHING IS LOADED: the composer resolves them by FILE,
+        // 3. NOTHING IS LOADED: the composer resolves the subject and every setup VI by FILE,
         //    so their folders are searched instead (2026-10-11)
         // `route: direct` names the CALL (a static subVI call, no placeholder); HOW the subject was
-        // found is said beside it - "direct" read as "opened through its project" on pylabview,
-        // where nothing is opened (the pump-station cold build, 2026-11-01)
-        route["subjectResolvedBy"] = AixmlBackend.InEffect == AixmlBackend.PyLabview
-            ? "file (pylabview composer; nothing opened)"
-            : "project (opened through it, then released)";
-        if (AixmlBackend.InEffect == AixmlBackend.PyLabview)
+        // found is said beside it - "direct" read as "opened through its project" where nothing is
+        // opened (the pump-station cold build, 2026-11-01)
+        route["subjectResolvedBy"] = "file (pylabview composer; nothing opened)";
+        AixmlComposer.ExtraSearch.Value =
+            [.. new[] { viPath }.Concat(setups.Keys)
+                .Select(f => Path.GetDirectoryName(Path.GetFullPath(f))!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+        steps.Add(new JsonObject
         {
-            AixmlComposer.ExtraSearch.Value =
-                [.. new[] { viPath }.Concat(setups.Keys)
-                    .Select(f => Path.GetDirectoryName(Path.GetFullPath(f))!)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)];
-            steps.Add(new JsonObject
-            {
-                ["step"] = "openSubject",
-                ["skipped"] = true,
-                ["note"] = "pylabview backend: the composer finds the subject and any setup VI " +
-                           "by FILE, so nothing is opened; their folders are searched instead.",
-            });
-        }
-        else
-        {
-            var open = await new ActionTools(connection).OpenFileAsync(
-                viPath, Path.GetFileName(viPath), project, Path.GetFileName(project),
-                checkActive: true, timeoutSeconds, ct,
-                viPaths: setups.Count > 0 ? string.Join("\n", setups.Keys) : null);
-            steps.Add(new JsonObject { ["step"] = "openSubject", ["answer"] = Read(open) });
-            if (Read(open) is not JsonObject opened || opened["errorCode"]?.GetValue<int>() is not 0 ||
-                opened["projectBecameActive"]?.GetValue<bool>() is not true ||
-                opened["allOpened"]?.GetValue<bool>() is false)
-                return (null, "The subject's project did not become active, or a setup VI did not " +
-                              "open, so they are not known to be loaded - read the openSubject step.");
-        }
+            ["step"] = "openSubject",
+            ["skipped"] = true,
+            ["note"] = "pylabview backend: the composer finds the subject and any setup VI " +
+                       "by FILE, so nothing is opened; their folders are searched instead.",
+        });
 
         // 4. author the test against the subject's own name, and generate
         var aixmlPath = Path.Combine(Path.GetTempPath(), "LabVIEWMCP",
                                      Path.ChangeExtension(Path.GetFileName(testViPath), ".xml"));
-        await File.WriteAllTextAsync(aixmlPath, await CarayaAssert.AdaptToInstalledAsync(connection,
+        await File.WriteAllTextAsync(aixmlPath, await CarayaAssert.AdaptToInstalledAsync(
             TestAixml(testViPath, subjectName, subject.ViName.Replace(":", @"\3A"), cases, terminals,
                       setups),
             timeoutSeconds, ct), ct);
-        var generated = await new BulkTools(connection).GenerateViAsync(
+        var generated = await new BulkTools().GenerateViAsync(
             aixmlPath, testViPath, openVI: false, measurePane: true, panePattern: null,
             timeoutSeconds, ct: ct, measureDiagram: measureDiagram);
         steps.Add(new JsonObject { ["step"] = "generate", ["answer"] = Read(generated) });
@@ -530,7 +463,8 @@ internal sealed class TestTools(LvaiConnection connection)
         //    LabVIEW's save dropped it - the project's top level, every time, measured 2026-09-25
         //    on four ATM suites - and a later listing then correctly treated it as placed by
         //    someone and left it there (docs/class-method-tooling.md D2).
-        if (!NotResolved(answer) && answer?["viExistsNow"]?.GetValue<bool>() is true)
+        var subjectRefused = NotResolved(answer, SubjectLeaf(subject.ViName));
+        if (!subjectRefused && answer?["viExistsNow"]?.GetValue<bool>() is true)
         {
             steps.Add(await ListInProjectAsync(project, testFolderName, [testViPath],
                                                timeoutSeconds, ct, reopen: false));
@@ -539,9 +473,9 @@ internal sealed class TestTools(LvaiConnection connection)
         else
             steps.Add(await ReleaseProjectAsync(project, timeoutSeconds, ct));
 
-        if (NotResolved(answer))
-            return (null, "The subject was opened through its project and still did not resolve " +
-                          "as a Call target (Error 53 at conversion). Nothing was written.");
+        if (subjectRefused)
+            return (null, "The composer could not resolve the subject by file (near the test VI or " +
+                          "through projectPath). Nothing was written.");
 
         if (answer?["viExistsNow"]?.GetValue<bool>() is not true)
             return (Outcome(false, "generate", steps, total, testViPath, aixmlPath,
@@ -580,13 +514,36 @@ internal sealed class TestTools(LvaiConnection connection)
         return route;
     }
 
-    /// <summary>The direct route's one reason to fall back after generating: the target never resolved.</summary>
-    internal static bool NotResolved(JsonObject? generated) =>
+    /// <summary>
+    /// The direct route's one reason to fall back after generating: the SUBJECT never resolved. The
+    /// composer refuses the document by name, "'&lt;target&gt;' is neither near the caller nor in the
+    /// installation" (resolve.py); only a refused target that is the subject counts - a Caraya assert
+    /// or setup VI that did not resolve is an authoring fault the answer must show, which the
+    /// placeholder route would hide (second review, 2026-12-21). <paramref name="subjects"/> are
+    /// tokens a refused target must contain: the subject VI's file name, or `Class.lvclass`.
+    /// NI's route answered Error 53 with a `loadedSubVIs` list until 2026-12-21.
+    /// </summary>
+    internal static bool NotResolved(JsonObject? generated, params string[] subjects) =>
         generated?["failedAtStep"]?.GetValue<string>() == "convert" &&
-        generated["loadedSubVIs"] is not null &&
-        generated["steps"]?.AsArray().Any(s =>
-            s?["step"]?.GetValue<string>() == "convert" &&
-            s["errorCode"]?.GetValue<int>() == 53) == true;
+        // every string of the answer: the refusal is in the convert step and in the outcome's
+        // message, and a compact answer may slim the step
+        Strings(generated).Any(text => RefusedTargets.Matches(text).Any(m =>
+            subjects.Any(s => s.Length > 0 &&
+                              m.Groups[1].Value.Contains(s, StringComparison.OrdinalIgnoreCase))));
+
+    private static readonly System.Text.RegularExpressions.Regex RefusedTargets =
+        new(@"'([^']+)' is neither near the caller nor in the installation");
+
+    private static IEnumerable<string> Strings(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => Strings(p.Value)),
+        JsonArray a => a.SelectMany(Strings),
+        JsonValue v when v.TryGetValue<string>(out var s) => [s],
+        _ => [],
+    };
+
+    /// <summary>The leaf of a subject's name: `Lib.lvlib:Foo.vi` and `Foo.vi` both give `Foo.vi`.</summary>
+    internal static string SubjectLeaf(string viName) => viName[(viName.LastIndexOf(':') + 1)..];
 
     [McpServerTool(Name = "lvai_generate_class_test", Destructive = false, OpenWorld = true,
                    Title = "Generate a Caraya round-trip test for a class's accessors")]
@@ -646,13 +603,10 @@ internal sealed class TestTools(LvaiConnection connection)
         bool directCall = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(MeasureTestDiagramDescription)] bool measureDiagram = true,
         [Description(LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
         await TestTools.KeepingPreviousTestAsync(() => Rpc.GuardAsync(async () =>
         {
-            if (!AixmlBackend.TryResolve(backend, "lvai_generate_class_test", out _, out var badBackend))
-                return AixmlBackend.Refusal(badBackend);
             if (!File.Exists(lvclassPath))
                 return Json.Error("badArguments", $"No .lvclass at '{lvclassPath}'.");
             LeaveProjectOpen.Value = leaveProjectOpen;
@@ -791,7 +745,7 @@ internal sealed class TestTools(LvaiConnection connection)
                     });
                 }
 
-            var sockets = await new BulkTools(connection).GenerateVisAsync(
+            var sockets = await new BulkTools().GenerateVisAsync(
                 pairs.ToJsonString(), openVI: false, measurePane: false, keepAixml, timeoutSeconds,
                 ct: ct);
             steps.Add(new JsonObject
@@ -805,9 +759,9 @@ internal sealed class TestTools(LvaiConnection connection)
             var testAixml = Path.Combine(scratch,
                 Path.ChangeExtension(Path.GetFileName(testViPath), ".xml"));
             await File.WriteAllTextAsync(testAixml, await CarayaAssert.AdaptToInstalledAsync(
-                connection, ClassTestAixml(testViPath, className, cases), timeoutSeconds, ct), ct);
+                ClassTestAixml(testViPath, className, cases), timeoutSeconds, ct), ct);
 
-            var generated = await new BulkTools(connection).GenerateViAsync(
+            var generated = await new BulkTools().GenerateViAsync(
                 testAixml, testViPath, openVI: false, measurePane: true, panePattern: null,
                 timeoutSeconds, ct: ct, measureDiagram: measureDiagram);
             steps.Add(new JsonObject
@@ -832,7 +786,7 @@ internal sealed class TestTools(LvaiConnection connection)
                 { ["label"] = test.SeedLabel, ["class"] = test.SeedClassPath });
             }
 
-            var swapped = await new SwapTools(connection).SwapSubVisAsync(
+            var swapped = await new SwapTools().SwapSubVisAsync(
                 // verbose: false deliberately - this tool inlines the swap answer into its own
                 // `steps`, so the whole AIXML export would land inside a second composed answer.
                 testViPath, swaps.ToJsonString(), seeds.ToJsonString(), verify: true,
@@ -847,7 +801,7 @@ internal sealed class TestTools(LvaiConnection connection)
                     "THE TEST VI WAS WRITTEN and still calls the sockets, so it would test " +
                     "nothing. Read the swap step - `socketsNotOnDiagram` and `socketsLeft` say " +
                     "which half failed.", route: route);
-            await TestTools.AddFinalDiagramSizeAsync(connection, steps, testViPath, timeoutSeconds, ct);
+            await TestTools.AddFinalDiagramSizeAsync(steps, testViPath, timeoutSeconds, ct);
 
             if (!keepAixml)
             {
@@ -976,41 +930,24 @@ internal sealed class TestTools(LvaiConnection connection)
                 : new[] { (JsonNode)p.First.WriteTarget, p.First.ReadTarget })]),
         });
 
-        // 3. load the class through its project - one member is enough for all of them. ON
-        //    PYLABVIEW NOTHING IS LOADED: the composer resolves the accessors by FILE, so the
-        //    class's folder is named as a search folder instead (2026-10-11)
-        var composed = AixmlBackend.InEffect == AixmlBackend.PyLabview;
-        if (composed)
+        // 3. NOTHING IS LOADED: the composer resolves the accessors by FILE, so the class's
+        //    folder is named as a search folder instead (2026-10-11)
+        AixmlComposer.ExtraSearch.Value = [Path.GetDirectoryName(Path.GetFullPath(lvclassPath))!];
+        steps.Add(new JsonObject
         {
-            AixmlComposer.ExtraSearch.Value = [Path.GetDirectoryName(Path.GetFullPath(lvclassPath))!];
-            steps.Add(new JsonObject
-            {
-                ["step"] = "openClass",
-                ["skipped"] = true,
-                ["note"] = "pylabview backend: the composer finds the class by FILE, so nothing " +
-                           "is opened; the class's folder is searched instead.",
-            });
-        }
-        else
-        {
-            var open = await new ActionTools(connection).OpenFileAsync(
-                cases[0].WriteAccessor, Path.GetFileName(cases[0].WriteAccessor), project,
-                Path.GetFileName(project), checkActive: true, timeoutSeconds, ct);
-            steps.Add(new JsonObject { ["step"] = "openClass", ["answer"] = Read(open) });
-            if (Read(open) is not JsonObject opened || opened["errorCode"]?.GetValue<int>() is not 0 ||
-                opened["projectBecameActive"]?.GetValue<bool>() is not true)
-                return (null, "The class's project did not become active, so the class is not known " +
-                              "to be loaded - read the openClass step.");
-        }
+            ["step"] = "openClass",
+            ["skipped"] = true,
+            ["note"] = "pylabview backend: the composer finds the class by FILE, so nothing " +
+                       "is opened; the class's folder is searched instead.",
+        });
 
-        // 4. author against the real accessors and generate. `execState` failing HERE is expected
-        //    and is not a failure: the seeds are still paths wired into class inputs.
+        // 4. author against the real accessors and generate
         var testAixml = Path.Combine(scratch,
             Path.ChangeExtension(Path.GetFileName(testViPath), ".xml"));
-        await File.WriteAllTextAsync(testAixml, await CarayaAssert.AdaptToInstalledAsync(connection,
-            ClassTestAixml(testViPath, className, cases, shapes, classSeeds: composed),
+        await File.WriteAllTextAsync(testAixml, await CarayaAssert.AdaptToInstalledAsync(
+            ClassTestAixml(testViPath, className, cases, shapes, classSeeds: true),
             timeoutSeconds, ct), ct);
-        var generated = await new BulkTools(connection).GenerateViAsync(
+        var generated = await new BulkTools().GenerateViAsync(
             testAixml, testViPath, openVI: false, measurePane: true, panePattern: null,
             timeoutSeconds, ct: ct, measureDiagram: measureDiagram);
         steps.Add(GenerateStepBeforeSeeds(Json.Slim(Read(generated), verbose)));
@@ -1022,11 +959,11 @@ internal sealed class TestTools(LvaiConnection connection)
             return null;
         }
 
-        if (NotResolved(answer))
+        if (NotResolved(answer, $"{className}.lvclass"))
         {
             await CloseAsync();
-            return (null, "The class was opened through its project and its accessors still did " +
-                          "not resolve as Call targets (Error 53 at conversion). Nothing was written.");
+            return (null, "The composer could not resolve the class's accessors by file (near the " +
+                          "test VI or through projectPath). Nothing was written.");
         }
         if (answer?["viExistsNow"]?.GetValue<bool>() is not true)
         {
@@ -1036,40 +973,15 @@ internal sealed class TestTools(LvaiConnection connection)
                 route: Direct(route)), null);
         }
 
-        // 5. the seeds become the class - the one Replace this route cannot do without. NOT on
-        //    pylabview: the composer wrote them as class constants in the first place
-        JsonNode? callTargets;
-        if (composed)
+        // 5. the seeds: the composer wrote them as class constants in the first place
+        var callTargets = await ComposedCallTargetsAsync(testViPath, scratch, timeoutSeconds, ct);
+        steps.Add(new JsonObject
         {
-            callTargets = await ComposedCallTargetsAsync(testViPath, scratch, timeoutSeconds, ct);
-            steps.Add(new JsonObject
-            {
-                ["step"] = "seeds",
-                ["skipped"] = true,
-                ["note"] = "pylabview backend: the seeds were composed as class constants, so " +
-                           "no Replace is needed.",
-            });
-        }
-        else
-        {
-            var seeds = new JsonArray([.. cases.Select(test => (JsonNode)new JsonObject
-            { ["label"] = test.SeedLabel, ["class"] = test.SeedClassPath })]);
-            var swapped = await new SwapTools(connection).SwapSubVisAsync(
-                testViPath, null, seeds.ToJsonString(), verify: true, verbose: false,
-                helperViPath: null, helperAixmlPath: null, regenerateHelper: false, editsJson: null,
-                timeoutSeconds, ct: ct);
-            steps.Add(new JsonObject { ["step"] = "seeds", ["answer"] = Read(swapped) });
-            var swapAnswer = Read(swapped) as JsonObject;
-            callTargets = swapAnswer?["callTargets"]?.DeepClone();
-            if (swapAnswer?["ok"]?.GetValue<bool>() is not true)
-            {
-                await CloseAsync();
-                return (Outcome(false, "seeds", steps, total, testViPath, testAixml,
-                    "THE TEST VI WAS WRITTEN and calls the real accessors, but its seed constants are " +
-                    "still paths, so it cannot run. Read the seeds step.", route: Direct(route)), null);
-            }
-            await TestTools.AddFinalDiagramSizeAsync(connection, steps, testViPath, timeoutSeconds, ct);
-        }
+            ["step"] = "seeds",
+            ["skipped"] = true,
+            ["note"] = "pylabview backend: the seeds were composed as class constants, so " +
+                       "no Replace is needed.",
+        });
 
         // 5b. a written value feeding a TYPEDEF terminal carries the typedef, or it wears a dot
         steps.Add(await BindTypedefConstantsStepAsync(testViPath,
@@ -1081,8 +993,8 @@ internal sealed class TestTools(LvaiConnection connection)
             timeoutSeconds, ct));
 
         // 6. executable now, or the direct route produced something the socket route would not
-        var reading = await new ExecStateTools(connection).ReadAsync(
-            testViPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+        var reading = await new ExecStateTools().ReadAsync(
+            testViPath,
             timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
         {
@@ -1096,7 +1008,7 @@ internal sealed class TestTools(LvaiConnection connection)
         {
             await CloseAsync();
             return (Outcome(false, "execState", steps, total, testViPath, testAixml,
-                "THE TEST VI WAS WRITTEN and LabVIEW cannot run it after the seeds were replaced - " +
+                "THE TEST VI WAS WRITTEN and LabVIEW cannot run it - " +
                 "read errors and linkerErrors in the execState step.", route: Direct(route)), null);
         }
         // A VI LabVIEW CANNOT EVEN OPEN, or one nobody could read, is not a deliverable either:
@@ -1133,9 +1045,7 @@ internal sealed class TestTools(LvaiConnection connection)
 
         return (Outcome(true, null, steps, total, testViPath, keepAixml ? testAixml : null,
             $"Generated. {CaseSummary(cases)}, each calling the class's own accessors " +
-            "DIRECTLY - no sockets, no node swaps; " +
-            (composed ? "the seeds were composed as class constants. "
-                      : "only the seed constants were replaced. ") +
+            "DIRECTLY - no sockets, no node swaps; the seeds were composed as class constants. " +
             "Run it through Caraya's runner with a Report Path ending in .xml and read " +
             "the JUnit report - and break one case on purpose once, because an all-green first " +
             "run proves very little: " + NegativeControlHint + " " +
@@ -1179,7 +1089,7 @@ internal sealed class TestTools(LvaiConnection connection)
                                                              int timeoutSeconds, CancellationToken ct)
     {
         var export = Path.Combine(scratch, $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.targets.xml");
-        var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+        var answer = await new AixmlTools().ConvertViToAixmlAsync(
             viPath, export, returnContent: true, maxContentChars: 0, timeoutSeconds, refresh: true, ct: ct);
         try { File.Delete(export); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
@@ -1210,7 +1120,7 @@ internal sealed class TestTools(LvaiConnection connection)
         var export = Path.Combine(scratch, $"{Path.GetFileNameWithoutExtension(viPath)}-{Guid.NewGuid():N}.shape.xml");
         try
         {
-            var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+            var answer = await new AixmlTools().ConvertViToAixmlAsync(
                 viPath, export, returnContent: true, maxContentChars: 0,
                 timeoutSeconds: timeoutSeconds, refresh: false, ct: ct);
             return ViTerminals.Parse(Read(answer)?["xml"]?.GetValue<string>());
@@ -1244,12 +1154,9 @@ internal sealed class TestTools(LvaiConnection connection)
         [Description("List the VIs directly under My Computer - for a top-level application VI")]
         bool targetLevel = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null) =>
+        CancellationToken ct = default) =>
         await Rpc.GuardAsync(async () =>
         {
-            if (!AixmlBackend.TryResolve(backend, "lvai_add_vis_to_project", out _, out var badBackend))
-                return AixmlBackend.Refusal(badBackend);
             if (!File.Exists(projectPath))
                 return Json.Error("fileNotFound", $"No .lvproj at projectPath '{projectPath}'.",
                     new { projectPath });
@@ -1306,12 +1213,9 @@ internal sealed class TestTools(LvaiConnection connection)
         bool keepAixml = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description(LeaveProjectOpenDescription)] bool leaveProjectOpen = false) =>
         await Rpc.GuardAsync(async () =>
         {
-            if (!AixmlBackend.TryResolve(backend, "lvai_generate_caraya_test_runner", out _, out var badBackend))
-                return AixmlBackend.Refusal(badBackend);
             LeaveProjectOpen.Value = leaveProjectOpen;
             // The third tool that writes a VI where the caller says. Same reason as the other
             // two: ConvertAIXMLToVI does not create the folder and blames a memory conflict.
@@ -1381,7 +1285,7 @@ internal sealed class TestTools(LvaiConnection connection)
             // THE PANE IS MEASURED, which it was not until 2026-09-25: measurePane was false, so
             // nothing ever said where the runner's terminals sat. NO panePattern - that is a
             // pylabview rebuild, and the conIdx values are already the station pattern's.
-            var generated = await new BulkTools(connection).GenerateViAsync(
+            var generated = await new BulkTools().GenerateViAsync(
                 aixml, runnerViPath, openVI: false, measurePane: true, panePattern: null,
                 timeoutSeconds: timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "generate", ["answer"] = Read(generated) });
@@ -1586,7 +1490,7 @@ internal sealed class TestTools(LvaiConnection connection)
         CancellationToken ct)
     {
         var step = new JsonObject { ["step"] = "typedefConstants" };
-        var typedefs = new TypedefTools(connection);
+        var typedefs = new TypedefTools();
         var panes = new Dictionary<string, IReadOnlyDictionary<string, string>?>(
             StringComparer.OrdinalIgnoreCase);
         var toBind = new List<TypedefCandidate>();
@@ -1655,8 +1559,8 @@ internal sealed class TestTools(LvaiConnection connection)
     }
 
     /// <summary>
-    /// Release the project a test generator's direct route opened: its `closeProject` step. ON
-    /// PYLABVIEW that route opened nothing, so LabVIEW's active project is closed only when it IS
+    /// Release the project a test generator's direct route named: its `closeProject` step. That
+    /// route opened nothing, so LabVIEW's active project is closed only when it IS
     /// <paramref name="project"/> - see <see cref="KeepActiveProjectReason"/>.
     /// </summary>
     internal async Task<JsonObject> ReleaseProjectAsync(string project, int timeoutSeconds,
@@ -1670,42 +1574,35 @@ internal sealed class TestTools(LvaiConnection connection)
             };
         if (await KeepActiveProjectAsync(project, timeoutSeconds, ct) is { } keep)
             return new JsonObject { ["step"] = "closeProject", ["skipped"] = true, ["reason"] = keep };
-        var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+        var closed = await new CloseTools().CloseActiveProjectAsync(
             projectPath: project, timeoutSeconds: timeoutSeconds, ct: ct);
         return new JsonObject { ["step"] = "closeProject", ["answer"] = Read(closed) };
     }
 
     /// <summary>
-    /// <see cref="KeepActiveProjectReason"/> with LabVIEW asked which project is active - only on
-    /// pylabview, so the grpc routes pay nothing.
+    /// <see cref="KeepActiveProjectReason"/> with LabVIEW asked which project is active.
     /// </summary>
-    private async Task<string?> KeepActiveProjectAsync(string project, int timeoutSeconds,
-                                                      CancellationToken ct)
+    private static async Task<string?> KeepActiveProjectAsync(string project, int timeoutSeconds,
+                                                             CancellationToken ct)
     {
-        var backend = AixmlBackend.InEffect;
-        if (backend != AixmlBackend.PyLabview) return null;
-        var (active, _, activePath) = await new ActionTools(connection)
-            .ProjectIsActiveAsync(timeoutSeconds, ct, AixmlBackend.PyLabview);
-        return KeepActiveProjectReason(backend, active, activePath, project);
+        var (active, _, activePath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
+        return KeepActiveProjectReason(active, activePath, project);
     }
 
     /// <summary>
     /// Why the active project must be LEFT OPEN, or null when closing it is this route's business.
     ///
-    /// THE DIRECT ROUTES CLOSE "THE ACTIVE PROJECT", and on grpc that is the one they opened. ON
-    /// PYLABVIEW THEY OPEN NOTHING - the composer finds the subject, the class and the setup VIs by
+    /// THE DIRECT ROUTES CLOSE "THE ACTIVE PROJECT", and THEY OPEN NOTHING - the composer finds the subject, the class and the setup VIs by
     /// FILE (2026-10-11) - so the same close, run over ActiveX, closed whatever project LabVIEW
     /// had active: another agent's, the user's. Found 2026-10-12 while preparing a pylabview
     /// acceptance run on a LabVIEW shared with other agents, where closing a project is forbidden.
-    /// So on pylabview the close runs only when the active project IS the one this call lists the
+    /// So the close runs only when the active project IS the one this call lists the
     /// test in - then LabVIEW holds it and a file edit would be lost on its next save. Anything
     /// else - another project, none, a check that could not run - is left alone, and the listing
     /// is a file edit with LabVIEW uninvolved.
     /// </summary>
-    internal static string? KeepActiveProjectReason(string? backend, bool? active, string? activePath,
-                                                    string project)
+    internal static string? KeepActiveProjectReason(bool? active, string? activePath, string project)
     {
-        if (backend != AixmlBackend.PyLabview) return null;
         if (active is true && activePath is { Length: > 0 } &&
             string.Equals(SafeFullPath(activePath), SafeFullPath(project), StringComparison.OrdinalIgnoreCase))
             return null;
@@ -1746,7 +1643,7 @@ internal sealed class TestTools(LvaiConnection connection)
             // same reason since 2026-08-28; this route did not, and that is half of the defect.
             var listedBefore = LvClass.ListedVis(projectPath);
 
-            // ON PYLABVIEW ONLY THIS PROJECT IS CLOSED, never whatever else is active - see
+            // ONLY THIS PROJECT IS CLOSED, never whatever else is active - see
             // KeepActiveProjectReason.
             if (await KeepActiveProjectAsync(projectPath, timeoutSeconds, ct) is { } keep)
             {
@@ -1755,8 +1652,8 @@ internal sealed class TestTools(LvaiConnection connection)
             }
             else
             {
-                var closed = await new CloseTools(connection)
-                    .CloseActiveProjectAsync(null, null, false, timeoutSeconds: timeoutSeconds, ct: ct);
+                var closed = await new CloseTools()
+                    .CloseActiveProjectAsync(timeoutSeconds: timeoutSeconds, ct: ct);
                 step["closed"] = Read(closed);
             }
 
@@ -1831,8 +1728,8 @@ internal sealed class TestTools(LvaiConnection connection)
                 entries.Select(e => e.Name), LvClass.ListedViPlaces(projectPath), folderName);
 
             var reopened = reopen
-                ? Read(await new ActionTools(connection).OpenFileAsync(
-                      null, null, projectPath, Path.GetFileName(projectPath), true,
+                ? Read(await new ActionTools().OpenFileAsync(
+                      null, projectPath, true,
                       timeoutSeconds, ct: ct))
                 : null;
 
@@ -2025,7 +1922,7 @@ internal sealed class TestTools(LvaiConnection connection)
         Directory.CreateDirectory(Path.GetDirectoryName(export)!);
         try
         {
-            var answer = await new AixmlTools(connection).ConvertViToAixmlAsync(
+            var answer = await new AixmlTools().ConvertViToAixmlAsync(
                 writeAccessor, export, returnContent: true, maxContentChars: 0, timeoutSeconds,
                 refresh: true, ct: ct);
             if (Read(answer) is not JsonObject o || o["xml"]?.GetValue<string>() is not { } xml)
@@ -2899,7 +2796,7 @@ internal sealed class TestTools(LvaiConnection connection)
         {
             if (!File.Exists(setupVi))
                 return (null, "badArguments", $"A setup call names a VI that does not exist: {setupVi}");
-            var setupExport = await new AixmlTools(connection).ConvertViToAixmlAsync(
+            var setupExport = await new AixmlTools().ConvertViToAixmlAsync(
                 setupVi, exportPath, returnContent: true, maxContentChars: 0,
                 timeoutSeconds: timeoutSeconds, refresh: false, ct: ct);
             if (Read(setupExport)?["xml"]?.GetValue<string>() is not { Length: > 0 } setupXml ||
@@ -3214,7 +3111,7 @@ internal sealed class TestTools(LvaiConnection connection)
           .Append("every test VI's path relative to its OWN location\\2C so the suite moves with the ")
           .Append("folder\\2C and runs them through Caraya's Run Tests.vi (Array Path instance) with ")
           .Append("Interactive FALSE - a TRUE there opens a modal report dialog\\2C which stops ")
-          .Append("LabVIEW's gRPC service until a human dismisses it.\\0A\\0ARead the JUnit report ")
+          .Append("every scripted call until a human dismisses it.\\0A\\0ARead the JUnit report ")
           .AppendLine("named by 'Report Path used'\\2C not 'error out'\\3A the error cluster carries " +
                       "the FIRST failed assertion only.\">");
 
@@ -3777,7 +3674,7 @@ internal sealed class TestTools(LvaiConnection connection)
     /// diagrams the later layout made 876 x 509 and 1080 x 264. Adds nothing when nothing was
     /// measured to begin with (measureDiagram: false) or no later step laid the diagram out.
     /// </summary>
-    internal static async Task AddFinalDiagramSizeAsync(LvaiConnection connection, JsonArray steps,
+    internal static async Task AddFinalDiagramSizeAsync(JsonArray steps,
                                                        string viPath, int timeoutSeconds,
                                                        CancellationToken ct)
     {
@@ -3787,7 +3684,7 @@ internal sealed class TestTools(LvaiConnection connection)
         var laidOutLater = list.Skip(generate + 1)
             .Any(s => (s["answer"] as JsonObject)?["cleanUpDiagram"] is JsonObject);
         if (!laidOutLater) return;
-        var size = await new BulkTools(connection).DiagramSizeStepAsync(null, viPath, timeoutSeconds, ct);
+        var size = await new BulkTools().DiagramSizeStepAsync(null, viPath, timeoutSeconds, ct);
         steps.Add(new JsonObject
         {
             ["step"] = "diagramSize",

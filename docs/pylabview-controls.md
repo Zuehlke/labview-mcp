@@ -216,6 +216,8 @@ LabVIEWMCP --pylv-extract "C:\path\My.ctl" --out "C:\out"      # structure, no L
 
 The kind itself needs LabVIEW: generate `scripts\lvctl_kind.xml` with `lvai_convert_aixml_to_vi`,
 then run it with `lvai_run_vi_and_read_values` passing `{"VI Path": "C:\path\My.ctl"}`. It returns
-`kind` plus the error cluster, and needs the lvai gRPC service - so Nigel has to be open.
+`kind` plus the error cluster, and needs a running LabVIEW, reached over ActiveX. (Until
+2026-12-21 this said it needed the lvai gRPC service and Nigel open; that service was removed.)
+`lvai_describe_ctl` and `lvai_set_ctl_kind` read and change the kind in the file.
 
 The corpus aggregates come from `experiments/pylabview/survey_controls.py`, which prints counts only.

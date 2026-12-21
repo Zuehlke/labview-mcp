@@ -49,7 +49,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
     private async Task<(XDocument Fp, string Bd)> Heaps(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var main = answer["mainXml"]!.GetValue<string>();
         var b = Path.Combine(dir, Path.GetFileNameWithoutExtension(main));
         return (XDocument.Load(b + "_FPHb.xml"), await File.ReadAllTextAsync(b + "_BDHb.xml"));
@@ -84,7 +84,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
         var vi = Copy("replace-look", fixture);
         var version = SaveVersions.Of(vi);
         var (_, bdBefore) = await Heaps(vi);
-        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
+        var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(
             vi, replacementsJson: $"[{{\"control\":\"{control}\",\"look\":\"{look}\"}}]"))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal("file", answer["route"]!.GetValue<string>());
@@ -105,7 +105,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("replace-primitive", "Prim File 20.vi");
         Assert.Equal("20.0", SaveVersions.Of(vi));
-        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
+        var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(
             vi, replacementsJson: """[{"control":"a","look":"Slide Switch"},{"control":"gate","look":"Square LED"}]"""))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal(2, answer["looks"]!.AsArray().Count(e => e!["replaced"]!.GetValue<bool>()));
@@ -123,7 +123,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("replace-primitive", "Prim File 20.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
+        var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(
             vi, replacementsJson: $"[{{\"control\":\"{control}\",\"look\":\"{look}\"}}]", route: "file"))!;
         Assert.False(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         Assert.Equal(reason, answer["looks"]![0]!["refused"]!.GetValue<string>());
@@ -138,7 +138,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Copy("replace-look", "Base Bool.vi");
         var before = await File.ReadAllBytesAsync(vi);
-        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
+        var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(
             vi, replacementsJson: """[{"control":"Lamp","look":"Round LED"}]"""))!;
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
         var entry = answer["looks"]!.AsArray().Single()!;
@@ -190,7 +190,7 @@ public sealed class ReplaceLookFileRouteTests : IDisposable
     public async Task An_unknown_route_is_refused()
     {
         var vi = Copy("replace-primitive", "Prim File 20.vi");
-        var answer = JsonNode.Parse(await new ControlLookTools(null!).ReplaceControlsAsync(
+        var answer = JsonNode.Parse(await new ControlLookTools().ReplaceControlsAsync(
             vi, controlStyle: "fuse", route: "vi server"))!;
         Assert.Equal("badArguments", answer["errorKind"]?.GetValue<string>());
     }

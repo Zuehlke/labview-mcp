@@ -133,10 +133,9 @@ orchestrator's project open only by passing a scratch `.lvproj` that LabVIEW had
 `lvai_generate_method_test` and `lvai_generate_caraya_test_runner` closes no project and lists
 nothing: every `projectEntry` comes back `deferred` with the VIs and the `lvai_add_vis_to_project`
 call to make once the build is done, and the closing message says so instead of "THE PROJECT IS
-LEFT CLOSED". On grpc the direct route still OPENS the subject through its project (that is what
-makes it resolvable) and now leaves it loaded; the grpc placeholder route is refused before anything
-is written, because its pylabview retarget closes the active project. Tests:
-`LeaveProjectOpenTests`.
+LEFT CLOSED". (On grpc, removed 2026-12-21, the direct route opened the subject through its
+project and left it loaded, and the placeholder route was refused before anything was written.)
+Tests: `LeaveProjectOpenTests`.
 
 ## 1. The blocker: a generated test cannot call its subject statically *by AIXML alone*
 
@@ -285,17 +284,18 @@ of the real subject in a scratch folder: two cases (Count 5 gives 5 and 10, Coun
 answered `ok: true`, `route: direct`, a subject Call of `inputs="Count:4203.value,error in:"` - byte
 for byte the hand-fixed one - `execState 1` over ActiveX, and a generated runner reported 4 tests, 0
 failures. The refusal arm, a case naming `Stop`, answered `failedAtStep: cases` with nothing written
-and `refusal.notOnPane: ["Stop"]`. A grpc run of the tool itself is still owed; its authoring code is
-the same, and `PaneOnlyCallTests` pins the authored Call to the hand-fixed one that ran on grpc.
+and `refusal.notOnPane: ["Stop"]`. `PaneOnlyCallTests` pins the authored Call to the hand-fixed one
+that ran on grpc (a grpc run of the tool itself was never made before that route was removed on
+2026-12-21).
 
 **AND ON PYLABVIEW THE TEST GENERATORS CLOSED SOMEBODY ELSE'S PROJECT** - found preparing that run.
-The direct routes end by closing "the active project", which on grpc is the one they opened. On
-pylabview they open nothing (the composer finds its targets by file), so the same close, over ActiveX,
+The direct routes end by closing "the active project", which on grpc (removed 2026-12-21) was the
+one they opened. On pylabview they open nothing (the composer finds its targets by file), so the same close, over ActiveX,
 closed whatever LabVIEW had active. On the acceptance run that was another agent's
 `Sensor-loadcheck.lvproj`. Since then the listing step and every failure-path close of
 `lvai_generate_test`, `lvai_generate_class_test` and `lvai_generate_method_test` close the active
-project on pylabview ONLY when it is the project the test is listed in; otherwise the step says
-`closeSkipped` with the active path, and the listing is a file edit. grpc is unchanged.
+project ONLY when it is the project the test is listed in; otherwise the step says
+`closeSkipped` with the active path, and the listing is a file edit.
 
 **One more thing the acceptance run found, not fixed here:** the pylabview reader takes a VI's
 `_name` from the name stored INSIDE the file (`LVSR`), not from its file name - so a VI copied or
@@ -708,8 +708,8 @@ link and the diagram will not compile. Neither mentions the pane.
 ## 3b. VI Server invocation
 
 Since a static Call is impossible, the test opens a reference to the subject and drives it. All of
-this is ordinary AIXML — the shapes were copied from the shipped helper
-`scripts/lvai_run_and_read.xml`:
+this is ordinary AIXML — the shapes were copied from the helper `scripts/lvai_run_and_read.xml`
+(deleted 2026-12-21; the run goes over ActiveX now, with no helper):
 
 ```
 String To Path -> Open VI Reference
@@ -781,7 +781,7 @@ suite ran 3 tests, 1 failure: exactly the negative control, named by its label.
 `Caraya.lvlib:Run Tests.vi` / instance `Run Test (Scalar Path)` takes the test as a **path** and
 loads it dynamically, so the harness VI needs no static link either — `Error 53` never arises at
 this level. Wire `Interactive (T)` to **false**: true opens a modal report dialog, and a modal
-dialog stops LabVIEW's whole gRPC service until a human dismisses it.
+dialog stops every scripted call until a human dismisses it.
 
 **The report format is chosen by the file extension of `Report Path`, and `.txt` writes nothing.**
 `AutoSelect Test Report.vi` switches on the lowercased extension with cases `""`, `"xml"` and

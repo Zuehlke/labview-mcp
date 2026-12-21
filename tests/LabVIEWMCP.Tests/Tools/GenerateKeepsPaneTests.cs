@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -24,13 +23,12 @@ public sealed class GenerateKeepsPaneTests
         """;
 
     private static async Task<(JsonObject Answer, int? Pattern)> GenerateAsync(
-        LvaiTestServer server, string vi, string aixml, int? panePattern = null)
+        TempTree tree, string vi, string aixml, int? panePattern = null)
     {
-        var xml = server.TempPath("in.xml");
-        await File.WriteAllTextAsync(xml, aixml);
-        var tools = new BulkTools(server.Connection);
+        var xml = tree.Write("in.xml", aixml);
+        var tools = new BulkTools();
         var answer = Res.Obj(await tools.GenerateViAsync(xml, vi, panePattern: panePattern,
-            measureDiagram: false, backend: AixmlBackend.PyLabview));
+            measureDiagram: false));
         Assert.True(File.Exists(vi), answer.ToJsonString());
         return (answer, (await PaneTools.MeasureWithPylabviewAsync(vi, 60, default)).Pattern);
     }
@@ -39,15 +37,15 @@ public sealed class GenerateKeepsPaneTests
     public async Task A_regenerated_VI_keeps_its_pattern_and_a_new_one_does_not_claim_to()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = server.TempPath("Pass Through.vi");
+        using var tree = new TempTree("keeps-pane");
+        var vi = tree.PathOf("Pass Through.vi");
 
-        var (first, pattern) = await GenerateAsync(server, vi, PassThrough(), 4815);
+        var (first, pattern) = await GenerateAsync(tree, vi, PassThrough(), 4815);
         Assert.Equal(4815, pattern);
         Assert.False(first.ContainsKey("panePatternKept"));
         Assert.False(first.ContainsKey("panePatternChanged"));
 
-        var (again, kept) = await GenerateAsync(server, vi, PassThrough());
+        var (again, kept) = await GenerateAsync(tree, vi, PassThrough());
         Assert.Equal(4815, kept);
         Assert.Equal(4815, again["panePatternKept"]!.GetValue<int>());
         Assert.Equal(0, again["paneViolations"]!.GetValue<int>());
@@ -60,14 +58,14 @@ public sealed class GenerateKeepsPaneTests
     public async Task A_pattern_that_changes_all_the_same_is_reported_with_its_callers(int? asked, int x)
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = server.TempPath("Pass Through.vi");
-        await GenerateAsync(server, vi, PassThrough(), 4815);
+        using var tree = new TempTree("keeps-pane");
+        var vi = tree.PathOf("Pass Through.vi");
+        await GenerateAsync(tree, vi, PassThrough(), 4815);
         // link info names a callee as a length byte and the name: all the byte search reads
         var caller = Path.Combine(Path.GetDirectoryName(vi)!, "Use Pass Through.vi");
         await File.WriteAllTextAsync(caller, "xx" + (char)Path.GetFileName(vi).Length + Path.GetFileName(vi));
 
-        var (answer, _) = await GenerateAsync(server, vi, PassThrough(x), asked);
+        var (answer, _) = await GenerateAsync(tree, vi, PassThrough(x), asked);
 
         var changed = answer["panePatternChanged"]!.AsObject();
         Assert.Equal(4815, changed["from"]!.GetValue<int>());
@@ -82,14 +80,14 @@ public sealed class GenerateKeepsPaneTests
     public async Task An_existing_VI_is_not_told_to_re_index_its_terminals()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var vi = server.TempPath("Pass Through.vi");
+        using var tree = new TempTree("keeps-pane");
+        var vi = tree.PathOf("Pass Through.vi");
 
-        var (fresh, _) = await GenerateAsync(server, vi, PassThrough(), 4833);
+        var (fresh, _) = await GenerateAsync(tree, vi, PassThrough(), 4833);
         Assert.Equal("connectorPane", fresh["failedAtStep"]!.GetValue<string>());
         Assert.Contains("write them into the AIXML", fresh["note"]!.GetValue<string>());
 
-        var (again, _) = await GenerateAsync(server, vi, PassThrough());
+        var (again, _) = await GenerateAsync(tree, vi, PassThrough());
         Assert.Equal("connectorPane", again["failedAtStep"]!.GetValue<string>());
         Assert.Contains("do NOT write", again["note"]!.GetValue<string>());
         Assert.Contains("BREAKS every caller", again["paneCallers"]!["warning"]!.GetValue<string>());

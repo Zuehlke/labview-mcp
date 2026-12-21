@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LabVIEWMcp.Grpc;
 
 namespace LabVIEWMcp.Infra;
 
@@ -191,11 +190,12 @@ internal sealed record LabViewContext(
     /// <summary>
     /// The context now. Order: the settings file's <c>labviewExe</c> (and <c>labviewPref</c>); one
     /// running LabVIEW; of several, the one whose command line is nearest <paramref name="hintPath"/>
-    /// (lvpm passes the project, and its INI lives in the repository), else the one serving
-    /// <paramref name="connectedPort"/>, else the newest - flagged in <see cref="Notes"/>; with none
+    /// (lvpm passes the project, and its INI lives in the repository), else the newest - flagged in
+    /// <see cref="Notes"/> (the one serving NI's gRPC port came before it until that service was
+    /// removed, 2026-12-21); with none
     /// running, the LabVIEW last seen running (<see cref="Remembered"/>), else the newest installed.
     /// </summary>
-    public static LabViewContext Resolve(string? hintPath = null, int? connectedPort = null)
+    public static LabViewContext Resolve(string? hintPath = null)
     {
         var notes = new List<string>();
         var running = RunningInstances();
@@ -217,7 +217,7 @@ internal sealed record LabViewContext(
 
         if (running.Count > 0)
         {
-            var pick = running.Count == 1 ? running[0] : Choose(running, hintPath, connectedPort, notes);
+            var pick = running.Count == 1 ? running[0] : Choose(running, hintPath, notes);
             Remember(pick.Exe, pick.Pref);
             return Build(pick.Exe, pick.Pref, pick.Pid, "running", notes);
         }
@@ -361,9 +361,8 @@ internal sealed record LabViewContext(
         return list;
     }
 
-    /// <summary>Several LabVIEWs run: the one nearest the hint, else the connected one, else the newest.</summary>
-    internal static Instance Choose(IReadOnlyList<Instance> running, string? hintPath, int? connectedPort,
-                                    List<string> notes)
+    /// <summary>Several LabVIEWs run: the one nearest the hint, else the newest.</summary>
+    internal static Instance Choose(IReadOnlyList<Instance> running, string? hintPath, List<string> notes)
     {
         if (hintPath is not null)
         {
@@ -373,12 +372,6 @@ internal sealed record LabViewContext(
                 notes.Add($"{running.Count} LabVIEWs run; chose pid {scored[0].r.Pid}, whose command line is nearest {hintPath}.");
                 return scored[0].r;
             }
-        }
-        if (connectedPort is { } port && PortDiscovery.PidOwningPort(port) is { } owner &&
-            running.FirstOrDefault(r => r.Pid == owner) is { } connected)
-        {
-            notes.Add($"{running.Count} LabVIEWs run; chose pid {owner}, which serves gRPC port {port}.");
-            return connected;
         }
         var newest = running.OrderByDescending(r => LabViewLocator.TryParseRelease(
             Path.GetFileName(Path.GetDirectoryName(r.Exe) ?? ""), out var y) ? y : 0).ThenBy(r => r.Pid).First();

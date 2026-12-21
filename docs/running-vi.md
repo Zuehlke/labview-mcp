@@ -108,7 +108,7 @@ it once each, having learnt it from `set`. A literal that does not fit the type 
 name (`signalNotConvertible`) before anything is signalled; an enum, path or refnum inside the
 cluster is refused so, as `lvai_set_constant` refuses it. Gives up: one panel read from the file
 (pylabview, no LabVIEW) when a value is a bracket literal. NI's gRPC route of
-`lvai_run_vi_and_read_values` still passes the text (it is being phased out).
+`lvai_run_vi_and_read_values` passed the text; it was removed on 2026-12-21.
 
 ## Rings and enums: driven by item name, an enum read by item name (2026-12-08)
 

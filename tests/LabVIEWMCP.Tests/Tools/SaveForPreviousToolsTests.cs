@@ -40,7 +40,7 @@ public sealed class SaveForPreviousToolsTests : IDisposable
     }
 
     /// <summary>Stands in for LabVIEW's save: the version word 26.0 becomes the target's.</summary>
-    private SaveForPreviousTools Tool(bool reachesTarget = true, string? error = null) => new(null!)
+    private SaveForPreviousTools Tool(bool reachesTarget = true, string? error = null) => new()
     {
         SaveOverride = (path, version, _, _) =>
         {

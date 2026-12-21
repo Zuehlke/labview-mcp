@@ -5,7 +5,6 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -19,7 +18,7 @@ namespace LabVIEWMcp.Tools;
 /// interface here has no call that closes a process or posts input.
 /// </summary>
 [McpServerToolType]
-internal sealed class LabViewStateTools(LvaiConnection connection)
+internal sealed class LabViewStateTools
 {
     private static readonly JsonSerializerOptions Indented = Json.Answer;
 
@@ -28,8 +27,8 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
     [McpServerTool(Name = "lvai_labview_state", ReadOnly = true,
                    Title = "LabVIEW from outside: processes, windows, dialogs, CPU")]
     [Description("""
-        Status: LabVIEW from OUTSIDE - makes NO LabVIEW call, so it answers while the service is
-        blocked, on any backend. Lists LabVIEW processes (pid, start, path, whether this server
+        Status: LabVIEW from OUTSIDE - makes NO LabVIEW call, so it answers while LabVIEW is
+        blocked (a modal dialog, a hung call). Lists LabVIEW processes (pid, start, path, whether this server
         started one), the Nigel processes, the LVAutoSave folder and its file count, every LabVIEW
         window by kind, and one CPU sample.
         `unsaved` = window titles with `*` (labview-mcp scratch VIs marked `labviewMcpScratch`).
@@ -99,7 +98,7 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
             ["hiddenUnrecognised"] = new JsonArray([.. s.HiddenUnrecognised.Select(d => (JsonNode)LabViewState.DescribeDialog(machine, d, false))]),
             ["windows"] = new JsonArray([.. visibleOrFlagged.Select(w => (JsonNode)LabViewState.WindowJson(w))]),
             ["cpu"] = cpu,
-            ["note"] = "No LabVIEW call was made, on either backend. A modified VI with no open window " +
+            ["note"] = "No LabVIEW call was made. A modified VI with no open window " +
                        "does not show here, and nothing measured detects a running VI from outside: " +
                        "lvai_vis_in_memory reads the modification bits.",
         };
@@ -113,50 +112,42 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
         (start window), helper (labview-mcp's own and LVMCP scratch VIs) or other. Only modified,
         unreadable and `other` lines come back; only VIs and controls, never classes or libraries.
         `context` - a VI lives in exactly one instance:
-          main    - LabVIEW's main instance, where a loose VI lives (both backends).
+          main    - LabVIEW's main instance, where a loose VI lives.
           project - the ACTIVE project's instance. With projectPath, another active project is
                     refused by name; none answers noActiveProject. Nothing is opened.
-          addon   - NI's AI add-on's instance, where grpc helpers run; grpc only (pylabview refuses).
-          all     - main, the active project if any, and addon on grpc.
+          addon   - NI's AI add-on's instance: refused, ActiveX reaches the main instance only.
+          all     - main, and the active project if any.
         Each instance answers under `instances` with `onlyServiceAndHelpers`; top-level `modified`
         joins them, tagged by context. A probe run while a project is open may be adopted into it on
-        its next save. On grpc the first call generates a helper, leaving an `LVMCP Validate` VI in
-        memory - call it early in a session. A typedef .ctl or polymorphic VI has no diagram: its
+        its next save. A typedef .ctl or polymorphic VI has no diagram: its
         line reads diagram bits 0, its panel bits and path as any VI's. docs/labview-state.md.
         """)]
     public async Task<string> VisInMemoryAsync(
         [Description("main, project, addon or all (default all). See the description.")] string? context = null,
         [Description("With context project or all: the .lvproj that must be the ACTIVE one. Another active project is refused, nothing is opened.")] string? projectPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per instance")] int timeoutSeconds = 60,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_vis_in_memory", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
             {
                 var asked = (context ?? Contexts.All).Trim().ToLowerInvariant();
                 if (!Contexts.Known.Contains(asked))
                     return Json.Error("badArguments", $"context '{context}' is not one of {string.Join(", ", Contexts.Known)}.",
                         new { context });
-                if (asked == Contexts.Addon && BackendRoute.OnPyLabview)
+                if (asked == Contexts.Addon)
                     return Json.Error("contextNotReachable",
-                        "The add-on's instance is where NI's service runs a helper; on pylabview helpers run " +
-                        "over ActiveX, which reaches LabVIEW's main instance only. Use backend grpc for it.",
-                        new { context = asked });
+                        "Helpers run over ActiveX, which reaches LabVIEW's main instance only, not the " +
+                        "add-on's.", new { context = asked });
 
-                var targets = asked == Contexts.All
-                    ? BackendRoute.OnPyLabview ? [Contexts.Main, Contexts.Project] : new[] { Contexts.Main, Contexts.Project, Contexts.Addon }
-                    : [asked];
+                string[] targets = asked == Contexts.All ? [Contexts.Main, Contexts.Project] : [asked];
 
                 var instances = new JsonArray();
                 var modified = new JsonArray();
-                var generatedAny = false;
                 var allRead = true;
                 var allClean = true;
                 foreach (var target in targets)
                 {
                     var one = await ReadInstanceAsync(target, projectPath, explicitly: asked != Contexts.All,
-                                                      regenerateHelper, timeoutSeconds, ct);
-                    generatedAny |= one["helperGenerated"]?.GetValue<bool>() is true;
+                                                      timeoutSeconds, ct);
                     var state = one["state"]!.GetValue<string>();
                     if (state == "read")
                     {
@@ -183,10 +174,6 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
                     ["onlyServiceAndHelpers"] = allRead && allClean,
                     ["instances"] = instances,
                 };
-                if (generatedAny)
-                    answer["note"] = "A helper was generated by this call; on grpc the validation that comes " +
-                                     "with it leaves an `LVMCP Validate` VI in memory. Generate at the start of " +
-                                     "a session, not right before a close.";
                 return answer.ToJsonString(Indented);
             }));
 
@@ -202,7 +189,7 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
         var readAny = false;
         foreach (var target in new[] { Contexts.Main, Contexts.Project })
         {
-            var one = await ReadInstanceAsync(target, null, explicitly: false, regenerateHelper: false,
+            var one = await ReadInstanceAsync(target, null, explicitly: false,
                 timeoutSeconds, ct, reading =>
                 {
                     foreach (var e in reading.Entries)
@@ -234,7 +221,7 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
     /// `state` is read, noActiveProject, otherProjectActive or notRead.
     /// </summary>
     private async Task<JsonObject> ReadInstanceAsync(string target, string? projectPath, bool explicitly,
-                                                     bool regenerateHelper, int timeoutSeconds, CancellationToken ct,
+                                                     int timeoutSeconds, CancellationToken ct,
                                                      Action<VisInMemoryReading>? onReading = null)
     {
         var file = target == Contexts.Project ? ProjectHelperAixmlFileName : MemoryHelperAixmlFileName;
@@ -242,26 +229,15 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
 
         var scripts = StatusTools.ScriptsDirectory();
         var aixml = scripts is null ? null : Path.Combine(scripts, file);
-        var helperVi = Path.Combine(AixmlBackend.HelperFolder(), Path.ChangeExtension(file, ".vi"));
         if (aixml is null || !File.Exists(aixml))
             return NotRead(result, $"{file} was not found beside the exe (scriptsDirectory).");
 
-        var (builtVi, failure, generated) = await BackendRoute.HelperAsync(aixml, helperVi, regenerateHelper,
-            () => BackendRoute.ConvertAsync(connection, aixml, helperVi, timeoutSeconds, ct),
-            timeoutSeconds, ct);
+        var builtVi = await BackendRoute.HelperAsync(aixml, Path.ChangeExtension(file, ".vi"), timeoutSeconds, ct);
         result["helperViPath"] = builtVi;
-        result["helperGenerated"] = generated;
-        if (failure is not null) return NotRead(result, failure);
 
-        // MAIN ON GRPC: the NI-built helper, run over ActiveX - a helper run through NI's service
-        // runs in the add-on's instance, and ActiveX is the way into the main one.
-        var overCom = target == Contexts.Main && !BackendRoute.OnPyLabview;
-        var run = overCom
-            ? await RunTools.RunOverComAsync(builtVi, null, 0, null, 0, timeoutSeconds, ct)
-            : await new RunTools(connection).RunViAndReadValuesAsync(
-                builtVi, inputsJson: null, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
-        result["via"] = overCom || BackendRoute.OnPyLabview ? "ActiveX" : "NI's service";
+        var run = await new RunTools().RunViAndReadValuesAsync(
+            builtVi, inputsJson: null, timeoutSeconds, ct: ct);
+        result["via"] = "ActiveX";
 
         JsonObject? values = null;
         try { values = (JsonNode.Parse(run) as JsonObject)?["values"] as JsonObject; }
@@ -295,11 +271,13 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
         }
 
         var lines = GraftTools.StringArray(values, "lines");
-        // Both helper folders: a VI from either cache is ours, whichever backend left it in memory.
-        string[] helperFolders = [Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "helpers"), ComposedHelpers.Root];
+        // The composed-helper cache: a VI from it is ours. NI's route kept its own folder
+        // (%TEMP%\LabVIEWMCP\helpers) until its removal on 2026-12-21; nothing writes there now.
         var helperNames = VisInMemory.HelperNames(
             Directory.EnumerateFiles(scripts!, "*.xml"),
-            helperFolders.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*.vi", SearchOption.AllDirectories)));
+            Directory.Exists(ComposedHelpers.Root)
+                ? Directory.EnumerateFiles(ComposedHelpers.Root, "*.vi", SearchOption.AllDirectories)
+                : []);
         // The running LabVIEW's own folder: what lies under it is the installation, not the user's.
         var installationRoot = LabViewState.Take(Win32LabViewMachine.Instance).Single?.Path is { } exe
             ? Path.GetDirectoryName(exe) : null;
@@ -322,7 +300,7 @@ internal sealed class LabViewStateTools(LvaiConnection connection)
     {
         Contexts.Main => "LabVIEW's main application instance - VIs opened loose",
         Contexts.Project => "the active project's application instance - the project's VIs",
-        _ => "NI's AI add-on's application instance - where NI's service runs a helper",
+        _ => "NI's AI add-on's application instance",
     };
 
     /// <summary>The code of the helper's `error out`, or null when it was not read.</summary>

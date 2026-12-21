@@ -2,9 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -32,7 +30,7 @@ namespace LabVIEWMcp.Tools;
 /// producing something subtly unwired.
 /// </summary>
 [McpServerToolType]
-internal sealed class ActorFrameworkTools(LvaiConnection connection)
+internal sealed class ActorFrameworkTools
 {
     private const string HelperAixmlFileName = "lvai_create_message_class.xml";
 
@@ -98,11 +96,9 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
         [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_create_message_class", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(actorClassPath))
                 throw new FileNotFoundException($"No .lvclass at '{actorClassPath}'.",
@@ -223,7 +219,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                 ? Path.Combine(scripts, HelperAixmlFileName) : null)
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -234,11 +230,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                 Directory.CreateDirectory(folder);
 
             var steps = new JsonArray();
-            var (builtVi, failure, helperGenerated) = await BackendRoute.HelperAsync(aixml, helperVi,
-                regenerateHelper, () => GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct),
-                timeoutSeconds, ct);
-            if (failure is not null) return failure;
-            helperVi = builtVi;
+            helperVi = await BackendRoute.HelperAsync(aixml, helperVi, timeoutSeconds, ct);
 
             // WAS THE PROJECT ALREADY ACTIVE? Only then is it opened again after the entry is
             // written. An AF build (request of 2026-11-28, point 1) found the project left open
@@ -247,8 +239,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
             var wasActive = false;
             if (projectPath is { Length: > 0 })
             {
-                var (activeBefore, _, activePathBefore) = await new ActionTools(connection)
-                    .ProjectIsActiveAsync(timeoutSeconds, ct, BackendRoute.Current);
+                var (activeBefore, _, activePathBefore) = await new ActionTools()
+                    .ProjectIsActiveAsync(timeoutSeconds, ct);
                 wasActive = activeBefore == true && activePathBefore is { Length: > 0 }
                             && string.Equals(Path.GetFullPath(activePathBefore), Path.GetFullPath(projectPath),
                                              StringComparison.OrdinalIgnoreCase);
@@ -257,9 +249,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
 
             if (projectPath is { Length: > 0 })
             {
-                var opened = await new ActionTools(connection).OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                var opened = await new ActionTools().OpenFileAsync(
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
                 if ((Read(opened) as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is false)
@@ -284,9 +275,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                 ["actor method name"] = methodBase,
             };
 
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            var answer = await new RunTools().RunViAndReadValuesAsync(
+                helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
 
             steps.Add(new JsonObject { ["step"] = "messageMaker", ["answer"] = Read(answer) });
             if (BackendRoute.RunRefusal(answer) is { } refusal)
@@ -309,7 +299,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                         ["classPath"] = newClassPath,
                         ["helperViPath"] = helperVi,
                         ["helperAixmlPath"] = Path.GetFullPath(aixml),
-                        ["helperGenerated"] = helperGenerated,
+                        ["helperGenerated"] = false,
                         ["steps"] = steps,
                         ["note"] = "The Message Maker stopped at this step. Nothing later ran, so " +
                             "the class on disk is half-built - delete its folder with the project " +
@@ -386,16 +376,16 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                 compiled = new JsonObject { ["found"] = new JsonArray([.. carrying.Select(p => (JsonNode)p)]) };
                 if (carrying.Count > 0)
                 {
-                    var closed = await new CloseTools(connection).CloseActiveProjectAsync(
+                    var closed = await new CloseTools().CloseActiveProjectAsync(
                         projectPath: projectPath is { Length: > 0 } ? Path.GetFullPath(projectPath) : null,
-                        timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+                        timeoutSeconds: timeoutSeconds, ct: ct);
                     steps.Add(new JsonObject { ["step"] = "closeProjectForStrip", ["answer"] = Read(closed) });
                     closedForStrip = (Read(closed) as JsonObject)?["projectSweep"]?["projectPath"]?.GetValue<string>();
                     var stripped = new JsonArray();
                     var left = new JsonArray();
                     foreach (var vi in carrying)
                     {
-                        var strip = await new DiagramCleanup(connection).StripCompiledAsync(vi, timeoutSeconds, ct);
+                        var strip = await new DiagramCleanup().StripCompiledAsync(vi, timeoutSeconds, ct);
                         steps.Add(new JsonObject { ["step"] = "stripCompiled", ["vi"] = vi, ["answer"] = strip });
                         (BulkTools.ContainsCompiledCode(vi) ? left : stripped).Add(vi);
                     }
@@ -416,7 +406,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
             JsonObject? execState = null;
             if (verified)
             {
-                var headless = new DqmhHeadless(connection);
+                var headless = new DqmhHeadless();
                 var doState = await headless.ExecStateAsync(doPath, timeoutSeconds, ct);
                 int? sendState = sendPath is { Length: > 0 }
                     ? await headless.ExecStateAsync(sendPath, timeoutSeconds, ct) : null;
@@ -441,7 +431,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                 ["parentClassPath"] = parent,
                 ["helperViPath"] = helperVi,
                 ["helperAixmlPath"] = Path.GetFullPath(aixml),
-                ["helperGenerated"] = helperGenerated,
+                ["helperGenerated"] = false,
                 ["verify"] = File.Exists(newClassPath) ? verify : null,
                 ["steps"] = steps,
                 ["note"] = verified
@@ -472,8 +462,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                                                       JsonArray steps, int timeoutSeconds, CancellationToken ct,
                                                       bool reopen = true)
     {
-        var actions = new ActionTools(connection);
-        var (active, _, activePath) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct, BackendRoute.Current);
+        var actions = new ActionTools();
+        var (active, _, activePath) = await actions.ProjectIsActiveAsync(timeoutSeconds, ct);
         var target = projectPath is { Length: > 0 } ? Path.GetFullPath(projectPath)
             : active == true ? activePath : null;
         if (target is not { Length: > 0 } || !File.Exists(target))
@@ -495,8 +485,8 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                     ["note"] = "NOT LISTED: the project was not closed for the entry, because " + parallel +
                                " List the class with lvai_add_vis_to_project once the agents are done.",
                 };
-            var closed = await new CloseTools(connection).CloseActiveProjectAsync(
-                projectPath: target, timeoutSeconds: timeoutSeconds, ct: ct, backend: BackendRoute.Current);
+            var closed = await new CloseTools().CloseActiveProjectAsync(
+                projectPath: target, timeoutSeconds: timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "closeProjectForEntry", ["answer"] = Read(closed) });
             if (!ClassTools.ScratchCloseSucceeded(closed))
                 return new JsonObject
@@ -514,8 +504,7 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
                                          "as it was; open it with lvai_open_file when you need it";
         if (held && reopen)
         {
-            var reopened = await actions.OpenFileAsync(viPath: null, viName: null, projectPath: target,
-                projectName: Path.GetFileName(target), checkActive: true, timeoutSeconds, ct: ct);
+            var reopened = await actions.OpenFileAsync(viPath: null, projectPath: target, checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "reopenProject", ["answer"] = Read(reopened) });
             entry["projectReopened"] = (Read(reopened) as JsonObject)?["projectBecameActive"]?.DeepClone();
         }
@@ -586,33 +575,6 @@ internal sealed class ActorFrameworkTools(LvaiConnection connection)
         try { info = LvClass.Read(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException
                                       or InvalidOperationException) { info = null; }
-    }
-
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new { helperViPath = helperVi, errorCode = generation.ErrorCode });
     }
 
     private static JsonNode? Read(string answer)

@@ -1,10 +1,15 @@
 # AIXML — LabVIEW's textual block-diagram format
 
-Working reference for reading and **generating** LabVIEW code through the `lvai.LVAI`
-gRPC interface. Everything here was derived empirically from a corpus of 13 exports of
-shipping LabVIEW example VIs (LabVIEW 2026), plus round-trip validation of each. NI
-publishes no schema — there is no XSD anywhere in the addon — so treat this as observed
-behaviour, not documented contract, and re-derive it after a LabVIEW upgrade.
+Working reference for reading and **generating** LabVIEW code as AIXML. Every AIXML call of this
+server runs on our pylabview composer and reader (`scripts/aixml-pylabview`); what needs a running
+LabVIEW goes over ActiveX. NI's `lvai.LVAI` gRPC service and its converter were removed from the
+server on 2026-12-21 (`docs/grpc-removal-plan.md`): where this document still names NI's converter,
+`ValidateAIXML`/`ConvertAIXMLToVI` or "grpc", it records HISTORY - how a rule was found, or why the
+format looks as it does - and the rule that follows it is the one in force. Everything here was
+first derived empirically from a corpus of 13 exports of shipping LabVIEW example VIs (LabVIEW
+2026), plus round-trip validation of each. NI publishes no schema — there is no XSD anywhere in
+the addon — so treat this as observed behaviour, not documented contract, and re-derive it after
+a LabVIEW upgrade.
 
 Names of concrete projects, libraries and products are deliberately excluded; all examples
 below use neutral placeholders.
@@ -140,9 +145,10 @@ layout: `conIdx=` contains the characters `x=`.
 ```
 
 - Root element is `VI`. No XML declaration, no namespace.
-- **`description` on `VI` is mandatory**, even when it is the only attribute besides `_name`.
-  Omitting it fails validation, not generation: `lvai_validate_aixml` answers `errorCode 1` with
-  `Error -2628 … missing required attribute 'description'`. It may be any non-empty string. So
+- **Write `description` on `VI` always**, even when it is the only attribute besides `_name`: it
+  becomes the VI's documentation. NI's converter (removed 2026-12-21) refused a document without
+  it - `errorCode 1`, `Error -2628 … missing required attribute 'description'`. It may be any
+  non-empty string. So
   the smallest legal document — and the way to generate an **empty** VI — is a single
   self-closing element with no children:
   ```xml
@@ -180,15 +186,16 @@ layout: `conIdx=` contains the characters `x=`.
   no instance of `[false,0,""]` anywhere. (An earlier revision of this line claimed the `""`
   form; it was written from memory rather than from an export, and `""` would give a `source`
   containing two literal quote characters — §6 takes a string element in a `value` literally.)
-  Omitting `value` fails validation, which is cheap; the expensive part is the *case* of what you
-  put in it. A boolean literal must be exactly lowercase `true`/`false`: `TRUE` generates without
-  complaint and runs as **false** (§11). (On the pylabview backend `TRUE` is true, a quoted array
-  item is taken verbatim without its quotes, and a literal that does not fit its type - wrong
-  nesting, an unknown boolean, too many cluster items - is refused by name rather than composed
-  as a default: `docs/aixml-backends.md`, "Compound literals", 2026-11-05. A string item keeps
-  its spaces there, as in a run's input: `[ Close? ,1]` is `" Close? "` - write `[a,b]`, not
-  `[a, b]`, for strings. Until 2026-11-29 the composer trimmed them, a field report's
-  `" Close? "` became `"Close?"`.)
+  Omitting `value` is an error of `lvai_check_aixml` (`indicatorWithoutValue`, repaired by
+  `lvai_generate_vi`), which is cheap; the expensive part is the *case* of what you put in it.
+  Write a boolean literal lowercase, `true`/`false`. The composer takes `TRUE` as true, a quoted
+  array item verbatim without its quotes, and refuses BY NAME a literal that does not fit its
+  type - wrong nesting, an unknown boolean, too many cluster items - rather than composing a
+  default: `docs/aixml-backends.md`, "Compound literals", 2026-11-05. A string item keeps its
+  spaces, as in a run's input: `[ Close? ,1]` is `" Close? "` - write `[a,b]`, not `[a, b]`, for
+  strings. Until 2026-11-29 the composer trimmed them, a field report's `" Close? "` became
+  `"Close?"`. (History: NI's converter, removed 2026-12-21, generated `TRUE` without complaint and
+  ran it as **false**, §11, and refused a missing `value` as `Error -2628`.)
 - **`inputs` is required on an `Indicator` too**, even an unwired one, where it reads
   `inputs="value:"` — the empty-net form used for any unwired terminal (§8).
 
@@ -482,7 +489,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; on pylabview also `visible`, `disabled`, `caption`, `captionVisible`, `format` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `format`, `look` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -506,15 +513,15 @@ Enumerated values observed:
 - `Tunnel.mode`: `index` (auto-indexing on a loop border); absent means plain tunnel
 - `Tunnel.cond`: `true` seen on an event-structure border tunnel
 - `Control.style`: `latched` (mechanical action of a boolean, NI's spelling of Latch When Pressed);
-  on pylabview all six actions by name - see "Mechanical action and window behavior" in §9
+  all six actions by name - see "Mechanical action and window behavior" in §9
 - `Control.visible` / `Indicator.visible`: `false` hides it (absent or `true`: visible);
   `disabled`: `true` Disabled, `grayed` Disabled and Grayed Out (absent or `false`: enabled) -
-  pylabview only, see "Visible and disabled" in §9
+  see "Visible and disabled" in §9
 - `Control.caption` / `Indicator.caption`: a SHOWN caption with this text, the label hidden;
   with `captionVisible="false"` a hidden caption with its own text, the label as it is - text
-  escaped like `description`, never empty; pylabview only, see "Caption" in §9
+  escaped like `description`, never empty; see "Caption" in §9
 - `Control.format` / `Indicator.format`: a numeric's display format string (`%.2f`, `%x`,
-  `%.2p`, `%.1f VA`) - text escaped like `description`, a `<` as `&lt;`; pylabview only, see
+  `%.2p`, `%.1f VA`) - text escaped like `description`, a `<` as `&lt;`; see
   "Display format" in §9
 - `Condition.value`: `stop` for **Stop if True**; ABSENT for **Continue if True**. Measured
   2026-10-15: NI's exports carry 428 `value="stop"` and a handful with no `value`, and every
@@ -576,12 +583,12 @@ fixed{+/-,16,8} | fixed{+,10,4}   FIXED POINT: sign (+/- or +), word length, int
 fixed{+/-,16,8,ov}   the same WITH overflow status (pylabview)
 double{m} | double{m^-3 kg} | double{Cdeg}   a number with a PHYSICAL UNIT: SI base units (rad, sr, s, m, kg, A, mol, cd; Cdeg = the temperature base), exponent after ^, space between; value in base units (pylabview)
 tag{14}                                        IO name control (a DAQmx physical channel)
-map{string.Name,variant.Value}                 MAP: key type, value type (pylabview only)
-set{string}                                    SET: element type (pylabview only)
+map{string.Name,variant.Value}                 MAP: key type, value type
+set{string}                                    SET: element type
 {LV.VI} | {LV.Control} | {LV.String}           VI/control class references
 ```
 
-**Maps compose on the pylabview backend since 2026-11-19 (issue #140)**: a map control,
+**Maps compose since 2026-11-19 (issue #140)**: a map control,
 indicator or EMPTY constant (`value=""`), a map inside a cluster, map wires, `Insert Into Map` /
 `Look In Map`, and a subVI whose pane carries a map. A map literal WITH entries is refused - fill
 it on the diagram. Sets compose the same way since the same day: a set control, indicator or EMPTY
@@ -622,9 +629,9 @@ rather than a wrong type spelling.
 **An earlier revision of this section, written the same day, drew the wrong conclusion from that
 error.** It reported the rejection correctly and then declared that a 2D array "cannot be
 declared at all", advising two parallel 1D arrays as the workaround. That advice was unnecessary:
-only the *nested spelling* is refused. `scripts\lvai_run_and_read.xml` still takes its input names
-and values as two 1D lists — built under the wrong belief, harmless, and left alone because it
-works.
+only the *nested spelling* is refused. `scripts\lvai_run_and_read.xml` (deleted 2026-12-21; the
+run goes over ActiveX now, with no helper) took its input names and values as two 1D
+lists — built under the wrong belief, harmless, and left alone because it worked.
 
 A trailing `.Name` after a closing brace names the *instance*, not the type — a cluster
 field holding a queue reference reads
@@ -830,12 +837,11 @@ loop or frame, every time, on both backends. So a comment ABOUT a loop or a case
 iteration does, why this frame exists - belongs here, and a `FreeLabel` keeps the statements
 about the diagram as a whole.
 
-The two backends differ in one way that matters. LabVIEW draws the label as wide as the
-structure's content and wraps the text inside it without growing the box, so NI's converter -
-which keeps the structure at its own size - CLIPS a label longer than the structure is wide
-(`forLoop frame 0 note` came out as `forLoop frame 0`). The pylabview composer widens the
-structure to the longest line (up to 600 px) and makes the box as tall as the wrapped text. On
-`grpc`, keep a label shorter than the structure.
+LabVIEW draws the label as wide as the structure's content and wraps the text inside it without
+growing the box, so the composer widens the structure to the longest line (up to 600 px) and
+makes the box as tall as the wrapped text. (History: NI's converter, removed 2026-12-21, kept the
+structure at its own size and CLIPPED a longer label - `forLoop frame 0 note` came out as
+`forLoop frame 0`.)
 
 LabVIEW draws a While Loop's label grey with white bold text and every other one pale yellow;
 on a frame under a selector (Case, Disable, Event) the text sits below the selector.
@@ -1198,15 +1204,15 @@ such a structure at least its label + 28 wide (`docs/diagram-layout.md` 8u). Tes
 
 ### Event Structure
 
-**On pylabview (the default) an Event Structure IS authored and composed**: control events, user
-events, ` Panel Close? `, ` Timeout ` with a wired `timeoutin`. For a BARE one - wait once for
-one event or a timeout, no loop - copy `scripts/aixml-skeletons/event-timeout.xml`; it was
-generated and run (2026-12-14). Wire `timeoutin` whenever there is a ` Timeout ` frame: unwired
-the timeout is -1, the frame never fires and the VI waits for ever. The warning below is NI's
-gRPC converter's; until 2026-12-14 it opened this section unqualified, and a prompt for "a bare
-event structure, nothing extra" sent agents on long detours (a user's report).
+**An Event Structure IS authored and composed**: control events, user events, ` Panel Close? `,
+` Timeout ` with a wired `timeoutin`. For a BARE one - wait once for one event or a timeout, no
+loop - copy `scripts/aixml-skeletons/event-timeout.xml`; it was generated and run (2026-12-14).
+Wire `timeoutin` whenever there is a ` Timeout ` frame: unwired the timeout is -1, the frame
+never fires and the VI waits for ever. The note below is HISTORY, NI's converter's (removed
+2026-12-21); until 2026-12-14 it opened this section unqualified, and a prompt for "a bare event
+structure, nothing extra" sent agents on long detours (a user's report).
 
-> **On grpc only: reading only — and it fails *silently*.** NI lists `Event Structure` (and `Timed Loop`)
+> **History - NI's converter only: reading only, and it failed *silently*.** NI lists `Event Structure` (and `Timed Loop`)
 > among the node families the generator does not support (§9). Exports are complete and the
 > syntax below is accurate, but authoring one does not produce an error. Measured:
 >
@@ -1240,7 +1246,7 @@ trailing spaces as part of the string**. Three distinct forms occur:
 |---|---|
 | `&quot;<Control>&quot;\3A Value Change` | static front-panel control event |
 | `&lt;<RegRef>.<Field>&gt;\3A User Event` | **dynamic** user event from a registration refnum |
-| `Panel Close?` | filter event — no control, no payload reference; with an `Event Filter Node` (`Discard?`). **pylabview backend only**: NI's converter refuses the frame (`One or more event cases have no events defined`, 2026-11-20). Skeleton: `scripts/aixml-skeletons/panel-close-event.xml` |
+| `Panel Close?` | filter event — no control, no payload reference; with an `Event Filter Node` (`Discard?`). Composed by our composer; NI's converter (removed 2026-12-21) refused the frame (`One or more event cases have no events defined`, 2026-11-20). Skeleton: `scripts/aixml-skeletons/panel-close-event.xml` |
 
 The dynamic form is the one that is easy to miss: the angle brackets are XML-escaped, the
 name inside is `<registration terminal>.<cluster field>`, and the trailing text is literally
@@ -1249,14 +1255,14 @@ name inside is `<registration terminal>.<cluster field>`, and the trailing text 
 `Event Data Node` exposes event fields (`NewVal`, `Source`, `code`, …) via `fields`; expect
 one per frame. Filter events additionally use an `Event Filter Node`.
 
-**The TIMEOUT terminal: `timeoutin="<net>"` - pylabview backend only** (2026-11-19). NI's format
+**The TIMEOUT terminal: `timeoutin="<net>"` - our extension** (2026-11-19). NI's format
 has no attribute for the structure's timeout terminal (154 of 154 Event Structures in NI's
 exports carry none, and NI's exporter drops the wire). Our composer takes `timeoutin`, spelled
 like a Case Structure's `selectin`: one bare net name, read on the structure's OWN diagram - from
 inside a loop, through a loop tunnel. The pylabview reader writes it back on export. Measured by
 running it: a 50 ms timeout handled three times in 186 ms, 100 ms ten times in 1087 ms; unwired,
-the timeout stays -1 and a Timeout frame never fires. On grpc the attribute costs the whole
-document (`Error -2628`, closed schema) - `lvai_check_aixml` warns `eventTimeoutPylabviewOnly`.
+the timeout stays -1 and a Timeout frame never fires. (History: NI's converter, removed
+2026-12-21, refused the whole document for the attribute - `Error -2628`, closed schema.)
 
 ```xml
 <Structure _name="Event Structure" timeoutin="4211.value" uid="4220" uid_parent="4210">
@@ -1267,7 +1273,7 @@ document (`Error -2628`, closed schema) - `lvai_check_aixml` warns `eventTimeout
 ```
 
 Until 2026-11-19 this section said nothing and the rest of these documents said the terminal
-"does not exist in the format"; that stays true of NI's format and of the grpc backend.
+"does not exist in the format"; that stays true of NI's own format.
 
 ## 8. Multi-terminal nodes
 
@@ -1284,8 +1290,8 @@ Until 2026-11-19 this section said nothing and the rest of these documents said 
 | `Property Node` | `write+Active Plot,write+Plot.Plot Name` | a SUB-OBJECT's property: owner property, dot, the sub-object's property |
 
 **Write `read+` or `write+` on EVERY field.** This said "a `Property Node` without the `write+`
-prefix reads" until 2026-11-20; NI's exports always carry the prefix, and the pylabview composer
-(the default backend) refuses a bare field: `Property Node 4336: field 'Plot.Plot Name' is not
+prefix reads" until 2026-11-20; NI's exports always carry the prefix, and the composer refuses a bare
+field: `Property Node 4336: field 'Plot.Plot Name' is not
 read+/write+`. `Index Array` with two `index:`
 entries in `inputs` returns two `element` outputs — repeated terminal names are how
 expandable nodes are described.
@@ -1316,7 +1322,7 @@ property, a DOT, and the sub-object's property; the terminal carries the same na
 **Measured 2026-11-20** (`experiments/graph-property-sweep/`): every nested field of the waveform
 graph, waveform chart, XY graph and intensity graph - Plot, Cursor, X/Y/Z Scale, Label, Caption, 21
 to 52 fields each, 952 in 23 VIs - composed on pylabview into one node per sub-object and loaded
-executable; NI's exporter (grpc) read all 952 back, field for field. The catalogue is what was
+executable; NI's exporter (the gRPC service, removed 2026-12-21) read all 952 back, field for field. The catalogue is what was
 harvested, so a sub-object's list is not complete (21 `{LV.Cursor}` properties). Written and read back at run time: plot
 name, line width, colour, visibility and point style, a scale's range and its name label, on all
 four. What LabVIEW itself refuses at RUN time, each seen once:
@@ -1462,10 +1468,11 @@ export: inputs `reference`, `error in (no error)`, `JavaScript`, `arg`, `Wait fo
 The script is a FUNCTION BODY and needs `return`. At run time it needs the control's panel OPEN in
 the instance that runs the VI, and the first call right after `FP.Open` can still answer `Error 53`
 while the browser initialises - measured twice on cold starts, a second call clean - so poll or
-retry rather than calling once. On grpc **not in an Event Structure Timeout frame**, whose
-terminal NI's format lacks (pylabview wires it, `timeoutin` under "Event Structure");
-`scripts/aixml-skeletons/web-browser-title-poll.xml` is the measured shape on both, a second loop
-paced by `Wait on Notification` with a 250 ms timeout and stopped by the notifier. A run leaves the
+retry rather than calling once. An Event Structure Timeout frame with a wired `timeoutin` (under
+"Event Structure") works; `scripts/aixml-skeletons/web-browser-title-poll.xml` is the measured
+shape that needs none - written when NI's converter, removed 2026-12-21, could not wire that
+terminal - a second loop paced by `Wait on Notification` with a 250 ms timeout and stopped by the
+notifier. A run leaves the
 panel the program opened OPEN, which keeps the VI in memory (`Error 1357` on the next convert);
 `lvai_run_vi_and_read_values` closes it afterwards (`panelClosedAfterRun`).
 
@@ -1683,7 +1690,7 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Close Reference` | `reference`, `error in (no error)` | `error out` |
 | `Build Path` | `base path`, `name or relative path` | `appended path` |
 | `Random Number (0-1)` | — | `number\3A 0 to 1` |
-| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — on grpc the arity does NOT expand from AIXML (use `Concatenate Strings` plus one converter per value); on pylabview `input 2`, `input 3`, ... are composed (`%s (P%d)` with two inputs, run 2026-12-15); the reader exported the ONE-input form with Format Into File's terminal names until 2026-12-15, and the composer refused that export | `resulting string`, `error out` |
+| `Format Into String` | `initial string`, `error in`, **exactly one** `input 1`, `format string` (93/150) — `input 2`, `input 3`, ... are composed (`%s (P%d)` with two inputs, run 2026-12-15; NI's converter, removed 2026-12-21, did not expand the arity); the reader exported the ONE-input form with Format Into File's terminal names until 2026-12-15, and the composer refused that export | `resulting string`, `error out` |
 | `Increment` | `x` | `x+1` |
 | `Unbundle / Bundle Elements` | `input cluster` (72/144) | `output cluster` (72/144) |
 | `Unbundle` | `cluster` | varies per instance (58 shapes) |
@@ -1970,6 +1977,11 @@ wires exactly one of the two, 17 `style`, 2 `path`. `lvai_check_aixml` refuses t
 
 ### Terminal ORDER inside `inputs` is significant — `Bundle By Name` proves it
 
+**Today the composer matches `Bundle By Name` inputs BY NAME, so the order no longer breaks a VI.
+Write the fields first and `input cluster` last all the same - it is how LabVIEW's export writes
+them, and a shipped script is held to it (below). The rest of this section is NI's converter's
+(removed 2026-12-21), kept as the history of the rule.**
+
 **Corrected 2026-08-09. This section previously claimed "`Bundle By Name` does not work" and
 concluded that "a generated diagram cannot build a cluster". Both are wrong.** The node works.
 What fails is one particular spelling of it, and the difference is the *order* the terminals are
@@ -2009,9 +2021,9 @@ Measured 2026-08-09 on LabVIEW 2026, four documents differing only in that order
 | `Constant`, same type | `input cluster`, then fields | `Cluster is invalid or empty` |
 
 **The pylabview composer matches these inputs BY NAME, so a document that breaks this rule
-composes and runs there and is broken only on grpc.** Measured 2026-10-30: the DQMH 7.x event
+composes and runs; it was broken only on NI's converter.** Measured 2026-10-30: the DQMH 7.x event
 wrapper listed `input cluster` first and its eleven fields in another order, built and scripted
-events on pylabview, and on grpc came out `eBad` with exactly the messages above - every input
+events on pylabview, and through NI's converter came out `eBad` with exactly the messages above - every input
 one field off, a 13-field typedef reported as "a cluster of 0 elements". **`ValidateAIXML`
 accepted it**, and a probe holding the same 13-field constant alone converted clean, so neither
 pointed at the cause; only an export of the broken VI did, its `inputs` shifted against `fields`.
@@ -2126,7 +2138,7 @@ That is the portable way to get a line-ending constant onto a generated diagram.
 
 ### Class constant - the seed of a class wire
 
-**On the pylabview backend a class constant is authored directly**, as NI's export spells it:
+**A class constant is authored directly**, as NI's export spells it:
 
 ```xml
 <Constant _name="Interface target" type="ref{UDClassInst}" value="" outputs="value:4210.value" uid="4210" uid_parent="root"/>
@@ -2154,19 +2166,21 @@ The type string does not name the class, so the composer takes it from where the
 <Constant _name="Seed" type="ref{UDClassInst}" class="C:\5CProj\5CMotor\5CMotor.lvclass" value="" .../>
 ```
 
-A constant nothing names is refused (`composerRefused`), and the refusal says both ways out.
+A constant nothing names is refused (`composerRefused`), and the refusal names both ways to name it.
 3 and 4 exist since 2026-11-27: a problem report had a class constant as the target of a
 `To More Specific Class` refused - "must feed a class terminal of a Call" - and fell back on the
 `path` route below. Measured that day on LabVIEW 2026: the report's document (constant -> cast ->
 interface method call) and a cast with an unwired output and `class=` on both constants compose
 and read `execState 1`, the second through `lvai_generate_vi` in one call. `class=` is our
-extension and is for the pylabview backend only: NI's schema is closed, so NI's converter is
-expected to refuse the attribute (`Error -2628`; not measured). The reader writes the same fact
+extension; NI's schema was closed, so NI's converter (removed 2026-12-21) was expected to refuse
+the attribute (`Error -2628`; not measured). The reader writes the same fact
 after `</VI>` as `<?lvmcp classes uid="…" names="…"?>`, which the composer honours too (measured
 on the report's document the same day), so an export recomposes without `class=`.
 
-**On the grpc backend AIXML cannot author one, so it is written as a `path` constant and swapped
-afterwards.** A
+**History - the `path` route of NI's converter (removed 2026-12-21)**, which could not author a
+class constant: it was written as a `path` constant and swapped afterwards. The swap itself,
+`lvai_swap_subvis constantsJson`, remains the way to turn a labelled `path` constant in an
+EXISTING VI into a class constant. A
 dynamic-dispatch input is required in practice (unwired, the caller is `Error 1003`), so a chain of
 class calls - a method inside a loop, an accessor chain in a test - needs an object to start from.
 Author it as a labelled `path` constant on the class input:
@@ -2185,7 +2199,7 @@ cold builds of an acceptance VI calling a class method in a For Loop; a reader o
 alone found nothing under "class constant" before then - the route lived only in `CLAUDE.md` and
 the tool descriptions.
 
-### Class property nodes - LVOOP properties (pylabview backend)
+### Class property nodes - LVOOP properties
 
 A class whose accessors were created with `makeAvailableThroughPropertyNodes` has `Property
 Definition`s, and a Property Node on its wire reads and writes them (issue #153, measured
@@ -2208,8 +2222,8 @@ Definition`s, and a Property Node on its wire reads and writes them (issue #153,
   a child's wire; a class in a library may be written with or without the library.
 - Every value type an accessor carries works: all numerics, string, path, bool, timestamp, and
   enum, cluster and array typedefs (measured by writing and reading back each).
-- NI's gRPC converter refuses it (`Property Node with type=UDClassInst is not supported`, §9's
-  error table); the default pylabview backend composes it. aixml-backends.md, "Class property nodes".
+- The composer composes it; NI's converter (removed 2026-12-21) refused it (`Property Node with
+  type=UDClassInst is not supported`, §9's error table). aixml-backends.md, "Class property nodes".
 
 ### Calling a plain palette VI: the terminals are its front-panel labels
 
@@ -2550,7 +2564,7 @@ LabVIEW 2026 through the DBL instance:
   gets built, instead of only under the failure mode.
 
 The dangerous one is not here but in §11: its `file path (dialog if empty)` input opens a modal
-dialog on an empty path and stops the whole gRPC session.
+dialog on an empty path and blocks LabVIEW - every scripted call - until a human dismisses it.
 
 ### `lvai_check_aixml`: the pre-flight check, and where it is wired in
 
@@ -2582,7 +2596,7 @@ truth that drifts. The tool says so in its own clean answer, so "nothing found" 
 | `lvai_generate_vi` / `lvai_generate_vis` | **blocks** on an error, as `step: check`, before LabVIEW is asked. Consistent with that tool's existing contract of stopping at the first failure and naming it |
 | `lvai_validate_aixml` | reports as `preCheck`, never blocks - `errorCode 0` there reads as "the file is fine", and for a dangling parent it is not |
 | `lvai_convert_aixml_to_vi` | reports as `preCheck`. **The most valuable of the three**, because this is the documented convert-WITHOUT-validating route for a class method, so nothing else looks at the file at all |
-| `lvai_placeholder_subvi`, `lvai_add_class_method`, `lvai_lunit_add_test_method` | inherit it - they go through the two methods above rather than the RPC |
+| `lvai_placeholder_subvi`, `lvai_add_class_method`, `lvai_lunit_add_test_method` | inherit it - they go through the two methods above rather than composing directly |
 | the seven `GenerateHelperAsync` callers (`RunTools`, `IconTools`, `PaneTools`, `ClassTools`, `CloseTools`, `DqmhTools`, `TypedefTools`) | **not wired, on purpose.** They generate this repository's OWN helpers from `scripts/*.xml` - files shipped with the build, never authored at run time, and measured silent. Checking them on every helper call is cost with no finding |
 
 The answer is omitted entirely when a file is clean, so a passing call is not made noisier by a check
@@ -2799,16 +2813,16 @@ Note the difference from an enum, which encodes its labels inside the *type*
 because its values need not be consecutive.
 
 A comma INSIDE an item is `\2C` (`items="0504 0001h \2C comma"`) - never replace it with another
-character. Both backends keep the item text and `values` as written, any character of the
-station's code page included (pylabview since 2026-11-19; `docs/aixml-backends.md`, "Text in the
-station's code page"). A pylabview ring value must fit 32 bits; a uint32 one may use all of them.
+character. The composer keeps the item text and `values` as written, any character of the
+station's code page included (since 2026-11-19; `docs/aixml-backends.md`, "Text in the
+station's code page"). A ring value must fit 32 bits; a uint32 one may use all of them.
 
-### A combo box: `style="Combo Box"` (pylabview only)
+### A combo box: `style="Combo Box"`
 
-NI's AIXML has no combo box: NI's export writes one as a plain `type="string"` control and NI's
-converter builds a plain string control from the spelling below, dropping the items WITHOUT an
-error (measured 2026-11-19). The pylabview composer builds a real combo box from it, and its
-reader writes it back the same way:
+NI's AIXML has no combo box: NI's export writes one as a plain `type="string"` control, and NI's
+converter (removed 2026-12-21) built a plain string control from the spelling below, dropping the
+items WITHOUT an error (measured 2026-11-19). The composer builds a real combo box from it, and
+the reader writes it back the same way:
 
 ```xml
 <Control _name="Abort Code" style="Combo Box" type="string"
@@ -2823,7 +2837,6 @@ reader writes it back the same way:
 - A reference to it (`link=`, `VI Server Reference`) is `{LV.ComboBox}`, so `Strings []` can be
   read or written at run time - NI's Pulse Generation (178x Smart Camera).vi fills its combo
   boxes that way.
-- Never generate it with `backend="grpc"`: the result is a plain string control.
 
 ### An IMAQ Image that SHOWS the image: `style="Image Display"`
 
@@ -2836,8 +2849,8 @@ Image Display (zoom, ROI tools, overlays drawn by IMAQ Overlay ...) add the styl
            type="ref{GenClassTagFlatten.IMAQImage.IMAQImage}" uid="4205" value=""/>
 ```
 
-`Image Display (Classic)` and `Image Display (Silver)` are NI's other two looks. **pylabview only**:
-the composer writes the plain refnum and `lvai_generate_vi` replaces it with NI's `.ctl` from
+`Image Display (Classic)` and `Image Display (Silver)` are NI's other two looks. The composer
+writes the plain refnum and `lvai_generate_vi` replaces it with NI's `.ctl` from
 `vi.lib\vision\Image Display Controls.llb` (step `imageDisplay`), so it needs a running LabVIEW and
 NI Vision Common. NI's export carries no style for the display; our reader writes this one. Draw
 boxes and text into the image with the IMAQ Overlay VIs rather than a 2D Picture. Measured
@@ -2863,9 +2876,9 @@ calls. Without the hint the composer refuses by name and says to write it.
 
 ### Timestamp literals (pylabview, 2026-11-29)
 
-A `timestamp` Control, Constant, Indicator default or cluster element takes a VALUE on the
-pylabview backend - OUR extension; NI's converter discards any value (measured 2026-09-15) and
-writes the empty timestamp. An Actor Framework build (request of 2026-11-28, point 7) carried time
+A `timestamp` Control, Constant, Indicator default or cluster element takes a VALUE - OUR
+extension; NI's converter (removed 2026-12-21) discarded any value (measured 2026-09-15) and
+wrote the empty timestamp. An Actor Framework build (request of 2026-11-28, point 7) carried time
 as DBL seconds in every new typedef for want of it, and a round-trip test of a timestamp compared
 empty with empty and passed.
 
@@ -2883,9 +2896,8 @@ Stored as LabVIEW flattens it: int64 whole seconds, uint64 fraction (2^-64), big
 default, a cluster element - read back converted to seconds as exactly
 3878800496.5, 3847000000.25, 3878800496.5, 3029529600 and 86400. The reader writes a non-zero
 timestamp back as ISO where whole microseconds reproduce its bytes, else as seconds (a clock
-value), so a regenerated export keeps it. `lvai_check_aixml` answers `timestampValueGrpcOnly`
-(info) for a readable literal and `timestampValueDiscarded` (warning) for anything else, which the
-composer refuses by name.
+value), so a regenerated export keeps it. `lvai_check_aixml` answers `timestampValueDiscarded`
+(warning) for a literal it cannot read, which the composer refuses by name.
 
 `lvai_run_vi_and_read_values` takes the same literals as INPUTS and answers a timestamp as ISO
 UTC (over ActiveX it crosses as a local DATE; measured: `+02:00` in summer time landed as 08:00
@@ -2914,12 +2926,11 @@ Measured on LabVIEW 2026:
 - the rendered panel matches the palette's objects;
 - in a project pinned to 21.0 the VI is saved as 21.0 and loads the same.
 
-An error cluster INSIDE another cluster or an array keeps the generic parts. On grpc, NI's converter
-decides the look.
+An error cluster INSIDE another cluster or an array keeps the generic parts.
 
 ### Call Library Function Node: declared (pylabview, 2026-12-07)
 
-NI's AIXML has no attribute for a CLFN's library, function or parameters. On pylabview a NEW node
+NI's AIXML has no attribute for a CLFN's library, function or parameters. A NEW node
 is DECLARED with the facts the Import Shared Library wizard asks for, and the composer expands
 them into LabVIEW's own object (issue #183):
 
@@ -2969,8 +2980,8 @@ Measured on LabVIEW 2026:
   `C:\Temp\LVMCP_Issue183_20261207`.
 
 Not measured: a `char *` return value (refused), string or array returns, 64-bit integers behind a
-pointer in a 64-bit LabVIEW, the wizard's minimum-size and error-checking options. On grpc the
-node is refused, as before. An EXISTING node keeps travelling as the reader's `<?lvmcp clfn?>`
+pointer in a 64-bit LabVIEW, the wizard's minimum-size and error-checking options. NI's converter
+(removed 2026-12-21) refused the node. An EXISTING node keeps travelling as the reader's `<?lvmcp clfn?>`
 after `</VI>` (`aixml-backends.md`).
 
 ### Python Node: marshalling options (pylabview, 2026-12-16)
@@ -2989,7 +3000,7 @@ an `input parameter` by its number, counted from 1 in the order of `inputs`, or 
 | `marshalNamedTuple` | on a parameter Marshal to Named Tuple: a wired cluster arrives with its fields as attributes (`v.i`), not as a `tuple`; on `return` Marshal from Named Tuple |
 
 The reader writes them; until that day an export dropped them in silence (issue #245). A number
-past the last parameter is refused. NI's converter knows neither attribute. `docs/aixml-backends.md`.
+past the last parameter is refused. NI's format has neither attribute. `docs/aixml-backends.md`.
 
 ### Any custom control, and control palettes (Fuse, Silver, any folder): `ctl="..."` and `controlStyle`
 
@@ -3001,13 +3012,13 @@ the Fuse Design System's `vi.lib\NXG_controls` (issue #139):
          type="cluster{bool.status,int32.code,string.source}" value="[false,0,]" .../>
 ```
 
-The path is absolute or relative to the LabVIEW folder (backslashes as `\5C`). **On pylabview the
+The path is absolute or relative to the LabVIEW folder (backslashes as `\5C`). **The
 composer BUILDS a plain custom control from the `.ctl`'s own front-panel object** (since 2026-12-18,
 issue #259; report `customControl`, step `customControlsComposed`): its colours, sizes, text
 alignment and a cluster's field layout are the palette's, nothing of a classic control is left.
 Label, type (a numeric of another representation, an enum's items), value, pane slot and wiring are
 the AIXML's; a cluster or array only from a `.ctl` of exactly its type. What it cannot build so is
-reported `customControlNotComposed` (step `leftToReplace`) and, like every control on grpc, composed
+reported `customControlNotComposed` (step `leftToReplace`), composed
 plain and REPLACED from the `.ctl` in LabVIEW (step `controlLook`) - the route of 2026-11-19, which
 kept the classic control's colours and layout. `controlStyle` on `lvai_generate_vi` /
 `lvai_generate_vis` maps every terminal by type and direction to a control of a PALETTE: `"fuse"`
@@ -3047,7 +3058,7 @@ Author the plain type of the typedef in `type` and the default in `value` as for
 every `ctl=` constant a label of its own (it is found by label). A refnum TERMINAL whose element is a
 typedef (a subVI taking such a queue) needs a `.ctl` of that refnum type, which no tool makes yet.
 
-**ON pylabview THE COMPOSER BINDS IT IN THE FILE** (since 2026-12-05; until then every `ctl=` was
+**THE COMPOSER BINDS IT IN THE FILE** (since 2026-12-05; until then every `ctl=` was
 stripped and replaced through LabVIEW, a LabVIEW save that a project pinned to an older LabVIEW
 skipped, so the VI came out unbound there). `lvai_generate_vi` keeps a scalar's `ctl=` as the
 resolved absolute path. The composer writes what LabVIEW's own binding writes, read off a VI that
@@ -3266,8 +3277,9 @@ was wrong. Feeding a deliberately bogus terminal name therefore probes resolutio
 | `openg_array.lvlib:Filter 1D Array__ogtk.vi`, a **palette** library | validated, generated and ran | **resolved** |
 | `Draw Image from File__ogtk.vi`, the **bare name** of that same kind of VI | `Unsupported SubVI: Draw Image from File__ogtk.vi` | **not resolved** |
 
-There is therefore **no target syntax that reaches your own code** — not a bare name, not a full
-path, and not a library-qualified name even while that library is open in LabVIEW.
+On NI's converter (history): there was therefore **no target syntax that reached your own code** —
+not a bare name, not a full path, and not a library-qualified name even while that library was open
+in LabVIEW. The composer resolves project-local code BY FILE (see the list below).
 
 ### Palette reachability is NOT the boundary. Findability by name is.
 
@@ -3311,15 +3323,17 @@ So the target is resolved **by name, against what the installation can find**:
   "the bare name does NOT reach it" until 2026-10-15, from the `Inverse Error Function_Estimation.vi`
   row above - and that VI is a member of `NI_AAL_MathFunc.lvlib`, so it was refused as a library
   member called by its bare name, not for its `.llb`. Re-measured with the bogus-terminal trick
-  plus a convert and `execState` (table below): a plain VI in an `.llb` resolves by bare name on
-  gRPC, in an `.llb` FOLDER and in an `.llb` FILE alike, DAQmx included; a library member in an
-  `.llb` needs its `lvlib:` qualifier like any other, even when the `.lvlib` itself sits INSIDE the
-  `.llb` file (VI Tester) - on gRPC; the pylabview composer also takes the bare name. See "`.llb`
-  targets on the two backends" below.
+  plus a convert and `execState` (table below): a plain VI in an `.llb` resolves by bare name, in
+  an `.llb` FOLDER and in an `.llb` FILE alike, DAQmx included; a library member in an `.llb`
+  resolves by its `lvlib:` qualifier like any other, even when the `.lvlib` itself sits INSIDE the
+  `.llb` file (VI Tester), and the composer also takes its bare name (NI's converter, removed
+  2026-12-21, needed the qualifier). See "`.llb` targets on the two backends" below.
 - **an `.llb` qualifier** — `VI Tester API.llb\3ARun VI Test.vi` is not a spelling of anything. An
   `.llb` is a path component, never a namespace; the qualifier is the owning `.lvlib`.
 - **a path** — never, in any spelling. Relative, absolute and symbolic-root forms were all refused.
-- **project-local code** — never, loose or in a project library, palette or not.
+- **project-local code** — resolved BY FILE by the composer: a VI near the caller, or in any folder
+  `projectPath`/`searchDirs` names on the generating call; nothing is opened (issue #163,
+  `docs/aixml-call-loaded-vi.md`). NI's converter (removed 2026-12-21) refused it unless it was loaded.
 
 #### `.llb` targets on the two backends (measured 2026-10-15)
 
@@ -3330,7 +3344,9 @@ under `LVAddons` 342 against 25, and **DAQmx's are FILES** (`DAQmx\read.llb`,
 `create\channels.llb`, `configure\task.llb`). Which kind a target sits in decided the pylabview
 answer until `resolve.py` learned to open a container (the right-hand column, same day). Each row: one `Call`, put through `ValidateAIXML` with a bogus
 terminal (an `Object terminal not found` answer means RESOLVED), then converted and `execState`
-read; pylabview through `lvai_convert_aixml_to_vi backend=pylabview` and `lvai_exec_state`.
+read; pylabview through `lvai_convert_aixml_to_vi` (pylabview) and `lvai_exec_state`. The
+`gRPC` column is NI's converter, removed 2026-12-21, kept as history; the composer is the
+right-hand column.
 
 | `Call target=` | where it lives | gRPC | pylabview, first | pylabview, after the fix |
 |---|---|---|---|---|
@@ -3345,7 +3361,7 @@ read; pylabview through `lvai_convert_aixml_to_vi backend=pylabview` and `lvai_e
 
 So:
 
-- **gRPC: the `.llb` does not matter.** A plain VI resolves by bare name, a library member by its
+- **gRPC (NI's converter, history): the `.llb` did not matter.** A plain VI resolves by bare name, a library member by its
   `lvlib:` qualifier, wherever the `.llb` is a folder or a file. `Clear Errors.vi` resolving on
   2026-10-06 was this rule, not an exception to another one.
 - **pylabview: the same, and a library member even by its bare name.** The composer resolves
@@ -3359,7 +3375,7 @@ So:
   container (`VI Tester API.lvlib`) resolves its members by the same virtual path. Measured
   compose times: 4 s for the first DAQmx miss in a process (the whole tree is indexed and the
   carrying containers extracted), 1.7 s for a later compose from the disk cache.
-- **A `.ctl` is no different on gRPC**: AIXML has no spelling that names a `.ctl` at all
+- **A `.ctl` is never a target**: AIXML has no spelling that names a `.ctl` at all
   (`docs/aixml-call-loaded-vi.md`), in an `.llb` or not.
 
 Two consequences worth stating separately, because each was a wrong belief that cost work:
@@ -3476,10 +3492,11 @@ broadly.
 > bug and is really a quoting bug. Escaped correctly the path arrives intact; it simply still does
 > not resolve.
 
-So a generated VI may freely call the palette — every `vi.lib` utility by bare file name, and every
-palette VI owned by a library by its qualified name. What it may not call is *your* code:
-project-local, library-local to the project you are editing, and even a loose `.vi` sitting in a
-directory — **as long as that code is not loaded.**
+On NI's converter (history): a generated VI could freely call the palette — every `vi.lib` utility
+by bare file name, and every palette VI owned by a library by its qualified name. What it could not
+call was *your* code: project-local, library-local to the project you are editing, and even a loose
+`.vi` sitting in a directory — **as long as that code was not loaded.** The composer resolves such
+code BY FILE (near the caller, or through `projectPath`/`searchDirs`; issue #163).
 
 > **PROJECT-LOCAL CODE THAT IS OPEN IN LabVIEW RESOLVES — for conversion, not for validation.**
 > Measured 2026-09-25 on NI's hint; this section said "may not call your code" without the
@@ -3613,7 +3630,7 @@ our reader write an XNode, as a `Call` of the `.xnode`:
       outputs="before match:…,whole match:…,after match:…,offset past match:…,error out:…" …/>
 ```
 
-Neither backend converts that Call, so `lvai_generate_vi` (and everything built on it) generates
+The composer does not convert that Call (nor did NI's converter), so `lvai_generate_vi` (and everything built on it) generates
 the VI against `Match Regular Expression_Execute.vi` as a STAND-IN and then lets LabVIEW put the
 XNode in its place with `{LV.SubVI}` `Replace` and the `.xnode`'s path, then reads the execution
 state - step `xnodes` in the answer, `xnodesPlaced`. LabVIEW builds the XNode itself (state, icon,
@@ -3659,7 +3676,7 @@ these four were consistently wrong too - a round trip could not show it. `Termin
 now fails on any slot whose part type is labelled with another slot's name and a different kind of
 type.
 
-**Execution settings - reentrancy - are written in a trailer AFTER `</VI>`, on pylabview only:**
+**Execution settings - reentrancy - are written in a trailer AFTER `</VI>`:**
 
 ```xml
 </VI>
@@ -3682,9 +3699,9 @@ copied the raw bits, and an agent told a user their preallocated VI was not reen
 `IsSubroutine`, `Priority`, `PrefExecSyst`, `SaveParallel`, `InStBit4` - the reader emits all of
 them on every export, so a regenerated export keeps its VI's settings. Values are INTEGERS: the
 composer skips anything else without a word, so `lvai_check_aixml` refuses a non-integer value
-(`execTrailerValueNotNumeric`) and an unknown key (`execTrailerUnknownKey`). **NI's converter
-ignores everything after `</VI>`**: on grpc the VI comes out non-reentrant, and `lvai_generate_vi`
-says so (`execTrailerIgnored`). VI Server offers no way round that from a client: `Execution:Is
+(`execTrailerValueNotNumeric`) and an unknown key (`execTrailerUnknownKey`). (History: NI's converter,
+removed 2026-12-21, ignored everything after `</VI>`, so the VI came out non-reentrant.) VI Server
+offers no way to set it from a client: `Execution:Is
 Reentrant` and `Execution:Reentrancy Type` are read-only in LabVIEW's COM type library.
 **Check it with `lvai_exec_state`**: it answers `reentrant` and `reentrancyType` ("shared clones",
 "preallocated") as LabVIEW reads them. Two agents of the practice build (2026-11-11) could only read
@@ -3693,7 +3710,7 @@ the trailer back from the file - their own PowerShell COM bound to nothing.
 ### Mechanical action and window behavior (measured 2026-11-29)
 
 An Actor Framework build (request of 2026-11-28, point 14) set "Modal and switch-when-released
-afterwards through VI Server, because AIXML cannot carry them". On pylabview both are authored now.
+afterwards through VI Server, because AIXML cannot carry them". Both are authored now.
 
 **A Boolean control's mechanical action is its `style`**, bits 16-18 of its ddo `objFlags`:
 
@@ -3752,12 +3769,12 @@ letters). It sets LVSR `Flags12`: `WndBit0` modal, `WndFloatUnk1` floating/auto-
 `WndBit0`. The reader writes the trailer for a VI that is not Default. **A VI Server write of
 `Front Panel Window:Behavior` answered no error and changed nothing** on a VI in edit mode
 (values 2, 3, 4 and 9 all read back 1), so the file is the route; an EXISTING VI gets it from
-`lvai_set_vi_execution windowBehavior`. NI's converter ignores the trailer, and on grpc
-`lvai_generate_vi` says so (`windowTrailerIgnored`).
+`lvai_set_vi_execution windowBehavior`. (NI's converter, removed 2026-12-21, ignored the
+trailer.)
 
 ### Panel window: place, size and scroll bars (measured 2026-12-01)
 
-The same trailer carries the front panel WINDOW (pylabview only), every key optional and
+The same trailer carries the front panel WINDOW, every key optional and
 independent of `behavior`:
 
 ```xml
@@ -3822,12 +3839,11 @@ EXACTLY. **LabVIEW's Clean Up Panel (Arrange FP) moves and resizes the window to
 controls**: 300,200 503 x 323 became 25,94 663 x 86; 120,150 400 x 260 became 23,92 701 x 124 (scroll
 bars kept). So `lvai_generate_vi` SKIPS the panel clean-up when the trailer names `left`, `top`,
 `width` or `height` (step `cleanUpPanel`, `skipped: true`, `reason: windowAuthored`); scroll bars or
-behavior alone do not skip it. On grpc the trailer is ignored and the answer says so
-(`windowTrailerIgnored`).
+behavior alone do not skip it.
 
 ### Visible and disabled (measured 2026-12-01)
 
-A control's or indicator's state is authored as attributes on pylabview:
+A control's or indicator's state is authored as attributes:
 
 ```xml
 <Control _name="Advanced" type="double" visible="false" ... />
@@ -3866,14 +3882,14 @@ Server, executable. Fixtures and the reading helper: `tests\LabVIEWMCP.Tests\Fix
 
 An unknown value (`disabled="yes"`) is refused by the composer and named first by
 `lvai_check_aixml` (`frontPanelStateUnknown`); on a `Constant` either attribute is ignored
-(`frontPanelStateOnConstant`, a warning). NI's schema has neither attribute and an undeclared
-one refuses the whole document (Error -2628), so on grpc `lvai_generate_vi` strips both and names
-the controls under `frontPanelStateIgnored`. Only top-level controls: an element INSIDE a cluster
+(`frontPanelStateOnConstant`, a warning). NI's schema has neither attribute (its converter,
+removed 2026-12-21, refused the whole document for an undeclared one, Error -2628). Only
+top-level controls: an element INSIDE a cluster
 has its own record, which AIXML cannot address.
 
 ### Caption (measured 2026-12-01)
 
-A control's or indicator's caption is authored as attributes on pylabview:
+A control's or indicator's caption is authored as attributes:
 
 ```xml
 <Control _name="speed" type="double" caption="Speed [m/s]" ... />
@@ -3933,12 +3949,11 @@ loaded clean, read back as written, and LabVIEW's save kept text, flags, bounds 
 hidden one, one beside `disabled="true"`, an indicator - is executable, VI Server reads every
 caption and visibility as written, LabVIEW's log has no insanity line for it, and the reader
 writes the attributes back. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\caption`; reading
-helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute: on
-grpc both are stripped and the control named under `frontPanelStateIgnored`.
+helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute.
 
 ### Display format (measured 2026-12-01)
 
-A numeric control's or indicator's display format is authored as one attribute on pylabview:
+A numeric control's or indicator's display format is authored as one attribute:
 
 ```xml
 <Control _name="Register" type="uint16" format="%x" ... />
@@ -3953,8 +3968,7 @@ compared (16 VIs, helper `experiments\mech-action-measure\Read Numeric Formats.v
 `Format`/`Precision` follow (`%.2f` -> 0/2, `%.2p` -> 8/2 SI, `%#.3g` -> 9/3, `%x` -> 5,
 `%b` -> 3, `%o` -> 4, `%.3e` -> 1/3; `%.1f VA` -> 9/0 - the unit text maps onto neither, the
 string is what counts). So the attribute is the string, spelled as LabVIEW's own Format String.
-NI's AIXML has no such attribute (none on 7 911 controls of the cached exports); its schema is
-closed, so on grpc `format` is stripped and the control named under `frontPanelStateIgnored`.
+NI's AIXML has no such attribute (none on 7 911 controls of the cached exports).
 The value is TEXT like `description`: a raw comma and colon (the reader writes `\2C`, `\3A`), and
 a `<` - LabVIEW's time format `%<...>` - as `&lt;` like any XML attribute.
 
@@ -4013,7 +4027,7 @@ LabVIEW's log has no line at all for any of these loads, saves and replaces. Fix
 
 ### A control's palette look: `look=` (measured 2026-12-08, issue #186)
 
-A Boolean's or a ring's palette object is authored as one attribute on pylabview:
+A Boolean's or a ring's palette object is authored as one attribute:
 
 ```xml
 <Control _name="stop" type="bool" style="latchWhenReleased" look="Stop Button" ... />
@@ -4062,8 +4076,7 @@ mechanical-action `style` the composer clears the action bits (Switch When Press
 **Refused** by name in the composer and in `lvai_check_aixml`: an unknown look (`lookUnknown`,
 the message lists the known ones), a Boolean look on a non-Boolean and a ring look on anything
 but `style="Ring"` with `items` (`lookWrongType`), `look=""`. On a `Constant` it is ignored
-(`lookOnConstant`, warning). NI's schema is closed: on grpc `look` is stripped with the
-front-panel state and the control named under `frontPanelStateIgnored`.
+(`lookOnConstant`, warning). NI's schema has no such attribute.
 
 **The reader** writes `look=` for every catalogued look except the class default, so a plain
 export stays clean. A Boolean or ring whose look is NOT catalogued (a System or Classic object, a
@@ -4103,12 +4116,12 @@ both backends - both drew the same:
 
 | reported | measured | now |
 |---|---|---|
-| constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (the composer on pylabview since 2026-12-04, the helper `lvbd_tidy_constants.xml` on grpc; before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
+| constants carry labels nobody needs | every constant's label shown, its `_name` as text | `lvai_generate_vi` step `tidyConstants` hides each label (the composer since 2026-12-04; before that the helper `lvbd_tidy_constants.xml`; before the layout); the TEXT stays, so `lvai_swap_subvis` and the typedef binders still find a constant by it |
 | a white-space string constant looks empty | a space and a tab drawn as blank boxes | the same step switches a string that is only white space to `'\' Codes Display` (`\s`, `\t` visible) |
 | an array constant shows one element, no count | one element plus the index display | the same step shows every element, 1 to 20 (`Number of Columns` - the 1D constant is horizontal) |
 | a cluster constant takes room nobody needs (the user, 2026-12-08: "Konstanten im Block Diagram nur als Icon darstellen - den genauen Inhalt muss ich nicht sehen") | every cluster constant composed expanded, its fields on the diagram | the composer views EVERY cluster constant as an icon, 16 x 22, in its own frame colour - see "Cluster constants as icons" below. Arrays stay sized |
-| the error constant is PINK, even as an icon | NI's own converter writes it pink too; NI's examples draw it as a brown icon | the composer writes an error-cluster constant as NI does: `objFlags` 0x10000000 (View Cluster as Icon), frame part (partID 9) `fgColor` 007F7F00, 16 x 22. The flags ALONE gave a pink icon. On grpc it stays pink |
-| a numeric-only cluster constant has a PINK frame (2026-12-07: "Use the correct cluster type for numeric only data (the brown border)") | the frame colour is the frame part's (partID 9) `fgColor`, saved in the file, not derived from the type on load; the composer kept the donor's pink 00FF00FF for every cluster. NI's examples save 00993300 on `{double,double}`, `{uint16,int16}`, `{uint32,uint32}`, pink on any cluster with a bool or string | the composer writes 00993300 on a cluster constant whose fields are ALL numeric scalars, nested clusters included as their own constants. A cluster that HOLDS a cluster stays pink: LabVIEW draws its wire and terminal pink (rendered on LabVIEW 2026), while a flat numeric one gets a brown wire and terminal. An array constant's cluster element is not recoloured (not measured). On grpc unchanged |
+| the error constant is PINK, even as an icon | NI's own converter writes it pink too; NI's examples draw it as a brown icon | the composer writes an error-cluster constant as NI does: `objFlags` 0x10000000 (View Cluster as Icon), frame part (partID 9) `fgColor` 007F7F00, 16 x 22. The flags ALONE gave a pink icon. |
+| a numeric-only cluster constant has a PINK frame (2026-12-07: "Use the correct cluster type for numeric only data (the brown border)") | the frame colour is the frame part's (partID 9) `fgColor`, saved in the file, not derived from the type on load; the composer kept the donor's pink 00FF00FF for every cluster. NI's examples save 00993300 on `{double,double}`, `{uint16,int16}`, `{uint32,uint32}`, pink on any cluster with a bool or string | the composer writes 00993300 on a cluster constant whose fields are ALL numeric scalars, nested clusters included as their own constants. A cluster that HOLDS a cluster stays pink: LabVIEW draws its wire and terminal pink (rendered on LabVIEW 2026), while a flat numeric one gets a brown wire and terminal. An array constant's cluster element is not recoloured (not measured). |
 | a GREEN stop terminal | a `stop` Condition draws red on both backends; green is `value="continue"` (continue while true) | nothing to fix; write `stop` and drop the `Not` in front of it |
 | `Less?` against a constant 0 labelled "Zero" | composed as written | `lvai_check_aixml` warns `primitiveForConstant` and names `Less Than 0?` (and kin, and `Increment`/`Decrement` for +1/-1) |
 | status unbundled, then `Not` | composed as written | `lvai_check_aixml` warns `errorStatusUnbundled`. MEASURED: an error cluster wired straight into `Not`, `Or` and a While Loop's `stop` terminal composes and runs, reading `status` (with an error: Not false, Or true; the loop stops at once). A Case Structure with `Error` / `No Error` frames did NOT compose ("Selector values are not unique"), so the rule leaves the Case selector out |
@@ -4118,13 +4131,13 @@ inside the loop is harmless, but **Save.Instrument and the VI's Close Reference 
 loop** - without that data dependency they ran beside it and every later cast was Error 1055,
 on some runs from the first constant on.
 
-### The constant tidy is the COMPOSER's on pylabview (2026-12-04)
+### The constant tidy is the COMPOSER's (2026-12-04)
 
-On the pylabview backend the `tidyConstants` step no longer runs `lvbd_tidy_constants.xml`: the
+The `tidyConstants` step no longer runs `lvbd_tidy_constants.xml`: the
 composer tidies every diagram constant while it writes the VI, and the step reports its line
 `constants tidied: H of N labels hidden, S strings as codes, A arrays sized, ...` (`composed: true`).
 No LabVIEW save, so a VI kept for an older LabVIEW is tidied too (it was in `savingStepsSkipped`
-until that day). gRPC keeps the helper. `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
+until that day). `AIXML2VI_NO_TIDY=1` switches the composer's tidy off.
 
 **`labelVisible="true"` on a `<Constant>` keeps THAT constant's label shown** (2026-12-15): the
 tidy leaves its label as composed - inline, left of the value, LabVIEW's default place for a
@@ -4133,7 +4146,7 @@ constant's label - and hides every other one; the report line counts it last (`L
 `lvai_check_aixml` (`labelVisibleUnknown`); `label=` on a Constant is no attribute and only warned
 (`labelOnConstant`) - the gap report of 2026-12-14 wrote `label="visible"`, which the composer
 dropped in silence, and until this attribute the only switch was the server-wide
-`AIXML2VI_NO_TIDY`. Stripped on grpc and named in `frontPanelStateIgnored`. The reader
+`AIXML2VI_NO_TIDY`. The reader
 writes it back for every constant whose label is shown (later the same day; until then an AIXML
 edit of such a VI hid the label again, found on PCTests2's queue-name constant).
 What LabVIEW's helper changes, measured file for file on 12 constant kinds and 7 arrays, and
@@ -4204,15 +4217,22 @@ file route of `lvai_layout_diagram` switches both kinds (§8s there). Tests:
 ## 10. Workflow
 
 ```
-ConvertVIToAIXML   read an existing VI as text        (does not modify the VI)
-ValidateAIXML      check without creating anything    ← always run this first
-ConvertAIXMLToVI   create a new .vi                   works
-ApplyAIXMLToVI     modify an existing .vi             unusable, see below
+lvai_convert_vi_to_aixml   read an existing VI as text          (the reader; does not modify the VI)
+lvai_check_aixml           check without LabVIEW and repair     ← lvai_generate_vi runs it
+lvai_validate_aixml        compose into a scratch folder         (validatedBy: composer)
+lvai_generate_vi           create a new .vi                      check, compose, measure, lay out
 ```
 
-The reliable loop when authoring something new: export a VI that already contains the
-construct, copy its exact shape, edit, validate, generate. Validation is cheap and its
-messages are specific enough to work from.
+There is no in-place AIXML edit: an edit of an existing VI is a full regeneration (§14 is the
+history of NI's `ApplyAIXMLToVI`, removed with NI's service on 2026-12-21). The reliable loop when
+authoring something new: export a VI that already contains the construct, copy its exact shape,
+edit, check, generate. The composer refuses BY NAME (`composerRefused` with its `UNSUPPORTED`
+line), specific enough to work from. It TOLERATES an attribute the schema does not declare - a
+misspelt one (`lable=`) is dropped in silence - so read `lvai_check_aixml`'s findings.
+
+The measurements in the next subsections of this section that name `ValidateAIXML`,
+`ConvertVIToAIXML`, `ConvertAIXMLToVI` or RPCs were taken on NI's service (removed 2026-12-21) and are kept as history;
+the rules drawn from them that still hold are stated with each.
 
 ### Reading the same VI twice — the export cache
 
@@ -4279,7 +4299,10 @@ written as they are asked for.
 
 ### The service is single-file: concurrent RPCs buy nothing
 
-**Measured, and worth knowing before designing around it.** Six `ConvertAIXMLToVI` calls for the
+**History - NI's service, removed 2026-12-21.** What holds today: whatever goes through the running
+LabVIEW (ActiveX) is still serialised by LabVIEW, so fanning out such `lvai_*` calls gains nothing;
+GENERATING does not need LabVIEW - `lvai_generate_vis` composes independent entries at once (12
+test VIs in 29 s against 144 s, 2026-12-17; `docs/bulk-operations.md`). The measurement: Six `ConvertAIXMLToVI` calls for the
 same small VI, issued together against one channel, versus the same six one after another — two
 rounds each, alternating:
 
@@ -4424,7 +4447,15 @@ documentation is the terminal name itself and LabVIEW's online help.
 
 ### Driving a generated VI with `RunVIAsTopLevel`
 
-The RPC moves control values as **strings through a variant**, which constrains the connector
+**Today: run a VI with `lvai_run_vi_and_read_values`** (`lvai_run_vi_as_top_level` answers through
+the same route, `ranAs`): over ActiveX, inputs go in as text and land as the control's type -
+numeric, boolean, path, string, timestamp, enum, array, cluster - and every control and indicator
+comes back (`docs/vi-server-reference.md`, "Reading a VI's results"). So a VI's pane is designed
+for its callers, not for a marshaller. The rest of this subsection is HISTORY: NI's
+`RunVIAsTopLevel` RPC, removed with NI's service on 2026-12-21, and the authoring constraints it
+imposed, which no longer apply.
+
+The RPC moved control values as **strings through a variant**, which constrains the connector
 pane of any VI you intend to drive this way. Measured, all three on LabVIEW 2026:
 
 | Terminal | Result |
@@ -4470,7 +4501,8 @@ composition wrong: a `RunVIAsTopLevel` followed by a *separate* read of the same
 VI's **defaults** — `Y` empty, `dt = 1.0`, `loaded? = FALSE` — not the values of the run that
 just happened. The two calls do not share the VI's data space, and nothing about the answer
 looks stale. Hence one helper holding one VI reference across all three steps
-(`scripts\lvai_run_and_read.xml`), not two tidy calls.
+(`scripts\lvai_run_and_read.xml` then, deleted 2026-12-21; the ActiveX run
+now), not two tidy calls.
 
 Consequences for authoring:
 
@@ -4498,8 +4530,8 @@ Consequences for authoring:
 
 `uid` may be a **symbol** rather than a number — `uid="read"`, `outputs="value:read.data"` — and the
 MCP server assigns the numbers immediately before the file goes to LabVIEW, which never sees a
-symbol. `lvai_validate_aixml`, `lvai_convert_aixml_to_vi` and `lvai_apply_aixml_to_vi` all accept
-it.
+symbol. `lvai_check_aixml`, `lvai_validate_aixml`, `lvai_convert_aixml_to_vi` and
+`lvai_generate_vi` accept it.
 
 The reason is measured, not aesthetic: profiling one whole generation put a single turn of **47 s**
 on "planning out the unique uids", pure notation overhead with no bearing on what the diagram does.
@@ -4527,7 +4559,8 @@ is wired wrongly rather than an error:
   number the author used — **and never below 4200** (`AixmlCheck.SafeUidBase`). Until 2026-09-25
   it started at the highest number plus one, so a file written only in symbols was numbered 1, 2,
   3 … inside LabVIEW's reserved range, which costs one DWarn per element per generation: the fourth
-  ATM cold build numbered 36 symbols 1..36 and the next `lvai_status` read 82 events.
+  ATM cold build numbered 36 symbols 1..36 and the next `lvai_status` (today `pylv_status`) read
+  82 events.
 
 ### Starting from a skeleton
 
@@ -4556,6 +4589,13 @@ Copying a skeleton must not replace the lookups that produced it. It replaces th
 
 ## 11. Known failure modes
 
+Most rows were measured through NI's converter (`ValidateAIXML`, `ConvertAIXMLToVI`,
+`ConvertVIToAIXML`), removed with NI's service on 2026-12-21; they are kept as history and for
+what they say about LabVIEW itself. The composer refuses by name instead of degrading in silence
+(`composerRefused`). What still holds as written: the output folder must exist, `Error 1357` /
+`Error 1051` for a VI or name LabVIEW holds, and every row about a MODAL DIALOG - which blocks
+LabVIEW and every scripted call through it, ActiveX included.
+
 | Symptom | Cause |
 |---|---|
 | `Error 7 ... File not found` on the *output* path | The target directory does not exist. LabVIEW's file write does not create directories — create them first. |
@@ -4565,14 +4605,14 @@ Copying a skeleton must not replace the lookups that produced it. It replaces th
 | `<Structure>: Is a member of a cycle` plus `Wire: Is a member of a cycle` | A redundant border crossing, most often an `Out` tunnel added for a shift register's `Right` terminal — see §7. The net already crosses the border implicitly, so the extra tunnel routes the loop's output back to its own input. Delete the tunnel and let consumers outside read the `Right` output net directly. |
 | `Error 1051` on the **first** generation of a path that does not exist yet | A *different* file carrying that VI's internal name is loaded — and the usual cause is self-inflicted: a scratch iteration generated from the deliverable's own XML keeps `_name="Final.vi"` while being saved as `Probe.vi`, so "Final.vi" is in memory under the wrong path. Change `_name` in every scratch variant, not just the file name. Measured: `viExisted: false`, `viExistsNow: false` — nothing was written, and a LabVIEW restart cleared it. |
 | `Object terminal not found for input: width\3A on Number To Decimal String` | A guessed terminal name. Every wrong guess is reported exactly like this, naming the node and the terminal, so the cheap move is to drop the terminal and re-validate rather than guess again. `Number To Decimal String` has no `width` input. |
-| `Control with type=UDClassInst is not supported` / `Property Node with type=UDClassInst is not supported` | **LabVIEW classes cannot be expressed at all.** A class instance is rejected both as a front-panel control and inside a property node, so any VI whose connector pane carries an object — all LabVIEW OOP, and DQMH 5's `Module Admin` — is outside the type grammar. This is a *deeper* wall than `Unsupported SubVI`: inlining the subVIs would not help, because the VI's own terminal cannot be typed. Usually accompanied by `Could not find control with name "X" to apply fixup`. |
+| `Control with type=UDClassInst is not supported` / `Property Node with type=UDClassInst is not supported` | **NI's converter only (history): the composer composes class controls, constants and class property nodes** (§9, "Class constant", "Class property nodes"). On NI's converter **LabVIEW classes could not be expressed at all.** A class instance is rejected both as a front-panel control and inside a property node, so any VI whose connector pane carries an object — all LabVIEW OOP, and DQMH 5's `Module Admin` — is outside the type grammar. This is a *deeper* wall than `Unsupported SubVI`: inlining the subVIs would not help, because the VI's own terminal cannot be typed. Usually accompanied by `Could not find control with name "X" to apply fixup`. |
 | `Object terminal not found for input: ...` | Misspelled terminal name, or fallout from an unresolved `Call`. |
 | An export of 100–200 bytes containing only `<VI _name=… description=…/>` | **Silent failure, not an empty VI.** The diagram was not readable — inaccessible, password-protected or otherwise withheld — and `ConvertVIToAIXML` still returns `errorCode 0 / "No Error"`. Cross-check with the rendered diagram: if `GetDescribeVIPromptInfo` also carries no `viImage`, the diagram is unavailable. Never conclude "this VI is empty" from a childless `<VI>` element. |
-| **Everything reports success and the VI is hollow** | The generator has two ways of refusing. A `Call` it cannot resolve is a *hard* error (`Unsupported SubVI`). An unsupported **node family** is silent: the container is created, its configuration is discarded, `errorCode` stays 0. Measured on `Event Structure` — frames dropped, one `[0] Timeout` frame left (§7). Never take `errorCode 0` as proof that what you asked for was built: re-export the result and compare, or render it with `--diagram`. |
+| **Everything reports success and the VI is hollow** | The generator has two ways of refusing. A `Call` it cannot resolve is a *hard* error (`Unsupported SubVI`). An unsupported **node family** is silent: the container is created, its configuration is discarded, `errorCode` stays 0. Measured on `Event Structure` — frames dropped, one `[0] Timeout` frame left (§7). Never take `errorCode 0` as proof that what you asked for was built: re-export the result and compare, or render it with `lvai_render_diagrams`. |
 | **You asked for a graph and got a cluster** | Third member of the silent family, and the same rule applies one level down: an unknown **`style` token on a control or indicator** is discarded without a word. `ValidateAIXML` returns `errorCode 0` for `WaveformGraph`, `Waveform Graph` and `Graph` alike; only `style="graph21703"` produces a Waveform Graph (§8). Attribute values are not validated at all, so the check is the same one as for a hollow VI — re-export and compare. |
 | **The VI runs, reports no error, and computes the WRONG ANSWER** | **`value="TRUE"` on a boolean is silently read as `false`.** The worst member of the family, because the other two leave something visibly missing and this one leaves a working VI that is simply wrong. Measured, four spellings in one probe VI, all validating with `errorCode 0` and all generating cleanly: <br>`value="true"` → **TRUE** — the only one that works<br>`value="TRUE"` → false `value="True"` → false `value="1"` → false<br>It cost a generated CSV loader a whole debugging round: its `transpose?` constant read `TRUE`, so the file was read untransposed, and the VI returned 1 sample with `dt = 1.0` instead of 8 with `dt = 0.1` — no error anywhere. It was caught only by comparing the numbers against the source file. **Emit exactly lowercase `true`/`false`, which is what an export writes**, and check a boolean constant's effect against real data rather than against `errorCode`. |
 | **A VI in memory CAN be evicted — via the active project** | **Read this row's ending first: there is a working recipe**, in `vi-server-reference.md` under "Unloading a VI so its path can be regenerated". Reach the IDE's application through `{LV.Application}` → `Project\3AActive Project` → `{LV.Project}` → `Application`, open the VI reference *there*, and write `Front Panel Window\3AState` = `Closed`. Measured A/B: `1357` before, `errorCode 0` after. The rest of this row is the long road that found it, kept because every step of it is a thing that does **not** work. The fallback rule remains sound when no project is active: **generate each iteration under a fresh name, and do not `lvai_open_file` a VI you still intend to regenerate.** Measured, in one helper run that itself reported no error: writing `Front Panel Window\3AOpen` **and** `Block Diagram Window\3AOpen` to `False`, then `FP.Set Close If Lonely`, then `Close Reference` — and the regeneration still failed with 1357. The catalogue carries no unload or remove-from-memory method at all across its 3 078 entries. Earlier advice here said "or make LabVIEW release the VI"; that is not achievable through this interface. Closing the VI in the IDE by hand, or restarting LabVIEW, is the reset. **Re-measured on a freshly restarted machine, with the one remaining explanation tested and killed:** the idea that closing the window *modifies* the VI and that a modified VI cannot be unloaded. Reading `Modifications\3AUser Changes` before the close, after it, and after a `Save\3AInstrument` gave **clean, clean, clean** — unsaved changes were never what held it. Same run, no error anywhere in it, regeneration still 1357. What every one of these attempts shared, and what took an evening to see: they all ran in the **addon's** application instance, where the VI's windows do not exist. That is why closing them changed nothing — see the recipe named at the top of this row. **The escape hatch is real, and measured:** a person closing the VI in the IDE by hand frees the path immediately — the very next `ConvertAIXMLToVI` on it returned `errorCode 0`. So when you are stuck on a path, the fix is a human closing that window, not another property write. **Opening the VI inside a project changes nothing** — tested, because "we never opened it in a project, which would be the normal case" is the obvious objection. A hand-written `.lvproj` (§2 of the lvproj reference), the VI generated beside it and opened with both the VI *and* project pairs, `describe_project` confirming it loaded as a real member with `missingFiles: []`: regeneration still `1357`. Project membership is not what holds the file. |
-| `Error 42 ... Generic error` from `ApplyAIXMLToVI` | **Not a payload problem — see §14.** The RPC itself works; it is gated on a per-VI attachment a third-party client cannot obtain. |
+| `Error 42 ... Generic error` from `ApplyAIXMLToVI` (removed 2026-12-21) | **Not a payload problem — see §14.** The RPC itself worked; it was gated on a per-VI attachment a third-party client cannot obtain. |
 | **A document that converts at `errorCode 0` into an EMPTY VI** — about 3 170 bytes, and a block-diagram heap holding `diag` and nothing else | **An XML COMMENT BEFORE `<VI>`.** Measured 2026-09-11 as a clean A/B over one document: with the leading `<?xml … ?>` declaration ONLY it came out **10 141 bytes** with the full diagram and every event frame registered; with a leading COMMENT only, **3 168 bytes** and an empty diagram — `errorCode 0` both times, no message anywhere. The declaration is harmless; the comment is not. A comment between CHILDREN of `<VI>` is the loud case in the row below. **So the rule is not "comments are risky" but "an AIXML document carries no comments at all"**: outside `<VI>` one costs you the whole diagram in silence, inside it costs you a message that names nothing. Skeletons under `scripts/aixml-skeletons/` therefore document themselves in a sibling `.md`. The cheap tell is the size — a VI of about 3 170 bytes is empty whatever it was meant to contain. **A PROCESSING INSTRUCTION before `<VI>` does exactly the same** — measured 2026-10-14: validate `0`, convert `0`, `executable: true`, 3 165 bytes, and the export `<VI … description=""/>` with not even the description left. So NI's generator reads NOTHING before `<VI>` but the declaration. AFTER `</VI>` a comment or PI is ignored, the VI identical to one without it; INSIDE `<VI>` a PI is `Error 42`. `docs/aixml-frontpanel-extension.md`. |
 | `Error 42 ... Generic error` from **`ValidateAIXML`** | **Suspect an XML comment first — but know that comments are not always fatal, which is what makes this row long.** Measured 2026-08-27 on a generated test VI: the file failed with `Error 42`, and the SAME file with its three `<!-- case n -->` lines stripped and nothing else changed validated `errorCode 0` and generated. A single `<!-- plain -->` put back between two child elements of `<VI>` failed again, so the comment's text is irrelevant. That reproduces the original 2026-08-13 finding. **THAT PARADOX IS RESOLVED, 2026-09-11, and the resolution is worse than the paradox.** This row used to offer `scripts/aixml-skeletons/accumulate-across-a-loop.xml` as proof that comments are survivable, because it "still validates `errorCode 0` today carrying two comments". It validated — and `ConvertAIXMLToVI` on that same file wrote an **EMPTY VI**, 3 172 bytes, a block-diagram heap holding `diag` and nothing else, at `errorCode 0`. The discriminator was never found because the wrong operation was being watched: validation is not conversion and says nothing here. Stripping both comments took that file to a real 13 916-byte VI — see the row above. Three candidates were also tested and killed on the failing file: adding an `<?xml … ?>` declaration (still fails), adding a UTF-8 BOM (still fails), and the comment's content (a bare word fails too). **The practical rule: do not emit comments into AIXML you generate.** They buy readability in a file nobody reads twice and they cost a failure whose message names nothing. When you do meet this error, bisect — this message carries no line, no column and no element, while the well-formedness errors the RPC *does* report are precise to the column (`Line 5, Column 308, missing required attribute 'outputs'`), so a bare generic error reads as a deep structural fault and invites rewriting a diagram that is fine. |
 | **Every `lvai_*` call stops answering after you ran a generated VI** | The VI you generated is showing a MODAL DIALOG, and LabVIEW answers nothing until a human dismisses it. The known cause is the missing-subVI prompt, but there is a second, entirely independent one that fires on ordinary input: **a palette VI whose path input is named `… (dialog if empty)` opens a file dialog when handed an empty path.** `Read Delimited Spreadsheet.vi` has exactly that — `file path (dialog if empty)` — so a generated VI that passes an unvalidated file name through it wedges the session on the emptiest possible input. The terminal *name* is the only warning. Guard it on the diagram: compare the string against `""` and `Select` a placeholder path, which turns the hang into an ordinary file error. Measured: with the guard, an empty name returns in under 40 ms and no dialog appears. **Which error code you get depends on the placeholder you chose** — an absolute one that does not exist gives `7` (file not found), a bare relative name gives `1430` (path is empty or relative). Both are fine; just do not copy a code out of this table into a VI description without measuring your own. **Those two codes were measured on a READ, and they do not transfer to a CREATE — see the row below.** |
@@ -4581,7 +4621,8 @@ Copying a skeleton must not replace the lookups that produced it. It replaces th
 
 ## 12. This document has been tested
 
-A VI was authored from nothing but the rules above — while loop, uninitialised shift
+(Measured through NI's service, removed 2026-12-21; the composer and reader are held to the same
+round trip by their own tests and by the skeletons, each generated and run.) A VI was authored from nothing but the rules above — while loop, uninitialised shift
 register, a three-terminal fan-out net, `Increment`, `Greater?`, a stop condition, two
 border tunnels, a connector-pane control and indicator, and a comment. Result:
 
@@ -4595,9 +4636,9 @@ name (section 8) or a `Call` target (section 9) before suspecting the structure 
 
 ## 13. Open questions
 
-- Whether `MonitorCodeCompletion` accepts AIXML in `CodeSuggestion.changes`. Probably moot:
-  the monitors deliver to a single subscriber and NI's own service always wins that race
-  (§14), so a third-party client never receives the event to answer in the first place.
+- Closed by the removal of NI's service (2026-12-21): whether `MonitorCodeCompletion` accepted
+  AIXML in `CodeSuggestion.changes`. It was moot already: the monitors delivered to a single
+  subscriber and NI's own service always won that race (§14).
 - Whether `Tunnel.cond` has meanings beyond the observed `true`.
 - The full set of `Structure._name` values **for reading**. Five kinds are confirmed (While
   Loop, For Loop, Case Structure, Event Structure, Flat Sequence Frame) and both disable
@@ -4612,7 +4653,10 @@ name (section 8) or a `Call` target (section 9) before suspecting the structure 
 
 ## 14. `ApplyAIXMLToVI` works — but not for you
 
-> **STANDING RULE, the user's instruction of 2026-09-16: DO NOT CALL IT. Not as a first try, not
+> **HISTORY. `lvai_apply_aixml_to_vi` was removed with NI's service on 2026-12-21; there is no
+> in-place AIXML edit, and an edit is a full regeneration. The section is kept as the evidence.**
+>
+> **STANDING RULE until then, the user's instruction of 2026-09-16: DO NOT CALL IT. Not as a first try, not
 > as a cheap probe, not "to check whether the gate has opened" — only when the user asks for it
 > explicitly, by name, in that session.** It is settled: every configuration anyone here controls
 > has been measured, and the whole of this section is the evidence. Re-measuring a settled
@@ -4826,7 +4870,8 @@ launch failure is *reported* rather than allowed to suppress the push — which 
 it leaves that error out unwired.
 
 The prize is `error code` and `error message`, read back with `Ctrl Val.Get All` after the run.
-`lvai_discuss_file` reports them as `discussErrorCode`/`discussErrorMessage` and gates `ok` on them.
+`lvai_discuss_file` (removed with NI's service on 2026-12-21) reported them as
+`discussErrorCode`/`discussErrorMessage` and gated `ok` on them.
 
 **Exercised through the tool across all three paths**, same day: a `.vi` and a `.lvproj` both
 `ok: true` with `discussErrorCode 0`, and a non-VI refused before any RPC. `fileType` given as
@@ -4836,8 +4881,8 @@ the cold figure as the cost of the operation.
 
 Measured end to end: the chat application appeared (`LVNigelChat`, process 91 s old at the check,
 `server_url.txt` written two seconds after the process start) and the chat showed the VI with its
-diagram, description and terminal table. `lvai_discuss_file` is this, shipped;
-`scripts/lvai_discuss.xml` is the helper.
+diagram, description and terminal table. `lvai_discuss_file` was this, shipped until its removal
+on 2026-12-21; `scripts/lvai_discuss.xml` was the helper.
 
 **Both file types are confirmed through the tool**, measured the same day once it shipped. A `.vi`
 with the chat closed: `errorCode 0`, `chatStartedByThisCall: true`, **667 ms** including generating
@@ -4989,7 +5034,8 @@ the byte size (it moved without the diagram moving), not `errorCode` (0 now mean
 
 ## 15. Reach
 
-`ConvertVIToAIXML` works on VIs inside **packed libraries** (`.lvlibp`) as well — a compiled
+(Measured with NI's exporter, `ConvertVIToAIXML`, removed 2026-12-21; how the pylabview reader
+handles a `.lvlibp` was not measured for this section.) `ConvertVIToAIXML` worked on VIs inside **packed libraries** (`.lvlibp`) as well — a compiled
 module can still yield its complete block diagram (~200 KB of AIXML for a large one). Paths
 inside a `.lvlibp` are not real directories, so directory listing fails where the RPC
 succeeds: address the VI by its path through the `.lvlibp` file.
@@ -5033,7 +5079,7 @@ installed":
 
 So: search for the `.llb` files themselves, and check `LVAddons` before concluding anything
 is missing. The reliable existence test is not the filesystem at all — it is a `Call` in a
-small AIXML file put through `ValidateAIXML` (§9).
+small AIXML file put through `lvai_validate_aixml` (§9).
 
 A related trap in shell probes: suppressing `2>/dev/null` turns a path typo into an empty
 result that reads exactly like "no matches". Keep stderr visible when a negative result would
@@ -5041,7 +5087,8 @@ change a conclusion.
 
 ## 16. A `.ctl` exports to AIXML as an EMPTY `<VI>` — with `errorCode 0`
 
-Measured 2026-08-28. `ConvertVIToAIXML` on a control file succeeds and returns **47 bytes**:
+Measured 2026-08-28 on NI's exporter (removed 2026-12-21); the rule at the end - read a `.ctl`
+with `pylv_extract` - stands. `ConvertVIToAIXML` on a control file succeeds and returns **47 bytes**:
 
 ```xml
 <VI _name="Pflanze_export.ctl" description=""/>

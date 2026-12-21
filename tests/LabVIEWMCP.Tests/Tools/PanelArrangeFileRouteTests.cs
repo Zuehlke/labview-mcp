@@ -40,7 +40,7 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
     private async Task<List<string>> Rectangles(string vi)
     {
         var dir = Path.Combine(_dir, "x-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var main = answer["mainXml"]!.GetValue<string>();
         var fp = Path.Combine(dir, Path.GetFileNameWithoutExtension(main) + "_FPHb.xml");
         return [.. File.ReadAllLines(fp).Select(l => l.Trim())
@@ -65,7 +65,7 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
         var vi = Path.Combine(_dir, probe + ".vi");
         File.Copy(Fixture("Composed " + probe + ".vi"), vi);
         var version = SaveVersions.Of(vi);
-        var step = await new DiagramCleanup(null!).RunPanelAsync(vi, AixmlBackend.PyLabview, 120, default);
+        var step = await new DiagramCleanup().RunPanelAsync(vi, 120, default);
         Assert.True(step["ok"]!.GetValue<bool>(), step.ToJsonString());
         Assert.Equal("file", step["route"]!.GetValue<string>());
         Assert.Equal(version, SaveVersions.Of(vi));
@@ -79,7 +79,7 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
         if (!Ready()) return;
         var vi = Path.Combine(_dir, "again.vi");
         File.Copy(Fixture("LabVIEW P5 Middle Slots.vi"), vi);
-        var step = await new DiagramCleanup(null!).RunPanelAsync(vi, AixmlBackend.PyLabview, 120, default);
+        var step = await new DiagramCleanup().RunPanelAsync(vi, 120, default);
         Assert.True(step["ok"]!.GetValue<bool>(), step.ToJsonString());
         Assert.Equal(0, step["moved"]!.GetValue<int>());
         Assert.Equal(await Rectangles(Fixture("LabVIEW P5 Middle Slots.vi")), await Rectangles(vi));
@@ -104,7 +104,7 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
         var vi = Path.Combine(_dir, "tls.vi");
         File.Copy(Fixture("Composed TLS Refnum.vi"), vi);
         var before = await TypeTable(vi);
-        var step = await new DiagramCleanup(null!).RunPanelAsync(vi, AixmlBackend.PyLabview, 120, default);
+        var step = await new DiagramCleanup().RunPanelAsync(vi, 120, default);
         Assert.True(step["ok"]!.GetValue<bool>(), step.ToJsonString());
         Assert.Equal("file", step["route"]!.GetValue<string>());
         var after = await TypeTable(vi);
@@ -116,7 +116,7 @@ public sealed class PanelArrangeFileRouteTests : IDisposable
     private async Task<List<string>> TypeTable(string vi)
     {
         var dir = Path.Combine(_dir, "t-" + Guid.NewGuid().ToString("n")[..6]);
-        var answer = JsonNode.Parse(await new PyLabviewTools(null!).ExtractAsync(vi, dir, annotate: false, 120, default))!;
+        var answer = JsonNode.Parse(await new PyLabviewTools().ExtractAsync(vi, dir, annotate: false, 120, default))!;
         var text = File.ReadAllText(answer["mainXml"]!.GetValue<string>());
         var vctp = text[text.IndexOf("<VCTP>", StringComparison.Ordinal)..text.IndexOf("</VCTP>", StringComparison.Ordinal)];
         return [.. vctp.Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), "File=\"[^\"]*\"", ""))

@@ -40,13 +40,4 @@ public class ToolWaitTests
     [InlineData(45)]
     public void WaitsWithinTheLimitPassThroughUnchanged(int requested) =>
         Assert.Equal(requested, Rpc.ClampToolWait(requested));
-
-    [Fact]
-    public void DeadlineStillAllowsLongValuesForNonMonitorCalls()
-    {
-        // A build can legitimately take many minutes; only the MONITOR waits are capped.
-        var deadline = Rpc.Deadline(900);
-        Assert.True(deadline > DateTime.UtcNow.AddSeconds(600),
-            "Deadline must not be clamped to the tool-wait limit.");
-    }
 }

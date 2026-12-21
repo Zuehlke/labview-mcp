@@ -27,7 +27,7 @@ public class ScriptedWiresAreLaidOutTests
     public void A_tool_that_scripts_wires_lays_the_VI_out(string file)
     {
         var source = File.ReadAllText(RepoTree.Path("src", "LabVIEWMCP", "Tools", file));
-        Assert.Contains("new DiagramCleanup(connection).RunAsync(", source);
+        Assert.Contains("new DiagramCleanup().RunAsync(", source);
     }
 
     public static TheoryData<string> Tools() => new(WiringTools);

@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -91,13 +90,13 @@ public sealed class FormatTests
     public async Task A_composed_format_reads_back_as_written()
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("format.xml");
-        var vi = server.TempPath("format.vi");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("format.xml");
+        var vi = tree.PathOf("format.vi");
         await File.WriteAllTextAsync(xml, Probe);
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var back = FormatsOf(await ReadAsync(vi));
@@ -115,12 +114,12 @@ public sealed class FormatTests
     public async Task The_composer_refuses_a_bad_format_by_name(string from, string to, string named)
     {
         if (AixmlComposer.Locate(out _) is null) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("format-bad.xml");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("format-bad.xml");
         await File.WriteAllTextAsync(xml, Probe.Replace(from, to, StringComparison.Ordinal));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("format-bad.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("format-bad.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains(named, Res.Str(composed, "errorMessage"));
@@ -200,21 +199,6 @@ public sealed class FormatTests
         Assert.Equal(["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "single", "double", "extended"],
                      FrontPanelState.FormatTypes);
         Assert.Contains("""FORMAT_DEFAULTS = {"int": "%.0f", "float": "%#_g"}""", composer);
-    }
-
-    [Fact]
-    public void On_grpc_the_format_is_stripped_and_the_controls_named()
-    {
-        var (aixml, ignored, stripped) = FrontPanelState.Strip(Probe);
-
-        Assert.True(stripped);
-        Assert.DoesNotContain("format=", aixml);
-        Assert.Equal(["hex", "si", "out"], ignored);
-
-        var answer = BulkTools.WithFrontPanelStateIgnored("""{ "ok": true, "note": "Done." }""", ignored);
-        var o = JsonNode.Parse(answer)!.AsObject();
-        Assert.Equal(3, o["frontPanelStateIgnored"]!.AsArray().Count);
-        Assert.Contains("format=", (string?)o["note"]);
     }
 
     /// <summary>The controlLook step compares the format before and after the Replace by FormatKey.</summary>

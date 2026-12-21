@@ -1,5 +1,4 @@
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -8,7 +7,7 @@ namespace LabVIEWMcp.Tests.Tools;
 
 /// <summary>
 /// lvai_vi_terminals, at the tool level. The parser has its own tests; what is pinned here is the
-/// PROVENANCE line - whether the export came from the cache or from LabVIEW.
+/// PROVENANCE line - whether the export came from the cache or from the reader.
 ///
 /// It exists because the omission was reported three times independently: the tool used the export
 /// cache and said nothing about it, so a hit and a fresh export produced identical answers and the
@@ -19,14 +18,15 @@ namespace LabVIEWMcp.Tests.Tools;
 /// real LabVIEW installation, and a synthetic VI under the temp tree is by design never cacheable.
 /// The hit path is verified live instead - measured on
 /// `vi.lib\measure\masignal.llb\Basic Function Generator.vi`, which answered
-/// "Export served from the cache, taken …" with no LabVIEW round trip.
+/// "Export served from the cache, taken …" with no LabVIEW round trip. The reader is the test's
+/// stand-in (PyLabviewStandIn) since NI's service was removed (2026-12-21).
 ///
 /// No collection attribute: the whole suite runs one class at a time via xunit.runner.json, because
 /// per-class attributes were measured NOT to be enough - see the note in the csproj.
 /// </summary>
 public sealed class InspectToolsTests : IDisposable
 {
-    public InspectToolsTests() => FakeGrpcBackend.Use();
+    private readonly PyLabviewStandIn _lv = PyLabviewStandIn.Use();
 
     private readonly string _dir = Directory.CreateTempSubdirectory("lvai-terminals").FullName;
 
@@ -51,162 +51,95 @@ public sealed class InspectToolsTests : IDisposable
         return path;
     }
 
-    private static async Task<LvaiTestServer> ServerWith(string? xml = Aixml)
-    {
-        var server = await LvaiTestServer.StartAsync();
-        server.Service.XmlFileContent = xml;
-        return server;
-    }
+    public InspectToolsTests() => _lv.ReadXml = Aixml;
 
-    [Fact]
-    public async Task ItReportsWhereTheExportCameFrom()
-    {
-        await using var server = await ServerWith();
+    private static InspectTools Tool() => new();
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
-
-        Assert.Contains("Exported from LabVIEW", result);
-    }
-
-    /// <summary>
-    /// Own code is never cached - an export depends on subVIs the per-VI key cannot see - and the
-    /// difference between "next read is free" and "next read costs this again" is worth saying.
-    /// </summary>
     [Fact]
     public async Task CodeOutsideTheInstallationIsReportedAsNotCached()
     {
-        await using var server = await ServerWith();
+        var result = await Tool().ViTerminalsAsync(WriteVi());
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
-
-        Assert.Contains("NOT cached", result);
-        Assert.Contains("only VIs inside the LabVIEW installation", result);
+        Assert.Contains("Not cached: this VI is outside the LabVIEW installation", result);
     }
 
     [Fact]
     public async Task TheTerminalsThemselvesStillComeBack()
     {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
+        var result = await Tool().ViTerminalsAsync(WriteVi());
 
         Assert.Contains("in one", result);
         Assert.Contains("out one", result);
         Assert.Contains("conIdx 11", result);
         // the ready-to-paste Call, which is the point of the tool
         Assert.Contains(@"inputs=""in one:,error in (no error):""", result);
+        Assert.Equal(1, _lv.Reads);
     }
 
     /// <summary>
     /// The provenance goes after the Call, so it never pushes the Call out of a truncated view -
-    /// and only the backend line follows it (since 2026-10-12, when the tool learned `backend`).
+    /// and only the backend line follows it.
     /// </summary>
     [Fact]
     public async Task TheProvenanceFollowsTheCallAndOnlyTheBackendLineFollowsIt()
     {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
+        var result = await Tool().ViTerminalsAsync(WriteVi());
 
         var lines = result.TrimEnd().Split(Environment.NewLine);
-        Assert.StartsWith("backend: grpc - backendSource: test: fake gRPC service", lines[^1]);
-        Assert.EndsWith("cannot see.", lines[^3]);
+        Assert.StartsWith("backend: pylabview", lines[^1]);
+        Assert.Contains("Read by vi2aixml.py", lines[^3]);
         Assert.True(result.IndexOf("<Call ", StringComparison.Ordinal) <
-                    result.IndexOf("Exported from LabVIEW", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task TheBackendTheCallNamedIsTheOneTheAnswerNames()
-    {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi(), backend: "grpc");
-
-        Assert.EndsWith("backend: grpc - backendSource: call", result.TrimEnd());
-        Assert.Single(server.Service.Received, r => r.Method == "ConvertVIToAIXML");
-    }
-
-    [Fact]
-    public async Task AnUnknownBackendIsRefusedBeforeAnyExport()
-    {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi(), backend: "nigel");
-
-        Assert.Equal("unknownBackend", Res.Str(result, "errorKind"));
-        Assert.DoesNotContain(server.Service.Received, r => r.Method == "ConvertVIToAIXML");
+                    result.IndexOf("Read by vi2aixml.py", StringComparison.Ordinal));
     }
 
     /// <summary>A JSON refusal out of this text tool carries the backend as FIELDS, not as a line.</summary>
     [Fact]
     public async Task AJsonAnswerNamesTheBackendAsFields()
     {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection)
-            .ViTerminalsAsync(Path.Combine(_dir, "absent.vi"), backend: "grpc");
+        var result = await Tool().ViTerminalsAsync(Path.Combine(_dir, "absent.vi"));
 
         Assert.False(Res.Bool(result, "ok"));
-        Assert.Equal("grpc", Res.Str(result, "backend"));
-        Assert.Equal("call", Res.Str(result, "backendSource"));
+        Assert.Equal("pylabview", Res.Str(result, "backend"));
+        Assert.True(Res.Has(result, "backendSource"));
     }
 
     [Fact]
-    public async Task RefreshStillExportsAndStillReports()
+    public async Task AMissingViIsReportedRatherThanRead()
     {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection)
-            .ViTerminalsAsync(WriteVi(), refresh: true);
-
-        Assert.Contains("Exported from LabVIEW", result);
-        Assert.Single(server.Service.Received, r => r.Method == "ConvertVIToAIXML");
-    }
-
-    [Fact]
-    public async Task AMissingViIsReportedRatherThanExported()
-    {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection)
-            .ViTerminalsAsync(Path.Combine(_dir, "absent.vi"));
+        var result = await Tool().ViTerminalsAsync(Path.Combine(_dir, "absent.vi"));
 
         Assert.False(Res.Bool(result, "ok"));
-        Assert.DoesNotContain(server.Service.Received, r => r.Method == "ConvertVIToAIXML");
+        Assert.Equal(0, _lv.Reads);
     }
 
     /// <summary>
-    /// A path THROUGH an .llb container FILE reaches NI's converter as it is (2026-10-15). It used
-    /// to stop at the server's own existence check with FileNotFoundException, which is why no
-    /// DAQmx VI's terminals could be read; NI was measured taking the path unchanged.
+    /// A path THROUGH an .llb container FILE reaches the reader as it is (2026-10-15). It used to
+    /// stop at the server's own existence check with FileNotFoundException, which is why no DAQmx
+    /// VI's terminals could be read.
     /// </summary>
     [Fact]
-    public async Task APathThroughAnLlbFileReachesNIsConverterUnchanged()
+    public async Task APathThroughAnLlbFileReachesTheReaderUnchanged()
     {
-        await using var server = await ServerWith();
         var container = Path.Combine(_dir, "widgets.llb");
         File.WriteAllText(container, "a container file, not a folder");
         var member = Path.Combine(container, "Widget.vi");
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(member, backend: "grpc");
+        var result = await Tool().ViTerminalsAsync(member);
 
         Assert.Contains("in one", result);
-        var (_, request) = Assert.Single(server.Service.Received, r => r.Method == "ConvertVIToAIXML");
-        Assert.Equal(member, ((LabVIEWMcp.Lvai.ConvertVIToAIXMLRequest)request).ViPath);
+        Assert.Equal([member], _lv.ReadVis);
     }
 
     /// <summary>An .llb that is a FOLDER holds ordinary files: a missing one is still missing.</summary>
     [Fact]
     public async Task AMissingViInAnLlbFolderIsStillReportedMissing()
     {
-        await using var server = await ServerWith();
         var folder = Directory.CreateDirectory(Path.Combine(_dir, "folder.llb")).FullName;
 
-        var result = await new InspectTools(server.Connection)
-            .ViTerminalsAsync(Path.Combine(folder, "absent.vi"), backend: "grpc");
+        var result = await Tool().ViTerminalsAsync(Path.Combine(folder, "absent.vi"));
 
         Assert.False(Res.Bool(result, "ok"));
-        Assert.DoesNotContain(server.Service.Received, r => r.Method == "ConvertVIToAIXML");
+        Assert.Equal(0, _lv.Reads);
     }
 
     /// <summary>
@@ -216,40 +149,37 @@ public sealed class InspectToolsTests : IDisposable
     [Fact]
     public async Task AWithheldDiagramIsAnErrorNotZeroTerminals()
     {
-        await using var server = await ServerWith("""<VI _name="Locked.vi" description="x"/>""");
+        _lv.ReadXml = """<VI _name="Locked.vi" description="x"/>""";
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
+        var result = await Tool().ViTerminalsAsync(WriteVi());
 
         Assert.Equal("noTerminalsFound", Res.Str(result, "errorKind"));
     }
 
-    /// <summary>
-    /// The global ErrorCode, not ErrorCodeByMethod: the fake honours the per-RPC override for
-    /// ValidateAIXML, ConvertAIXMLToVI and RunVIAsTopLevel only, which its own remarks say.
-    /// </summary>
     [Fact]
-    public async Task AFailedExportSaysSoAndRemovesItsScratchFile()
+    public async Task AFailedReadSaysSoAndRemovesItsScratchFile()
     {
-        await using var server = await ServerWith();
-        server.Service.ErrorCode = 7;
+        _lv.OnRead = (_, target) =>
+        {
+            File.WriteAllText(target, "<VI-partial");
+            return PyLabviewStandIn.Failed("the reader stopped half way");
+        };
 
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
-        var request = server.Service.Last<LabVIEWMcp.Lvai.ConvertVIToAIXMLRequest>("ConvertVIToAIXML");
+        var result = await Tool().ViTerminalsAsync(WriteVi());
 
         Assert.Equal("exportFailed", Res.Str(result, "errorKind"));
-        Assert.False(File.Exists(request.AiXMLFilePath));
+        Assert.False(File.Exists(Assert.Single(_lv.ReadTargets)));
     }
 
     [Fact]
-    public async Task ASuccessfulReplyWithoutAnExportDoesNotReusePreviousTerminals()
+    public async Task ASuccessfulReadWithoutAnExportDoesNotReusePreviousTerminals()
     {
-        await using var server = await ServerWith();
-        var tool = new InspectTools(server.Connection);
+        var tool = Tool();
         var vi = WriteVi();
 
-        Assert.Contains("in one", await tool.ViTerminalsAsync(vi, backend: "grpc", refresh: true));
-        server.Service.XmlFileContent = null;
-        var result = await tool.ViTerminalsAsync(vi, backend: "grpc", refresh: true);
+        Assert.Contains("in one", await tool.ViTerminalsAsync(vi, refresh: true));
+        _lv.OnRead = (_, _) => PyLabviewStandIn.Written();   // success, and no file
+        var result = await tool.ViTerminalsAsync(vi, refresh: true);
 
         Assert.StartsWith("{", result);
         Assert.Equal("exportUnreadable", Res.Str(result, "errorKind"));
@@ -258,30 +188,33 @@ public sealed class InspectToolsTests : IDisposable
     [Fact]
     public async Task OverlappingReadsOfDifferentSameNamedVIsKeepTheirOwnTerminals()
     {
-        await using var firstServer = await ServerWith();
-        await using var secondServer = await ServerWith(Aixml.Replace("in one", "other input"));
-        var firstExportWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        firstServer.Service.BeforeXmlExportReply = (_, ct) =>
-        {
-            firstExportWritten.SetResult();
-            return releaseFirst.Task.WaitAsync(ct);
-        };
+        var firstReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new ManualResetEventSlim();
         var otherFolder = Directory.CreateDirectory(Path.Combine(_dir, "other")).FullName;
         var otherVi = WriteVi(Path.Combine(otherFolder, "Widget.vi"));
+        var firstVi = WriteVi();
+        _lv.OnRead = (vi, target) =>
+        {
+            if (vi == firstVi)
+            {
+                File.WriteAllText(target, Aixml);
+                firstReadStarted.SetResult();
+                releaseFirst.Wait(TimeSpan.FromSeconds(10));
+            }
+            else File.WriteAllText(target, Aixml.Replace("in one", "other input"));
+            return PyLabviewStandIn.Written();
+        };
 
-        var first = new InspectTools(firstServer.Connection)
-            .ViTerminalsAsync(WriteVi(), backend: "grpc", refresh: true);
+        var first = Task.Run(() => Tool().ViTerminalsAsync(firstVi, refresh: true));
         try
         {
-            await firstExportWritten.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            var other = await new InspectTools(secondServer.Connection)
-                .ViTerminalsAsync(otherVi, backend: "grpc", refresh: true);
+            await firstReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var other = await Tool().ViTerminalsAsync(otherVi, refresh: true);
             Assert.Contains("other input", other);
         }
         finally
         {
-            releaseFirst.TrySetResult();
+            releaseFirst.Set();
         }
 
         Assert.Contains("in one", await first);
@@ -291,13 +224,11 @@ public sealed class InspectToolsTests : IDisposable
     [Fact]
     public async Task TheScratchExportLivesUnderTheCacheRootAndIsRemoved()
     {
-        await using var server = await ServerWith();
-
-        var result = await new InspectTools(server.Connection).ViTerminalsAsync(WriteVi());
-        var request = server.Service.Last<LabVIEWMcp.Lvai.ConvertVIToAIXMLRequest>("ConvertVIToAIXML");
+        var result = await Tool().ViTerminalsAsync(WriteVi());
+        var target = Assert.Single(_lv.ReadTargets);
 
         Assert.Contains("in one", result);
-        Assert.Equal(CacheDirectory.Scratch, Path.GetDirectoryName(request.AiXMLFilePath));
-        Assert.False(File.Exists(request.AiXMLFilePath));
+        Assert.Equal(CacheDirectory.Scratch, Path.GetDirectoryName(target));
+        Assert.False(File.Exists(target));
     }
 }

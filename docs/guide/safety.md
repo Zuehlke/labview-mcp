@@ -17,24 +17,22 @@ assistant write to code you care about.
 **Not affiliated with, endorsed by, or supported by NI or Emerson.** Nobody at NI asked for
 this, nobody at NI owes you anything for it, and nobody at NI is on the hook when it misbehaves.
 
-**The plumbing is theirs, and it is public.** The server inside LabVIEW is
-[ni/grpc-labview](https://github.com/ni/grpc-labview), NI's own open source, MIT licensed gRPC
-stack. Nothing was cracked open to get here. It is a *generic* server, which is rather the
-point: it serves whatever schema LabVIEW registers into it at runtime, and it ships with gRPC
-reflection switched on so that a client can ask what that is. We asked. It answered.
+**It works in places NI does not document.** There is no published description of the `.vi`
+file format. This server reads and writes it all the same, with a bundled copy of pylabview and
+a composer of our own, and drives LabVIEW through its ActiveX server where a VI has to run. None
+of that is covered by NI Technical Support, and any LabVIEW release may change what a VI file
+looks like inside.
 
-**What it happens to be serving is another matter.** `lvai.LVAI` is not a published NI API.
-No `.proto` in the install, no documentation, no version policy, and no promise that any of
-these RPCs will still be there next quarter. NI's own repo already warns that generated names
-are subject to change and that none of it is covered by NI Technical Support. Believe them.
-They are being polite about it.
+Until 2026-12-21 the server could also drive `lvai.LVAI`, the private, unpublished gRPC service
+of NI's AI addon. That route was removed ([plan](../grpc-removal-plan.md)); what was measured
+against it is kept under [NI's gRPC service, as measured](#nis-grpc-service-as-measured-removed-2026-12-21).
 
 ### Therefore
 
-* **It will break, and probably on a Tuesday.** A LabVIEW update, a tweak to the AI feature, a
+* **It will break, and probably on a Tuesday.** A LabVIEW update, a
   shifted comma in the AIXML dialect, a new .NET runtime, your MCP client developing opinions.
-  Any one of those is enough. After every LabVIEW upgrade, run `lvai_dump_schema` and find out
-  what moved while you were asleep.
+  Any one of those is enough. After every LabVIEW upgrade, run a small build and find out what
+  moved while you were asleep.
 * **When it breaks, it is not a LabVIEW bug.** Please do not open a ticket with NI about a tool
   NI did not write and cannot see. That burns an engineer's afternoon and gets you nowhere.
   Open an issue here instead, where somebody knows what actually happened.
@@ -67,8 +65,8 @@ Concretely, what that means for you:
   LabVIEW may refuse to load — and, in one measured class of edit, one that **terminated
   `LabVIEW.exe` on load** (see [`docs/connector-pane-repair.md`](../connector-pane-repair.md);
   the capability was removed rather than shipped).
-- **It drives NI's private, undocumented `lvai.LVAI` interface**, with no compatibility
-  guarantee across LabVIEW versions.
+- **It reads and writes an undocumented file format**, with no compatibility guarantee across
+  LabVIEW versions.
 
 **Work on copies, keep your code in version control, and commit before you let an assistant
 loose on it.** Nothing here is covered by any warranty — see [LICENSE](../../LICENSE).
@@ -76,8 +74,20 @@ loose on it.** Nothing here is covered by any warranty — see [LICENSE](../../L
 
 ## Caveats
 
+- **There is no surgical edit.** An edit of an existing VI is a full regeneration through AIXML,
+  except the in-place edits listed in [`docs/in-place-edits.md`](../in-place-edits.md).
+- **A modal dialog in LabVIEW stops every scripted call** over ActiveX until somebody dismisses
+  it; the tools check from the files first what could raise one.
+
+### NI's gRPC service, as measured (removed 2026-12-21)
+
+The server no longer connects to NI's service; nothing below applies to a current build. It is
+kept as the measurements that explain several rules in force, and for anyone who meets the
+service in an older release.
+
 - **Private, undocumented NI interface.** No compatibility guarantee; expect changes between
-  LabVIEW versions. Run `lvai_dump_schema` after a LabVIEW upgrade.
+  LabVIEW versions. In its last releases it was used only when the user's settings file enabled
+  it (`gRPC_enabled`).
 - **The port is ephemeral** — chosen at LabVIEW start, not configured. It is discovered by
   looking at `LabVIEW.exe`'s TCP listeners and probing each with a real `lvai.LVAI` call. A
   LabVIEW restart heals on the next tool call.

@@ -90,7 +90,7 @@ public sealed class EmptyFolderTests
             var found = Assert.Single(LvClass.DuplicateSiblingFolders(project));
             Assert.Equal(("Tests", 5), found);
 
-            var answer = JsonNode.Parse(ActionTools.OpenFilePrecheck(null, null, project, "ATM.lvproj")!)!;
+            var answer = JsonNode.Parse(ActionTools.OpenFilePrecheck(null, project)!)!;
             Assert.Equal("duplicateProjectFolders", (string?)answer["errorKind"]);
             Assert.Contains("Error 74", (string?)answer["error"]);
         }
@@ -113,7 +113,7 @@ public sealed class EmptyFolderTests
                 "\t\t</Item>");
 
             Assert.Empty(LvClass.DuplicateSiblingFolders(project));
-            Assert.Null(ActionTools.OpenFilePrecheck(null, null, project, "ATM.lvproj"));
+            Assert.Null(ActionTools.OpenFilePrecheck(null, project));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

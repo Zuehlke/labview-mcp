@@ -6,7 +6,6 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
 using ModelContextProtocol.Server;
 
@@ -31,7 +30,7 @@ namespace LabVIEWMcp.Tools;
 /// invented that a description could contain.
 /// </summary>
 [McpServerToolType]
-internal sealed class ViDescriptionTools(LvaiConnection connection)
+internal sealed class ViDescriptionTools
 {
     internal const string Helper = "lvai_set_vi_description";
 
@@ -61,13 +60,12 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
         string entriesJson,
         [Description(HousekeepingHelpers.CheckUnsavedDescription)] bool checkUnsaved = true,
         [Description("Local budget in seconds, per VI")] int timeoutSeconds = 120,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         [Description("""
             "file" (default): written into each file, no LabVIEW. "labview": opened, set and saved
             through LabVIEW (project closed; the running LabVIEW's version).
             """)] string? route = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_set_vi_descriptions", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             var (entries, refusal) = Parse(entriesJson);
             if (refusal is not null) return refusal;
@@ -77,7 +75,7 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
             if (routeName == FileRoute) return await FileRouteAsync(entries, timeoutSeconds, ct);
 
             var (active, activeNote, activePath) =
-                await new ActionTools(connection).ProjectIsActiveAsync(timeoutSeconds, ct);
+                await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (active is true)
                 return Json.Error("projectActive",
                     "A project is active" + (activePath is { Length: > 0 } ? $" ({activePath})" : "") +
@@ -87,7 +85,7 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
                     "lvai_close_active_project, then call again.",
                     new { activeProjectPath = activePath });
 
-            var helpers = new HousekeepingHelpers(connection);
+            var helpers = new HousekeepingHelpers();
             var (helperVi, generated, failure) = await helpers.EnsureAsync(Helper, timeoutSeconds, ct);
             if (failure is not null) return failure;
 
@@ -149,9 +147,9 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
         if (PyLabview.Locate() is not { } bundle)
             return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts)
-            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - lvai_status " +
+            return Json.Error("noScriptsDirectory", "No scripts folder next to the exe - pylv_status " +
                                                     "reports it as scriptsDirectory.");
-        var memory = await new StaleInMemoryGuard(connection).ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
 
         var directories = entries.Select(e => Path.GetDirectoryName(e.ViPath)!)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -205,7 +203,7 @@ internal sealed class ViDescriptionTools(LvaiConnection connection)
         var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "vi-descriptions", Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var py = new PyLabviewTools(connection);
+            var py = new PyLabviewTools();
             var extract = JsonNode.Parse(await py.ExtractAsync(entry.ViPath, work, annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))

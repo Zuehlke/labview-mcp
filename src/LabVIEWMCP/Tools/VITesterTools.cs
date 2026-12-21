@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -23,7 +21,7 @@ namespace LabVIEWMcp.Tools;
 /// was an unmeasured scaffold with no route that put a body into a TestCase member.
 /// </summary>
 [McpServerToolType]
-internal sealed class VITesterTools(LvaiConnection connection)
+internal sealed class VITesterTools
 {
     internal const string RunnerFileName = "lvvt_run_tests.xml";
 
@@ -42,9 +40,8 @@ internal sealed class VITesterTools(LvaiConnection connection)
     public async Task<string> RunTestsAsync(
         [Description("Absolute path to the test case .lvclass (or a TestSuite) to run")] string testPath,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_run_vitester_tests", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!ClassTools.ExistsOrInsideLlb(testPath))
                 return Json.Error("badArguments", $"No test case at '{testPath}'.", new { testPath });
@@ -53,26 +50,12 @@ internal sealed class VITesterTools(LvaiConnection connection)
             var aixml = StatusTools.ScriptsDirectory() is { } scripts ? Path.Combine(scripts, RunnerFileName) : null;
             if (aixml is null || !File.Exists(aixml))
                 return Json.Error("helperMissing", $"{RunnerFileName} was not found in the scripts folder beside the server.");
-            var helperVi = Path.Combine(AixmlBackend.HelperFolder(), Path.ChangeExtension(RunnerFileName, ".vi"));
-            Directory.CreateDirectory(Path.GetDirectoryName(helperVi)!);
+            var vi = await BackendRoute.HelperAsync(aixml, Path.ChangeExtension(RunnerFileName, ".vi"),
+                                                    timeoutSeconds, ct);
 
-            var (vi, failure, generated) = await BackendRoute.HelperAsync(aixml, helperVi, regenerate: false,
-                async () =>
-                {
-                    // Runs ONLY when this call is already on grpc (BackendRoute.HelperAsync composes
-                    // the helper itself on pylabview), so the fixed backend below switches nothing.
-                    var built = await new BulkTools(connection).GenerateViAsync(
-                        aixml, helperVi, openVI: false, measurePane: false, panePattern: null,
-                        timeoutSeconds, ct: ct, measureDiagram: false, backend: AixmlBackend.Grpc);
-                    return File.Exists(helperVi) ? null
-                        : Json.Error("helperGenerationFailed", "The VI Tester runner could not be generated.",
-                                     JsonNode.Parse(built));
-                }, timeoutSeconds, ct);
-            if (failure is not null) return failure;
-
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
+            var answer = await new RunTools().RunViAndReadValuesAsync(
                 vi, new JsonObject { ["test path"] = full }.ToJsonString(),
-                timeoutSeconds: timeoutSeconds, backend: BackendRoute.Current, ct: ct);
+                timeoutSeconds: timeoutSeconds, ct: ct);
             if (BackendRoute.RunRefusal(answer) is { } refusal)
                 return Json.Error(refusal, "The VI Tester runner did not run.", JsonNode.Parse(answer));
 
@@ -99,7 +82,6 @@ internal sealed class VITesterTools(LvaiConnection connection)
                 ["errorCode"] = code,
                 ["errorSource"] = error?["source"]?.GetValue<string>(),
                 ["report"] = report,
-                ["helperGenerated"] = generated,
                 ["note"] = ok
                     ? $"All {parsed.Tests} VI Tester test(s) passed."
                     : parsed.Tests == 0

@@ -1,7 +1,8 @@
-using LabVIEWMcp.Grpc;
 using Xunit;
 
-namespace LabVIEWMCP.Tests.Grpc;
+using LabVIEWMcp.Infra;
+
+namespace LabVIEWMCP.Tests.Infra;
 
 /// <summary>
 /// The selection rule and the folder parsing are pure, so they are pinned here without needing

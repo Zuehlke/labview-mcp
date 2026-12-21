@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VI _name="Machine.lvclass\3AReset.vi"
+    description="Skeleton. A class method that writes several fields of the private data at once with ONE Bundle By Name on the class wire: Mode back to Idle, Count to 0, Message as given. Called by the state-machine skeleton as a sibling method. Copy the shapes, not the file.">
+  <Control _name="Machine in" type="ref{UDClassInst}" class="Machine.lvclass" conIdx="11" connection="dynamic" description="The object." uid="4200" value=""/>
+  <Control _name="Message" type="string" conIdx="10" connection="recommended" description="Text left in Message." uid="4201" value=""/>
+  <Control _name="error in" type="cluster{bool.status,int32.code,string.source}" conIdx="8" connection="required" description="Error from earlier code." uid="4202" value="[false,0,]"/>
+  <FreeLabel comment="Back to Idle with the count cleared" uid="4290"/>
+  <Constant _name="Idle" type="string" uid="4210" value="Idle"/>
+  <Constant _name="zero" type="int32" uid="4211" value="0"/>
+  <Node _name="Bundle By Name" fields="Mode,Count,Message" inputs="Mode:4210.value,Count:4211.value,Message:4201.value,input cluster:4200.value" uid="4212"/>
+  <Indicator _name="Machine out" type="ref{UDClassInst}" class="Machine.lvclass" conIdx="3" connection="dynamic" description="The object, reset." inputs="value:4212.output cluster" uid="4250" value=""/>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" conIdx="0" connection="recommended" description="error in, passed through." inputs="value:4202.value" uid="4299" value="[false,0,]"/>
+</VI>

@@ -53,7 +53,7 @@ public sealed class HelperDecimalPointTests
         // xUnit's Superset(expectedSubset, actual): every one of the four is among the covered
         Assert.Superset(new HashSet<string>
         {
-            "lvai_run_for_ms.xml", "lvai_signal_running.xml", "lvbd_set_constant.xml", "lvai_run_and_read_typed.xml",
+            "lvai_run_for_ms.xml", "lvai_signal_running.xml", "lvbd_set_constant.xml",
         }, covered);
     }
 }

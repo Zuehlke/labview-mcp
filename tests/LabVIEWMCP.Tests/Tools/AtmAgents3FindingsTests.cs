@@ -5,10 +5,11 @@ using Xunit;
 namespace LabVIEWMcp.Tests.Tools;
 
 /// <summary>
-/// The five findings of the third agent-driven ATM cold build, 2026-09-25, offline: setup calls
-/// and labelled expectations in lvai_generate_test, typed compound inputs for
-/// lvai_run_vi_and_read_values, several VIs per lvai_open_file, and the targets behind a bare
-/// Error 53. The live halves are in docs/cold-build-atm-agents-pc.md.
+/// The findings of the third agent-driven ATM cold build, 2026-09-25, offline: setup calls
+/// and labelled expectations in lvai_generate_test, compound literals for lvai_set_constant,
+/// several VIs per lvai_open_file (the targets behind a bare Error 53 were NI validation's, removed
+/// 2026-12-21). The live halves are in
+/// docs/cold-build-atm-agents-pc.md.
 /// </summary>
 public sealed class AtmAgents3FindingsTests
 {
@@ -200,76 +201,6 @@ public sealed class AtmAgents3FindingsTests
                                                        ConstantTools.Unescape(@"[C:\5Cdata]")));
     }
 
-    // ------------------------------------------------------------------ 2. compound inputs
-
-    [Fact]
-    public void ABareArrayIsWrappedAndFoldedOntoOneLine()
-    {
-        var value = """
-            <Array>
-              <Name>accounts</Name>
-              <Dimsize>1</Dimsize>
-              <String>
-                <Name></Name>
-                <Val>12345</Val>
-              </String>
-            </Array>
-            """;
-
-        var sent = RunTools.CompoundValue(value)!;
-
-        Assert.DoesNotContain('\n', sent);
-        Assert.StartsWith("<LvVariant><Name>Variant</Name><Array><Name>accounts</Name>", sent);
-        Assert.EndsWith("</Array></LvVariant>", sent);
-    }
-
-    [Fact]
-    public void WhatTheToolReturnsCanBePassedBackIn()
-    {
-        // The `xml` of a compound value is XElement.ToString() - indented, several lines. The
-        // promise in the description is that it goes straight back in as an input.
-        var returned = new XElement("Cluster", new XElement("Name", "account"),
-            new XElement("NumElts", 2),
-            new XElement("String", new XElement("Name", "PIN"), new XElement("Val", "1234")),
-            new XElement("DBL", new XElement("Name", "balance"), new XElement("Val", "550.00"))).ToString();
-        Assert.Contains('\n', returned);
-
-        var sent = RunTools.CompoundValue(returned)!;
-        var parsed = XElement.Parse(sent);
-
-        Assert.Equal("LvVariant", parsed.Name.LocalName);
-        Assert.True(XNode.DeepEquals(XElement.Parse(returned), parsed.Element("Cluster")));
-    }
-
-    [Fact]
-    public void ALineBreakInsideAValueIsLeftIn_SoTheNewlineGuardRefusesIt()
-    {
-        // Measured 2026-09-25: written as &#10; it reached the control as the literal text
-        // "&#10;" - Unflatten From XML decodes no character reference - so it is not rewritten.
-        var sent = RunTools.CompoundValue("<Cluster><String><Name>m</Name><Val>a\nb</Val></String></Cluster>")!;
-
-        Assert.Contains('\n', sent);
-        Assert.DoesNotContain("&#10;", sent);
-    }
-
-    [Fact]
-    public void AnLvVariantIsNotWrappedTwice_AndAnXmlDeclarationIsDropped()
-    {
-        var sent = RunTools.CompoundValue(
-            "<?xml version=\"1.0\"?>\n<LvVariant><Name>Variant</Name><Array><Dimsize>0</Dimsize></Array></LvVariant>")!;
-
-        Assert.Equal("<LvVariant><Name>Variant</Name><Array><Dimsize>0</Dimsize></Array></LvVariant>", sent);
-    }
-
-    [Theory]
-    [InlineData("<b>bold</b>")]              // a string control may be given markup
-    [InlineData("<Arrayish/>")]              // a prefix is not a root
-    [InlineData("12.5")]
-    [InlineData("withdraw")]
-    [InlineData("C:\\data\\in.csv")]
-    public void AnythingElseIsSentExactlyAsGiven(string value) =>
-        Assert.Null(RunTools.CompoundValue(value));
-
     // ------------------------------------------------------------------ 3. viPaths
 
     [Fact]
@@ -281,30 +212,4 @@ public sealed class AtmAgents3FindingsTests
         Assert.Empty(ActionTools.ViPathList(null));
         Assert.Empty(ActionTools.ViPathList(" \n "));
     }
-
-    // ------------------------------------------------------------------ 4. Error 53 named
-
-    [Fact]
-    public void EveryUnsupportedSubVIIsNamed_WhateverElseTheRefusalLists()
-    {
-        var message = """
-            Validation failed.
-            Errors:
-            Unsupported SubVI: Find Account.vi
-            Object terminal not found for input: accounts
-            Unsupported SubVI: ATM.lvclass:Withdraw.vi
-            Unsupported SubVI: Find Account.vi
-            """;
-
-        Assert.Equal(["Find Account.vi", "ATM.lvclass:Withdraw.vi"], BulkTools.UnsupportedSubVIs(message));
-        // the stricter reader used for the loaded-subVI route still refuses a mixed list
-        Assert.Null(BulkTools.UnresolvedCallTargetsOnly(message));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("Errors:\nObject terminal not found for input: accounts")]
-    public void NoUnsupportedSubVILineNamesNothing(string? message) =>
-        Assert.Empty(BulkTools.UnsupportedSubVIs(message));
 }

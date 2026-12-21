@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
@@ -90,13 +89,13 @@ public sealed class PylabviewEventGraftAndArrayToClusterTests
     public async Task Array_To_Cluster_composes_its_size_and_reads_back_with_it(string? elements, int expected)
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("a2c.xml");
-        var vi = server.TempPath("a2c.vi");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("a2c.xml");
+        var vi = tree.PathOf("a2c.vi");
         await File.WriteAllTextAsync(xml, ArrayToCluster(elements, expected));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, vi, checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, vi, checkExecutable: false);
         Assert.Equal(0, Res.Int(composed, "errorCode"));
 
         var node = (await ReadAsync(vi)).Descendants("Node")
@@ -108,12 +107,12 @@ public sealed class PylabviewEventGraftAndArrayToClusterTests
     public async Task Array_To_Cluster_refuses_a_size_that_is_not_a_number()
     {
         if (!ComposerHere()) return;
-        await using var server = await LvaiTestServer.StartAsync();
-        var xml = server.TempPath("a2c-bad.xml");
+        using var tree = new TempTree("lvmcp-compose-");
+        var xml = tree.PathOf("a2c-bad.xml");
         await File.WriteAllTextAsync(xml, ArrayToCluster("three", 3));
 
-        var composed = await new AixmlTools(server.Connection).ConvertAixmlToViAsync(
-            xml, server.TempPath("a2c-bad.vi"), checkExecutable: false, backend: "pylabview");
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(
+            xml, tree.PathOf("a2c-bad.vi"), checkExecutable: false);
 
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("is not a number", Res.Str(composed, "errorMessage"));

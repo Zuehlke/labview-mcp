@@ -270,8 +270,8 @@ frames are not touched. `docs/cold-build-carwash-pc.md`.
 were found by a field user rebuilding a VI with a Web Browser control, and both cost a redesign
 there; written down so the next build plans for them instead of discovering them.
 
-- **A Timeout frame has no terminal in NI's AIXML** (grpc). On pylabview `timeoutin="<net>"` wires
-  it (2026-11-19, `docs/aixml-reference.md` "Event Structure"); before that this said it could not
+- **A Timeout frame has no terminal in NI's AIXML** (NI's converter, removed 2026-12-21).
+  `timeoutin="<net>"` wires it (2026-11-19, `docs/aixml-reference.md` "Event Structure"); before that this said it could not
   be authored at all. The replacement measured on both backends is a second loop paced by `Wait on
   Notification` with a timeout and stopped by the notifier -
   `scripts/aixml-skeletons/web-browser-title-poll.xml`.
@@ -301,7 +301,8 @@ Three findings of `docs/cold-build-carwash-pc.md` became code the same day:
   `ok: true` in 3.0 s, `switchActions {stop: true}`, and a `signalsJson` run then signalled `stop`
   - which `Error 1193` had refused on the latched original. **Since 2026-11-21 the pylabview
   backend drives a latched button as it is** (key focus plus a posted space bar,
-  `docs/aixml-backends.md`), so `switchActionControls` is needed only to drive one over grpc.
+  `docs/aixml-backends.md`), so `switchActionControls` was needed only to drive one over grpc,
+  which was removed on 2026-12-21.
 
 **Scope, the user's rule of the same day: the graft is for the MAIN GUI only.** The call is
 seconds; the route around it is minutes, and a subVI's panel is not worth them.
@@ -455,7 +456,7 @@ day:
 | the poll had no shape | "poll" was written down, and the obvious Event Structure Timeout frame has no terminal in AIXML | the agent's measured shape - a second loop paced by `Wait on Notification` - is `scripts/aixml-skeletons/web-browser-title-poll.xml`, and both agents point at it |
 | `Error 1357` after a test run | the program's own `FP.Open` leaves its panel open in the instance the run used, so the VI stays in memory; regenerating the scaffold failed until the agent closed the panel with a helper of its own | `lvai_run_vi_and_read_values` closes such a panel afterwards (`closePanelAfterRun`, default true, answered as `panelClosedAfterRun`). A/B on one VI: `1357`, then the helper answering `panel was open: true`, then the same convert clean; a second call `false`, error 0 |
 | a comment clipped after the graft | 43 characters, whole in the scaffold, cut off in the grafted VI around the supplied terminals and the new reference node | the agents' graft step now makes the render and reading the comment mandatory |
-| the error rule was unclear | "the error-cluster rule does not apply" left open whether a new `error out` belongs on a supplied panel | no `error in`; an `error out` indicator when new controls are allowed; otherwise `NEEDS CLARIFICATION`, because an unwired error output raises the automatic error dialog, a modal that stops the gRPC service, and `Simple Error Handler.vi` is not callable by bare name |
+| the error rule was unclear | "the error-cluster rule does not apply" left open whether a new `error out` belongs on a supplied panel | no `error in`; an `error out` indicator when new controls are allowed; otherwise `NEEDS CLARIFICATION`, because an unwired error output raises the automatic error dialog, a modal that stops every scripted call, and `Simple Error Handler.vi` is not callable by bare name |
 
 **`closePanelAfterRun` was accepted over raw stdio as an A/B on two copies of the accepted app**:
 with it the run answered `panelClosedAfterRun: {closed: true, panelWasOpen: true}` and a convert

@@ -48,7 +48,7 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         var iconBefore = ViFile.IconHash(vi);
         const string text = "Größe in °C – first line\nSecond line, with comma: and colon.";
 
-        var answer = JsonNode.Parse(await new ViDescriptionTools(null!)
+        var answer = JsonNode.Parse(await new ViDescriptionTools()
             .SetViDescriptionsAsync(Entries(vi, text)))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -76,7 +76,7 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         var version = SaveVersions.Of(vi);
         var iconBefore = ViFile.IconHash(vi);
 
-        var answer = JsonNode.Parse(await new ViDescriptionTools(null!)
+        var answer = JsonNode.Parse(await new ViDescriptionTools()
             .SetViDescriptionsAsync(Entries(vi, "Pries with the lever.\nSecond line.")))!;
 
         Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
@@ -95,7 +95,7 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
     {
         if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null) return;
         var vi = Copy("Get Cost.vi");
-        var tools = new ViDescriptionTools(null!);
+        var tools = new ViDescriptionTools();
 
         var first = JsonNode.Parse(await tools.SetViDescriptionsAsync(Entries(vi, "First line.\nSecond line.")))!;
         Assert.True(first["ok"]!.GetValue<bool>(), first.ToJsonString());
@@ -119,7 +119,7 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
         StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
             new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase) { [vi] = ("main", false) });
 
-        var answer = JsonNode.Parse(await new ViDescriptionTools(null!)
+        var answer = JsonNode.Parse(await new ViDescriptionTools()
             .SetViDescriptionsAsync(Entries(vi, "Never written.")))!;
 
         Assert.False(answer["ok"]!.GetValue<bool>());
@@ -130,7 +130,7 @@ public sealed class ViDescriptionFileRouteTests : IDisposable
     [Fact]
     public async Task An_unknown_route_is_refused()
     {
-        var answer = JsonNode.Parse(await new ViDescriptionTools(null!)
+        var answer = JsonNode.Parse(await new ViDescriptionTools()
             .SetViDescriptionsAsync(Entries(OwnerHousekeepingTests.Fixture("Get Cost.vi"), "x"), route: "disk"))!;
         Assert.Equal("badArguments", answer["errorKind"]!.GetValue<string>());
     }

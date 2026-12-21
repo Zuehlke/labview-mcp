@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Tests.Fakes;
 using LabVIEWMcp.Tests.Infra;
+using LabVIEWMcp.Tests.Support;
 using LabVIEWMcp.Tools;
 using Xunit;
 
@@ -17,12 +17,10 @@ namespace LabVIEWMcp.Tests.Tools;
 /// </summary>
 public sealed class CompactAnswerTests
 {
-    public CompactAnswerTests() => FakeGrpcBackend.Use();
-
     private const string Vi = @"C:\fixtures\Out.vi";
     private const string Generated = "Generated, and the connector pane follows NI's style guide.";
 
-    /// <summary>A gRPC lvai_generate_vi success, step for step as GenerateViAsync builds it.</summary>
+    /// <summary>A lvai_generate_vi success, step for step as GenerateViAsync builds it.</summary>
     private static JsonObject GenerateSuccess(string vi = Vi, bool iconFailed = false,
                                               bool overBudget = false)
     {
@@ -52,7 +50,7 @@ public sealed class CompactAnswerTests
                     },
                     ["validatedAs"] = "LVMCP Validate.vi",
                     ["nameNote"] = new string('n', 400),
-                    ["backend"] = "grpc", ["backendSource"] = "default",
+                    ["backend"] = "pylabview", ["backendSource"] = "default",
                 },
             },
             new JsonObject
@@ -102,7 +100,7 @@ public sealed class CompactAnswerTests
                 ["longestChainStages"] = overBudget ? 14 : 5,
             },
             ["steps"] = steps, ["totalElapsedMs"] = 1_100, ["note"] = Generated,
-            ["backend"] = "grpc", ["backendSource"] = "default",
+            ["backend"] = "pylabview", ["backendSource"] = "default",
         };
     }
 
@@ -215,29 +213,30 @@ public sealed class CompactAnswerTests
     [Fact]
     public async Task The_tool_compacts_by_default_and_verbose_returns_every_step()
     {
-        await using var server = await LvaiTestServer.StartAsync();
-        server.Service.ViFileContent = "a generated VI";
-        var aixml = server.TempPath("in.xml");
-        File.WriteAllText(aixml,
+        using var dir = new TempTree("lvai-compact");
+        PyLabviewStandIn.Use();   // the composer's stand-in writes the VI
+        var aixml = dir.Write("in.xml",
             """<VI _name="Caller.vi" description="d."><FreeLabel comment="c" uid="4200" uid_parent="root"/></VI>""");
-        BulkTools Tools() => new(server.Connection)
+        BulkTools Tools() => new()
         {
             ReadExecState = (_, _, _) => Task.FromResult<ExecStateReading?>(new ExecStateReading(1, "", 0, "")),
             MeasureDiagram = (_, _, _) => Task.FromResult<((int, int)?, string?)>((null, null)),
-            CleanUp = BulkGenerateViTests.NoCleanUp,
-            CleanUpPanel = BulkGenerateViTests.NoCleanUp,
-            TidyConstants = BulkGenerateViTests.NoCleanUp,
+            CleanUp = GenerateViOnPylabviewTests.NoCleanUp,
+            CleanUpPanel = GenerateViOnPylabviewTests.NoCleanUp,
         };
 
-        var compact = Parse(await Tools().GenerateViToolAsync(aixml, server.TempPath("A.vi"), measurePane: false));
+        var compact = Parse(await Tools().GenerateViToolAsync(aixml, dir.PathOf("A.vi"), measurePane: false));
         Assert.True(compact["ok"]!.GetValue<bool>());
-        Assert.Equal(1, compact["execState"]!.GetValue<int>());
-        Assert.True(StepNamed(compact, "convert")["answer"]!["slimmed"]!.GetValue<bool>());
+        // executability comes from the convert answer's own `executable` (no execState step any more)
+        Assert.True(compact["executable"]!.GetValue<bool>());
+        // the composer's convert step carries its fields at the step, so the step itself is slimmed
+        var convert = StepNamed(compact, "convert");
+        Assert.True((convert["answer"]?["slimmed"] ?? convert["slimmed"])!.GetValue<bool>());
 
-        var verbose = Parse(await Tools().GenerateViToolAsync(aixml, server.TempPath("B.vi"),
+        var verbose = Parse(await Tools().GenerateViToolAsync(aixml, dir.PathOf("B.vi"),
                                                               measurePane: false, verbose: true));
-        Assert.Null(verbose["execState"]);
-        Assert.Null(StepNamed(verbose, "convert")["answer"]!["slimmed"]);
+        var whole = StepNamed(verbose, "convert");
+        Assert.Null(whole["answer"]?["slimmed"] ?? whole["slimmed"]);
     }
 
     // ------------------------------------------------------------ lvai_generate_vis
@@ -257,7 +256,7 @@ public sealed class CompactAnswerTests
         },
         ["totalElapsedMs"] = 3_300,
         ["note"] = "1 of 3 did NOT generate; their AIXML was kept and is named in `results`.",
-        ["backend"] = "grpc", ["backendSource"] = "default",
+        ["backend"] = "pylabview", ["backendSource"] = "default",
     };
 
     [Fact]
@@ -359,12 +358,12 @@ public sealed class CompactAnswerTests
                 : "Executable. This says nothing about whether it does the right thing; it says LabVIEW can run it.",
             ["missingInterfaceOverrides"] = null,
             ["missingInterfaceOverridesReason"] = broken ? null : "notChecked: the VI is executable.",
-            ["backend"] = "grpc", ["backendSource"] = "default",
+            ["backend"] = "pylabview", ["backendSource"] = "default",
         }.ToJsonString();
     }
 
     private static ExecStateTools Faked(Func<string, string> answer) =>
-        new(null!) { SingleOverride = vi => Task.FromResult(answer(vi)) };
+        new() { SingleOverride = vi => Task.FromResult(answer(vi)) };
 
     [Fact]
     public async Task Executable_VIs_are_reduced_and_their_notes_said_once()
@@ -388,7 +387,7 @@ public sealed class CompactAnswerTests
         var common = answer["common"]!.AsObject();
         Assert.StartsWith("Executable.", common["note"]!.GetValue<string>());
         Assert.Equal("eIdle - executable, not running", common["meaning"]!.GetValue<string>());
-        Assert.Equal("grpc", common["backend"]!.GetValue<string>());
+        Assert.Equal("pylabview", common["backend"]!.GetValue<string>());
 
         // the broken VI keeps everything a caller debugs from
         Assert.Equal(Parse(State(B, 0)).ToJsonString(), answer["results"]![1]!.ToJsonString());

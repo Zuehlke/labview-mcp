@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LabVIEWMcp.Grpc;
 using LabVIEWMcp.Infra;
-using LabVIEWMcp.Lvai;
 using ModelContextProtocol.Server;
 
 namespace LabVIEWMcp.Tools;
@@ -43,7 +41,7 @@ namespace LabVIEWMcp.Tools;
 /// VI so its path can be regenerated".
 /// </summary>
 [McpServerToolType]
-internal sealed class CloseTools(LvaiConnection connection)
+internal sealed class CloseTools
 {
     /// <summary>Name of the helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvai_close_vi.xml";
@@ -52,8 +50,8 @@ internal sealed class CloseTools(LvaiConnection connection)
                    Title = "Close a VI in the IDE so its path can be regenerated")]
     [Description("""
         Project: release a VI from LabVIEW's memory by closing its front panel in the IDE's
-        application instance. MUTATING (IDE state). Use it when lvai_convert_aixml_to_vi answers
-        Error 1357 ("already exists in memory") - lvai_open_file alone causes that.
+        application instance. MUTATING (IDE state). Use it when a generating tool refuses with
+        `staleInMemory` for a VI opened on its own - lvai_open_file causes that.
         Preconditions: a project must be ACTIVE (Error 1055 otherwise) and the VI a MEMBER of it,
         opened through it - a loose VI fails at Front Panel Window:State. Do not hand-build
         FP.Close / FP.Set Close If Lonely instead: from a helper they do nothing.
@@ -69,9 +67,8 @@ internal sealed class CloseTools(LvaiConnection connection)
         [Description("Internal: rebuild the helper VI first. Omit it.")]
         bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
-        [Description(AixmlBackend.RouteParameterDescription)] string? backend = null,
         CancellationToken ct = default) =>
-        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(backend, "lvai_close_vi", async () =>
+        await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
             if (!File.Exists(viPath))
                 throw new FileNotFoundException($"No VI at '{viPath}'.", viPath);
@@ -79,7 +76,7 @@ internal sealed class CloseTools(LvaiConnection connection)
             var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
+                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
                     $"explicitly, pointing at {HelperAixmlFileName}.");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
@@ -102,9 +99,8 @@ internal sealed class CloseTools(LvaiConnection connection)
             // file; here the values themselves are the answer, so the reading runner is the
             // honest route and needs no second artifact on disk.
             var inputs = new JsonObject { ["VI Path"] = Path.GetFullPath(viPath) }.ToJsonString();
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+            var answer = await new RunTools().RunViAndReadValuesAsync(
+                helperVi, inputs, timeoutSeconds, ct: ct);
 
             return Describe(answer, viPath, helperVi, aixml, helperGenerated);
         }));
@@ -117,7 +113,7 @@ internal sealed class CloseTools(LvaiConnection connection)
     [Description("""
         Project: SAVE and then CLOSE the project active in the LabVIEW IDE, releasing it and its
         members from memory. MUTATING. It always saves first (an unsaved close would raise a modal
-        prompt that stops the gRPC service); to close without saving, do it by hand in the IDE.
+        prompt that stops every call); to close without saving, do it by hand in the IDE.
         The save writes LabVIEW's in-memory copy over the .lvproj, so a file edit made while the
         project was open is lost - read the .lvproj afterwards. `projectRewrite` says what the save
         changed (entries, Dependencies, build-specification properties - a newer LabVIEW rewrites
@@ -135,12 +131,6 @@ internal sealed class CloseTools(LvaiConnection connection)
         LabVIEW (`deferredSourceOnly`: DQMH Main.vi after place_handler, AF overrides).
         """)]
     public async Task<string> CloseActiveProjectAsync(
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             The .lvproj being closed; optional - otherwise the active project's path is read first
             (`projectPathFrom`). Never another project: one that is not active is closed by path
@@ -150,8 +140,6 @@ internal sealed class CloseTools(LvaiConnection connection)
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default,
-        [Description(AixmlBackend.ParameterDescription)]
-        string? backend = null,
         [Description("""
             Put the .lvproj back as it was before LabVIEW's save when the save changed it
             (`projectRewrite.restored`). OPT-IN, and only for a session that changed nothing in the
@@ -159,38 +147,21 @@ internal sealed class CloseTools(LvaiConnection connection)
             """)]
         bool restoreProjectFile = false)
     {
-        if (!AixmlBackend.TryResolve(backend, "lvai_close_active_project", out var choice, out var badBackend))
-            return AixmlBackend.Refusal(badBackend);
-        var overCom = choice.Name == AixmlBackend.PyLabview;
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
-            var aixml = helperAixmlPath ?? DefaultProjectHelperAixmlPath()
+            var aixml = DefaultProjectHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (lvai_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                    $"explicitly, pointing at {ProjectHelperAixmlFileName}.");
+                    "the exe (pylv_status reports it as scriptsDirectory).");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
-            var helperVi = Path.GetFullPath(helperViPath ?? DefaultProjectHelperViPath());
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
-
-            var helperGenerated = false;
-            if (overCom)
-            {
-                // The COMPOSED helper, in its own folder - NI's helper above is not touched.
-                var (composed, problem) = await ComposedHelpers.EnsureAsync(
-                    ProjectHelperAixmlFileName, timeoutSeconds, ct);
-                if (composed is null) return Json.Error("helperNotComposable", problem!);
-                helperVi = composed;
-            }
-            else if (regenerateHelper || HelperCache.NeedsRebuild(aixml, helperVi))
-            {
-                if (await GenerateHelperAsync(aixml, helperVi, timeoutSeconds, ct: ct)
-                    is { } failure) return failure;
-                helperGenerated = true;
-            }
+            // The COMPOSED helper, in its own folder.
+            var (composed, problem) = await ComposedHelpers.EnsureAsync(
+                ProjectHelperAixmlFileName, timeoutSeconds, ct);
+            if (composed is null) return Json.Error("helperNotComposable", problem!);
+            var helperVi = composed;
+            const bool helperGenerated = false;
 
             var wall = System.Diagnostics.Stopwatch.StartNew();
 
@@ -205,8 +176,8 @@ internal sealed class CloseTools(LvaiConnection connection)
             if (pathFrom is "argument") projectPath = Path.GetFullPath(projectPath!);
             if (pathFrom is null)
             {
-                var (active, _, activePath) = await new ActionTools(connection)
-                    .ProjectIsActiveAsync(timeoutSeconds, ct, choice.Name);
+                var (active, _, activePath) = await new ActionTools()
+                    .ProjectIsActiveAsync(timeoutSeconds, ct);
                 if (active is true && activePath is { Length: > 0 } && File.Exists(activePath))
                 {
                     projectPath = activePath;
@@ -230,11 +201,8 @@ internal sealed class CloseTools(LvaiConnection connection)
             // rewrite check and sweep included, on a project LabVIEW still held. A path read from the
             // active project is passed too, so the front window cannot change between read and close.
             var expected = projectPath ?? "";
-            var answer = await new RunTools(connection).RunViAndReadValuesAsync(
-                helperVi, inputsJson: new JsonObject { [ExpectedPathInput] = expected }.ToJsonString(),
-                includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
-                backend: choice.Name, ct: ct);
+            var answer = await new RunTools().RunViAndReadValuesAsync(
+                helperVi, inputsJson: new JsonObject { [ExpectedPathInput] = expected }.ToJsonString(), timeoutSeconds, ct: ct);
             var activeFound = ActivePathOf(answer);
             NetworkPaths.Trust(activeFound);
 
@@ -248,7 +216,7 @@ internal sealed class CloseTools(LvaiConnection connection)
             if (projectPath is { Length: > 0 } && NeedsPathFallback(answer)
                 && ProjectWindowOpen(ProjectWindowTitles(), projectPath))
             {
-                byPath = await new ActionTools(connection).CloseProjectByPathAsync(projectPath, timeoutSeconds, ct);
+                byPath = await new ActionTools().CloseProjectByPathAsync(projectPath, timeoutSeconds, ct);
                 if ((bool?)byPath["ran"] == true && (int?)byPath["errorCode"] == 0)
                     answer = SucceededRunner;
             }
@@ -272,7 +240,7 @@ internal sealed class CloseTools(LvaiConnection connection)
                         var strips = new System.Text.Json.Nodes.JsonArray();
                         foreach (var vi in deferred)
                             strips.Add(File.Exists(vi)
-                                ? await new DiagramCleanup(connection).StripCompiledAsync(vi, timeoutSeconds, ct)
+                                ? await new DiagramCleanup().StripCompiledAsync(vi, timeoutSeconds, ct)
                                 : new System.Text.Json.Nodes.JsonObject { ["vi"] = vi, ["skipped"] = "The file is gone." });
                         o["deferredSourceOnly"] = strips;
                     }
@@ -281,7 +249,7 @@ internal sealed class CloseTools(LvaiConnection connection)
             }
             catch (System.Text.Json.JsonException) { }
             return described;
-        }), choice);
+        }), AixmlBackend.Current);
     }
 
     /// <summary>
@@ -678,7 +646,7 @@ internal sealed class CloseTools(LvaiConnection connection)
                 ? "The helper returned no status, so nothing can be concluded about the VI. " +
                   "Check that the helper VI generated correctly."
                 : "The chain raised an error, so the VI was almost certainly NOT released and " +
-                  "lvai_convert_aixml_to_vi will still answer Error 1357.";
+                  "a regeneration onto its path will still be refused (staleInMemory).";
 
         return Json.Document(result);
     }
@@ -717,61 +685,15 @@ internal sealed class CloseTools(LvaiConnection connection)
         values?[name] is JsonObject entry ? entry["value"]?.GetValue<string>() : null;
 
     /// <summary>
-    /// Validate then generate the helper VI. Returns null on success, or a ready-made error
-    /// payload - the same two failures IconTools documents, and Error 1051 in particular is
-    /// unrecoverable without changing the target name.
+    /// Compose the helper VI into the path the caller chose - which AixmlBackend.HelperFolder()
+    /// puts in helpers-pylabview. Returns null on success, or a ready-made error payload.
     /// </summary>
-    private async Task<string?> GenerateHelperAsync(
-        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct)
-    {
-        // ON PYLABVIEW the helper is COMPOSED, into the path the caller chose - which
-        // AixmlBackend.HelperFolder() already puts in helpers-pylabview on that route
-        if (BackendRoute.OnPyLabview)
-            return await BackendRoute.ConvertAsync(connection, aixml, helperVi, timeoutSeconds, ct)
-                is { } refused
-                ? Json.Error("helperNotComposable", refused, new { aiXmlPath = Path.GetFullPath(aixml) })
-                : null;
-
-        var validation = await connection.InvokeAsync((c, t) =>
-            c.ValidateAIXMLAsync(new ValidateAIXMLRequest { AiXMLFilePath = aixml },
-                deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (validation.ErrorCode != 0)
-            return Json.Error("helperAixmlInvalid",
-                $"The helper AIXML at '{aixml}' does not validate: {validation.ErrorMessage}",
-                new { aiXmlPath = Path.GetFullPath(aixml), errorCode = validation.ErrorCode });
-
-        var generation = await connection.InvokeAsync((c, t) =>
-            c.ConvertAIXMLToVIAsync(new ConvertAIXMLToVIRequest
-            {
-                AiXMLFilePath = aixml,
-                ViPath = helperVi,
-                OpenVI = false,
-            }, deadline: Rpc.Deadline(timeoutSeconds), cancellationToken: t).ResponseAsync, ct);
-
-        if (generation.ErrorCode == 0 && File.Exists(helperVi)) return null;
-
-        return Json.Error("helperGenerationFailed",
-            $"Could not generate the helper VI at '{helperVi}': {generation.ErrorMessage}",
-            new
-            {
-                helperViPath = helperVi,
-                errorCode = generation.ErrorCode,
-                viExistsNow = File.Exists(helperVi),
-                hint = generation.ErrorCode switch
-                {
-                    1051 => "Error 1051 means a VI of that name is already in LabVIEW's memory - " +
-                            "and a failed generation leaves the name occupied for the rest of the " +
-                            "session. Pass a different helperViPath, or restart LabVIEW.",
-                    7 => "Error 7 is LabVIEW refusing to save into " +
-                         $"'{Path.GetDirectoryName(helperVi)}'. The directory does exist - this " +
-                         "tool creates it - so the location itself is being refused; that has been " +
-                         "measured under %LOCALAPPDATA%. Pass helperViPath somewhere else, " +
-                         "somewhere under %TEMP% for instance.",
-                    _ => null,
-                },
-            });
-    }
+    private static async Task<string?> GenerateHelperAsync(
+        string aixml, string helperVi, int timeoutSeconds, CancellationToken ct) =>
+        await BackendRoute.ConvertAsync(aixml, helperVi, timeoutSeconds, ct)
+            is { } refused
+            ? Json.Error("helperNotComposable", refused, new { aiXmlPath = Path.GetFullPath(aixml) })
+            : null;
 
     private static string? DefaultHelperAixmlPath() =>
         StatusTools.ScriptsDirectory() is { } scripts
@@ -790,7 +712,4 @@ internal sealed class CloseTools(LvaiConnection connection)
         StatusTools.ScriptsDirectory() is { } scripts
             ? Path.Combine(scripts, ProjectHelperAixmlFileName)
             : null;
-
-    private static string DefaultProjectHelperViPath() =>
-        Path.Combine(AixmlBackend.HelperFolder(), "lvai_close_active_project.vi");
 }
