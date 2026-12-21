@@ -8,8 +8,8 @@ Nothing here kills a process or posts a key or a click.
 
 ## 1. `lvai_labview_state` - from outside, no LabVIEW call
 
-Reads Windows, not LabVIEW, so it answers while NI's service is blocked and it is the same on
-both AIXML backends. Processes (LabVIEW, `NI.NigelLocalService`, `LVNigelChat`), the LVAutoSave
+Reads Windows, not LabVIEW, so it answers while LabVIEW is blocked. Processes (LabVIEW, and NI's
+AI addon's `NI.NigelLocalService` and `LVNigelChat` where installed), the LVAutoSave
 folder, one CPU sample, and every top-level window of LabVIEW sorted into kinds:
 
 | kind | what it is |
@@ -38,16 +38,16 @@ LabVIEW keeps one APPLICATION INSTANCE per context, and a VI lives in exactly on
 loose in the main instance, a project's VIs in that project's instance, and NI's add-on in its
 own. A helper lists `Application:All VIs In Memory` of ONE instance and reads each VI's
 `Modifications:Front Panel Mods Bitset` / `Block Diagram Mods Bitset` and `VI Path`. So the first
-question is which instance - the fork's tool read only the one its helper ran in, which on grpc is
-NI's add-on: 419 service VIs and nothing of the user's. **`context` chooses it** (the user's
+question is which instance - the fork's tool read only the one its helper ran in, which on grpc
+(removed 2026-12-21) was NI's add-on: 419 service VIs and nothing of the user's. **`context` chooses it** (the user's
 requirement of 2026-10-17):
 
-| context | instance | how it is reached, grpc | how it is reached, pylabview |
-|---|---|---|---|
-| `main` | LabVIEW's main instance - VIs opened loose | the NI-built helper, run over **ActiveX** | the composed helper, over ActiveX |
-| `project` | the ACTIVE project's - its VIs | `lvai_vis_modified_project.vi` in the add-on: `Project:Active Project` -> `Application` | the same helper, composed, over ActiveX |
-| `addon` | NI's AI add-on's own | the helper run through NI's service | refused (`contextNotReachable`): ActiveX reaches the main instance only |
-| `all` (default) | main + the active project, if any + addon on grpc | | |
+| context | instance | how it is reached |
+|---|---|---|
+| `main` | LabVIEW's main instance - VIs opened loose | the composed helper, over ActiveX |
+| `project` | the ACTIVE project's - its VIs | the same helper (`Project:Active Project` -> `Application`), composed, over ActiveX |
+| `addon` | NI's AI add-on's own | refused (`contextNotReachable`): ActiveX reaches the main instance only. Through NI's service, removed 2026-12-21, the helper ran there |
+| `all` (default) | main + the active project, if any | |
 
 `projectPath` pins the project: another active project answers `otherProjectActive`, none
 `noActiveProject`, and nothing is opened or activated - the tool is read-only.
@@ -58,7 +58,8 @@ helpers and scratch VIs, by name or by a path in our caches or `user.lib\LV_MCP`
 path is what makes `other` usable: in a project instance the user's VIs are a handful among
 hundreds of Caraya, OpenG and vi.lib VIs.
 
-**Measured here, 2026-10-17, the same calls on both backends:**
+**Measured here, 2026-10-17, the same calls on both backends of the time** (the addon column
+through NI's service, removed 2026-12-21):
 
 | state | main | project | addon (grpc) |
 |---|---|---|---|

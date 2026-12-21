@@ -27,8 +27,7 @@ internal sealed class ExecutionSettingsTools
     private async Task<ExecStateReading?> ReadStateAsync(string viPath, int timeoutSeconds, CancellationToken ct) =>
         ReadExecState is { } read
             ? await read(viPath)
-            : await new ExecStateTools().ReadAsync(viPath, helperAixmlPath: null, helperViPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+            : await new ExecStateTools().ReadAsync(viPath, timeoutSeconds, ct: ct);
 
     [McpServerTool(Name = "lvai_set_vi_execution", Destructive = true, OpenWorld = true,
                    Title = "Set a VI's execution properties (reentrancy, inline, priority, ...)")]
@@ -107,7 +106,7 @@ internal sealed class ExecutionSettingsTools
             if (closeProject && !readOnly)
             {
                 var close = await new CloseTools().CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+                    
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "closeActiveProject", ["answer"] = Parse(close) });
             }

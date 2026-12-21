@@ -278,7 +278,7 @@ internal sealed class DiagramEditTools
                 var before = RunningLabViews();
                 var reading = ReadExecState is { } read
                     ? await read(vi)
-                    : await new ExecStateTools().ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+                    : await new ExecStateTools().ReadAsync(vi, timeoutSeconds, ct);
                 var gone = reading is null ? before.Except(RunningLabViews()).ToArray() : [];
                 if (gone.Length > 0)
                 {

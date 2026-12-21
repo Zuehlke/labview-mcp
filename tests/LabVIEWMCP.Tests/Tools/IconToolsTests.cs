@@ -69,12 +69,6 @@ public sealed class IconToolsTests : IDisposable
         return path;
     }
 
-    /// <summary>The shipped helper, located in the repository rather than next to the exe.</summary>
-    private static string ShippedHelperAixml() =>
-        Res.FindRepoFile($"scripts/{IconTools.HelperAixmlFileName}")
-        ?? throw new InvalidOperationException(
-            $"scripts/{IconTools.HelperAixmlFileName} is missing from the repository.");
-
     /// <summary>
     /// Stand in for the read-back PNG the helper writes as its last act, planted BEFORE the call - what the tool must then decide is whether
     /// it is fresh enough to count as evidence.
@@ -92,7 +86,7 @@ public sealed class IconToolsTests : IDisposable
         var vi = WriteVi();
         var icon = WritePng("icon.png");
 
-        await Tool().SetViIconAsync(vi, icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
+        await Tool().SetViIconAsync(vi, icon, At("readback.png"), route: "labview");
 
         var (helper, inputs, _) = Assert.Single(_lv.RunCalls);
         Assert.EndsWith(Path.ChangeExtension(IconTools.HelperAixmlFileName, ".vi"), helper);
@@ -107,7 +101,7 @@ public sealed class IconToolsTests : IDisposable
         RunWritesReadBack();
 
         var result = await Tool().SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("readback.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
+            WriteVi(), WritePng("icon.png"), At("readback.png"), route: "labview");
 
         Assert.True(Res.Bool(result, "verified"));           // the contract...
         Assert.True(Res.Bool(result, "ok"));                 // ...and the answer says so
@@ -124,7 +118,7 @@ public sealed class IconToolsTests : IDisposable
         var stale = PlantReadBack(age: TimeSpan.FromHours(1));
 
         var result = await Tool().SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), stale, At("helper.vi"), ShippedHelperAixml(), route: "labview");
+            WriteVi(), WritePng("icon.png"), stale, route: "labview");
 
         Assert.False(Res.Bool(result, "verified"));
         Assert.Contains("NOT applied", Warnings(result));
@@ -134,8 +128,7 @@ public sealed class IconToolsTests : IDisposable
     public async Task A_missing_read_back_file_is_reported_as_unverified()
     {
         var result = await Tool().SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("never-written.png"), At("helper.vi"),
-            ShippedHelperAixml(), route: "labview");
+            WriteVi(), WritePng("icon.png"), At("never-written.png"), route: "labview");
 
         Assert.False(Res.Bool(result, "verified"));
         Assert.False(Res.Bool(result, "ok"));                // control: unverified is not ok
@@ -147,8 +140,7 @@ public sealed class IconToolsTests : IDisposable
     public async Task A_missing_vi_fails_before_labview_is_touched()
     {
         var result = await Tool().SetViIconAsync(
-            At("no-such.vi"), WritePng("icon.png"), At("r.png"), At("helper.vi"),
-            ShippedHelperAixml(), route: "labview");
+            At("no-such.vi"), WritePng("icon.png"), At("r.png"), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("FileNotFoundException", Res.Str(result, "errorKind"));
@@ -160,21 +152,10 @@ public sealed class IconToolsTests : IDisposable
     public async Task A_missing_icon_image_fails_before_labview_is_touched()
     {
         var result = await Tool().SetViIconAsync(
-            WriteVi(), At("no-such.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
+            WriteVi(), At("no-such.png"), At("r.png"), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal(0, _lv.Runs);
-    }
-
-    [Fact]
-    public async Task A_missing_helper_aixml_says_which_file_it_wanted()
-    {
-        var result = await Tool().SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), At("gone.xml"), route: "labview");
-
-        Assert.False(Res.Bool(result, "ok"));
-        Assert.Contains("gone.xml", Res.Str(result, "error"));
-        Assert.Equal(0, _lv.Composes);
     }
 
     [Fact]
@@ -183,7 +164,7 @@ public sealed class IconToolsTests : IDisposable
         _lv.OnCompose = (_, _) => PyLabviewStandIn.Refused("UNSUPPORTED: node X");
 
         var result = await Tool().SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), At("r.png"), At("helper.vi"), ShippedHelperAixml(), route: "labview");
+            WriteVi(), WritePng("icon.png"), At("r.png"), route: "labview");
 
         Assert.Equal("helperNotComposable", Res.Str(result, "errorKind"));
         Assert.Equal(0, _lv.Runs);
@@ -196,7 +177,7 @@ public sealed class IconToolsTests : IDisposable
         var nested = At(@"deep\deeper\readback.png");
 
         await Tool().SetViIconAsync(
-            WriteVi(), WritePng("icon.png"), nested, At(@"helpers\helper.vi"), ShippedHelperAixml(), route: "labview");
+            WriteVi(), WritePng("icon.png"), nested, route: "labview");
 
         Assert.True(Directory.Exists(Path.GetDirectoryName(nested)));
     }
@@ -213,7 +194,7 @@ public sealed class IconToolsTests : IDisposable
         var before = new FileInfo(vi).Length;
 
         var result = await Tool().SetViIconAsync(
-            vi, WritePng("icon.png"), PlantReadBack(), At("helper.vi"), ShippedHelperAixml(), route: "labview");
+            vi, WritePng("icon.png"), PlantReadBack(), route: "labview");
 
         Assert.Equal(before, Res.Long(result, "viBytesBefore"));
         Assert.Equal(new FileInfo(vi).Length, Res.Long(result, "viBytesAfter"));
@@ -233,8 +214,7 @@ public sealed class IconToolsTests : IDisposable
         RunWritesReadBack();
 
         var result = await Tool().SetViIconAsync(
-            WriteVi(), iconImagePath: null, readBackPath: At("readback.png"), helperViPath: At("helper.vi"),
-            helperAixmlPath: ShippedHelperAixml(), line1: "DAQ", line2: "3AI", line3: "TDMS", route: "labview");
+            WriteVi(), iconImagePath: null, readBackPath: At("readback.png"), line1: "DAQ", line2: "3AI", line3: "TDMS", route: "labview");
 
         var drawn = Res.Str(result, "iconImagePath")!;
         Assert.True(Res.Bool(result, "iconRendered"));
@@ -250,7 +230,7 @@ public sealed class IconToolsTests : IDisposable
         var icon = WritePng("icon.png");
 
         var result = await Tool().SetViIconAsync(
-            WriteVi(), icon, At("readback.png"), At("helper.vi"), ShippedHelperAixml(),
+            WriteVi(), icon, At("readback.png"),
             line1: "DAQ", route: "labview");
 
         Assert.False(Res.Bool(result, "iconRendered"));
@@ -262,8 +242,7 @@ public sealed class IconToolsTests : IDisposable
     public async Task Refuses_to_run_with_neither_a_file_nor_a_line()
     {
         var result = await Tool().SetViIconAsync(
-            WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(), route: "labview");
+            WriteVi(), iconImagePath: null, readBackPath: At("readback.png"), route: "labview");
 
         Assert.False(Res.Bool(result, "ok"));
         Assert.Equal("ArgumentException", Res.Str(result, "errorKind"));
@@ -275,7 +254,6 @@ public sealed class IconToolsTests : IDisposable
     {
         var result = await Tool().SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(),
             line1: "ACQUISITION", route: "labview");
 
         Assert.True(Res.Bool(result, "iconRendered"));
@@ -289,7 +267,6 @@ public sealed class IconToolsTests : IDisposable
     {
         var result = await Tool().SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(),
             line1: "A_B", bannerColor: "octarine", route: "labview");
 
         var warnings = Warnings(result);
@@ -305,7 +282,6 @@ public sealed class IconToolsTests : IDisposable
     {
         var result = await Tool().SetViIconAsync(
             WriteVi(), iconImagePath: null, readBackPath: PlantReadBack(),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(),
             line1: "DAQ", bannerColor: "005A9C", route: "labview");   // real NI blue: not web-safe
 
         var warnings = Warnings(result);
@@ -321,8 +297,7 @@ public sealed class IconToolsTests : IDisposable
         RunWritesReadBack();
 
         var result = await Tool().SetViIconAsync(
-            WriteVi(), iconImagePath: null, readBackPath: At("readback.png"),
-            helperViPath: At("helper.vi"), helperAixmlPath: ShippedHelperAixml(), line1: "DAQ", route: "labview");
+            WriteVi(), iconImagePath: null, readBackPath: At("readback.png"), line1: "DAQ", route: "labview");
 
         Assert.Equal("", Warnings(result));
     }

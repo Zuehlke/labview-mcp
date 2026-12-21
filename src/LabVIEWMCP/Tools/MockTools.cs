@@ -83,8 +83,6 @@ internal sealed class MockTools
         string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("Local budget in seconds - LMock costs about 31 s on a cold session")]
         int timeoutSeconds = 300,
         CancellationToken ct = default) =>
@@ -124,8 +122,7 @@ internal sealed class MockTools
 
             var wall = System.Diagnostics.Stopwatch.StartNew();
             var answer = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs, timeoutSeconds, ct: ct);
             if (BackendRoute.RunRefusal(answer) is { } runRefusal)
                 return Json.Error(runRefusal, "The LMock helper did not run.",
                     new JsonObject { ["answer"] = JsonNode.Parse(answer) });

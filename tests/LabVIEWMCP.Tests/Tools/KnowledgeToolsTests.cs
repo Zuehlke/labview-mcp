@@ -843,8 +843,8 @@ public class KnowledgeToolsTests(Xunit.Abstractions.ITestOutputHelper output)
         var result = KnowledgeTools.AixmlReference(
             node: "For Loop,Shift registers,class constant,To Double Precision Float,Tunnel");
 
-        Assert.Contains("<Constant _name=\"Accumulator seed\"", result);
-        Assert.Contains("constantsJson", result);
+        // the class constant is authored directly since NI's converter went (2026-12-21)
+        Assert.Contains("type=\"ref{UDClassInst}\" class=", result);
     }
 
     /// <summary>The longer For Loop lead must still carry the maxin rule whole, not cut mid-way.</summary>

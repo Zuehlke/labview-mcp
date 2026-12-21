@@ -235,8 +235,7 @@ internal sealed class ClassBindTools
             if (projectPath is { Length: > 0 })
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject
                 {
@@ -570,8 +569,7 @@ internal sealed class ClassBindTools
     private async Task<string> RunHelperAsync(string helperVi, JsonObject inputs,
                                               int timeoutSeconds, CancellationToken ct) =>
         await new RunTools().RunViAndReadValuesAsync(
-            helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
 
     private static JsonNode? Read(string answer)
     {

@@ -96,7 +96,7 @@ internal sealed class LifecycleTools
             try
             {
                 memory = LabViewRestart.FromVisInMemory(JsonNode.Parse(await new LabViewStateTools()
-                    .VisInMemoryAsync(LabViewStateTools.Contexts.All, null, false, 60, ct)));
+                    .VisInMemoryAsync(LabViewStateTools.Contexts.All, null, 60, ct)));
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException or IOException)
             {
@@ -239,7 +239,7 @@ internal sealed class LifecycleTools
                         {
                             ["ok"] = true,
                             ["state"] = "ready",
-                            ["readyMeans"] = "LabVIEW answers over ActiveX (the pylabview backend's route); NI's gRPC service was not asked",
+                            ["readyMeans"] = "LabVIEW answers over ActiveX",
                             ["startedByThisCall"] = startedNow,
                             ["launched"] = launched,
                             ["launchMethod"] = launch?.Method,
@@ -295,8 +295,8 @@ internal sealed class LifecycleTools
                     // 2026-12-15 read a gRPC "call again" text after a restart.
                     : "LabVIEW is up but does not answer over ActiveX yet - it is still loading " +
                       "(after a restart the quit took part of this call's budget). CALL THIS TOOL " +
-                      "AGAIN: measured 2026-12-15, the second call answered `ready` at once. NI's " +
-                      "gRPC service plays no part on the pylabview backend. Only if a second call " +
+                      "AGAIN: measured 2026-12-15, the second call answered `ready` at once. " +
+                      "Only if a second call " +
                       "also answers `starting` is something wrong - lvai_labview_state shows a " +
                       "dialog that may hold LabVIEW.",
             }.ToJsonString(Indented);

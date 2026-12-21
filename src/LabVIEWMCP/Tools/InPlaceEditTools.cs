@@ -257,7 +257,7 @@ internal sealed class InPlaceEditTools
 
             var execState = new ExecStateTools();
             var before = isCtl ? null : await execState.ReadAsync(
-                file, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                file, timeoutSeconds, ct: ct);
 
             // A TYPEDEF'S CALLERS are found and read BEFORE the write: a caller that is broken
             // already is refused like a broken target, and each one is compared after its save.
@@ -270,7 +270,7 @@ internal sealed class InPlaceEditTools
             var callerStates = new List<SavedFileState>();
             foreach (var caller in callers.Where(IsVi))
                 callerStates.Add(new SavedFileState(caller, await execState.ReadAsync(
-                    caller, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct)));
+                    caller, timeoutSeconds, ct: ct)));
             if (BrokenBeforeRefusal([new SavedFileState(file, before), .. callerStates], allowBroken) is { } brokenRefusal)
                 return brokenRefusal;
 
@@ -331,7 +331,7 @@ internal sealed class InPlaceEditTools
             }
 
             var after = isCtl || !saved ? null : await execState.ReadAsync(
-                file, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                file, timeoutSeconds, ct: ct);
             var broke = before is { Broken: false } && after is { Broken: true };
             var unloadable = ExecStateReading.StoppedLoading(before, after);
 
@@ -763,7 +763,7 @@ internal sealed class InPlaceEditTools
                 });
 
             var before = await new ExecStateTools().ReadAsync(
-                vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                vi, timeoutSeconds, ct: ct);
             if (BrokenBeforeRefusal([new SavedFileState(vi, before)], allowBroken) is { } brokenRefusal)
                 return brokenRefusal;
             var backup = Backup(vi);
@@ -798,7 +798,7 @@ internal sealed class InPlaceEditTools
                            && toAfter == toBefore + indices.Count;
 
             var state = saved ? await new ExecStateTools().ReadAsync(
-                vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct) : null;
+                vi, timeoutSeconds, ct: ct) : null;
             var broke = before is { Broken: false } && state is { Broken: true };
             var unloadable = ExecStateReading.StoppedLoading(before, state);
 

@@ -722,7 +722,7 @@ internal sealed class TypedefCreateTools
             return (true, new JsonObject { ["step"] = "openProject", ["alreadyActive"] = true });
 
         var opened = JsonNode.Parse(await actions.OpenFileAsync(
-            null, null, project, Path.GetFileName(project), checkActive: true,
+            null, project, checkActive: true,
             timeoutSeconds, ct)) as JsonObject;
         var became = opened?["projectBecameActive"]?.GetValue<bool>() == true;
         return (became, new JsonObject { ["step"] = "openProject", ["answer"] = opened });

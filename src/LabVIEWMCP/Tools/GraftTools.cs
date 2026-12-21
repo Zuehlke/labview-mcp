@@ -1009,7 +1009,7 @@ internal sealed class GraftTools
         // Read BEFORE the close - afterwards nothing is active to read.
         var (wasActive, _, activePath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct: ct);
         var closed = await new CloseTools().CloseActiveProjectAsync(
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+            
             timeoutSeconds: timeoutSeconds, ct: ct);
         steps.Add(new JsonObject { ["step"] = "closeProject", ["answer"] = JsonNode.Parse(closed) });
 
@@ -1064,7 +1064,7 @@ internal sealed class GraftTools
         if (wasActive is true && activePath is { Length: > 0 } && File.Exists(activePath))
         {
             var open = JsonNode.Parse(await new ActionTools().OpenFileAsync(
-                projectPath: activePath, projectName: Path.GetFileName(activePath),
+                projectPath: activePath,
                 timeoutSeconds: timeoutSeconds, ct: ct));
             steps.Add(new JsonObject { ["step"] = "reopenProject", ["answer"] = open?.DeepClone() });
             reopened = open?["projectBecameActive"]?.GetValue<bool>() == true;

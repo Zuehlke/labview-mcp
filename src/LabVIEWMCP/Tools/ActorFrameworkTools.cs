@@ -96,7 +96,6 @@ internal sealed class ActorFrameworkTools
         [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_create_message_class", async () =>
@@ -251,8 +250,7 @@ internal sealed class ActorFrameworkTools
             if (projectPath is { Length: > 0 })
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
                 if ((Read(opened) as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is false)
@@ -278,8 +276,7 @@ internal sealed class ActorFrameworkTools
             };
 
             var answer = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
 
             steps.Add(new JsonObject { ["step"] = "messageMaker", ["answer"] = Read(answer) });
             if (BackendRoute.RunRefusal(answer) is { } refusal)
@@ -507,8 +504,7 @@ internal sealed class ActorFrameworkTools
                                          "as it was; open it with lvai_open_file when you need it";
         if (held && reopen)
         {
-            var reopened = await actions.OpenFileAsync(viPath: null, viName: null, projectPath: target,
-                projectName: Path.GetFileName(target), checkActive: true, timeoutSeconds, ct: ct);
+            var reopened = await actions.OpenFileAsync(viPath: null, projectPath: target, checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "reopenProject", ["answer"] = Read(reopened) });
             entry["projectReopened"] = (Read(reopened) as JsonObject)?["projectBecameActive"]?.DeepClone();
         }

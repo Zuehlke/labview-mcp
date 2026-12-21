@@ -229,7 +229,7 @@ internal sealed class LUnitTools
             if (projectPath is not null)
             {
                 var closed = await new CloseTools().CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+                    
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
                 {
@@ -326,8 +326,7 @@ internal sealed class LUnitTools
             if (projectPath is not null && ready.Count > 0)
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
                 {
@@ -374,8 +373,7 @@ internal sealed class LUnitTools
                     ["member exists"] = memberExists ? "1" : "0",
                 };
                 var member = await new RunTools().RunViAndReadValuesAsync(
-                    helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                    helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
                 perMethod.Add(new JsonObject
                 {
                     ["step"] = "member",
@@ -849,10 +847,10 @@ internal sealed class LUnitTools
                 {
                     ["field"] = f.Name,
                     ["type"] = f.Type,
-                    ["why"] = "ConvertAIXMLToVI DISCARDS a non-empty literal of this type - the "
-                            + "export reads back value=\"\" with errorCode 0 throughout. A round "
-                            + "trip authors the written value and Expected in the same document, so "
-                            + "both vanish and the assertion compares empty with empty and PASSES. "
+                    ["why"] = "NI's converter (removed 2026-12-21) was measured DISCARDING a "
+                            + "non-empty literal of this type, and a round trip authors the written "
+                            + "value and Expected in the same document, so the assertion compared "
+                            + "empty with empty and PASSED; the scaffold still skips the type. "
                             + "No file was written for it. Test this field through a route that "
                             + "sets the value at RUN TIME, or leave it untested and say so.",
                 })]),
@@ -1040,8 +1038,7 @@ internal sealed class LUnitTools
             };
             CallProgress.Stage("LUnit runs the suite (one LabVIEW call; no count inside it)");
             var run = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "run", ["answer"] = Read(run) });
 
             var values = (Read(run) as JsonObject)?["values"] as JsonObject;

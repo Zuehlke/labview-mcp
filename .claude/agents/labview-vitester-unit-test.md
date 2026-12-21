@@ -118,17 +118,15 @@ The class path, each method with what it asserts, the run's `tests`/`failures`/`
 
 ## The AIXML backend - pylabview by default, a standing rule
 
-The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
-when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
-never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
-LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
+was removed from the server on 2026-12-21: no tool takes a `backend` argument. `pylv_status`
+answers `aixmlBackend` without LabVIEW. Below LabVIEW 2026 every compose warns
 (`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-**On `pylabview`:**
-
 1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
-   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
-   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events` is
+   the same call with the panel left alone; `lvai_wire_dynamic_events` and
+   `lvai_set_event_data_fields` are only for a VI the composer did not write.
 2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
    the parent two, the grandparent one), in the installation, and - with `projectPath` on
    `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
@@ -137,13 +135,11 @@ LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every co
 3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
    can be built; executability and a run stay the verdict.
 4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
-   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+   your AIXML: quote it verbatim and STOP that step.
 5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
    event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
-`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
-features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
+`lvai_run_vi_as_top_level` runs a VI exactly as `lvai_run_vi_and_read_values` does; use the latter.
 
 **A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
 `execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,

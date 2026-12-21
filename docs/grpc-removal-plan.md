@@ -202,6 +202,33 @@ the fake service and the gRPC-only CLI modes. `Grpc/LabViewLauncher.cs` and
 - Settings: strip `gRPC_enabled` at start like the retired keys (`.bak` kept).
 - Release-relevant: check `.csproj` and `release.yml` staging for named files (protos).
 
+#### Stage 2 done (2026-12-21, branch `feat/remove-grpc-tools`, commits bd12691d and 192a88b1)
+
+- 2a (bd12691d): the seams `AixmlComposer.StandIn`, `LabViewCom.StandIn` and the test helper
+  `PyLabviewStandIn`; the 58 PORT tests moved onto them, 7 new route-refusal tests; one real gap
+  found and closed (`lvai_open_file` over COM accepted a path in the wrong parameter). Suite
+  5 702 / 5 702.
+- 2b and 2c in ONE commit (192a88b1), because the backend parameter and the connection run through
+  the same signatures: every `LvaiConnection` constructor parameter, every `backend` parameter and
+  its `TryResolve`/`Refusal`, every NI branch, `LvaiConnection`, `PortDiscovery`, `GrpcGate`,
+  `SchemaRenderer`, the protobuf half of `Json`, `Rpc.Deadline`/`CollectAsync`/`ParseJson`, the
+  protos and the packages `Grpc.Net.Client`, `Google.Protobuf`, `Grpc.Tools` (server) and
+  `Grpc.AspNetCore*` (tests), the CLI modes `--validate`, `--diagram`, `--corpus`, `--port`, and
+  the fake service. `LabViewLauncher`/`LabViewLocator` moved to `Infra`. `FrontPanelState.Strip`
+  went too: it stripped attributes for NI's converter and had no caller left.
+  247 files, +2 320 / -12 458 lines. Suite 5 468 / 5 468 (LabVIEW hidden, scratch clone).
+- Behaviour that changed for a user: `lvai_vis_in_memory` `context: "addon"` is always refused
+  (only NI's service reached that instance; `all` is now main plus project); `pylv_status` no
+  longer answers `grpcService`; `pylv_route` had no route without NI and was rebuilt on the reader
+  and the composer; when several LabVIEW releases run, the "connected" instance can no longer be
+  told by its gRPC port, so the version stamp asks for `--lvversion` instead.
+- Measured with `--describe-tool` over every served tool: **120 tools, 366 855 bytes -> 336 405
+  bytes** (-30 450, -8.3 %; -12.9 % against the 386 088 before stage 1).
+- `gRPC_enabled` is stripped from the settings file at start like `aixmlBackend` (`.bak` kept);
+  `--aixml-backend` and `LABVIEWMCP_AIXML_BACKEND` are accepted and ignored with a warning.
+- No protos were named in `release.yml`'s staging step; one comment there mentions protobuf
+  trimming and is history.
+
 ### Stage 3 - documents
 
 - `CLAUDE.md`: gRPC rules into `docs/claude-md-archive.md`, verbatim, dated; rules that only
@@ -210,6 +237,58 @@ the fake service and the gRPC-only CLI modes. `Grpc/LabViewLauncher.cs` and
   findings that explain a rule stay, marked as history.
 - `docs/aixml-backends.md` rewritten as "pylabview, and what NI's service used to do".
 - Release notes, MAJOR version (`docs/release-versioning.md`).
+
+#### Stage 3 done (2026-12-21, branch `feat/remove-grpc-tools`)
+
+- `CLAUDE.md`: every passage the removal made untrue is archived VERBATIM in
+  `docs/claude-md-archive.md` ("CLAUDE.md passages before the removal of NI's gRPC service") and
+  replaced by a single-route rule; the three pylabview-first/gate/two-backends rules became one,
+  "NI's gRPC SERVICE IS GONE".
+- `docs/aixml-backends.md` rewritten: current state first, the pylabview material, then one
+  section "History: NI's gRPC service, removed 2026-12-21" holding every NI measurement. Every
+  heading another file points at is still there.
+- Served documents (`aixml-reference.md`, `vi-server-reference.md`, `dqmh-patterns.md`,
+  `lvlib-lvclass-structure.md`), the user guides, 30 topic documents and `CONTRIBUTING.md`:
+  two-backend rules made single-route, NI findings that explain a rule kept and marked as history.
+  Historical documents (cold builds, archives, crash signatures, proposals) unchanged.
+- The eight agent definitions and `plugin/agents/` (regenerated). The `labview-vi-editor`'s
+  Phase 2 feasibility gate now proves a round trip with `lvai_generate_vi` and `projectPath` into a
+  scratch path, because `lvai_validate_aixml` resolves callees only beside the AIXML file.
+- Code: the tool parameters only NI's route read are gone (`viName`/`projectName` on
+  `lvai_open_file`, `includeRawXml`/`closePanelAfterRun` and the helper paths on
+  `lvai_run_vi_and_read_values`, the helper paths on `lvai_exec_state`, `lvai_close_active_project`,
+  `lvai_create_accessors`, `lvai_add_class_method`, `lvai_set_vi_icon`, `helperDirectory`/
+  `regenerateHelpers` on the icon tools, `regenerateHelper` where only NI's helper read it,
+  `getNodesInfo`, `preserveName`, `verify`/`bundleDirectory`); descriptions and answer notes that
+  described NI's route corrected; `lvai_check_aixml` lost `timestampValueGrpcOnly`,
+  `eventTimeoutPylabviewOnly` and `nonFiniteConstantRefusedByNi`, which warned about NI only; four
+  helper scripts nothing referenced deleted. Descriptions measured again: **336 405 -> 328 154
+  bytes** (-8 251); 386 088 -> 328 154 over the whole removal (-15.0 %). Suite 5 462 / 5 462.
+- Left for later (no wrong advice, only dead weight): `openVI` (the composer never opens the VI,
+  but the flag still skips layout and clean-up), `maxMessages` on the describe tools,
+  `BackendRoute.WithBackendAsync`'s unused tool name, the `connectedPort` parameters, the
+  diagrams in `docs/diagrams/` and the NI addon inventory `docs/lvai-internal-vis.tsv`.
+
+#### Release notes for the next release (MAJOR: v5.0.0)
+
+The last release with NI's gRPC service is **v4.0.2** (tag on `main` @ 87002b26); it stays
+downloadable from the Releases page.
+
+> **v5.0.0 - NI's gRPC service removed.** Every tool now runs on the bundled pylabview composer and
+> reader, and reaches a running LabVIEW over ActiveX. NI's LabVIEW AI addon is no longer used.
+>
+> - **Removed tools (19 + `lvai_status`)**: the monitors, `lvai_discuss_file`,
+>   `lvai_apply_aixml_to_vi`, `lvai_build_from_build_specification`,
+>   `lvai_get_application_configuration`, `lvai_dump_schema`, the palette and info-cache search
+>   tools, `lvai_log_usage_data`. Use `pylv_status` for the station check.
+> - **No `backend` parameter** on any tool. `--aixml-backend` and `LABVIEWMCP_AIXML_BACKEND` are
+>   accepted and ignored; `gRPC_enabled` and `aixmlBackend` are removed from the settings file at
+>   start (a `.bak` is kept).
+> - **Removed CLI modes**: `--selftest`, `--watch`, `--dump-schema`, `--validate`, `--diagram`,
+>   `--corpus`, `--port`.
+> - **Changed answers**: `lvai_vis_in_memory` refuses `context: "addon"`; `pylv_status` no longer
+>   reports `grpcService`; parameters only NI's route read are gone (see the tool descriptions).
+> - With several LabVIEW releases running at once, name the one to stamp with `--lvversion`.
 
 ## 3. Risks
 

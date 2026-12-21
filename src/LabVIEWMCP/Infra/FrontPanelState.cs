@@ -6,9 +6,7 @@ namespace LabVIEWMcp.Infra;
 /// A front-panel control's VISIBLE and DISABLED state, authored as <c>visible="false"</c> and
 /// <c>disabled="true"</c> | <c>disabled="grayed"</c> on a <c>Control</c> or <c>Indicator</c> - our
 /// extension, which the pylabview composer writes (aixml2vi.FP_DISABLED) and the reader writes
-/// back. NI's AIXML has neither and its schema is CLOSED (an undeclared attribute is Error -2628
-/// for the whole document), so on backend grpc both are stripped before the document reaches NI's
-/// service and the answer says so (<c>frontPanelStateIgnored</c>).
+/// back. NI's AIXML has neither (its converter, removed 2026-12-21, refused them).
 ///
 /// Measured on LabVIEW 2026, 2026-12-01 (docs/aixml-reference.md, "Visible and disabled"): the
 /// bits sit in the control record's own objFlags - 0x8 not visible, 0x200 Disabled, 0x280 Disabled
@@ -17,15 +15,14 @@ namespace LabVIEWMcp.Infra;
 /// The CAPTION goes the same way (measured 2026-12-01, docs/aixml-reference.md "Caption"):
 /// <c>caption="text"</c> is a SHOWN caption with the label hidden, <c>captionVisible="false"</c>
 /// beside it a hidden caption with its own text - a caption part (partID 82) before the label
-/// part in the control record, which aixml2vi.set_caption writes. Both are stripped on grpc and
-/// the control named in <c>frontPanelStateIgnored</c> like a visible/disabled state.
+/// part in the control record, which aixml2vi.set_caption writes.
 ///
 /// So does a numeric's DISPLAY FORMAT (measured 2026-12-01, docs/aixml-reference.md "Display
 /// format"): <c>format="%.2f"</c> is the format string of the number label (numLabel, partID 10),
 /// which aixml2vi.set_format writes - VI Server's Numeric Text.Format String, from which LabVIEW
 /// derives Format and Precision. Only on a plain numeric of <see cref="FormatTypes"/>.
 ///
-/// A control's palette LOOK, <c>look=</c> (<see cref="ControlLooks"/>, 2026-12-08), is stripped the same way.
+/// A control's palette LOOK, <c>look=</c> (<see cref="ControlLooks"/>, 2026-12-08), is our extension too.
 /// </summary>
 internal static class FrontPanelState
 {
@@ -45,7 +42,7 @@ internal static class FrontPanelState
 
     /// <summary>
     /// A diagram CONSTANT's label kept shown through the composer's tidy (aixml2vi.label_shown,
-    /// 2026-12-15): "true" or "false" (the default, hidden). Stripped on grpc like the rest.
+    /// 2026-12-15): "true" or "false" (the default, hidden).
     /// </summary>
     internal const string LabelVisibleAttribute = "labelVisible";
 

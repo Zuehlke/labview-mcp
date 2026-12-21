@@ -40,7 +40,7 @@ public sealed class OpenFilePrecheckTests
     [Fact]
     public void Neither_path_given_is_refused()
     {
-        var error = Refusal(ActionTools.OpenFilePrecheck(null, null, null, null))
+        var error = Refusal(ActionTools.OpenFilePrecheck(null, null))
             .GetProperty("error").GetString();
 
         Assert.Contains("nothing to open", error);
@@ -57,22 +57,20 @@ public sealed class OpenFilePrecheckTests
     [InlineData(null, "")]
     public void Empty_paths_are_refused_too(string? viPath, string? projectPath) =>
         Assert.Contains("nothing to open",
-            Refusal(ActionTools.OpenFilePrecheck(viPath, null, projectPath, null))
+            Refusal(ActionTools.OpenFilePrecheck(viPath, projectPath))
                 .GetProperty("error").GetString());
 
     /// <summary>
-    /// The refusal has to be actionable in ONE turn, so it repeats what arrived - all four fields,
-    /// including the names the caller may have filled in while leaving the paths empty.
+    /// The refusal has to be actionable in ONE turn, so it repeats what arrived and names the
+    /// parameters that do exist.
     /// </summary>
     [Fact]
     public void The_refusal_reports_what_arrived_and_names_the_right_parameters()
     {
-        var detail = Refusal(ActionTools.OpenFilePrecheck(null, "Thing.vi", null, "Proj.lvproj"))
+        var detail = Refusal(ActionTools.OpenFilePrecheck("", null))
             .GetProperty("detail");
 
-        Assert.Equal("Thing.vi", detail.GetProperty("received").GetProperty("viName").GetString());
-        Assert.Equal("Proj.lvproj",
-            detail.GetProperty("received").GetProperty("projectName").GetString());
+        Assert.Equal("", detail.GetProperty("received").GetProperty("viPath").GetString());
 
         var hint = detail.GetProperty("hint").GetString();
         Assert.Contains("viPath", hint);
@@ -87,7 +85,7 @@ public sealed class OpenFilePrecheckTests
     public void A_project_in_the_vi_parameter_is_refused()
     {
         var error = Refusal(ActionTools.OpenFilePrecheck(
-                @"C:\temp\RerunProbe\RerunProbe.lvproj", null, null, null))
+                @"C:\temp\RerunProbe\RerunProbe.lvproj", null))
             .GetProperty("error").GetString();
 
         Assert.Contains("RerunProbe.lvproj", error);
@@ -98,7 +96,7 @@ public sealed class OpenFilePrecheckTests
     public void A_vi_in_the_project_parameter_is_refused()
     {
         var error = Refusal(ActionTools.OpenFilePrecheck(
-                null, null, @"C:\temp\RerunProbe\Probe\Touch.vi", null))
+                null, @"C:\temp\RerunProbe\Probe\Touch.vi"))
             .GetProperty("error").GetString();
 
         Assert.Contains("Touch.vi", error);
@@ -112,7 +110,7 @@ public sealed class OpenFilePrecheckTests
     [Fact]
     public void A_swapped_path_is_reported_as_a_swap_not_as_an_empty_call() =>
         Assert.DoesNotContain("nothing to open",
-            Refusal(ActionTools.OpenFilePrecheck(@"C:\x\P.lvproj", null, null, null))
+            Refusal(ActionTools.OpenFilePrecheck(@"C:\x\P.lvproj", null))
                 .GetProperty("error").GetString());
 
     /// <summary>
@@ -136,9 +134,9 @@ public sealed class OpenFilePrecheckTests
         File.WriteAllText(project, "<Project/>");
         try
         {
-            Assert.Null(ActionTools.OpenFilePrecheck(vi, "A.vi", null, null));
-            Assert.Null(ActionTools.OpenFilePrecheck(null, null, project, "P.lvproj"));
-            Assert.Null(ActionTools.OpenFilePrecheck(vi, "A.vi", project, "P.lvproj"));
+            Assert.Null(ActionTools.OpenFilePrecheck(vi, null));
+            Assert.Null(ActionTools.OpenFilePrecheck(null, project));
+            Assert.Null(ActionTools.OpenFilePrecheck(vi, project));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -152,7 +150,7 @@ public sealed class OpenFilePrecheckTests
     {
         var file = Path.Combine(Path.GetTempPath(), $"lvmcp-noext-{Guid.NewGuid():N}");
         File.WriteAllText(file, "x");
-        try { Assert.Null(ActionTools.OpenFilePrecheck(file, null, null, null)); }
+        try { Assert.Null(ActionTools.OpenFilePrecheck(file, null)); }
         finally { File.Delete(file); }
     }
 }

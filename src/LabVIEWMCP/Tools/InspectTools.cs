@@ -13,9 +13,8 @@ internal sealed class InspectTools
     [McpServerTool(Name = "lvai_describe_vi", ReadOnly = true, Title = "Describe a VI")]
     [Description("""
         Inspect: a JSON description of a VI - its description, controls and indicators, subVI
-        list, owning project, its AIXML under 'viXml' and (getNodesInfo) the diagram nodes. TO READ
-        CODE, PREFER lvai_convert_vi_to_aixml: about a quarter of the size, and cached for
-        installation VIs. Cap the payload with maxContentChars. The VI need not be open; a first
+        list, owning project and its AIXML (diagram included) under 'viXml'. TO READ
+        CODE, PREFER lvai_convert_vi_to_aixml: the same AIXML without this envelope. Cap the payload with maxContentChars. The VI need not be open; a first
         touch of a class member can take minutes - raise timeoutSeconds rather than conclude
         something is broken. Read from the FILE, with no running LabVIEW; viImage stays empty, and
         `booleanActions` names the latched and the switch boolean controls (`Cluster.Element`
@@ -23,10 +22,6 @@ internal sealed class InspectTools
         """)]
     public async Task<string> DescribeViAsync(
         [Description(@"Absolute path to the .vi file, e.g. C:\path\To\My.vi")] string viPath,
-        [Description("Optional VI name; usually leave empty and let the path speak")]
-        string? viName = null,
-        [Description("Include block-diagram node information (bigger payload)")]
-        bool getNodesInfo = true,
         [Description("Max stream messages to collect")] int maxMessages = 10,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         [Description("Truncate each message's infoJson to this many characters (0 = unlimited)")]
@@ -34,7 +29,6 @@ internal sealed class InspectTools
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_describe_vi", async () =>
         {
-            _ = (viName, getNodesInfo);   // NI's describe took them; the file read answers in full
             if (!File.Exists(viPath))
                 return Json.Error("viNotFound", $"No file at '{viPath}'.", new { viPath });
             var (aixml, code, message) = await BackendRoute.ExportAsync(
@@ -172,12 +166,11 @@ internal sealed class InspectTools
         """)]
     public async Task<string> DescribeProjectAsync(
         [Description(@"Absolute path to the .lvproj file")] string projectPath,
-        [Description("Optional project name; usually leave empty")] string? projectName = null,
         [Description("Max stream messages to collect")] int maxMessages = 10,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_describe_project", () =>
-            Task.FromResult(WithSaveVersion(DescribeProjectCore(projectPath, projectName, maxMessages, timeoutSeconds),
+            Task.FromResult(WithSaveVersion(DescribeProjectCore(projectPath, maxMessages),
                                             projectPath))));
 
     /// <summary>
@@ -198,10 +191,8 @@ internal sealed class InspectTools
         catch (JsonException) { return answer; }
     }
 
-    private static string DescribeProjectCore(string projectPath, string? projectName, int maxMessages,
-                                              int timeoutSeconds)
+    private static string DescribeProjectCore(string projectPath, int maxMessages)
     {
-        _ = (projectName, timeoutSeconds);   // NI's describe took them; the file read needs neither
         return File.Exists(projectPath)
             ? FileDescriptions.Envelope(FileDescriptions.DescribeProject(projectPath), maxMessages)
             : Json.Error("fileNotFound", $"No .lvproj at '{projectPath}'.", new { projectPath });

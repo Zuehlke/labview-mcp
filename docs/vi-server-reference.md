@@ -1,9 +1,14 @@
 # The VI Server catalogue: methods and properties for generated VIs
 
-`RunVIAsTopLevel` plus `ConvertAIXMLToVI` turn the whole VI Server API into something this MCP
-server can reach: generate a VI that calls the method you need, run it, read the result. That is
-how the documentation agent gets a VI's icon and connector pane, neither of which any of the 23
-RPCs returns.
+Generating a VI with the pylabview composer and running it over ActiveX turns the whole VI Server
+API into something this MCP server can reach: generate a VI that calls the method you need, run
+it, read the result. That is how the documentation agent gets a VI's icon and connector pane.
+Until 2026-12-21 the same was done with NI's gRPC RPCs `ConvertAIXMLToVI` and `RunVIAsTopLevel`
+(23 RPCs, none of which returned an icon or a pane); NI's service was removed from the server
+that day (`docs/grpc-removal-plan.md`). Where this document names an RPC, `ValidateAIXML`, the
+addon's packed libraries or "the service", it records how a finding was MEASURED - history; the
+VI Server facts (names, terminals, application instances, what a property returns) are
+LabVIEW's and stand.
 
 The obstacle is naming. An Invoke Node in AIXML is identified by a `target` string, and that
 string **cannot be looked up from outside LabVIEW**: method names are binary IDs inside a `.vi`
@@ -270,7 +275,7 @@ Terminals come from the same trick one step further: generate the probe VI and e
 
 — `reference` and `error in`, and **no save parameter**, which is why the shipped helper calls
 `Save` first: an unsaved project would risk LabVIEW's modal save prompt, and a modal dialog stops
-the gRPC service until a human dismisses it.
+every scripted call into LabVIEW until a human dismisses it.
 
 Verified by A/B, since validation says nothing about behaviour: run the helper → `status 0`; run it
 again → `Error 1055`, no active project. The project really is gone.
@@ -489,7 +494,8 @@ and kept refusing it on every retry — **a failed generation leaves that name o
 for the rest of the session**, so retrying the same path can never succeed. Renaming the target
 fixed it immediately.
 
-**Never call this service concurrently — one RPC at a time.** That first failure happened while a
+**Never call this service concurrently — one RPC at a time.** (History: NI's service, removed
+2026-12-21.) That first failure happened while a
 second `ConvertAIXMLToVI` ran at the same moment, which was only a suspicion when it was written
 here. A second, cleaner observation settled it: two `ValidateAIXML` calls issued in parallel *both*
 came back with `Error 1018 … Unspecified error occurred` and `Method Name: Get Errors`, and each of
@@ -988,8 +994,9 @@ side.
 drops — `XML generator.vi` takes a **`vi` reference** as well as a `vi path` and returns
 `conversion messages` and `terminal wire name`; `VI generator.vi` takes an **`app ref`**, so its
 target application instance is selectable; `Apply code changes.vi` takes `vi ref` plus
-`changes (UTF-8 encoded XML)` with none of the gRPC gate that makes `ApplyAIXMLToVI` answer
-`Error 42` (§14 of the AIXML reference). Also present: `Generate VI BD image.vi`,
+`changes (UTF-8 encoded XML)` with none of the gRPC gate that made `ApplyAIXMLToVI` answer
+`Error 42` (§14 of the AIXML reference; the RPC and `lvai_apply_aixml_to_vi` were removed on
+2026-12-21). Also present: `Generate VI BD image.vi`,
 `Get front panel info.vi`, `Arrange front panel.vi`, `Open VI in best context.vi`,
 `Run from PPL or loose VI.vi`, `Undo and erase transaction.vi`, and a `SearchInfoCache.vi` with
 `Filters`, `Offset`, `Limit` and `Case Sensitive`.
@@ -1066,7 +1073,7 @@ it, so it is plainly doing *something* internally. Eliminated one at a time:
 
 The last row extends §14 of [`aixml-reference.md`](aixml-reference.md): the attachment gates more
 than the RPC, because calling the core VI directly does not unlock it either. `ConvertAIXMLToVI`
-remains the only write path.
+remained the only write path; since 2026-12-21 every VI is written by the pylabview composer.
 
 ### `OpenFile` answering `errorCode 0` does not mean a window opened
 
@@ -1116,7 +1123,9 @@ code input is `[error code] (0)`. That one call decided this whole section.
 
 ## What this opens up
 
-Gaps in the RPC surface that a generated helper VI could close, none of them attempted yet:
+Gaps in NI's RPC surface (history, as listed before 2026-12-21) that a generated helper VI could
+close - some since shipped as tools (`lvai_exec_state` for a broken VI; `lvai_create_library`,
+`lvai_create_class` through NI's providers):
 
 ### Two traps in the palette index
 

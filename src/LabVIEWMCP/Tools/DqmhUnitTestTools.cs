@@ -345,8 +345,7 @@ internal sealed class DqmhUnitTestTools
         finally { if (File.Exists(source)) File.Delete(source); }
         var generation = JsonNode.Parse(generated) as JsonObject;
         var opened = JsonNode.Parse(await new ActionTools().OpenFileAsync(
-            viPath: testVi, viName: Path.GetFileName(testVi), projectPath: Path.GetFullPath(projectPath),
-            projectName: Path.GetFileName(projectPath), checkActive: true, timeoutSeconds: timeoutSeconds,
+            viPath: testVi, projectPath: Path.GetFullPath(projectPath), checkActive: true, timeoutSeconds: timeoutSeconds,
             ct: ct)) as JsonObject;
         var reopenFailure = opened?["projectBecameActive"]?.GetValue<bool>() == true ? null : "project not active";
         var exec = await headless.ExecStateAsync(testVi, timeoutSeconds, ct);

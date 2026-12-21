@@ -160,7 +160,7 @@ internal sealed class EventDataFieldTools
             {
                 File.Copy(viPath, copy, overwrite: true);
                 var answer = await new ExecStateTools().ExecStateAsync(
-                    copy, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+                    copy,
                     timeoutSeconds, ct: ct);
                 state = Parsed(answer);
                 steps.Add(new JsonObject { ["step"] = "verify (on a copy)", ["answer"] = state });

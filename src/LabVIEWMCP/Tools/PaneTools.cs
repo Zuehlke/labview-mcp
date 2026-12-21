@@ -374,8 +374,8 @@ internal sealed class PaneTools
             sb.AppendLine("bottom-to-top, 4833 takes the corners first and zig-zags - so a rule");
             sb.AppendLine("taken from one pattern means nothing on another.");
             sb.AppendLine();
-            sb.Append("To learn it: generate or find a VI that uses this pattern and call this tool " +
-                      "with viPath. `Pattern` is read-only in VI Server, so it cannot be dialled up.");
+            sb.Append("With viPath on a VI of this pattern, this tool answers only pylv-conpane.py's " +
+                      "own verdict read from the file, not a slot map.");
             return sb.ToString();
         }
 
@@ -487,8 +487,8 @@ internal sealed class PaneTools
                       "numbers down was wrong on the next machine - twice.");
         sb.AppendLine("Pass a pattern id for its full slot map, or viPath to measure a VI and have " +
                       "its terminals checked and re-assigned.");
-        sb.Append("A pattern with no geometry can only be measured on a VI that already uses it - " +
-                  "`Pattern` is read-only in VI Server, there is no way to set one.");
+        sb.Append("For a VI whose pattern has no geometry, viPath answers only pylv-conpane.py's own " +
+                  "verdict read from the file.");
         return sb.ToString();
     }
 }

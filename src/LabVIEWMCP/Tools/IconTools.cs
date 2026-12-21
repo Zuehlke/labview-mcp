@@ -44,12 +44,6 @@ internal sealed class IconTools
         string? iconImagePath = null,
         [Description("Where to write the icon read back out of the VI; defaults to a temp file, directory created.")]
         string? readBackPath = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             Banner text of a drawn icon, e.g. "DAQ": up to 5 characters of A-Z, 0-9, space and
             - . / : + # (lowercase is upper-cased; anything else is reported).
@@ -100,8 +94,8 @@ internal sealed class IconTools
         {
             if (iconsJson is { Length: > 0 })
                 return await SetManyAsync(iconsJson, viPath, iconImagePath, line1, line2, line3,
-                    entry => SetViIconAsync(entry.ViPath, entry.IconImagePath, readBackPath, helperViPath,
-                        helperAixmlPath, regenerateHelper, entry.Line1, entry.Line2, entry.Line3,
+                    entry => SetViIconAsync(entry.ViPath, entry.IconImagePath, readBackPath,
+                        entry.Line1, entry.Line2, entry.Line3,
                         bannerColor, backgroundColor, borderColor, timeoutSeconds, keepOwnLayer,
                         ownerPath, ct, route: route), verbose);
             if (viPath is not { Length: > 0 })
@@ -123,9 +117,7 @@ internal sealed class IconTools
                         "iconImagePath and line1/line2/line3 set the VI's pixels and flatten its layers. " +
                         "Pass one or the other.");
                 return await BackendRoute.WithBackendAsync("lvai_set_vi_icon", () => new OwnerIconTools().ReapplyTemplateAsync(
-                    viPath, ownerPath, readBackPath,
-                    helperViPath is { Length: > 0 } ? Path.GetDirectoryName(Path.GetFullPath(helperViPath)) : null,
-                    regenerateHelper, timeoutSeconds, ct));
+                    viPath, ownerPath, readBackPath, timeoutSeconds, ct));
             }
             if (ownerPath is { Length: > 0 })
                 return Json.Error("badArguments",
@@ -193,11 +185,10 @@ internal sealed class IconTools
                 return Json.Document(o);
             }
 
-            var aixml = helperAixmlPath ?? DefaultHelperAixmlPath()
+            var aixml = DefaultHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     $"The helper's AIXML source could not be located: no scripts folder next to " +
-                    $"the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                    $"explicitly, pointing at {HelperAixmlFileName}.");
+                    $"the exe (pylv_status reports it as scriptsDirectory).");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 

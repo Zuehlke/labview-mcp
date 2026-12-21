@@ -45,18 +45,14 @@ internal sealed class RunTools
     [Description("""
         Run: EXECUTES a VI (with its side effects) and reads every control and indicator back as
         native JSON under `value` (cluster -> object, array -> list, enum -> item name; timestamp,
-        waveform, variant and refnum keep `xml`). Use it instead of lvai_run_vi_as_top_level
-        whenever any output is not a string - that tool returns them empty with errorCode 91.
+        waveform, variant and refnum keep `xml`).
         INPUTS are text and converted to each control's type: path, numeric, boolean, string, a
         timestamp as ISO 8601 (2026-11-29T12:34:56.5Z) or LabVIEW seconds - read back as ISO UTC; an
         enum takes an exact item NAME or an index, a text ring an item NAME (written as that item's
         VALUE) or any number of its type (anything else is refused before the run); an array or cluster takes a JSON array or LabVIEW XML - the `xml` this tool returns with includeXml.
-        An EMPTY array needs one element as type template (else `emptyArrayWithoutTemplate`). Do
-        not write a line break as &#10; in XML; a real line break in a value is fine with the
-        default helper (`lineBreaksEncoded`), refused with runForMs; never in a control NAME.
-        A control name not on the panel is Error 1055 and the VI does NOT run - read
-        `helperFailed` / `helperErrorCode`, since `errorCode` reads 0. NEVER run a VI that does not
-        end without runForMs: the untimed helper waits for ever and blocks the whole service.
+        A control name not on the panel, a value that does not convert to its control's type and a
+        broken VI are refused BEFORE the run, by name, and nothing runs. A VI that does not end is
+        run with runForMs: without it the run is waited on until timeoutSeconds and then aborted.
         An event-driven VI is verified by DRIVING events (signalsJson), not by a start-up snapshot.
         A VI inside an `.llb` file runs by its path through the `.llb`. The VI reference is
         released, so the path stays free for a later convert. Inputs and values are AIXML literals
@@ -71,24 +67,12 @@ internal sealed class RunTools
             <Cluster> or <LvVariant>). A JSON object as a value is refused.
             """)]
         string? inputsJson = null,
-        [Description("""
-            Also return the helper's raw flattened XML under valuesXml (always returned when parsing
-            yields nothing).
-            """)]
-        bool includeRawXml = false,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("Local budget in seconds - raise it for long-running VIs")]
         int timeoutSeconds = 300,
         [Description("""
             Run for this many ms, snapshot the panel, then ABORT - the only way to look at a VI that
             never ends. The values are a SNAPSHOT, and Abort runs no cleanup. Also answers `disabled`
-            per control (0 enabled, 1 disabled, 2 greyed). Picks its own timed helper; a
-            helperAixmlPath naming the untimed one is overridden (`helperOverridden`).
+            per control (0 enabled, 1 disabled, 2 greyed).
             """)]
         int runForMs = 0,
         [Description("""
@@ -101,11 +85,6 @@ internal sealed class RunTools
         string? signalsJson = null,
         [Description("Wait after each signal, so the target handles it before the next")]
         int signalGapMs = 500,
-        [Description("""
-            Close the target's front panel if the run left it open; otherwise the VI stays in memory
-            and the next generation onto its path answers Error 1357.
-            """)]
-        bool closePanelAfterRun = true,
         [Description("""
             Also return each value's flattened LabVIEW XML under `xml` - needed to paste a value back
             in as an array or cluster input.
@@ -136,9 +115,8 @@ internal sealed class RunTools
             for (var i = 0; i < sets.Count; i++)
             {
                 var before = wall.ElapsedMilliseconds;
-                var one = await RunViAndReadValuesAsync(viPath, sets[i].ToJsonString(), includeRawXml, helperViPath,
-                    helperAixmlPath, regenerateHelper && i == 0, timeoutSeconds, runForMs, signalsJson, signalGapMs,
-                    closePanelAfterRun, ct, nativeValues: true, includeXml: includeXml);
+                var one = await RunViAndReadValuesAsync(viPath, sets[i].ToJsonString(), timeoutSeconds, runForMs,
+                    signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml);
                 runs.Add(RunBatch.CompactRun(i, sets[i], JsonNode.Parse(one) as JsonObject));
                 // An overrun costs the whole answer while LabVIEW keeps running, so the next run
                 // starts only if it fits - estimated by the one just measured.
@@ -155,9 +133,8 @@ internal sealed class RunTools
         // THE CLIENT GETS NATIVE VALUES, THE SERVER'S OWN CALLERS KEEP THE XML. About thirty tools
         // drive their helper VIs through RunViAndReadValuesAsync and read `error out` and their
         // counts out of `xml`, so the slimming happens here, at the MCP boundary, and nowhere else.
-        var answer = await RunViAndReadValuesAsync(viPath, inputsJson, includeRawXml, helperViPath,
-            helperAixmlPath, regenerateHelper, timeoutSeconds, runForMs, signalsJson, signalGapMs,
-            closePanelAfterRun, ct, nativeValues: true, includeXml: includeXml);
+        var answer = await RunViAndReadValuesAsync(viPath, inputsJson, timeoutSeconds, runForMs,
+            signalsJson, signalGapMs, ct, nativeValues: true, includeXml: includeXml);
         if (JsonNode.Parse(answer) is not JsonObject node) return answer;
         var dropped = (node["values"] as JsonObject)?.Count(kv => kv.Value is JsonObject e && e["xml"] is null) ?? 0;
         if (!includeXml && dropped > 0)
@@ -173,15 +150,10 @@ internal sealed class RunTools
     internal async Task<string> RunViAndReadValuesAsync(
         string viPath,
         string? inputsJson = null,
-        bool includeRawXml = false,
-        string? helperViPath = null,
-        string? helperAixmlPath = null,
-        bool regenerateHelper = false,
         int timeoutSeconds = 300,
         int runForMs = 0,
         string? signalsJson = null,
         int signalGapMs = 500,
-        bool closePanelAfterRun = true,
         CancellationToken ct = default,
         bool nativeValues = false,
         bool includeXml = true)

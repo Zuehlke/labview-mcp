@@ -26,9 +26,8 @@ internal sealed class AixmlTools
         aiXmlFilePath; the VI is not modified. With returnContent the XML also comes back inline.
         The reference path for learning AIXML: export an NI example or palette VI and copy its shape.
         Exports of INSTALLATION VIs (examples, vi.lib, user.lib, LVAddons) are cached on disk, so a
-        second read needs no LabVIEW; your own code is NEVER cached (its subVIs change behind it).
-        `fromCache`/`cacheNote` say which happened; `refresh` re-exports. A first export can take
-        seconds to over a minute - the cost is LabVIEW loading the VI.
+        second read is not read again; your own code is NEVER cached (its subVIs change behind it).
+        `fromCache`/`cacheNote` say which happened; `refresh` re-exports.
         A VI inside an `.llb` container file (every DAQmx VI) is read by its path THROUGH the `.llb`:
         `...\configure\task.llb\DAQmx Clear Task.vi`.
         A cached NI export is served first, then the reader's own. `exportBy` names whose export
@@ -41,7 +40,7 @@ internal sealed class AixmlTools
         [Description("Truncate inline content to this many characters (0 = unlimited)")]
         int maxContentChars = 60000,
         [Description("Local budget in seconds")] int timeoutSeconds = 180,
-        [Description("Ignore any cached export and ask LabVIEW again")] bool refresh = false,
+        [Description("Ignore any cached export and read the VI again")] bool refresh = false,
         CancellationToken ct = default)
     {
         if (CtlRefusal(viPath) is { } ctl) return ctl;
@@ -68,9 +67,9 @@ internal sealed class AixmlTools
                    Title = "Convert several VIs to AIXML in one call")]
     [Description("""
         Inspect: export SEVERAL VIs to AIXML in one call, into outputDirectory. Use it to triage
-        candidates (which example or template to start from) instead of one call per VI - and do
-        not fan out parallel lvai_convert_vi_to_aixml calls: LabVIEW serialises them anyway.
-        Cached exports come back concurrently, uncached ones go through LabVIEW one at a time.
+        candidates (which example or template to start from) instead of one call per VI or parallel
+        lvai_convert_vi_to_aixml calls: the VIs are read four at once, cached exports straight from
+        the cache.
         Caching rules are those of lvai_convert_vi_to_aixml (installation VIs only). Content is not
         returned inline by default; each answer gives that VI's xmlPath to read.
         """)]
@@ -82,7 +81,7 @@ internal sealed class AixmlTools
         [Description("Truncate each inline export to this many characters (0 = unlimited)")]
         int maxContentChars = 20000,
         [Description("Local budget in seconds, per VI")] int timeoutSeconds = 180,
-        [Description("Ignore cached exports and ask LabVIEW again")] bool refresh = false,
+        [Description("Ignore cached exports and read the VIs again")] bool refresh = false,
         CancellationToken ct = default) =>
         WithBackend(await ConvertVisToAixmlCoreAsync(viPaths, outputDirectory, returnContent,
             maxContentChars, timeoutSeconds, refresh, roots: null, ct), AixmlBackend.Current);
@@ -196,24 +195,22 @@ internal sealed class AixmlTools
     [McpServerTool(Name = "lvai_check_aixml", ReadOnly = true,
                    Title = "Pre-check an AIXML file without LabVIEW")]
     [Description("""
-        Inspect: pre-check an AIXML file for the faults ValidateAIXML does NOT catch. Pure text
+        Inspect: pre-check an AIXML file for faults composing does NOT catch. Pure text
         analysis - no LabVIEW, milliseconds, works in CI. Run it BEFORE lvai_validate_aixml, never
-        instead of it: terminal names, types, wiring and cycles are left to LabVIEW.
-        ERRORS: a `uid_parent` naming no element (LabVIEW silently moves the element to the top-level
-        diagram); a Control, Indicator or Constant with no `value`, or with no net attribute
-        (`outputs` on Control/Constant, `inputs` on Indicator - required even when unwired, spelled
-        `outputs="value:"`) - each costs the WHOLE document as `Error -2628` with nothing written;
+        instead of it: terminal names, types, wiring and cycles are left to the composer and LabVIEW.
+        ERRORS: a `uid_parent` naming no element (the element lands on the top-level diagram); a
+        Control, Indicator or Constant with no `value`, or with no net attribute (`outputs` on
+        Control/Constant, `inputs` on Indicator - required even when unwired, spelled
+        `outputs="value:"`) - each costs the WHOLE document with nothing written;
         `propertyNameUnknown`, a property name with its category dropped (`read+Version Number` on
         {LV.Application} killed LabVIEW; lvai_convert_aixml_to_vi and lvai_validate_aixml REFUSE such
-        a document before the RPC); `noRequiredInput` on a new VI.
+        a document); `noRequiredInput` on a new VI.
         WARNINGS: a duplicate `uid` (renumbered silently); a Ring default not in its `values`; an
         enum `value` given as a LABEL (written as 0) or past the last item (clamped); a pane terminal
         with no `connection` (read as REQUIRED - a required output breaks every caller with 1003); a
-        non-empty `timestamp` value (silently discarded - a round-trip test then compares empty with
-        empty and passes); `propertyNameNotKnown`/`methodNameNotKnown`/`viServerClassUnknown` with the
+        `timestamp` value that is no literal (ISO 8601 or LabVIEW seconds); `propertyNameNotKnown`/`methodNameNotKnown`/`viServerClassUnknown` with the
         nearest known name (a prompt to verify, not a verdict). INFO: uids in LabVIEW's reserved range.
-        Not checked: an attribute the schema does not declare (`text` on FreeLabel) - ValidateAIXML
-        names it with line and column.
+        Not checked: an attribute the schema does not declare (`text` on FreeLabel).
         `fix` writes a missing value literal for a Control/Indicator but NEVER for a Constant (the
         literal is data), never repairs a timestamp, and writes a missing net only where the document
         decides it (empty net if nothing reads it, the net if exactly one thing does).
@@ -467,24 +464,15 @@ internal sealed class AixmlTools
 
     [McpServerTool(Name = "lvai_validate_aixml", ReadOnly = true, Title = "Validate an AIXML file")]
     [Description("""
-        Generate: validate an AIXML file (RPC ValidateAIXML) without creating anything - the cheap
-        failure path before lvai_convert_aixml_to_vi; lvai_generate_vi runs it for you.
-        "Unsupported SubVI: X": the Call target does not resolve for validation - project-local
-        subVIs never do, EVEN WHEN open in LabVIEW, while lvai_convert_aixml_to_vi then ACCEPTS a
-        loaded one (docs/aixml-call-loaded-vi.md). "Object terminal not found for input": a
-        misspelled terminal name, or fallout from such a Call. A `-2628` here names the missing or
-        undeclared attribute with line and column. Validation runs on a throwaway `_name`, so a
-        refusal does not burn the VI's name (`validatedAs` shows it). Authoring rules:
-        lvai_aixml_reference.
+        Generate: validate an AIXML file without creating anything - the document is COMPOSED into
+        a scratch folder and deleted, so errorCode 0 means the composer can build it; what it cannot
+        build it refuses by name (`composerRefused`). It does not type-check wiring, so a document
+        that composes can still load broken - convert it and read `executable`. lvai_generate_vi
+        runs the whole chain for you. Authoring rules: lvai_aixml_reference.
         """)]
     public async Task<string> ValidateAixmlAsync(
         [Description(@"Absolute path to the .xml file to validate")] string aiXmlFilePath,
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
-        [Description("""
-            Validate the REAL `_name` instead of a throwaway; a failed validation then burns that
-            name (Error 1051 on later converts until a restart). Only to check the name itself.
-            """)]
-        bool preserveName = false,
         [Description("""
             Send a document whose property name lacks its category (`Version Number`) instead of
             refusing it; that shape has killed LabVIEW. Only for measuring it.
@@ -492,7 +480,6 @@ internal sealed class AixmlTools
         bool allowUnknownPropertyNames = false,
         CancellationToken ct = default)
     {
-        _ = preserveName;   // the composer validates into a scratch folder; no name is burnt
         return WithBackend(await Rpc.GuardAsync(async () =>
         {
             if (CrashGuard(aiXmlFilePath, allowUnknownPropertyNames) is { } refusal) return refusal;
@@ -503,17 +490,14 @@ internal sealed class AixmlTools
     [McpServerTool(Name = "lvai_convert_aixml_to_vi", Destructive = true, OpenWorld = true,
                    Title = "Create a VI from AIXML (writes a .vi)")]
     [Description("""
-        Generate: create a .vi at viPath from an AIXML file (RPC ConvertAIXMLToVI), OVERWRITING
-        whatever is there. Prefer lvai_generate_vi, which validates, converts, checks the pane and
+        Generate: create a .vi at viPath from an AIXML file, OVERWRITING whatever is there. Prefer lvai_generate_vi, which validates, converts, checks the pane and
         lays out in one call. Read lvai_aixml_reference before authoring: a `uid.terminal` string
         names a NET, fan-out repeats it, and terminal names are literal labels to look up.
-        It writes what validation refuses, on purpose (the route for class methods and loaded
-        subVIs), so a written file is not a working one: checkExecutable answers `executable`, and a
-        broken VI comes back ok false with a `warning`.
-        A Call to a project-local subVI is Error 53 UNLESS that subVI (or one member of its class)
-        is OPEN in LabVIEW; then it resolves by bare name. A .ctl is never accepted as a target. A
-        failed convert burns the caller's `_name` (1051 next time). A `-2628` here does not name its
-        cause - lvai_validate_aixml does. docs/aixml-call-loaded-vi.md.
+        The composer does not type-check wiring, so a written file is not a working one:
+        checkExecutable answers `executable`, and a broken VI comes back ok false with a `warning`
+        and LabVIEW's Error List lines under `errors`.
+        A Call to project-local code resolves BY FILE: near the caller, or anywhere projectPath or
+        searchDirs name. A .ctl is never accepted as a target. docs/aixml-call-loaded-vi.md.
         """)]
     public async Task<string> ConvertAixmlToViAsync(
         [Description(@"Absolute path to the source AIXML .xml file")] string aiXmlFilePath,
@@ -691,7 +675,7 @@ internal sealed class AixmlTools
                      "The pylabview backend has no separate validation: this COMPOSED the VI into a " +
                      "scratch folder and deleted it. errorCode 0 means the composer can build the " +
                      "document; it refuses by name what it cannot (errorKind composerRefused). It " +
-                     "does NOT type-check wiring the way NI's ValidateAIXML does, so a document that " +
+                     "does NOT type-check wiring, so a document that " +
                      "composes can still load broken - convert it and read executable.")),
                  ("preCheck", PreCheckIfInteresting(aixmlPath))]);
         }
@@ -807,8 +791,8 @@ internal sealed class AixmlTools
                  : null),
              ("memoryNote", existedBefore && result.Written
                  ? JsonValue.Create("A VI already at this path was overwritten ON DISK. If LabVIEW " +
-                     "has it loaded it keeps serving its in-memory copy - NI's converter refuses " +
-                     "that case with Error 1357, the composer cannot see it. Close the project " +
+                     "has it loaded it keeps serving its in-memory copy, which the composer cannot " +
+                     "see. Close the project " +
                      "(lvai_close_active_project) before trusting a run.")
                  : null),
              ("preCheck", PreCheckIfInteresting(aixmlPath))]);

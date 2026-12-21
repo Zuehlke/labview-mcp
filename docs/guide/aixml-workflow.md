@@ -45,7 +45,7 @@ embedded in the assembly and served by `lvai_lvproj_reference`.
 
 Libraries and classes are a separate format, written up the same way in
 [`docs/lvlib-lvclass-structure.md`](../lvlib-lvclass-structure.md) (census over 318 `.lvlib` and
-`.lvclass` files). It answers the two questions the gRPC interface cannot: **which members are
+`.lvclass` files). It answers the two questions NI's gRPC interface could not (removed 2026-12-21): **which members are
 public**, and **which class derives from which** — `describe_project` reports `vis`, `libraries`
 and `classes` but has no field for either.
 

@@ -100,11 +100,10 @@ specification, not a suggestion:
 
 ## Phase 0 — establish the ground
 
-1. `pylv_status` - the start-up check, which needs no NI service: `aixmlBackend.serverDefault`
-   is the backend in force, `scriptsDirectory` the shipped scripts. Then `lvai_ensure_labview`
-   until `state: ready` (on `pylabview`: LabVIEW answers over ActiveX); the first call after a
-   start often returns `starting`, and calling again is normal. Still not ready -> stop and report. NI's service is NOT needed,
-   and `pylv_status` does not ask it (`grpcService.probed: false`).
+1. `pylv_status` - the start-up check, which needs no LabVIEW: `aixmlBackend` shows whether the
+   composer can run, `scriptsDirectory` the shipped scripts. Then `lvai_ensure_labview`
+   until `state: ready` (LabVIEW answers over ActiveX); the first call after a
+   start often returns `starting`, and calling again is normal. Still not ready -> stop and report.
 2. Every DQMH tool answers `dqmhMissing` naming the path it looked for when Delacor DQMH is not
    installed. Then return `CANNOT PROCEED` with that path; do not work around a missing framework.
 
@@ -375,17 +374,15 @@ Text you write **into** LabVIEW code is English by default, whatever language th
 
 ## The AIXML backend - pylabview by default, a standing rule
 
-The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
-when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
-never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
-LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
+was removed from the server on 2026-12-21: no tool takes a `backend` argument. `pylv_status`
+answers `aixmlBackend` without LabVIEW. Below LabVIEW 2026 every compose warns
 (`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-**On `pylabview`:**
-
 1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
-   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
-   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events` is
+   the same call with the panel left alone; `lvai_wire_dynamic_events` and
+   `lvai_set_event_data_fields` are only for a VI the composer did not write.
 2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
    the parent two, the grandparent one), in the installation, and - with `projectPath` on
    `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
@@ -394,13 +391,11 @@ LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every co
 3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
    can be built; executability and a run stay the verdict.
 4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
-   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+   your AIXML: quote it verbatim and STOP that step.
 5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
    event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
-`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
-features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
+`lvai_run_vi_as_top_level` runs a VI exactly as `lvai_run_vi_and_read_values` does; use the latter.
 
 **A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
 `execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
@@ -431,8 +426,8 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
 only in their control: one call taking the group and one value). It knows **nothing about the
 application** - references and names, not application concepts - or it is rewritten, not reused.
 
-**To act on the caller's own controls, take a BOUND REFERENCE to each one** (both backends,
-measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
+**To act on the caller's own controls, take a BOUND REFERENCE to each one**
+(measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
 Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
 `{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or into a subVI refnum
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
@@ -473,16 +468,12 @@ and the repair is a full regeneration. Fewer and shorter comments win twice.
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the
 user's correction of 2026-09-16): its data comes from the `Event Data Node` - composed in the same
-`lvai_generate_vi` on pylabview; on grpc a labelled placeholder constant into a PRIM input plus
-`lvai_set_event_data_fields`.
+`lvai_generate_vi`; `lvai_set_event_data_fields` is only for a VI the composer did not write.
 
-**ON `grpc` ONLY, A VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED** (on
-`pylabview` a callee on disk resolves BY FILE - no open, no placeholder, no swap). Open each callee
-through its project (`lvai_open_file`), write the `Call` and generate with `lvai_generate_vi`: it
-converts past `ValidateAIXML`'s `Unsupported SubVI` and gates on `execState` (`loadedSubVIs`;
-`Error 53` at convert means a callee was not loaded). **Whoever opened a project closes it**
-(`lvai_close_active_project` with `projectPath`), or the next file edit of the `.lvproj` is lost to
-LabVIEW's save. Never open or close one while other agents run.
+**A `Call` TO PROJECT-LOCAL CODE RESOLVES BY FILE** - a callee on disk needs no open, no
+placeholder and no swap ("The AIXML backend" point 2). NI's converter (removed 2026-12-21) needed
+the callee LOADED instead. **Whoever opened a project closes it** (`lvai_close_active_project` with
+`projectPath`), or the next file edit of the `.lvproj` is lost to LabVIEW's save. Never open or close one while other agents run.
 
 **THE PLACEHOLDER ROUTE IS THE FALLBACK** when a callee cannot be loaded or resolved - most often
 because other agents share the LabVIEW (below), or a tool converts with the project CLOSED
@@ -493,5 +484,5 @@ nothing in the message about panes.
 **WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
 `lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file (pylabview) or its placeholder, and report any socket
+author the `Call` against the callee's file or its placeholder, and report any socket
 for the orchestrator to swap centrally.

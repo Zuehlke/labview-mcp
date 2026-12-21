@@ -32,12 +32,6 @@ internal sealed class EventStructureTools
     public async Task<string> GenerateViWithEventsAsync(
         [Description("Absolute path to the source AIXML .xml file")] string aiXmlFilePath,
         [Description("Absolute path of the .vi to create - WILL BE OVERWRITTEN")] string viPath,
-        [Description("Read execState back afterwards, which is the only check that sees a frame left unregistered")]
-        bool verify = true,
-        [Description("""
-            Where to put the extracted bundle; omit for a temp directory deleted on success.
-            """)]
-        string? bundleDirectory = null,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
         CancellationToken ct = default)
     {

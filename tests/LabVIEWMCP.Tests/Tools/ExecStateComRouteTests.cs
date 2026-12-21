@@ -233,7 +233,7 @@ public sealed class ExecStateComRouteTests
     {
         var fake = new Fake { Run = () => Ran("0", MissingSubViOverCom) };
         var reading = await new ExecStateTools() { ComRouteOverride = fake.Route }.ReadAsync(
-            Vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, 30, default);
+            Vi, 30, default);
 
         Assert.True(reading!.Broken);
         Assert.True(reading.LinkerErrorsRead);
@@ -248,7 +248,7 @@ public sealed class ExecStateComRouteTests
     {
         var fake = new Fake { Composed = (null, "not composable"), Direct = () => 1 };
         var reading = await new ExecStateTools() { ComRouteOverride = fake.Route }.ReadAsync(
-            Vi, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, 30, default);
+            Vi, 30, default);
 
         Assert.Equal(1, reading!.State);
         Assert.False(reading.LinkerErrorsRead);

@@ -108,12 +108,6 @@ internal sealed class ExecStateTools
     public async Task<string> ExecStateAsync(
         [Description("Absolute path to the .vi to interrogate. Optional when viPaths is given.")]
         string? viPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             Local budget in seconds. LabVIEW must already be running - this never starts it; if its
             helper cannot run, the state is read without linker errors (`linkerErrorsAvailable: false`).
@@ -954,8 +948,7 @@ internal sealed class ExecStateTools
     /// Null is deliberately distinct from a reading of 0: "no measurement" is not "broken".
     /// </summary>
     internal async Task<ExecStateReading?> ReadAsync(
-        string viPath, string? helperAixmlPath, string? helperViPath, bool regenerateHelper,
-        int timeoutSeconds, CancellationToken ct)
+        string viPath, int timeoutSeconds, CancellationToken ct)
     {
         // a route reads it as lvai_exec_state does: the composed helper over ActiveX, linker
         // errors included, and the direct ActiveX read only as its fallback.

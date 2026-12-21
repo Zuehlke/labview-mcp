@@ -1007,7 +1007,7 @@ accessors here.
 
 Deleting the accessor `.vi` files is not enough. Their `<Item>` entries stay in the `.lvclass`, and
 the next open sends LabVIEW looking for twelve missing files - a modal search dialog, which stops
-the whole gRPC service until somebody dismisses it. Remove the `<Item Name="Read …vi">…</Item>`
+every scripted call until somebody dismisses it. Remove the `<Item Name="Read …vi">…</Item>`
 blocks as well, then regenerate.
 
 And **`.lvclass` files are CRLF**. A removal pattern anchored on `\n` matches nothing, reports
@@ -1552,8 +1552,8 @@ wire, measured by writing and reading back through it (aixml-backends.md, "Class
 library class and no project-item rows at all - `grep`ped both TSVs - which is the same hole
 `{LV.Project}` sat in before it was probed. The technique that closed that one applies here:
 `ValidateAIXML` accepts a real method name and rejects an invented one, so a throwaway AIXML file
-settles a name for the cost of one call. That probe needs LabVIEW and the gRPC service up, so it is
-the next step rather than a finished one.
+settles a name for the cost of one call. That probe needed LabVIEW and NI's validator, which went
+with NI's gRPC service on 2026-12-21, so it was never made.
 
 This route is worth preferring over anything in this document that rebuilds an accessor by hand: the
 VIs are produced by LabVIEW's own scripter, so they are correct by construction - no `VITS` writer,
@@ -1876,7 +1876,7 @@ limit - it copies whatever control the carrier holds. The CARRIER was: AIXML ref
 `lvai_add_class_field` `classFieldsJson`: `[{"name":"Enqueuer","class":"<absolute .lvclass>",
 "array":false}]`. The qualified name (library first) is read from the class FILE, and its folder is
 searched while the carrier is composed (the carrier sits in temp, near no class). Refused: the
-class's own type (recursive), a relative or missing path, the grpc backend.
+class's own type (recursive), a relative or missing path.
 
 Measured on `Root Actor.lvclass` (`int32.Count`) with `Actor Framework.lvlib:Message
 Enqueuer.lvclass` from vi.lib and an ARRAY of a project class `Child.lvclass`: fields `Count`,
@@ -2093,9 +2093,9 @@ folder item), `Type VI` for a `.vi` (the kit used it for typedefs), and every gu
 
 ### 10e. Both backends, 2026-10-17
 
-The four tools take `backend` like every tool that reaches LabVIEW. On `pylabview` each helper is
-COMPOSED (`ComposedHelpers`) and run over ActiveX; the project and the callers are opened through
-`lvai_open_file`, which follows the calling tool's backend. Measured on two fresh fixtures, one per
+The four tools took a `backend` then, like every tool that reached LabVIEW (since 2026-12-21 there
+is only the pylabview route). On `pylabview` each helper is COMPOSED (`ComposedHelpers`) and run
+over ActiveX; the project and the callers are opened through `lvai_open_file`. Measured on two fresh fixtures, one per
 backend (`C:\Temp\AfHouse\{P,G}`: a class with two dynamic-dispatch methods, a plain `.lvlib` with
 one VI, a loose `Helper.vi` and a `Caller.vi` that calls it), every call driven over raw stdio:
 
@@ -2172,8 +2172,8 @@ for a `.vi` in 10d, and the `callersNotLoaded` and `projectActive` guards.
   fixture were loaded; `Open VI Reference` by path handed those back, and the call wrote and saved
   THEM - its own check then reported the asked-for files unchanged. The helper reads the opened VI's
   `VI Path` now and writes nothing on a mismatch (`viPathMismatch`, with `openedPath`); measured
-  live, the other file untouched. On grpc the helper runs in the AI addon's instance, where the
-  same call wrote the right file.
+  live, the other file untouched. On grpc (removed 2026-12-21) the helper ran in the AI addon's
+  instance, where the same call wrote the right file.
 - **The unsaved checks can be switched off: `checkUnsaved`** (default true) on all four tools -
   the user's rule of 2026-10-17. The checks protect an EXISTING project where someone may have VIs
   open with edits of their own; in a project this session builds itself there is nobody else's

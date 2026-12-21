@@ -32,10 +32,7 @@ public sealed class AixmlSkeletonTests
     [MemberData(nameof(AddedSkeletons))]
     public void ASkeletonPassesThePreCheckWithNoErrorAndNoWarning(string name)
     {
-        var findings = AixmlCheck.Check(Text(name))
-            // event-timeout wires the Event Structure's timeout, which only pylabview composes:
-            // the warning says so, and is the point of that skeleton
-            .Where(f => !(name == "event-timeout" && f.Code == "eventTimeoutPylabviewOnly"));
+        var findings = AixmlCheck.Check(Text(name));
 
         Assert.DoesNotContain(findings, f => f.Severity is AixmlCheck.Severity.Error or AixmlCheck.Severity.Warning);
     }

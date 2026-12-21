@@ -825,7 +825,7 @@ internal sealed class MethodTestTools
 
         // 6. executable now, or the direct route produced something the socket route would not
         var reading = await new ExecStateTools().ReadAsync(
-            testViPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+            testViPath,
             timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
         {

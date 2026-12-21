@@ -81,9 +81,7 @@ internal sealed class BadWireCleanup
 
             var full = Path.GetFullPath(viPath);
             var answer = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, new JsonObject { ["vi path"] = full }.ToJsonString(),
-                includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, new JsonObject { ["vi path"] = full }.ToJsonString(), timeoutSeconds, ct: ct);
             var values = (Parse(answer) as JsonObject)?["values"] as JsonObject;
 
             // THE STATE AFTER is read only when something was removed: it is the question this
@@ -91,7 +89,7 @@ internal sealed class BadWireCleanup
             ExecStateReading? after = null;
             if (values is not null && Scalar(values, "code") == "0" && Lines(values, "Broken Wires").Count > 0)
                 after = await new ExecStateTools().ReadAsync(
-                    full, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+                    full,
                     timeoutSeconds, ct);
 
             var result = Describe(values, after);

@@ -237,31 +237,16 @@ public sealed class AixmlCheckTests
         """;
 
     /// <summary>
-    /// NI's ValidateAIXML refuses nan, NAN and Inf on a double Constant (measured 2026-10-27)
-    /// while its own export writes value="nan"; the composer takes it, so a warning.
+    /// NI's ValidateAIXML refused nan, NAN and Inf on a double Constant (measured 2026-10-27); the
+    /// composer takes them, so since NI's service was removed (2026-12-21) they are no finding.
     /// </summary>
     [Theory]
     [InlineData("nan")]
     [InlineData("NAN")]
     [InlineData("Inf")]
-    public void ANonFiniteDoubleConstantIsAWarning(string value)
-    {
-        var findings = AixmlCheck.Check(NaNConstant.Replace("\"nan\"", $"\"{value}\""))
-            .Where(f => f.Code == "nonFiniteConstantRefusedByNi").ToList();
-
-        Assert.Single(findings);
-        Assert.Equal(AixmlCheck.Severity.Warning, findings[0].Severity);
-    }
-
-    /// <summary>The control: a finite double, and a STRING reading "nan", are data.</summary>
-    [Fact]
-    public void AFiniteDoubleAndANanStringAreClean()
-    {
-        Assert.DoesNotContain(AixmlCheck.Check(NaNConstant.Replace("\"nan\"", "\"1.5\"")),
-            f => f.Code == "nonFiniteConstantRefusedByNi");
-        Assert.DoesNotContain(AixmlCheck.Check(NaNConstant.Replace("double", "string")),
-            f => f.Code == "nonFiniteConstantRefusedByNi");
-    }
+    public void ANonFiniteDoubleConstantIsNoFinding(string value) =>
+        Assert.DoesNotContain(AixmlCheck.Check(NaNConstant.Replace("\"nan\"", $"\"{value}\"")),
+            f => f.Severity != AixmlCheck.Severity.Info);
 
     private const string EventTimeoutWired = """
         <VI _name="Probe.vi" description="x">
@@ -273,16 +258,13 @@ public sealed class AixmlCheckTests
         """;
 
     /// <summary>
-    /// timeoutin wires an Event Structure's timeout on pylabview (measured 2026-11-19); NI's closed
-    /// schema has no such attribute, so a warning that names the backend - and an error on any
-    /// other element, where nothing reads it.
+    /// timeoutin wires an Event Structure's timeout (measured 2026-11-19): no finding there - and
+    /// an error on any other element, where nothing reads it.
     /// </summary>
     [Fact]
-    public void AWiredEventTimeoutIsAPylabviewOnlyWarning()
+    public void AWiredEventTimeoutIsCleanAndMisplacedOneAnError()
     {
         var findings = AixmlCheck.Check(EventTimeoutWired);
-        var f = Assert.Single(findings, x => x.Code == "eventTimeoutPylabviewOnly");
-        Assert.Equal(AixmlCheck.Severity.Warning, f.Severity);
         Assert.DoesNotContain(findings, x => x.Code == "timeoutinNotOnEventStructure");
 
         var misplaced = AixmlCheck.Check(EventTimeoutWired.Replace("Event Structure", "Case Structure"));
@@ -298,20 +280,13 @@ public sealed class AixmlCheckTests
         """;
 
     /// <summary>Since 2026-11-29 the composer writes a timestamp literal (request of 2026-11-28,
-    /// point 7): a readable one is information - only NI's converter drops it - and one that is no
-    /// literal stays the warning.</summary>
+    /// point 7): a readable one is no finding, and one that is no literal stays the warning.</summary>
     [Fact]
-    public void ATimestampCarryingAValueIsAWarning_becauseTheConverterAcceptsItAndDropsIt()
+    public void ATimestampLiteralIsClean_andANonLiteralAWarning()
     {
-        var findings = AixmlCheck.Check(TimestampWithAValue)
-            .Where(f => f.Code == "timestampValueGrpcOnly").ToList();
-
-        Assert.Equal(2, findings.Count);
-        Assert.All(findings, f => Assert.Equal(AixmlCheck.Severity.Info, f.Severity));
-        Assert.Equal(["4200", "4210"], findings.Select(f => f.Uid).Order());
-
+        Assert.DoesNotContain(AixmlCheck.Check(TimestampWithAValue), f => f.Code.StartsWith("timestamp"));
         var iso = AixmlCheck.Check(TimestampWithAValue.Replace("3800000000", "2026-11-29T12\\3A00\\3A00Z"));
-        Assert.Equal(2, iso.Count(f => f.Code == "timestampValueGrpcOnly"));
+        Assert.DoesNotContain(iso, f => f.Code.StartsWith("timestamp"));
         var bad = AixmlCheck.Check(TimestampWithAValue.Replace("3800000000", "yesterday"))
             .Where(f => f.Code == "timestampValueDiscarded").ToList();
         Assert.Equal(2, bad.Count);
@@ -348,11 +323,12 @@ public sealed class AixmlCheckTests
     [Fact]
     public void ItIsReportedRatherThanRepaired()
     {
-        var repaired = AixmlCheck.Fix(TimestampWithAValue);
+        var bad = TimestampWithAValue.Replace("3800000000", "yesterday");
+        var repaired = AixmlCheck.Fix(bad);
 
-        Assert.DoesNotContain(repaired.Repairs, r => r.Code is "timestampValueDiscarded" or "timestampValueGrpcOnly");
-        Assert.Equal(2, repaired.Remaining.Count(f => f.Code == "timestampValueGrpcOnly"));
-        Assert.Contains("3800000000", repaired.Xml);
+        Assert.DoesNotContain(repaired.Repairs, r => r.Code == "timestampValueDiscarded");
+        Assert.Equal(2, repaired.Remaining.Count(f => f.Code == "timestampValueDiscarded"));
+        Assert.Contains("yesterday", repaired.Xml);
     }
 
     /// <summary>
@@ -757,7 +733,7 @@ public sealed class AixmlCheckTests
         Assert.True(summary["ok"]!.GetValue<bool>());
         Assert.Equal(0, summary["errors"]!.GetValue<int>());
         // A clean answer that did not say what it left alone would be read as "this file is valid".
-        Assert.Contains("lvai_validate_aixml", summary["note"]!.GetValue<string>());
+        Assert.Contains("lvai_generate_vi", summary["note"]!.GetValue<string>());
     }
 
     // ------------------------------------------------------------------ the wire rule
@@ -1115,16 +1091,6 @@ public sealed class ShippedHelperAixmlTests
     /// </summary>
     private static readonly HashSet<string> DrawingStyleOnly = ["primitiveForConstant", "errorStatusUnbundled"];
 
-    /// <summary>
-    /// A warning a file carries ON PURPOSE: the event-timeout skeleton (2026-12-14) exists to show
-    /// the wired Event Structure timeout, which only pylabview composes - the warning says exactly
-    /// that, and is no defect.
-    /// </summary>
-    private static readonly Dictionary<string, string> Deliberate = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["event-timeout.xml"] = "eventTimeoutPylabviewOnly",
-    };
-
     [Theory]
     [MemberData(nameof(Helpers))]
     public void AShippedHelperHasNoErrorsOrWarnings(string path)
@@ -1132,7 +1098,6 @@ public sealed class ShippedHelperAixmlTests
         var findings = AixmlCheck.Check(File.ReadAllText(path))
                                  .Where(f => f.Severity != AixmlCheck.Severity.Info)
                                  .Where(f => !DrawingStyleOnly.Contains(f.Code))
-                                 .Where(f => !(Deliberate.TryGetValue(Path.GetFileName(path), out var code) && f.Code == code))
                                  .ToList();
 
         Assert.True(findings.Count == 0,

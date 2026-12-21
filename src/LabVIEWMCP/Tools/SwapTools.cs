@@ -54,8 +54,7 @@ internal sealed class SwapTools
 
     private Task<string> RunHelperAsync(string viPath, string inputs, int timeout, CancellationToken ct) =>
         _runHelper?.Invoke(viPath, inputs, timeout, ct) ??
-        new RunTools().RunViAndReadValuesAsync(viPath, inputs, includeRawXml: false,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeout, ct: ct);
+        new RunTools().RunViAndReadValuesAsync(viPath, inputs, timeout, ct: ct);
 
     /// <summary>Name of the swap helper's AIXML source inside the scripts folder.</summary>
     internal const string HelperAixmlFileName = "lvai_swap_subvis.xml";

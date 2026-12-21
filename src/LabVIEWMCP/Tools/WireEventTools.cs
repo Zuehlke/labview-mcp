@@ -83,8 +83,6 @@ internal sealed class WireEventTools
         string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             Rewrite the user-event EventSpecs after wiring and rebuild; false leaves such a VI eBad.
             Closes the active project (saving it) when there is something to finish.
@@ -572,7 +570,7 @@ internal sealed class WireEventTools
 
         // The only check that sees an unfinished frame or an unwired case tunnel.
         var stateJson = await new ExecStateTools().ExecStateAsync(
-            viPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+            viPath,
             timeoutSeconds, ct: ct);
         var state = JsonNode.Parse(stateJson)?.AsObject();
         steps.Add(new JsonObject { ["step"] = "verify", ["answer"] = state?.DeepClone() });

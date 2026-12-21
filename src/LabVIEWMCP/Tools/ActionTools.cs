@@ -136,18 +136,16 @@ internal sealed class ActionTools
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     internal static string? OpenFilePrecheck(
-        string? viPath, string? viName, string? projectPath, string? projectName)
+        string? viPath, string? projectPath)
     {
         if (SwappedPath(viPath, ".lvproj") is { } projectAsVi)
             return Json.Error("badArguments",
-                $"viPath is a project file ({projectAsVi}). A .lvproj must go in projectPath, "
-                + "with projectName alongside it; passed as a VI, LabVIEW answers 'Error 7, File "
-                + "not found'.");
+                $"viPath is a project file ({projectAsVi}). A .lvproj must go in projectPath; "
+                + "passed as a VI, LabVIEW answers 'Error 7, File not found'.");
 
         if (SwappedPath(projectPath, ".vi") is { } viAsProject)
             return Json.Error("badArguments",
-                $"projectPath is a VI ({viAsProject}). A .vi must go in viPath, with viName "
-                + "alongside it.");
+                $"projectPath is a VI ({viAsProject}). A .vi must go in viPath.");
 
         // NOTHING TO OPEN. The two guards above catch a path in the WRONG parameter; this one
         // catches a path in NO parameter, which is the same fault arriving through a door they do
@@ -165,9 +163,9 @@ internal sealed class ActionTools
                 + "named, which reads as a broken installation rather than as a bad call.",
                 new
                 {
-                    received = new { viPath, viName, projectPath, projectName },
-                    hint = "A .vi goes in viPath with viName; a .lvproj goes in projectPath with "
-                           + "projectName. There is no `path` or `filePath` parameter.",
+                    received = new { viPath, projectPath },
+                    hint = "A .vi goes in viPath; a .lvproj goes in projectPath. There is no `path` "
+                           + "or `filePath` parameter.",
                 });
 
         // A PATH THAT DOES NOT EXIST, which is the fault this guard was missing and the most
@@ -181,10 +179,10 @@ internal sealed class ActionTools
         // that the .lvproj was there. A VI is NOT the same case - a missing .vi answers the honest
         // `Error 7, File not found` - but both are checked here, because one File.Exists costs
         // nothing and a caller cannot be expected to know which of the two LabVIEW will lie about.
-        foreach (var (label, path, sibling) in new[]
+        foreach (var (label, path) in new[]
                  {
-                     ("viPath", viPath, "viName"),
-                     ("projectPath", projectPath, "projectName"),
+                     ("viPath", viPath),
+                     ("projectPath", projectPath),
                  })
         {
             if (path is not { Length: > 0 } || File.Exists(path)) continue;
@@ -205,9 +203,8 @@ internal sealed class ActionTools
                           + "the path before reading 1025 as a broken LabVIEW: a project may also "
                           + "live one directory up, or a class may belong to a project named after "
                           + "something else entirely."
-                        : "LabVIEW answers 'Error 7, File not found' for a .vi that is not there, "
-                          + $"which is honest - but the {sibling} you passed cannot make a missing "
-                          + "file open, so the call is refused here rather than spent.",
+                        : "LabVIEW answers 'Error 7, File not found' for a .vi that is not there; "
+                          + "the call is refused here rather than spent.",
                 });
         }
 
@@ -254,10 +251,9 @@ internal sealed class ActionTools
     [McpServerTool(Name = "lvai_open_file", Destructive = true, OpenWorld = true,
                    Title = "Open a VI or project in the LabVIEW IDE")]
     [Description("""
-        Project: open a VI and/or a project in the running LabVIEW IDE (RPC OpenFile). MUTATING
-        (IDE state, visible on screen). Pass the VI pair (viPath + viName), the project pair
-        (projectPath + projectName), or both; there is NO `path`/`filePath` parameter, and a call
-        naming no file is refused. A path that does not exist is refused as `fileNotFound`
+        Project: open a VI and/or a project in the running LabVIEW IDE. MUTATING
+        (IDE state, visible on screen). Pass viPath, projectPath, or both; there is NO
+        `path`/`filePath` parameter, and a call naming no file is refused. A path that does not exist is refused as `fileNotFound`
         (LabVIEW would answer a misleading Error 1025).
         `No Error` does not mean a project became ACTIVE, which class-editing tools need: the
         answer reports `projectBecameActive`, and `errorKind: projectDidNotBecomeActive` when not
@@ -270,9 +266,7 @@ internal sealed class ActionTools
         """)]
     public async Task<string> OpenFileAsync(
         [Description(@"Absolute path to the .vi, or empty")] string? viPath = null,
-        [Description("VI name, or empty")] string? viName = null,
         [Description(@"Absolute path to the .lvproj, or empty")] string? projectPath = null,
-        [Description("Project name, or empty")] string? projectName = null,
         [Description("""
             After opening a project, read Project:Active Project back and report
             `projectBecameActive`. Ignored without projectPath.
@@ -281,7 +275,7 @@ internal sealed class ActionTools
         [Description("Local budget in seconds")] int timeoutSeconds = 120,
         CancellationToken ct = default,
         [Description("""
-            More VIs to open, ONE ABSOLUTE PATH PER LINE, each through the project pair when given;
+            More VIs to open, ONE ABSOLUTE PATH PER LINE, each through the project when given;
             the first stands in for an empty viPath. `alsoOpened` reports each one's error code.
             """)]
         string? viPaths = null) =>
@@ -305,7 +299,7 @@ internal sealed class ActionTools
         // projectPath alone, so a .lvproj in viPath answered fileNotFound or was opened as a VI
         // (found 2026-12-21 while moving the tests off NI's service)
         if (SwappedPath(viPath, ".lvproj") is not null || SwappedPath(projectPath, ".vi") is not null)
-            return OpenFilePrecheck(viPath, null, projectPath, null)!;
+            return OpenFilePrecheck(viPath, projectPath)!;
         // the VIs, viPath first: opened LOOSE in LabVIEW's main instance with no project, and
         // THROUGH the project once it is open with one - NI's OpenFile does the same with a pair.
         // Refused here until 2026-10-16, which sent every caller that needed a VI loaded to NI's
@@ -323,7 +317,7 @@ internal sealed class ActionTools
                                                   "Name the .lvproj in projectPath, or a VI in viPath / viPaths.");
             return Json.Document(await OpenVisOverComAsync(vis, null, timeoutSeconds, ct));
         }
-        if (OpenFilePrecheck(null, null, projectPath, Path.GetFileName(projectPath)) is { } refusal)
+        if (OpenFilePrecheck(null, projectPath) is { } refusal)
             return refusal;
 
         var (helper, problem) = await ComposedHelpers.EnsureAsync("lvai_open_project.xml", timeoutSeconds, ct);

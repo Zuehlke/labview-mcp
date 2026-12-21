@@ -18,8 +18,8 @@ If something does not work, see [troubleshooting.md](troubleshooting.md).
   project targets `net8.0`.
 - **LabVIEW 2019 or newer**; 2015 to 2018 are experimental ([README](../../README.md#quickstart)).
   Installing works with LabVIEW closed, and so do the lookups and the edits made in the file. Most
-  `lvai_*` tools need it running. NI's AI feature is needed only for its optional gRPC service,
-  which takes LabVIEW 2026 Q3.
+  `lvai_*` tools need it running, and reach it over its ActiveX server. NI's AI feature is not
+  needed: the server stopped using its gRPC service on 2026-12-21.
 
 ## Install as a Claude Code plugin
 
@@ -202,24 +202,17 @@ Every path must be `…\bin\Debug\net8.0\LabVIEWMCP.exe`. Registering in both
 `claude_desktop_config.json` (global) and `.mcp.json` (this project) is harmless — you just get
 a second idle process while working in this repo.
 
-### 4. Optional: pin the port
+### 4. No port to pin
 
-Discovery costs a few hundred milliseconds on the first call and needs `LabVIEW.exe` to be
-running. If you know the port and want it fixed, set it in the config instead:
-
-```json
-"env": { "LABVIEW_GRPC_PORT": "49379" }
-```
-
-The port only matters for NI's gRPC service, which is disabled unless your settings file enables
-it (`gRPC_enabled`); it changes on every LabVIEW restart, so a pinned port is for a debugging
-session, not for permanent use.
+Earlier releases could pin the port of NI's gRPC service with `LABVIEW_GRPC_PORT`. That service
+was removed on 2026-12-21: the server reaches LabVIEW over ActiveX, which needs no port, and the
+variable is no longer read.
 
 ### 5. Verify
 
 Restart Claude Code so it picks up the config, then ask it to call **`pylv_status`**. A working
-setup answers `ok: true` with `serverVersion`, `scriptsDirectory`, the AIXML backend in force
-(`aixmlBackend.serverDefault`, `pylabview`) and, under `labview`, the running LabVIEWs and
+setup answers `ok: true` with `serverVersion`, `scriptsDirectory`, the AIXML backend
+(`aixmlBackend.serverDefault`, always `pylabview`) and, under `labview`, the running LabVIEWs and
 whether ActiveX may attach. It needs no LabVIEW running.
 
 Inside Claude Code the tools are namespaced `mcp__labview__lvai_*`.
@@ -402,7 +395,7 @@ the full tool schema is advertised at runtime over the protocol.
 ### 3. Verify
 
 Restart the client, then ask it to call **`pylv_status`**. A healthy setup answers `ok: true`
-with `serverVersion` and the backend in force. Where a client lets you pre-approve tools,
+with `serverVersion` and the AIXML backend (`pylabview`). Where a client lets you pre-approve tools,
 allow-list the **same 12 passive tools** the plugin's hook allows — the exact list is in
 [section 6](#6-let-the-read-only-tools-run-without-asking). Keep everything else behind a prompt,
 and never allow-list the whole server. Client MCP support and config-file paths change often — if a

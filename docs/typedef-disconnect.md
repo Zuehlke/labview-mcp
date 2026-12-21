@@ -1520,8 +1520,10 @@ as `fileRouteRefused`):
 - `elementTypedefs`: they are bound by LabVIEW's `Replace`;
 - `refnumElement`: LabVIEW types such a refnum from a wire;
 - `classObjects`: measured on LabVIEW's route only;
-- `ctlInMemory`: on an overwrite, LabVIEW holds a `.ctl` of that path in memory;
-- `backend`: the request is not on the pylabview backend.
+- `ctlInMemory`: on an overwrite, LabVIEW holds a `.ctl` of that path in memory.
+
+(A sixth reason, `backend` - the request not on the pylabview backend - went with the grpc route
+on 2026-12-21.)
 
 Where LabVIEW places the control on the `.ctl`'s panel depends on how it was pasted. The
 composer's position is kept, which is cosmetic. Test: `TypedefFileRouteTests`, against LabVIEW's

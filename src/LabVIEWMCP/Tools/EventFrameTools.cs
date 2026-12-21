@@ -134,7 +134,7 @@ internal sealed class EventFrameTools
             // first (2026-12-16: copies with unresolved subVIs were edited and saved)
             if (!allowBroken
                 && InPlaceEditTools.BrokenBeforeRefusal(
-                    [new InPlaceEditTools.SavedFileState(full, await new ExecStateTools().ReadAsync(full, helperAixmlPath: null, helperViPath: null, regenerateHelper: false, timeoutSeconds, ct: ct))], allowBroken) is { } brokenRefusal)
+                    [new InPlaceEditTools.SavedFileState(full, await new ExecStateTools().ReadAsync(full, timeoutSeconds, ct: ct))], allowBroken) is { } brokenRefusal)
                 return brokenRefusal;
 
             // 2. THE LabVIEW STEP

@@ -11,8 +11,9 @@ LabVIEW 2026 Q3 (32-bit) on 2026-10-10**, on two throwaway actors (one in no lib
 check sees edits made by hand in the IDE but not edits made by scripting (§4), and a `vi`-only re-run
 of `lvai_add_class_method` dropped a member (now refused, §5).
 
-**On both backends since 2026-10-17.** The three tools take `backend`, and every route was run
-again with `grpc` and with `pylabview` (§7a). Two defects showed and are fixed: the hook helper did
+**On both backends from 2026-10-17; on pylabview only since 2026-12-21**, when NI's gRPC service
+was removed. The three tools took a `backend` then, and every route was run again with `grpc` and
+with `pylabview` (§7a). Two defects showed and are fixed: the hook helper did
 not compose on pylabview (a constant at root read inside two loops - the composer refuses a net that
 crosses a diagram boundary where NI's converter adds the tunnel silently), and **`lvai_af_remove_hook`
 SAVED a broken override** after removing a series hook, answering `ok: true` (§4). It now BYPASSES a

@@ -222,8 +222,7 @@ internal sealed class ClassFieldTools
             if (projectPath is { Length: > 0 })
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
                 if ((Read(opened) as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is false)
@@ -242,8 +241,7 @@ internal sealed class ClassFieldTools
                 ["carrier path"] = carrierVi,
             };
             var answer = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "addMemberData", ["answer"] = Read(answer) });
 
             if (ErrorCode(Values(answer)) is { } code && code != 0)

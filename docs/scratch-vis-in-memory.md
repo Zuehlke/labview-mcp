@@ -84,7 +84,7 @@ could not click them. So an enumeration that filters on visibility - `DqmhTools.
 the save-dialog watch, `scripts`' window probes - would not have found them. Closing the two
 dialogs was a `WM_CLOSE` posted to their handles (the Close button's message), confirmed gone with
 `IsWindow`. **Do not do that to the scratch VIs' windows**: closing an unsaved VI's window raises
-LabVIEW's save prompt, a modal that stops the whole gRPC service.
+LabVIEW's save prompt, a modal that stops every scripted call.
 
 What follows for practice is unchanged: the leftovers are harmless, cannot be closed through VI
 Server (section 1), and **"Don't Save - All" at LabVIEW's exit** removes them. Expect the Error

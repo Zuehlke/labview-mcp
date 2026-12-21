@@ -948,8 +948,7 @@ internal sealed class BulkTools
                 {
                     var after = await (ReadExecState?.Invoke(viPath, timeoutSeconds, ct)
                         ?? new ExecStateTools().ReadAsync(
-                            viPath, helperAixmlPath: null, helperViPath: null,
-                            regenerateHelper: false, timeoutSeconds, ct: ct));
+                            viPath, timeoutSeconds, ct: ct));
                     steps.Add(new JsonObject
                     {
                         ["step"] = "execStateAfterControlLook",
@@ -1897,7 +1896,7 @@ internal sealed class BulkTools
     private async Task<JsonObject> CloseStepAsync(int timeoutSeconds, CancellationToken ct)
     {
         var answer = await new CloseTools().CloseActiveProjectAsync(
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds: timeoutSeconds, ct: ct);
+            timeoutSeconds: timeoutSeconds, ct: ct);
 
         // 1055 is "no project was active", which is the desired end state, not a problem.
         var code = ErrorCode(answer);
@@ -2042,7 +2041,7 @@ internal sealed class BulkTools
         // shows up ONLY here - measured 2026-09-09, a caller was Error 1003 while this step's
         // callTargets were all correct, the export was clean and validate answered errorCode 0.
         var reading = await new ExecStateTools().ReadAsync(
-            viPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+            viPath,
             timeoutSeconds, ct: ct);
 
         if (reading is null)

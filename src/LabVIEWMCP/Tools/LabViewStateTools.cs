@@ -125,7 +125,6 @@ internal sealed class LabViewStateTools
     public async Task<string> VisInMemoryAsync(
         [Description("main, project, addon or all (default all). See the description.")] string? context = null,
         [Description("With context project or all: the .lvproj that must be the ACTIVE one. Another active project is refused, nothing is opened.")] string? projectPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per instance")] int timeoutSeconds = 60,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync("lvai_vis_in_memory", async () =>
@@ -237,8 +236,7 @@ internal sealed class LabViewStateTools
         result["helperViPath"] = builtVi;
 
         var run = await new RunTools().RunViAndReadValuesAsync(
-            builtVi, inputsJson: null, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-            regenerateHelper: false, timeoutSeconds, ct: ct);
+            builtVi, inputsJson: null, timeoutSeconds, ct: ct);
         result["via"] = "ActiveX";
 
         JsonObject? values = null;

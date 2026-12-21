@@ -970,7 +970,7 @@ internal sealed class TestTools
 
         // 6. executable now, or the direct route produced something the socket route would not
         var reading = await new ExecStateTools().ReadAsync(
-            testViPath, helperAixmlPath: null, helperViPath: null, regenerateHelper: false,
+            testViPath,
             timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
         {
@@ -1629,7 +1629,7 @@ internal sealed class TestTools
             else
             {
                 var closed = await new CloseTools()
-                    .CloseActiveProjectAsync(null, null, false, timeoutSeconds: timeoutSeconds, ct: ct);
+                    .CloseActiveProjectAsync(timeoutSeconds: timeoutSeconds, ct: ct);
                 step["closed"] = Read(closed);
             }
 
@@ -1705,7 +1705,7 @@ internal sealed class TestTools
 
             var reopened = reopen
                 ? Read(await new ActionTools().OpenFileAsync(
-                      null, null, projectPath, Path.GetFileName(projectPath), true,
+                      null, projectPath, true,
                       timeoutSeconds, ct: ct))
                 : null;
 

@@ -510,8 +510,7 @@ internal sealed class TypedefFlattenTools
         if (indexPath.Length > 0) inputs["index path"] = indexPath;
 
         var values = ValuesOf(await new RunTools().RunViAndReadValuesAsync(
-            HelperViPath(DisconHelperFileName), inputs.ToJsonString(), includeRawXml: false,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
+            HelperViPath(DisconHelperFileName), inputs.ToJsonString(), timeoutSeconds,
             ct: ct));
         if (values is null) return "the disconnect helper did not answer.";
 
@@ -876,8 +875,7 @@ internal sealed class TypedefFlattenTools
         if (indexPath.Length > 0) inputs["index path"] = indexPath;
 
         var values = ValuesOf(await new RunTools().RunViAndReadValuesAsync(
-            helper, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+            helper, inputs.ToJsonString(), timeoutSeconds, ct: ct));
         if (values is null) return null;
 
         var labels = TypedefTools.StringArray(values, "labels");
@@ -912,8 +910,7 @@ internal sealed class TypedefFlattenTools
         if (indexPath.Length > 0) inputs["index path"] = indexPath;
 
         var values = ValuesOf(await new RunTools().RunViAndReadValuesAsync(
-            HelperViPath(BindHelperFileName), inputs.ToJsonString(), includeRawXml: false,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
+            HelperViPath(BindHelperFileName), inputs.ToJsonString(), timeoutSeconds,
             ct: ct));
         if (values is null) return "the bind helper did not answer.";
 

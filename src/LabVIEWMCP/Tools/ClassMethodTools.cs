@@ -285,10 +285,6 @@ internal sealed class ClassMethodTools
             off only when a class-wire refusal is misclassified - and report it.
             """)]
         bool validateFirst = true,
-        [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description("Lay out each verified method's diagram (lvai_layout_diagram's engine) and save it; never gates `ok`.")]
@@ -360,16 +356,15 @@ internal sealed class ClassMethodTools
             var prologue = new JsonArray();
 
             // ---- The helper.
-            var source = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
-                ? Path.Combine(scripts, HelperFileName) : null);
+            var source = StatusTools.ScriptsDirectory() is { } scripts
+                ? Path.Combine(scripts, HelperFileName) : null;
             if (source is null || !File.Exists(source))
                 return Json.Error("helperMissing",
                     $"The helper's AIXML source could not be located ({HelperFileName} in the " +
-                    "folder pylv_status reports as scriptsDirectory). Pass helperAixmlPath.");
+                    "folder pylv_status reports as scriptsDirectory).");
 
             // COMPOSED and run over ActiveX: Replace, AddItemFromMemory and the saves work from
             // LabVIEW's main instance, which is the IDE's own.
-            _ = (helperViPath, regenerateHelper);   // the helper is composed from HelperFileName
             var (helperVi, problem) = await ComposedHelpers.EnsureAsync(HelperFileName, timeoutSeconds, ct);
             if (helperVi is null) return Json.Error("helperNotComposable", problem!);
 
@@ -616,7 +611,7 @@ internal sealed class ClassMethodTools
             if (projectPath is { Length: > 0 } && (needsConvert || alreadyListed.Count > 0))
             {
                 var closed = await new CloseTools().CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+                    
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
                 {
@@ -752,8 +747,7 @@ internal sealed class ClassMethodTools
             if (projectPath is { Length: > 0 } && ready.Count > 0)
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 prologue.Add(new JsonObject
                 {
@@ -802,8 +796,7 @@ internal sealed class ClassMethodTools
                 var memberExists = IsAlreadyMember(classPath, viPath) || keptMembers.Contains(viPath);
                 var inputs = HelperInputs(method, viPath, classPath, indices, memberExists);
                 var run = await new RunTools().RunViAndReadValuesAsync(
-                    helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds,
+                    helperVi, inputs.ToJsonString(), timeoutSeconds,
                     ct: ct);
                 steps.Add(new JsonObject { ["step"] = "member", ["answer"] = Read(run) });
 
@@ -1085,8 +1078,8 @@ internal sealed class ClassMethodTools
         if (active is not true || !string.Equals(activePath is null ? null : Path.GetFullPath(activePath),
                 projectPath, StringComparison.OrdinalIgnoreCase))
         {
-            var opened = JsonNode.Parse(await actions.OpenFileAsync(viPath: null, viName: null,
-                projectPath: projectPath, projectName: Path.GetFileName(projectPath), checkActive: true,
+            var opened = JsonNode.Parse(await actions.OpenFileAsync(viPath: null,
+                projectPath: projectPath, checkActive: true,
                 timeoutSeconds, ct: ct));
             step["openedProject"] = opened?["projectBecameActive"]?.DeepClone();
             if (opened?["projectBecameActive"]?.GetValue<bool>() is not true)
@@ -1173,7 +1166,7 @@ internal sealed class ClassMethodTools
                            "moving a member into a folder by a file edit: UNMEASURED",
         };
         var closed = await new CloseTools().CloseActiveProjectAsync(
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+            
             timeoutSeconds: timeoutSeconds, ct: ct);
         step["closeProject"] = Read(closed);
 
@@ -1195,8 +1188,8 @@ internal sealed class ClassMethodTools
         }
         step["restored"] = restored;
 
-        var opened = await new ActionTools().OpenFileAsync(viPath: null, viName: null,
-            projectPath: projectPath, projectName: Path.GetFileName(projectPath), checkActive: true,
+        var opened = await new ActionTools().OpenFileAsync(viPath: null,
+            projectPath: projectPath, checkActive: true,
             timeoutSeconds, ct: ct);
         step["openProject"] = Read(opened);
         step["thenWhat"] = restored

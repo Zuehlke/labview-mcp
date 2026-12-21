@@ -92,7 +92,7 @@ internal sealed class HousekeepingHelpers
         }
 
         var opened = await new ActionTools().OpenFileAsync(
-            viPath: null, viName: null, projectPath: full, projectName: Path.GetFileName(full),
+            viPath: null, projectPath: full,
             checkActive: true, timeoutSeconds, ct: ct);
         var answer = Parse(opened);
         if ((answer as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is false)
@@ -120,8 +120,8 @@ internal sealed class HousekeepingHelpers
         foreach (var vi in list)
         {
             CallProgress.Item("open through the project", opened.Count, list.Count, vi);
-            var answer = Parse(await actions.OpenFileAsync(viPath: vi, viName: Path.GetFileName(vi),
-                projectPath: projectPath, projectName: Path.GetFileName(projectPath), checkActive: false,
+            var answer = Parse(await actions.OpenFileAsync(viPath: vi,
+                projectPath: projectPath, checkActive: false,
                 timeoutSeconds, ct: ct)) as JsonObject;
             var code = answer?["errorCode"] is JsonValue c && c.TryGetValue<int>(out var n) ? n : -1;
             opened.Add(new JsonObject

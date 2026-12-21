@@ -1176,8 +1176,8 @@ internal sealed class AfOverrideTools
         if (projectPath is { Length: > 0 })
         {
             var full = Path.GetFullPath(projectPath);
-            var opened = JsonNode.Parse(await actions.OpenFileAsync(viPath: null, viName: null,
-                projectPath: full, projectName: Path.GetFileName(full), checkActive: true,
+            var opened = JsonNode.Parse(await actions.OpenFileAsync(viPath: null,
+                projectPath: full, checkActive: true,
                 timeoutSeconds, ct: ct));
             steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = opened?.DeepClone() });
             if (opened?["projectBecameActive"]?.GetValue<bool>() is false)

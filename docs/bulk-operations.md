@@ -141,10 +141,10 @@ project open.
 
 What waits (`GenerationSchedule`): an entry naming another entry's VI waits for the one given first,
 so **list a callee before its caller**; a CLASS MEMBER runs alone, because it writes itself into its
-`.lvclass` while LabVIEW could be reading it for another entry. With `openVI`, and on grpc, the
-entries run one by one. Separate `lvai_generate_vi` calls issued together have no such order.
+`.lvclass` while LabVIEW could be reading it for another entry. With `openVI` the entries run one
+by one (and so they did on grpc, removed 2026-12-21). Separate `lvai_generate_vi` calls issued together have no such order.
 
-**On grpc, entries with a `panePattern` run LAST** since 2026-09-26 (on pylabview too until
+**On grpc (removed 2026-12-21), entries with a `panePattern` ran LAST** from 2026-09-26 (on pylabview too until
 2026-12-17; there the pattern is composed in and no project is closed). The pane repair
 is a pylabview rebuild that closes the active project first, and a closed project is an unloaded
 one: in the sixth ATM build one pattern entry early in a batch left every later entry that called

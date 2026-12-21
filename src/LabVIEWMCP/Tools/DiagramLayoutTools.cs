@@ -699,7 +699,7 @@ internal sealed class DiagramLayoutTools
                                                     JsonObject answer, int timeoutSeconds, CancellationToken ct)
     {
         var states = new ExecStateTools();
-        var first = await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct);
+        var first = await states.ReadAsync(vi, timeoutSeconds, ct);
         if (!LoadRefused(first)) return true;
 
         // the file route has no save of LabVIEW's to fall back on: the VI as it was
@@ -732,7 +732,7 @@ internal sealed class DiagramLayoutTools
                        "Report the VI.",
         };
         File.Copy(savedByLabview, vi, overwrite: true);
-        if (!LoadRefused(await states.ReadAsync(vi, null, null, false, timeoutSeconds, ct))) return true;
+        if (!LoadRefused(await states.ReadAsync(vi, timeoutSeconds, ct))) return true;
 
         answer["ok"] = false;
         answer["errorKind"] = "loadFailed";

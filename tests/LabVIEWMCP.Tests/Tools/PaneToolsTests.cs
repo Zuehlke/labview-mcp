@@ -146,7 +146,7 @@ public class PaneToolsCatalogueTests
 
         Assert.Contains("NOT MEASURED", rendered);
         Assert.Contains("UNKNOWN", rendered);
-        Assert.Contains("read-only", rendered);
+        Assert.Contains("pylv-conpane.py", rendered);
         Assert.DoesNotContain("conIdx 0", rendered);
     }
 

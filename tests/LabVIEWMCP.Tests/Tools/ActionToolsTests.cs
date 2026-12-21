@@ -69,7 +69,6 @@ public class ActionOpenFileTests
         Assert.Equal("badArguments", Res.Str(result, "errorKind"));
         var message = Res.Str(result, "error");
         Assert.Contains("projectPath", message);
-        Assert.Contains("projectName", message);
         // And nothing reached LabVIEW, so the misleading Error 7 is never produced.
         Assert.Equal(0, _lv.Runs);
     }

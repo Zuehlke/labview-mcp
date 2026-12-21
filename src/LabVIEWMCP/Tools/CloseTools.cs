@@ -50,8 +50,8 @@ internal sealed class CloseTools
                    Title = "Close a VI in the IDE so its path can be regenerated")]
     [Description("""
         Project: release a VI from LabVIEW's memory by closing its front panel in the IDE's
-        application instance. MUTATING (IDE state). Use it when lvai_convert_aixml_to_vi answers
-        Error 1357 ("already exists in memory") - lvai_open_file alone causes that.
+        application instance. MUTATING (IDE state). Use it when a generating tool refuses with
+        `staleInMemory` for a VI opened on its own - lvai_open_file causes that.
         Preconditions: a project must be ACTIVE (Error 1055 otherwise) and the VI a MEMBER of it,
         opened through it - a loose VI fails at Front Panel Window:State. Do not hand-build
         FP.Close / FP.Set Close If Lonely instead: from a helper they do nothing.
@@ -100,8 +100,7 @@ internal sealed class CloseTools
             // honest route and needs no second artifact on disk.
             var inputs = new JsonObject { ["VI Path"] = Path.GetFullPath(viPath) }.ToJsonString();
             var answer = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs, timeoutSeconds, ct: ct);
 
             return Describe(answer, viPath, helperVi, aixml, helperGenerated);
         }));
@@ -132,12 +131,6 @@ internal sealed class CloseTools
         LabVIEW (`deferredSourceOnly`: DQMH Main.vi after place_handler, AF overrides).
         """)]
     public async Task<string> CloseActiveProjectAsync(
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             The .lvproj being closed; optional - otherwise the active project's path is read first
             (`projectPathFrom`). Never another project: one that is not active is closed by path
@@ -156,23 +149,18 @@ internal sealed class CloseTools
     {
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
-            var aixml = helperAixmlPath ?? DefaultProjectHelperAixmlPath()
+            var aixml = DefaultProjectHelperAixmlPath()
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                    $"explicitly, pointing at {ProjectHelperAixmlFileName}.");
+                    "the exe (pylv_status reports it as scriptsDirectory).");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
-
-            var helperVi = Path.GetFullPath(helperViPath ?? DefaultProjectHelperViPath());
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
 
             // The COMPOSED helper, in its own folder.
             var (composed, problem) = await ComposedHelpers.EnsureAsync(
                 ProjectHelperAixmlFileName, timeoutSeconds, ct);
             if (composed is null) return Json.Error("helperNotComposable", problem!);
-            helperVi = composed;
+            var helperVi = composed;
             const bool helperGenerated = false;
 
             var wall = System.Diagnostics.Stopwatch.StartNew();
@@ -214,9 +202,7 @@ internal sealed class CloseTools
             // active project is passed too, so the front window cannot change between read and close.
             var expected = projectPath ?? "";
             var answer = await new RunTools().RunViAndReadValuesAsync(
-                helperVi, inputsJson: new JsonObject { [ExpectedPathInput] = expected }.ToJsonString(),
-                includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputsJson: new JsonObject { [ExpectedPathInput] = expected }.ToJsonString(), timeoutSeconds, ct: ct);
             var activeFound = ActivePathOf(answer);
             NetworkPaths.Trust(activeFound);
 
@@ -660,7 +646,7 @@ internal sealed class CloseTools
                 ? "The helper returned no status, so nothing can be concluded about the VI. " +
                   "Check that the helper VI generated correctly."
                 : "The chain raised an error, so the VI was almost certainly NOT released and " +
-                  "lvai_convert_aixml_to_vi will still answer Error 1357.";
+                  "a regeneration onto its path will still be refused (staleInMemory).";
 
         return Json.Document(result);
     }
@@ -726,7 +712,4 @@ internal sealed class CloseTools
         StatusTools.ScriptsDirectory() is { } scripts
             ? Path.Combine(scripts, ProjectHelperAixmlFileName)
             : null;
-
-    private static string DefaultProjectHelperViPath() =>
-        Path.Combine(AixmlBackend.HelperFolder(), "lvai_close_active_project.vi");
 }

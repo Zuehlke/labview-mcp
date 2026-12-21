@@ -74,7 +74,6 @@ internal static class Classes
             includeErrorTerminals: true, makeAvailableThroughPropertyNodes: false,
             virtualFolderName: "", tidyProject: tidy, closeProject: false,
             projectPath: projectPath,
-            helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
             timeoutSeconds: timeoutSeconds);
         stopwatch.Stop();
 
@@ -144,8 +143,7 @@ internal static class Classes
         if (restarted)
         {
             await new ActionTools().OpenFileAsync(
-                viPath: null, viName: null, projectPath: projectPath,
-                projectName: Path.GetFileName(projectPath), checkActive: true,
+                viPath: null, projectPath: projectPath, checkActive: true,
                 timeoutSeconds: timeoutSeconds);
         }
 

@@ -28,8 +28,8 @@ it an icon.
 
 Measured facts that each cost minutes when found at run time. Plan around them from the start.
 
-- **An Event Structure's timeout terminal is wired by `timeoutin="<net>"` - pylabview backend
-  ONLY** (NI's format has no attribute for it; on grpc it is `Error -2628`). Spelled like a Case
+- **An Event Structure's timeout terminal is wired by `timeoutin="<net>"`** (NI's format has no
+  attribute for it; NI's converter, removed 2026-12-21, refused it as `Error -2628`). Spelled like a Case
   Structure's `selectin`, one net on the structure's own diagram; unwired, a Timeout frame never
   fires. `docs/aixml-reference.md` "Event Structure". In a producer/consumer the inactivity
   timeout is still best the consumer's `Dequeue Element` `timeout in ms` on a shift register (-1
@@ -69,11 +69,10 @@ Measured facts that each cost minutes when found at run time. Plan around them f
 - **Check the 1920 x 1080 budget BEFORE generating**: `lvai_check_aixml` `diagramChain`
   (10 stages). Fold a sequential stretch into a subVI while the AIXML is text - one ATM main VI came
   out 5 983 px wide and was regenerated four times. `docs/diagram-size.md` §3-§4.
-- **A latched boolean IS driven through `signalsJson` on the pylabview backend** (the default):
+- **A latched boolean IS driven through `signalsJson`**:
   it is pressed by key focus and a posted space bar (`signals.latchedPressed`, since 2026-11-21),
-  so drive the VI as it is, grafted or not - build NO test copy without the latch. Only on grpc is
-  it `Error 1193` - then cover what it triggers with the handler's unit test, or drive a grafted
-  test copy (Phase 6g, `switchActionControls`). `docs/aixml-backends.md`.
+  so drive the VI as it is, grafted or not - build NO test copy without the latch.
+  `docs/aixml-backends.md`.
 - **Which booleans latch: `lvai_describe_vi` answers `booleanActions`** (`latched` / `switch`,
   a button inside a cluster as `Cluster.Element`) - never read the panel heap for it.
 - **A mechanical action and a modal window are AUTHORED, never set afterwards through VI
@@ -97,7 +96,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `captionVisible="false"` keeps it hidden) - never a renamed label. A spec's number display -
   two decimals, hex, SI prefix, a unit text - is `format="%.2f"` (`%x`, `%.2p`, `%.1f VA`) on a
   numeric, never a Property Node at start-up; on a STRICT `ctl=` typedef the `.ctl`'s format wins.
-  NI's gRPC route strips all of them (`frontPanelStateIgnored`). docs/aixml-reference.md §9
+  docs/aixml-reference.md §9
   "Visible and disabled", "Caption", "Display format".
 - **An application that KEEPS RUNNING is driven with `lvai_running_vi`, a whole scenario per
   call** (`action: steps`) - on the DELIVERED VI, no test copy. A `press` on a LATCHED button
@@ -113,8 +112,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   (measured by running, LabVIEW 2026, 2026-11-05). Use `%d`/`%.0f` for whole numbers.
 - **Compound literals on pylabview**: an array or cluster value needs brackets (`[true,false]`,
   `[,,]`), a boolean is `true`/`false`/`1`/`0`, a quoted item is taken VERBATIM (`["a,b",c]` is
-  `a,b` and `c`), and a literal that does not fit its type is refused by name. On NI's backend a
-  quote is an ordinary character. `docs/aixml-backends.md`, "Compound literals".
+  `a,b` and `c`), and a literal that does not fit its type is refused by name. `docs/aixml-backends.md`, "Compound literals".
 
 ## Hard rules
 
@@ -125,7 +123,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   `lvai_dqmh_place_handler` wires both to the shift-register wire. Arguments and reply fields keep
   their own names.
 - **A REENTRANT VI** is written with the trailer `<?lvmcp exec IsReentrant="1" PooledReentrancy="1"?>`
-  after `</VI>` (shared clones; `PooledReentrancy="0"` preallocated; pylabview backend only) and
+  after `</VI>` (shared clones; `PooledReentrancy="0"` preallocated) and
   VERIFIED with `lvai_exec_state` - `reentrancyType` is LabVIEW's own reading. Not with your own
   PowerShell COM: `New-Object -ComObject LabVIEW.Application` binds to nothing there.
 - **ANY OTHER EXECUTION SETTING** - inline, priority, execution system, debugging, automatic error
@@ -152,7 +150,7 @@ Measured facts that each cost minutes when found at run time. Plan around them f
 - **AN EVENT STRUCTURE'S REGISTRATION REFNUM ALWAYS GOES IN AS AN ORDINARY `<Tunnel>` — even when
   nothing inside the frames reads it.** The user's rule of 2026-09-11. AIXML has no terminal for
   the **dynamic event terminal**, so the tunnel is how the document says WHICH net is the
-  registration. **On pylabview (the default) the composer then wires the dynamic event terminal
+  registration. **The composer then wires the dynamic event terminal
   itself**, in the same call, as one more end of that net (`_wire_registration`, measured
   2026-10-10: the user-event skeleton runs `Ticks Received = 5` from one generate) - no
   `lvai_wire_dynamic_events` needed. The dynamic terminals are SHOWN, and a tunnel NO frame reads
@@ -421,12 +419,11 @@ specification, not a suggestion:
 
 ### Phase 0 — LabVIEW, and the project you are writing into
 
-1. `pylv_status` - the start-up check, which needs no NI service: `aixmlBackend.serverDefault`
-   is the backend in force, `scriptsDirectory` the shipped scripts. Then `lvai_ensure_labview`
-   until `state: ready` (on `pylabview`: LabVIEW answers over ActiveX); the first call after a
+1. `pylv_status` - the start-up check, which needs no LabVIEW: `aixmlBackend` shows whether the
+   composer can run, `scriptsDirectory` the shipped scripts. Then `lvai_ensure_labview`
+   until `state: ready` (LabVIEW answers over ActiveX); the first call after a
    start often returns `starting`, and calling again is normal. Still not ready -> **stop**: unlike the documentation generator there is no useful
-   offline mode, since nothing can be generated or run. Report what was tried. NI's service is NOT needed,
-   and `pylv_status` does not ask it (`grpcService.probed: false`).
+   offline mode, since nothing can be generated or run. Report what was tried.
 2. Resolve the project, in this order. Stop at the first that answers:
    1. a `.lvproj` in the task prompt,
    2. `lvai_describe_vi` on a VI the user named → its `owningProjectPath`,
@@ -504,9 +501,8 @@ The third row is the one that gets forgotten. "Is this VI broken", "list a proje
    need telling). When a `.lvproj` is given or the target folder holds one, list its VIs with
    `lvai_describe_project` and Glob `*.vi` in the project folder; read the terminals of every
    name that could do the job (`lvai_vi_terminals`). A fit is CALLED by its bare name - or its
-   `Library.lvlib\3A` qualifier - on `pylabview` BY FILE, with `projectPath` on the generating
-   call and nothing opened ("On `pylabview`" point 2); on `grpc` once it is LOADED through the
-   project ("A GENERATED VI CALLS PROJECT-LOCAL CODE" below). Rebuilding what the project
+   `Library.lvlib\3A` qualifier - BY FILE, with `projectPath` on the generating call and
+   nothing opened ("The AIXML backend" point 2). Rebuilding what the project
    already holds is the same failure as rebuilding a palette VI, and the report says which project
    VIs were looked at.
 1. **Palette next**, for anything computation-shaped. Query `lvai_palette_index` with the
@@ -530,7 +526,7 @@ rebuild it from primitives — that mistake has been made four times, the last o
 Analysis VIs such as FFT are POLYMORPHIC: `lvai_vi_terminals` on the wrapper prints each
 instance's `Call` with `instance` and `adapt="true"`. NI Vision's `.llb` VIs have NO extension:
 `target="IMAQ Create"`. **To SHOW an IMAQ image on the panel** give its control or indicator
-`style="Image Display"` (type `ref{GenClassTagFlatten.IMAQImage.IMAQImage}`, pylabview backend);
+`style="Image Display"` (type `ref{GenClassTagFlatten.IMAQImage.IMAQImage}`);
 `lvai_generate_vi` places NI Vision's Image Display (step `imageDisplay`). Draw boxes and text
 into the image with the IMAQ Overlay VIs - never a 2D Picture as a stand-in. **A CONTROL PALETTE
 / STYLE** (the user asks for Fuse, NXG, Silver, a vendor's palette or a named custom `.ctl`): pass
@@ -711,10 +707,8 @@ impossible.
    state. A snapshot with no signals proves only that start-up ran. Measured 2026-09-26 on the
    seventh ATM build: validation, `execState 1`, 58 unit tests and a start-up snapshot were all
    green while the consumer read `User Input` before the user had typed, and the user found it by
-   pressing the buttons. A LATCHED boolean (an `Enter` button) is pressed by `signalsJson` on the
-   pylabview backend (`signals.latchedPressed`); only on grpc is it Error 1193, reported under
-   `signals` - then what it triggers is covered by the handler's unit test, and the report says
-   that this one step was not driven.
+   pressing the buttons. A LATCHED boolean (an `Enter` button) is pressed by `signalsJson`
+   (`signals.latchedPressed`).
 
    **A SCENARIO IS ONE CALL: `lvai_running_vi` `action: steps`.** For an application with
    several scenarios, write each as a step list - `start`, `set`/`press`/`signal`, `wait`,
@@ -757,11 +751,10 @@ drifts to the `Add`.
 **A comment about ONE LOOP or ONE FRAME needs no placement at all: write it as that structure's
 SUBDIAGRAM LABEL** (the user's request of 2026-10-12) - `label="…"` on the `<Structure>` (While,
 For, In Place), on each `<CaseFrame>` (Case, Event) or on each `<Diagram>` (Flat Sequence,
-Disable frame). LabVIEW draws it across the top of exactly that loop or frame on both backends,
+Disable frame). LabVIEW draws it across the top of exactly that loop or frame,
 so `Poll until Stop or an error` on the While Loop and `No error: log the reading` on a case frame
-are documentation that cannot drift. Escape it like `description` (`\2C`, `\3A`). On `grpc` NI's
-converter CLIPS a label wider than its structure - keep it short there; the pylabview composer
-widens the structure instead. The mandatory `<FreeLabel>` above stays.
+are documentation that cannot drift. Escape it like `description` (`\2C`, `\3A`). The composer
+widens a structure for a label wider than it (NI's converter, removed 2026-12-21, clipped it). The mandatory `<FreeLabel>` above stays.
 `lvai_aixml_reference` §7, "Subdiagram labels".
 
 ### THE DEFAULT PATH ENDS HERE. Do not touch pylabview at all.
@@ -890,8 +883,8 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    the main GUI. END the error chain in an `error out` INDICATOR when the task allows new controls
    (`allowNewControls`), merged with `Merge Errors` like any other VI. When new controls are NOT
    allowed, do not leave the chain dangling - an unwired error output pops LabVIEW's automatic
-   error dialog, a modal that stops the whole gRPC service during a test run. `Simple Error
-   Handler.vi` IS callable by bare name on both backends (it lives in the `error.llb` FOLDER; this
+   error dialog, a modal that blocks every scripted call during a test run. `Simple Error
+   Handler.vi` IS callable by bare name (it lives in the `error.llb` FOLDER; this
    line said the opposite until 2026-10-15), but it raises the same kind of modal on an error. So
    return `NEEDS CLARIFICATION` asking whether an `error out` indicator may be added, and name
    `Simple Error Handler.vi` as the alternative with that cost.
@@ -959,19 +952,13 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    for a minute). LabVIEW's close-save may list the
    SCAFFOLD in the project at target level: move it with `lvai_add_vis_to_project`
    `folderName: By-products`.
-   **Before you REGENERATE a scaffold that calls a project-local subVI, open that subVI again**
-   (`lvai_open_file` with the project and `viPaths`): the graft closes the project and a run
-   unloads the hierarchy, so the convert answers `Error 53` naming the subVI rather than 1357 -
-   measured 2026-10-02; the answer's unsupported-subVI list names exactly what to open.
-   **Latched buttons a test must signal**: on the pylabview backend (the default) drive the
-   delivered VI as it is - `signalsJson` presses a latched button (`signals.latchedPressed`), and
-   `lvai_running_vi` `press` presses one by key - and make NO test copy. Only on
-   grpc, where a latched boolean refuses `Value (Signaling)` (Error 1193) and neither can be
-   used: graft a SECOND, test-only copy for that - same scaffold, `outputViPath=<name> Test.vi`,
-   `switchActionControls` naming ONLY the buttons your test drives - bind it like the deliverable,
-   and drive that copy. The deliverable keeps the supplied mechanical actions. A graft is
-   seconds, so the copy is cheap. Put it beside the scaffold with the other by-products, NOT in the
-   project, and graft it AGAIN after every scaffold change. Report it as a by-product. **Include `Stop`** when
+   **A scaffold that calls a project-local subVI resolves it BY FILE**: pass `projectPath` to the
+   generating call. (NI's converter, removed 2026-12-21, needed it opened again: the graft closes
+   the project and a run unloads the hierarchy, measured 2026-10-02.)
+   **Latched buttons a test must signal**: drive the delivered VI as it is - `signalsJson` presses
+   a latched button (`signals.latchedPressed`), and `lvai_running_vi` `press` presses one by key -
+   and make NO test copy. (`switchActionControls` on a SECOND, test-only graft was the route while
+   NI's service refused `Value (Signaling)` on a latched boolean, Error 1193.) **Include `Stop`** when
    a test must end the program - only an ENDED run gives a real `error out`; a snapshot of an
    aborted one shows the indicator's default (the answer's `targetEndedBeforeAbort` says which).
    **Every graft onto the test copy replaces it with an UNBOUND one**: bind it again after each. Do NOT build a helper for
@@ -1002,7 +989,7 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    6-10 s (skeleton `.md`, "Stop is DELAYED"). At run time `Execute JavaScript` needs the panel OPEN in the running instance and can
    answer `Error 53` right after `FP.Open`, so the program opens its own panel (`FP.Open` on an
    UNWIRED `{LV.VI}` reference) and POLLS. **Do not build the poll as an Event Structure Timeout
-   frame** - it starves under events, and on grpc it cannot be wired. Copy the measured shape in
+   frame** - it starves under events. Copy the measured shape in
    `scripts/aixml-skeletons/web-browser-title-poll.xml` (its `.md` explains each element): a
    SECOND While Loop paced by `Wait on Notification` with a 250 ms timeout, the notifier sent by
    the `Stop` frame so `timed out?` going FALSE ends the loop, and a `Select` that keeps the last
@@ -1131,10 +1118,10 @@ Everything here was verified before this agent was written. Treat it as fact.
 - **The `Call` boundary is palette reachability, not library membership.**
   `openg_array.lvlib:Filter 1D Array__ogtk.vi` validated, generated and ran, producing
   byte-identical output in three nodes where a hand-built version needed seven elements.
-  Project-local, library-local and loose `.vi` files are all rejected as "Unsupported SubVI" BY
-  `ValidateAIXML` - while `ConvertAIXMLToVI` accepts a project VI by bare name once it is LOADED,
-  which `lvai_generate_vi` uses by itself (measured 2026-09-25; see "A GENERATED VI CALLS
-  PROJECT-LOCAL CODE" below).
+  Project-local, library-local and loose `.vi` files were all rejected as "Unsupported SubVI" by
+  NI's `ValidateAIXML`, and NI's `ConvertAIXMLToVI` took a project VI only once it was LOADED
+  (measured 2026-09-25; both removed 2026-12-21). The composer resolves them BY FILE (see "A `Call`
+  TO PROJECT-LOCAL CODE RESOLVES BY FILE" below).
 - **A bare palette-VI hit is not necessarily the whole target string.** The index qualifies what
   the `.mnu`'s containers or the installation's libraries name; a library neither names leaves the
   hit bare, and its bare name is refused.
@@ -1171,17 +1158,15 @@ Everything here was verified before this agent was written. Treat it as fact.
 
 ## The AIXML backend - pylabview by default, a standing rule
 
-The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
-when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
-never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
-LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
+was removed from the server on 2026-12-21: no tool takes a `backend` argument. `pylv_status`
+answers `aixmlBackend` without LabVIEW. Below LabVIEW 2026 every compose warns
 (`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-**On `pylabview`:**
-
 1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
-   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
-   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events` is
+   the same call with the panel left alone; `lvai_wire_dynamic_events` and
+   `lvai_set_event_data_fields` are only for a VI the composer did not write.
 2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
    the parent two, the grandparent one), in the installation, and - with `projectPath` on
    `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
@@ -1190,13 +1175,11 @@ LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every co
 3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
    can be built; executability and a run stay the verdict.
 4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
-   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+   your AIXML: quote it verbatim and STOP that step.
 5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
    event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
-`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
-features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
+`lvai_run_vi_as_top_level` runs a VI exactly as `lvai_run_vi_and_read_values` does; use the latter.
 
 **A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
 `execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
@@ -1239,8 +1222,8 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
 only in their control: one call taking the group and one value). It knows **nothing about the
 application** - references and names, not application concepts - or it is rewritten, not reused.
 
-**To act on the caller's own controls, take a BOUND REFERENCE to each one** (both backends,
-measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
+**To act on the caller's own controls, take a BOUND REFERENCE to each one**
+(measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
 Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
 `{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or into a subVI refnum
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
@@ -1281,16 +1264,12 @@ and the repair is a full regeneration. Fewer and shorter comments win twice.
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the
 user's correction of 2026-09-16): its data comes from the `Event Data Node` - composed in the same
-`lvai_generate_vi` on pylabview; on grpc a labelled placeholder constant into a PRIM input plus
-`lvai_set_event_data_fields`.
+`lvai_generate_vi`; `lvai_set_event_data_fields` is only for a VI the composer did not write.
 
-**ON `grpc` ONLY, A VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED** (on
-`pylabview` a callee on disk resolves BY FILE - no open, no placeholder, no swap). Open each callee
-through its project (`lvai_open_file`), write the `Call` and generate with `lvai_generate_vi`: it
-converts past `ValidateAIXML`'s `Unsupported SubVI` and gates on `execState` (`loadedSubVIs`;
-`Error 53` at convert means a callee was not loaded). **Whoever opened a project closes it**
-(`lvai_close_active_project` with `projectPath`), or the next file edit of the `.lvproj` is lost to
-LabVIEW's save. Never open or close one while other agents run.
+**A `Call` TO PROJECT-LOCAL CODE RESOLVES BY FILE** - a callee on disk needs no open, no
+placeholder and no swap ("The AIXML backend" point 2). NI's converter (removed 2026-12-21) needed
+the callee LOADED instead. **Whoever opened a project closes it** (`lvai_close_active_project` with
+`projectPath`), or the next file edit of the `.lvproj` is lost to LabVIEW's save. Never open or close one while other agents run.
 
 **THE PLACEHOLDER ROUTE IS THE FALLBACK** when a callee cannot be loaded or resolved - most often
 because other agents share the LabVIEW (below), or a tool converts with the project CLOSED
@@ -1301,7 +1280,7 @@ nothing in the message about panes.
 **WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
 `lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file (pylabview) or its placeholder, and report any socket
+author the `Call` against the callee's file or its placeholder, and report any socket
 for the orchestrator to swap centrally.
 
 ## Related agents

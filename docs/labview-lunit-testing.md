@@ -18,8 +18,8 @@ C:\Program Files (x86)\National Instruments\LabVIEW 2026\
 
 A first sweep of `C:\Program Files\National Instruments\LabVIEW 20*` — the 64-bit path — returned
 nothing for `*lunit*`, `*astemes*` and every addons folder, which reads exactly like "not
-installed". The running LabVIEW is the 32-bit build, because that is the one hosting the AI gRPC
-service (`lvai_ensure_labview` prefers it deliberately). **Resolve the install root from the running
+installed". The running LabVIEW is the 32-bit build (`lvai_ensure_labview` prefers 32-bit
+deliberately; it was the one hosting NI's AI gRPC service, which the server used until 2026-12-21). **Resolve the install root from the running
 process, never from a guess:** `Get-Process LabVIEW | Select-Object Path`.
 
 **Why that sweep found nothing: there is no 64-bit LabVIEW on this machine.** All four of
@@ -466,7 +466,8 @@ trustworthy; only the per-terminal read is partial.
 immediately afterwards answered `1055 / nothingToClose: true`. So it is safe between `.lvproj` edits
 without risking a save.
 
-**`Unavailable` right after a LabVIEW restart means "still coming up", not "open Nigel".** The 1562
+**`Unavailable` right after a LabVIEW restart meant "still coming up", not "open Nigel"** (NI's gRPC
+service and `lvai_status`, both removed 2026-12-21). The 1562
 restart cost one extra call, not a human: `lvai_ensure_labview` returned `state: "starting"` with
 `lastError: "The operation was canceled."` after 40 s, and `lvai_status` showed all 30 LabVIEW.exe
 listeners answering `Unavailable` — which both `lvai_status`'s own hint and the agent definition read

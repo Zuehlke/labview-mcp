@@ -61,23 +61,19 @@ dotnet run --project src/LabVIEWMCP -- --dump-schema schema.txt
 | `--call <tool>` | run one tool with no MCP server and print its answer; `--args <file.json>` holds its arguments ([docs/cli-mode.md](docs/cli-mode.md)) |
 | `--tools [query]`, `--describe-tool <tool>` | list the tools, or print one with its arguments |
 | `--brief` | print the orchestrator brief a server hands its client |
-| `--selftest` | probe all read-only RPCs, print a table |
-| `--dump-schema [file]` | render the schema the running LabVIEW serves |
-| `--watch <monitor>` | wait for inbound LabVIEW events, minutes at a time |
-| `--diagram <vi>` | save the VI's rendered block diagram as a PNG |
-| `--corpus [dir]` | round-trip every VI in a tree through AIXML (default: the examples tree) |
+| `--examples [query]`, `--palette [query]` | search the shipping examples or the palette-reachable VIs (no LabVIEW needed) |
+| `--pane [vi]` | measure one VI's connector pane against NI's style guide; with no VI, the pattern a new VI gets here |
 | `--panes <files>` | build the connector pane pattern table from one or more `scripts/lvpane_sweep.xml` outputs (no LabVIEW needed) |
-| `--ensure-labview` | start LabVIEW and wait for its gRPC service |
-| `--port <n>` | pin the gRPC port instead of discovering it |
-| `--vi <path>` | VI used by `--selftest` (default: a shipped LabVIEW example) |
-| `--project <path>` | `.lvproj` used by `--selftest` |
-| `--timeout <s>` | how long `--watch` and `--ensure-labview` wait (default 300); the per-VI budget for `--corpus` (default 90) |
-| `--limit <n>` | stop `--corpus` after n VIs |
-| `--skip <a,b>` | path substrings `--corpus` must not touch — still listed in the results |
-| `--out <path>` | output file for `--diagram` and `--panes`, output directory for `--corpus` |
-| `--help` | print the same list, from `CommandLine.Usage` |
+| `--ensure-labview` | start LabVIEW and wait until ActiveX can attach to it |
+| `--pylv-status`, `--pylv-extract <vi>` | the bundled pylabview's state; read a VI to annotated XML |
+| `--create-class`, `--describe-class`, `--create-accessors`, `--finish-project` | class and project helpers, see `--help` |
+| `--project <path>` | `.lvproj` for the class helpers |
+| `--timeout <s>` | how long `--ensure-labview` waits (default 300) |
+| `--out <path>` | output file or directory of the modes that write |
+| `--help` | print the full list, from `CommandLine.Usage` |
 
-`LABVIEW_GRPC_PORT` works instead of `--port`.
+`--selftest`, `--dump-schema`, `--watch`, `--diagram`, `--corpus` and `--port` went with NI's gRPC
+service (2026-12-21, `docs/grpc-removal-plan.md`). `--aixml-backend` is accepted and ignored.
 
 **Both hyphens matter.** An unrecognised flag is rejected with a usage message and exit
 code 2 — it is *not* ignored. It used to be, and the run then fell through to the default
@@ -205,21 +201,20 @@ A `pre-push` hook runs them before every push and rejects the push unless all pa
 activated automatically on the first build (see [`.githooks/README.md`](.githooks/README.md));
 bypass in an emergency with `git push --no-verify`.
 
-The tool tests do **not** mock the gRPC client. They stand up a real ASP.NET Core gRPC server
-implementing `lvai.LVAI` ([`FakeLvaiService`](tests/LabVIEWMCP.Tests/Fakes/FakeLvaiService.cs),
-all 23 RPCs) on a dynamic loopback port over plaintext HTTP/2 — the same transport shape
-LabVIEW uses — and point a real `LvaiConnection` at it. Serialization, streaming, deadlines
-and cancellation are therefore genuinely exercised; only LabVIEW itself is replaced. The fake
-is scriptable: canned payloads, `FailWith`/`FailOnMethod` failure injection, stream length,
-and an open-ended mode for driving the timeout paths.
+The tool tests do not need LabVIEW. Where a tool would reach it, the test puts the pylabview
+reader, the composer and the ActiveX run in its own hands with `PyLabviewStandIn.Use()`
+([`PyLabviewStandIn`](tests/LabVIEWMCP.Tests/Support/PyLabviewStandIn.cs)): canned exports,
+compose results and panel values, and counters for what reached "LabVIEW". It is an `AsyncLocal`
+seam (`AixmlComposer.StandIn`, `LabViewCom.StandIn`), so parallel tests do not see each other's.
+Tests that compose for real run the bundled composer and skip without it; tests that need a
+running LabVIEW skip when none answers. Until 2026-12-21 the tests stood up a fake of NI's gRPC
+service instead (`docs/grpc-removal-plan.md`).
 
 | Area | Covered |
 |---|---|
-| All 33 tools | request mapping, response rendering, error paths |
+| The tools | argument checks, answer shapes, error paths, file routes |
 | `KnowledgeTools` | embedded documents byte-identical to `docs/`, section lookup, keyword aliases |
-| `Rpc` | list/JSON/map parsing, deadline clamping, error-to-data guard, stream collection |
-| `Json` | default-value retention, extra fields, stream and error envelopes |
-| `SchemaRenderer` | rpc/enum/message rendering, streaming markers, map-entry skipping |
+| `Json` | answer encoding, slimming, error envelopes |
 | `CommandLine` | flag/value edge cases (missing value, flag-follows-flag, bad port) |
 | `SelfTest` | PASS/FAIL classification, and the `--selftest` run end to end |
 | `PortDiscovery` | env override validation, live listener enumeration |
@@ -391,38 +386,29 @@ scripts/                        copied next to the exe at build time; path in lv
 
 src/LabVIEWMCP/
   Program.cs                    entry point: MCP stdio server + CLI modes
-  Protos/
-    lvai_grpc_interface.proto   the recovered interface (23 rpcs)
-    reflection_v1alpha.proto    stock gRPC reflection, declared locally
-  Grpc/
-    LvaiConnection.cs           channel lifetime, lazy connect, re-discovery
-    PortDiscovery.cs            LabVIEW.exe listeners via iphlpapi, then probing
   Infra/
+    AixmlComposer.cs            the pylabview composer and reader (Python), and their stand-in
+    LabViewCom.cs               LabVIEW over ActiveX: run, exec state, attach
+    LabViewLauncher.cs          start LabVIEW and wait for it
+    LabViewLocator.cs           find the installed LabVIEWs
     PaletteIndex.cs             palette-reachable VIs from the installed LabVIEW's .mnu files
-    Json.cs                     protobuf -> JSON result rendering
-    Rpc.cs                      error-to-data guard, stream collection, deadlines
-    SchemaRenderer.cs           FileDescriptorProto -> readable .proto text
+    Json.cs                     answer encoding and slimming
+    Rpc.cs                      error-to-data guard
   Tools/
-    StatusTools.cs              status, schema dump, app config
+    StatusTools.cs              LabVIEW health read from its log and crash dumps
     InspectTools.cs             describe VI/project, info cache, filters
     AixmlTools.cs               the AIXML round-trip
     ActionTools.cs              run, build, open, palette, telemetry
-    MonitorTools.cs             the six inverted monitor streams
     KnowledgeTools.cs           serves the embedded docs/ as tools and MCP resources
     PaletteTools.cs             which VIs a generated Call may legally target
   Cli/
     CommandLine.cs              flag parsing for the CLI side-modes
     CallTool.cs                 --call: any tool once, through the server's own wrapper
-    SelfTest.cs                 "what works on my machine"
-    Watch.cs                    long monitor waits, outside the MCP timeout
-    Diagram.cs                  save a VI's rendered block diagram as PNG
 
 tests/LabVIEWMCP.Tests/
-  Fakes/
-    FakeLvaiService.cs          scriptable stand-in for lvai.LVAI (all 23 RPCs)
-    LvaiTestServer.cs           hosts it on a dynamic loopback port + a pinned connection
-    FakeStreamReader.cs         drives Rpc.CollectAsync in isolation
+  Fakes/FakeLabViewMachine.cs  processes and windows of a LabVIEW that is not there
+  Support/PyLabviewStandIn.cs   the reader, composer and ActiveX run in the test's hands
   Support/Res.cs                parse-and-assert helpers for tool JSON
-  Infra/ Cli/ Grpc/ Tools/      the tests themselves
+  Infra/ Cli/ Tools/ Layout/    the tests themselves
 ```
 

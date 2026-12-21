@@ -2,8 +2,8 @@
 
 Rules that came out of building this server. Each one exists because ignoring it cost real work.
 This file holds the RULES; the measurements, the history and the wrong turns behind them are in
-`docs/` (the pointer after each rule) and, verbatim as of 2026-11-01 and 2026-12-19, in
-`docs/claude-md-archive.md`. Read those when a rule's reason matters. Rules are stated as
+`docs/` (the pointer after each rule) and, verbatim as of 2026-11-01 and 2026-12-19 (and the
+passages the removal of NI's gRPC service changed, 2026-12-21), in `docs/claude-md-archive.md`. Read those when a rule's reason matters. Rules are stated as
 measured: if a measurement contradicts one, fix the rule here, and write what it claimed before
 into the topic's document in `docs/` - never here.
 
@@ -141,8 +141,8 @@ rebuilds itself once when a folder under its trees moves - an install or update;
 
 **Exports of installation VIs are cached** under `%USERPROFILE%\.labviewmcp\cache\aixml` (not
 `%LOCALAPPDATA%`; `CacheDirectory.Root` is the authority). Your own code is never cached, because
-an export depends on its subVIs too. So browsing examples is cheap - browse. On the pylabview
-backend the server reads the examples into the cache in the background after a start and deletes
+an export depends on its subVIs too. So browsing examples is cheap - browse. The server reads
+the examples into the cache in the background after a start and deletes
 reader entries of older reader code (`ReaderPrewarm`; progress in `pylv_status readerPrewarm`,
 coverage - warm, partial, cold - in `exportCache`). Triage several
 candidates in ONE `lvai_convert_vis_to_aixml`; LabVIEW serialises the work, so fanning out
@@ -164,29 +164,28 @@ report as information and call it.
   refused as `Unsupported SubVI` is still a library member - get the qualifier from an export of a
   VI that calls it, or settle both spellings in one throwaway validate. Never rebuild it.
 - NI Vision's `.llb` members carry NO extension: `target="IMAQ Create"`. An IMAQ Image
-  (`ref{GenClassTagFlatten.IMAQImage.IMAQImage}`) composes only on the pylabview backend - NI's
-  converter builds it as `Generic Tag Thing` and breaks the VI. `style="Image Display"` on it
+  (`ref{GenClassTagFlatten.IMAQImage.IMAQImage}`) is composed by the pylabview composer (NI's
+  converter, removed 2026-12-21, built it as `Generic Tag Thing`). `style="Image Display"` on it
   gives NI Vision's Image Display, placed by `lvai_generate_vi` (`{LV.Control} Replace` with NI's
   `.ctl` - composing the plug-in object directly does not load). `docs/imaq-support.md`.
 - **A VI inside an `.llb` is not a reason to give up** - search for it and try the call.
 - **A path never resolves**, in any spelling.
-- **Project-local code resolves BY FILE on pylabview**: near the caller, or anywhere the project
-  lists with `projectPath` on the generating call - nothing is opened (`docs/aixml-backends.md`,
-  issue #163). On grpc it resolves by bare name once it is LOADED (`lvai_open_file`, through its
-  project when one is active). `ValidateAIXML` still refuses it, so use `lvai_generate_vi`, which
-  converts past an `Unsupported SubVI` refusal and gates on executability. A `.ctl` is never a
-  `Call` target. `docs/aixml-call-loaded-vi.md`.
+- **Project-local code resolves BY FILE**: near the caller, or anywhere the project lists with
+  `projectPath` on the generating call - nothing is opened (`docs/aixml-backends.md`, issue #163).
+  Generate with `lvai_generate_vi`, which gates on executability. A `.ctl` is never a `Call`
+  target. `docs/aixml-call-loaded-vi.md`.
 - **A miss in the index is not proof that a call is illegal.**
 
-Every validation leaves a scratch `LVMCP Validate.vi` (numbered `…2`, `…3`) in memory that cannot
-be closed; "Don't Save - All" at exit is always safe. `docs/scratch-vis-in-memory.md`.
+NI's validation (removed 2026-12-21) left a scratch `LVMCP Validate.vi` (numbered `…2`, `…3`) in
+memory that could not be closed; "Don't Save - All" at exit is always safe.
+`docs/scratch-vis-in-memory.md`.
 
 **A SKELETON BEFORE A LOOKUP**: `scripts/aixml-skeletons/README.md` indexes whole VIs that were
-generated on both backends and run - clusters in a loop, a text file read and written, a search by
+generated and run - clusters in a loop, a text file read and written, a search by
 key, a record changed in place, a control group, a queue with a string case, a log appended through
 a refnum, an error case, a path beside the VI. A VI agent that read the index made no lookup at all
 (2026-11-18). One read replaces the lookups for every node in
-it. A new one is added only after it was generated on BOTH backends and RUN (a `Release Queue`
+it. A new one is added only after it was generated and RUN (a `Release Queue`
 wired from `Obtain Queue` passed validation and execState and released the queue first).
 
 **Look terminal names up, never guess them** (`lvai_vi_terminals`, or the contract's
@@ -215,14 +214,14 @@ unwired. `lvai_check_aixml` repairs the output case.
 
 **AIXML values:** a backslash in `value=` is `\5C` (a raw one refuses the whole file, `Error 42`);
 a line break is `&#10;`; commas inside a `value` are structure. TEXT attributes - `description`,
-a `FreeLabel`'s `comment`, a structure's `label` - take a RAW comma and colon on both backends
+a `FreeLabel`'s `comment`, a structure's `label` - take a RAW comma and colon
 (measured 2026-11-18); `\2C` there is only how an export spells them, not something to write. A mode attribute can change a
 node's output type only together with its wiring (`Read from Text File` `readLines` needs `count`)
 - copy a variant already in the state you want.
 
 **`uid_parent` and self-named `outputs` may be left out of authored AIXML** (2026-12-20): every
 tool that reads it writes `uid_parent` back from the nesting and, for an element with NO `outputs`,
-the ones others read (`AixmlShorthand`, before the check, the composer and NI's service). A written
+the ones others read (`AixmlShorthand`, before the check and the composer). A written
 attribute wins; a repeating `element` is refused (`outputsNotDerivable`). A document that leaves
 nothing out is not touched. `docs/aixml-reference.md` §3, "What the server writes back".
 WHAT AGENTS COPY IS WRITTEN SHORT, or the rule loses (ATM run 13: no `uid_parent` left, but 88 %
@@ -240,7 +239,7 @@ and no processing instruction before or inside `<VI>`: before it, the VI comes o
 runs it:** a `uid_parent` naming no element (silently placed on the top-level diagram); a duplicate
 `uid` (silently renumbered); a Ring or enum value outside its items, or an enum value written as a
 LABEL (discarded to `0`); a `timestamp` value that is no literal - ISO 8601 or LabVIEW seconds
-since 1904, which the pylabview composer writes and NI's converter discards (2026-11-29,
+since 1904, which the composer writes (NI's removed converter discarded it, 2026-11-29,
 `docs/aixml-reference.md` "Timestamp literals"); `uid_parent` contradicting the nesting (the NESTING
 decides, in both directions); a `FreeLabel` that must be written INSIDE its loop or frame; a
 class output beside a dynamic class input that is not `connection="dynamic"` itself
@@ -251,13 +250,13 @@ agree. `docs/aixml-reference.md`, `docs/aixml-lint.md`.
 
 **The schema is CLOSED.** `<Control>`, `<Indicator>` and `<Constant>` require `value`; a Control
 needs `outputs`, an Indicator `inputs`, even unwired (`outputs="value:"`); `<VI>` requires
-`description`. A missing or undeclared attribute costs the whole document as `Error -2628` with
-nothing written - and only `lvai_validate_aixml` names the cause (line and column); convert does
-not. `docs/cold-build-conveyorrig.md`.
+`description`. Write every required attribute and no undeclared one: NI's converter (removed
+2026-12-21) refused the whole document for either as `Error -2628`, and agents still copy that
+schema. `docs/cold-build-conveyorrig.md`.
 
-**A property name with its category dropped KILLS LabVIEW in `ConvertAIXMLToVI`**
-(`read+Version Number` for `Application\3AVersion Number`). Convert and validate refuse such a
-document before the RPC (`propertyNameWouldCrashLabview`). `docs/aixml-reference.md`.
+**A property name with its category dropped KILLED LabVIEW in NI's `ConvertAIXMLToVI`**
+(`read+Version Number` for `Application\3AVersion Number`). Convert and validate still refuse such
+a document (`propertyNameWouldCrashLabview`). `docs/aixml-reference.md`.
 
 **Always generate a VI into a project.** If none exists, write a minimal `.lvproj` (§2 of
 `lvai_lvproj_reference`) and list the VI in it. `ConvertAIXMLToVI` cannot overwrite a VI LabVIEW
@@ -278,14 +277,12 @@ carries `notLaidOut.reason` - `layoutFailed`, `notAsked`, `skipped`, `openVI`, `
 diagram with the composer's tidy and none of our layout showed why: a failed layout and a skipped
 one were visible only inside a step. `docs/diagram-layout.md` §8n. `docs/bulk-operations.md`, `docs/diagram-layout.md`.
 
-**Validate, then verify by RUNNING.** Validation says nothing about behaviour, and for a class wire
-it is STRICTER than conversion (convert writes, validate refuses). Run with
+**Validate, then verify by RUNNING.** Validation says nothing about behaviour. Run with
 `lvai_run_vi_and_read_values`: inputs go in as text and land as the control's type (numeric,
 boolean, path, string, a timestamp as ISO 8601 or LabVIEW seconds - answered as ISO UTC; an enum
 by name or index; an array as a JSON array, a cluster as one in element order, or either as
 LabVIEW's XML; a JSON object is refused); a value must not contain a line break. Several input sets go into ONE call (`inputSetsJson`), never one
-call per set. A VI that does not end runs only with `runForMs` - the untimed
-helper blocks the whole gRPC service. An event-driven VI is verified by DRIVING its events
+call per set. A VI that does not end runs only with `runForMs`. An event-driven VI is verified by DRIVING its events
 (`signalsJson`), not by a start-up snapshot. Never report success from an empty answer.
 
 **AN APPLICATION THAT KEEPS RUNNING IS DRIVEN WITH `lvai_running_vi`, ONE SCENARIO PER CALL**
@@ -495,7 +492,7 @@ the value through the queue). ON pylabview THE COMPOSER BINDS a scalar typedef o
 library IN THE FILE (holder, TDCC and VICC as LabVIEW writes them; step
 `typedefsBound`), with no LabVIEW save, so a PINNED project keeps it. A library's typedef, an array,
 a nested typedef or a non-typedef `.ctl` still goes to LabVIEW's Replace (`typedefNotBound`).
-`docs/aixml-reference.md`, "On pylabview the composer binds it in the file". An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
+`docs/aixml-reference.md`, "THE COMPOSER BINDS IT IN THE FILE". An AIXML EDIT - export, edit, `lvai_generate_vi` - keeps
 them: the reader writes `ctl=` for every bound instance (from the file's TDCC
 links), the replace keeps each control's description, and the VI's icon is carried over
 (`keptFromPreviousVi`; `docs/in-place-edits.md` §10). An AIXML written by hand without `ctl=`
@@ -565,31 +562,20 @@ and listed callers saved). Callers of a changed typedef keep the old type on dis
 | coercion dots on subVI calls | `lvai_coercion_dots` reads the dots LabVIEW SAVED from the FILE by default (the composer writes them as LabVIEW does) and names each one's repair; LabVIEW's sweep where a callee changed since the save or the VI has unsaved changes (`fileRouteSkipped`), `docs/typedef-constants.md` §4a |
 | a class, its private data, an accessor | NI's provider VIs through the class tools |
 | a DQMH module, or a vendor toolkit under `project\` | the `lvai_dqmh_*` tools (VI Server by path, generated wrappers over LOADED scripters) |
-| a property or method no RPC exposes | a generated VI Server helper - the exception; say which route and why |
+| a property or method no tool exposes | a generated VI Server helper - the exception; say which route and why |
 | `.ctl`, icon, layout, decorations, read with no LabVIEW | pylabview (`pylv_*`) |
 
-**PYLABVIEW FIRST; gRPC IS BEING PHASED OUT** (the user's decision of 2026-11-24). Work looks at
-the pylabview backend; NI's gRPC service is not to be supported in the medium term. No compromise
-for gRPC's sake: when an architecture or performance decision has to choose, pylabview wins, and a
-feature is not held back because gRPC cannot do it (LVOOP class property nodes, issue #153, exist
-only there). gRPC code is not removed unasked - it is no longer invested in.
-**NI's SERVICE IS USED ONLY WHEN THE USER ASKS FOR IT** (the user's decision of 2026-11-27): no
-tool, agent or message switches to `backend: "grpc"` on its own or advises it. A `composerRefused`
-is reported with its `UNSUPPORTED` line and the step stops. `docs/aixml-backends.md`.
-**AND IT IS DISABLED UNLESS THE USER'S SETTINGS FILE SAYS `"gRPC_enabled": true`** (the user's
-decision of 2026-12-04; absent means false). The entry permits grpc and selects nothing: disabled,
-`backend: "grpc"`, the flag and the variable are all refused (`grpcDisabled`), and so is every
-tool that is NI's service (`GrpcGate`). Never
-write the entry for the user.
-
-**The AIXML tools have two backends**, NI's gRPC service and our pylabview composer, chosen by
-the call's `backend`, `--aixml-backend` or `LABVIEWMCP_AIXML_BACKEND`; with none of them,
-**pylabview** (the user's decision of 2026-11-05) -
-ALWAYS, for a tool's internal calls too (the user's rule of 2026-11-22). A test against the fake gRPC service says so with `FakeGrpcBackend.Use()`.
-`"aixmlBackend"` in `%USERPROFILE%\.labviewmcp\settings.json` chooses NOTHING (the server strips both retired keys from an old file at start, `.bak` kept); that
-file is optional and holds only `labviewExe`/`labviewPref`, `gRPC_enabled` and `allowedNetworkHosts`. The composer writes the file version of the LabVIEW in use. What needs a running LabVIEW goes over ActiveX there, which
-only ATTACHES, never starts LabVIEW. Pass `backend` only when you mean it.
-`docs/aixml-backends.md`.
+**NI's gRPC SERVICE IS GONE** (the user's decision; removed 2026-12-21, `docs/grpc-removal-plan.md`).
+Every AIXML call runs on our pylabview composer and reader; what needs a running LabVIEW goes over
+ActiveX, which only ATTACHES, never starts LabVIEW. The composer writes the file version of the
+LabVIEW in use. A `composerRefused` is reported with its `UNSUPPORTED` line and the step stops -
+there is no other route to fall back to. `--aixml-backend` and `LABVIEWMCP_AIXML_BACKEND` are
+accepted and ignored (a warning at start); `aixmlBackend`, `setDefaultDone` and `gRPC_enabled` are
+stripped from an old settings file at start (`.bak` kept). That file is optional and holds only
+`labviewExe`/`labviewPref` and `allowedNetworkHosts`. NI's old exports stay in the export cache
+under the `grpc` key and are still served. `docs/aixml-backends.md`.
+Tests put the reader, composer and ActiveX run in their hands with `PyLabviewStandIn.Use()`; no
+test reaches a real LabVIEW through it.
 
 **THERE IS NO SURGICAL EDIT: `lvai_apply_aixml_to_vi` answered `errorCode 0` and changed nothing, and
 was removed with NI's gRPC tools on 2026-12-21** (`docs/grpc-removal-plan.md`). So an edit is a full regeneration, and **a VI whose existing
@@ -635,19 +621,18 @@ format string, from which LabVIEW derives Format and Precision - a STRICT `ctl=`
 `.ctl`'s on Replace (`formatKept: false`), a plain one keeps it;
 so is a Boolean's or ring's PALETTE LOOK (issue #186): `look="Stop Button"`,
 `"Menu Ring"`, `"Round LED"`, ... - the annex part's style id, from parts LabVIEW drew; a look
-outside the catalogue is named by the reader (`lookNotCarried`), never dropped in silence;
-stripped and reported on grpc (`frontPanelStateIgnored`). The panel WINDOW too:
+outside the catalogue is named by the reader (`lookNotCarried`), never dropped in silence.
+The panel WINDOW too:
 `<?lvmcp window left= top= width= height= scrollBars="false"?>` beside `behavior=`, VI Server's
 Panel Bounds (the content area) - the composer writes origin, pBounds, the pane's bounds, flags and
 four parts (with hidden scroll bars LabVIEW sizes from part 28); `lvai_generate_vi` skips the panel
-clean-up for it (Arrange FP moves and resizes the window); ignored and reported on grpc
-(`windowTrailerIgnored`). `docs/aixml-reference.md` §9.
+clean-up for it (Arrange FP moves and resizes the window). `docs/aixml-reference.md` §9.
 
 **Event structures:**
 - **A user event carries data and the handler reads it** - that is the DEFAULT (the user's rule);
   never a Local Variable as a substitute.
-- On grpc: a labelled placeholder constant into a prim input, then `lvai_set_event_data_fields`.
-  On pylabview the composer writes it in one go.
+- The composer writes the event data in one go; `lvai_set_event_data_fields` sets it on a VI it
+  did not write.
 - **Route the registration refnum into the structure as a `<Tunnel>`**: on pylabview the composer
   then wires the dynamic terminal itself, SHOWS both dynamic terminals, drops a tunnel no frame
   reads, and feeds what reads the registration after the structure from the RIGHT terminal, as
@@ -676,19 +661,18 @@ productised (script, tool, tests, docs); a one-shot investigation of NI internal
   Write a minimal project with no empty folders.
 
 **Delacor's scripters save the project as they go;** an unsaved VI in the project folder raises a
-modal `Save changes before closing?` that stops the gRPC service. The DQMH tools refuse while
+modal `Save changes before closing?` that stops every scripted call. The DQMH tools refuse while
 anything there is unsaved and answer that dialog themselves. During test runs, dismiss popping
 LabVIEW dialogs yourself with the least-change button and report it.
 
-**A modal dialog stops the whole gRPC service.** Anything that can raise one - a missing file in a
+**A modal dialog stops every scripted call into LabVIEW.** Anything that can raise one - a missing file in a
 `.lvlib`, LMock's refusals, the auto-save recovery - is checked from the files first.
 
 **A PROJECT KEPT FOR AN OLDER LabVIEW PINS ITS SAVE VERSION** (`NI.LV.All.SaveVersion`;
 `lvai_describe_project` answers `saveVersion`). The composer writes the pinned version (LabVIEW
 2015 at the oldest; below 2019 checked against LabVIEW's own save, not loaded) - for a VI no project lists yet the pin of the `projectPath` the call names,
 else of the NEAREST folder holding a project, and `lvai_generate_vi` then skips the steps that would save through the
-running LabVIEW (`savingStepsSkipped`: the clean-ups; on grpc also tidy and icon, which the
-composer writes itself). Every tool answer gets
+running LabVIEW (`savingStepsSkipped`: the clean-ups). Every tool answer gets
 `saveVersionCheck` when the call saved a file NEWER than it was or than its pin - report-only,
 read from the files. `lvai_save_for_previous` saves such files back in place (project CLOSED;
 it does not cover `.lvlib`, `.lvclass` and `.lvproj`), and `lvai_check_links` names the
@@ -747,12 +731,10 @@ to the user. New code uses `File`, `Directory` and `XmlFile.Load` as they are (t
   (2026-12-11: a harmless "Wiring insanity" four minutes before a shell fail-fast).
 - Then NI's own log, `%TEMP%\LabVIEW_32_<ver>_interactive_<user>_cur.txt` - copy it before
   restarting. Windows' Application log records such a crash only as module and offset.
-- The gRPC service logs separately, under `%ProgramData%\National Instruments\AIAssistants\Logs`
-  (newest file).
 - `dwarnCount` counts events. The `[Executing: …]` tag names where a warning was emitted, not what
   caused it.
-- Validation is not risk-free: helpers are validated once and cached under
-  `%TEMP%\LabVIEWMCP\helpers\` - do not clear that cache without cause.
+- Composed helpers are cached under `%TEMP%\LabVIEWMCP\helpers-pylabview\` - do not clear that
+  cache without cause.
 
 `docs/labview-crash-signatures.md`.
 
@@ -772,7 +754,7 @@ document; `experiments/` does not ship.
 | Whole VIs to copy shapes from | `scripts/aixml-skeletons/README.md` | — |
 | What validation does NOT catch; lint with no LabVIEW | `docs/aixml-reference.md`, `docs/aixml-lint.md` | `lvai_check_aixml`, `scripts/aixml_lint.py` |
 | What the pylabview composer cannot build yet, ranked by use | `docs/pylabview-palette-coverage.md` | `experiments/palette-sweep/` |
-| AIXML without NI's service; which LabVIEW and INI the server uses | `docs/aixml-backends.md` | `backend`, `lvai_list_labview_installations` |
+| The pylabview composer and reader; which LabVIEW and INI the server uses; what NI's removed service did | `docs/aixml-backends.md` | `lvai_list_labview_installations` |
 | A multi-VI build by several agents | `docs/build-contract.md` | `lvai_check_build_contract` |
 | Where tokens and time go | `docs/token-economy.md`, `docs/workflow-economics.md`, `docs/ideen-schneller-und-weniger-tokens.md` | — |
 | Tool descriptions before shortening; this file before the rewrite | `docs/tool-descriptions-archive.md`, `docs/claude-md-archive.md` | — |

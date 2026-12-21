@@ -257,8 +257,7 @@ internal sealed class TypedefTools
                     }.ToJsonString();
 
                     answers.Add(await runner.RunViAndReadValuesAsync(
-                        helperVi, inputs, includeRawXml: false, helperViPath: null,
-                        helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct));
+                        helperVi, inputs, timeoutSeconds, ct: ct));
                 }
 
                 // THE VERDICT IS A SWEEP, not the helper's own reading. The helper matches the subVI by
@@ -693,9 +692,7 @@ internal sealed class TypedefTools
                 for (var attempt = 0; attempt < SweepAttempts; attempt++)
                 {
                     values = ValuesOf(await runner.RunViAndReadValuesAsync(
-                        helperVi, Inputs(full, nodeIndex),
-                        includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                        regenerateHelper: false, timeoutSeconds, ct: ct));
+                        helperVi, Inputs(full, nodeIndex), timeoutSeconds, ct: ct));
                     if (SweepRunRead(values, nodeIndex)) break;
                 }
                 return values;
@@ -887,9 +884,7 @@ internal sealed class TypedefTools
                 for (var attempt = 0; attempt < SweepAttempts; attempt++)
                 {
                     answer = await runner.RunViAndReadValuesAsync(
-                        helperVi, Inputs(full, nodeIndex),
-                        includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                        regenerateHelper: false, timeoutSeconds, ct: ct);
+                        helperVi, Inputs(full, nodeIndex), timeoutSeconds, ct: ct);
                     if (SweepRunRead(ValuesOf(answer), nodeIndex)) break;
                     if (attempt < SweepAttempts - 1) retriedRuns++;
                 }
@@ -1672,8 +1667,7 @@ internal sealed class TypedefTools
         if (projectPath is { Length: > 0 })
         {
             var opened = await new ActionTools().OpenFileAsync(
-                viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                projectName: Path.GetFileName(projectPath),
+                viPath: null, projectPath: Path.GetFullPath(projectPath),
                 checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject
             {
@@ -1700,8 +1694,7 @@ internal sealed class TypedefTools
 
         var runner = new RunTools();
         var answer = await runner.RunViAndReadValuesAsync(
-            helperVi, inputs, includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            helperVi, inputs, timeoutSeconds, ct: ct);
         steps.Add(new JsonObject { ["step"] = "bind", ["answer"] = Parse(answer) });
 
         // A FIRST OPEN READS EVERY CONTROL NAME AS EMPTY, measured twice on one fixture. One
@@ -1712,8 +1705,7 @@ internal sealed class TypedefTools
         {
             retried = true;
             answer = await runner.RunViAndReadValuesAsync(
-                helperVi, inputs, includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                helperVi, inputs, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "bindRetry", ["answer"] = Parse(answer) });
         }
 
@@ -2042,9 +2034,7 @@ internal sealed class TypedefTools
 
             var answer = await new RunTools().RunViAndReadValuesAsync(
                 helperVi,
-                new JsonObject { ["ctl path"] = Path.GetFullPath(ctlPath) }.ToJsonString(),
-                includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-                regenerateHelper: false, timeoutSeconds, ct: ct);
+                new JsonObject { ["ctl path"] = Path.GetFullPath(ctlPath) }.ToJsonString(), timeoutSeconds, ct: ct);
             var resaveAnswer = Parse(answer);
             steps.Add(new JsonObject { ["step"] = "resave", ["answer"] = resaveAnswer });
             // The helper's own error out decides as much as the file does: a file that already

@@ -160,7 +160,7 @@ Every stage answered `error out` 0; 197 ms and 121 ms inside LabVIEW.
   interface method since the same day (`docs/af-override-tools.md` §2).
 - **Not measured:** a class inside a `.lvlib`; an interface whose dynamic method has the name of a
   STATIC member the class already has (the report's donor class was exactly that and was not
-  tried); the grpc backend.
+  tried); the grpc backend (removed 2026-12-21, so no longer a question).
 
 **An interface link and a parent class link are the SAME kind of item.** Both arrive as
 `<Item Type="Parent">` inside `Parent Libraries`, so `ClassInfo.Ancestors` mixes them and its
@@ -353,7 +353,7 @@ dynamic dispatch. Four traps came with it:
 >
 > **Repairing files already written this way needs no regeneration**: answer that dialog with
 > **Update** once per affected VI, which is LabVIEW writing the missing side itself. Dismiss it
-> promptly either way — a modal stops the whole gRPC service while it is open.
+> promptly either way — a modal stops every scripted call while it is open.
 >
 > **Historical note on the earlier run.** An earlier run on 2026-08-30 reported
 > running `Hund\Lautgebung.vi` and reading `Sound = "Wuff"` back, and the archived copy of that

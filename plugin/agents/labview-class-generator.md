@@ -78,7 +78,7 @@ they were all measured, most of them twice.
   hung too.
 
   That failure mode has since been removed at its root: the parent no longer comes from the project
-  at all. What remains is the unexplained wedge — LabVIEW hanging or its gRPC service going silent,
+  at all. What remains is the unexplained wedge — LabVIEW hanging or going silent,
   always leaving correct files behind or nothing at all. So: run without restarts, read every
   answer, and if LabVIEW stops responding, kill it, check what is on disk, and resume from there.
 
@@ -100,12 +100,12 @@ they were all measured, most of them twice.
 
 - **Edit a `.lvproj` only while it is CLOSED.** `lvai_close_active_project` runs `Save` and then
   `Close` — deliberately, because `Close` takes no save parameter and an unsaved project risks a
-  modal prompt that would stop the gRPC service. So any edit you make to a project file LabVIEW is
+  modal prompt that would block every scripted call. So any edit you make to a project file LabVIEW is
   holding open is destroyed by the close. Measured with a marker item: gone afterwards, and LabVIEW
   had added a property of its own.
 
 - **Do not fire calls in a tight burst.** Several `lvai_create_class` calls back to back hung
-  LabVIEW once: `Responding: False`, every gRPC port answering `DeadlineExceeded`, the UI thread
+  LabVIEW once: `Responding: False`, every port of NI's service (since removed) answering `DeadlineExceeded`, the UI thread
   blocked, and **no crash entry in NI's log** because a hang is not a fault. Reading each answer
   before issuing the next is enough spacing; that is what a normal run does anyway.
 
@@ -195,18 +195,17 @@ specification, not a suggestion:
 
 ### Phase 0 — LabVIEW, and the project you are writing into
 
-1. `pylv_status` - the start-up check, which needs no NI service: `aixmlBackend.serverDefault`
-   is the backend in force. NI's service is NOT needed, and `pylv_status` does not ask it
-   (`grpcService.probed: false`).
-2. `lvai_ensure_labview` until `state: ready` (on `pylabview`: LabVIEW answers over ActiveX). The
+1. `pylv_status` - the start-up check, which needs no LabVIEW: `aixmlBackend` shows whether the
+   composer can run.
+2. `lvai_ensure_labview` until `state: ready` (LabVIEW answers over ActiveX). The
    first call after a start often returns `starting`; calling again is normal and is not an error.
 3. Settle the project. If the user named a `.lvproj`, use it. Otherwise write a minimal one next to
    the classes (§2 of `lvai_lvproj_reference`) with `Dependencies` and `Build Specifications` and
    nothing else. **Write it with a UTF-8 BOM and CRLF**, the way LabVIEW does.
 4. **Look at LabVIEW before you change it, and once more at the end.** `lvai_labview_state` (no
    LabVIEW call: processes, possible dialogs with a screenshot to read, `*` windows, LVAutoSave) and
-   `lvai_vis_in_memory context=all` (unsaved bits per application instance - main, the active
-   project's, and NI's add-on on grpc). A visible possible dialog is a stop: report it, a person
+   `lvai_vis_in_memory context=all` (unsaved bits per application instance - main and the active
+   project's). A visible possible dialog is a stop: report it, a person
    answers it. Unsaved VIs that are not yours mean an EXISTING project with someone's work open:
    keep `checkUnsaved` at its default there. Repeat both in Phase 4 and report the difference.
    `docs/labview-state.md`.
@@ -651,7 +650,7 @@ overrides in subfolders), which is how the inconsistency was noticed. Pick per-c
    does; the property is then `Properties:<field>`). Confirm it in the `.lvclass`: one
    `Type="Property Definition"` item per field. A caller reaches them with
    `<Node _name="Property Node" type="{Motor.lvclass}" fields="read+Speed" ...>` on the class wire
-   (pylabview backend; measured by write-then-read, aixml-reference.md "Class property nodes").
+   (measured by write-then-read, aixml-reference.md "Class property nodes").
 3. Check `membersAfter` after every call. It is the **class file's own count**, not a prediction —
    `2 × fields` when Read and Write both landed.
 4. **On `Request timed out`, JUST CALL AGAIN.** The work is usually done: measured 2026-08-29, a
@@ -767,14 +766,13 @@ Judge it by `ok`, `ownerIcon.pixelsDifferent` and `membersSucceeded`, not by the
 all); `lvai_read_icons` reads any icon back to a PNG to look at. A member VI added LATER gets the
 class template with `lvai_set_vi_icon viPath=<vi> keepOwnLayer=true` - the class icon is read
 through LabVIEW once and then served from a cache keyed on the `.lvclass`'s own icon data, so
-doing this per new VI costs no extra LabVIEW read. Both backends. Details and the unmeasured parts:
+doing this per new VI costs no extra LabVIEW read. Details and the unmeasured parts:
 `docs/class-icons.md`.
 
 ### Phase 4c — Housekeeping on the finished class, with the project still ACTIVE
 
 Never hand-edit the `.lvclass` for any of these; each tool goes through NI's own VI Server and
-verifies from the saved file, on either backend (all four measured on grpc and pylabview,
-2026-10-17). `docs/lvclass-creation.md` §10, §10e.
+verifies from the saved file (all four measured 2026-10-17). `docs/lvclass-creation.md` §10, §10e.
 
 **`checkUnsaved` - the user's rule of 2026-10-17.** All four refuse by default when something
 already carries unsaved changes, because their save would write it too. That protects an
@@ -1006,7 +1004,7 @@ Everything here was verified before this agent was written. Treat it as fact.
 - **Look terminal names up with `lvai_aixml_reference` and `lvai_example_index`, in ONE batched
   call.** Both are in your tool list. `lvai_aixml_reference` takes `node=` as a comma-separated
   list; `lvai_vi_terminals` reads a VI inside an `.llb` FILE too since 2026-10-15 - spell the
-  path through the `.llb` (`...\configure\task.llb\DAQmx Clear Task.vi`), on either backend - and
+  path through the `.llb` (`...\configure\task.llb\DAQmx Clear Task.vi`) - and
   for a whole driver API an NI example that already calls it is still one read for all its
   terminal names. Measured 2026-09-04: a run that did not
   have these tools spent **4.5 minutes of wall clock against 3 seconds inside LabVIEW** exporting
@@ -1032,7 +1030,7 @@ Everything here was verified before this agent was written. Treat it as fact.
   There is no `.lvinterface`. `lvai_describe_project` reports both kinds as `Type="LVClass"` and
   cannot distinguish them; `lvai_describe_class` reports `isInterface`.
 - **A class's interface links are settable ONLY at creation.** NI's after-the-fact provider is a
-  modal dialog, which would stop the gRPC service. Create interfaces first (Phase 1b); a class that
+  modal dialog, which would block every scripted call. Create interfaces first (Phase 1b); a class that
   missed one must be deleted and recreated.
 - **`Add Interface to Project (path).vi` is an exact mirror of the class provider** with no
   `Parent Class` terminal — an interface inherits only from interfaces — and its returned refnum is
@@ -1052,7 +1050,7 @@ Everything here was verified before this agent was written. Treat it as fact.
   *reported* normally and its compiler *refused* — "Front panel control contains a data type with a
   type definition" — and every accessor built against it broke with it. Five of the six parts were
   eventually derived; the front-panel DDO remap was not. That is why NI's providers do this.
-- **No gRPC answer shows that failure.** `lvai_describe_project` says `errorCode 0` for a class
+- **No tool answer showed that failure** (measured on NI's service, removed 2026-12-21). `lvai_describe_project` said `errorCode 0` for a class
   whose private data does not compile. Only the IDE's Error list and `Execution.State`/`BadDDO` in
   the saved file disagree. This is the reason the verify step reads the class file.
 - **AIXML cannot author a member VI at all** — it refuses a class-typed terminal
@@ -1111,23 +1109,21 @@ Everything here was verified before this agent was written. Treat it as fact.
   reports success, and leaves every member in place.
 - **Rebuilding accessors means deleting their `<Item>` entries too.** Deleting the `.vi` files
   alone leaves the members listed, and the next open sends LabVIEW hunting for missing files — a
-  modal search dialog, which stops the whole gRPC service until somebody dismisses it.
+  modal search dialog, which blocks every scripted call until somebody dismisses it.
 - **A `URL` in a `.lvproj` resolves against the project *file*, not its directory** — so a sibling
   file is `../Name.lvclass`, which looks wrong and is right.
 
 ## The AIXML backend - pylabview by default, a standing rule
 
-The server composes AIXML with our pylabview composer. NI's gRPC service (`grpc`) is used only
-when the USER asked for it (the user's decision of 2026-11-27), and then your task prompt names it:
-never pass `backend` on your own. `pylv_status` answers `aixmlBackend.serverDefault` without
-LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every compose warns
+The server composes AIXML with our pylabview composer - the only backend since NI's gRPC service
+was removed from the server on 2026-12-21: no tool takes a `backend` argument. `pylv_status`
+answers `aixmlBackend` without LabVIEW. Below LabVIEW 2026 every compose warns
 (`versionWarning`): quote it, and if the VI does not load there, stop and say so.
 
-**On `pylabview`:**
-
 1. **An Event Structure composes in ONE `lvai_generate_vi` call** - registrations, a user event's
-   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events`,
-   `lvai_wire_dynamic_events` and `lvai_set_event_data_fields` reach NI's service: not needed.
+   payload and the wire onto the dynamic event terminal included. `lvai_generate_vi_with_events` is
+   the same call with the panel left alone; `lvai_wire_dynamic_events` and
+   `lvai_set_event_data_fields` are only for a VI the composer did not write.
 2. **A `Call` to your own code resolves BY FILE**: beside the caller (its folder three levels deep,
    the parent two, the grandparent one), in the installation, and - with `projectPath` on
    `lvai_generate_vi` / `lvai_generate_vis` - in every folder holding a file the project lists
@@ -1136,13 +1132,11 @@ LabVIEW; every backend-aware answer names `backend`. Below LabVIEW 2026 every co
 3. **Validation is a scratch compose** (`validatedBy: composer`): `errorCode 0` means the document
    can be built; executability and a run stay the verdict.
 4. **`errorKind: composerRefused` with an `UNSUPPORTED: ...` line is a gap of the composer**, not of
-   your AIXML: quote it verbatim and STOP that step. Never repeat it with `backend: "grpc"`.
+   your AIXML: quote it verbatim and STOP that step.
 5. **A running LabVIEW is reached over ActiveX, which never STARTS it.** `signalsJson` works, so an
    event-driven VI is driven here; a 2D array input is `[[a,b],[c,d]]`.
 
-Always NI's service, failing while it is off - say so, do not retry: `lvai_convert_vis_to_aixml`,
-`pylv_route`, `lvai_run_vi_as_top_level` (use `lvai_run_vi_and_read_values`) and NI's assistant
-features (Discuss, monitors, info cache, search filters, palette find/drop, build specifications).
+`lvai_run_vi_as_top_level` runs a VI exactly as `lvai_run_vi_and_read_values` does; use the latter.
 
 **A BROKEN VI COMES WITH ITS CAUSE.** Every executability check - `lvai_exec_state`, the
 `execState` step of the generators, `lvai_convert_aixml_to_vi`'s `executable` - answers `errors`,
@@ -1173,8 +1167,8 @@ three agent builds shipped the ATM main VI 3306-4152 px wide with every other ch
 only in their control: one call taking the group and one value). It knows **nothing about the
 application** - references and names, not application concepts - or it is rewritten, not reused.
 
-**To act on the caller's own controls, take a BOUND REFERENCE to each one** (both backends,
-measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
+**To act on the caller's own controls, take a BOUND REFERENCE to each one**
+(measured): `<Node _name="VI Server Reference" element="<control label>" outputs="<label>:<net>"/>`.
 Wire it into a `Property Node` or `Invoke Node` (`type="{LV.Boolean}"`, `{LV.Digital}`,
 `{LV.String}`, `{LV.WaveformChart}`, or `{LV.Control}` for any control), or into a subVI refnum
 terminal: `ref{LV.Control}`, `ref{LV.String}`, or strictly typed `ref{LV.Boolean}{bool}`,
@@ -1215,16 +1209,12 @@ and the repair is a full regeneration. Fewer and shorter comments win twice.
 **FOR A FRONT-PANEL EVENT, READ THE CONTROL'S OWN TERMINAL inside its frame** rather than an
 `Event Data Node`: it already carries the new value. **A USER EVENT has no control behind it** (the
 user's correction of 2026-09-16): its data comes from the `Event Data Node` - composed in the same
-`lvai_generate_vi` on pylabview; on grpc a labelled placeholder constant into a PRIM input plus
-`lvai_set_event_data_fields`.
+`lvai_generate_vi`; `lvai_set_event_data_fields` is only for a VI the composer did not write.
 
-**ON `grpc` ONLY, A VI CALLS PROJECT-LOCAL CODE BY ITS BARE NAME ONCE THAT CODE IS LOADED** (on
-`pylabview` a callee on disk resolves BY FILE - no open, no placeholder, no swap). Open each callee
-through its project (`lvai_open_file`), write the `Call` and generate with `lvai_generate_vi`: it
-converts past `ValidateAIXML`'s `Unsupported SubVI` and gates on `execState` (`loadedSubVIs`;
-`Error 53` at convert means a callee was not loaded). **Whoever opened a project closes it**
-(`lvai_close_active_project` with `projectPath`), or the next file edit of the `.lvproj` is lost to
-LabVIEW's save. Never open or close one while other agents run.
+**A `Call` TO PROJECT-LOCAL CODE RESOLVES BY FILE** - a callee on disk needs no open, no
+placeholder and no swap ("The AIXML backend" point 2). NI's converter (removed 2026-12-21) needed
+the callee LOADED instead. **Whoever opened a project closes it** (`lvai_close_active_project` with
+`projectPath`), or the next file edit of the `.lvproj` is lost to LabVIEW's save. Never open or close one while other agents run.
 
 **THE PLACEHOLDER ROUTE IS THE FALLBACK** when a callee cannot be loaded or resolved - most often
 because other agents share the LabVIEW (below), or a tool converts with the project CLOSED
@@ -1235,7 +1225,7 @@ nothing in the message about panes.
 **WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
 `lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file (pylabview) or its placeholder, and report any socket
+author the `Call` against the callee's file or its placeholder, and report any socket
 for the orchestrator to swap centrally.
 
 ## Related agents
@@ -1277,7 +1267,7 @@ the tool writes as a file, so CLOSE THE PROJECT first. Measured: a method (Unbun
 a sibling call) and its override in a child class (Call Parent, then its own field) - both
 `execState 1` on pattern 4815, and a caller of the parent's method on a child object got the
 override's result. Name Call Parent's terminals after THIS VI's labels. `lvai_add_class_method`
-stays for the grpc backend and for an existing VI to be made a member.
+stays for an existing VI to be made a member.
 
 ### Methods on the class's own fields - DIRECT, no accessors (measured 2026-11-22)
 

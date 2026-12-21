@@ -61,7 +61,7 @@ It is an **enum of uint32**; a plain integer wired in coerces:
   and U32 are accepted and the items are kept.
 - **The instance does not matter.** The same saved result with no project open, with a project
   active and a plain `Open VI Reference`, through `Project:Active Project` -> `Application`, and on
-  the gRPC backend (the AI add-on's instance).
+  the gRPC backend of the time (the AI add-on's instance; removed 2026-12-21).
 - **No window opens and nothing is left unsaved**; the edited VI leaves memory on `Close Reference`.
 
 ### 2b. A typedef field, and its callers
@@ -90,7 +90,7 @@ long".
 **`PaletteString` takes the name.** `{LV.Node}` `Replace` with `PaletteString` = `To Long Integer`,
 `Style` and `Path` unwired, the `Replace` output unwired: the saved file shows `To Long Integer`
 with both wires connected, executable - at the top level and inside a Case frame, over ActiveX with
-and without a project, and on gRPC. An unknown name (or number) is **error 1054** and leaves the VI
+and without a project, and on gRPC (removed 2026-12-21). An unknown name (or number) is **error 1054** and leaves the VI
 untouched. The two traps of `Replace` on a subVI or constant hold here too: the reference is dead
 afterwards (1055), so every reference is collected before the first `Replace` and nothing is read
 from a node after it.
@@ -416,7 +416,8 @@ indicator and constant, all bound) and `Use Jobs.vi` (a queue-refnum typedef on 
   reported as changed (`wasRotated`; measured the same day on a copy of NI's `Color to RGB.vi`, 4808
   flipped: its caller went to state 0, and ran again once regenerated). For an
   overwritten VI the failed `connectorPane` step no longer says to write the corrected conIdx
-  values; `paneCallers` names who would break. Not on the grpc route: it only reports the change.
+  values; `paneCallers` names who would break. (The grpc route, removed 2026-12-21, only reported the
+  change.)
 
 **Not kept: the diagram layout.** The nodes are new objects; our layout engine lays them out
 again, and since 2026-11-29 a layout that loses a wire is rolled back (`wiresLost`).

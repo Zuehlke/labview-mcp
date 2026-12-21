@@ -92,7 +92,6 @@ internal sealed class LibraryTools
         [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
         [Description("Internal: the helper's AIXML source. Omit it.")]
         string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per item")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description("""
@@ -295,7 +294,6 @@ internal sealed class LibraryTools
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
 
-            _ = regenerateHelper;   // the helper is composed from its AIXML on every call
             var steps = new JsonArray();
             var helperVi = await BackendRoute.HelperAsync(aixml,
                 helperViPath ?? "lvai_add_one_to_library.vi", timeoutSeconds, ct);
@@ -303,8 +301,7 @@ internal sealed class LibraryTools
             if (projectPath is { Length: > 0 })
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
                 if ((Read(opened) as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is false)
@@ -384,8 +381,7 @@ internal sealed class LibraryTools
                 var inputs = HelperInputs(library, item.Name, item.Path, item.Type, libraryFolderForHelper, scopeCode);
 
                 var answer = await new RunTools().RunViAndReadValuesAsync(
-                    helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                    helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
 
                 steps.Add(new JsonObject
                 {
@@ -909,7 +905,6 @@ internal sealed class LibraryTools
         [Description("Remove a library folder this call left EMPTY (default: true); a folder empty before is kept")]
         bool removeEmptyFolders = true,
         [Description("Internal: where the helper VI is kept. Omit it.")] string? helperViPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")] bool regenerateHelper = false,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description(RemoveRouteDescription)] string? route = null) =>
@@ -1018,14 +1013,12 @@ internal sealed class LibraryTools
             var aixml = StatusTools.ScriptsDirectory() is { } scripts ? Path.Combine(scripts, RemoveHelperAixmlFileName) : null;
             if (aixml is null || !File.Exists(aixml))
                 throw new FileNotFoundException($"{RemoveHelperAixmlFileName} was not found beside the exe (scriptsDirectory).");
-            _ = regenerateHelper;   // the helper is composed from its AIXML on every call
             var builtVi = await BackendRoute.HelperAsync(aixml,
                 helperViPath ?? "lvai_remove_one_from_library.vi", timeoutSeconds, ct);
 
             var steps = new JsonArray();
             var opened = await new ActionTools().OpenFileAsync(
-                viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                projectName: Path.GetFileName(projectPath), checkActive: true, timeoutSeconds, ct: ct);
+                viPath: null, projectPath: Path.GetFullPath(projectPath), checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
             if ((Read(opened) as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is false)
                 return Json.Error("projectDidNotBecomeActive",
@@ -1037,8 +1030,7 @@ internal sealed class LibraryTools
             foreach (var vi in vis)
             {
                 var answer = await new RunTools().RunViAndReadValuesAsync(
-                    builtVi, new JsonObject { ["vi path"] = vi }.ToJsonString(), includeRawXml: false,
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                    builtVi, new JsonObject { ["vi path"] = vi }.ToJsonString(), timeoutSeconds, ct: ct);
                 steps.Add(new JsonObject { ["step"] = "disconnect", ["vi"] = vi, ["answer"] = Read(answer) });
                 var values = Values(answer);
                 var codes = new[] { "open error", "disconnect error", "save error", "error out" }

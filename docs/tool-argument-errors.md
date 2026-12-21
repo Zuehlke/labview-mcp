@@ -221,8 +221,8 @@ var aixml = helperAixmlPath ?? DefaultHelperAixmlPath(timed);   // the defect
 ```
 
 A caller-supplied path wins over the timed default. So a call that asks for `runForMs` **and** names
-the untimed helper waits for a VI that never ends — and because the gRPC service is what runs the
-helper, that does not time out one call. Every later `lvai_*` call answers `DeadlineExceeded`.
+the untimed helper waits for a VI that never ends — and because the gRPC service was what ran the
+helper (that route was removed on 2026-12-21), that did not time out one call. Every later `lvai_*` call answers `DeadlineExceeded`.
 LabVIEW keeps answering the OS, `Responding` is `True`, no modal dialog is up, and the only cure is
 killing the process.
 

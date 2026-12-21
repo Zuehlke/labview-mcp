@@ -122,7 +122,7 @@ internal sealed class LibraryCreateTools
 
             // ---- 1. project open and active ----
             var opened = await new ActionTools().OpenFileAsync(
-                viPath: null, viName: null, projectPath: project, projectName: Path.GetFileName(project),
+                viPath: null, projectPath: project,
                 checkActive: true, timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "openProject", ["answer"] = Read(opened) });
             if ((Read(opened) as JsonObject)?["projectBecameActive"]?.GetValue<bool>() is not true)
@@ -133,8 +133,7 @@ internal sealed class LibraryCreateTools
             // ---- 2. Library.Create + Save ----
             var inputs = new JsonObject { ["library path"] = library };
             var run = await new RunTools().RunViAndReadValuesAsync(
-                builtVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-                helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                builtVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
             steps.Add(new JsonObject { ["step"] = "createLibrary", ["answer"] = Read(run) });
             if (BackendRoute.RunRefusal(run) is { } refusal)
                 return Json.Error(refusal, "The helper did not run - `steps` holds the refusal.",

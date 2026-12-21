@@ -5,6 +5,12 @@ against our own pylabview composer, to answer one question before any design wor
 AIXML document carry a section NI's format does not know - front-panel positions, sizes,
 colours - without breaking the gRPC route?**
 
+**History since 2026-12-21:** NI's gRPC service was removed from the server, so no document goes
+to NI's validator or converter any more and the pylabview composer is the only reader. The
+measurements below are kept because they explain the shapes the AIXML extensions took (a trailer
+after `</VI>`, the `<?lvmcp ...?>` instructions); the "keep the gRPC route untouched" constraints of
+§4 no longer bind anything.
+
 Short answer: **not inside `<VI>`, in any spelling. After `</VI>`, yes.** NI's validator is a
 real XSD validator with a closed content model, and the converter enforces the same schema.
 

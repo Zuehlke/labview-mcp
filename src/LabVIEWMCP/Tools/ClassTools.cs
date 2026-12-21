@@ -258,7 +258,7 @@ internal sealed class ClassTools
                 }
 
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectUsed, Path.GetFileName(projectUsed), true,
+                    viPath: null, projectUsed, true,
                     timeoutSeconds, ct: ct);
                 steps.Add(Step("openProject", opened));
                 if (ErrorCode(opened) is not 0)
@@ -330,7 +330,7 @@ internal sealed class ClassTools
                 //    to race with and nothing to overwrite it. The wait-for-release step that used
                 //    to guard this is gone with the reason for it.
                 var closed = await new CloseTools().CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+                    
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(Step("closeScratchProject", closed));
 
@@ -760,7 +760,7 @@ internal sealed class ClassTools
                 }
 
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectUsed, Path.GetFileName(projectUsed), true,
+                    viPath: null, projectUsed, true,
                     timeoutSeconds, ct: ct);
                 steps.Add(Step("openProject", opened));
                 if (ErrorCode(opened) is not 0)
@@ -781,7 +781,7 @@ internal sealed class ClassTools
                         + "from an earlier run whose refnum leaked.");
 
                 var closed = await new CloseTools().CloseActiveProjectAsync(
-                    helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+                    
                     timeoutSeconds: timeoutSeconds, ct: ct);
                 steps.Add(Step("closeScratchProject", closed));
 
@@ -922,8 +922,7 @@ internal sealed class ClassTools
         }
 
         return await new RunTools().RunViAndReadValuesAsync(
-            helperVi, inputObject.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            helperVi, inputObject.ToJsonString(), timeoutSeconds, ct: ct);
     }
 
     // ---------------------------------------------------------------- describe
@@ -1628,8 +1627,7 @@ internal sealed class ClassTools
         var inputs = inputObject.ToJsonString();
 
         return await new RunTools().RunViAndReadValuesAsync(
-            helperVi, inputs, includeRawXml: false, helperViPath: null, helperAixmlPath: null,
-            regenerateHelper: false, timeoutSeconds, ct: ct);
+            helperVi, inputs, timeoutSeconds, ct: ct);
     }
 
 
@@ -1890,12 +1888,6 @@ internal sealed class ClassTools
             (`projectPathFrom`).
             """)]
         string? projectPath = null,
-        [Description("Internal: where the helper VI is kept. Omit it.")]
-        string? helperViPath = null,
-        [Description("Internal: the helper's AIXML source. Omit it.")]
-        string? helperAixmlPath = null,
-        [Description("Internal: rebuild the helper VI first. Omit it.")]
-        bool regenerateHelper = false,
         [Description("""
             Seconds this call may keep starting slices before answering with moreToDo; checked
             BETWEEN slices, so one slow slice can overrun it. Keep it under the client's ~60 s.
@@ -1937,25 +1929,19 @@ internal sealed class ClassTools
                     "make accessors for.",
                     new { className = info.ClassName });
 
-            var aixml = helperAixmlPath ?? (StatusTools.ScriptsDirectory() is { } scripts
+            var aixml = (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, AccessorHelperAixmlFileName) : null)
                 ?? throw new FileNotFoundException(
                     "The helper's AIXML source could not be located: no scripts folder next to " +
-                    "the exe (pylv_status reports it as scriptsDirectory). Pass helperAixmlPath " +
-                    $"explicitly, pointing at {AccessorHelperAixmlFileName}.");
+                    "the exe (pylv_status reports it as scriptsDirectory).");
             if (!File.Exists(aixml))
                 throw new FileNotFoundException($"No helper AIXML at '{aixml}'.", aixml);
-
-            var helperVi = Path.GetFullPath(helperViPath ?? Path.Combine(
-                AixmlBackend.HelperFolder(), "lvai_create_accessors.vi"));
-            if (Path.GetDirectoryName(helperVi) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
 
             // COMPOSED and run over ActiveX
             var (composed, problem) = await ComposedHelpers.EnsureAsync(
                 AccessorHelperAixmlFileName, timeoutSeconds, ct);
             if (composed is null) return Json.Error("helperNotComposable", problem!);
-            helperVi = composed;
+            var helperVi = composed;
             const bool helperGenerated = false;
 
             // How many accessors one field produces, which is what turns a member count back into a
@@ -2059,8 +2045,7 @@ internal sealed class ClassTools
             if (projectPath is { Length: > 0 })
             {
                 var opened = await new ActionTools().OpenFileAsync(
-                    viPath: null, viName: null, projectPath: Path.GetFullPath(projectPath),
-                    projectName: Path.GetFileName(projectPath),
+                    viPath: null, projectPath: Path.GetFullPath(projectPath),
                     checkActive: true, timeoutSeconds, ct: ct);
                 projectOpened = Parsed(opened);
             }
@@ -2103,8 +2088,7 @@ internal sealed class ClassTools
                 var withAccessorsBefore = FieldsWithAccessorsOnDisk(lvclassPath, accessIndex, fieldNames);
 
                 var answer = await new RunTools().RunViAndReadValuesAsync(
-                    helperVi, inputObject.ToJsonString(), includeRawXml: false, helperViPath: null,
-                    helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+                    helperVi, inputObject.ToJsonString(), timeoutSeconds, ct: ct);
 
                 verdict = DescribeAccessorRun(answer, lvclassPath, pdcName, helperVi, aixml,
                     fromField, membersBefore, helperGenerated);
@@ -2344,7 +2328,7 @@ internal sealed class ClassTools
             && string.Equals(Path.GetFullPath(activePath), project, StringComparison.OrdinalIgnoreCase))
         {
             var closed = Parsed(await new CloseTools().CloseActiveProjectAsync(
-                helperViPath: null, helperAixmlPath: null, regenerateHelper: false,
+                
                 timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             result["closedActiveProject"] = closed?["closed"]?.GetValue<bool>() == true;
         }
@@ -2402,7 +2386,7 @@ internal sealed class ClassTools
         // operation is fine on its own; back to back they are not.
         var close = closeProject
             ? await new CloseTools().CloseActiveProjectAsync(
-                helperViPath: null, helperAixmlPath: null, regenerateHelper: false, timeoutSeconds: timeoutSeconds,
+                timeoutSeconds: timeoutSeconds,
                 ct: ct)
             : null;
 

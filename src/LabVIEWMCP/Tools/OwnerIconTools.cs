@@ -114,10 +114,6 @@ internal sealed class OwnerIconTools
             missing. Keep it short: a PNG path over 259 characters is refused.
             """)]
         string? readBackDir = null,
-        [Description("Where to keep the generated helper VIs. Defaults to %TEMP%\\LabVIEWMCP\\helpers")]
-        string? helperDirectory = null,
-        [Description("Regenerate the helper VIs even when they are current")]
-        bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description("Keep every member's whole result and every step; by default only failed members and steps.")]
@@ -217,8 +213,7 @@ internal sealed class OwnerIconTools
             var generated = new JsonArray();
             foreach (var name in needed)
             {
-                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, helperDirectory,
-                                                                 regenerateHelpers, timeoutSeconds, ct);
+                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, timeoutSeconds, ct);
                 if (failure is not null) return failure;
                 helpers[name] = vi;
                 if (made) generated.Add(name);
@@ -407,10 +402,6 @@ internal sealed class OwnerIconTools
             (keyed on the file's NI.Lib.Icon line, so never stale on a change).
             """)]
         bool refreshOwnerIcons = false,
-        [Description("Where to keep the generated helper VIs. Defaults to %TEMP%\\LabVIEWMCP\\helpers")]
-        string? helperDirectory = null,
-        [Description("Regenerate the helper VIs even when they are current")]
-        bool regenerateHelpers = false,
         [Description("Local budget in seconds, per LabVIEW call")] int timeoutSeconds = 300,
         CancellationToken ct = default,
         [Description("""
@@ -489,8 +480,7 @@ internal sealed class OwnerIconTools
             var generated = new JsonArray();
             foreach (var name in needed)
             {
-                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, helperDirectory,
-                                                                 regenerateHelpers, timeoutSeconds, ct);
+                var (vi, made, failure) = await EnsureHelperAsync(scripts!, name, timeoutSeconds, ct);
                 if (failure is not null) return failure;
                 helpers[name] = vi;
                 if (made) generated.Add(name);
@@ -658,8 +648,7 @@ internal sealed class OwnerIconTools
     /// because an own layer of editable TEXT, made in the icon editor, has not been run.
     /// </summary>
     internal async Task<string> ReapplyTemplateAsync(string viPath, string? ownerPath,
-        string? readBackPath, string? helperDirectory, bool regenerateHelpers, int timeoutSeconds,
-        CancellationToken ct)
+        string? readBackPath, int timeoutSeconds, CancellationToken ct)
     {
         var vi = Path.GetFullPath(viPath);
         if (!string.Equals(Path.GetExtension(vi), ".vi", StringComparison.OrdinalIgnoreCase))
@@ -724,8 +713,7 @@ internal sealed class OwnerIconTools
         var generated = new JsonArray();
         foreach (var name in needed)
         {
-            var (helperVi, made, failure) = await EnsureHelperAsync(scripts!, name, helperDirectory,
-                                                                   regenerateHelpers, timeoutSeconds, ct);
+            var (helperVi, made, failure) = await EnsureHelperAsync(scripts!, name, timeoutSeconds, ct);
             if (failure is not null) return failure;
             helpers[name] = helperVi;
             if (made) generated.Add(name);
@@ -1411,8 +1399,7 @@ internal sealed class OwnerIconTools
         int timeoutSeconds, CancellationToken ct)
     {
         var answer = await new RunTools().RunViAndReadValuesAsync(
-            helperVi, inputs.ToJsonString(), includeRawXml: false, helperViPath: null,
-            helperAixmlPath: null, regenerateHelper: false, timeoutSeconds, ct: ct);
+            helperVi, inputs.ToJsonString(), timeoutSeconds, ct: ct);
         JsonNode? node;
         try { node = JsonNode.Parse(answer); }
         catch (JsonException) { node = JsonValue.Create(answer); }
@@ -1433,7 +1420,7 @@ internal sealed class OwnerIconTools
 
     /// <summary>The composed helper for <paramref name="name"/>, or the refusal.</summary>
     private async Task<(string Vi, bool Generated, string? Failure)> EnsureHelperAsync(string scripts,
-        string name, string? helperDirectory, bool force, int timeoutSeconds, CancellationToken ct)
+        string name, int timeoutSeconds, CancellationToken ct)
     {
         var aixml = Path.Combine(scripts, name + ".xml");
         // THE HELPER IS COMPOSED and run over ActiveX (RunAsync routes the same way).

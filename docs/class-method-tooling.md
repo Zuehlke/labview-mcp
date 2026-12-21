@@ -324,8 +324,8 @@ in an override. Three things were missing, each found by measuring:
 
 Result: method and override `execState 1` on 4815; `Check Three.vi` calling
 `Root Actor.lvclass:Add Three.vi` on a `Special Actor` object read Count 2 and Extra 1 - dispatched
-to the override, which called the parent. `lvai_add_class_method` stays for the grpc backend and for
-making an EXISTING VI a member.
+to the override, which called the parent. `lvai_add_class_method` stays for making an EXISTING VI a
+member (it also served the grpc backend, removed 2026-12-21).
 
 **The class OUTPUT is `connection="dynamic"` too** (2026-12-07). Every VI of a method must have
 the same pane, flags included, and the parent, `lvai_create_override` and NI's providers write the
