@@ -443,7 +443,7 @@ def maze_table(src, snk, others, mine, key=None):
     # shut in, and its wire went back under the node and round the left of the diagram (the
     # user's ATM main VI, 2026-12-04)
     if pts and snk[1] > src[1] and any(q[1] < p[1] for p, q in pairs(pts)):
-        gap, lvbd_maze.WIRE_GAP = lvbd_maze.WIRE_GAP, 3
+        gap, lvbd_maze.WIRE_GAP = lvbd_maze.WIRE_GAP, GAPS[1]
         try:
             again = lvbd_maze.route(src, snk, others, mine, wide=STRUCTURES, lines=drawn, limit=LIMITS.get(key))
         finally:
@@ -457,8 +457,9 @@ def maze_table(src, snk, others, mine, key=None):
     return lvbd_maze.encode(pts) if pts else None
 
 
-GAPS = (6, 3)   # px a redrawn wire keeps beside the others: the usual distance, else close
-ON_GAP = 2      # px: two parallel runs this close are one wire drawn on another
+GAPS = (6, 4)   # px a redrawn wire keeps beside the others: the usual distance, else close (3 until
+                # 2026-12-22: an array's wire is drawn 3 px wide, and the two touched)
+ON_GAP = 3      # px: two parallel runs this close are one wire drawn on another
 ON_RUN = 6      # px of shared run that counts
 
 

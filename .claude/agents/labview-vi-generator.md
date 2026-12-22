@@ -765,9 +765,11 @@ widens a structure for a label wider than it (NI's converter, removed 2026-12-21
 wires"). AIXML cannot carry them; `lvai_set_wire_labels` writes them into the finished file. Make it
 the LAST edit of the VI - after the graft, the binds and the layout - because a regeneration loses
 them. Two calls: without `labelsJson` it lists the wires (`fromUid`, `fromTerminal`,
-`straightRun`), then ONE call with every label. Name the data (`Boiler Data`, `Console Refs`), on the
-main data wires, about three to six per diagram; prefer a `straightRun` longer than the text (about 7 px a
-character). A row with `noRoom` was left out: label another stretch or leave it. The VI must not be in
+`straightRun`), then ONE call with every label. FEW AND SHORT (the user's rule): two to four on the
+whole VI, one to three words (`Queue`, `Boiler Data`; 24 characters at most), once per diagram, and only on a
+wire whose data cannot be told from its ends - a long run out of a tunnel or a shift register. Never the name
+a control, constant or by-name row at its end shows already (`needless`, not written). Prefer a
+`straightRun` longer than the text (about 7 px a character). A row with `noRoom` was left out: leave it. The VI must not be in
 LabVIEW's memory (`viInMemory`) - in a parallel build the orchestrator closes the project, so report
 the labels you want instead.
 

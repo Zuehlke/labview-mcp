@@ -749,9 +749,10 @@ internal sealed class DiagramCleanup
     internal static int ClusterConstantsAsIcons = 1;
 
     /// <summary>The cluster constants of the SHARED heap viewed as icons (lvbd_cluster_icons.py),
-    /// before the dump reads it, so the plan sees their icon size. Answers how many, or null where
+    /// before the dump reads it, so the plan sees their icon size - and the names that stood over their
+    /// terminals beside them (lvbd_terminal_labels.py, 2026-12-22). Answers how many of each, or null where
     /// the step did not run - no shared extraction, the switch off, the script failed.</summary>
-    internal async Task<int?> ClusterIconsAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    internal async Task<(int Clusters, int Names)?> ClusterIconsAsync(string viPath, int timeoutSeconds, CancellationToken ct)
     {
         if (ClusterConstantsAsIcons != 1 || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CLUSTER_ICONS") == "0")
             return null;
@@ -763,8 +764,10 @@ internal sealed class DiagramCleanup
         var m = System.Text.RegularExpressions.Regex.Match(run["stdout"]?.GetValue<string>() ?? "", @"clusters as icons (\d+)");
         if (!m.Success) return null;
         var count = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (count > 0) shared.Dirty = true;
-        return count;
+        var names = System.Text.RegularExpressions.Regex.Match(run["stdout"]!.GetValue<string>(), @"terminal names beside (\d+)");
+        var named = names.Success ? int.Parse(names.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        if (count + named > 0) shared.Dirty = true;
+        return (count, named);
     }
 
     internal const string LayoutWriteScript = "lvbd_layout_write.py";

@@ -9,7 +9,9 @@ spec.json:
                     writes them; `terminal` may be left out where the element has one wired
                     output). An empty text removes the wire's label.
   "overlap": true   write a label also where it covers a node, a label or another wire; without it
-                    such a label is left out and its row answers `noRoom`
+                    such a label is left out and its row answers `noRoom`. Likewise a label that
+                    repeats what the diagram shows at the wire's end, or a label the diagram
+                    already has (`needless`)
 
 --list with no labels: every wire of the VI - its source and sinks, the label it shows, the length
 of its longest horizontal run; with labels: the plan, nothing written. --check: <spec.json> is the

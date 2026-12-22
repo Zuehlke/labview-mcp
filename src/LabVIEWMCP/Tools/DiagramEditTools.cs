@@ -193,6 +193,11 @@ internal sealed class DiagramEditTools
         horizontal run, else just above, below or beside the wire (`onWire`); a label that would
         cover a node, a label or another wire is NOT written and its row says `noRoom`
         (`overlap` true writes it anyway).
+        FEW AND SHORT: a wire is labelled only where a spec or the user asks for it, or where its
+        data cannot be told from what stands at its ends (a long run out of a tunnel or shift
+        register). One to three words, 24 characters at most; once per diagram. A label that
+        repeats a control, constant or by-name row at an end of the wire, or a label the diagram
+        has already, is not written: `needless`.
         RUN IT LAST: an AIXML regeneration carries no wire labels; lvai_layout_diagram's file route
         keeps them and puts them back on their wires. `dryRun` answers the plan. Verified from the
         REBUILT file (`verified`), then `execState`; `backupPath` holds the file as it was. Refused
@@ -202,7 +207,7 @@ internal sealed class DiagramEditTools
         [Description("Absolute path to the .vi - it is saved in place")] string viPath,
         [Description("JSON array of {\"fromUid\",\"fromTerminal\",\"text\"}; omit to list the VI's wires")]
         string? labelsJson = null,
-        [Description("Write a label also where it covers something (default false)")] bool overlap = false,
+        [Description("Write a label also where it covers something or is needless (default false)")] bool overlap = false,
         [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
         [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 120,

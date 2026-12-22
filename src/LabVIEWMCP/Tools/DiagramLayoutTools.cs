@@ -380,12 +380,12 @@ internal sealed class DiagramLayoutTools
         try
         {
             // ---- 1. read. On the file route the VI is extracted ONCE for every step that follows
-            int? clustersAsIcons = null;
+            (int Clusters, int Names)? looks = null;
             if (readFile && Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_SHARE") != "0"
                 && await new DiagramCleanup().ShareAsync(vi, timeoutSeconds, ct) is not null && !dryRun)
                 // a cluster constant composed before 2026-12-08 becomes an icon, as the composer
                 // writes one now - before the dump, so the plan lays out the icon (docs/diagram-layout.md 8s)
-                clustersAsIcons = await new DiagramCleanup().ClusterIconsAsync(vi, timeoutSeconds, ct);
+                looks = await new DiagramCleanup().ClusterIconsAsync(vi, timeoutSeconds, ct);
             var dump = readFile ? await new DiagramCleanup().FileDumpAsync(vi, timeoutSeconds, ct)
                 : await DumpAsync(Path.Combine(scripts, DumpHelper), vi, timeoutSeconds, ct);
             if (dump.Failure is not null) return dump.Failure;
@@ -420,7 +420,8 @@ internal sealed class DiagramLayoutTools
                       "writes the old diagram back.",
                 ["heldInMemory"] = hold is not null,
                 ["commentArrows"] = arrows.Note is null ? arrows.Arrows.Count : arrows.Note,
-                ["clustersAsIcons"] = clustersAsIcons,
+                ["clustersAsIcons"] = looks?.Clusters,
+                ["terminalNamesBeside"] = looks?.Names,
                 ["timingsMs"] = timings,
             };
             // a diagram too dense for our engine is ALSO given to LabVIEW's Clean Up Diagram, and

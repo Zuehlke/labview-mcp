@@ -456,7 +456,8 @@ docs/in-place-edits.md §14, §15.
 
 A request to LABEL WIRES regenerates nothing either: `lvai_set_wire_labels` without `labelsJson` lists
 the wires, then ONE call with every `{"fromUid","fromTerminal","text"}`; an empty text removes a label, a
-row with `noRoom` was left out. After an edit that DID regenerate the VI its wire labels are gone: list
+row with `noRoom` or `needless` was left out. Few and short: one to three words, 24 characters at
+most, once per diagram, only where the request or its spec asks for labels. After an edit that DID regenerate the VI its wire labels are gone: list
 them before (`label`), write them back last.
 
 A request to react to a FRONT-PANEL event - a button, a value change, the window's close - in a VI

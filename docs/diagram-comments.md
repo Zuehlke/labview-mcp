@@ -303,8 +303,15 @@ user's decision: written with pylabview, into the file, no VI Server scripting.
   beside a vertical one. At most 6 % of the label may be covered. Without such a spot the label is NOT
   written and its row says `noRoom`. The first version wrote it anyway: `Now (s)` came out on top of
   a subVI's icon in the Boiler main VI. `overlap` true still does that;
-- 60 characters at most (`textTooLong`);
+- 24 characters at most (`textTooLong`; 60 until the user's review of the Car Wash main VI the same day);
+- a label that repeats the control, constant or by-name row at an end of its wire, or a label another wire
+  of the diagram has, is not written (`needless`; `overlap` true writes it);
 - the edit is checked from the rebuilt file (every label, no wire gone) before the VI is replaced.
+
+**Few and short** (the user's rule of 2026-12-22, after 16 labels on the Car Wash main VI, one of them three
+times): a wire gets a label only where a spec or the user asks for it, or where its data cannot be told from
+its ends - a long run out of a tunnel or a shift register. One to three words, once per diagram. A
+spec that asks for "labels on appropriate wires" is met with two to four on the whole VI.
 
 **What keeps them.** `lvai_layout_diagram`'s file route moves a label with its wire's first end, and
 `lvbd_post_layout.py` seats one again that ended up away from its wire or on an object

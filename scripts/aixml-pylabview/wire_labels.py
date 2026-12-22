@@ -26,7 +26,7 @@ import lvbd_fan_route as fan  # noqa: E402
 
 SHOWN, HIDDEN_BIT = "1507586", 0x8
 HEIGHT, ABOVE_LINE = 17, 8
-LONGEST = 60            # characters: a name for the data, not a sentence (NI's longest: 31)
+LONGEST = 24        # characters: one to three words (the user's rule of 2026-12-22; it was 60)
 MARGIN = 3              # px kept from an object beside the label
 ROOM = 0.06             # the share of a label's box that may be covered: a wire crossing its rim
 TOUCH = 12              # px: a label nearer than this to its wire still reads as the wire's

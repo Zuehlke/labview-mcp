@@ -109,6 +109,26 @@ class WireLabels(unittest.TestCase):
         self.assertTrue(a["unchanged"])
         self.assertTrue(all(s.find("label") is None or wl.text_of(s) is None for s in e.signals()))
 
+    def test_a_label_that_repeats_what_stands_there_is_not_written(self):
+        e = self.edit(os.path.join(FIX, "Chain.vi"))
+        wire = next(w for w in e.list_wires() if w["from"].startswith("Control "))
+        name = wire["from"].partition(":")[2]
+        where = {"from": {"uid": wire["fromUid"]}}
+        a = e.set_wire_labels({"labels": [dict(where, text=name.upper()[:24])]})
+        self.assertIn("same words", a["wireLabels"][0]["needless"])
+        self.assertTrue(a["unchanged"])
+        self.assertFalse([w for w in e.list_wires() if w["label"]])
+        # a different word on the same wire is no repetition
+        self.assertNotIn("needless", e.set_wire_labels({"labels": [dict(where, text="Raw")]})["wireLabels"][0])
+
+    def test_one_text_stands_once_on_a_diagram(self):
+        e = self.edit(os.path.join(FIX, "Chain.vi"))
+        ends = [{"uid": w["fromUid"], "terminal": w["fromTerminal"]} for w in e.list_wires()][:2]
+        self.assertEqual(2, len(ends))
+        e.set_wire_labels({"labels": [{"from": ends[0], "text": "Raw"}], "overlap": True})
+        a = e.set_wire_labels({"labels": [{"from": ends[1], "text": "raw"}]})
+        self.assertIn("another wire", a["wireLabels"][0]["needless"])
+
     def test_a_dry_run_writes_nothing(self):
         e = self.edit(os.path.join(FIX, "Num.vi"))
         before = ET.tostring(e.bd)
@@ -119,7 +139,7 @@ class WireLabels(unittest.TestCase):
         e = self.edit(os.path.join(FIX, "Num.vi"))
         one = {"from": {"uid": "4200"}, "text": "a"}
         for labels, kind in (([one, one], "wireNamedTwice"), ([dict(one, text="a\nb")], "badSpec"),
-                             ([dict(one, text="a" * 61)], "textTooLong"), ([], "badSpec")):
+                             ([dict(one, text="a" * 25)], "textTooLong"), ([], "badSpec")):
             with self.assertRaises(heap_edit.Refusal) as r:
                 e.set_wire_labels({"labels": labels})
             self.assertEqual(kind, r.exception.kind)

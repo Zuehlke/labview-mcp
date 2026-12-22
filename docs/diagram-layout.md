@@ -3201,7 +3201,8 @@ for this project.
   part 9 of a numeric, string or array, part 21 of a boolean - whose x is that part's centre too,
   1 px left of the old `r - 8` under a label), and a typedef constant's is the middle of the
   control inside it (part 8000 and up);
-- `hotpoints.json` gets `1426/0: [7, 0]` (4 wires, x not measured; not exact).
+- `hotpoints.json` gets `1426/0` (4 wires). It was written as `[7, 0]`, x not measured; it is `[7, 7]`
+  (2026-12-22, 8z "No wire on another").
 
 Against the same 82 saved heaps the model then misses 1 end of 2475, the `prim 1999/0 -> aIndx`
 wire: one sample, 3 px, and it does not say which end - left alone.
@@ -3887,3 +3888,120 @@ Both grafted main VIs have the event loop on top. The Sprinkler graft still plan
 - the Zone Setup Array reference wire runs long.
 
 Not done yet.
+
+### 8z. The wires of a finished plan: ports one by one, wires drawn again together, 2026-12-22
+
+The user's review of the Car Wash main VI (OO, producer/consumer, `C:\Temp\CLD_Cold_22_12_2026`): wires that run
+back, crossings nobody needs, bends that could go. Three causes, three changes.
+
+**A wire was drawn by itself.** The maze router priced a bend and nothing else: a crossing was free, and no wire
+moved for another. `scripts/lvbd_refine.py`, the last wire step of `lvbd_post_layout.py`, takes each wire out and
+draws it again where that makes the diagram cheaper: length + 24 a bend + 20 a crossing + 300 a run to the left
++ 10 a px on another wire. A route is taken only when its cost falls; ends and objects stay. At 60 for a run to
+the left the ATM project had 31 backward wires for the 20 before. Switch: `LVBD_REFINE=0`.
+
+**A tunnel followed one side of its border.** `LayoutPolish` searches the heights of tunnels and shift registers,
+and of terminals and constants wired to nothing else: level with an end, another order, neighbours pushed on.
+Same rule: only when the estimate falls, and the whole search is dropped when the plan's own count of data
+crossings (`DataCrossings`, `plannedPorts`) rises. Columns and structures stay. Switch: `LO_SET="Polish=0"`.
+
+*Tried and withdrawn:* the same search over nodes as well. It gave fewer bends (ATM 2575), and broke some 24 rules of
+earlier reviews: bands, the merge on its rail, constants beside their node, the references in one column. So
+nodes stay where the rules put them. Two rules are held inside the search: an input straight into its tunnel, and a
+fan-out level with its lowest end.
+
+**A wire end was given to the wrong port.** Tunnels were matched to wire ends as "the corner lies in the box, 1 px
+slack". A shift register 8 px under a 9 px tunnel lost its wire to the tunnel, so the class constant was planned
+level with the wrong port. `Box.Meets` asks for the port's own corner.
+
+**The second look, the same day.** The user marked three places in the result, each with its own cause:
+
+- *A constant planned from the middle of nothing.* A typedef cluster constant viewed as an icon with its label SHOWN
+  kept the open cluster's box: 107 x 112 px for a 38 px icon, the label 97 px down. `lvbd_cluster_icons.py`
+  puts the label left of the icon and makes the holder as big as the two; the icon keeps its place.
+- *Two references against the order of the inputs they feed.* The column was ordered only where it stood staggered
+  (`ReferencesColumn`). The search lets two that feed ONE node the wrong way round change places, also to the
+  height that makes one level with its input. No other order is touched: free moves broke three tests of the
+  column.
+- *A wire doubled beside itself.* The class constant reached 1 px into the queue's row, so the queue went under it, and
+  its branch came back beside it. The search had no move for that: it now offers a constant the place just clear of a
+  wire's row, ports 2 px apart (`PortsTight`; the plan's gap is wider) in a second search that goes on from the first, a port
+  that changes sides on the other border when a shift register comes (`MadeRoom`), 400 for `Ahead`, a third
+  place for a wire's vertical (halfway), and 12 instead of 48 for a step of 1 px, which two nodes' pins
+  often differ by.
+
+*Also tried:* a branch leaving its run at any grid line (ATM +33 bends for nothing), ports 2 px apart from the
+start (Car Wash 121 bends for 116, its producer worse), a tolerance of 2 px (ATM +12 small steps).
+
+When the cheapest end of the search raises the plan's data crossings, the next one is taken; before, everything was
+dropped.
+
+Measured from the saved files, before -> after (`old` is both switches off):
+
+| | wires | crossings | bends | small steps | running back | px on another wire | through an object |
+|---|---|---|---|---|---|---|---|
+| ATM project, 82 VIs | 2261 | 1149 -> 912 | 3437 -> 3115 | 332 -> 298 | 20 -> 18 | 802 -> 529 | 13 -> 7 |
+| Boiler, 2 x Car Wash, Sprinkler | 172 | 190 -> 135 | 351 -> 283 | 31 -> 21 | 7 -> 5 | 74 -> 63 | 3 -> 3 |
+
+The Car Wash main VI alone: 154 -> 116 bends, 95 -> 62 crossings; its plan takes 5 s, the ATM project's 82 VIs about 20 s
+for 11.
+
+Tests: `RefineTests` (C# and `test_refine.py`): columns and structures kept, no more data crossings, ends and
+everything but the wire tables kept, the cost falls, the port's own corner. `StraightenTests` measures its pass with
+the search off; `PinOrderTests` and `LayoutTerminalPlacementTests` count with the planned ports.
+
+**The tunnels of a flat sequence** (the user's "Ja, einbauen", the same day). The plan takes a flat sequence for
+one closed object, so its tunnels stayed while everything round them moved, and the Car Wash's error wire
+stepped 24 px down inside `Read the clock after the wait` and up again behind it. `lvbd_sequence_tunnels.py`, the first step of
+`lvbd_refine.py`, ranks the orders and heights that make a tunnel level with something it is wired to, DRAWS the
+best five inside and outside, and takes the cheapest where it costs less. The sequence and its contents keep size
+and place; a tunnel from frame to frame (`flatSeqTun`) and one whose wires cannot be read stay. Car Wash main VI:
+116 -> 108 bends, crossings 62 as before. The ATM project's ten sequences are read, and nearly all stood level already
+(3115 -> 3113 bends); its 82 VIs load in LabVIEW afterwards. Test: `test_refine.py`, on that VI's heap.
+
+**Room at the border** (the user's review of that VI, the same day: a Boolean touched an Event Structure's
+border). A structure's border is drawn wider than its bounds say, and the router kept 8 px off the bounds: 3 px off
+what is seen. `lvbd_maze.EDGE` keeps a run 6 px further in, the row of a tunnel excepted, and falls back to
+the old distance where there is no other way; in `lvbd_refine` a run closer than that costs 60. Two wires had no room to
+go to: the output of an Or at the right border, back round to the stop terminal, and an error wire that comes back under an
+Or. `LayoutPolish.BorderRoom` moves such a node left, or makes its structure taller, until 20 px are free, where nothing
+is in the way. Crossings of the four CLD VIs 135 -> 141: a wire that ran down OVER the shift registers of a border now crosses
+the wires beside them. ATM 912 -> 910 crossings, 3113 -> 3117 bends.
+
+**No wire on another** (the user's rule, the same day: "wire on wire is not acceptable"). Over the 70 VIs of four CLD
+projects 65 pairs of wires ran less than 4 px apart, 1619 px in all; now none does. What made them:
+
+- *The estimate was wrong.* The VI path constant's output was taken 7 px too high (`1426/0`). LabVIEW draws a primitive
+  whose terminals are smaller than its 32 x 32 cell in the middle of it; 17 such offsets are in `hotpoints.json` now. The
+  router and every count of ours took the wire for free where it was drawn on its neighbour.
+- *It only cost something.* `lvbd_refine.TOUCH` (400) makes a run on another wire dearer than any way round, and
+  `lvbd_layout_write.GAPS` is 6 and 4 px: at the old 3 px two array wires, 3 px thick, touch. Two wires that lie on
+  each other are taken out and drawn again TOGETHER (`_together`): alone, neither had a way.
+- *Two inputs of one node in one row* - the cluster of a Bundle By Name behind a field, a pin on a subVI's upper edge
+  behind the one on its left. `lvbd_refine._inner` enters such a terminal from above or below, only where the way from
+  the left touches. A wire right across its own node costs `TOUCH` too: it looks like the node's output.
+- *A terminal in another wire's row.* No way of drawing helps there. `LayoutPolish.OutOfTheRow` moves a control terminal or a
+  constant to the nearest free height, and makes the loop up to 32 px taller where there is none.
+- *Two ports on one spot.* `Box.Meets` took a wire's end for a tunnel's within 3 px, so a tunnel 2 px beside a Case
+  selector took the selector's wire: 1 px now. And of two error ports as near the rail the shift register keeps it.
+
+Crossings of the four CLD VIs 141 -> 132, bends 277 -> 272. ATM (82 VIs) 908 -> 905 crossings, 3113 -> 3117 bends.
+A pair 4 px apart, two thin wires side by side at pins 8 px apart, is allowed.
+
+**A terminal's name beside it** (the user's wish, the same day). The four main VIs were grafted into supplied panels, and
+LabVIEW put the names of 27 of their 341 terminals OVER the terminal, in the rows of the wires that pass there; the composer writes a
+name left of a control and right of an indicator. `lvbd_terminal_labels.py` moves those names there before the dump reads the
+heap (in the pass of `lvbd_cluster_icons.py`; `terminalNamesBeside` in the answer; off with
+`LABVIEWMCP_LAYOUT_TERMINAL_NAMES=0`), so the plan gives them their room. The direction is the panel's own flag; where the panel
+does not tell it, the name stays. What came with it:
+
+- *Ports on one spot.* The consumer of the Car Wash main VI got lower, its error row came up, and six ports over that row were
+  pushed together at the top: `BorderNeed` was compared with the whole border, not with what lies over the row.
+- *A wire goes round a name* (`lvbd_refine.NAME`, 90): a second look takes the names it runs through for walls.
+- *A column of indicators goes left* (`LayoutPolish.NamesOffTheWires`) until its names end before the wires that go down to the
+  node behind, where that frees the name.
+
+Wires through a name, 70 VIs: 16 -> 6, and what is left crosses it straight down, to a pin under it.
+
+Not done: a wire from a loop's left border to its right one still goes round a node that stands in its row, and
+the names of constants and control references are no obstacle yet.

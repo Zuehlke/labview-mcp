@@ -261,6 +261,10 @@ internal sealed class GraftTools
                           labelsBefore = before, labelsAfter = after, outputViPath = output }));
 
             // ---- 5. swap and clean up
+            //      Deleting a duplicate drops the event registered on it, and with it the TYPE of the
+            //      frame's NewVal: the wire it feeds reads as broken until 5b, and Remove Bad Wires
+            //      deleted it (Car Wash, 2026-12-22). So with such a wire the clean-up waits for 5b.
+            var readsEventData = EventDataWired(scaffoldExport);
             var rewired = JsonNode.Parse(await run.RunViAndReadValuesAsync(rewireHelper.Vi!,
                 new JsonObject
                 {
@@ -269,6 +273,7 @@ internal sealed class GraftTools
                     ["Duplicates"] = ArrayXml("Duplicates", pairing.Pairs.Select(p => p.Duplicate)),
                     ["Copy Descriptions"] = copyDescriptions ? "true" : "false",
                     ["Switch Labels"] = ArrayXml("Switch Labels", switches),
+                    ["Keep Broken Wires"] = readsEventData ? "true" : "false",
                 }.ToJsonString(), timeoutSeconds: timeoutSeconds, ct: ct)) as JsonObject;
             var rewireValues = rewired?["values"] as JsonObject;
             var rewireError = ReadHelperError(rewired);
@@ -321,6 +326,10 @@ internal sealed class GraftTools
                     ["events"] = events,
                 }));
 
+            // ---- 5b2. the clean-up the rewire left out, now that every NewVal has its type again
+            var badWires = readsEventData
+                ? await new BadWireCleanup().RunAsync(output, timeoutSeconds, ct) : null;
+
             // ---- 5c. SCRIPTED WIRES ARE ALWAYS FOLLOWED BY A LAYOUT (the user's rule of
             //      2026-11-12): the rewire leaves every wire where Connect Wire drew it. The panel
             //      is not touched; the verdict below reads the laid-out file.
@@ -367,11 +376,14 @@ internal sealed class GraftTools
                 ["wiringMismatches"] = check is null ? null
                     : new JsonArray(check.Mismatches.Select(m => (JsonNode)m).ToArray()),
                 ["nodeCountsMatch"] = check?.CountsMatch,
+                ["inputsLeftUnwired"] = check is null ? null
+                    : new JsonArray(check.LostInputs.Select(l => (JsonNode)l).ToArray()),
                 ["typedefReferences"] = typedefs.Json,
                 ["typedefsKept"] = typedefs.Kept,
                 ["panelIdentical"] = panelIdentical,
                 ["diagramChanged"] = diagramChanged,
                 ["events"] = events,
+                ["badWireCleanup"] = badWires,
                 // read from the file before the pylabview pass and after the verdict's export
                 ["automaticErrorHandling"] = new JsonObject
                 {
@@ -397,7 +409,7 @@ internal sealed class GraftTools
                         : "Grafted. The supplied panel is unchanged and the program is the scaffold's. ") +
                       "Run it (lvai_run_vi_and_read_values runForMs) to see it behave, and render it " +
                       "to look at the diagram. The clipboard now holds the scaffold's diagram."
-                    : "The grafted VI failed a check above - read automaticErrorHandling, execState, leftoverDuplicates, " +
+                    : "The grafted VI failed a check above - read automaticErrorHandling, execState, inputsLeftUnwired, leftoverDuplicates, " +
                       "wiringMismatches, typedefsKept and panelIdentical. outputViPath holds the " +
                       "attempt; the supplied VI is untouched.",
             });
@@ -605,12 +617,37 @@ internal sealed class GraftTools
     }
 
     internal sealed record Check(bool Clean, IReadOnlyList<string> Leftover, bool WiringMatches,
-                                 IReadOnlyList<string> Mismatches, bool CountsMatch);
+                                 IReadOnlyList<string> Mismatches, bool CountsMatch,
+                                 IReadOnlyList<string> LostInputs);
+
+    /// <summary>
+    /// Whether an Event Data Node of the scaffold feeds anything: its fields take their type from the
+    /// event's registration, which the swap removes and the re-registration brings back.
+    /// </summary>
+    internal static bool EventDataWired(XElement vi) =>
+        vi.Descendants("Node").Where(n => (string?)n.Attribute("_name") == "Event Data Node")
+          .Any(n => Pins((string?)n.Attribute("outputs")).Any());
+
+    /// <summary>
+    /// The inputs the scaffold wires and the graft does not, as <c>Node:Increment.x</c>. The terminal
+    /// signatures above see only wires that end on a panel terminal: a NewVal wire into a subVI was
+    /// lost beside <c>wiringMatchesScaffold: true</c> (2026-12-22).
+    /// </summary>
+    internal static IReadOnlyList<string> LostInputs(XElement scaffold, XElement grafted)
+    {
+        static List<string> Wired(XElement vi) =>
+            [.. vi.Descendants().Where(e => e.Name.LocalName is "Node" or "Call")
+                  .SelectMany(e => Pins((string?)e.Attribute("inputs"))
+                      .Select(p => $"{e.Name.LocalName}:{(string?)e.Attribute("_name") ?? (string?)e.Attribute("target")}.{p.Term}"))];
+        var left = Wired(grafted);
+        return [.. Wired(scaffold).Where(pin => !left.Remove(pin))];
+    }
 
     /// <summary>
     /// The grafted export against the scaffold's: the panel's labels and nothing else, every scaffold
     /// terminal feeding - or fed by - the same element and terminal inside the same structure chain,
-    /// and the same number of nodes, structures, frames, tunnels and constants.
+    /// the same number of nodes, structures, frames, tunnels and constants, and no input unwired
+    /// that the scaffold wires.
     /// </summary>
     internal static Check Verify(XElement panel, XElement scaffold, XElement grafted,
                                  IReadOnlyList<string>? newLabels = null)
@@ -636,8 +673,9 @@ internal sealed class GraftTools
 
         string[] kinds = ["Node", "Structure", "CaseFrame", "Tunnel", "Constant", "ShiftReg"];
         var countsMatch = kinds.All(k => scaffold.Descendants(k).Count() == grafted.Descendants(k).Count());
-        return new(leftover.Count == 0 && mismatches.Count == 0 && countsMatch,
-                   leftover, mismatches.Count == 0, mismatches, countsMatch);
+        var lost = LostInputs(scaffold, grafted);
+        return new(leftover.Count == 0 && mismatches.Count == 0 && countsMatch && lost.Count == 0,
+                   leftover, mismatches.Count == 0, mismatches, countsMatch, lost);
     }
 
     /// <summary>

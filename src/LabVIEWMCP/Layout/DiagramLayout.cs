@@ -359,6 +359,11 @@ internal static class DiagramLayout
         }
         plan.Moves.Sort((a, b) => a.Depth.CompareTo(b.Depth));
         plan.Sizes.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        if (Polish == 1)
+        {
+            var polished = LayoutPolish.Apply(model, plan);
+            Trace?.Invoke($"POLISH {polished}");
+        }
         return plan;
     }
 
@@ -2177,6 +2182,10 @@ internal static class DiagramLayout
         // above the code, where the ports stack over the error port
         var need = BorderNeed(ctx, s);
         var room = shape.H - ib - shape.PortTop;
+        // over the error port, so what lies under the rail is no room for them: the Car Wash main VI's consumer
+        // was tall enough and its rail halfway down, and six ports came out on one spot (2026-12-22)
+        if (shape.Rail is { } r2 && (s.Terms.Any(t => IsError(t.Name)) || s.Tunnels.Concat(s.ShiftRegs).Any(b => OuterIsError(ctx, s, b))))
+            room = Math.Min(room, r2 + 8 - shape.PortTop);
         if (need > room)
         {
             var extra = need - room;
@@ -4149,8 +4158,8 @@ internal static class DiagramLayout
             var port = s.Tunnels[i];
             if (port.T > s.Box.T + 4 || port.L <= s.Box.L + 4 || port.R >= s.Box.R - 4) continue;
             foreach (var (f, (a, _)) in shape.Frames)
-                foreach (var w in f.Wires.Where(w => w.Ends.Any(e => port.Contains(e.X, e.Y, 1))))
-                    foreach (var (ex, ey) in w.Ends.Where(e => !port.Contains(e.X, e.Y, 1)))
+                foreach (var w in f.Wires.Where(w => w.Ends.Any(e => port.Meets(e.X, e.Y))))
+                    foreach (var (ex, ey) in w.Ends.Where(e => !port.Meets(e.X, e.Y)))
                         foreach (var o in f.Objects.Where(a.Pos.ContainsKey))
                             if (o.Terms.FirstOrDefault(t => t.Box.L == ex && t.Box.T == ey) is { } t)
                                 list.Add((port, i, a.Pos[o].X + t.Box.L - o.Box.L + shape.FrameDx.GetValueOrDefault(f)));
@@ -4408,7 +4417,7 @@ internal static class DiagramLayout
             var right = p.Old.R >= s.Box.R - 4;
             if (left == right) continue;                    // top or bottom border: left alone
             p.Left = left;
-            var outer = s.Terms.FirstOrDefault(t => p.Old.Contains(t.Box.L, t.Box.T, 1));
+            var outer = s.Terms.FirstOrDefault(t => p.Old.Meets(t.Box.L, t.Box.T));
             // or where its outside wire ends on an error terminal: the dump names a tunnel only
             // after a control terminal that feeds it, so the ATM's loops, fed by Obtain Queue's
             // `error out`, had unnamed error tunnels and the producer loop no rail at all
@@ -4461,7 +4470,9 @@ internal static class DiagramLayout
             if (shape.Rail is not { } rail || errors.Count == 0) continue;
             // the one whose wire comes from the rail keeps it; the rest stack above it,
             // the nearest to the rail lowest
-            var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).First();
+            // of two as near, the SHIFT REGISTER: it stands on both borders, and put on the rail for the right
+            // one alone it came down on the left tunnel that had kept it (a test VI of 2026-12-22)
+            var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).ThenByDescending(p => p.ShiftRegister).First();
             keeper.RelY = side && dataTop is { } dt0 && rail + keeper.Room / 2 + StackGap > dt0
                 ? Math.Max(shape.PortTop + keeper.Room / 2, dt0 - StackGap - keeper.Room / 2) : rail;
             // by their ROOM, as the ports above them are: by the bare tunnel height the port over
@@ -4555,8 +4566,8 @@ internal static class DiagramLayout
     {
         if (!ctx.Model.Diagrams.TryGetValue(s.DiagramId, out var d)) return false;
         var boxes = port.L > s.Box.L + s.Box.W / 2 ? new[] { port, port with { L = s.Box.L } } : [port];
-        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => boxes.Any(b => b.Contains(e.X, e.Y, 1)))))
-            foreach (var (ex, ey) in w.Ends.Where(e => !boxes.Any(b => b.Contains(e.X, e.Y, 1))))
+        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => boxes.Any(b => b.Meets(e.X, e.Y)))))
+            foreach (var (ex, ey) in w.Ends.Where(e => !boxes.Any(b => b.Meets(e.X, e.Y))))
                 foreach (var o in d.Objects.Where(o => o != s && !o.IsStructure))
                     if (o.Terms.Any(t => t.Box.L == ex && t.Box.T == ey && IsError(t.Name))
                         || (o.IsControlTerminal && o.Box.L == ex && o.Box.T == ey && IsError(o.OwnName)))
@@ -4567,8 +4578,8 @@ internal static class DiagramLayout
     private static (DObject? Node, int Offset) OuterEnd(Context ctx, DObject s, Box port)
     {
         if (!ctx.Model.Diagrams.TryGetValue(s.DiagramId, out var d)) return (null, 0);
-        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => port.Contains(e.X, e.Y, 1))))
-            foreach (var (ex, ey) in w.Ends.Where(e => !port.Contains(e.X, e.Y, 1)))
+        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => port.Meets(e.X, e.Y))))
+            foreach (var (ex, ey) in w.Ends.Where(e => !port.Meets(e.X, e.Y)))
             {
                 foreach (var o in d.Objects.Where(o => o != s && !o.IsStructure))
                     if (o.Terms.FirstOrDefault(t => t.Box.L == ex && t.Box.T == ey) is { } t)
@@ -4593,7 +4604,7 @@ internal static class DiagramLayout
         // Shift Registers[] gives the RIGHT register; its LEFT twin is the end at the same height
         // on the left border - and only there: a dynamic event terminal level with the register
         // inside counted as the register too, and the port lost its inside end
-        bool AtPort((int X, int Y) e) => port.Contains(e.X, e.Y, 1)
+        bool AtPort((int X, int Y) e) => port.Meets(e.X, e.Y)
             || (shiftRegister && Math.Abs(e.Y - port.T) <= 2 && e.X <= s.Box.L + port.W + 2);
         foreach (var (f, (a, dy)) in shape.Frames)
         {
@@ -4628,7 +4639,7 @@ internal static class DiagramLayout
     /// Shift Registers[] gives only the right register of a pair - a shift register at the same
     /// height on the other border.</summary>
     private static Port? PortOf(StructShape s, int x, int y) =>
-        s.Ports.FirstOrDefault(p => p.Old.Contains(x, y, 1))
+        s.Ports.FirstOrDefault(p => p.Old.Meets(x, y))
         ?? s.Ports.FirstOrDefault(p => p.ShiftRegister && Math.Abs(p.Old.T - y) <= 2);
 
     /// <summary>
@@ -5584,6 +5595,10 @@ internal static class DiagramLayout
         }
     }
 
+    /// <summary>The heights of terminals, constants, nodes and tunnels looked at once more for the
+    /// wires (<see cref="LayoutPolish"/>, 8z).</summary>
+    public static int Polish = 1;
+
     public static int StopRow = 1;
 
     /// <summary>The small node that feeds a While Loop's stop terminal and nothing else - the Or
@@ -6085,7 +6100,8 @@ internal static class DiagramLayout
     /// wires run on the rail and are left out, as are wires sharing a source (a fan-out meets at
     /// its source by design).
     /// </summary>
-    internal static int DataCrossings(DiagramModel model, LayoutPlan plan) => DataCrossingsAndWires(model, plan).Crossings;
+    internal static int DataCrossings(DiagramModel model, LayoutPlan plan, bool plannedPorts = false) =>
+        DataCrossingsAndWires(model, plan, plannedPorts).Crossings;
 
     /// <summary>At least this many crossings per top-level data wire, and at least
     /// <see cref="DenseMinCrossings"/>, and our plan is too dense to keep without asking NI.</summary>
@@ -6110,15 +6126,24 @@ internal static class DiagramLayout
     /// <summary>The top level's data wires, one per source and sink, as <see cref="DataCrossings"/> counts them.</summary>
     internal static int DataWires(DiagramModel model) => DataCrossingsAndWires(model, new LayoutPlan()).Wires;
 
-    private static (int Crossings, int Wires) DataCrossingsAndWires(DiagramModel model, LayoutPlan plan)
+    private static (int Crossings, int Wires) DataCrossingsAndWires(DiagramModel model, LayoutPlan plan, bool plannedPorts = false)
     {
         var d = model.Top;
         var nodes = d.Objects.Where(o => !o.IsText && !o.IsDecoration && !o.IsLoopTerminal).ToList();
         var g = Graph.Build(d, nodes);
+        var ports = new Dictionary<(int, int, int), int>();
+        foreach (var t in plan.Tunnels.Where(t => plannedPorts && t.ApplyPath == d.ApplyPath))
+            if (d.Objects.FirstOrDefault(o => o.Index == t.Index) is { } s && LayoutPolish.OldPort(s, t) is { } old)
+                foreach (var term in s.Terms.Where(x => old.Meets(x.Box.L, x.Box.T)))
+                    ports[(s.Index, term.Box.L, term.Box.T)] = t.Y;
         (double X, double Y) At(DObject o, Term? t, bool source)
         {
             var b = plan.Predicted.TryGetValue(o.Key, out var p) ? p : o.Box;
             double dx = b.L - o.Box.L, dy = b.T - o.Box.T;
+            // plannedPorts: a tunnel where the plan puts it, which the polish (8z) changes; without it a
+            // tunnel goes along with its structure, as this count was measured
+            if (o.IsStructure && t is { } port && ports.TryGetValue((o.Index, port.Box.L, port.Box.T), out var planned))
+                return (b.L + port.Box.L - o.Box.L + port.Box.W / 2.0, planned + port.Box.H / 2.0);
             return t is { } tt
                 ? (tt.Box.L + tt.Box.W / 2.0 + dx, tt.Box.T + tt.Box.H / 2.0 + dy)
                 : (source ? b.R : b.L, b.T + b.H / 2.0);

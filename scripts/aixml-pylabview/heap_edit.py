@@ -1108,10 +1108,29 @@ class DiagramEdit:
                             "straightRun": runs[0][2] - runs[0][1] if runs else 0})
         return out
 
+    def _needless(self, sig, text, texts):
+        """Why a label on this wire says nothing new, or None (the user's rule of 2026-12-22: a wire
+        label is short and only where it is needed): the control, constant or by-name row at an end
+        of the wire shows the same words, or another wire of the diagram carries them already."""
+        same = text.casefold()
+        for t in self.sig_terms(sig):
+            end = self._end_text(t)
+            kind, _, name = end.partition(":")
+            if kind.split(" ")[0] in ("Control", "Indicator", "Constant"):
+                shown = name
+            elif "By Name." in name or name.startswith("Event Data Node."):
+                shown = name.split(".", 1)[1]
+            else:
+                continue
+            if shown.strip().casefold() == same:
+                return "%s shows the same words at the end of the wire" % end
+        return "another wire of this diagram is labelled so" if same in texts else None
+
     def set_wire_labels(self, spec, dry_run=False):
         """`labels`: [{"from": {"uid", "terminal"}, "text"}] - an empty text removes the label.
         All of them are resolved before the first is written. A label that finds no free spot at
-        its wire is answered with `noRoom` and left out, unless `overlap` is set."""
+        its wire is answered with `noRoom` and left out, unless `overlap` is set; so is one that
+        repeats what the diagram shows there anyway (`needless`)."""
         import wire_labels
         plan, seen = [], {}
         by_source = {}
@@ -1142,6 +1161,12 @@ class DiagramEdit:
         first = top
         makers = {id(d): make for d, make in wire_labels.diagrams(self.bd, PARTS)}
         made, answers = {}, []
+        asked = {id(sig) for sig, _, _ in plan}
+        texts = {}      # diagram -> the labels it keeps, those of the wires not named here included
+        for s in self.signals():
+            have = wire_labels.text_of(s)
+            if have and id(s) not in asked:
+                texts.setdefault(id(self.parent[self.parent[s]]), set()).add(have.strip().casefold())
         # a wire that gets a new text gives up the spot of its old label first
         for sig, src, text in plan:
             diag = self.parent[self.parent[sig]]
@@ -1158,6 +1183,13 @@ class DiagramEdit:
                     sig.remove(lab)
                 answers.append(row)
                 continue
+            why = None if spec.get("overlap") else self._needless(sig, text, texts.setdefault(id(diag), set()))
+            if why:
+                row.update({"text": row["before"] or "", "asked": text, "needless": why})
+                if row["before"] is not None:
+                    dia.labels[sig.get("uid")] = dia.start[sig.get("uid")]
+                answers.append(row)
+                continue
             spot = dia.seat(sig.get("uid"), wire_labels.width(text))
             if spot is None:
                 raise Refusal("wireNotLocated", "%s: where this wire is drawn cannot be read from the file "
@@ -1170,6 +1202,7 @@ class DiagramEdit:
                     dia.labels[sig.get("uid")] = dia.start[sig.get("uid")]
                 answers.append(row)
                 continue
+            texts.setdefault(id(diag), set()).add(text.casefold())
             dia.labels[sig.get("uid")] = bounds
             row.update({"bounds": list(bounds), "onWire": on_wire, "room": room})
             if not dry_run:
@@ -1185,7 +1218,10 @@ class DiagramEdit:
         left = sum(1 for r in answers if "noRoom" in r)
         if left:
             out["noRoom"] = left
-        if all("noRoom" in r for r in answers):
+        needless = sum(1 for r in answers if "needless" in r)
+        if needless:
+            out["needless"] = needless
+        if all("noRoom" in r or "needless" in r for r in answers):
             out["unchanged"] = True
         return out
 

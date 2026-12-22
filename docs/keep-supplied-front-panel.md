@@ -266,6 +266,21 @@ learned to open the emptied `<EventNodeEvents elements="0" />`. It CLOSES the pr
 pylabview edit and opens it again afterwards (`projectReopened`, since 2026-10-02). User-event
 frames are not touched. `docs/cold-build-carwash-pc.md`.
 
+**A WIRED `NewVal` SURVIVES THE GRAFT** (fixed 2026-12-22). The Car Wash OO build lost the wire
+from an Event Data Node's `NewVal` into `Enqueue Car Wash Message.vi`: `execState` 0, "required
+input 'Car Position' is not wired", beside `wiringMatchesScaffold: true`. Deleting a duplicate drops
+the event registered on it, `NewVal` loses its type, its wire reads as broken - and the rewire
+helper's `BD.Remove Bad Wires` deleted it BEFORE the registration was written back. Now, when the
+scaffold wires an Event Data Node, the helper leaves the clean-up out (`Keep Broken Wires`) and
+`lvbd_remove_bad_wires` runs after the re-registration (`badWireCleanup` in the answer). Measured on
+a fixture (a `uint8` and a typedef cluster `NewVal`) and on the Car Wash scaffold itself: graft `ok`,
+nothing left to remove, both operating scenarios passed. A placeholder node plus
+`lvai_set_event_data_fields` is no longer needed.
+
+**`inputsLeftUnwired` names every node or subVI input the scaffold wires and the graft does not**,
+and fails `ok`. `wiringMatchesScaffold` compares only wires that end on a panel terminal, which is
+why it said true above.
+
 **TWO EVENT KINDS DO NOT SURVIVE A REBUILD: `Timeout` and anything but `Value Change`.** Both
 were found by a field user rebuilding a VI with a Web Browser control, and both cost a redesign
 there; written down so the next build plans for them instead of discovering them.

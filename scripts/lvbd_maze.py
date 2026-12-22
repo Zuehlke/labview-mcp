@@ -19,23 +19,31 @@ WIDE = 10       # px a route keeps off the border of a structure it starts or en
 WIRE_GAP = 6    # px between two wires running side by side
 LANE = 12       # px above or below an end where a wire may turn back
 FAR = 600       # px for the second try
+EDGE = 6        # px a run keeps off the inside of its frame's border: only a wire's own row goes up to it
+EDGES = (EDGE, 0, None)     # else up to the frame's limit, else, where nothing else is left, on the border itself
 REACH = 160     # px round both ends that the route may use
 
 E, S, W, N = 0, 1, 2, 3
 STEP = ((0, 1), (1, 0), (0, -1), (-1, 0))          # (dy, dx)
 
 
-def route(src, snk, boxes, own=(), tree=None, wide=(), lines=(), limit=None):
+def route(src, snk, boxes, own=(), tree=None, wide=(), lines=(), limit=None, cross=0, back=0, gap=None, most=None,
+          edges=EDGES, end=None):
     """The route within REACH of the ends, else within FAR: round a whole structure that stands
-    between them (a wire behind an event structure goes under it - the user's review, 2026-12-04)."""
-    for reach in (REACH, FAR):
-        pts = _route(src, snk, boxes, own, tree, wide, lines, reach, limit)
-        if pts:
-            return pts
+    between them (a wire behind an event structure goes under it - the user's review, 2026-12-04).
+    cross and back: px a crossing of one of lines, and a run to the left, are worth; 0 as before. most: a route that costs more is not looked for.
+    edges: px to keep off the inside of the frame's border, the first that has a route.
+    end: the y a wire comes down (or up) from to a sink INSIDE its node's box, just outside it; None
+    for the usual way in, from the left."""
+    for edge in edges if limit is not None else (None,):
+        for reach in (REACH, FAR):
+            pts = _route(src, snk, boxes, own, tree, wide, lines, reach, limit, cross, back, WIRE_GAP if gap is None else gap, most, edge, end)
+            if pts:
+                return pts
     return None
 
 
-def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
+def _route(src, snk, boxes, own, tree, wide, lines, reach, limit, cross=0, back=0, gap=WIRE_GAP, most=None, edge=None, end=None):
     """Points (y, x) from src to snk. boxes are (top, left, bottom, right) of the objects to keep
     off; own are those holding an end, which the route may touch but not cross."""
     (sy, sx), (ky, kx) = src, snk
@@ -55,6 +63,8 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
         elif t <= sy <= bb and l <= sx <= r + 2:
             ax = max(ax, r + MARGIN + 1)
             own_walls.append((t, l, bb, sx - 1))
+        elif end is not None and t <= ky <= bb and l <= kx <= r:
+            own_walls.append((t, l, bb, r))
         elif t <= ky <= bb and l - 2 <= kx <= r:
             bx = min(bx, l - MARGIN - 1)
             own_walls.append((t, kx + 1, bb, r))
@@ -63,7 +73,27 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
             own_walls.append((t - WIDE + 1, l - WIDE + 1, bb + WIDE - 1, r + WIDE - 1))
         elif r - l > 6:
             own_walls.append((t, l + 3, bb, r - 3))
-    a, b = (sy, ax), (ky, bx)
+    if edge is not None and limit is not None:
+        # off the inside of the border: a tunnel's wire goes straight out to there before it turns (the
+        # user's review, 2026-12-22: a wire came down 3 px beside an Event Structure's border)
+        T, L, B, R = limit[0] + edge, limit[1] + edge, limit[2] - edge, limit[3] - edge
+        if sx < L:
+            ax = max(ax, L + 1)
+        if kx > R:
+            bx = min(bx, R - 1)
+        big = 10 ** 6
+        for x0, x1, rows in ((-big, L, [y for y, x in (src, snk) if x <= L]), (R, big, [y for y, x in (src, snk) if x >= R])):
+            top = -big
+            for y in sorted(set(rows)):
+                if y - 1 > top:
+                    own_walls.append((top, x0, y - 1, x1))
+                top = y + 1
+            own_walls.append((top, x0, big, x1))
+        if T < min(sy, ky):
+            own_walls.append((-big, -big, T, big))
+        if B > max(sy, ky):
+            own_walls.append((B, -big, big, big))
+    a, b = (sy, ax), ((ky, bx) if end is None else (end, kx))
     if limit is not None:
         # the inside of the structure this diagram is a frame of: nothing is drawn past it
         T, L, B, R = limit
@@ -97,9 +127,9 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
             if max(p[0], q[0]) >= lo_y and min(p[0], q[0]) <= hi_y and max(p[1], q[1]) >= lo_x and min(p[1], q[1]) <= hi_x]
     for p, q in near:
         if p[0] == q[0]:
-            ys.update((p[0] - WIRE_GAP, p[0] + WIRE_GAP))
+            ys.update((p[0] - gap, p[0] + gap))
         else:
-            xs.update((p[1] - WIRE_GAP, p[1] + WIRE_GAP))
+            xs.update((p[1] - gap, p[1] + gap))
     # a branch of a tree starts on the tree: at a corner, or where a run passes the sink's row
     # or the column of its stub, and leaves it sideways
     seeds = {}
@@ -133,23 +163,55 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
             seeds[c] = [d for d in (E, S, W, N) if d not in along]
     xs = sorted({x for x in xs if lo_x <= x <= hi_x} | {a[1], b[1]} | {c[1] for c in seeds})
     ys = sorted({y for y in ys if lo_y <= y <= hi_y} | {a[0], b[0]} | {c[0] for c in seeds})
-    by_row = sorted(walls)
+
+    # what lies on one grid line is looked up once: 137 000 steps of the Car Wash main VI each went
+    # over every wall and wire (2026-12-22)
+    lying = [(p[0], min(p[1], q[1]), max(p[1], q[1])) for p, q in near if p[0] == q[0]]
+    standing = [(p[1], min(p[0], q[0]), max(p[0], q[0])) for p, q in near if p[1] == q[1]]
+    rows, cols = {}, {}
+
+    def on_row(y):
+        """(walls across the row, wires along it, wires that cross it), as x spans and columns"""
+        got = rows.get(y)
+        if got is None:
+            got = rows[y] = ([(l, r) for t, l, bb, r in walls if t < y + 1 and y - 1 < bb],
+                             [(lo, hi) for v, lo, hi in lying if abs(v - y) < gap],
+                             [v for v, lo, hi in standing if lo < y < hi])
+        return got
+
+    def on_col(x):
+        got = cols.get(x)
+        if got is None:
+            got = cols[x] = ([(t, bb) for t, l, bb, r in walls if l < x + 1 and x - 1 < r],
+                             [(lo, hi) for v, lo, hi in standing if abs(v - x) < gap],
+                             [v for v, lo, hi in lying if lo < x < hi])
+        return got
 
     def blocked(y1, x1, y2, x2, wires=True):
-        ly, hy, lx, hx = min(y1, y2), max(y1, y2), min(x1, x2), max(x1, x2)
-        if wires:
-            # not ALONG another wire; across it is fine
-            for p, q in near:
-                if ly == hy and p[0] == q[0] and abs(p[0] - ly) < WIRE_GAP and min(p[1], q[1]) < hx and lx < max(p[1], q[1]):
-                    return True
-                if lx == hx and p[1] == q[1] and abs(p[1] - lx) < WIRE_GAP and min(p[0], q[0]) < hy and ly < max(p[0], q[0]):
-                    return True
-        for t, l, bb, r in by_row:
-            if t < hy + (ly == hy) and ly - (ly == hy) < bb and l < hx + (lx == hx) and lx - (lx == hx) < r:
+        """not through a wall, not ALONG another wire; across one is fine"""
+        if y1 == y2 and x1 == x2:
+            return any(l < x1 + 1 and x1 - 1 < r for l, r in on_row(y1)[0])
+        if y1 == y2:
+            spans, beside, _ = on_row(y1)
+            lo, hi = (x1, x2) if x1 < x2 else (x2, x1)
+        else:
+            spans, beside, _ = on_col(x1)
+            lo, hi = (y1, y2) if y1 < y2 else (y2, y1)
+        for a0, a1 in spans:
+            if a0 < hi and lo < a1:
                 return True
+        if wires:
+            for a0, a1 in beside:
+                if a0 < hi and lo < a1:
+                    return True
         return False
 
-    if blocked(b[0], b[1], ky, kx - 1, False) or (tree is None and blocked(sy, sx + 1, a[0], a[1], False)):
+    def crossed(y1, x1, y2, x2):
+        """crossings of the step with the wires drawn; one on a grid line counts once"""
+        lo, hi = (min(x1, x2), max(x1, x2)) if y1 == y2 else (min(y1, y2), max(y1, y2))
+        return sum(1 for v in (on_row(y1) if y1 == y2 else on_col(x1))[2] if lo < v <= hi)
+
+    if (end is None and blocked(b[0], b[1], ky, kx - 1, False)) or (tree is None and blocked(sy, sx + 1, a[0], a[1], False)):
         return None
     goal = (ys.index(b[0]), xs.index(b[1]))
     best, came, heap = {}, {}, []
@@ -173,7 +235,7 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
         iy, ix, d = node
         first = d >= 4
         d %= 4
-        if (iy, ix) == goal and d != W and not (first and d != E):
+        if (iy, ix) == goal and (d != W and not (first and d != E) if end is None else d != (N if end < ky else S) and not first):
             pts = [(ky, kx), (ys[iy], xs[ix])]
             while node in came:
                 node = came[node]
@@ -190,16 +252,23 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit):
             key = (iy, ix, ny, nx) if (iy, ix) < (ny, nx) else (ny, nx, iy, ix)
             ok = free.get(key)
             if ok is None:
-                ok = free[key] = not blocked(ys[iy], xs[ix], ys[ny], xs[nx])
+                ok = not blocked(ys[iy], xs[ix], ys[ny], xs[nx])
+                if ok and cross:
+                    ok = 1 + cross * crossed(ys[iy], xs[ix], ys[ny], xs[nx])
+                free[key] = ok
             if not ok:
                 continue
             step = abs(ys[ny] - ys[iy]) + abs(xs[nx] - xs[ix])
-            ng = g + step + (BEND if nd != d or first else 0)
+            ng = g + step + (BEND if nd != d or first else 0) + (int(ok) - 1)
+            if back and nd == W and (d != W or first):
+                ng += back
             nxt = (ny, nx, nd)
             if ng < best.get(nxt, 1 << 30):
                 best[nxt] = ng
                 came[nxt] = node
                 h = abs(ys[ny] - b[0]) + abs(xs[nx] - b[1])
+                if most is not None and ng + h > most:
+                    continue
                 heapq.heappush(heap, (ng + h, ng, nxt))
     return None
 
@@ -240,13 +309,15 @@ def encode(pts):
     return "%02X08%s%s" % (n, dirs, lens)
 
 
-def route_tree(src, sinks, boxes, own=(), wide=(), lines=(), limit=None):
+def route_tree(src, sinks, boxes, own=(), wide=(), lines=(), limit=None, order=None, cross=0, back=0, most=None,
+               edges=EDGES, ends=None):
     """Segments ((y, x), (y, x)) of a tree from src to every sink, or None: the nearest sink
     first, each further one branching off what is drawn."""
-    order = sorted(sinks, key=lambda k: abs(k[0] - src[0]) + abs(k[1] - src[1]))
+    order = order or sorted(sinks, key=lambda k: abs(k[0] - src[0]) + abs(k[1] - src[1]))
     segs, leaves = [], set()
     for k in order:
-        pts = route(src, k, boxes, own, tree=(segs, leaves) if segs else None, wide=wide, lines=lines, limit=limit)
+        pts = route(src, k, boxes, own, tree=(segs, leaves) if segs else None, wide=wide, lines=lines, limit=limit,
+                    cross=cross, back=back, most=most, edges=edges, end=(ends or {}).get(k))
         if not pts or len(pts) < 2:
             return None
         segs += list(zip(pts, pts[1:]))

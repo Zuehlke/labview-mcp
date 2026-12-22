@@ -1,0 +1,206 @@
+using LabVIEWMcp.Infra;
+using LabVIEWMcp.Layout;
+using LabVIEWMcp.Tests.Support;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace LabVIEWMcp.Tests.Layout;
+
+/// <summary>
+/// Wires running back, crossings nobody needs, bends that could go (the user's review of the Car Wash
+/// main VI, 2026-12-22, docs/diagram-layout.md 8z): the heights of a finished plan searched for its
+/// wires (<see cref="LayoutPolish"/>), and the wires drawn again together (lvbd_refine.py).
+/// </summary>
+public sealed class RefineTests(ITestOutputHelper output)
+{
+    private static LayoutPlan Plan(DiagramModel model, int polish)
+    {
+        var was = DiagramLayout.Polish;
+        DiagramLayout.Polish = polish;
+        try { return DiagramLayout.Plan(model); }
+        finally { DiagramLayout.Polish = was; }
+    }
+
+    private static DiagramModel Load(string name) =>
+        DiagramModel.Parse(File.ReadAllLines(RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "layout", name)));
+
+    [Fact]
+    public async Task The_wires_of_a_diagram_are_drawn_again_together()
+    {
+        var bundle = PyLabview.Locate();
+        if (bundle is null) return;
+        var script = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Python", "test_refine.py");
+        var run = await PyLabview.RunAsync(bundle, script, [RepoTree.Root], 300, CancellationToken.None);
+        Assert.True(run.ExitCode == 0, run.StdErr + run.StdOut);
+        Assert.Contains("OK", run.StdErr);
+    }
+
+    /// <summary>Only heights change: every column, and the place and size of every structure, are the
+    /// plan's own; and the data wires cross no more than before.</summary>
+    [Theory]
+    [InlineData("atm-start-session-ours.txt")]
+    [InlineData("atm-verify-session-account-ours.txt")]
+    [InlineData("layoutcheck-main-2026-12-19.txt")]
+    [InlineData("cold10-atm-main-2026-12-19.txt")]
+    public void The_height_search_keeps_columns_and_structures(string fixture)
+    {
+        var model = Load(fixture);
+        var (plain, polished) = (Plan(model, 0), Plan(model, 1));
+        var structures = model.Diagrams.Values.SelectMany(d => d.Objects).Where(o => o.IsStructure).Select(o => o.Key).ToHashSet();
+        Assert.Equal(plain.Predicted.Keys.Order(), polished.Predicted.Keys.Order());
+        foreach (var (key, b) in plain.Predicted)
+        {
+            var now = polished.Predicted[key];
+            Assert.Equal((b.L, b.W, b.H), (now.L, now.W, now.H));
+            if (structures.Contains(key)) Assert.Equal(b, now);
+        }
+        var (before, after) = (DiagramLayout.DataCrossings(model, plain, true), DiagramLayout.DataCrossings(model, polished, true));
+        output.WriteLine($"{fixture}: {before} -> {after} crossings, {plain.Predicted.Count(p => polished.Predicted[p.Key] != p.Value)} objects moved");
+        Assert.True(after <= before, $"{before} data wires crossed, now {after}");
+    }
+
+    /// <summary>What the user marked in the laid-out Car Wash main VI: Start stood over Wash Options and
+    /// fed the input under it, and the class constant reached into the queue's row, so the queue went
+    /// down, back and up again beside itself. Fixture: that VI's dump, 2026-12-22.</summary>
+    [Fact]
+    public void References_follow_the_inputs_and_the_queue_runs_straight()
+    {
+        var model = Load("car-wash-oo-main-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        Box Ref(string name) => plan.Predicted[model.Top.Objects.Single(o => o.Class == "ControlReferenceConstant" && o.Terms[0].Name == name).Key];
+        var (first, second, slider) = (Ref("Wash Options"), Ref("Start"), Ref("Car Position Slider"));
+        Assert.True(first.B < second.T && second.B < slider.T, $"{first} / {second} / {slider}");
+        Assert.True(first.L == second.L && second.L == slider.L);
+        var array = model.Top.Objects.Single(o => o.Class == "BuildArray");
+        var input = array.Terms.Where(t => !t.Source).OrderBy(t => t.Box.T).First();
+        var pin = plan.Predicted[array.Key].T + input.Box.T - array.Box.T + input.Box.H / 2;
+        Assert.Equal(pin, first.T + first.H / 2);
+
+        // the queue: out of Obtain Queue, through its tunnel, no more than 1 px off the row
+        var wire = model.Top.Wires.Single(w => w.Ends.Contains((145, 585)));
+        var loop = model.Top.Objects.Where(o => o.IsStructure).OrderByDescending(o => o.Box.T).First();
+        var at = loop.Tunnels.ToList().FindIndex(t => wire.Ends.Contains((t.L, t.T)));
+        var tunnel = plan.Tunnels.Single(t => t.ApplyPath == model.Top.ApplyPath && t.Index == loop.Index && t.Tunnel == at
+                                              && !t.ShiftRegister && !t.Selector && !t.Dynamic);
+        // the row is the one of the node's own output: how high the loop came out is not the point
+        var (obtain, output) = model.Top.Objects.SelectMany(o => o.Terms.Select(t => (o, t)))
+            .Single(x => x.t.Source && x.o.Class == "Function" && x.t.Box.Meets(145, 585));
+        var row = plan.Predicted[obtain.Key].T + output.Box.T - obtain.Box.T + output.Box.H / 2;
+        Assert.InRange(tunnel.Y + 4 - row, -1, 1);
+        var constant = plan.Predicted[model.Top.Objects.Single(o => o.Class == "LabVIEWClassConstant").Key];
+        Assert.True(constant.B < row - 4, $"{constant} stands in the queue's row");
+    }
+
+    /// <summary>An Or 4 px over the loop's bottom, its error wire coming back under it, and an Or 14 px from
+    /// the right border, its output going back round to the stop terminal: both wires touched
+    /// the border (the user's review, 2026-12-22). The one loop gets taller, the other Or goes left.</summary>
+    [Fact]
+    public void A_wire_that_runs_back_has_room_between_its_node_and_the_border()
+    {
+        var model = Load("car-wash-oo-main-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var loops = model.Top.Objects.Where(o => o.Class == "WhileLoop").OrderBy(o => plan.Predicted[o.Key].T).ToList();
+        var (producer, consumer) = (loops[0], loops[1]);
+        List<Box> Nodes(DObject loop) => loop.Frames[0].Objects.Where(o => o.Class == "Function").Select(o => plan.Predicted[o.Key]).ToList();
+        var right = Nodes(producer).Max(b => b.R);
+        Assert.InRange(plan.Predicted[producer.Key].R - right, 20, 40);
+        var size = plan.Sizes.Single(s => s.DiagramId == consumer.DiagramId && s.Index == consumer.Index);
+        Assert.Equal(plan.Predicted[consumer.Key].H, size.Target.H);
+        Assert.InRange(plan.Predicted[consumer.Key].B - Nodes(consumer).Max(b => b.B), 20, 40);
+    }
+
+    /// <summary>A shift register 8 px under a 9 px tunnel: a wire that ends on it was taken for the
+    /// tunnel's, because its corner lies in the tunnel's box (the Car Wash main VI's class constant).</summary>
+    [Fact]
+    public void A_wire_end_belongs_to_the_port_whose_corner_it_is()
+    {
+        var tunnel = new Box(288, 562, 9, 9);
+        var register = new Box(288, 570, 16, 12);
+        Assert.True(register.Meets(288, 570));
+        Assert.False(tunnel.Meets(288, 570));
+        Assert.True(tunnel.Contains(288, 570, 1));      // what was asked before
+    }
+
+    /// <summary>NO WIRE ON ANOTHER (the user's rule of 2026-12-22), what the plan has to do for it: a terminal
+    /// does not stand in the row of a port's wire that passes it. The loop gets taller for that.</summary>
+    [Fact]
+    public void A_terminal_leaves_the_row_of_a_wire_that_passes_it()
+    {
+        var model = Load("sprinkler-main-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var loop = model.Top.Objects.Single(o => o.Class == "WhileLoop");
+        var array = plan.Predicted[loop.Frames[0].Objects.Single(o => o.IsControlTerminal && o.OwnName == "Zone Setup Array").Key];
+        var rows = plan.Tunnels.Where(t => t.ApplyPath == model.Top.ApplyPath && t.Index == loop.Index && t.ShiftRegister).Select(t => t.Y + 6).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, y => Assert.False(y > array.T - 6 && y < array.B + 6, $"row {y}, terminal {array.T}-{array.B}"));
+        Assert.True(array.B < plan.Predicted[loop.Key].B - 12);
+    }
+
+    /// <summary>Nor in the row of an input right behind it, where the two wires met.</summary>
+    [Fact]
+    public void A_terminal_leaves_the_row_of_an_input_right_behind_it()
+    {
+        var model = Load("decide-next-state-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var array = plan.Predicted[model.Top.Objects.Single(o => o.IsControlTerminal && o.OwnName == "Zone Setup Array").Key];
+        var node = model.Top.Objects.Single(o => o.Index == 13);
+        var box = plan.Predicted[node.Key];
+        Assert.InRange(box.L - array.R, 0, 20);
+        foreach (var t in node.Terms.Where(t => t.Box.L == node.Box.L))
+            Assert.True(Math.Abs(box.T + t.Box.T - node.Box.T + t.Box.H / 2 - (array.T + array.H / 2)) >= 4, $"{t.Box} beside {array}");
+    }
+
+    /// <summary>Two error ports on one border, a tunnel and a shift register: the register stands on both
+    /// borders, was put on the error rail for the right one alone and came down on the tunnel.</summary>
+    [Fact]
+    public void A_shift_register_does_not_stand_on_an_error_tunnel()
+    {
+        var model = Load("car-wash-indicators-test-2026-12-22.txt");
+        var loop = model.Top.Objects.Single(o => o.Class == "ForLoop");
+        foreach (var polish in new[] { 0, 1 })
+        {
+            var plan = Plan(model, polish);
+            var ports = plan.Tunnels.Where(t => t.ApplyPath == model.Top.ApplyPath && t.Index == loop.Index).ToList();
+            var register = ports.Single(t => t.ShiftRegister);
+            foreach (var t in ports.Where(t => !t.ShiftRegister))
+                Assert.True(t.Y + 9 <= register.Y || t.Y >= register.Y + 12, $"tunnel {t.Y}, register {register.Y}");
+        }
+    }
+
+    /// <summary>With the names beside their terminals the consumer's code needed less height, its error row came
+    /// up, and six ports over it stood on one spot.</summary>
+    [Fact]
+    public void The_ports_over_the_error_row_have_room_each()
+    {
+        var model = Load("car-wash-oo-names-beside-2026-12-22.txt");
+        foreach (var polish in new[] { 0, 1 })
+        {
+            var plan = Plan(model, polish);
+            foreach (var loop in model.Top.Objects.Where(o => o.Class == "WhileLoop"))
+            {
+                var ports = plan.Tunnels.Where(t => t.ApplyPath == model.Top.ApplyPath && t.Index == loop.Index).ToList();
+                var middle = plan.Predicted[loop.Key].L + 40;
+                // a shift register stands on both borders
+                foreach (var side in new[] { true, false })
+                {
+                    var rows = ports.Where(t => t.ShiftRegister || t.X < middle == side).Select(t => t.Y).Order().ToList();
+                    foreach (var (a, b) in rows.Zip(rows.Skip(1))) Assert.True(b - a >= 9, $"ports at {string.Join(", ", rows)}");
+                }
+            }
+        }
+    }
+
+    /// <summary>A name right of its indicator ends before the wires that go down to the node behind.</summary>
+    [Fact]
+    public void A_column_of_indicators_goes_left_of_the_wires_that_pass_its_names()
+    {
+        var model = Load("car-wash-oo-names-beside-2026-12-22.txt");
+        var (plain, plan) = (Plan(model, 0), Plan(model, 1));
+        var all = model.Diagrams.Values.SelectMany(d => d.Objects).Where(o => o.IsControlTerminal).ToList();
+        var column = new[] { "Car Wash Indicators", "Elapsed Time", "Wash Entry" }.Select(n => all.Single(o => o.OwnName == n)).ToList();
+        var left = Assert.Single(column.Select(o => plan.Predicted[o.Key].L).Distinct());
+        Assert.True(left < plain.Predicted[column[0].Key].L, "it stayed");
+        foreach (var o in column)
+            Assert.Contains(plan.Moves, m => m.DiagramId == o.DiagramId && m.Index == o.Index && m.X == left);
+    }
+}

@@ -20,14 +20,16 @@ public sealed class StraightenTests
     private static (int Steps, int Crossings) Measure(string name, int straighten)
     {
         var old = DiagramLayout.StraightenWires;
-        DiagramLayout.StraightenWires = straighten;
+        // this pass alone: the search after it (8z) starts elsewhere and ends elsewhere
+        var polish = DiagramLayout.Polish;
+        (DiagramLayout.StraightenWires, DiagramLayout.Polish) = (straighten, 0);
         try
         {
             var m = Load(name);
             var plan = DiagramLayout.Plan(m);
             return (DiagramLayout.WireSteps(m, plan).Count, DiagramLayout.DataCrossings(m, plan));
         }
-        finally { DiagramLayout.StraightenWires = old; }
+        finally { (DiagramLayout.StraightenWires, DiagramLayout.Polish) = (old, polish); }
     }
 
     [Theory]
