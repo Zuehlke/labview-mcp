@@ -39,19 +39,24 @@ internal sealed class BuildContractTools
         name. `ok` is false on any difference or on a named VI not yet built; a label twice on one
         pane is that VI's difference, and a qualified name two entries share is refused - name it
         by its path.
+        mode=callees (during a parallel build, no LabVIEW): `ready` once every VI that
+        `forBuilder`'s VIs call, directly or through other contract VIs, is REAL - no stub, pane
+        as promised. Waits up to 40 s by itself, else `notReady` names what is missing; call
+        again. The main-VI builder asks it after its scaffold and grafts on `ready`.
         """)]
     public async Task<string> CheckBuildContractAsync(
         [Description("Absolute path to the contract JSON (build-contract.json)")] string contractPath,
-        [Description("plan (default): check the contract, no LabVIEW. verify: compare built VIs with it")]
+        [Description("plan (default): check the contract, no LabVIEW. verify: compare built VIs with it. " +
+                     "callees: wait until what forBuilder's VIs call is real")]
         string mode = "plan",
         [Description("verify only: the VIs to compare, one per line, as contract paths or names. " +
                      "Empty: every contract VI that exists on disk")]
         string? vis = null,
         [Description("plan only: VI names or paths, one per line, whose Call skeleton to return")]
         string? callSkeletonsFor = null,
-        [Description("Local budget in seconds per exported VI (verify)")] int timeoutSeconds = 180,
-        [Description("plan only: a `builder` name of the contract. The answer is that builder's slice " +
-                     "(`slice`), which replaces reading build-contract.json")]
+        [Description("Local budget in seconds per exported VI (verify); callees: the wait, at most 40")] int timeoutSeconds = 180,
+        [Description("plan: a `builder` name of the contract. The answer is that builder's slice " +
+                     "(`slice`), which replaces reading build-contract.json. callees: the builder that waits")]
         string? forBuilder = null,
         CancellationToken ct = default)
     {
@@ -67,7 +72,8 @@ internal sealed class BuildContractTools
         {
             "plan" => Plan(doc, contractPath, callSkeletonsFor, forBuilder, contractText),
             "verify" => await VerifyAsync(doc, contractPath, vis, timeoutSeconds, ct),
-            _ => Json.Error("badArguments", $"mode \"{mode}\" is not plan or verify.", new { mode }),
+            "callees" => await CalleesAsync(doc, contractPath, forBuilder, timeoutSeconds, ct),
+            _ => Json.Error("badArguments", $"mode \"{mode}\" is not plan, verify or callees.", new { mode }),
         };
     }
 
@@ -462,52 +468,15 @@ internal sealed class BuildContractTools
 
         foreach (var vi in selected)
         {
-            var entry = new JsonObject { ["vi"] = vi.Path };
-            if (!File.Exists(vi.FullPath))
+            var entry = await CompareAsync(vi, timeoutSeconds, ct);
+            switch (entry["status"]!.GetValue<string>())
             {
                 // Without a list, an unbuilt VI is the next wave's - listed, not a failure.
-                entry["status"] = "notBuilt";
-                if (named.Count > 0) notBuilt++;
-                results.Add(entry);
-                continue;
-            }
-
-            // A supplied panel and a VI the contract describes no terminals for: existence is all.
-            if (vi.Kind == BuildContract.KindSupplied || !vi.Terminals.Any())
-            {
-                entry["status"] = "exists";
-                notCompared++;
-                results.Add(entry);
-                continue;
-            }
-
-            InspectTools.TerminalRead read;
-            try { read = await InspectTools.ReadTerminalsAsync(vi.FullPath, false, timeoutSeconds, ct); }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                read = InspectTools.TerminalRead.Failed(e.Message);
-            }
-
-            if (read.Parsed is not { } parsed)
-            {
-                entry["status"] = "unreadable";
-                entry["error"] = ErrorNode(read.Error);
-                unreadable++;
-                results.Add(entry);
-                continue;
-            }
-
-            var differences = BuildContract.Compare(vi, parsed.PaneInputs, parsed.PaneOutputs);
-            if (differences.Count == 0)
-            {
-                entry["status"] = "match";
-                matched++;
-            }
-            else
-            {
-                entry["status"] = "differs";
-                entry["differences"] = new JsonArray([.. differences.Select(d => (JsonNode)JsonValue.Create(d)!)]);
-                differing++;
+                case "notBuilt": if (named.Count > 0) notBuilt++; break;
+                case "exists": notCompared++; break;
+                case "unreadable": unreadable++; break;
+                case "match": matched++; break;
+                default: differing++; break;
             }
             results.Add(entry);
         }
@@ -528,6 +497,123 @@ internal sealed class BuildContractTools
             answer["note"] = "Fix the VI, or - if the contract was wrong - change the contract and tell every builder " +
                              "whose VIs call this one. Do not build the next wave against a differing VI.";
         return AixmlBackend.Named(Json.Document(answer), choice);
+    }
+
+    /// <summary>One built VI against its contract entry: `status` and what goes with it.</summary>
+    private static async Task<JsonObject> CompareAsync(BuildContract.Vi vi, int timeoutSeconds, CancellationToken ct)
+    {
+        var entry = new JsonObject { ["vi"] = vi.Path };
+        if (!File.Exists(vi.FullPath))
+        {
+            entry["status"] = "notBuilt";
+            return entry;
+        }
+
+        // A supplied panel and a VI the contract describes no terminals for: existence is all.
+        if (vi.Kind == BuildContract.KindSupplied || !vi.Terminals.Any())
+        {
+            entry["status"] = "exists";
+            return entry;
+        }
+
+        InspectTools.TerminalRead read;
+        try { read = await InspectTools.ReadTerminalsAsync(vi.FullPath, false, timeoutSeconds, ct); }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            read = InspectTools.TerminalRead.Failed(e.Message);
+        }
+
+        if (read.Parsed is not { } parsed)
+        {
+            entry["status"] = "unreadable";
+            entry["error"] = ErrorNode(read.Error);
+            return entry;
+        }
+
+        var differences = BuildContract.Compare(vi, parsed.PaneInputs, parsed.PaneOutputs);
+        entry["status"] = differences.Count == 0 ? "match" : "differs";
+        if (differences.Count > 0)
+            entry["differences"] = new JsonArray([.. differences.Select(d => (JsonNode)JsonValue.Create(d)!)]);
+        return entry;
+    }
+
+    // ------------------------------------------------------------------ callees
+
+    /// <summary>
+    /// The longest one call waits: below the 50 s after which <c>LateCalls</c> answers
+    /// `stillRunning`, with room for the last comparison.
+    /// </summary>
+    internal const int LongestCalleeWaitSeconds = 40;
+
+    /// <summary>
+    /// Whether every VI a builder's VIs reach is REAL - no stub, readable, its pane as promised - and
+    /// the wait for it. It lets the main-VI builder graft as soon as its callees are there instead of
+    /// after the last agent's report: 35 s of ATM run 28 (docs/build-contract.md §8b). Reads files
+    /// only, so it is no call into LabVIEW and holds nobody up (<see cref="ParallelCalls.NotCounted"/>).
+    /// </summary>
+    private static async Task<string> CalleesAsync(BuildContract.Document doc, string contractPath, string? forBuilder,
+                                                   int timeoutSeconds, CancellationToken ct)
+    {
+        var builder = forBuilder?.Trim();
+        if (string.IsNullOrEmpty(builder))
+            return Json.Error("badArguments", "mode=callees needs forBuilder: the builder whose VIs' callees are asked for.",
+                new { contractPath });
+        if (!doc.Vis.Any(v => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase)))
+            return Json.Error("noSuchBuilder", $"No VI of this contract has the builder \"{builder}\".", new { contractPath });
+
+        var callees = BuildContract.CalleesOf(doc, builder);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var until = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 0, LongestCalleeWaitSeconds));
+        // a VI is read again only when its file changed: a poll costs a look at the files
+        var seen = new Dictionary<int, (DateTime Written, JsonObject Entry)>();
+        List<JsonObject> open;
+        while (true)
+        {
+            open = [];
+            foreach (var vi in callees)
+            {
+                if (!File.Exists(vi.FullPath) || BuildContract.IsStubFile(vi.FullPath))
+                {
+                    open.Add(new JsonObject
+                    {
+                        ["vi"] = vi.Path,
+                        ["builder"] = vi.Builder,
+                        ["status"] = File.Exists(vi.FullPath) ? "stub" : "notBuilt",
+                    });
+                    continue;
+                }
+                var written = File.GetLastWriteTimeUtc(vi.FullPath);
+                if (!seen.TryGetValue(vi.Index, out var last) || last.Written != written)
+                    seen[vi.Index] = last = (written, await CompareAsync(vi, LongestCalleeWaitSeconds, ct));
+                if (last.Entry["status"]!.GetValue<string>() is "match" or "exists") continue;
+                var entry = last.Entry.DeepClone().AsObject();
+                entry["builder"] = vi.Builder;
+                open.Add(entry);
+                // read in the middle of its builder's write: look again next time
+                if (entry["status"]!.GetValue<string>() == "unreadable") seen.Remove(vi.Index);
+            }
+            if (open.Count == 0 || clock.Elapsed >= until) break;
+            var left = until - clock.Elapsed;
+            await Task.Delay(left < TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1), ct);
+        }
+
+        var ready = open.Count == 0;
+        return Json.Document(new JsonObject
+        {
+            ["ok"] = true,
+            ["mode"] = "callees",
+            ["ready"] = ready,
+            ["builder"] = builder,
+            ["callees"] = callees.Count,
+            ["real"] = callees.Count - open.Count,
+            ["waitedMs"] = clock.ElapsedMilliseconds,
+            ["notReady"] = new JsonArray([.. open.Select(e => (JsonNode)e)]),
+            ["note"] = ready
+                ? "Every VI yours reach is real and has the contract's pane: go on (graft, run). Its builder may still " +
+                  "be testing it; one it writes again keeps its link."
+                : "Not yet: do not graft and do not run. Call again with the same arguments - each call waits by " +
+                  "itself, so no sleep. When `notReady` is the same after 5 calls, or says `differs`, report it.",
+        });
     }
 
     /// <summary>An export's error answer as JSON when it is JSON, else as its text.</summary>

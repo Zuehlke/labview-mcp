@@ -88,6 +88,111 @@ public sealed class ContractVerifyTests : IDisposable
         Assert.Equal(1, Res.Int(verify, "notBuilt"));
     }
 
+    private static string Pane(string y = "") => $$"""
+        "inputs":  [ { "name": "error in", "type": "{{Err}}", "conIdx": 11, "connection": "required" } ],
+        "outputs": [ {{y}} { "name": "error out", "type": "{{Err}}", "conIdx": 15, "connection": "recommended" } ]
+        """;
+
+    /// <summary>main calls Mid, Mid calls Leaf; Other is called by nobody of main's.</summary>
+    private async Task<string> ChainContractAsync(string leafExtra = "")
+    {
+        var contract = Path.Combine(_dir, "build-contract.json");
+        await File.WriteAllTextAsync(contract, $$"""
+            { "root": "{{Root}}", "panePattern": 4833, "vis": [
+              { "path": "Leaf\\Leaf.vi", "builder": "leaf", {{Pane(leafExtra)}} },
+              { "path": "Mid\\Mid.vi", "builder": "mid", "calls": ["Leaf.vi"], {{Pane()}} },
+              { "path": "Other\\Other.vi", "builder": "other", {{Pane()}} },
+              { "path": "Main\\Helper.vi", "builder": "main", {{Pane()}} },
+              { "path": "Main\\Main.vi", "builder": "main", "calls": ["Mid.vi", "Helper.vi"], {{Pane()}} } ] }
+            """);
+        return contract;
+    }
+
+    /// <summary>What a builder's lvai_generate_vi leaves: the same pane without the stub's mark.</summary>
+    private static void MakeReal(string viPath)
+    {
+        var bytes = File.ReadAllBytes(viPath);
+        var at = bytes.AsSpan().IndexOf("Contract stub of "u8);
+        Assert.True(at >= 0, viPath);
+        "Built version of "u8.CopyTo(bytes.AsSpan(at));
+        File.WriteAllBytes(viPath, bytes);
+    }
+
+    [Fact]
+    public async Task Callees_are_ready_once_what_they_call_is_real_too()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var contract = await ChainContractAsync();
+        var tools = new BuildContractTools();
+        Task<string> Ask() => tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "main");
+
+        var nothing = await Ask();
+        Assert.False(Res.Bool(nothing, "ready"), nothing);
+        Assert.All(Res.Arr(nothing, "notReady"), e => Assert.Equal("notBuilt", e!["status"]!.GetValue<string>()));
+
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        MakeReal(Path.Combine(_dir, "Mid", "Mid.vi"));
+        var leafMissing = await Ask();
+        Assert.False(Res.Bool(leafMissing, "ready"), leafMissing);
+        var only = Assert.Single(Res.Arr(leafMissing, "notReady"));
+        Assert.Equal("stub", only!["status"]!.GetValue<string>());
+        Assert.Equal("leaf", only["builder"]!.GetValue<string>());
+
+        // Other.vi is not built and main's own Helper.vi is still a stub: neither holds main up
+        MakeReal(Path.Combine(_dir, "Leaf", "Leaf.vi"));
+        var ready = await Ask();
+        Assert.True(Res.Bool(ready, "ready"), ready);
+        Assert.Equal(2, Res.Int(ready, "real"));
+    }
+
+    [Fact]
+    public async Task Callees_waits_for_a_stub_to_be_replaced()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var contract = await ChainContractAsync();
+        var tools = new BuildContractTools();
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        MakeReal(Path.Combine(_dir, "Mid", "Mid.vi"));
+
+        var waiting = tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 30, forBuilder: "main");
+        await Task.Delay(1500);
+        Assert.False(waiting.IsCompleted);
+        MakeReal(Path.Combine(_dir, "Leaf", "Leaf.vi"));
+        var ready = await waiting;
+        Assert.True(Res.Bool(ready, "ready"), ready);
+        Assert.InRange(Res.Int(ready, "waitedMs"), 1400, 29000);
+    }
+
+    [Fact]
+    public async Task A_real_callee_with_another_pane_is_not_ready()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        var contract = await ChainContractAsync();
+        var tools = new BuildContractTools();
+        Assert.True(Res.Bool(await tools.GenerateContractStubsAsync(contract), "ok"));
+        MakeReal(Path.Combine(_dir, "Mid", "Mid.vi"));
+        MakeReal(Path.Combine(_dir, "Leaf", "Leaf.vi"));
+
+        await ChainContractAsync("""{ "name": "y", "type": "double", "conIdx": 4, "connection": "recommended" },""");
+        var answer = await tools.CheckBuildContractAsync(contract, "callees", timeoutSeconds: 0, forBuilder: "main");
+        Assert.False(Res.Bool(answer, "ready"), answer);
+        Assert.Equal("differs", Assert.Single(Res.Arr(answer, "notReady"))!["status"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(null, "badArguments")]
+    [InlineData("nobody", "noSuchBuilder")]
+    public async Task Callees_needs_a_builder_of_the_contract(string? builder, string kind)
+    {
+        var contract = await ChainContractAsync();
+        Assert.Contains(kind, await new BuildContractTools().CheckBuildContractAsync(contract, "callees", forBuilder: builder));
+    }
+
+    /// <summary>A wait that counted as a call into LabVIEW would hold up the very graft it is for.</summary>
+    [Fact]
+    public void Waiting_for_callees_never_holds_the_project_lock() =>
+        Assert.Contains("lvai_check_build_contract", ParallelCalls.NotCounted);
+
     /// <summary>
     /// Issue #221 through a real export: a stub whose `Pump in` carries Pump.lvclass matches a
     /// contract promising Pump.lvclass and differs from one promising Motor.lvclass - both are

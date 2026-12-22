@@ -177,7 +177,8 @@ wave.
    terminal, not `new`) is built first, and its callers wait for it as in the waves below.
 3. **At the same time, spawn the main-VI builder** to author its scaffold against the contract.
    It writes AIXML and plans the graft, and generates against its callees' stubs at once (or,
-   for a callee without one, once it exists).
+   for a callee without one, once it exists). It grafts BY ITSELF once
+   `lvai_check_build_contract mode=callees` answers `ready` (§8b); no message starts it.
 4. **After each wave:**
    1. Read the `mode=verify` result in each builder's report; run it yourself only where a report
       has none.
@@ -222,7 +223,7 @@ The finding is from run 8 and was lost twice (runs 16 and 24), because this sect
 the tools' notes said "spawn every builder at once" until 2026-12-21.
 
 **The prompts are FILES in the build folder**, written while the class agent works: `prompts\<builder>.md`
-per agent, `prompts\graft-now.md` for the main builder's second phase, `prompts\drive.json` with the
+per agent, with the main builder's graft in its one prompt (§8b), `prompts\drive.json` with the
 `lvai_running_vi` steps. A spawn says only `Read <path> and follow it.` In run 24 writing six prompts
 into the spawn message took about 24 s with no agent running, and a repeated build searched
 transcripts for them (0.6 to 4 min).
@@ -419,6 +420,47 @@ close sent at 9.2 s at 10.9 s. None was refused. In a whole build (ATM run 27,
 **What it does not do.** The server cannot tell two callers apart, so it no longer stops an agent that opens
 a project in the middle of a build, once a gap between the calls comes. That was the window's side effect,
 not a reliable one; the rule is in the agents' instructions.
+
+### 8b. The graft starts when the callees are real, not after the last report (2026-12-22)
+
+**Symptom.** ATM run 28: the scaffold was ready at 10:06:50 and the last callee had been written at 10:06:33,
+but the graft started at 10:07:25. The main builder had stopped with "SCAFFOLD READY", and the orchestrator
+sent GRAFT NOW only after `store` and `session` had tested and reported. In run 27 the main builder was the
+last one, and nothing was lost.
+
+**Why it had been so.** The rule "after the last report" is older than the lock (§8a): a graft beside another
+agent's call was refused or did harm. Since the lock the graft runs alone by itself.
+
+**Now** the main builder asks `lvai_check_build_contract mode=callees forBuilder=<its name>` after its
+scaffold and grafts on `ready: true`, in one go and with one report:
+- `ready` = every contract VI that the builder's VIs reach through `calls`, through other VIs too, exists, is
+  no stub and has the promised pane. The builder's own VIs and VIs nobody of its calls do not count;
+- a call waits up to 40 s inside the server and looks at the files once a second. It reads no LabVIEW and is
+  no call into it, so it never holds up the project lock;
+- `notReady` names each open VI with its builder and `stub`, `notBuilt`, `unreadable` or `differs`.
+
+**What it does not say.** `ready` is about the pane, not the behaviour: a callee's builder may still find a
+fault and write it again. The caller keeps its link then (§9). While the main builder's project is open that
+write is refused (`staleInMemory`, nothing written), so the builder closes the project right after its checks,
+and the agents' rule for `staleInMemory` is now to wait 30 s and call again, twice at most.
+A callee that is in no contract (a helper the main builder adds) is its own and exists anyway; what the
+helper calls must be in the main VI's `calls`, or `ready` does not wait for it.
+
+**Measured live** (one server, LabVIEW 2026, a panel, a scaffold and one callee), not yet in a whole build:
+
+| step | result |
+|---|---|
+| `callees`, callee a stub, 2 s allowed | `ready: false`, `stub`, after 2.0 s |
+| `callees` waiting while the callee is generated | `ready: true` after 1.3 s, 0.9 s BEFORE that generate ended |
+| graft sent together with a run of the callee | both `ok`, 6.7 s, `execState 1` |
+| the callee written again, the main builder's project still open | `staleInMemory`, nothing written |
+| the project closed, the callee written again | `ok`; the grafted VI is executable and answers with the NEW callee |
+
+`ready` can come before the generating call has ended, because the VI is composed before its layout and
+checks. The graft then waits for that call through the lock.
+
+**A prompt copied from ATM run 28 or older** still says "two phases, STOP, wait for GRAFT NOW", and an agent
+follows it. Write the graft into the one prompt: scaffold, `mode=callees`, graft, bind, checks, close, report.
 
 ## 9. Measured: a contract stub in place of a callee (2026-12-07)
 

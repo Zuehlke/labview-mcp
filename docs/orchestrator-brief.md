@@ -33,7 +33,7 @@ Parallel agents share ONE LabVIEW, and a project close SAVES LabVIEW's copy over
 Agents generate files; you alone open and close projects, swap subVIs (`lvai_swap_subvis`) and
 list VIs in a project (`lvai_add_vis_to_project`). A project change and a graft run
 alone: the server makes them wait for running calls, and later calls for them. Close with
-`projectPath`. Send GRAFT NOW after the last report.
+`projectPath`. The main builder grafts by itself once `mode=callees` says `ready`.
 Restart LabVIEW between two builds of one application: `lvai_ensure_labview restart: "ifNeeded"`.
 
 ## A multi-VI application starts with a build contract

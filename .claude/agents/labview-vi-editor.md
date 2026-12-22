@@ -1157,7 +1157,8 @@ pane, layout and checks.
 
 **`errorKind: staleInMemory`**: LabVIEW holds the VI you are regenerating, and nothing was written.
 Where you may close projects, close it with `lvai_close_active_project` and call again; when other
-agents share the LabVIEW, stop and report the path to the orchestrator.
+agents share the LabVIEW, the main builder's graft may hold it for about half a minute: do other work or
+wait 30 s and call again, twice at most, then stop and report the path to the orchestrator.
 
 **SUBDIAGRAM LABELS SURVIVE AN EDIT - keep them in the AIXML.** A structure's Subdiagram Label is
 `label="…"` on its `<Structure>` (While, For, In Place), `<CaseFrame>` (Case, Event) or `<Diagram>`

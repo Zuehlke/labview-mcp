@@ -46,6 +46,8 @@ SPAWN ONE AGENT PER MESSAGE, one of each type first, whatever the client says ab
 in one message none reads another's prompt cache (0 of 7 against 4 of 7, +0.35 M cache write).
 Prompts are files (`prompts\<builder>.md`) written while the class agent works; a clean report
 gets no turn of its own. `docs/build-contract.md` §5a. A caller's run waits for real callees.
+THE MAIN BUILDER GRAFTS BY ITSELF when `lvai_check_build_contract mode=callees` answers `ready` (its
+callees real, waited for in the server), not after the last report (35 s of ATM run 28); §8b.
 A terminal's `ctl` makes its stub BOUND: create the typedefs before the stubs (§9a). A CLASS
 MEMBER is stubbed as the member and listed in its class: create the classes
 before the stubs too, with no project open (§9f). So is a member of an EXISTING library, or of a
