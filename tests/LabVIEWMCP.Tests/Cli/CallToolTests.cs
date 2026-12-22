@@ -130,20 +130,46 @@ public sealed class CallToolTests : IDisposable
     }
 
     [Fact]
-    public async Task A_project_change_is_refused_beside_another_call_and_for_a_while_after_it()
+    public async Task A_project_change_waits_for_another_process_and_goes_as_soon_as_it_ends()
     {
         string[] close = ["--call", "lvai_close_active_project"];
-        using (Running("lvai_generate_vi"))
+        var before = ParallelCalls.MaxWait;
+        try
         {
-            var now = await RunAsync(close);
-            Assert.Equal(2, now.Code);
-            Assert.Equal("projectChangeWhileParallel", (string?)now.Json["errorKind"]);
-            Assert.Contains("lvai_generate_vi", (string?)now.Json["error"]);
+            using (Running("lvai_generate_vi"))
+            {
+                ParallelCalls.MaxWait = TimeSpan.FromMilliseconds(200);
+                var now = await RunAsync(close);
+                Assert.Equal(2, now.Code);
+                Assert.Equal("projectChangeWhileParallel", (string?)now.Json["errorKind"]);
+                Assert.Contains("lvai_generate_vi", (string?)now.Json["error"]);
+            }
+            // the other call has ended: nothing is timed
+            var after = await RunAsync(close);
+            Assert.NotEqual("projectChangeWhileParallel", (string?)after.Json["errorKind"]);
         }
-        // the other call has ended, but its agent may be between two calls
-        var after = await RunAsync(close);
-        Assert.Equal(2, after.Code);
-        Assert.Contains("overlapped", (string?)after.Json["error"]);
+        finally { ParallelCalls.MaxWait = before; }
+    }
+
+    [Fact]
+    public async Task A_call_waits_for_the_project_change_of_another_process()
+    {
+        var before = ParallelCalls.MaxWait;
+        Directory.CreateDirectory(Path.Combine(folder, "state"));
+        try
+        {
+            ParallelCalls.MaxWait = TimeSpan.FromMilliseconds(200);
+            string[] describe = ["--call", "lvai_describe_vi", "--args", ArgsFile("""{"viPath": "C:\\none\\A.vi"}""")];
+            using (new FileStream(Path.Combine(folder, "state", "project-change.turn"), FileMode.OpenOrCreate,
+                                  FileAccess.ReadWrite, FileShare.None))
+            {
+                var now = await RunAsync(describe);
+                Assert.Equal("projectChangeWhileParallel", (string?)now.Json["errorKind"]);
+                Assert.Contains("another process", (string?)now.Json["error"]);
+            }
+            Assert.NotEqual("projectChangeWhileParallel", (string?)(await RunAsync(describe)).Json["errorKind"]);
+        }
+        finally { ParallelCalls.MaxWait = before; }
     }
 
     [Fact]

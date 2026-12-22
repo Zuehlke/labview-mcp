@@ -777,6 +777,24 @@ internal static class BuildContract
         return ResolveDecoded(doc, byQualified, raw);
     }
 
+    /// <summary>
+    /// Every contract VI that <paramref name="builder"/>'s VIs reach through `calls`, through other
+    /// VIs too, without the builder's own. A call that names no entry (a palette VI) or several is
+    /// left out: `plan` reports it.
+    /// </summary>
+    internal static List<Vi> CalleesOf(Document doc, string builder)
+    {
+        var byQualified = QualifiedIndex(doc);
+        bool Own(Vi v) => string.Equals(v.Builder, builder, StringComparison.OrdinalIgnoreCase);
+        var found = new Dictionary<int, Vi>();
+        var open = new Queue<Vi>(doc.Vis.Where(Own));
+        while (open.TryDequeue(out var caller))
+            foreach (var call in caller.Calls)
+                if (Resolve(doc, byQualified, call) is { Count: 1 } hit && found.TryAdd(hit[0].Index, hit[0]))
+                    open.Enqueue(hit[0]);
+        return [.. found.Values.Where(v => !Own(v)).OrderBy(v => v.Index)];
+    }
+
     /// <summary>The entries whose path is <paramref name="path"/>, relative to the contract or absolute.</summary>
     private static List<Vi> ByPath(Document doc, string path)
     {

@@ -172,14 +172,16 @@ wave.
    3. Run `lvai_check_build_contract mode=plan` until `ok`.
 2. **Write the stubs** with `lvai_generate_contract_stubs` (no LabVIEW, since 2026-12-07, §9):
    every VI another contract VI calls gets a stub with its pane at its path. Then **spawn every
-   builder at once** with the contract path and its `builder` name; each starts with
-   `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
+   builder, waiting for none, but ONE PER MESSAGE** (§5a) with the contract path and its
+   `builder` name; each starts with `mode=plan forBuilder=<name>`. A VI the tool `skipped` (library or class member, class-typed
    terminal, not `new`) is built first, and its callers wait for it as in the waves below.
 3. **At the same time, spawn the main-VI builder** to author its scaffold against the contract.
    It writes AIXML and plans the graft, and generates against its callees' stubs at once (or,
-   for a callee without one, once it exists).
+   for a callee without one, once it exists). It grafts BY ITSELF once
+   `lvai_check_build_contract mode=callees` answers `ready` (§8b); no message starts it.
 4. **After each wave:**
-   1. Run `mode=verify` with that wave's VIs.
+   1. Read the `mode=verify` result in each builder's report; run it yourself only where a report
+      has none.
    2. If a VI differs, fix the VI, or change the contract and tell every builder whose VIs call
       it.
    3. Never build the next wave against a VI that differs.
@@ -196,6 +198,41 @@ wave.
    reports GENERATED, NOT RUN, the orchestrator runs with `lvai_run_caraya_tests` after the
    subject's builder ends and `mode=verify` matched. Until then the test agent waited for the
    built VI.
+
+### 5a. How the agents are spawned, and what the orchestrator does not do (2026-12-21)
+
+**One agent per message, one of each type first** (e.g. main VI, tests-store, then the other
+builders and test agents), even where the client's own instructions ask for parallel agents in one
+message. The first agent of a type writes the prompt prefix (tools and agent definition) into the
+cache, and the later ones read it. Agents spawned in ONE message start together and each write it
+again:
+
+| ATM run | spawn | agents that read the prefix | cache write, all agents |
+|---|---|---|---|
+| 16 | one message | - | 1.15 M |
+| 17 | one per message | - | 0.77 M |
+| 22 | one per message | 4 of 7 | 0.71 M |
+| 23 | one per message | 4 of 7 | 0.75 M |
+| 24 | one message | **0 of 7** | **1.09 M** |
+
+Run 16 gained no time from one message; run 24 was faster than run 23, but it also changed the model,
+and its spawn message held every agent back until it was written. The shortest gap seen to hit was about 10 s between two agents
+of one type; a shorter one is not measured, which is why the types alternate at the start. Check it
+with `cache_read_input_tokens` of each agent's first request.
+The finding is from run 8 and was lost twice (runs 16 and 24), because this section, the brief and
+the tools' notes said "spawn every builder at once" until 2026-12-21.
+
+**The prompts are FILES in the build folder**, written while the class agent works: `prompts\<builder>.md`
+per agent, with the main builder's graft in its one prompt (§8b), `prompts\drive.json` with the
+`lvai_running_vi` steps. A spawn says only `Read <path> and follow it.` In run 24 writing six prompts
+into the spawn message took about 24 s with no agent running, and a repeated build searched
+transcripts for them (0.6 to 4 min).
+
+**An agent's end is worth a turn only if something follows from it.** The builder runs `mode=verify`
+on its own VIs and reports the result. A clean report needs no confirming text, no time stamp and no
+second verify: the final `mode=verify` over all VIs covers it. In run 24 ten of the orchestrator's 27
+requests only wrote a line to `TIMING.md` and said so. Start and end times are in the transcripts
+(`scripts/token-economy/build_profile.py`).
 
 ## 6. Measured: the second ATM cold build, 2026-11-01
 
@@ -336,7 +373,7 @@ itself not counted - is asked before such a close:
   main-VI agent waits and calls it again, which in that build would have passed at 19:43, a minute
   after the last other agent finished.
 An agent working alone is unaffected: its own call is not counted. Replayed from the transcripts in
-`ParallelCallsTests.The_internal_close_of_place_handler_in_the_cold_ATM_build_is_refused`.
+`ParallelCallsTests.The_strip_of_place_handler_in_the_cold_ATM_build_is_put_off`.
 
 **Not changed:** the many other tools that close a project internally (class tools, test
 generators, `lvai_wire_dynamic_events`, ...) - they are run by one agent at a time or by the
@@ -347,8 +384,83 @@ the user remembers only that it was LabVIEW's and that Discard ended it.
 status reads, the knowledge tools, `lvai_check_aixml`, `lvai_check_build_contract` and, since
 2026-11-22, `lvai_audit_files`. In the ATM build of that day the orchestrator ran the closing
 `lvai_audit_files` beside `lvai_exec_state` with no agent left running, and its own project close
-was refused for the full 60 s window. Replayed in
-`ParallelCallsTests.The_offline_audit_beside_an_exec_state_does_not_block_the_close`.
+was refused for the full 60 s window.
+
+### 8a. The timed window became a lock (2026-12-22)
+
+**Symptom.** ATM runs 25 and 26: the main builder got GRAFT NOW after the last report, was refused, and
+slept about 30 s with no other agent left. The user asked for a lock that holds exactly as long as it
+must.
+
+**What the window was worth.** The guard refused while calls ran AND for 60 s after two calls had
+overlapped, as a sign of agents thinking between two calls. Counted over the stored transcripts of this
+repository: 68 refusals, 61 from the window and 7 from a call really running. The crash of 2026-11-11 it
+was built on had another cause (`docs/labview-crash-signatures.md`, corrected 2026-12-07, but the guard kept
+the old reason), and the modal dialog above came while calls ran side by side. It was too weak as well: it
+looked once, at the start, so a call that ARRIVED during a graft ran beside it.
+
+**Now** (`ParallelCalls.EnterAsync`):
+- a project open, a project close and a graft run ALONE. They wait until the running calls have ended and
+  go at once; while they only wait they hold nobody up;
+- a call that arrives while one of them runs waits until it is over. Status and knowledge calls,
+  `lvai_job_status` and `lvai_ensure_labview` never wait - the last is the way out when a change hangs;
+- a change from INSIDE a tool (an open through `projectPath`, the listing of a message class) takes the same
+  lock for that moment (`AloneFromInsideAsync`). Several that wait there do not wait for each other;
+- neither side waits longer than 45 s, below the 50 s of `LateCalls`; then it is refused with
+  `projectChangeWhileParallel`, having done nothing, and names the call it waited for;
+- the last minute's overlap decides one thing only: whether the source-only strip is put off
+  (`ReasonToDefer`). Nobody waits for that;
+- `--call` processes share the lock through `state\project-change.turn`.
+
+**Measured live**, one server, LabVIEW 2026: a graft sent 0.5 s after a generate started when the generate
+ended (3.7 s) and answered at 10.5 s; a run sent at 9.0 s, during the graft, answered at 10.7 s and a project
+close sent at 9.2 s at 10.9 s. None was refused. In a whole build (ATM run 27,
+`docs/cold-build-atm-pc-oo-27.md`) the graft went at once, 11 s after two calls had overlapped.
+
+**What it does not do.** The server cannot tell two callers apart, so it no longer stops an agent that opens
+a project in the middle of a build, once a gap between the calls comes. That was the window's side effect,
+not a reliable one; the rule is in the agents' instructions.
+
+### 8b. The graft starts when the callees are real, not after the last report (2026-12-22)
+
+**Symptom.** ATM run 28: the scaffold was ready at 10:06:50 and the last callee had been written at 10:06:33,
+but the graft started at 10:07:25. The main builder had stopped with "SCAFFOLD READY", and the orchestrator
+sent GRAFT NOW only after `store` and `session` had tested and reported. In run 27 the main builder was the
+last one, and nothing was lost.
+
+**Why it had been so.** The rule "after the last report" is older than the lock (§8a): a graft beside another
+agent's call was refused or did harm. Since the lock the graft runs alone by itself.
+
+**Now** the main builder asks `lvai_check_build_contract mode=callees forBuilder=<its name>` after its
+scaffold and grafts on `ready: true`, in one go and with one report:
+- `ready` = every contract VI that the builder's VIs reach through `calls`, through other VIs too, exists, is
+  no stub and has the promised pane. The builder's own VIs and VIs nobody of its calls do not count;
+- a call waits up to 40 s inside the server and looks at the files once a second. It reads no LabVIEW and is
+  no call into it, so it never holds up the project lock;
+- `notReady` names each open VI with its builder and `stub`, `notBuilt`, `unreadable` or `differs`.
+
+**What it does not say.** `ready` is about the pane, not the behaviour: a callee's builder may still find a
+fault and write it again. The caller keeps its link then (§9). While the main builder's project is open that
+write is refused (`staleInMemory`, nothing written), so the builder closes the project right after its checks,
+and the agents' rule for `staleInMemory` is now to wait 30 s and call again, twice at most.
+A callee that is in no contract (a helper the main builder adds) is its own and exists anyway; what the
+helper calls must be in the main VI's `calls`, or `ready` does not wait for it.
+
+**Measured live** (one server, LabVIEW 2026, a panel, a scaffold and one callee); first whole build: ATM run 29, `docs/cold-build-atm-pc-oo-29.md` §2 (`ready` on the first call, no `staleInMemory`, other calls waited about 10 s):
+
+| step | result |
+|---|---|
+| `callees`, callee a stub, 2 s allowed | `ready: false`, `stub`, after 2.0 s |
+| `callees` waiting while the callee is generated | `ready: true` after 1.3 s, 0.9 s BEFORE that generate ended |
+| graft sent together with a run of the callee | both `ok`, 6.7 s, `execState 1` |
+| the callee written again, the main builder's project still open | `staleInMemory`, nothing written |
+| the project closed, the callee written again | `ok`; the grafted VI is executable and answers with the NEW callee |
+
+`ready` can come before the generating call has ended, because the VI is composed before its layout and
+checks. The graft then waits for that call through the lock.
+
+**A prompt copied from ATM run 28 or older** still says "two phases, STOP, wait for GRAFT NOW", and an agent
+follows it. Write the graft into the one prompt: scaffold, `mode=callees`, graft, bind, checks, close, report.
 
 ## 9. Measured: a contract stub in place of a callee (2026-12-07)
 

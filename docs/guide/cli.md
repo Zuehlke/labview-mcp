@@ -152,7 +152,7 @@ if (-not $result.ok) { throw $result.error }
 | `unknownTool` | The name is wrong. `similar` in the answer lists close ones; `--tools` lists all |
 | `badArguments` | An argument is missing, misspelt or of the wrong type. The answer lists the accepted ones |
 | `--args could not be read as a JSON object` | Usually single backslashes in a path, or inline JSON that lost its quotes. Use a file |
-| `projectChangeWhileParallel` | A project is not opened or closed beside another call, or for 60 s after two overlapped. Wait, then repeat |
+| `projectChangeWhileParallel` | A project change runs alone. The call waited 45 s for another one to end, and did nothing. Repeat it when that one, named in the answer, has finished |
 | `labviewNotRunning` | Start LabVIEW, or call `lvai_ensure_labview` |
 | A call does not end | Often a LabVIEW dialog waiting for an answer. `--call lvai_labview_state` in a second shell shows it |
 | `[tool] still running (60 s)` | Not an error: a sign of life on stderr every 30 s |

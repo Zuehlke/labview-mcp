@@ -746,7 +746,8 @@ pane, layout and checks.
 
 **`errorKind: staleInMemory`**: LabVIEW holds the VI you are regenerating, and nothing was written.
 Where you may close projects, close it with `lvai_close_active_project` and call again; when other
-agents share the LabVIEW, stop and report the path to the orchestrator.
+agents share the LabVIEW, the main builder's graft may hold it for about half a minute: do other work or
+wait 30 s and call again, twice at most, then stop and report the path to the orchestrator.
 
 **KEEP A DIAGRAM COMMENT UNDER ABOUT 45 CHARACTERS.** A `<FreeLabel>` box does not grow: a longer
 text is cut off mid-sentence in silence, through every check - only the rendered picture shows it,

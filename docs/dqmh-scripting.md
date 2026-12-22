@@ -1476,7 +1476,8 @@ parallel call beside its own still-running job, and the project close right afte
 60 s (`projectChangeWhileParallel` naming `lvai_add_to_library, lvai_job_status`). The same held for
 the same call sent again, since 2026-11-22. `lvai_job_status` is now `NotCounted`, and a repeat whose
 key is still running (`LateCalls.IsPending`) enters as `ParallelCalls.NotEntered`; measured again, a
-close right after a late batch collected by `lvai_job_status` went through.
+close right after a late batch collected by `lvai_job_status` went through. *(Since 2026-12-22 there is no window: a repeat that collects takes no place at all, because the
+place is taken by the work itself - `docs/build-contract.md` §8a.)*
 
 **A MODULE FROM A TEMPLATE FAILED WITH 56003 - beside the module the template was made from.**
 `Script New Module.vi` opens the template's library by path (`{LV.Application}` `Library.Open`),

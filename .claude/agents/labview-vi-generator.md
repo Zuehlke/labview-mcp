@@ -399,7 +399,8 @@ specification, not a suggestion:
   replaces it` has the contract's pane and no logic. YOUR VI at your path may be one: generate
   over it with `lvai_generate_vi` as if the path were free. Another agent's checks cannot hold
   it (the server runs LabVIEW calls one at a time), so a `staleInMemory` there means a project
-  or the IDE holds it: report the path to the orchestrator, do not retry. A CALLEE that is still a stub links and is
+  or the IDE holds it - the main builder's graft for about half a minute: wait 30 s and call again,
+  twice at most, then report the path to the orchestrator. A CALLEE that is still a stub links and is
   executable, so generate against it at once - but it answers its outputs' DEFAULTS. Gate on
   `executable` then; a run whose values depend on a stubbed callee proves nothing, so name the
   stubbed callees in your report and leave that run to the orchestrator instead of debugging it.
@@ -947,12 +948,16 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    because its duplicate has no wire ends to move. An Event Structure's frames are re-registered on
    the supplied controls by the graft itself (`events`); the graft closes the project for that
    pylabview edit and OPENS IT AGAIN afterwards (`events.projectReopened`), so the bind can follow
-   directly - only on `projectReopened: false` open it yourself. **In a parallel build the graft
-   answers `projectChangeWhileParallel` and does nothing** while other agents' calls run (or ran in
-   the last 60 s): it uses the clipboard and closes the project. Wait as the refusal says (a
-   PowerShell sleep of 20 s per round) and call it again - never work around it (measured
-   2026-11-18: a project close under other agents raised a modal dialog that stalled every agent
-   for a minute). LabVIEW's close-save may list the
+   directly - only on `projectReopened: false` open it yourself. **In a parallel build graft as soon as
+   YOUR CALLEES ARE REAL, without stopping for a message**: after the scaffold call
+   `lvai_check_build_contract mode=callees forBuilder=<you>` until `ready: true` (it waits up to 40 s by
+   itself; call it again, never sleep), then graft, bind, describe and check, and CLOSE THE PROJECT at once
+   (`lvai_close_active_project` with `projectPath`): while it is open, no other builder can regenerate a VI
+   yours calls. Other agents may still be testing. `notReady` unchanged after 5 calls, or `differs`: stop
+   and report the scaffold path with that answer. Only a prompt that says to wait for GRAFT NOW makes you wait.
+   The graft runs ALONE - it waits for the calls running, and later calls wait for it - so never sleep
+   before it. `projectChangeWhileParallel` means that a call it names still ran after 45 s and nothing was
+   done: call the graft again. LabVIEW's close-save may list the
    SCAFFOLD in the project at target level: move it with `lvai_add_vis_to_project`
    `folderName: By-products`.
    **A scaffold that calls a project-local subVI resolves it BY FILE**: pass `projectPath` to the
@@ -1257,7 +1262,8 @@ pane, layout and checks.
 
 **`errorKind: staleInMemory`**: LabVIEW holds the VI you are regenerating, and nothing was written.
 Where you may close projects, close it with `lvai_close_active_project` and call again; when other
-agents share the LabVIEW, stop and report the path to the orchestrator.
+agents share the LabVIEW, the main builder's graft may hold it for about half a minute: do other work or
+wait 30 s and call again, twice at most, then stop and report the path to the orchestrator.
 
 **KEEP A DIAGRAM COMMENT UNDER ABOUT 45 CHARACTERS.** A `<FreeLabel>` box does not grow: a longer
 text is cut off mid-sentence in silence, through every check - only the rendered picture shows it,

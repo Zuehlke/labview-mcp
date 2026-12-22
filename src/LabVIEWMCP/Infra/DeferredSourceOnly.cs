@@ -2,7 +2,7 @@ namespace LabVIEWMcp.Infra;
 
 /// <summary>
 /// VIs whose source-only strip was DEFERRED because several agents shared LabVIEW at the time
-/// (<see cref="ParallelCalls.ProjectChangeRefusalFromInside"/>): the strip is a pylabview edit and
+/// (<see cref="ParallelCalls.ReasonToDefer"/>): the strip is a pylabview edit and
 /// needs the project closed, and closing it under other agents raised a modal dialog that stalled
 /// every agent (cold ATM build, 2026-11-18). Each entry names the project it belongs to; the next
 /// close of that project - the orchestrator's, after the wave - strips them

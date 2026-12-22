@@ -51,6 +51,12 @@ public class ServerInstructionsTests
         Assert.Contains("lvai_check_build_contract mode=plan", instructions);
         Assert.Contains("lvai_check_build_contract mode=verify", instructions);
 
+        // agents of one type share a prompt cache only when they do not start together
+        // (docs/build-contract.md §5a): the brief and both contract notes say so
+        Assert.Contains("ONE PER MESSAGE", instructions);
+        Assert.Contains("ONE AGENT PER MESSAGE", BuildContractTools.SpawnRule);
+        Assert.DoesNotContain("at once", instructions);
+
         // Caraya, as the default
         Assert.Contains("Caraya is the default test framework", instructions);
 

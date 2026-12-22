@@ -177,7 +177,43 @@ anything. The content is not touched. A burst of edits therefore dates a file so
 With it: 1, 2, 3, 5, the same through a caller whose subVI was edited, and the layout at its planned
 size. Not covered: a file edited outside this server, by a script or another server process.
 
-## 7. Not measured yet
+## 7. A LabVIEW just started is slow for minutes: it loads its palettes (2026-12-21)
+
+**Symptom.** Run 25 of the ATM build lost about 73 s: six `lvai_generate_vis` calls that take 8 - 18 s came
+back together after 77 - 118 s (`docs/cold-build-atm-pc-oo-25.md` §3). No dialog was up, LabVIEW's log was silent.
+
+**Measured** by replaying the class creation, the stubs and those six calls, with run 25's offsets, in
+scratch folders:
+
+| replay | LabVIEW | the six calls |
+|---|---|---|
+| 1 | up 16 min | 6 - 26 s |
+| 2 | just restarted | 165 - 209 s |
+| 3 | just restarted | 12 - 63 s |
+| 4 (one VI per call, in series) | just restarted | 3 - 29 s per VI |
+| 5 | replay 4's process, up 7.5 min, palettes loaded | **7 - 14 s** |
+
+(One call of replay 3 was refused as `staleInMemory`; some session VIs failed in every replay, because their
+source AIXML was no longer complete. Both leave the comparison of the other calls as it is.)
+
+- **LabVIEW walks the whole palette after its start**: a `.mnu`, then the VIs in it, one after the other,
+  across `menus`, `vi.lib`, `user.lib` and `LVAddons`. The files' last access times show it: in replay 4 it
+  began with the process (23:13:52), went on after the replay's server had ended, and stopped after about
+  350 s. LabVIEW answers over ActiveX - `lvai_ensure_labview` says `ready` - long before that.
+- **Microsoft Defender sets the pace.** The first open of a `vi.lib` file it does not know took 10.4 ms, the
+  second 0.03 ms (1 000 files); 9.2 s of those 10.4 s were CPU time of `MsMpEng.exe`. A `.vi` just written or
+  changed costs the same 10 ms once. The walk moved at about 12 ms a file.
+- Meanwhile LabVIEW used 0.1 - 0.3 of a core, and every ActiveX call waited. Our server runs one ActiveX
+  operation at a time, so all parallel agents stand still together.
+
+**What follows.** Leave LabVIEW running between builds: `restart: "ifNeeded"`, never `"always"` without a
+reason. For a timing comparison, use a LabVIEW that has been up for six minutes, or note its age.
+
+**Not measured:** LabVIEW's own option for when palettes are loaded (Tools > Options); a Defender exclusion
+for the LabVIEW folders, which is for the station's administrator to decide; why replay 3 was three times
+faster than replay 2, and why run 24 met no stall although its LabVIEW was 3 to 5 minutes old.
+
+## 8. Not measured yet
 
 - `possible-dialog` and its screenshot on this station: no dialog was up.
 - Which instance a VI opened with `lvai_open_file` WITHOUT a project lands in.

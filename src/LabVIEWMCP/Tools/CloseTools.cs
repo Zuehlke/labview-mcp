@@ -125,8 +125,8 @@ internal sealed class CloseTools
         closed by its path if its Project Explorer is open (`closedBy: path`), else refused
         (`activeProjectMismatch`, both paths named); a library or class window in front is
         `activeWindowNotAProject`.
-        Refused (`projectChangeWhileParallel`) while tool calls overlap - several agents on one
-        LabVIEW - or overlapped in the last 60 s: projects are the orchestrator's job then.
+        Runs alone: it waits for the calls running, and is refused (`projectChangeWhileParallel`)
+        when they do not end in 45 s. While several agents build, projects are the orchestrator's job.
         With projectPath it also strips the compiled code other tools DEFERRED while agents shared
         LabVIEW (`deferredSourceOnly`: DQMH Main.vi after place_handler, AF overrides).
         """)]
