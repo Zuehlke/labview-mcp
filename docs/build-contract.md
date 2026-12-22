@@ -446,7 +446,7 @@ and the agents' rule for `staleInMemory` is now to wait 30 s and call again, twi
 A callee that is in no contract (a helper the main builder adds) is its own and exists anyway; what the
 helper calls must be in the main VI's `calls`, or `ready` does not wait for it.
 
-**Measured live** (one server, LabVIEW 2026, a panel, a scaffold and one callee), not yet in a whole build:
+**Measured live** (one server, LabVIEW 2026, a panel, a scaffold and one callee); first whole build: ATM run 29, `docs/cold-build-atm-pc-oo-29.md` §2 (`ready` on the first call, no `staleInMemory`, other calls waited about 10 s):
 
 | step | result |
 |---|---|

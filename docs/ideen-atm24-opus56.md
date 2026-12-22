@@ -113,3 +113,7 @@ jedes Agenten, und die Prüfungen aus Lauf 24 §1. Eine Einsparung zählt nur, w
 - **#2 bringt höchstens 0:50**, nicht 1:30-2:00: Der LabVIEW-Start entfällt auf einer laufenden Station.
 - **Neu:** der Build in einer frischen Session (~0.25 M gT) und der Graft, sobald Scaffold und alle Callees
   echt sind, statt nach dem letzten Bericht (0:35 in Lauf 28).
+
+**Nachtrag nach Lauf 29:** Der frühe Graft (B) ist umgesetzt und lief im ersten ganzen Build. Die offenen Massnahmen
+bewertet `docs/cold-build-atm-pc-oo-29.md` §4 neu (Basis 7:11 min, 3.32 M gT); neu dabei ist D1, Main- und
+Session-Builder zusammen mit dem Klassen-Agenten starten.
