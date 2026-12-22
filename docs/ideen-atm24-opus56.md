@@ -102,3 +102,14 @@ Zeit bezogen auf 9:05 min, Tokens auf 3.68 M gT. Die Werte überlappen und dürf
 Je Paket ein Branch, sonst alles wie Lauf 24, mindestens zwei Läufe: Lauf 19-21 streuten auf
 gleichem Stand um 0.7 min. Verglichen werden Zeit pro Phase, gT mit dem `cache_read` des ersten Requests
 jedes Agenten, und die Prüfungen aus Lauf 24 §1. Eine Einsparung zählt nur, wenn diese grün bleiben.
+
+## 6. Nachtrag nach Lauf 28 (2026-12-22)
+
+`docs/cold-build-atm-pc-oo-28.md` §4 bewertet die offenen Massnahmen neu (Basis 7:27 min, 3.42 M gT).
+
+- **#4 war zu hoch geschätzt** (0:35). Die Aufrufe gehen inzwischen in EINER Nachricht hinaus; 39 der 51 s waren
+  `lvai_create_library` selbst. Erwartet werden noch 0:10-0:15. Den grösseren Teil brächte eine neue
+  Massnahme: eine Klasse tritt der Library in der DATEI bei, ohne LabVIEW.
+- **#2 bringt höchstens 0:50**, nicht 1:30-2:00: Der LabVIEW-Start entfällt auf einer laufenden Station.
+- **Neu:** der Build in einer frischen Session (~0.25 M gT) und der Graft, sobald Scaffold und alle Callees
+  echt sind, statt nach dem letzten Bericht (0:35 in Lauf 28).
