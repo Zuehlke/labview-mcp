@@ -618,11 +618,12 @@ internal sealed class DiagramLayoutTools
                 }
                 else answer["wireMetrics"] = "not read";
                 Lap("postLayout");
+                if (post.Routing["ok"]?.GetValue<bool>() != true) return NotWritten(vi, backup, answer, post.Routing["rebuild"]);
                 goto measured;
             }
 
             // the post pass did not run: the plan as written still has to reach the file
-            await new DiagramCleanup().FlushAsync(vi, timeoutSeconds, ct);
+            if (!await new DiagramCleanup().FlushAsync(vi, timeoutSeconds, ct)) return NotWritten(vi, backup, answer, null);
 
             // ---- 5b. constant fans: wire geometry of our own, after the save whose Clean Up Wire
             // would replace it (measured on Find Account, docs/diagram-layout.md section 6g)
@@ -679,6 +680,31 @@ internal sealed class DiagramLayoutTools
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>THE LAYOUT DID NOT REACH THE FILE: `ok` false, the VI as it was. Until 2026-12-22 only
+    /// `fanRouting.ok` said so, and lvai_generate_vi answered `laidOut: true` over the composer's
+    /// arrangement (docs/diagram-layout.md 8z).</summary>
+    internal static string NotWritten(string vi, string backup, JsonObject answer, JsonNode? rebuild)
+    {
+        answer["ok"] = false;
+        answer["errorKind"] = "layoutNotWritten";
+        if (rebuild is not null) answer["rebuild"] = rebuild.DeepClone();
+        try
+        {
+            if (!File.ReadAllBytes(vi).AsSpan().SequenceEqual(File.ReadAllBytes(backup))) File.Copy(backup, vi, overwrite: true);
+            answer["restored"] = true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            answer["restored"] = false;
+            answer["restoreFailed"] = e.Message;
+        }
+        var busy = rebuild?["errorKind"]?.GetValue<string>() == "fileBusy";
+        answer["note"] = "The layout was planned but could not be written into the file" +
+                         (busy ? ": another program holds it open, or it is read-only" : "") +
+                         ". The VI has its diagram from before. Lay it out again with lvai_layout_diagram.";
+        return Json.Document(answer);
+    }
 
     /// <summary>A layout that leaves fewer wires than it found lost some; more is not a loss
     /// (LabVIEW may split a wire at a moved tunnel).</summary>

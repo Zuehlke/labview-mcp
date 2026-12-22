@@ -297,6 +297,36 @@ public sealed class RefineTests(ITestOutputHelper output)
                    b => Assert.True(b.L >= asserts[0].R));
     }
 
+    /// <summary>Beside a loop too: moved up to it one by one, the two assertions there stood 60 px apart
+    /// (ATM run 33, 2026-12-22).</summary>
+    [Fact]
+    public void The_assertions_beside_a_loop_stand_in_one_column()
+    {
+        var model = Load("test-read-accounts-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var asserts = model.Top.Objects.Where(o => o.Class == "SubVI" && o.Terms.Any(t => t.Name == "Expected"))
+            .Select(o => plan.Predicted[o.Key]).ToList();
+        Assert.Equal(2, asserts.Count);
+        Assert.Equal(asserts[0].L, asserts[1].L);
+    }
+
+    /// <summary>Where another node takes the place before the assertion, its label goes over that node,
+    /// not to the far left of the frame ("- message", 190 px off; ATM run 33, 2026-12-22).</summary>
+    [Fact]
+    public void An_assertions_label_stays_in_its_column_where_its_place_is_taken()
+    {
+        var model = Load("test-session-login-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var frame = model.Top.Objects.Single(o => o.Class == "ForLoop").Frames[0];
+        var left = frame.Objects.Where(o => o.Class == "SubVI" && o.Terms.Any(t => t.Name == "Expected")).Select(o => plan.Predicted[o.Key].L).Distinct().Single();
+        var labels = frame.Objects.Where(o => o.Class == "Bundler" && o.Terms.Count == 3).Select(o => plan.Predicted[o.Key]).ToList();
+        Assert.Equal(4, labels.Count);
+        Assert.All(labels, b => Assert.True(b.R < left && left - b.R <= 80, $"{b} before {left}"));
+        // and its text just before it: "- message" stood 207 px left of its Concatenate Strings
+        var texts = frame.Objects.Where(o => o.IsConstant).Select(o => plan.Predicted[o.Key]).ToList();
+        Assert.All(labels, b => Assert.Contains(texts, t => t.R <= b.L && b.L - t.R <= 40 && t.B > b.T - 30 && t.T < b.B + 30));
+    }
+
     /// <summary>Two error ports on one border, a tunnel and a shift register: the register stands on both
     /// borders, was put on the error rail for the right one alone and came down on the tunnel.</summary>
     [Fact]

@@ -4071,7 +4071,27 @@ Before cold build 32, 134 VIs of three projects (70 CLD, two ATM), before -> aft
 41 test VIs of four projects, before -> after: crossings 1228 -> 893, crossings that hide a terminal 316 -> 77, bends 2259 -> 1963, wire
 length 184 -> 171 thousand px, wires behind an object 15 -> 0, running back 3 -> 7. The 124 other VIs come out byte for byte as before.
 
-Tests: `RefineTests`, `test_refine.py`, `test_wire_labels.py`.
+**Three findings of cold build 33** (2026-12-22, `docs/cold-build-atm-pc-oo-33.md`):
+
+- **A LAYOUT THAT NEVER REACHED THE FILE, REPORTED AS DONE.** `Find Account.vi` had two wires behind its For Loop. The layout had not drawn
+  them: the file held the composer's arrangement (0 of 16 moved objects where the plan put them; the other 29 VIs checked had theirs),
+  and `lvai_generate_vis` had answered `laidOut: true`. The file route writes the file once, at the end; a rebuild that failed there was
+  told by `fanRouting.ok` alone. Reproduced by holding the file open for reading in another program: pylabview ends with
+  `[Errno 13] Permission denied`, the answer was `ok: true`. Which program held it in the build is not known (its answer was not kept);
+  LabVIEW loading a caller is the likely one. Now `pylv_rebuild` tries a busy file again for up to `BusyWait` (10 s), then answers
+  `fileBusy`, and the layout answers `ok: false`, `layoutNotWritten`, with the VI as it was - so `laidOut` is false. Held 4 s: written.
+  Held 18 s: refused after 12.5 s, the file untouched.
+- **The assertions beside a loop** (`Test Read Accounts`) stood 60 px apart: `CompactSides` moved each up to the loop by itself. They move
+  together there too, as in `CompactX`.
+- **An assertion's label whose place is taken** (`Test Session Login`, by an Unbundle By Name) stayed at the far left. It now goes up or
+  down its column, up to `LabelReach` (120 px) - but only a label more than `LabelFar` (80 px) off, or whose text is. Moving every label that had no room
+  within 24 px led more wires across terminals (28 -> 51 crossings that hide one, over 17 test VIs).
+
+196 VIs of five projects, before -> after: 8 changed by these rules, all test VIs; over them crossings that hide a terminal 16 -> 13, bends
+485 -> 506, wire length 44.5 -> 43.1 thousand px, wires behind an object 0 -> 0. Two more came out differently because the router's time ends before it is through (`Boiler Step`,
+`Test Read Write Accounts`): how far it gets depends on what else the computer does.
+
+Tests: `RefineTests`, `LayoutNotWrittenTests`, `test_refine.py`, `test_wire_labels.py`.
 
 Not done: the names of constants are no obstacle yet, and a wire that is not the lowest still goes round a node in its row
 over it or under it, as it costs less.

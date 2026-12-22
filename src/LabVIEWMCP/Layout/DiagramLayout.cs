@@ -1474,6 +1474,12 @@ internal static class DiagramLayout
     public static int TopSources = 1;
     /// <summary>A test's assertions in one column (<see cref="Assertions"/>).</summary>
     public static int AssertColumn = 1;
+
+    /// <summary>Px up or down its column an assertion's label may stand off it.</summary>
+    public static int LabelReach = 120;
+
+    /// <summary>Px left of its assertion from which a label counts as standing far off.</summary>
+    public static int LabelFar = 80;
     public static int TopLoose = 1;
     /// <summary>The 7af rule of 2026-12-03 back, for measuring: a terminal moves to its node when the
     /// data wires cross NO MORE than before. Per thread, so a measuring test leaves the others alone.</summary>
@@ -3141,7 +3147,7 @@ internal static class DiagramLayout
             if (side.Count == 0) continue;
             var near = left ? sb.L - side.Max(o => Ext(a, o).R) : side.Min(o => Ext(a, o).L) - sb.R;
             var placed = new List<(DObject O, Box B)>();
-            foreach (var o in left ? side.OrderByDescending(o => Ext(a, o).R).ToList() : side.OrderBy(o => Ext(a, o).L).ToList())
+            int Shift(DObject o)
             {
                 var e = Ext(a, o);
                 var lim = left ? sb.L - near : sb.R + near;
@@ -3199,9 +3205,23 @@ internal static class DiagramLayout
                     }
                     lim = left ? Math.Min(lim, b.L - gap) : Math.Max(lim, b.R + gap);
                 }
-                var dx = left ? Math.Max(0, lim - e.R) : Math.Min(0, lim - e.L);
-                c.Pos[o] = (a.Pos[o].X + dx, a.Pos[o].Y);
-                placed.Add((o, Ext(c, o)));
+                return left ? Math.Max(0, lim - e.R) : Math.Min(0, lim - e.L);
+            }
+            // a test's assertions move together, as in CompactX: one by one the two beside the loop of
+            // Test Read Accounts.vi came to stand 60 px apart (2026-12-22)
+            var column = AssertColumn == 1 ? Assertions(g, side.Where(o => !o.IsText).ToList()) : [];
+            var done = new HashSet<DObject>();
+            foreach (var o in left ? side.OrderByDescending(o => Ext(a, o).R).ToList() : side.OrderBy(o => Ext(a, o).L).ToList())
+            {
+                if (done.Contains(o)) continue;
+                var together = column.Contains(o) ? column.Where(k => a.Pos[k].X == a.Pos[o].X).ToList() : [o];
+                var dx = left ? together.Min(Shift) : together.Max(Shift);
+                foreach (var k in together)
+                {
+                    done.Add(k);
+                    c.Pos[k] = (a.Pos[k].X + dx, a.Pos[k].Y);
+                    placed.Add((k, Ext(c, k)));
+                }
             }
         }
         // a node with one consumer, off the rail, goes to the height of the terminal it feeds and
@@ -5464,7 +5484,14 @@ internal static class DiagramLayout
             var x = pos[l.To].X - room - Size(ctx, l.N).W;
             var y0 = pos[l.To].Y - 12 - TermY(ctx, l.N, l.Out);
             var done = false;
-            foreach (var y in new[] { 0, -4, 4, -8, 8, -12, 12, -16, 16, 20, 24 }.Select(v => y0 + v))
+            // else, for one that stands far off, further up or down the same column: over the node that takes
+            // the place, not at the far left of the frame ("- message" of Test Session Login.vi, 2026-12-22).
+            // One near its assertion stays: moved too, it only led more wires across terminals (28 -> 51)
+            var far = pos[l.To].X - Extent(ctx, l.N, pos[l.N].X, pos[l.N].Y).R > LabelFar || Math.Abs(pos[l.N].Y - y0) > LabelReach
+                      || l.Texts.Any(e => pos[l.N].X - Extent(ctx, e.From, pos[e.From].X, pos[e.From].Y).R > LabelFar);
+            foreach (var y in new[] { 0, -4, 4, -8, 8, -12, 12, -16, 16, 20, 24 }
+                         .Concat(far ? Enumerable.Range(5, (LabelReach - 16) / 4).SelectMany(k => k * 4 > 24 ? new[] { -4 * k, 4 * k } : [-4 * k]) : [])
+                         .Select(v => y0 + v))
             {
                 if (!Free(l.N, x, y)) continue;
                 // each text level with the input it feeds, or a little off it

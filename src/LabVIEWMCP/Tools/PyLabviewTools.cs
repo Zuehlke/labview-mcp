@@ -242,11 +242,20 @@ internal sealed class PyLabviewTools
                 return Json.Error("badArguments", $"No file at mainXmlPath '{mainXmlPath}'.");
 
             var existed = File.Exists(viPath);
-            var run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy,
-                ["-c", "-m", mainXmlPath, "-i", viPath], Rpc.ClampToolWait(timeoutSeconds), ct);
+            var wait = Rpc.ClampToolWait(timeoutSeconds);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy, ["-c", "-m", mainXmlPath, "-i", viPath], wait, ct);
+            // SOMEBODY READS THE FILE JUST NOW - LabVIEW loading a caller of it, a virus scanner: pylabview
+            // cannot open it for writing and has touched nothing. Held for a moment only, so tried again
+            // (2026-12-22, ATM run 33: the layout of Find Account.vi was lost that way)
+            while (run.ExitCode != 0 && FileBusy(run.StdErr) && clock.Elapsed < BusyWait && clock.Elapsed.TotalSeconds < wait / 2.0)
+            {
+                await Task.Delay(250, ct);
+                run = await PyLabview.RunAsync(bundle, bundle.ReadRsrcPy, ["-c", "-m", mainXmlPath, "-i", viPath], Math.Max(1, wait - (int)clock.Elapsed.TotalSeconds), ct);
+            }
 
             if (run.ExitCode != 0)
-                return Json.Error("rebuildFailed",
+                return Json.Error(FileBusy(run.StdErr) ? "fileBusy" : "rebuildFailed",
                     $"pylabview exited {run.ExitCode}.", new { stderr = run.StdErr });
 
             var warnings = new JsonArray();
@@ -268,6 +277,12 @@ internal sealed class PyLabviewTools
                 },
             }.ToJsonString(Indented);
         });
+
+    /// <summary>How long a rebuild waits for a file another program holds open.</summary>
+    internal static TimeSpan BusyWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>pylabview could not open the VI for writing: another program holds it, or it is read-only.</summary>
+    internal static bool FileBusy(string? stderr) => stderr?.Contains("[Errno 13]", StringComparison.Ordinal) == true;
 
     // ---------------------------------------------------------------- route
 
