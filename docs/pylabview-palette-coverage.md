@@ -83,6 +83,10 @@ over the composed DAQmx examples has to leave its callers out.
   into Index Array and a string case, and a `Select` of two such clusters beside a cluster of
   booleans into Search 1D Array, both executable and right for every input set; the cached NI
   export still composes executable. Test: `PylabviewClusterToArrayTests`.
+- **`Compound Arithmetic` without `inversions` kept its part donor's inverted input.** A three-input AND
+  came out as `a AND NOT b AND c` (all eight input sets run), and every check was clean; a CLD cold build of 2026-12-22 met it.
+  Only the output's flag was reset when the attribute was missing. Since that day a missing
+  `inversions` means none inverted. Test: `ComposerGraftAndInversionTests`.
 
 ## Method
 

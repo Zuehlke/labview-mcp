@@ -193,6 +193,62 @@ public sealed class DiagramEditToolsTests : IDisposable
         finally { DiagramEditTools.LabViewPids = () => []; }
     }
 
+    // ---- lvai_set_wire_labels (2026-12-22)
+
+    [Fact]
+    public async Task Wire_labels_have_LabVIEWs_form_and_stay_on_their_wires()
+    {
+        var bundle = PyLabview.Locate();
+        if (bundle is null) return;
+        var script = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Python", "test_wire_labels.py");
+        var run = await PyLabview.RunAsync(bundle, script, [RepoTree.Root], 300, CancellationToken.None);
+        Assert.True(run.ExitCode == 0, run.StdErr + run.StdOut);
+    }
+
+    [Fact]
+    public async Task A_wire_label_is_listed_written_and_verified_in_the_pinned_version()
+    {
+        if (!Ready()) return;
+        var vi = Copy("Num.vi");
+        var version = SaveVersions.Of(vi);
+        var tools = new DiagramEditTools();
+        var before = File.ReadAllBytes(vi);
+        var list = JsonNode.Parse(await tools.SetWireLabelsAsync(vi))!;
+        var x = list["wires"]!.AsArray().Single(w => w!["to"]!.AsArray().Count == 2)!;
+        Assert.Null(x["label"]);
+        Assert.Equal(before, File.ReadAllBytes(vi));                    // listing writes nothing
+
+        var labels = new JsonArray(new JsonObject
+        {
+            ["fromUid"] = x["fromUid"]!.GetValue<string>(), ["fromTerminal"] = x["fromTerminal"]!.GetValue<string>(), ["text"] = "Speed",
+        }).ToJsonString();
+        var answer = JsonNode.Parse(await tools.SetWireLabelsAsync(vi, labels, overlap: true))!;
+        Assert.True(answer["ok"]!.GetValue<bool>(), answer.ToJsonString());
+        Assert.True(answer["verified"]!.GetValue<bool>());
+        Assert.True(File.Exists(answer["backupPath"]!.GetValue<string>()));
+        Assert.Equal(version, SaveVersions.Of(vi));
+        Assert.False(BulkTools.ContainsCompiledCode(vi));
+        var after = JsonNode.Parse(await tools.SetWireLabelsAsync(vi))!["wires"]!.AsArray();
+        Assert.Equal("Speed", after.Single(w => w!["label"] is not null)!["label"]!.GetValue<string>());
+        Assert.Equal(list["wires"]!.AsArray().Count, after.Count);
+    }
+
+    [Theory]
+    [InlineData(null, 0, false)]
+    [InlineData("[{\"fromUid\":\"7\",\"fromTerminal\":\"y\",\"text\":\"Speed\"}]", 1, false)]
+    [InlineData("[{\"fromUid\":7,\"text\":\"\"}]", 1, false)]
+    [InlineData("[]", 0, true)]
+    [InlineData("nonsense", 0, true)]
+    [InlineData("[{\"fromUid\":\"7\"}]", 0, true)]
+    [InlineData("[{\"text\":\"Speed\"}]", 0, true)]
+    [InlineData("[{\"fromUid\":\"7\",\"label\":\"Speed\",\"text\":\"x\"}]", 0, true)]
+    public void Wire_labels_are_a_list_of_source_and_text(string? json, int count, bool refused)
+    {
+        var labels = DiagramEditTools.ParseWireLabels(json, out var problem);
+        Assert.Equal(refused, problem is not null);
+        Assert.Equal(count, labels?.Count ?? 0);
+    }
+
     [Theory]
     [InlineData(null, false)]
     [InlineData("auto", true)]

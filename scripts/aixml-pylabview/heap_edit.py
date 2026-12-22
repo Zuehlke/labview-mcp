@@ -1087,6 +1087,122 @@ class DiagramEdit:
                 "wiresWritten": [{"uid": s.get("uid"), "ends": len(self.sig_terms(s)),
                                   "routed": s.get("uid") in done} for s in sigs]}
 
+    # ---- wire labels ---------------------------------------------------------------------------
+    def list_wires(self):
+        """Every wire the reader names the source of: source and sinks, the shown label, and the
+        px of its longest horizontal run (where a label would stand)."""
+        import wire_labels
+        out = []
+        for diag, make in wire_labels.diagrams(self.bd, PARTS):
+            sigs = [s for s in diag.find("signalList") if s.get("class") == "signal"]
+            dia = make() if sigs else None
+            for s in sigs:
+                ts = self.sig_terms(s)
+                own = self.reader.term_owner.get(ts[0])
+                if not isinstance(own, tuple) or own[0].get("uid") is None:
+                    continue
+                runs = dia.runs(s.get("uid"))
+                out.append({"fromUid": own[0].get("uid"), "fromTerminal": own[1],
+                            "from": self._end_text(ts[0]), "to": [self._end_text(t) for t in ts[1:]],
+                            "label": wire_labels.text_of(s),
+                            "straightRun": runs[0][2] - runs[0][1] if runs else 0})
+        return out
+
+    def set_wire_labels(self, spec, dry_run=False):
+        """`labels`: [{"from": {"uid", "terminal"}, "text"}] - an empty text removes the label.
+        All of them are resolved before the first is written. A label that finds no free spot at
+        its wire is answered with `noRoom` and left out, unless `overlap` is set."""
+        import wire_labels
+        plan, seen = [], {}
+        by_source = {}
+        for s in self.signals():
+            by_source.setdefault(self.sig_terms(s)[0], s)
+        for i, row in enumerate(spec.get("labels") or []):
+            text = row.get("text")
+            if not isinstance(text, str) or any(ord(c) < 0x20 for c in text):
+                raise Refusal("badSpec", "labels[%d]: `text` is one line of text (empty removes the label)" % i)
+            if len(text.strip()) > wire_labels.LONGEST:
+                raise Refusal("textTooLong", "labels[%d]: %d characters, a wire label holds %d at most - a longer "
+                              "text belongs in a diagram comment" % (i, len(text.strip()), wire_labels.LONGEST))
+            src = self.wire_end(row.get("from"), False)
+            sig = by_source.get(src)
+            if sig is None:
+                raise Refusal("wireNotFound", "labels[%d]: %s feeds no wire" % (i, self._end_text(src)))
+            if sig.get("uid") in seen:
+                raise Refusal("wireNamedTwice", "labels[%d] and labels[%d] name the same wire (%s)"
+                              % (seen[sig.get("uid")], i, self._end_text(src)))
+            seen[sig.get("uid")] = i
+            plan.append((sig, src, text.strip()))
+        if not plan:
+            raise Refusal("badSpec", "`labels` names no wire")
+        top = max(int(e.get("uid")) for e in self.bd.iter() if (e.get("uid") or "").isdigit())
+        muid = self.main_raw.find("MUID/Section")
+        if muid is not None and (muid.get("Value") or "").isdigit():
+            top = max(top, int(muid.get("Value")))
+        first = top
+        makers = {id(d): make for d, make in wire_labels.diagrams(self.bd, PARTS)}
+        made, answers = {}, []
+        # a wire that gets a new text gives up the spot of its old label first
+        for sig, src, text in plan:
+            diag = self.parent[self.parent[sig]]
+            self._refuse_generated(diag)
+            dia = made.get(id(diag))
+            if dia is None:
+                dia = made[id(diag)] = makers[id(diag)]()
+            row = {"wire": sig.get("uid"), "from": self._end_text(src),
+                   "sinks": len(self.sig_terms(sig)) - 1, "before": wire_labels.text_of(sig), "text": text}
+            dia.labels.pop(sig.get("uid"), None)
+            if not text:
+                lab = sig.find("label")
+                if lab is not None and not dry_run:
+                    sig.remove(lab)
+                answers.append(row)
+                continue
+            spot = dia.seat(sig.get("uid"), wire_labels.width(text))
+            if spot is None:
+                raise Refusal("wireNotLocated", "%s: where this wire is drawn cannot be read from the file "
+                              "- lay the diagram out with lvai_layout_diagram first" % row["from"])
+            bounds, on_wire, room = spot
+            if not room and not spec.get("overlap"):
+                # a label on a node or across other wires is worse than none: named, not written
+                row.update({"text": row["before"] or "", "asked": text, "noRoom": list(bounds)})
+                if row["before"] is not None:
+                    dia.labels[sig.get("uid")] = dia.start[sig.get("uid")]
+                answers.append(row)
+                continue
+            dia.labels[sig.get("uid")] = bounds
+            row.update({"bounds": list(bounds), "onWire": on_wire, "room": room})
+            if not dry_run:
+                new = sig.find("label") is None
+                wire_labels.put(sig, text, bounds, top + 1)
+                top += new
+            answers.append(row)
+        if not dry_run:
+            if muid is not None and top > first:
+                muid.set("Value", str(top))
+            self.stamp()
+        out = {"wireLabels": answers, "wires": len(self.signals())}
+        left = sum(1 for r in answers if "noRoom" in r)
+        if left:
+            out["noRoom"] = left
+        if all("noRoom" in r for r in answers):
+            out["unchanged"] = True
+        return out
+
+    def check_wire_labels(self, result):
+        """The answer's labels, read from THIS (rebuilt) bundle, and no wire gone."""
+        import wire_labels
+        sigs = {s.get("uid"): s for s in self.signals()}
+        missing = []
+        if len(sigs) != result["wires"]:
+            missing.append("the diagram has %d wires, %d before" % (len(sigs), result["wires"]))
+        for row in result["wireLabels"]:
+            s = sigs.get(row["wire"])
+            have = wire_labels.text_of(s) if s is not None else None
+            if s is None or (have or "") != row["text"]:
+                missing.append("wire %s (%s) shows %r, not %r" % (row["wire"], row["from"], have, row["text"]))
+        return {"verified": not missing, "missing": missing}
+
     # ---- save ----------------------------------------------------------------------------------
     def stamp(self):
         ins = self.main_raw.find("LVSR/Section/Instrument")

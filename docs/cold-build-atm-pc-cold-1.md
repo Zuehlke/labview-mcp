@@ -150,7 +150,7 @@ double; it is now an array of the cluster's field type (`docs/pylabview-palette-
 ### 3.5 What the CLD documentation asks and AIXML cannot carry
 
 - **Wire labels** ("labels on appropriate wires") - not authorable in AIXML; the delivered VIs have
-  none. Constant labels, structure labels, free comments, VI and terminal descriptions are there.
+  none. Since 2026-12-22 `lvai_set_wire_labels` writes them into the file (`docs/diagram-comments.md`). Constant labels, structure labels, free comments, VI and terminal descriptions are there.
 - **ATM Messages 14 pt bold centred** is set at start-up through a Property Node; no step read it
   back.
 

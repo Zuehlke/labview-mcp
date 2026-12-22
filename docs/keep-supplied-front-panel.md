@@ -592,6 +592,23 @@ reports `diagramReplaced` with the counts.
   stand-in control in its place, `allowNewControls`, then `lvai_bind_control_references`. A
   reference to a NEW control is not refused - that control is kept.
 
+### 6j. A typedef-bound cluster INDICATOR lost its wire - fixed 2026-12-22
+
+Two CLD cold builds (Boiler, Car Wash) lost the wire into the supplied status cluster:
+`wiringMismatches` named `Boiler Status Indicators`, and its swap row read `sinksReconnected` 0 AND
+`sourcesReconnected` 0. It happened only with `ctl=` on the scaffold's indicator; the agents worked
+around it by leaving `ctl=` out.
+
+**The composer was at fault, not the graft.** LabVIEW sets bit 0x1 of the panel record's `objFlags` on every
+indicator, and a typedef instance carries it on the HOLDER as well as on the body: 18 of 18 bound
+indicators in the VIs measured, 0 of 25 bound controls. Our bound holder was 524324 for both. The VI ran
+correctly, but on a paste LabVIEW took the terminal for a CONTROL, so the rewire looked for sinks where the
+wire had a source. The holder is now 524325 for an indicator.
+
+Reproduced and re-run on copies of the Boiler files: the old scaffold `ok: false` with the mismatch
+above; the same scaffold composed again `ok: true`, `sourcesReconnected` 1, no mismatch. A
+scaffold composed BEFORE the fix still loses the wire - generate it again.
+
 ### Still open
 
 - Placing and styling a new control to match the panel (`Position`, and `Move`/`duplicate` or

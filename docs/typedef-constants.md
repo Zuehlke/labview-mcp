@@ -221,7 +221,8 @@ typedefs, saved by LabVIEW) against `PaneSub bound LV.vi` (LabVIEW's route bound
 
 - each fPDCO's record becomes a typedef holder, written by the composer's code as for a `ctl=`
   control. LabVIEW saved the holder's objFlags as 36, or 37 on an indicator. The composer writes
-  524324 for a `ctl=` control (read off Use Config.vi); the script writes LabVIEW's pane value;
+  524324 for a `ctl=` control (read off Use Config.vi) and, since 2026-12-22, 524325 for an indicator
+  (without that bit a graft lost its wire, `docs/keep-supplied-front-panel.md` §6j); the script writes LabVIEW's pane value;
 - one TDCC per `.ctl` in LIfp naming the holders. LabVIEW wrote **no VICC**, unlike the constants
   bind;
 - **FPEx counts every LIfp record** (0 -> 2 here), as BDEx does for LIbd (§3c). Until 2026-12-07

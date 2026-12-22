@@ -869,6 +869,13 @@ internal sealed class DiagramCleanup
         return m.Success ? int.Parse(m.Groups[1].Value) : 0;
     }
 
+    /// <summary>"wire labels N" of lvbd_post_layout.py: the shown wire labels put back on their wires.</summary>
+    internal static int ParseWireLabels(string? stdout)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"^wire labels (\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
     internal const string PostLayoutScript = "lvbd_post_layout.py";
 
     /// <summary>
@@ -931,6 +938,7 @@ internal sealed class DiagramCleanup
             var stdout = run["stdout"]?.GetValue<string>();
             var (fans, rewritten) = ParseFanRoute(stdout);
             var resized = ParseComments(stdout);
+            var labels = ParseWireLabels(stdout);
             if (route)
             {
                 routing["fans"] = fans;
@@ -938,6 +946,7 @@ internal sealed class DiagramCleanup
                 routing["detours"] = ParseDetours(stdout);
                 routing["trees"] = ParseTrees(stdout);
                 if (resized > 0) routing["commentsResized"] = resized;
+                if (labels > 0) routing["wireLabelsReseated"] = labels;
             }
             var fitted = ParseFitView(stdout);
             view["fitted"] = fitted is not null;
@@ -945,7 +954,7 @@ internal sealed class DiagramCleanup
             var metricsLine = (stdout ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("metrics "));
             var metrics = metricsLine is null ? null : ParseWireMetrics(metricsLine["metrics ".Length..]);
             var ok = true;
-            if (rewritten > 0 || resized > 0 || fitted is not null || shared is { Dirty: true })
+            if (rewritten > 0 || resized > 0 || labels > 0 || fitted is not null || shared is { Dirty: true })
             {
                 var rebuild = JsonNode.Parse(await pylv.RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct));
                 if (shared is not null) shared.Dirty = false;

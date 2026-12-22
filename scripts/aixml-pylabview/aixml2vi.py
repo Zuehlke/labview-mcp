@@ -4243,7 +4243,10 @@ class Composer:
 
             holder = ET.Element("ddo", {"class": "typeDef", "uid": ddo.get("uid")})
             flags = int(ddo.findtext("objFlags") or 0)
-            ET.SubElement(holder, "objFlags").text = str((524324 if fp else 36) | (flags & FP_HIDDEN_BIT))
+            # bit 0x1 = an INDICATOR, on the holder as on the body (every one of NI's: 18 of 18). Left
+            # out until 2026-12-22, LabVIEW pasted the terminal as a CONTROL and lvai_graft_diagram
+            # lost its wire (docs/keep-supplied-front-panel.md)
+            ET.SubElement(holder, "objFlags").text = str((524324 | (flags & 1) if fp else 36) | (flags & FP_HIDDEN_BIT))
             ET.SubElement(holder, "bounds").text = "(%d, %d, %d, %d)" % (t, l, b, r)
             hparts = ET.SubElement(holder, "partsList")
             for p in labels:
@@ -8202,6 +8205,11 @@ class Composer:
             # inversions: one entry per terminal, the OUTPUT first, then the inputs in order
             inv = (el.get("inversions") or "").split(",")
             order = ["result"] + [k for k in want_in]
+            # A SHORT or missing list means "not inverted" for the rest: zip() alone stopped at
+            # the last entry and left the donor's own inversion on the inputs after it (a
+            # three-input AND with no `inversions` came out with its second input inverted,
+            # 2026-12-22)
+            inv += [""] * (len(order) - len(inv))
             for k, flag in zip(order, inv):
                 t = by_key.get(k)
                 if t is None:
