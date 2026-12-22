@@ -4057,6 +4057,20 @@ Before cold build 32, 134 VIs of three projects (70 CLD, two ATM), before -> aft
 15 -> 9, pairs on one another 4 -> 4 (stubs 2 and 3 px apart in one ATM main VI, there before). 13 VIs change; two of them get
 2 and 3 bends more, both `Handle ATM Command`, for the error wire that can be seen now.
 
+**THE ASSERTIONS OF A TEST STAND ONE UNDER ANOTHER** (the user's review of 2026-12-22, `AssertColumn`). By longest path the five of
+`Test Read Write Accounts` stood in four columns, each as early as what it checks, their error wires round one another.
+
+- An assertion is a subVI with an input named `Expected...` and one named `Actual...` that gives on nothing but its error
+  (`Assertions`). Two or more of a diagram take the column of the latest; none where one waits for another (a chain is read left to right).
+- `CompactX` moves the column as one: one by one each slid left as far as its own wires allowed.
+- What makes an assertion's label (a Concatenate Strings and its text) stands just before it (`LabelsBesideAssertions`), and what serves
+  assertions alone off the error chain takes the column before them.
+- A constant before such an assertion keeps a column gap (28 px, else 10): the error wire comes down between them. At 10 px it went
+  round the assertions' right side and came back under each (`Test Sprinkler Zone Logic`).
+
+41 test VIs of four projects, before -> after: crossings 1228 -> 893, crossings that hide a terminal 316 -> 77, bends 2259 -> 1963, wire
+length 184 -> 171 thousand px, wires behind an object 15 -> 0, running back 3 -> 7. The 124 other VIs come out byte for byte as before.
+
 Tests: `RefineTests`, `test_refine.py`, `test_wire_labels.py`.
 
 Not done: the names of constants are no obstacle yet, and a wire that is not the lowest still goes round a node in its row

@@ -264,7 +264,10 @@ public sealed class RefineTests(ITestOutputHelper output)
     public void A_constant_leaves_the_row_of_a_node_close_before_it()
     {
         var model = Load("test-read-write-accounts-2026-12-22.txt");
-        var plan = Plan(model, 1);
+        LayoutPlan plan;
+        DiagramLayout.AssertColumn = 0;          // with it the constant stands elsewhere, before its assertion
+        try { plan = Plan(model, 1); }
+        finally { DiagramLayout.AssertColumn = 1; }
         var frame = model.Top.Objects.Single(o => o.Class == "ForLoop").Frames[0];
         var node = frame.Objects.Single(o => o.Index == 23);
         var constant = plan.Predicted[frame.Objects.Single(o => o.Index == 28).Key];
@@ -272,6 +275,26 @@ public sealed class RefineTests(ITestOutputHelper output)
         Assert.True(constant.L - box.R is >= 0 and < 20, $"{constant} behind {box}");
         var expected = node.Terms.Where(t => t.Box.R >= node.Box.R - 2).Max(t => box.T + t.Box.T - node.Box.T + t.Box.H / 2);
         Assert.True(expected >= constant.B + 6, $"row {expected}, constant {constant.T}-{constant.B}");
+    }
+
+    /// <summary>The five assertions of a test stand one under another, each with its label's Concatenate Strings
+    /// just before it (the user's review of 2026-12-22: they stood in four columns).</summary>
+    [Fact]
+    public void The_assertions_of_a_test_stand_in_one_column()
+    {
+        var model = Load("test-read-write-accounts-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var frame = model.Top.Objects.Single(o => o.Class == "ForLoop").Frames[0];
+        var asserts = frame.Objects.Where(o => o.Terms.Any(t => t.Name == "Expected") && o.Terms.Any(t => t.Name == "Actual")
+                                               && o.Class == "SubVI").Select(o => plan.Predicted[o.Key]).OrderBy(b => b.T).ToList();
+        Assert.Equal(5, asserts.Count);
+        Assert.Single(asserts.Select(b => b.L).Distinct());
+        Assert.All(asserts.Zip(asserts.Skip(1)), p => Assert.True(p.Second.T >= p.First.B, $"{p.First} over {p.Second}"));
+        // what makes the labels: the five two-input growable functions before the column
+        var labels = frame.Objects.Where(o => o.Class == "Bundler" && o.Terms.Count == 3).Select(o => plan.Predicted[o.Key]).ToList();
+        Assert.Equal(5, labels.Count(b => b.R < asserts[0].L && asserts[0].L - b.R <= 80));
+        Assert.All(plan.Predicted.Values.Where(b => b.L > asserts[0].L && b.T > plan.Predicted[model.Top.Objects.Single(o => o.Class == "ForLoop").Key].T),
+                   b => Assert.True(b.L >= asserts[0].R));
     }
 
     /// <summary>Two error ports on one border, a tunnel and a shift register: the register stands on both

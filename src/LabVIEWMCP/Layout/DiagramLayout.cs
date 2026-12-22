@@ -517,6 +517,7 @@ internal static class DiagramLayout
                                               .SelectMany(g => g.Select(kv => kv.Key)).ToHashSet();
 
         // ---- blocks: a node with what hangs on it, in coordinates relative to the node
+        var assertions = AssertColumn == 1 ? Assertions(graph, layoutNodes) : [];
         var blocks = new Dictionary<DObject, Block>();
         foreach (var n in layoutNodes)
             blocks[n] = MakeBlock(ctx, n, attached.GetValueOrDefault(n), anchored.GetValueOrDefault(n),
@@ -532,7 +533,8 @@ internal static class DiagramLayout
                                                     .Select(e => e.ToTerm!)
                                                     .Concat(graph.LeftEdges
                                                         .Where(le => le.Node == n && le.Term.Term is not null)
-                                                        .Select(le => le.Term.Term!)).ToList());
+                                                        .Select(le => le.Term.Term!)).ToList(),
+                                  lane: assertions.Contains(n));
 
         // control terminals stack TerminalGap apart, so each can stand level with what it feeds -
         // but two that BOTH fan out to free nodes keep RowGap (into a structure, Handle Enter's
@@ -1255,6 +1257,7 @@ internal static class DiagramLayout
         }
 
         Tp("swapped");
+        LabelsBesideAssertions(ctx, graph, a.Pos);
         TerminalsNearTheirNodes(ctx, graph, layoutNodes, a, blocks, anchored, Wires);
 
         // a control terminal that only feeds a Bundle's cluster input stands where that wire runs:
@@ -1469,6 +1472,8 @@ internal static class DiagramLayout
     public static int FoldIndent = 28;
     public static int FoldGap = 30;
     public static int TopSources = 1;
+    /// <summary>A test's assertions in one column (<see cref="Assertions"/>).</summary>
+    public static int AssertColumn = 1;
     public static int TopLoose = 1;
     /// <summary>The 7af rule of 2026-12-03 back, for measuring: a terminal moves to its node when the
     /// data wires cross NO MORE than before. Per thread, so a measuring test leaves the others alone.</summary>
@@ -2265,7 +2270,10 @@ internal static class DiagramLayout
         var left0 = objs.Min(o => orig[o].L);
         var dxOf = new Dictionary<DObject, int>();
         var placed = new List<(DObject O, Box B)>();
-        foreach (var o in objs.OrderBy(o => orig[o].L).ThenBy(o => orig[o].T))
+        // a test's assertions move together, or each slides out of their column as far as its own
+        // wires allow
+        var column = AssertColumn == 1 ? Assertions(g, objs) : [];
+        int Limit(DObject o)
         {
             var e = orig[o];
             var lim = left0;
@@ -2286,11 +2294,21 @@ internal static class DiagramLayout
                 var lane = WireLane * Math.Max(0, crossing - 2);
                 lim = Math.Max(lim, b.R + Math.Min(ColumnGap + Math.Max(channel, lane), e.L - orig[q].R));
             }
-            var dx = Math.Min(0, lim - e.L);
-            dxOf[o] = dx;
-            a.Pos[o] = (a.Pos[o].X + dx, a.Pos[o].Y);
-            placed.Add((o, Ext(o)));
+            return lim;
         }
+        foreach (var o in objs.OrderBy(o => orig[o].L).ThenBy(o => orig[o].T))
+        {
+            if (dxOf.ContainsKey(o)) continue;
+            var together = column.Contains(o) ? column.Where(k => orig[k].L == orig[o].L).ToList() : [o];
+            var dx = Math.Min(0, together.Max(k => Limit(k) - orig[k].L));
+            foreach (var k in together)
+            {
+                dxOf[k] = dx;
+                a.Pos[k] = (a.Pos[k].X + dx, a.Pos[k].Y);
+                placed.Add((k, Ext(k)));
+            }
+        }
+        LabelsBesideAssertions(ctx, g, a.Pos);
         foreach (var t in a.Pos.Keys.Where(o => o.IsText && !a.Pinned.Contains(o) && !a.Notes.Contains(o)).ToList())
         {
             var e = orig[t];
@@ -5025,7 +5043,7 @@ internal static class DiagramLayout
     }
 
     private static Block MakeBlock(Context ctx, DObject n, List<(DObject C, Term? To)>? constants, List<DObject>? labels,
-                                   bool onRail = false, List<Term>? wired = null)
+                                   bool onRail = false, List<Term>? wired = null, bool lane = false)
     {
         var (w, h) = Size(ctx, n);
         var block = new Block();
@@ -5071,7 +5089,9 @@ internal static class DiagramLayout
             // ConstantGap the empty string feeding five elements of Terminate Session's Bundle By
             // Name stood 10 px from the node, its five wires hardly visible (the user's review,
             // 2026-12-01, docs/diagram-layout.md 7m)
-            var cGap = fan.Count > 1 ? ColumnGap : ConstantGap;
+            // and so does one before an assertion of a column: the error wire comes down between them.
+            // At ConstantGap it went round the assertions' right and came back under each (2026-12-22)
+            var cGap = fan.Count > 1 || lane ? ColumnGap : ConstantGap;
             wanted.Add((c, new Box(-c.Box.W - cR - cGap - cL, ty - c.Box.H / 2 - cT,
                                    c.Box.W + cL + cR, c.Box.H + cT + cB), cL, cT));
         }
@@ -5382,6 +5402,100 @@ internal static class DiagramLayout
         }
     }
 
+    /// <summary>THE ASSERTIONS OF A TEST STAND ONE UNDER ANOTHER (the user's review of 2026-12-22): by
+    /// longest path the five of an ATM test stood in four columns, each as early as what it checks,
+    /// and their error wires ran round one another. A subVI with an expected and an actual input
+    /// that gives on nothing but its error; none where one waits for another - a chain has a
+    /// direction to be read in.</summary>
+    private static HashSet<DObject> Assertions(Graph g, List<DObject> nodes)
+    {
+        static bool Input(DObject n, string name) =>
+            n.Terms.Any(t => !t.Source && t.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+        var found = nodes.Where(n => n.Class == "SubVI" && Input(n, "Expected") && Input(n, "Actual")
+                                     && g.Out(n).All(e => e.Error || e.To == n)).ToHashSet();
+        if (found.Count < 2) return [];
+        foreach (var start in found)
+        {
+            var seen = new HashSet<DObject>();
+            var open = new Stack<DObject>(g.Out(start).Select(e => e.To).Where(k => k != start));
+            while (open.Count > 0)
+            {
+                var n = open.Pop();
+                if (!seen.Add(n)) continue;
+                if (n != start && found.Contains(n)) return [];
+                foreach (var e in g.Out(n)) open.Push(e.To);
+            }
+        }
+        return found;
+    }
+
+    /// <summary>What puts an assertion's LABEL together - a Concatenate Strings, its text constant
+    /// with it - stands just before that assertion, over the rows of its expected and actual value:
+    /// as far left as its inputs allowed, five of them stood 400 px off and their wires ran past
+    /// everything between.</summary>
+    private static void LabelsBesideAssertions(Context ctx, Graph g, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        if (AssertColumn != 1) return;
+        var column = Assertions(g, pos.Keys.Where(o => !o.IsText).ToList());
+        if (column.Count == 0) return;
+        var labels = column.OrderBy(o => pos[o].Y).SelectMany(to => g.In(to)
+                .Where(e => e.ToTerm?.Name.StartsWith("Label", StringComparison.OrdinalIgnoreCase) == true)
+                .Select(e => (To: to, N: e.From, Out: e.FromTerm)))
+            .Where(l => pos.ContainsKey(l.N) && !l.N.IsConstant && !l.N.IsStructure && !l.N.IsControlTerminal && !g.OnErrorChain(l.N)
+                        && g.Out(l.N).All(e => e.To == l.To || e.To == l.N))
+            .DistinctBy(l => l.N)
+            .Select(l => (l.To, l.N, l.Out, Texts: g.In(l.N).Where(e => e.From.IsConstant && pos.ContainsKey(e.From) && g.Out(e.From).All(k => k.To == l.N))
+                .DistinctBy(e => e.From).ToList())).ToList();
+        if (labels.Count == 0) return;
+        // the wires of the column turn between the two
+        var room = ColumnGap + 8 * (Math.Min(6, column.Count) - 1);
+        var moving = labels.SelectMany(l => l.Texts.Select(e => e.From).Append(l.N)).ToHashSet();
+        var taken = pos.Where(kv => !moving.Contains(kv.Key) && !kv.Key.IsText).Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
+        var next = new Dictionary<DObject, (int X, int Y)>();
+        bool Free(DObject o, int x, int y) => !taken.Any(b => b.Overlaps(Extent(ctx, o, x, y), StackGap));
+        void Take(DObject o, int x, int y)
+        {
+            next[o] = (x, y);
+            taken.Add(Extent(ctx, o, x, y));
+        }
+        var held = new List<(DObject N, List<DObject> Texts)>();
+        foreach (var l in labels)
+        {
+            var x = pos[l.To].X - room - Size(ctx, l.N).W;
+            var y0 = pos[l.To].Y - 12 - TermY(ctx, l.N, l.Out);
+            var done = false;
+            foreach (var y in new[] { 0, -4, 4, -8, 8, -12, 12, -16, 16, 20, 24 }.Select(v => y0 + v))
+            {
+                if (!Free(l.N, x, y)) continue;
+                // each text level with the input it feeds, or a little off it
+                var texts = new List<(DObject O, int X, int Y)>();
+                foreach (var e in l.Texts)
+                {
+                    var tx = x - ConstantGap - Size(ctx, e.From).W;
+                    var at = y + TermY(ctx, l.N, e.ToTerm) - TermY(ctx, e.From, e.FromTerm);
+                    if (new[] { 0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 24, -24, 28, -28, 32, -32, 40, -40 }.Select(v => (int?)(at + v)).FirstOrDefault(v => Free(e.From, tx, v!.Value)
+                            && !texts.Any(t => Extent(ctx, t.O, t.X, t.Y).Overlaps(Extent(ctx, e.From, tx, v.Value), StackGap))) is not { } ty) break;
+                    texts.Add((e.From, tx, ty));
+                }
+                if (texts.Count < l.Texts.Count) continue;
+                Take(l.N, x, y);
+                foreach (var t in texts) Take(t.O, t.X, t.Y);
+                done = true;
+                break;
+            }
+            Trace?.Invoke($"LABELBESIDE {l.N.Key} -> {l.To.Key} {(done ? next[l.N] : "no room")}");
+            if (!done) held.Add((l.N, l.Texts.Select(e => e.From).ToList()));
+        }
+        // one with no room stays where it was; where another went there, all stay
+        foreach (var (n, texts) in held)
+            foreach (var o in texts.Append(n))
+            {
+                if (taken.Any(b => b.Overlaps(Extent(ctx, o, pos[o].X, pos[o].Y)))) return;
+                Take(o, pos[o].X, pos[o].Y);
+            }
+        foreach (var (o, p) in next) pos[o] = p;
+    }
+
     private static Dictionary<DObject, int> Layers(Graph g, List<DObject> nodes, bool isTop)
     {
         var layer = new Dictionary<DObject, int>();
@@ -5411,6 +5525,14 @@ internal static class DiagramLayout
             var at = group.Max(s => layer[s]);
             foreach (var s in group) floor[s] = at;
         }
+        // and so do the assertions of a test
+        var serves = new HashSet<DObject>();
+        var assertions = AssertColumn == 1 ? Assertions(g, nodes) : [];
+        if (assertions.Count > 0)
+        {
+            var at = assertions.Max(n => layer[n]);
+            foreach (var n in assertions) floor[n] = at;
+        }
         if (floor.Count > 0)
         {
             layer.Clear();
@@ -5433,6 +5555,19 @@ internal static class DiagramLayout
             {
                 var consumers = g.Out(s).Select(e => e.To).Where(k => k != s && layer.ContainsKey(k) && !k.IsConstant).ToList();
                 if (consumers.Count > 0 && consumers.Min(k => layer[k]) - 1 > layer[s]) layer[s] = consumers.Min(k => layer[k]) - 1;
+            }
+        // what serves an assertion alone - the Concatenate Strings of its label, the Unbundle of its
+        // code - stands just before it
+        if (assertions.Count > 0)
+            foreach (var n in nodes.Where(n => !n.IsConstant && !n.IsControlTerminal && !n.IsStructure && !assertions.Contains(n)
+                                               && !g.OnErrorChain(n)).OrderByDescending(n => layer[n]).ToList())
+            {
+                var consumers = g.Out(n).Select(e => e.To).Where(k => k != n && layer.ContainsKey(k)).Distinct().ToList();
+                if (consumers.Count > 0 && consumers.All(k => assertions.Contains(k) || serves.Contains(k)))
+                {
+                    layer[n] = consumers.Min(k => layer[k]) - 1;
+                    serves.Add(n);
+                }
             }
         // an unattached constant goes one column before its earliest consumer
         foreach (var c in nodes.Where(n => n.IsConstant))
