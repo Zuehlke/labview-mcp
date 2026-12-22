@@ -4015,6 +4015,16 @@ Wires through a name, 70 VIs: 16 -> 6, and what is left crosses it straight down
   (`StopFeederLane`); what stands right of the loop makes room. Only for a loop on the top diagram. It is done AFTER the
   search: 80 px more where the loop is sized sent the search of the Car Wash main VI to another arrangement, with 17 bends more
   and two pairs of wires on one another.
+- *A wire behind the Or before the stop terminal* (cold build 31 of the ATM). The Or stood in the row of the queue's
+  tunnel on the loop's right border. The queue ran straight on, behind the Event Structure AND the Or, and
+  the router had no other way to offer: the Or's own wire leaves in that row and shuts the last 20 px before the
+  border. `LayoutPolish.FeederOffTheRows` moves the node to the next height where every port row of that border
+  passes 4 px clear. Down before up (`FeederUp`, 24 px): on the delivered heap 12 to 14 px down gave no two wires
+  within 5 px; every height tried over the queue's row (11 to 28 px) left two 3-4 px apart. `StopFeeder` leaves
+  out a loop of two objects - an Event Structure and its Or, this very case - so the rule asks with `any`.
+  Of 134 VIs laid out before and after, one changed (the main VI of run 30, 3 bends more).
+  Tests: `The_node_before_the_stop_terminal_stands_in_no_row_of_a_port`, fixture `atm-main-run31-2026-12-22.txt`
+  (the bind step of the build replayed; it shows the Or and the rows where the delivered VI had them).
 - *A class wire along the edge of a constant.* The cluster input of a Bundle By Name lies between two of the constants
   stacked for its fields, with 6 px between them. `LayoutPolish.LaneBetweenConstants` moves the ones under it down until
   10 px are free, and the router's margin falls to 0 only on the side of an object where the wire starts, not on all four.

@@ -35,6 +35,8 @@ internal static class LayoutPolish
     private const int RowClear = 6;      // px between a constant and the row of a wire that passes it
     private const int WireRoom = 20;     // px between a node and its frame's border where a wire runs between the two
     private const int NameLane = 6;      // px between two wires that turn before one border
+    private const int FeederSteps = 60;  // px the node before a stop terminal may go up or down for a free row
+    private const int FeederUp = 24;     // px further it goes down than up for one
     private const int WireLane = 10;     // px between two constants where a wire runs between them
     private const int Ahead = 400;       // what another order may cost before things stand level again
     private const int Looks = 60000;     // changes looked at in one plan: a count, so a plan is the same on every machine
@@ -253,6 +255,7 @@ internal static class LayoutPolish
         ReferenceNames();
         LaneBetweenConstants();
         FeederBesideStop();
+        FeederOffTheRows();
         BorderRoom();
         return changes;
 
@@ -430,6 +433,34 @@ internal static class LayoutPolish
                 if (more <= 0 || !Wider(loop, more)) continue;
                 ShiftX(feeder.Node, more);
                 ShiftX(stop, more);
+            }
+        }
+
+        // AND OFF THE ROWS OF THE PORTS on the loop's right border. The Or of the ATM main VI stood in the row of
+        // the queue's tunnel (cold build 31, 2026-12-22): the wire ran straight on behind the Or, and
+        // the Or's own wire, leaving in that row, shut the only other way to the tunnel. It goes to the next
+        // height where every such row passes clear of it, down rather than up: over the queue's row the Or's two
+        // input wires lay 4 px apart at every height tried, or the queue ran behind the Event Structure again
+        void FeederOffTheRows()
+        {
+            if (DiagramLayout.StopFeederLane <= 0) return;
+            foreach (var (d, scene) in scenes)
+            {
+                if (d.Owner is not { } loop || DiagramLayout.StopFeeder(d, any: true) is not { } feeder || !plan.Predicted.ContainsKey(feeder.Node.Key)) continue;
+                var (node, frame, home) = (At(feeder.Node), At(loop), model.Diagrams[loop.DiagramId].ApplyPath);
+                var rows = plan.Tunnels.Where(t => t.ApplyPath == home && t.Index == loop.Index && t.X > frame.L + frame.W / 2)
+                    .Select(t => t.Y + (OldPort(loop, t)?.H ?? 0) / 2).ToList();
+                // RowTouch and no more: two rows of a border stand some 25 px apart, and the node is 16 px high
+                bool Clear(int k) => rows.All(y => y <= node.T + k - RowTouch || y >= node.B + k + RowTouch);
+                if (Clear(0)) continue;
+                var others = scene.Objects.Where(o => o.Obj != feeder.Node && !o.Obj!.IsStructure).Select(o => Whole(o.Obj!)).ToList();
+                var structures = scene.Objects.Where(o => o.Obj!.IsStructure).Select(o => At(o.Obj!)).ToList();
+                var top = d.Objects.Where(o => o.IsSubdiagramLabel).Select(o => vars[o].Ext.B).DefaultIfEmpty(frame.T + 12).Max() + RowClear;
+                var step = Enumerable.Range(1, FeederSteps).SelectMany(k => new[] { k, -k }).OrderBy(k => k > 0 ? k : FeederUp - k)
+                    .FirstOrDefault(k => Clear(k) && node.T + k > top && node.B + k < frame.B - WireRoom
+                                         && !others.Concat(structures).Any(b => b.Overlaps(node.Offset(0, k), DiagramLayout.StackGap) && !b.Overlaps(node, DiagramLayout.StackGap)));
+                DiagramLayout.Trace?.Invoke($"FEEDER {feeder.Node.Key} {node} rows {string.Join(',', rows)}: {step:+0;-0;0}");
+                if (step != 0) Shift(feeder.Node, step);
             }
         }
 

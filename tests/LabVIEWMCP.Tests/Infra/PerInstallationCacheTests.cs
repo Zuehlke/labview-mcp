@@ -36,7 +36,7 @@ public sealed class PerInstallationCacheTests
     {
         var folder = ComposedHelpers.Folder;
         Assert.Equal(ComposedHelpers.Root, Path.GetDirectoryName(folder));
-        Assert.Equal(LabViewContext.Current().CacheKey, Path.GetFileName(folder));
+        Assert.StartsWith(LabViewContext.Current().CacheKey + "-", Path.GetFileName(folder));
     }
 
     [Fact]

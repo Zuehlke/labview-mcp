@@ -157,6 +157,34 @@ public sealed class RefineTests(ITestOutputHelper output)
         Assert.Equal(1, widened);
     }
 
+    /// <summary>The Or of the producer loop stood in the row of the queue's tunnel on the loop's right border (cold
+    /// build 31 of the ATM, 2026-12-22): the queue ran behind the Event Structure and the Or, and
+    /// the Or's own wire shut the way round. Its loop holds two objects only.</summary>
+    [Theory]
+    [InlineData("atm-main-run30-2026-12-22.txt")]
+    [InlineData("atm-main-run31-2026-12-22.txt")]
+    public void The_node_before_the_stop_terminal_stands_in_no_row_of_a_port(string fixture)
+    {
+        var model = Load(fixture);
+        var (before, plan) = (PlanWithLane(model, 0), Plan(model, 1));
+        var moved = 0;
+        foreach (var d in model.Diagrams.Values)
+        {
+            if (DiagramLayout.StopFeeder(d, any: true) is not { } feeder || d.Owner is not { } loop) continue;
+            var home = model.Diagrams[loop.DiagramId];
+            int Near(LayoutPlan p)
+            {
+                var (or, box) = (p.Predicted[feeder.Node.Key], p.Predicted[loop.Key]);
+                return p.Tunnels.Where(t => t.ApplyPath == home.ApplyPath && t.Index == loop.Index && t.X > box.L + box.W / 2)
+                    .Select(t => t.Y + (LayoutPolish.OldPort(loop, t)?.H ?? 0) / 2).Min(y => Math.Max(or.T - y, y - or.B));
+            }
+            output.WriteLine($"{feeder.Node.Key}: {Near(before)} -> {Near(plan)} px");
+            Assert.True(Near(plan) >= 4, $"{feeder.Node.Key} stands {Near(plan)} px from a port's row");
+            if (Near(before) < 0) moved++;
+        }
+        Assert.Equal(1, moved);
+    }
+
     /// <summary>`Card Simulator` over its reference was wider than the reference, and the lanes before the
     /// loop lay on the name's end (the ATM main VI, 2026-12-22): it stands further left.</summary>
     [Fact]

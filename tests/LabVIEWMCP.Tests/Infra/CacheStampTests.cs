@@ -106,4 +106,59 @@ public sealed class CacheStampTests : IDisposable
         File.SetLastWriteTimeUtc(aixml, DateTime.UtcNow.AddMinutes(-20));
         Assert.True(ComposedHelpers.IsStale(aixml, vi, stamp, ComposedHelpers.ExpectedStamp("parts|25", aixml)));
     }
+
+    /// <summary>Another version of a helper goes into another folder: LabVIEW may have the old one loaded.</summary>
+    [Fact]
+    public void A_changed_helper_is_composed_beside_the_old_one_and_a_copy_shares_its_folder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lvmcp-scripts-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string Scripts(string name, string aixml)
+            {
+                var dir = Path.Combine(root, name);
+                Directory.CreateDirectory(Path.Combine(dir, "aixml-pylabview", "parts"));
+                File.WriteAllText(Path.Combine(dir, "helper.xml"), aixml);
+                return ComposedHelpers.VersionOf(dir);
+            }
+            var one = Scripts("one", "<VI>\n</VI>");
+            Assert.Equal(one, Scripts("copy", "<VI>\r\n</VI>"));
+            Assert.NotEqual(one, Scripts("changed", "<VI a=\"1\">\n</VI>"));
+
+            // and a copy's newer AIXML with the same content rebuilds nothing
+            var (aixml, vi) = (Path.Combine(root, "one", "helper.xml"), Path.Combine(root, "helper.vi"));
+            File.WriteAllBytes(vi, new byte[4000]);
+            var stamp = vi + ".parts";
+            File.WriteAllText(stamp, ComposedHelpers.ExpectedStamp("p", aixml));
+            File.SetLastWriteTimeUtc(aixml, DateTime.UtcNow.AddHours(1));
+            Assert.False(ComposedHelpers.IsStale(aixml, vi, stamp, ComposedHelpers.ExpectedStamp("p", aixml)));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    /// <summary>Two copies of the server on one station compose the same helpers: neither may hold the other's
+    /// for stale (a modal "has changed on disk" in LabVIEW, 2026-12-22).</summary>
+    [Fact]
+    public void Two_copies_of_the_same_parts_have_one_stamp()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lvmcp-parts-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string Copy(string name, string table, params string[] parts)
+            {
+                var dir = Path.Combine(root, name);
+                Directory.CreateDirectory(dir);
+                foreach (var part in parts) File.WriteAllText(Path.Combine(dir, part), "x");
+                var file = Path.Combine(dir, "vi-server-props.json");
+                File.WriteAllText(file, table);
+                File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(-name.Length));
+                return ComposedHelpers.PartsStamp(dir);
+            }
+            var one = Copy("plugin", "{\n}\n", "a.xml", "b.xml");
+            Assert.Equal(one, Copy("development", "{\r\n}\r\n", "b.xml", "a.xml"));
+            Assert.NotEqual(one, Copy("othertable", "{ }\n", "a.xml", "b.xml"));
+            Assert.NotEqual(one, Copy("onemore", "{\n}\n", "a.xml", "b.xml", "c.xml"));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }

@@ -32,8 +32,27 @@ internal static class ComposedHelpers
     /// the installation: a DQMH wrapper composed against one LabVIEW's Delacor VIs was kept for
     /// another one of the same release (32 and 64 bit, or another DQMH), and a switch between two
     /// releases rebuilt every helper each time.
+    ///
+    /// AND ONE PER VERSION OF THE HELPERS, since 2026-12-22: A HELPER LabVIEW MAY HAVE LOADED IS NEVER WRITTEN OVER.
+    /// Another build of the server, or an update under a running LabVIEW, composed them again in place, and
+    /// LabVIEW stood with "has changed on disk since last saved or loaded", modal, until someone clicked.
+    /// docs/labview-state.md 8.
     /// </summary>
-    public static string Folder => Path.Combine(Root, LabViewContext.Current().CacheKey);
+    public static string Folder => Path.Combine(Root, LabViewContext.Current().CacheKey + "-" + Version());
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Versions = new();
+
+    private static string Version() =>
+        StatusTools.ScriptsDirectory() is { } scripts ? Versions.GetOrAdd(scripts, VersionOf) : "none";
+
+    /// <summary>The helpers' AIXML and the parts beside it, by content: two copies of one build share a folder.</summary>
+    internal static string VersionOf(string scripts)
+    {
+        var text = new System.Text.StringBuilder(PartsStamp(Path.Combine(scripts, "aixml-pylabview", "parts")));
+        foreach (var file in Directory.EnumerateFiles(scripts, "*.xml").OrderBy(f => Path.GetFileName(f).ToLowerInvariant(), StringComparer.Ordinal))
+            text.Append('\n').Append(Path.GetFileName(file).ToLowerInvariant()).Append('\n').Append(File.ReadAllText(file).Replace("\r", ""));
+        return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())))[..8];
+    }
 
     /// <summary>The composed helper for <paramref name="aixmlFileName"/>, or null with the reason.</summary>
     /// <param name="dependsOn">Files outside our own tree the helper calls - a DQMH wrapper's
@@ -100,12 +119,13 @@ internal static class ComposedHelpers
     /// ValidateAIXML runs, so a content change rebuilds whatever its timestamp says.
     /// </summary>
     internal static string ExpectedStamp(string partsAndRelease, string aixmlPath) =>
-        partsAndRelease + "|" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(aixmlPath)))[..16];
+        partsAndRelease + "|" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(File.ReadAllText(aixmlPath).Replace("\r", ""))))[..16];
 
-    /// <summary>Rebuild when the VI is missing or too small, its AIXML is newer, or the stamp it was
-    /// composed under is not <paramref name="expected"/>.</summary>
+    /// <summary>Rebuild when the VI is missing or too small, or the stamp it was composed under is not
+    /// <paramref name="expected"/>. Not because the AIXML is newer: the stamp holds its content, and a second
+    /// copy of the server is a newer file with the same one.</summary>
     internal static bool IsStale(string aixmlPath, string viPath, string stampPath, string expected) =>
-        !File.Exists(viPath) || HelperCache.NeedsRebuild(aixmlPath, viPath)
+        !File.Exists(viPath) || File.Info(viPath).Length < HelperCache.SmallestVi
         || !File.Exists(stampPath) || File.ReadAllText(stampPath) != expected;
 
     /// <summary>
@@ -129,11 +149,27 @@ internal static class ComposedHelpers
         return "|deps@" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sb.ToString())))[..16];
     }
 
-    /// <summary>Which parts, and of when - a changed table or a different folder rebuilds the helper.</summary>
-    private static string PartsStamp(string partsDirectory)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> PartsHashes = new();
+
+    /// <summary>
+    /// Which parts, by CONTENT: the names in the folder and the property table. It was the folder's path and the
+    /// table's time, and every copy of the server on a station - the plugin, a development build - held
+    /// the other's helpers for stale and composed them again under a LabVIEW that had them loaded:
+    /// "has changed on disk since last saved or loaded", modal, every call waiting (2026-12-22).
+    /// </summary>
+    internal static string PartsStamp(string partsDirectory)
     {
         var table = Path.Combine(partsDirectory, "vi-server-props.json");
-        return Path.GetFullPath(partsDirectory) + "|" +
-               (File.Exists(table) ? File.GetLastWriteTimeUtc(table).Ticks : 0);
+        var written = File.Exists(table) ? File.GetLastWriteTimeUtc(table).Ticks : 0;
+        return PartsHashes.GetOrAdd(Path.GetFullPath(partsDirectory) + "|" + written, _ =>
+        {
+            var names = Directory.Exists(partsDirectory)
+                ? Directory.EnumerateFiles(partsDirectory, "*", SearchOption.AllDirectories)
+                    .Select(f => Path.GetRelativePath(partsDirectory, f).Replace('\\', '/').ToLowerInvariant()).Order(StringComparer.Ordinal)
+                : Enumerable.Empty<string>();
+            // a checkout and a release differ in line ends, and in nothing else
+            var text = string.Join("\n", names) + "\n" + (written == 0 ? "" : File.ReadAllText(table).Replace("\r", ""));
+            return "parts@" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
+        });
     }
 }

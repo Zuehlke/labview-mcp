@@ -5606,8 +5606,9 @@ internal static class DiagramLayout
     /// <summary>The small node that feeds a While Loop's stop terminal and nothing else - the Or
     /// of two stop conditions. It stands in the terminals' row at the bottom, beside the stop
     /// terminal, as a developer puts it; in a column of the code it made the loop a row taller
-    /// (a DQMH helper loop of 32 px of code stood 168 px high).</summary>
-    internal static (DObject Node, Term Out)? StopFeeder(Diagram d)
+    /// (a DQMH helper loop of 32 px of code stood 168 px high). <paramref name="any"/>: also in a loop of two
+    /// objects, where it stays in the code - an Event Structure and its Or.</summary>
+    internal static (DObject Node, Term Out)? StopFeeder(Diagram d, bool any = false)
     {
         if (StopRow != 1 || d.Owner is not { Class: "WhileLoop" }) return null;
         var stop = d.Objects.FirstOrDefault(o => o.IsLoopTerminal && !o.OwnSource);
@@ -5624,7 +5625,7 @@ internal static class DiagramLayout
             if (d.Wires.Count(w => w.Ends.Any(e => o.Terms.Any(x => x.Source && At(e, x.Box)))) != 1) return null;
             var ins = d.Wires.Where(w => w.Ends.Any(e => o.Terms.Any(x => !x.Source && At(e, x.Box)))).ToList();
             if (ins.Any(w => w.Ends.Any(e => d.Objects.Any(c => c.IsConstant && c.Box.Contains(e.X, e.Y, 2))))) return null;
-            if (d.Objects.Count(x => !x.IsText && !x.IsDecoration && !x.IsLoopTerminal) < 3) return null;
+            if (!any && d.Objects.Count(x => !x.IsText && !x.IsDecoration && !x.IsLoopTerminal) < 3) return null;
             return (o, t);
         }
         return null;
