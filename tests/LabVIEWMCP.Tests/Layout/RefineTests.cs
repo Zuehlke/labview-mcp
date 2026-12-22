@@ -258,6 +258,22 @@ public sealed class RefineTests(ITestOutputHelper output)
             Assert.True(Math.Abs(box.T + t.Box.T - node.Box.T + t.Box.H / 2 - (array.T + array.H / 2)) >= 4, $"{t.Box} beside {array}");
     }
 
+    /// <summary>Nor in the row of an output of a node close before it: that wire had no room to turn, and ran on
+    /// BEHIND the constant and two more nodes (a test VI of the ATM cold build 32).</summary>
+    [Fact]
+    public void A_constant_leaves_the_row_of_a_node_close_before_it()
+    {
+        var model = Load("test-read-write-accounts-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var frame = model.Top.Objects.Single(o => o.Class == "ForLoop").Frames[0];
+        var node = frame.Objects.Single(o => o.Index == 23);
+        var constant = plan.Predicted[frame.Objects.Single(o => o.Index == 28).Key];
+        var box = plan.Predicted[node.Key];
+        Assert.True(constant.L - box.R is >= 0 and < 20, $"{constant} behind {box}");
+        var expected = node.Terms.Where(t => t.Box.R >= node.Box.R - 2).Max(t => box.T + t.Box.T - node.Box.T + t.Box.H / 2);
+        Assert.True(expected >= constant.B + 6, $"row {expected}, constant {constant.T}-{constant.B}");
+    }
+
     /// <summary>Two error ports on one border, a tunnel and a shift register: the register stands on both
     /// borders, was put on the error rail for the right one alone and came down on the tunnel.</summary>
     [Fact]

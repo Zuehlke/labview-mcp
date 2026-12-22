@@ -164,10 +164,11 @@ class Refine(unittest.TestCase):
             self.assertTrue(pts[-2][0] <= last if end < 116 else pts[-2][0] >= last, pts)
             self.assertIsNotNone(maze.encode(pts))
 
-    def test_a_wire_across_its_own_node_costs_like_one_on_another(self):
+    def test_a_wire_across_its_own_node_costs_more_than_the_terminals_hidden_beside_it(self):
         box = [(10, 20, 40, 60)]
         across, into = [((25, 0), (25, 90))], [((25, 0), (25, 24))]
-        self.assertEqual(rf.TOUCH, rf.own_cost(across, None, box) - rf.own_cost(across, None))
+        self.assertEqual(rf.BEHIND, rf.own_cost(across, None, box) - rf.own_cost(across, None))
+        self.assertGreater(rf.BEHIND, 4 * (rf.CROSS + maze.COVER))
         self.assertEqual(rf.own_cost(into, None), rf.own_cost(into, None, box))
 
     def test_a_small_primitive_is_drawn_in_the_middle_of_its_cell(self):
@@ -275,6 +276,67 @@ class Refine(unittest.TestCase):
         rows = [p[0] for p, q in zip(pts, pts[1:]) if p[0] == q[0] and min(p[1], q[1]) < box[3] and max(p[1], q[1]) > box[1] + 20]
         self.assertTrue(rows)
         self.assertTrue(all(y <= box[0] - maze.MARGIN or y >= box[2] + maze.MARGIN for y in rows), rows)
+
+    def test_an_object_right_behind_the_node_is_no_hole(self):
+        """`Accounts File` ran behind a whole For Loop, in at its left edge and out at its right (2026-12-22): the
+        stub out of its node ended inside the loop's margin, and the loop was no wall at all then."""
+        node, loop = (198, 124, 215, 216), (34, 220, 221, 558)
+        for box in (node, node[:3] + (217,)):                       # the stub ends on the margin's edge, and in it
+            pts = maze.route((206, box[3] - 38), (206, 657), [loop], [box], cross=rf.CROSS, back=rf.BACK)
+            self.assertTrue(pts)
+            self.assertFalse(rf.lw._hit(pts, [loop], 0), pts)
+            self.assertLess(pts[1][1], loop[1])
+        # and the same on the way in
+        pts = maze.route((206, 100), (206, 600), [(34, 200, 221, 588)], [(190, 592, 222, 624)])
+        self.assertTrue(pts)
+        self.assertFalse(rf.lw._hit(pts, [(34, 200, 221, 588)], 0), pts)
+        # a structure another branch ends on, close behind a constant: `User Input` ran behind the first Case to the second
+        first, second, constant = (44, 520, 201, 720), (44, 750, 200, 950), (116, 476, 132, 508)
+        pts = maze.route((124, 492), (124, 754), [], [first, second, constant], wide={first, second})
+        self.assertTrue(pts)
+        self.assertFalse(rf.lw._hit(pts, [first], 0), pts)
+
+    def test_a_crossing_beside_a_terminal_costs_more(self):
+        """The queue came up 4 px before `Send ATM Command`, across its four other inputs: they looked
+        unconnected (the ATM main VI, 2026-12-22)."""
+        data = [((100, 0), (100, 208))]                             # into a node at x 200, 8 px inside it
+        near, off = [((140, 196), (60, 196))], [((140, 150), (60, 150))]
+        self.assertEqual(rf.CROSS, rf.meet_cost(off, data, {(100, 208)}))
+        self.assertEqual(rf.CROSS + maze.COVER, rf.meet_cost(near, data, {(100, 208)}))
+        self.assertEqual(rf.CROSS + maze.COVER, rf.meet_cost(data, near, (), [(100, 208)]))     # seen from the other
+        self.assertEqual(rf.CROSS, rf.meet_cost(near, data))
+        # the router goes across further off, where it has the choice
+        node = [(50, 200, 130, 232)]
+
+        def column(pins):
+            pts = maze.route((160, 20), (60, 208), [], node, lines=data, cross=rf.CROSS, back=rf.BACK, pins=pins)
+            return next(p[1] for p, q in zip(pts, pts[1:]) if p[1] == q[1] and min(p[0], q[0]) < 100 < max(p[0], q[0]))
+        self.assertLessEqual(column({(100, 0), (100, 208)}), 208 - maze.PIN)
+
+    def test_no_way_leads_through_the_node(self):
+        """With the crossings dear, the queue came up THROUGH `Send ATM Command` to its pin (2026-12-22)."""
+        node = (203, 414, 235, 446)
+        data = [((y, 373), (y, 417)) for y in (213, 219, 225, 231)]
+        segs = maze.route_tree((207, 4), [(207, 539), (206, 417)], [], [node], lines=data, limit=(8, 8, 291, 536),
+                               cross=rf.CROSS, back=rf.BACK, pins={b for _, b in data})
+        self.assertTrue(segs)
+        inside = [s for s in segs for y, x in s if node[0] < y < node[2] and node[1] < x < node[3] and (y, x) != (206, 417)]
+        self.assertEqual([], inside)
+        self.assertFalse([s for s in segs for d in data if rf._across(*s, *d)], segs)      # and across none of the inputs
+
+    def test_a_search_that_met_no_edge_is_not_repeated_wider(self):
+        calls, inner = [], maze._route
+
+        def counted(*a, **k):
+            calls.append(inner(*a, **k))
+            return calls[-1]
+        maze._route = counted
+        try:
+            shut = [(60, 40, 64, 160), (136, 40, 140, 160), (60, 156, 140, 160), (60, 40, 140, 44)]
+            self.assertIsNone(maze.route((100, 70), (100, 300), shut))
+        finally:
+            maze._route = inner
+        self.assertEqual([False], calls)
 
     def test_what_a_wire_costs(self):
         straight, step = [((10, 0), (10, 50))], [((10, 0), (10, 20)), ((10, 20), (30, 20)), ((30, 20), (30, 50))]

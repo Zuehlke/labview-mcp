@@ -40,6 +40,7 @@ BACK = 300          # px a run to the left is worth beside its length: at 60 the
 NAME = 90       # a wire through a terminal's name
 ON = 10             # px for every px drawn on another wire, and TOUCH for doing it at all: NO WIRE LIES ON
 TOUCH = 400         # ANOTHER (the user's rule, 2026-12-22) - no detour and no crossing costs as much
+BEHIND = 1000       # right across a node, its own or another: dearer than the terminals hidden on the way round it
 TOUCH_RUN = 4       # px of shared run that counts
 OVER = 300          # the LOWEST wire of a frame that only passes through it, drawn up and over the code: an error wire
                     # that finds the code in its row goes under it, where it crosses nothing
@@ -101,7 +102,7 @@ def through(segs, boxes):
 
 def own_cost(segs, limit, boxes=(), names=()):
     """shape_cost, and the runs that touch the inside of the frame's border."""
-    c = shape_cost(segs) + TOUCH * through(segs, boxes) + NAME * over(segs, names)
+    c = shape_cost(segs) + BEHIND * through(segs, boxes) + NAME * over(segs, names)
     if limit is not None:
         t, l, b, r = limit[0] + maze.EDGE, limit[1] + maze.EDGE, limit[2] - maze.EDGE, limit[3] - maze.EDGE
         for p, q in segs:
@@ -112,8 +113,15 @@ def own_cost(segs, limit, boxes=(), names=()):
     return c
 
 
-def meet_cost(segs, rest):
-    """What it costs against the other wires' segments."""
+def _covered(p, q, u, v, pins, mine):
+    """How many wires' ends the crossing hides: it stands within maze.PIN of a terminal of the wire that lies."""
+    lie, stand, ends = ((p, q), (u, v), mine) if p[0] == q[0] else ((u, v), (p, q), pins)
+    return sum(1 for y, x in ends if y == lie[0][0] and abs(x - stand[0][1]) <= maze.PIN
+               and min(lie[0][1], lie[1][1]) <= x <= max(lie[0][1], lie[1][1]))
+
+
+def meet_cost(segs, rest, pins=(), mine=()):
+    """What it costs against the other wires' segments. pins: their ends; mine: this wire's."""
     c = 0
     for p, q in segs:
         ly, hy, lx, hx = min(p[0], q[0]) - 6, max(p[0], q[0]) + 6, min(p[1], q[1]) - 6, max(p[1], q[1]) + 6
@@ -121,7 +129,7 @@ def meet_cost(segs, rest):
             if (u[0] < ly and v[0] < ly) or (u[0] > hy and v[0] > hy) or (u[1] < lx and v[1] < lx) or (u[1] > hx and v[1] > hx):
                 continue
             if _across(p, q, u, v):
-                c += CROSS
+                c += CROSS + (maze.COVER * _covered(p, q, u, v, pins, mine) if pins or mine else 0)
             else:
                 on, near = _beside(p, q, u, v)
                 c += (TOUCH + ON * on if on else 0) + NEAR * near
@@ -144,12 +152,17 @@ class Wire:
         self.table = None
         self.names = []         # the names of terminals and control references on its diagram
         self.low = None         # for the lowest wire from border to border: the y it should not rise above
+        self.pins = ()          # the ends of the other wires: a crossing right beside one hides that it arrives
         self.inner = []         # its sinks in the MIDDLE of a node: (y, x)
 
     def cost(self, segs):
         """own_cost, and OVER."""
         over_code = self.low is not None and any(min(p[0], q[0]) < self.low for p, q in segs)
         return own_cost(segs, self.limit, self.mine, self.names) + (OVER if over_code else 0)
+
+    def meet(self, segs, rest):
+        """meet_cost, with the crossings beside a terminal."""
+        return meet_cost(segs, rest, self.pins, [self.src] + self.sinks)
 
 
 def lowest_through(wires, drawn, limit):
@@ -227,6 +240,8 @@ def read(diag, geo, hot, limit):
                     w.inner.append(k)
                     break
         wires.append(w)
+    for w in wires:
+        w.pins = {z for v in wires if v is not w for z in [v.src] + v.sinks}
     low = lowest_through(wires, drawn, limit) if limit is not None else None
     if low is not None:
         low.low = min(low.src[0], low.sinks[0][0]) - maze.LANE
@@ -266,7 +281,8 @@ def draw(w, structures, rest, most, inner=False):
         if under:
             return under
     ways = [way for edge in ((maze.EDGE, 0) if w.limit is not None else (None,)) for way in _draw(w, structures, rest, most, (edge,))]
-    return ways or _draw(w, structures, rest, most, (None,))
+    # a tree with no way at the usual distance to the others: closer to them
+    return ways or _draw(w, structures, rest, most, (None,)) or (_draw(w, structures, rest, most, (None,), lw.GAPS[1:]) if len(w.sinks) > 1 else [])
 
 
 def _inner(w, structures, rest):
@@ -288,13 +304,13 @@ def _inner(w, structures, rest):
         for gap in lw.GAPS:
             if len(w.sinks) == 1:
                 pts = maze.route(w.src, w.sinks[0], w.others, w.mine, wide=structures, lines=rest, limit=w.limit,
-                                 cross=CROSS, back=BACK, gap=gap, end=way[w.sinks[0]])
+                                 cross=CROSS, back=BACK, gap=gap, end=way[w.sinks[0]], pins=w.pins)
                 table = maze.encode(pts) if pts else None
                 if table:
                     out.append((lw.pairs(pts), table))
                     break
             else:
-                segs = maze.route_tree(w.src, w.sinks, w.others, w.mine, structures, rest, w.limit, cross=CROSS, back=BACK, ends=way)
+                segs = maze.route_tree(w.src, w.sinks, w.others, w.mine, structures, rest, w.limit, cross=CROSS, back=BACK, ends=way, pins=w.pins)
                 table = tr.encode([((p[0] - w.src[0], p[1] - w.src[1]), (q[0] - w.src[0], q[1] - w.src[1])) for p, q in segs], offs) if segs else None
                 if table:
                     out.append((segs, table))
@@ -307,7 +323,7 @@ def _draw(w, structures, rest, most, edges, gaps=lw.GAPS):
     if len(w.sinks) == 1:
         for gap in gaps:
             pts = maze.route(w.src, w.sinks[0], w.others, w.mine, wide=structures, lines=rest,
-                             limit=w.limit, cross=CROSS, back=BACK, gap=gap, most=most, edges=edges)
+                             limit=w.limit, cross=CROSS, back=BACK, gap=gap, most=most, edges=edges, pins=w.pins)
             table = maze.encode(pts) if pts else None
             if table:
                 out.append((lw.pairs(pts), table))
@@ -325,7 +341,7 @@ def _draw(w, structures, rest, most, edges, gaps=lw.GAPS):
             continue
         seen.add(tuple(order))
         segs = maze.route_tree(w.src, w.sinks, w.others, w.mine, structures, rest, w.limit,
-                               order=order, cross=CROSS, back=BACK, most=most, edges=edges)
+                               order=order, cross=CROSS, back=BACK, most=most, edges=edges, pins=w.pins, gap=gaps[0])
         if not segs:
             continue
         table = tr.encode([((p[0] - sy, p[1] - sx), (q[0] - sy, q[1] - sx)) for p, q in segs], offs)
@@ -346,8 +362,9 @@ def refine_diagram(diag, geo, hot, limit, until, stats):
         now = []
         for w in wires:
             rest = still + [s for v in wires if v is not w for s in v.segs]
-            meet = meet_cost(w.segs, rest)
-            now.append((meet, w))
+            meet = w.meet(w.segs, rest)
+            # behind an object first of all: a big diagram may run out of time
+            now.append((meet + (BEHIND if any(lw._hit([p, q], w.others, 0) for p, q in w.segs) else 0), w))
         for _, w in sorted(now, key=lambda z: -z[0]):
             if time.time() > until:
                 stats["outOfTime"] = stats.get("outOfTime", 0) + 1
@@ -358,15 +375,15 @@ def refine_diagram(diag, geo, hot, limit, until, stats):
             seen[id(w)] = len(log)
             rest = still + [s for v in wires if v is not w for s in v.segs]
             blocked = any(lw._hit([p, q], w.others, 0) for p, q in w.segs)
-            meet = meet_cost(w.segs, rest)
-            have = w.cost(w.segs) + meet + (1000 if blocked else 0)
+            meet = w.meet(w.segs, rest)
+            have = w.cost(w.segs) + meet + (BEHIND if blocked else 0)
             least = min(abs(w.src[0] - y) + abs(w.src[1] - x) + (0 if y == w.src[0] and x > w.src[1] else 2 * BEND)
                         for y, x in w.sinks)
             if len(w.sinks) == 1 and have <= least:
                 continue                                   # nothing is cheaper than this
             best = None
             for segs, table in draw(w, structures, rest, have) + (draw(w, structures, rest, None, True) if meet >= TOUCH else []) + round_names(w, structures, rest):
-                c = w.cost(segs) + meet_cost(segs, rest)
+                c = w.cost(segs) + w.meet(segs, rest)
                 if c < have - 1 and (best is None or c < best[0]):
                     best = (c, segs, table)
             if best is None:
@@ -409,7 +426,7 @@ def _together(wires, still, structures, limit, until, stats):
                     ways = draw(v, structures, rest, None) + draw(v, structures, rest, None, True)
                     if not ways:
                         break
-                    v.segs, v.table = min(ways, key=lambda z: v.cost(z[0]) + meet_cost(z[0], rest))
+                    v.segs, v.table = min(ways, key=lambda z: v.cost(z[0]) + v.meet(z[0], rest))
                     done.append(v)
                 if len(done) == len(group):
                     c = _sum(group, others, limit)
@@ -429,7 +446,7 @@ def _together(wires, still, structures, limit, until, stats):
 def _sum(group, others, limit):
     c = 0
     for i, v in enumerate(group):
-        c += v.cost(v.segs) + meet_cost(v.segs, others + [s for u in group[i + 1:] for s in u.segs])
+        c += v.cost(v.segs) + v.meet(v.segs, others + [s for u in group[i + 1:] for s in u.segs])
     return c
 
 

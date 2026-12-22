@@ -285,10 +285,16 @@ internal static class LayoutPolish
                     // a port's wire to something behind it passes the whole terminal; the last few px into an input
                     // right behind it only have to keep off the terminal's own wire
                     var through = others.Where(n => n.From.V?.Port is not null && n.From.X < box.L && n.To.Any(e => e.X > box.R)).Select(n => n.From.Y).ToList();
+                    // and so does the wire of a NODE it stands close behind: with no room to turn before it, that wire ran
+                    // on behind it (a test VI's text constant 10 px off an Unbundle By Name, 2026-12-22)
+                    var tight = others.Where(n => n.From.V is { Port: null, Obj: { } from } && At(from) is var f && f.R <= now.L && now.L - f.R < WireRoom
+                                                  && n.From.Y > now.T - 2 && n.From.Y < now.B + 2 && n.To.Any(e => e.X > box.R)).ToList();
+                    if (tight.Count > 0)
+                        through.AddRange(others.Where(n => n.From.V == tight[0].From.V && n.To.Any(e => e.X > box.R)).Select(n => n.From.Y));
                     var beside = others.SelectMany(n => n.To).Where(e => !e.Top && e.X > box.R && e.X < box.R + WireRoom).Select(e => e.Y).ToList();
                     bool Meets(int k) => through.Concat(beside).Any(y => Math.Abs(y - (box.T + box.H / 2 + k)) < RowTouch);
                     // near enough for the two wires to touch: a wire that only grazes the object goes round it
-                    if (!v.Nets.Any(n => n.From.V == v && Meets(0))) continue;
+                    if (tight.Count == 0 && !v.Nets.Any(n => n.From.V == v && Meets(0))) continue;
                     var frame = owner is null ? new Box(0, -100000, 0, 200000) : At(owner);
                     var free = scene.Objects.Where(o => o != v).ToList();
                     var label = d.Objects.Where(o => o.IsSubdiagramLabel).Select(o => vars[o].Ext.B).DefaultIfEmpty(frame.T + 12).Max();

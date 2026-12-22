@@ -4031,7 +4031,29 @@ Wires through a name, 70 VIs: 16 -> 6, and what is left crosses it straight down
   The error wire of that frame had run BEHIND the constant and the Bundle. The lowest wire that only passes through a frame now
   goes under the code (`lvbd_refine.OVER`), where it used to go over it if it went round at all.
 
-134 VIs of three projects (70 CLD, two ATM), before -> after: bends 5210 -> 5201, running back 38 -> 34, wires through a name
+**Three faults of cold build 32** (`docs/cold-build-atm-pc-oo-32.md` 4):
+
+- *A wire behind a whole For Loop* (`Write Accounts`). The stub out of a node is 4 px long; where it ended in the margin of the
+  next object, `lvbd_maze` left that object out of the walls altogether. The stub now ends before the object, on the way in as
+  on the way out, and for a structure another branch of the wire ends on (`Update ATM Panel`: `User Input` ran behind
+  the first Case to the second). A branch may leave where the stub ends.
+- *A wire up beside a node, across its inputs* (`Send ATM Command`). They looked unconnected. A crossing within `maze.PIN` (14 px) of
+  a terminal of the wire it crosses costs `COVER` (140) more, in the router and in `lvbd_refine.Wire.meet`; the queue now goes up 18 px left
+  of the node, clear of its inputs. At 60 it still climbed beside the node when only the wires were redrawn. Two ways out had to be shut: UP THROUGH the node to the pin (a node is
+  entered along the pin's own row alone), and behind the node (`BEHIND`, 1000, before `TOUCH`, 400).
+- *A wire behind a constant* (`Test Read Write Accounts`). The constant stood 10 px behind an Unbundle, in the row of its last output: no
+  room to turn. `LayoutPolish.OutOfTheRow` now moves it for an output of a NODE closer than `WireRoom` too, before only for a port.
+
+165 VIs of four projects (three ATM, CLD) laid out before and after: wires behind an object 23 -> 2 (both in `Decide Next State`,
+where an object stands 7 px before the node the wire goes to), crossings that hide a terminal 764 -> 189, crossings 2602 -> 2427,
+bends 6186 -> 6260, running back 36 -> 33, pairs on one another 4 -> 4. A branched wire with no way 6 px off the others tries 4 px,
+as an unbranched one did.
+
+The router was too slow for the biggest test VI: 6 s ran out with nothing redrawn. A search that met no edge of its reach is not
+repeated wider, a branch may cost what the ones before it left, and the bends still to come count in the estimate; a wire behind an
+object is redrawn first of all. That VI still needs some 20 s to the end, so the time still cuts it off.
+
+Before cold build 32, 134 VIs of three projects (70 CLD, two ATM), before -> after: bends 5210 -> 5201, running back 38 -> 34, wires through a name
 15 -> 9, pairs on one another 4 -> 4 (stubs 2 and 3 px apart in one ATM main VI, there before). 13 VIs change; two of them get
 2 and 3 bends more, both `Handle ATM Command`, for the error wire that can be seen now.
 
