@@ -541,8 +541,14 @@ internal sealed class DiagramCleanup
             step["skipped"] = "The VI is source only already.";
             return step;
         }
-        if (ParallelCalls.Shared.ProjectChangeRefusalFromInside() is { } parallel)
+        var parallel = ParallelCalls.Shared.ReasonToDefer();
+        // held while the project is closed: a call that arrives meanwhile waits until it is open again
+        var (alone, busy) = parallel is null
+            ? await ParallelCalls.Shared.AloneFromInsideAsync(TimeSpan.Zero, ct) : (null, parallel);
+        using var held = alone;
+        if (alone is null)
         {
+            parallel = busy;
             // NOT while other agents share this LabVIEW: closing the project under them raised a
             // modal dialog that stalled every agent (cold ATM build, 2026-11-18). The strip waits
             // for the orchestrator's next close of this project.

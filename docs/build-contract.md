@@ -372,7 +372,7 @@ itself not counted - is asked before such a close:
   main-VI agent waits and calls it again, which in that build would have passed at 19:43, a minute
   after the last other agent finished.
 An agent working alone is unaffected: its own call is not counted. Replayed from the transcripts in
-`ParallelCallsTests.The_internal_close_of_place_handler_in_the_cold_ATM_build_is_refused`.
+`ParallelCallsTests.The_strip_of_place_handler_in_the_cold_ATM_build_is_put_off`.
 
 **Not changed:** the many other tools that close a project internally (class tools, test
 generators, `lvai_wire_dynamic_events`, ...) - they are run by one agent at a time or by the
@@ -383,8 +383,42 @@ the user remembers only that it was LabVIEW's and that Discard ended it.
 status reads, the knowledge tools, `lvai_check_aixml`, `lvai_check_build_contract` and, since
 2026-11-22, `lvai_audit_files`. In the ATM build of that day the orchestrator ran the closing
 `lvai_audit_files` beside `lvai_exec_state` with no agent left running, and its own project close
-was refused for the full 60 s window. Replayed in
-`ParallelCallsTests.The_offline_audit_beside_an_exec_state_does_not_block_the_close`.
+was refused for the full 60 s window.
+
+### 8a. The timed window became a lock (2026-12-22)
+
+**Symptom.** ATM runs 25 and 26: the main builder got GRAFT NOW after the last report, was refused, and
+slept about 30 s with no other agent left. The user asked for a lock that holds exactly as long as it
+must.
+
+**What the window was worth.** The guard refused while calls ran AND for 60 s after two calls had
+overlapped, as a sign of agents thinking between two calls. Counted over the stored transcripts of this
+repository: 68 refusals, 61 from the window and 7 from a call really running. The crash of 2026-11-11 it
+was built on had another cause (`docs/labview-crash-signatures.md`, corrected 2026-12-07, but the guard kept
+the old reason), and the modal dialog above came while calls ran side by side. It was too weak as well: it
+looked once, at the start, so a call that ARRIVED during a graft ran beside it.
+
+**Now** (`ParallelCalls.EnterAsync`):
+- a project open, a project close and a graft run ALONE. They wait until the running calls have ended and
+  go at once; while they only wait they hold nobody up;
+- a call that arrives while one of them runs waits until it is over. Status and knowledge calls,
+  `lvai_job_status` and `lvai_ensure_labview` never wait - the last is the way out when a change hangs;
+- a change from INSIDE a tool (an open through `projectPath`, the listing of a message class) takes the same
+  lock for that moment (`AloneFromInsideAsync`). Several that wait there do not wait for each other;
+- neither side waits longer than 45 s, below the 50 s of `LateCalls`; then it is refused with
+  `projectChangeWhileParallel`, having done nothing, and names the call it waited for;
+- the last minute's overlap decides one thing only: whether the source-only strip is put off
+  (`ReasonToDefer`). Nobody waits for that;
+- `--call` processes share the lock through `state\project-change.turn`.
+
+**Measured live**, one server, LabVIEW 2026: a graft sent 0.5 s after a generate started when the generate
+ended (3.7 s) and answered at 10.5 s; a run sent at 9.0 s, during the graft, answered at 10.7 s and a project
+close sent at 9.2 s at 10.9 s. None was refused. In a whole build (ATM run 27,
+`docs/cold-build-atm-pc-oo-27.md`) the graft went at once, 11 s after two calls had overlapped.
+
+**What it does not do.** The server cannot tell two callers apart, so it no longer stops an agent that opens
+a project in the middle of a build, once a gap between the calls comes. That was the window's side effect,
+not a reliable one; the rule is in the agents' instructions.
 
 ## 9. Measured: a contract stub in place of a callee (2026-12-07)
 

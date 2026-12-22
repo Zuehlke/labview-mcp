@@ -217,19 +217,6 @@ public sealed class CallProgressTests : IDisposable
     }
 
     [Fact]
-    public async Task A_late_call_is_pending_until_its_work_ends()
-    {
-        LateCalls.AnswerWithin = TimeSpan.FromMilliseconds(100);
-        var release = new TaskCompletionSource<CallToolResult>();
-        Assert.False(LateCalls.IsPending("k-pending"));
-        await LateCalls.RunAsync("lvai_x", "k-pending", _ => release.Task, new Hold(), CancellationToken.None);
-        Assert.True(LateCalls.IsPending("k-pending"));
-        release.SetResult(Ok("{}"));
-        await Task.Delay(50);
-        Assert.False(LateCalls.IsPending("k-pending"));
-    }
-
-    [Fact]
     public void Reporting_outside_a_call_does_nothing()
     {
         CallProgress.Current.Value = null;

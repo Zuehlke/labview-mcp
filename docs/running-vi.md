@@ -224,6 +224,10 @@ not the panel). THE TITLE DOES NOT TELL THEM APART WHILE THE VI RUNS: both windo
 
 What it gives up, against the switch it replaces:
 
+- **Nobody may type meanwhile.** On 2026-12-22 a drive of the ATM failed 13 of 24 expectations while the user
+  typed in another window: the text control held one blank instead of the value set before the press. The
+  same VI, unchanged, went through afterwards (`docs/cold-build-atm-pc-oo-27.md`). Which key landed where was
+  not recorded. After an odd failure around a press, ask and run again before changing the VI.
 - **It needs the panel window, in front.** `start` opens the panel; a scenario takes the
   foreground for each press. A person typing during a scenario can take the key.
 - **The press is not confirmed.** The tool knows the key was posted, not that the VI handled it:

@@ -112,47 +112,44 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
         // a FILE is not opened unless it is on one of them (NetworkPaths).
         NetworkPaths.Enter(supplied);
 
-        // Every top-level call is counted, so that overlapping calls - several agents on one
-        // LabVIEW - are seen; a project open or close is refused while they are (ParallelCalls).
-        // Handed to LateCalls, which releases it when the WORK ends: a call that answered
-        // `stillRunning` still drives LabVIEW and must still count.
-        // A REPEAT THAT COLLECTS a late call of the same key is no new work: the late call is still
-        // counted until its work ends, and the repeat counted beside it was an "overlap" that
-        // refused the next project close for 60 s (issue #163 live test, 2026-11-28)
+        // Every top-level call takes a place, and a project change runs ALONE: it waits for the calls
+        // running, and the ones that arrive meanwhile wait for it (ParallelCalls). Taken inside the
+        // work below, so a long wait is answered like any long call. The place is handed to LateCalls,
+        // which releases it when the WORK ends: a call that answered `stillRunning` still drives LabVIEW.
+        // A REPEAT THAT COLLECTS a late call of the same key is no new work and takes none.
         var lateKey = LateCalls.Key(name, supplied);
-        var counted = LateCalls.IsPending(lateKey) ? ParallelCalls.NotEntered : ParallelCalls.Shared.Enter(name);
-        if (ParallelCalls.ChangesProject(name, supplied)
-            && ParallelCalls.Shared.ProjectChangeRefusal(name) is { } why)
-        {
-            counted.Dispose();
-            return Failure(ParallelCalls.RefusalJson(name, why));
-        }
+        var place = new Place();
+        var changesProject = ParallelCalls.ChangesProject(name, supplied);
 
         // The versions of the LabVIEW files the call names, read BEFORE it runs, so the answer can
         // say when a file came out saved newer than it was (SaveVersions has the measurements).
         // (the files as LabVIEW may hold them are noted first: StaleLoads)
-        foreach (var path in SaveVersions.PathsIn(request.Params?.Arguments?.Select(a => a.Value) ?? []))
-            StaleLoads.Note(path);
-        var versionsBefore = SaveVersions.Capture(request.Params?.Arguments);
+        // Both after the wait: what the call waited for may have written the same files.
+        async Task<CallToolResult> RunInPlaceAsync(CancellationToken token)
+        {
+            var (taken, refusal) = await ParallelCalls.Shared.EnterAsync(name, changesProject, ParallelCalls.MaxWait, token);
+            if (refusal is not null) return Failure(ParallelCalls.RefusalJson(name, refusal));
+            place.Take(taken);
+            ParallelCalls.Adopt(taken);
+            foreach (var path in SaveVersions.PathsIn(request.Params?.Arguments?.Select(a => a.Value) ?? []))
+                StaleLoads.Note(path);
+            var versionsBefore = SaveVersions.Capture(request.Params?.Arguments);
+            var startUtc = DateTime.UtcNow;
+            try
+            {
+                return WithNetworkPaths(WithAudit(name,
+                    WithSaveVersionCheck(await base.InvokeAsync(request, token),
+                                         versionsBefore, request.Params?.Arguments),
+                    startUtc));
+            }
+            // in the call that wrote the file, not in the next one that reads it
+            finally { StaleLoads.SettleAll(); }
+        }
 
-        var startUtc = DateTime.UtcNow;
         try
         {
             // Answers before the client's 60 s ceiling, whatever the tool (LateCalls has why).
-            return await LateCalls.RunAsync(name, lateKey,
-                async token =>
-                {
-                    try
-                    {
-                        return WithNetworkPaths(WithAudit(name,
-                            WithSaveVersionCheck(await base.InvokeAsync(request, token),
-                                                 versionsBefore, request.Params?.Arguments),
-                            startUtc));
-                    }
-                    // in the call that wrote the file, not in the next one that reads it
-                    finally { StaleLoads.SettleAll(); }
-                },
-                counted, cancellationToken);
+            return await LateCalls.RunAsync(name, lateKey, RunInPlaceAsync, place, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -172,10 +169,9 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
                 retryParams.Arguments = stringified;
                 try
                 {
-                    return WithNetworkPaths(WithAudit(name,
-                        WithSaveVersionCheck(await base.InvokeAsync(request, cancellationToken),
-                                             versionsBefore, request.Params?.Arguments),
-                        startUtc));
+                    // in a place of its own: the first try's went with its work
+                    using (place = new Place())
+                        return await RunInPlaceAsync(cancellationToken);
                 }
                 catch (Exception second) when (second is not OperationCanceledException)
                 {
@@ -187,6 +183,29 @@ internal sealed class DiagnosingTool(McpServerTool inner) : DelegatingMcpServerT
             }
 
             return WithNetworkPaths(Failure(ToolArguments.InvocationProblem(name, schema, received, e)));
+        }
+    }
+
+    /// <summary>The call's place in ParallelCalls, taken once the wait is over and given back once.</summary>
+    private sealed class Place : IDisposable
+    {
+        private IDisposable? _taken;
+        private bool _over;
+
+        internal void Take(IDisposable? taken)
+        {
+            lock (this)
+            {
+                if (!_over) { _taken = taken; return; }
+            }
+            taken?.Dispose();
+        }
+
+        public void Dispose()
+        {
+            IDisposable? taken;
+            lock (this) { taken = _taken; _taken = null; _over = true; }
+            taken?.Dispose();
         }
     }
 

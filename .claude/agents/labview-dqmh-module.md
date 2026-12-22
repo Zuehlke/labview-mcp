@@ -262,8 +262,8 @@ broadcast, so its `Reply Payload` is an INPUT on the broadcast half, not an outp
 `lvai_dqmh_add_module_data` -> CLOSE the project -> `lvai_delete_node` for a loose broadcast call ->
 generate the handler, add it to the library, generate it again with the broadcast call ->
 `lvai_move_to_folder` -> OPEN the project -> `lvai_dqmh_place_handler` -> CLOSE -> read the exec states
-of Main.vi, handler and tester. Make every call alone around an open or a close: calls in parallel,
-or within the last 60 s, get it refused (`projectChangeWhileParallel`). If you build the handler
+of Main.vi, handler and tester. Make every call alone around an open or a close: one sent
+beside it runs before or after the change, whichever comes first. If you build the handler
 yourself, use `panePattern: 4815`.
 
 Every scripted event leaves its message frame in Main.vi with a `#CodeNeeded` label - and a

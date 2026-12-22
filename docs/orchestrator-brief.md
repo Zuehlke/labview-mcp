@@ -31,9 +31,9 @@ Two agents in one folder overwrite each other's files: give each its own.
 
 Parallel agents share ONE LabVIEW, and a project close SAVES LabVIEW's copy over the `.lvproj`.
 Agents generate files; you alone open and close projects, swap subVIs (`lvai_swap_subvis`) and
-list VIs in a project (`lvai_add_vis_to_project`). The server refuses a project change while
-calls overlap (`projectChangeWhileParallel`); no wave needs one. Close with `projectPath`.
-While an agent grafts, make no LabVIEW call of your own: run a suite before or after.
+list VIs in a project (`lvai_add_vis_to_project`). A project change and a graft run
+alone: the server makes them wait for running calls, and later calls for them. Close with
+`projectPath`. Send GRAFT NOW after the last report.
 Restart LabVIEW between two builds of one application: `lvai_ensure_labview restart: "ifNeeded"`.
 
 ## A multi-VI application starts with a build contract

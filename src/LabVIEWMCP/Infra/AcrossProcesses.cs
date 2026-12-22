@@ -88,6 +88,31 @@ internal static class AcrossProcesses
         return tools;
     }
 
+    /// <summary>The right to change a project, for this process alone; null while another has it.</summary>
+    internal static IDisposable? TryProjectTurn()
+    {
+        try
+        {
+            Directory.CreateDirectory(SharedState.Folder);
+            return new FileStream(NetworkPaths.Guard(ProjectTurn), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// Whether another process changes a project now. Opened for reading beside other readers, so two
+    /// calls that look at once do not take each other for the project change.
+    /// </summary>
+    internal static bool ProjectChanging()
+    {
+        if (!Enabled || !File.Exists(ProjectTurn)) return false;
+        try { using var look = new FileStream(NetworkPaths.Guard(ProjectTurn), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    private static string ProjectTurn => Path.Combine(SharedState.Folder, "project-change.turn");
+
     internal static void Record(DateTime atUtc, string[] tools) =>
         SharedState.Update<Overlap>(OverlapName, _ => new Overlap(atUtc, tools));
 

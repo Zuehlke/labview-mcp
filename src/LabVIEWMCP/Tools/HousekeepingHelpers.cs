@@ -78,18 +78,24 @@ internal sealed class HousekeepingHelpers
         if (!File.Exists(full))
             return (null, Json.Error("projectMissing", $"No .lvproj at '{full}'.", new { projectPath = full }));
 
-        // AN INTERNAL OPEN OBEYS THE PARALLEL GUARD unless the project is ACTIVE already - then the
-        // open changes nothing. Until 2026-11-27 only lvai_open_file was guarded: an agent ran three
+        // AN INTERNAL OPEN RUNS ALONE unless the project is ACTIVE already - then the open changes
+        // nothing. Until 2026-11-27 only lvai_open_file was guarded: an agent ran three
         // lvai_set_representation calls with projectPath side by side on a closed project and each
-        // opened it (DosingLine), past the rule that projects are the orchestrator's.
-        if (ParallelCalls.Shared.ProjectChangeRefusalFromInside() is { } parallel)
+        // opened it (DosingLine). Now the first opens it, and the others find it active.
+        var (alone, busy) = await ParallelCalls.Shared.AloneFromInsideAsync(TimeSpan.Zero, ct);
+        if (alone is null)
         {
             var (active, _, activePath) = await new ActionTools().ProjectIsActiveAsync(timeoutSeconds, ct);
             if (!(active is true && activePath is { Length: > 0 } && SamePath(activePath, full)))
-                return (null, ParallelCalls.RefusalJson("Opening the project through projectPath", parallel +
-                    " The project is not the active one, so this open would change LabVIEW's state. Open it " +
-                    "once yourself with lvai_open_file before parallel calls, or call one at a time."));
+            {
+                (alone, busy) = await ParallelCalls.Shared.AloneFromInsideAsync(ParallelCalls.MaxWait, ct);
+                if (alone is null)
+                    return (null, ParallelCalls.RefusalJson("Opening the project through projectPath", busy +
+                        " The project is not the active one, so this open would change LabVIEW's state. " +
+                        "Call it again once that has finished."));
+            }
         }
+        using var held = alone;
 
         var opened = await new ActionTools().OpenFileAsync(
             viPath: null, projectPath: full,

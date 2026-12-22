@@ -303,9 +303,6 @@ internal static class LateCalls
                        true, latest.Pid, CallProgress.FromDisk(latest.Progress));
     }
 
-    /// <summary>Whether a late call of this key is still running here (its work not finished).</summary>
-    internal static bool IsPending(string key) => Pending.TryGetValue(key, out var late) && !late.Work.IsCompleted;
-
     /// <summary>The work of every late call still running, for the shutdown drain (JobStore.DrainAsync).</summary>
     internal static Task[] Unfinished() =>
         Pending.Values.Where(l => !l.Work.IsCompleted).Select(Task (l) => l.Work).ToArray();

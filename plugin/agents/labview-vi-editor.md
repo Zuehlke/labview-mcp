@@ -421,9 +421,8 @@ panel, the layout, the icon and every typedef link stay. docs/in-place-edits.md.
 5. Verify by RUNNING with a value the old type could not hold, where the request is a widening.
 6. **Close the project** with `lvai_close_active_project` and `projectPath`: both tools with
    `projectPath` OPEN it and LEAVE it open, and `lvai_set_vi_descriptions` (it skips a VI in
-   memory, `viInMemory`), `pylv_apply` and `lvai_save_for_previous` need it closed. Close it after your LAST tool call has answered - a
-   close while other calls of yours still run, or ran in the last 60 s in parallel, is refused
-   (`projectChangeWhileParallel`), so do not batch the close with other calls.
+   memory, `viInMemory`), `pylv_apply` and `lvai_save_for_previous` need it closed. Close it after your LAST tool call has answered: the
+   close waits for calls that still run, but one sent beside it may find the project closed.
 7. **Texts that name the old type go stale**: a VI description or terminal description saying
    "16-bit", "unsigned word", "clamped to 0". Correct them with `lvai_set_vi_descriptions`
    (project closed) where the request covers them, and name the rest in the report - a diagram

@@ -456,7 +456,8 @@ internal sealed class ActorFrameworkTools
     /// entry written, and the project opened again, so the next call finds it active as before.
     /// Until 2026-11-27 the class was never listed (docs/labview-actor-framework.md section 7), and a
     /// later tool's close then also saved LabVIEW's copy over entries other tools had written.
-    /// While agents share LabVIEW nothing is closed and the answer says the entry is missing.
+    /// It runs alone (ParallelCalls); when the calls beside it do not end, nothing is closed and the
+    /// answer says the entry is missing.
     /// </summary>
     private async Task<JsonObject> ListInProjectAsync(string? projectPath, string classPath, string className,
                                                       JsonArray steps, int timeoutSeconds, CancellationToken ct,
@@ -475,14 +476,18 @@ internal sealed class ActorFrameworkTools
 
         var held = active == true && activePath is { Length: > 0 }
                    && string.Equals(Path.GetFullPath(activePath), target, StringComparison.OrdinalIgnoreCase);
+        // alone for the whole close, entry and reopen
+        var (alone, busy) = held
+            ? await ParallelCalls.Shared.AloneFromInsideAsync(ParallelCalls.MaxWait, ct) : (null, null);
+        using var untilReopened = alone;
         if (held)
         {
-            if (ParallelCalls.Shared.ProjectChangeRefusalFromInside() is { } parallel)
+            if (busy is not null)
                 return new JsonObject
                 {
                     ["action"] = "notListed",
                     ["projectPath"] = target,
-                    ["note"] = "NOT LISTED: the project was not closed for the entry, because " + parallel +
+                    ["note"] = "NOT LISTED: the project was not closed for the entry, because " + busy +
                                " List the class with lvai_add_vis_to_project once the agents are done.",
                 };
             var closed = await new CloseTools().CloseActiveProjectAsync(

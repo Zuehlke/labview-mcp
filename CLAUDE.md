@@ -100,18 +100,16 @@ orchestrator opens projects, SWAPS and lists VIs (`lvai_add_vis_to_project`, nev
 Build by DEPENDENCY with NO project open, between waves too: a caller resolves its
 callees BY FILE (`projectPath`/`searchDirs` on the generating call, nothing opened; issue #163),
 so a builder starts as soon as ITS callees exist and are verified.
-The server ENFORCES it: `lvai_open_file` with a project and `lvai_close_active_project` are
-refused (`projectChangeWhileParallel`) while top-level tool calls overlap or overlapped in the last
-60 s (`ParallelCalls`; an agent's project open crashed LabVIEW on 2026-11-11). A tool's INTERNAL close
-obeys it too (`ProjectChangeRefusalFromInside`): `lvai_graft_diagram` is refused, and
-`lvai_dqmh_place_handler` and the AF hook tools defer their source-only strip to the next
-`lvai_close_active_project` with `projectPath` (`deferredSourceOnly`) - place_handler's close under
-four other agents raised a modal dialog that stalled them all on 2026-11-18. A tool's INTERNAL
-open through `projectPath` (the housekeeping tools, `lvai_set_representation`) obeys it unless
-that project is ACTIVE already; an overlap made only of READ calls (`ParallelCalls.ReadOnly`:
-exec_state, coercion_dots, describe_*) does not arm the window.
-The ORCHESTRATOR's own calls count too: its Caraya run beside a builder's graft got the graft
-refused three times (2026-12-11) - run a suite before a graft phase or after it.
+The server LOCKS each change, for as long as it takes and no longer (`ParallelCalls`, 2026-12-22):
+`lvai_open_file` with a project, `lvai_close_active_project` and `lvai_graft_diagram` run ALONE - they wait
+for the calls running, calls that arrive meanwhile wait for them, and nothing is timed. Only a wait of
+45 s is refused (`projectChangeWhileParallel`, nothing done: call again). A tool's INTERNAL open or
+listing takes the same lock for that moment. It cannot tell an agent from the orchestrator, so WHO may
+change a project stays a rule, not a refusal. `lvai_dqmh_place_handler` and the AF hook tools still PUT OFF
+their source-only strip to the next `lvai_close_active_project` with `projectPath`
+(`deferredSourceOnly`) while agents are at work (an overlap in the last 60 s) - place_handler's close
+under four other agents raised a modal dialog that stalled them all on 2026-11-18.
+`docs/build-contract.md` §8.
 Restart LabVIEW between two builds of the same application: a same-named VI of the earlier build,
 still in memory, captures a bare-name `Call` in silence, and the earlier build's project left open
 in the IDE - not active, so `lvai_vis_in_memory` and `lvai_close_active_project` do not see it,

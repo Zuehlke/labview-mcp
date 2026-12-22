@@ -279,8 +279,9 @@ internal sealed class ActionTools
         Read `errorCode` first; the foreground explains only that one failure.
         Open a VI THROUGH its project to make project-local code callable by AIXML; `viPaths`
         loads several callees in one call.
-        A PROJECT open is refused (`projectChangeWhileParallel`) while tool calls overlap - several
-        agents on one LabVIEW - or overlapped in the last 60 s: projects are the orchestrator's job then.
+        A PROJECT open runs alone: it waits for the calls running, and is refused
+        (`projectChangeWhileParallel`) when they do not end in 45 s. While several agents build,
+        projects are the orchestrator's job.
         """)]
     public async Task<string> OpenFileAsync(
         [Description(@"Absolute path to the .vi, or empty")] string? viPath = null,

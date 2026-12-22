@@ -3,8 +3,11 @@
 Ausgewertet aus den Transkripten von Lauf 24 (`docs/cold-build-atm-pc-oo-24.md`, Session
 `ee04ef61`, 7 Agenten, 9:05 min), verglichen mit Lauf 22 (`cd7d059d`) und Lauf 23 (`c8d62621`).
 Paket A (#1, #5, #7) ist seit
-2026-12-21 als Regel umgesetzt (`docs/build-contract.md` §5a, Brief, Tool-Antworten), in einem Build
-aber noch nicht gemessen; der Rest ist offen. **Gemessen** ist, was in Abschnitt 1 und 2 steht; jede Einsparung in
+2026-12-21 als Regel umgesetzt (`docs/build-contract.md` §5a, Brief, Tool-Antworten), gemessen
+in Lauf 25 (`docs/cold-build-atm-pc-oo-25.md`: 29 % weniger Cache-Write, netto 2,5 % weniger gT, Zeit
+nicht vergleichbar, weil LabVIEW noch seine Paletten lud, `docs/labview-state.md` §7)
+und in Lauf 26 (`docs/cold-build-atm-pc-oo-26.md`: 30 % weniger Cache-Write, netto 8 % weniger gT, 8:49 min;
+ohne den LabVIEW-Start von Lauf 24 kein Zeitgewinn); der Rest ist offen. **Gemessen** ist, was in Abschnitt 1 und 2 steht; jede Einsparung in
 Abschnitt 3 ist eine **Schätzung** daraus. Lauf 24 ist EIN Lauf.
 
 **Gewichtete Tokens (gT)** machen die Token-Arten vergleichbar, in Input-Token-Äquivalenten:

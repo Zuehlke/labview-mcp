@@ -51,8 +51,9 @@ parallel agents meet in one process, whose gate lets one ActiveX operation at a 
 that gate does not reach another process. A shared lock does. It covers one operation, not the
 whole call, so agents work in parallel and only their LabVIEW steps queue, as on the server.
 
-**A project open or close is refused beside another call**, and for 60 s after two calls overlapped,
-as on the server. Each running call is a file in `state\calls` that Windows removes with its process,
+**A project open, a project close and a graft run alone**, as on the server: they wait up to 45 s for the
+calls running, and calls that arrive meanwhile wait for them (`state\project-change.turn`).
+Each running call is a file in `state\calls` that Windows removes with its process,
 so a call that was killed blocks nobody.
 
 **What a later call needs is on disk** (`Infra/SharedState.cs`, `state\` beside the caches):

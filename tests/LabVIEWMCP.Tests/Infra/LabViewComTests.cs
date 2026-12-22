@@ -63,7 +63,7 @@ public sealed class LabViewComTests
 
             // the worker still counts as a call in flight: no project change under it
             Assert.Contains(LabViewCom.StillRunningCall,
-                ParallelCalls.Shared.ProjectChangeRefusal("lvai_close_active_project") ?? "");
+                await CloseRefusalAsync() ?? "");
 
             // and no second worker enters beside it
             var refused = await Assert.ThrowsAsync<LabViewCom.ComException>(
@@ -74,12 +74,20 @@ public sealed class LabViewComTests
             barrier.Set();
             Assert.Equal(3, await LabViewCom.WithLabViewAsync(_ => 3, 10, default));
             Assert.DoesNotContain(LabViewCom.StillRunningCall,
-                ParallelCalls.Shared.ProjectChangeRefusal("lvai_close_active_project") ?? "");
+                await CloseRefusalAsync() ?? "");
         }
         finally
         {
             barrier.Set();
             LabViewCom.FakeApplication.Value = null;
         }
+    }
+
+    /// <summary>What a project close would wait for now, or null.</summary>
+    private static async Task<string?> CloseRefusalAsync()
+    {
+        var (place, refusal) = await ParallelCalls.Shared.EnterAsync("lvai_close_active_project", true, TimeSpan.Zero, default);
+        place?.Dispose();
+        return refusal;
     }
 }
