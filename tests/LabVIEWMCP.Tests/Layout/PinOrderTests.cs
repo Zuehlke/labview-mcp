@@ -54,7 +54,7 @@ public sealed class PinOrderTests
         var ours = Load("atm3-main-casts-ours.txt");
         var before = DiagramLayout.DataCrossings(ours, new LayoutPlan());
         var m = Load("atm3-main-casts-original.txt");
-        var now = DiagramLayout.DataCrossings(m, DiagramLayout.Plan(m));
+        var now = DiagramLayout.DataCrossings(m, DiagramLayout.Plan(m), plannedPorts: true);
         Assert.True(now <= before + 1, $"{now} crossings now, {before} in the layout before pin order");
     }
 }

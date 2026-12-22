@@ -5,9 +5,10 @@ generated before that day, or by hand, which the layout's file route meets (the 
 
     lvbd_cluster_icons.py <x_BDHb.xml> [--check]
 
-Prints `clusters as icons N`. An error cluster (status, code, source) gets NI's brown icon. A
+Prints `clusters as icons N`, and where N > 0 `terminal names beside N` for lvbd_terminal_labels.py, run in the
+same pass (not with LABVIEWMCP_LAYOUT_TERMINAL_NAMES=0). An error cluster (status, code, source) gets NI's brown icon. A
 constant already viewed as an icon and a cluster nested in another constant are left as they are.
-A typedef instance with a hidden label becomes an icon too (2026-12-17; an expanded one was left as
+A typedef instance becomes an icon too (2026-12-17; an expanded one was left as
 it was until then). It, and one already viewed as an icon, gets LabVIEW's box for one, 38 x 38 px - the .ctl's 32 px icon and its frame (11 of 11 in 485 of LabVIEW's own VIs,
 2026-12-16): {LV.Constant} Replace keeps the view and leaves the frame of the open cluster, so
 PCTests3's `Start State` stood as an icon in the corner of a 74 x 46 px box. The heap is patched as TEXT, line by line, like lvbd_layout_write.py does:
@@ -93,7 +94,9 @@ def _typedef_icon_box(holder, look):
     label = next((p for p in parts if p.get("class") == "label" and p.findtext("partID") == "16"), None)
     if body is None:
         return False
-    if label is None or not int(label.findtext("objFlags") or "0") & 8:
+    if label is not None and not int(label.findtext("objFlags") or "0") & 8:
+        return _labelled_icon_box(holder, body, label, parts, look)
+    if label is None:
         return False
     if not (body.findtext("bounds") or "").replace(" ", "").startswith("(0,0,"):
         return False
@@ -116,6 +119,52 @@ def _typedef_icon_box(holder, look):
         if e is not None and e.text != text:
             e.text, changed = text, True
     return changed
+
+
+def _pane_boxes(body, n):
+    """[(element, bounds)] of an icon's frame and inside, n px square."""
+    frame, inside = "(0, 0, %d, %d)" % (n, n), "(3, 3, %d, %d)" % (n - 3, n - 3)
+    out = [(body.find("paneHierarchy/bounds"), inside)]
+    for part in body.find("partsList"):
+        pid = part.findtext("partID")
+        if pid in ("9", "28"):
+            out.append((part.find("bounds"), frame if pid == "9" else inside))
+    return out
+
+
+LABEL_GAP = 4       # px between a label and the constant right of it
+
+
+def _labelled_icon_box(holder, body, label, parts, look):
+    """The same with the label SHOWN: it stands left of the icon, as a composed constant's does, and
+    the holder is as big as the two. The label of the open cluster stayed 97 px down, so the
+    layout took a 38 px icon for a box of 107 x 112 and planned its wire from the middle of nothing
+    (the user's review of the Car Wash main VI, 2026-12-22). The icon stays where it is on the diagram:
+    its pane counts from there."""
+    def box(e):
+        return [int(v) for v in e.findtext("bounds").strip("()").split(",")]
+    n, h, b, l = TYPEDEF_ICON, box(holder), box(body), box(label)
+    icon = int(body.findtext("objFlags") or "0") & ICON
+    if icon and (b[2] - b[0], b[3] - b[1]) == (n, n) \
+            and h[2] - h[0] <= max(l[2], b[2]) - min(l[0], b[0]) and l[0] < b[2] + 8 and b[0] < l[2] + 8:
+        return False                                       # close together already
+    if not icon:
+        look._cluster_icon_look(body, typedef=True)
+    lh, lw = l[2] - l[0], l[3] - l[1]
+    dx, dy = lw + LABEL_GAP, (n - lh) // 2
+    top, left = h[0] + b[0], h[1] + b[1]                   # the icon's corner on the diagram
+    wanted = _pane_boxes(body, n) + [
+        (holder.find("bounds"), "(%d, %d, %d, %d)" % (top, left - dx, top + n, left + n)),
+        (body.find("bounds"), "(0, %d, %d, %d)" % (dx, n, dx + n)),
+        (label.find("bounds"), "(%d, 0, %d, %d)" % (dy, dy + lh, lw))]
+    for part in parts:
+        if part.findtext("partID") == "120" and part.find("bounds") is not None:      # the typedef's corner mark
+            c = box(part)
+            wanted.append((part.find("bounds"), "(%d, %d, %d, %d)" % (c[0] - b[0], c[1] - b[1] + dx, c[2] - b[0], c[3] - b[1] + dx)))
+    for e, text in wanted:
+        if e is not None:
+            e.text = text
+    return True
 
 
 def main(argv):
@@ -156,9 +205,15 @@ def main(argv):
                 sys.stderr.write("line %d does not hold <%s>%s" % (k + 1, e.tag, os.linesep))
                 return 3
             rows[k] = pattern.sub(lambda m: m.group(1) + e.text + m.group(2), rows[k], count=1)
-    if done and not check:
-        open(path, "w", encoding="utf-8", newline="").write("\n".join(rows))
+    text, named = "\n".join(rows), 0
+    if os.environ.get("LABVIEWMCP_LAYOUT_TERMINAL_NAMES") != "0":
+        import lvbd_terminal_labels
+        text, named = lvbd_terminal_labels.move(text, root, lines_of, lvbd_terminal_labels.directions(path))
+    if (done or named) and not check:
+        open(path, "w", encoding="utf-8", newline="").write(text)
     print("clusters as icons %d" % done)
+    if named:
+        print("terminal names beside %d" % named)
     return 0
 
 

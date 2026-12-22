@@ -2055,6 +2055,14 @@ class Reader:
             self.fp_by_uid[fpdco.get("uid")] = el
         self.fp_placed = set()
         self.ctl_by_ddo = {el.get("uid"): el for el in self.fp_by_uid.values()}
+        # a TYPEDEF instance is a holder around its body (the part with partID 8010), and what
+        # LabVIEW binds - a control reference, an event - names the BODY: such a reference read as
+        # element="?" and lvai_bind_control_references failed a sound edit (2026-12-22)
+        for holder in b.fp.iter("ddo"):
+            if holder.get("class") == "typeDef" and holder.get("uid") in self.ctl_by_ddo:
+                for part in holder.findall("partsList/SL__arrayElement"):
+                    if part.findtext("partID") == "8010" and part.get("uid"):
+                        self.ctl_by_ddo.setdefault(part.get("uid"), self.ctl_by_ddo[holder.get("uid")])
         # a feedback node is two heap nodes; inside a loop its initializer is the LOOP's
         self.slaves = {e.get("uid"): e for e in b.bd.iter("SL__arrayElement") if e.get("class") == "slaveFBInputNode"}
         self.fb_inits = {}

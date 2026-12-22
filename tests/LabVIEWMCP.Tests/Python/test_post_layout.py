@@ -4,7 +4,7 @@
     python test_post_layout.py <repo root>
 
 Run by PostLayoutTests through the bundled interpreter.
-- The one process writes the heap the separate steps wrote: router, then view fit, on the REAL
+- The one process writes the heap the separate steps wrote: router, refine, then view fit, on the REAL
   Status Updated.vi (Fixtures/layout/comments), its comment resized so that the router changes
   something. --no-route leaves the comment alone (the negative control).
 - seg_index/along_ix answer what along answers, and _last_true what a linear scan answers. On
@@ -29,6 +29,7 @@ import lvbd_backward_wires as bw  # noqa: E402
 import lvbd_fan_route as fr  # noqa: E402
 import lvbd_fit_view as fv  # noqa: E402
 import lvbd_post_layout as pl  # noqa: E402
+import lvbd_refine  # noqa: E402
 
 VI = os.path.join(REPO, "tests", "LabVIEWMCP.Tests", "Fixtures", "layout", "comments", "Status Updated.vi")
 TEXT = "Send the Status Updated event to any VI Registered to listen to events from the owning Module."
@@ -68,11 +69,18 @@ class PostLayout(unittest.TestCase):
     def test_one_process_writes_what_the_separate_steps_wrote(self):
         apart, together = self.copy("apart.xml"), self.copy("together.xml")
         rc1, out1 = quiet(fr.main, ["lvbd_fan_route.py", apart, "--comments", self.sizes])
+        # the wires drawn again together, between the two (8z)
+        new, stats = lvbd_refine.refine(self.read(apart))
+        self.assertGreater(stats["rerouted"], 0)
+        with open(apart, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
         rc2, out2 = quiet(fv.main, ["lvbd_fit_view.py", apart])
         rc3, out3 = quiet(pl.main, ["lvbd_post_layout.py", together, "--comments", self.sizes])
         self.assertEqual((rc1, rc2, rc3), (0, 0, 0))
         self.assertIn("comments 1", out3)
-        self.assertTrue(out3.startswith(out1 + out2), out3)
+        self.assertIn("refined {", out3)
+        plain = "".join(x for x in out3.splitlines(True) if not x.startswith("refined "))
+        self.assertTrue(plain.startswith(out1 + out2), out3)
         self.assertRegex(out3.splitlines()[-1], r"^metrics \{")
         self.assertNotEqual(self.read(together), self.read(self.heap))
         self.assertEqual(self.read(together), self.read(apart))

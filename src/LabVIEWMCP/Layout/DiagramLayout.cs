@@ -359,6 +359,11 @@ internal static class DiagramLayout
         }
         plan.Moves.Sort((a, b) => a.Depth.CompareTo(b.Depth));
         plan.Sizes.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        if (Polish == 1)
+        {
+            var polished = LayoutPolish.Apply(model, plan);
+            Trace?.Invoke($"POLISH {polished}");
+        }
         return plan;
     }
 
@@ -512,6 +517,7 @@ internal static class DiagramLayout
                                               .SelectMany(g => g.Select(kv => kv.Key)).ToHashSet();
 
         // ---- blocks: a node with what hangs on it, in coordinates relative to the node
+        var assertions = AssertColumn == 1 ? Assertions(graph, layoutNodes) : [];
         var blocks = new Dictionary<DObject, Block>();
         foreach (var n in layoutNodes)
             blocks[n] = MakeBlock(ctx, n, attached.GetValueOrDefault(n), anchored.GetValueOrDefault(n),
@@ -527,7 +533,8 @@ internal static class DiagramLayout
                                                     .Select(e => e.ToTerm!)
                                                     .Concat(graph.LeftEdges
                                                         .Where(le => le.Node == n && le.Term.Term is not null)
-                                                        .Select(le => le.Term.Term!)).ToList());
+                                                        .Select(le => le.Term.Term!)).ToList(),
+                                  lane: assertions.Contains(n));
 
         // control terminals stack TerminalGap apart, so each can stand level with what it feeds -
         // but two that BOTH fan out to free nodes keep RowGap (into a structure, Handle Enter's
@@ -1250,6 +1257,7 @@ internal static class DiagramLayout
         }
 
         Tp("swapped");
+        LabelsBesideAssertions(ctx, graph, a.Pos);
         TerminalsNearTheirNodes(ctx, graph, layoutNodes, a, blocks, anchored, Wires);
 
         // a control terminal that only feeds a Bundle's cluster input stands where that wire runs:
@@ -1464,6 +1472,14 @@ internal static class DiagramLayout
     public static int FoldIndent = 28;
     public static int FoldGap = 30;
     public static int TopSources = 1;
+    /// <summary>A test's assertions in one column (<see cref="Assertions"/>).</summary>
+    public static int AssertColumn = 1;
+
+    /// <summary>Px up or down its column an assertion's label may stand off it.</summary>
+    public static int LabelReach = 120;
+
+    /// <summary>Px left of its assertion from which a label counts as standing far off.</summary>
+    public static int LabelFar = 80;
     public static int TopLoose = 1;
     /// <summary>The 7af rule of 2026-12-03 back, for measuring: a terminal moves to its node when the
     /// data wires cross NO MORE than before. Per thread, so a measuring test leaves the others alone.</summary>
@@ -2177,6 +2193,10 @@ internal static class DiagramLayout
         // above the code, where the ports stack over the error port
         var need = BorderNeed(ctx, s);
         var room = shape.H - ib - shape.PortTop;
+        // over the error port, so what lies under the rail is no room for them: the Car Wash main VI's consumer
+        // was tall enough and its rail halfway down, and six ports came out on one spot (2026-12-22)
+        if (shape.Rail is { } r2 && (s.Terms.Any(t => IsError(t.Name)) || s.Tunnels.Concat(s.ShiftRegs).Any(b => OuterIsError(ctx, s, b))))
+            room = Math.Min(room, r2 + 8 - shape.PortTop);
         if (need > room)
         {
             var extra = need - room;
@@ -2256,7 +2276,10 @@ internal static class DiagramLayout
         var left0 = objs.Min(o => orig[o].L);
         var dxOf = new Dictionary<DObject, int>();
         var placed = new List<(DObject O, Box B)>();
-        foreach (var o in objs.OrderBy(o => orig[o].L).ThenBy(o => orig[o].T))
+        // a test's assertions move together, or each slides out of their column as far as its own
+        // wires allow
+        var column = AssertColumn == 1 ? Assertions(g, objs) : [];
+        int Limit(DObject o)
         {
             var e = orig[o];
             var lim = left0;
@@ -2277,11 +2300,21 @@ internal static class DiagramLayout
                 var lane = WireLane * Math.Max(0, crossing - 2);
                 lim = Math.Max(lim, b.R + Math.Min(ColumnGap + Math.Max(channel, lane), e.L - orig[q].R));
             }
-            var dx = Math.Min(0, lim - e.L);
-            dxOf[o] = dx;
-            a.Pos[o] = (a.Pos[o].X + dx, a.Pos[o].Y);
-            placed.Add((o, Ext(o)));
+            return lim;
         }
+        foreach (var o in objs.OrderBy(o => orig[o].L).ThenBy(o => orig[o].T))
+        {
+            if (dxOf.ContainsKey(o)) continue;
+            var together = column.Contains(o) ? column.Where(k => orig[k].L == orig[o].L).ToList() : [o];
+            var dx = Math.Min(0, together.Max(k => Limit(k) - orig[k].L));
+            foreach (var k in together)
+            {
+                dxOf[k] = dx;
+                a.Pos[k] = (a.Pos[k].X + dx, a.Pos[k].Y);
+                placed.Add((k, Ext(k)));
+            }
+        }
+        LabelsBesideAssertions(ctx, g, a.Pos);
         foreach (var t in a.Pos.Keys.Where(o => o.IsText && !a.Pinned.Contains(o) && !a.Notes.Contains(o)).ToList())
         {
             var e = orig[t];
@@ -3114,7 +3147,7 @@ internal static class DiagramLayout
             if (side.Count == 0) continue;
             var near = left ? sb.L - side.Max(o => Ext(a, o).R) : side.Min(o => Ext(a, o).L) - sb.R;
             var placed = new List<(DObject O, Box B)>();
-            foreach (var o in left ? side.OrderByDescending(o => Ext(a, o).R).ToList() : side.OrderBy(o => Ext(a, o).L).ToList())
+            int Shift(DObject o)
             {
                 var e = Ext(a, o);
                 var lim = left ? sb.L - near : sb.R + near;
@@ -3172,9 +3205,23 @@ internal static class DiagramLayout
                     }
                     lim = left ? Math.Min(lim, b.L - gap) : Math.Max(lim, b.R + gap);
                 }
-                var dx = left ? Math.Max(0, lim - e.R) : Math.Min(0, lim - e.L);
-                c.Pos[o] = (a.Pos[o].X + dx, a.Pos[o].Y);
-                placed.Add((o, Ext(c, o)));
+                return left ? Math.Max(0, lim - e.R) : Math.Min(0, lim - e.L);
+            }
+            // a test's assertions move together, as in CompactX: one by one the two beside the loop of
+            // Test Read Accounts.vi came to stand 60 px apart (2026-12-22)
+            var column = AssertColumn == 1 ? Assertions(g, side.Where(o => !o.IsText).ToList()) : [];
+            var done = new HashSet<DObject>();
+            foreach (var o in left ? side.OrderByDescending(o => Ext(a, o).R).ToList() : side.OrderBy(o => Ext(a, o).L).ToList())
+            {
+                if (done.Contains(o)) continue;
+                var together = column.Contains(o) ? column.Where(k => a.Pos[k].X == a.Pos[o].X).ToList() : [o];
+                var dx = left ? together.Min(Shift) : together.Max(Shift);
+                foreach (var k in together)
+                {
+                    done.Add(k);
+                    c.Pos[k] = (a.Pos[k].X + dx, a.Pos[k].Y);
+                    placed.Add((k, Ext(c, k)));
+                }
             }
         }
         // a node with one consumer, off the rail, goes to the height of the terminal it feeds and
@@ -4149,8 +4196,8 @@ internal static class DiagramLayout
             var port = s.Tunnels[i];
             if (port.T > s.Box.T + 4 || port.L <= s.Box.L + 4 || port.R >= s.Box.R - 4) continue;
             foreach (var (f, (a, _)) in shape.Frames)
-                foreach (var w in f.Wires.Where(w => w.Ends.Any(e => port.Contains(e.X, e.Y, 1))))
-                    foreach (var (ex, ey) in w.Ends.Where(e => !port.Contains(e.X, e.Y, 1)))
+                foreach (var w in f.Wires.Where(w => w.Ends.Any(e => port.Meets(e.X, e.Y))))
+                    foreach (var (ex, ey) in w.Ends.Where(e => !port.Meets(e.X, e.Y)))
                         foreach (var o in f.Objects.Where(a.Pos.ContainsKey))
                             if (o.Terms.FirstOrDefault(t => t.Box.L == ex && t.Box.T == ey) is { } t)
                                 list.Add((port, i, a.Pos[o].X + t.Box.L - o.Box.L + shape.FrameDx.GetValueOrDefault(f)));
@@ -4408,7 +4455,7 @@ internal static class DiagramLayout
             var right = p.Old.R >= s.Box.R - 4;
             if (left == right) continue;                    // top or bottom border: left alone
             p.Left = left;
-            var outer = s.Terms.FirstOrDefault(t => p.Old.Contains(t.Box.L, t.Box.T, 1));
+            var outer = s.Terms.FirstOrDefault(t => p.Old.Meets(t.Box.L, t.Box.T));
             // or where its outside wire ends on an error terminal: the dump names a tunnel only
             // after a control terminal that feeds it, so the ATM's loops, fed by Obtain Queue's
             // `error out`, had unnamed error tunnels and the producer loop no rail at all
@@ -4461,7 +4508,9 @@ internal static class DiagramLayout
             if (shape.Rail is not { } rail || errors.Count == 0) continue;
             // the one whose wire comes from the rail keeps it; the rest stack above it,
             // the nearest to the rail lowest
-            var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).First();
+            // of two as near, the SHIFT REGISTER: it stands on both borders, and put on the rail for the right
+            // one alone it came down on the left tunnel that had kept it (a test VI of 2026-12-22)
+            var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).ThenByDescending(p => p.ShiftRegister).First();
             keeper.RelY = side && dataTop is { } dt0 && rail + keeper.Room / 2 + StackGap > dt0
                 ? Math.Max(shape.PortTop + keeper.Room / 2, dt0 - StackGap - keeper.Room / 2) : rail;
             // by their ROOM, as the ports above them are: by the bare tunnel height the port over
@@ -4555,8 +4604,8 @@ internal static class DiagramLayout
     {
         if (!ctx.Model.Diagrams.TryGetValue(s.DiagramId, out var d)) return false;
         var boxes = port.L > s.Box.L + s.Box.W / 2 ? new[] { port, port with { L = s.Box.L } } : [port];
-        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => boxes.Any(b => b.Contains(e.X, e.Y, 1)))))
-            foreach (var (ex, ey) in w.Ends.Where(e => !boxes.Any(b => b.Contains(e.X, e.Y, 1))))
+        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => boxes.Any(b => b.Meets(e.X, e.Y)))))
+            foreach (var (ex, ey) in w.Ends.Where(e => !boxes.Any(b => b.Meets(e.X, e.Y))))
                 foreach (var o in d.Objects.Where(o => o != s && !o.IsStructure))
                     if (o.Terms.Any(t => t.Box.L == ex && t.Box.T == ey && IsError(t.Name))
                         || (o.IsControlTerminal && o.Box.L == ex && o.Box.T == ey && IsError(o.OwnName)))
@@ -4567,8 +4616,8 @@ internal static class DiagramLayout
     private static (DObject? Node, int Offset) OuterEnd(Context ctx, DObject s, Box port)
     {
         if (!ctx.Model.Diagrams.TryGetValue(s.DiagramId, out var d)) return (null, 0);
-        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => port.Contains(e.X, e.Y, 1))))
-            foreach (var (ex, ey) in w.Ends.Where(e => !port.Contains(e.X, e.Y, 1)))
+        foreach (var w in d.Wires.Where(w => w.Ends.Any(e => port.Meets(e.X, e.Y))))
+            foreach (var (ex, ey) in w.Ends.Where(e => !port.Meets(e.X, e.Y)))
             {
                 foreach (var o in d.Objects.Where(o => o != s && !o.IsStructure))
                     if (o.Terms.FirstOrDefault(t => t.Box.L == ex && t.Box.T == ey) is { } t)
@@ -4593,7 +4642,7 @@ internal static class DiagramLayout
         // Shift Registers[] gives the RIGHT register; its LEFT twin is the end at the same height
         // on the left border - and only there: a dynamic event terminal level with the register
         // inside counted as the register too, and the port lost its inside end
-        bool AtPort((int X, int Y) e) => port.Contains(e.X, e.Y, 1)
+        bool AtPort((int X, int Y) e) => port.Meets(e.X, e.Y)
             || (shiftRegister && Math.Abs(e.Y - port.T) <= 2 && e.X <= s.Box.L + port.W + 2);
         foreach (var (f, (a, dy)) in shape.Frames)
         {
@@ -4628,7 +4677,7 @@ internal static class DiagramLayout
     /// Shift Registers[] gives only the right register of a pair - a shift register at the same
     /// height on the other border.</summary>
     private static Port? PortOf(StructShape s, int x, int y) =>
-        s.Ports.FirstOrDefault(p => p.Old.Contains(x, y, 1))
+        s.Ports.FirstOrDefault(p => p.Old.Meets(x, y))
         ?? s.Ports.FirstOrDefault(p => p.ShiftRegister && Math.Abs(p.Old.T - y) <= 2);
 
     /// <summary>
@@ -5014,7 +5063,7 @@ internal static class DiagramLayout
     }
 
     private static Block MakeBlock(Context ctx, DObject n, List<(DObject C, Term? To)>? constants, List<DObject>? labels,
-                                   bool onRail = false, List<Term>? wired = null)
+                                   bool onRail = false, List<Term>? wired = null, bool lane = false)
     {
         var (w, h) = Size(ctx, n);
         var block = new Block();
@@ -5060,7 +5109,9 @@ internal static class DiagramLayout
             // ConstantGap the empty string feeding five elements of Terminate Session's Bundle By
             // Name stood 10 px from the node, its five wires hardly visible (the user's review,
             // 2026-12-01, docs/diagram-layout.md 7m)
-            var cGap = fan.Count > 1 ? ColumnGap : ConstantGap;
+            // and so does one before an assertion of a column: the error wire comes down between them.
+            // At ConstantGap it went round the assertions' right and came back under each (2026-12-22)
+            var cGap = fan.Count > 1 || lane ? ColumnGap : ConstantGap;
             wanted.Add((c, new Box(-c.Box.W - cR - cGap - cL, ty - c.Box.H / 2 - cT,
                                    c.Box.W + cL + cR, c.Box.H + cT + cB), cL, cT));
         }
@@ -5371,6 +5422,107 @@ internal static class DiagramLayout
         }
     }
 
+    /// <summary>THE ASSERTIONS OF A TEST STAND ONE UNDER ANOTHER (the user's review of 2026-12-22): by
+    /// longest path the five of an ATM test stood in four columns, each as early as what it checks,
+    /// and their error wires ran round one another. A subVI with an expected and an actual input
+    /// that gives on nothing but its error; none where one waits for another - a chain has a
+    /// direction to be read in.</summary>
+    private static HashSet<DObject> Assertions(Graph g, List<DObject> nodes)
+    {
+        static bool Input(DObject n, string name) =>
+            n.Terms.Any(t => !t.Source && t.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+        var found = nodes.Where(n => n.Class == "SubVI" && Input(n, "Expected") && Input(n, "Actual")
+                                     && g.Out(n).All(e => e.Error || e.To == n)).ToHashSet();
+        if (found.Count < 2) return [];
+        foreach (var start in found)
+        {
+            var seen = new HashSet<DObject>();
+            var open = new Stack<DObject>(g.Out(start).Select(e => e.To).Where(k => k != start));
+            while (open.Count > 0)
+            {
+                var n = open.Pop();
+                if (!seen.Add(n)) continue;
+                if (n != start && found.Contains(n)) return [];
+                foreach (var e in g.Out(n)) open.Push(e.To);
+            }
+        }
+        return found;
+    }
+
+    /// <summary>What puts an assertion's LABEL together - a Concatenate Strings, its text constant
+    /// with it - stands just before that assertion, over the rows of its expected and actual value:
+    /// as far left as its inputs allowed, five of them stood 400 px off and their wires ran past
+    /// everything between.</summary>
+    private static void LabelsBesideAssertions(Context ctx, Graph g, Dictionary<DObject, (int X, int Y)> pos)
+    {
+        if (AssertColumn != 1) return;
+        var column = Assertions(g, pos.Keys.Where(o => !o.IsText).ToList());
+        if (column.Count == 0) return;
+        var labels = column.OrderBy(o => pos[o].Y).SelectMany(to => g.In(to)
+                .Where(e => e.ToTerm?.Name.StartsWith("Label", StringComparison.OrdinalIgnoreCase) == true)
+                .Select(e => (To: to, N: e.From, Out: e.FromTerm)))
+            .Where(l => pos.ContainsKey(l.N) && !l.N.IsConstant && !l.N.IsStructure && !l.N.IsControlTerminal && !g.OnErrorChain(l.N)
+                        && g.Out(l.N).All(e => e.To == l.To || e.To == l.N))
+            .DistinctBy(l => l.N)
+            .Select(l => (l.To, l.N, l.Out, Texts: g.In(l.N).Where(e => e.From.IsConstant && pos.ContainsKey(e.From) && g.Out(e.From).All(k => k.To == l.N))
+                .DistinctBy(e => e.From).ToList())).ToList();
+        if (labels.Count == 0) return;
+        // the wires of the column turn between the two
+        var room = ColumnGap + 8 * (Math.Min(6, column.Count) - 1);
+        var moving = labels.SelectMany(l => l.Texts.Select(e => e.From).Append(l.N)).ToHashSet();
+        var taken = pos.Where(kv => !moving.Contains(kv.Key) && !kv.Key.IsText).Select(kv => Extent(ctx, kv.Key, kv.Value.X, kv.Value.Y)).ToList();
+        var next = new Dictionary<DObject, (int X, int Y)>();
+        bool Free(DObject o, int x, int y) => !taken.Any(b => b.Overlaps(Extent(ctx, o, x, y), StackGap));
+        void Take(DObject o, int x, int y)
+        {
+            next[o] = (x, y);
+            taken.Add(Extent(ctx, o, x, y));
+        }
+        var held = new List<(DObject N, List<DObject> Texts)>();
+        foreach (var l in labels)
+        {
+            var x = pos[l.To].X - room - Size(ctx, l.N).W;
+            var y0 = pos[l.To].Y - 12 - TermY(ctx, l.N, l.Out);
+            var done = false;
+            // else, for one that stands far off, further up or down the same column: over the node that takes
+            // the place, not at the far left of the frame ("- message" of Test Session Login.vi, 2026-12-22).
+            // One near its assertion stays: moved too, it only led more wires across terminals (28 -> 51)
+            var far = pos[l.To].X - Extent(ctx, l.N, pos[l.N].X, pos[l.N].Y).R > LabelFar || Math.Abs(pos[l.N].Y - y0) > LabelReach
+                      || l.Texts.Any(e => pos[l.N].X - Extent(ctx, e.From, pos[e.From].X, pos[e.From].Y).R > LabelFar);
+            foreach (var y in new[] { 0, -4, 4, -8, 8, -12, 12, -16, 16, 20, 24 }
+                         .Concat(far ? Enumerable.Range(5, (LabelReach - 16) / 4).SelectMany(k => k * 4 > 24 ? new[] { -4 * k, 4 * k } : [-4 * k]) : [])
+                         .Select(v => y0 + v))
+            {
+                if (!Free(l.N, x, y)) continue;
+                // each text level with the input it feeds, or a little off it
+                var texts = new List<(DObject O, int X, int Y)>();
+                foreach (var e in l.Texts)
+                {
+                    var tx = x - ConstantGap - Size(ctx, e.From).W;
+                    var at = y + TermY(ctx, l.N, e.ToTerm) - TermY(ctx, e.From, e.FromTerm);
+                    if (new[] { 0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 24, -24, 28, -28, 32, -32, 40, -40 }.Select(v => (int?)(at + v)).FirstOrDefault(v => Free(e.From, tx, v!.Value)
+                            && !texts.Any(t => Extent(ctx, t.O, t.X, t.Y).Overlaps(Extent(ctx, e.From, tx, v.Value), StackGap))) is not { } ty) break;
+                    texts.Add((e.From, tx, ty));
+                }
+                if (texts.Count < l.Texts.Count) continue;
+                Take(l.N, x, y);
+                foreach (var t in texts) Take(t.O, t.X, t.Y);
+                done = true;
+                break;
+            }
+            Trace?.Invoke($"LABELBESIDE {l.N.Key} -> {l.To.Key} {(done ? next[l.N] : "no room")}");
+            if (!done) held.Add((l.N, l.Texts.Select(e => e.From).ToList()));
+        }
+        // one with no room stays where it was; where another went there, all stay
+        foreach (var (n, texts) in held)
+            foreach (var o in texts.Append(n))
+            {
+                if (taken.Any(b => b.Overlaps(Extent(ctx, o, pos[o].X, pos[o].Y)))) return;
+                Take(o, pos[o].X, pos[o].Y);
+            }
+        foreach (var (o, p) in next) pos[o] = p;
+    }
+
     private static Dictionary<DObject, int> Layers(Graph g, List<DObject> nodes, bool isTop)
     {
         var layer = new Dictionary<DObject, int>();
@@ -5400,6 +5552,14 @@ internal static class DiagramLayout
             var at = group.Max(s => layer[s]);
             foreach (var s in group) floor[s] = at;
         }
+        // and so do the assertions of a test
+        var serves = new HashSet<DObject>();
+        var assertions = AssertColumn == 1 ? Assertions(g, nodes) : [];
+        if (assertions.Count > 0)
+        {
+            var at = assertions.Max(n => layer[n]);
+            foreach (var n in assertions) floor[n] = at;
+        }
         if (floor.Count > 0)
         {
             layer.Clear();
@@ -5422,6 +5582,19 @@ internal static class DiagramLayout
             {
                 var consumers = g.Out(s).Select(e => e.To).Where(k => k != s && layer.ContainsKey(k) && !k.IsConstant).ToList();
                 if (consumers.Count > 0 && consumers.Min(k => layer[k]) - 1 > layer[s]) layer[s] = consumers.Min(k => layer[k]) - 1;
+            }
+        // what serves an assertion alone - the Concatenate Strings of its label, the Unbundle of its
+        // code - stands just before it
+        if (assertions.Count > 0)
+            foreach (var n in nodes.Where(n => !n.IsConstant && !n.IsControlTerminal && !n.IsStructure && !assertions.Contains(n)
+                                               && !g.OnErrorChain(n)).OrderByDescending(n => layer[n]).ToList())
+            {
+                var consumers = g.Out(n).Select(e => e.To).Where(k => k != n && layer.ContainsKey(k)).Distinct().ToList();
+                if (consumers.Count > 0 && consumers.All(k => assertions.Contains(k) || serves.Contains(k)))
+                {
+                    layer[n] = consumers.Min(k => layer[k]) - 1;
+                    serves.Add(n);
+                }
             }
         // an unattached constant goes one column before its earliest consumer
         foreach (var c in nodes.Where(n => n.IsConstant))
@@ -5584,13 +5757,20 @@ internal static class DiagramLayout
         }
     }
 
+    /// <summary>The heights of terminals, constants, nodes and tunnels looked at once more for the
+    /// wires (<see cref="LayoutPolish"/>, 8z).</summary>
+    public static int Polish = 1;
+
     public static int StopRow = 1;
+    /// <summary>px between the right edge of what feeds the stop terminal's node and that node (LayoutPolish).</summary>
+    public static int StopFeederLane = 14;
 
     /// <summary>The small node that feeds a While Loop's stop terminal and nothing else - the Or
     /// of two stop conditions. It stands in the terminals' row at the bottom, beside the stop
     /// terminal, as a developer puts it; in a column of the code it made the loop a row taller
-    /// (a DQMH helper loop of 32 px of code stood 168 px high).</summary>
-    private static (DObject Node, Term Out)? StopFeeder(Diagram d)
+    /// (a DQMH helper loop of 32 px of code stood 168 px high). <paramref name="any"/>: also in a loop of two
+    /// objects, where it stays in the code - an Event Structure and its Or.</summary>
+    internal static (DObject Node, Term Out)? StopFeeder(Diagram d, bool any = false)
     {
         if (StopRow != 1 || d.Owner is not { Class: "WhileLoop" }) return null;
         var stop = d.Objects.FirstOrDefault(o => o.IsLoopTerminal && !o.OwnSource);
@@ -5607,7 +5787,7 @@ internal static class DiagramLayout
             if (d.Wires.Count(w => w.Ends.Any(e => o.Terms.Any(x => x.Source && At(e, x.Box)))) != 1) return null;
             var ins = d.Wires.Where(w => w.Ends.Any(e => o.Terms.Any(x => !x.Source && At(e, x.Box)))).ToList();
             if (ins.Any(w => w.Ends.Any(e => d.Objects.Any(c => c.IsConstant && c.Box.Contains(e.X, e.Y, 2))))) return null;
-            if (d.Objects.Count(x => !x.IsText && !x.IsDecoration && !x.IsLoopTerminal) < 3) return null;
+            if (!any && d.Objects.Count(x => !x.IsText && !x.IsDecoration && !x.IsLoopTerminal) < 3) return null;
             return (o, t);
         }
         return null;
@@ -6085,7 +6265,8 @@ internal static class DiagramLayout
     /// wires run on the rail and are left out, as are wires sharing a source (a fan-out meets at
     /// its source by design).
     /// </summary>
-    internal static int DataCrossings(DiagramModel model, LayoutPlan plan) => DataCrossingsAndWires(model, plan).Crossings;
+    internal static int DataCrossings(DiagramModel model, LayoutPlan plan, bool plannedPorts = false) =>
+        DataCrossingsAndWires(model, plan, plannedPorts).Crossings;
 
     /// <summary>At least this many crossings per top-level data wire, and at least
     /// <see cref="DenseMinCrossings"/>, and our plan is too dense to keep without asking NI.</summary>
@@ -6110,15 +6291,24 @@ internal static class DiagramLayout
     /// <summary>The top level's data wires, one per source and sink, as <see cref="DataCrossings"/> counts them.</summary>
     internal static int DataWires(DiagramModel model) => DataCrossingsAndWires(model, new LayoutPlan()).Wires;
 
-    private static (int Crossings, int Wires) DataCrossingsAndWires(DiagramModel model, LayoutPlan plan)
+    private static (int Crossings, int Wires) DataCrossingsAndWires(DiagramModel model, LayoutPlan plan, bool plannedPorts = false)
     {
         var d = model.Top;
         var nodes = d.Objects.Where(o => !o.IsText && !o.IsDecoration && !o.IsLoopTerminal).ToList();
         var g = Graph.Build(d, nodes);
+        var ports = new Dictionary<(int, int, int), int>();
+        foreach (var t in plan.Tunnels.Where(t => plannedPorts && t.ApplyPath == d.ApplyPath))
+            if (d.Objects.FirstOrDefault(o => o.Index == t.Index) is { } s && LayoutPolish.OldPort(s, t) is { } old)
+                foreach (var term in s.Terms.Where(x => old.Meets(x.Box.L, x.Box.T)))
+                    ports[(s.Index, term.Box.L, term.Box.T)] = t.Y;
         (double X, double Y) At(DObject o, Term? t, bool source)
         {
             var b = plan.Predicted.TryGetValue(o.Key, out var p) ? p : o.Box;
             double dx = b.L - o.Box.L, dy = b.T - o.Box.T;
+            // plannedPorts: a tunnel where the plan puts it, which the polish (8z) changes; without it a
+            // tunnel goes along with its structure, as this count was measured
+            if (o.IsStructure && t is { } port && ports.TryGetValue((o.Index, port.Box.L, port.Box.T), out var planned))
+                return (b.L + port.Box.L - o.Box.L + port.Box.W / 2.0, planned + port.Box.H / 2.0);
             return t is { } tt
                 ? (tt.Box.L + tt.Box.W / 2.0 + dx, tt.Box.T + tt.Box.H / 2.0 + dy)
                 : (source ? b.R : b.L, b.T + b.H / 2.0);

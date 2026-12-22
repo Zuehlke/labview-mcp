@@ -1,5 +1,6 @@
 // ============================================================================================
-// DiagramEditTools.cs - lvai_delete_node and lvai_insert_node: two edits of an EXISTING VI's
+// DiagramEditTools.cs - lvai_delete_node, lvai_insert_node (and, since 2026-12-22, the wire labels of
+// lvai_set_wire_labels on the same route): edits of an EXISTING VI's
 // block diagram written into the FILE with no LabVIEW - one node removed (its error chain closed
 // on request), one subVI or primitive put into a wire - every other object, uid, position and
 // wire kept. Before these, an edit of a diagram was a full regeneration (an AIXML edit) or a
@@ -172,6 +173,87 @@ internal sealed class DiagramEditTools
             return await EditAsync(vi, InsertScript, spec, args, dryRun, verify, timeoutSeconds, ct);
         });
 
+    // ================================================================== lvai_set_wire_labels
+
+    internal const string WireLabelsScript = "pylv-set-wire-labels.py";
+
+    [McpServerTool(Name = "lvai_set_wire_labels", Destructive = true, OpenWorld = true,
+                   Title = "Label the wires of an existing VI's block diagram")]
+    [Description("""
+        Edit: shows, changes or removes the LABELS ON WIRES of a VI's block diagram ("Boiler Data"
+        on a shift-register wire), in the FILE with no LabVIEW: every object, uid, place and wire
+        is kept, and the pinned save version.
+        WITHOUT `labelsJson` it only reads: `wires`, each with `fromUid`, `fromTerminal`, `from`,
+        `to`, the `label` it shows and `straightRun`, the px of its longest horizontal piece.
+        A wire is named by its SOURCE: `labelsJson` is a JSON array of
+        {"fromUid":"745","fromTerminal":"Boiler Data out","text":"Boiler Data"} (uids and terminal
+        names as in `wires` or an AIXML export; the terminal may be left out where the element has
+        one wired output). An empty `text` removes the label. ALL labels of a VI in ONE call: each
+        keeps clear of the ones before it. The place is found by the tool - on the longest
+        horizontal run, else just above, below or beside the wire (`onWire`); a label that would
+        cover a node, a label or another wire is NOT written and its row says `noRoom`
+        (`overlap` true writes it anyway).
+        FEW AND SHORT: a wire is labelled only where a spec or the user asks for it, or where its
+        data cannot be told from what stands at its ends (a long run out of a tunnel or shift
+        register). One to three words, 24 characters at most; once per diagram. A label that
+        repeats a control, constant or by-name row at an end of the wire, or a label the diagram
+        has already, is not written: `needless`.
+        RUN IT LAST: an AIXML regeneration carries no wire labels; lvai_layout_diagram's file route
+        keeps them and puts them back on their wires. `dryRun` answers the plan. Verified from the
+        REBUILT file (`verified`), then `execState`; `backupPath` holds the file as it was. Refused
+        for a VI LabVIEW holds in memory (`viInMemory`). docs/diagram-comments.md, "Wire labels".
+        """)]
+    public async Task<string> SetWireLabelsAsync(
+        [Description("Absolute path to the .vi - it is saved in place")] string viPath,
+        [Description("JSON array of {\"fromUid\",\"fromTerminal\",\"text\"}; omit to list the VI's wires")]
+        string? labelsJson = null,
+        [Description("Write a label also where it covers something or is needless (default false)")] bool overlap = false,
+        [Description("Answer the plan and write nothing (default false)")] bool dryRun = false,
+        [Description("Read executability over ActiveX after the write (default true)")] bool verify = true,
+        [Description("Local budget in seconds, per step")] int timeoutSeconds = 120,
+        CancellationToken ct = default) =>
+        await Rpc.GuardAsync(async () =>
+        {
+            if (Target(viPath) is { } bad) return bad;
+            var labels = ParseWireLabels(labelsJson, out var problem);
+            if (problem is not null) return Json.Error("badArguments", problem);
+            var spec = new JsonObject();
+            if (labels is not null) spec["labels"] = labels;
+            if (overlap) spec["overlap"] = true;
+            return await EditAsync(Path.GetFullPath(viPath), WireLabelsScript, spec, [], dryRun || labels is null,
+                                   verify, timeoutSeconds, ct);
+        });
+
+    /// <summary>`labelsJson` as the script takes it; null for an empty argument (list the wires).</summary>
+    internal static JsonArray? ParseWireLabels(string? json, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        const string shape = "`labelsJson` is a JSON array of {\"fromUid\",\"fromTerminal\",\"text\"}, e.g. " +
+                             "[{\"fromUid\":\"745\",\"fromTerminal\":\"Boiler Data out\",\"text\":\"Boiler Data\"}].";
+        JsonNode? parsed;
+        try { parsed = JsonNode.Parse(json); }
+        catch (JsonException x) { problem = shape + " " + x.Message; return null; }
+        if (parsed is not JsonArray { Count: > 0 } rows) { problem = shape; return null; }
+        var labels = new JsonArray();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is not JsonObject row) { problem = $"labelsJson[{i}] is no object. " + shape; return null; }
+            if (row.Select(p => p.Key).FirstOrDefault(k => k is not ("fromUid" or "fromTerminal" or "text")) is { } unknown)
+            { problem = $"labelsJson[{i}] has an unknown key '{unknown}'. " + shape; return null; }
+            string? Text(string key) => row[key] is JsonValue v
+                ? v.GetValueKind() is JsonValueKind.String ? v.GetValue<string>()
+                  : v.GetValueKind() is JsonValueKind.Number ? v.ToJsonString() : null
+                : null;
+            if (Text("fromUid") is not { Length: > 0 } uid) { problem = $"labelsJson[{i}] names no `fromUid`. " + shape; return null; }
+            if (Text("text") is not { } text) { problem = $"labelsJson[{i}] has no `text` (empty removes the label). " + shape; return null; }
+            var from = new JsonObject { ["uid"] = uid.Trim() };
+            if (Text("fromTerminal") is { Length: > 0 } terminal) from["terminal"] = terminal;
+            labels.Add(new JsonObject { ["from"] = from, ["text"] = text });
+        }
+        return labels;
+    }
+
     // ================================================================== the shared file route
 
     private static string? Target(string? viPath)
@@ -234,6 +316,16 @@ internal sealed class DiagramEditTools
                 done["dryRun"] = true;
                 done["viPath"] = vi;
                 done["note"] = "The plan only - nothing was written.";
+                return Json.Document(done);
+            }
+
+            if (done["unchanged"]?.GetValue<bool>() == true)
+            {
+                done["ok"] = false;
+                done["errorKind"] = "nothingChanged";
+                done["saved"] = false;
+                done["viPath"] = vi;
+                done["note"] = "No label could be written (read each row), so the file is untouched.";
                 return Json.Document(done);
             }
 

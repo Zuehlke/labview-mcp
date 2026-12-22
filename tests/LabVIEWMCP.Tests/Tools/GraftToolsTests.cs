@@ -438,6 +438,32 @@ public sealed class GraftToolsTests
         Assert.False(check.Clean);
     }
 
+    /// <summary>
+    /// The Car Wash graft of 2026-12-22 lost the NewVal wire into a subVI and still answered
+    /// `wiringMatchesScaffold: true`: no panel terminal sits on that wire.
+    /// </summary>
+    [Fact]
+    public void A_wire_between_two_nodes_that_is_lost_is_caught_and_named()
+    {
+        static XElement Vi(string x, string net) => XElement.Parse($"""
+            <VI><Node _name="Event Data Node" uid="1" fields="NewVal" outputs="NewVal:{net}"/>
+            <Node _name="Increment" uid="2" inputs="x:{x}" outputs="x+1:2.r"/>
+            <Call target="Send.vi" uid="3" inputs="Value:{x},error in:"/>
+            <Indicator _name="Moved To" type="uint8" uid="4" inputs="value:2.r"/></VI>
+            """);
+        var panel = XElement.Parse("""<VI><Indicator _name="Moved To" type="uint8" uid="4"/></VI>""");
+        var scaffold = Vi("1.NewVal", "1.NewVal");
+
+        var lost = GraftTools.Verify(panel, scaffold, Vi("", ""));
+        Assert.True(lost.WiringMatches);
+        Assert.Equal(["Node:Increment.x", "Call:Send.vi.Value"], lost.LostInputs);
+        Assert.False(lost.Clean);
+
+        Assert.Empty(GraftTools.Verify(panel, scaffold, scaffold).LostInputs);
+        Assert.True(GraftTools.EventDataWired(scaffold));
+        Assert.False(GraftTools.EventDataWired(Vi("", "")));
+    }
+
     // ------------------------------------------------------------------ smaller parts
 
     [Fact]
@@ -538,6 +564,11 @@ public sealed class GraftToolsTests
         Assert.Contains("target=\"Paste\" type=\"{LV.TopLevelDiagram}\"", paste);
         // without it the grafted VI was measured eBad
         Assert.Contains("target=\"BD.Remove Bad Wires\"", rewire);
+        // and it must be skippable: before the events are registered again it deletes NewVal's wire
+        var clean = XElement.Parse(rewire).Descendants("Node")
+            .Single(n => (string?)n.Attribute("target") == "BD.Remove Bad Wires");
+        Assert.Equal("False", (string?)clean.Parent!.Attribute("selector"));
+        Assert.Contains("_name=\"Keep Broken Wires\"", rewire);
         // without it LabVIEW registers the wire and draws nothing
         Assert.Contains("_name=\"auto route\" outputs=\"value:4344.value\" type=\"bool\" uid=\"4344\" uid_parent=\"4300\" value=\"true\"", rewire);
         // the second Move is the position correction

@@ -749,9 +749,10 @@ internal sealed class DiagramCleanup
     internal static int ClusterConstantsAsIcons = 1;
 
     /// <summary>The cluster constants of the SHARED heap viewed as icons (lvbd_cluster_icons.py),
-    /// before the dump reads it, so the plan sees their icon size. Answers how many, or null where
+    /// before the dump reads it, so the plan sees their icon size - and the names that stood over their
+    /// terminals beside them (lvbd_terminal_labels.py, 2026-12-22). Answers how many of each, or null where
     /// the step did not run - no shared extraction, the switch off, the script failed.</summary>
-    internal async Task<int?> ClusterIconsAsync(string viPath, int timeoutSeconds, CancellationToken ct)
+    internal async Task<(int Clusters, int Names)?> ClusterIconsAsync(string viPath, int timeoutSeconds, CancellationToken ct)
     {
         if (ClusterConstantsAsIcons != 1 || Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_CLUSTER_ICONS") == "0")
             return null;
@@ -763,8 +764,10 @@ internal sealed class DiagramCleanup
         var m = System.Text.RegularExpressions.Regex.Match(run["stdout"]?.GetValue<string>() ?? "", @"clusters as icons (\d+)");
         if (!m.Success) return null;
         var count = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (count > 0) shared.Dirty = true;
-        return count;
+        var names = System.Text.RegularExpressions.Regex.Match(run["stdout"]!.GetValue<string>(), @"terminal names beside (\d+)");
+        var named = names.Success ? int.Parse(names.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        if (count + named > 0) shared.Dirty = true;
+        return (count, named);
     }
 
     internal const string LayoutWriteScript = "lvbd_layout_write.py";
@@ -869,6 +872,13 @@ internal sealed class DiagramCleanup
         return m.Success ? int.Parse(m.Groups[1].Value) : 0;
     }
 
+    /// <summary>"wire labels N" of lvbd_post_layout.py: the shown wire labels put back on their wires.</summary>
+    internal static int ParseWireLabels(string? stdout)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stdout ?? "", @"^wire labels (\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
     internal const string PostLayoutScript = "lvbd_post_layout.py";
 
     /// <summary>
@@ -931,6 +941,7 @@ internal sealed class DiagramCleanup
             var stdout = run["stdout"]?.GetValue<string>();
             var (fans, rewritten) = ParseFanRoute(stdout);
             var resized = ParseComments(stdout);
+            var labels = ParseWireLabels(stdout);
             if (route)
             {
                 routing["fans"] = fans;
@@ -938,6 +949,7 @@ internal sealed class DiagramCleanup
                 routing["detours"] = ParseDetours(stdout);
                 routing["trees"] = ParseTrees(stdout);
                 if (resized > 0) routing["commentsResized"] = resized;
+                if (labels > 0) routing["wireLabelsReseated"] = labels;
             }
             var fitted = ParseFitView(stdout);
             view["fitted"] = fitted is not null;
@@ -945,7 +957,7 @@ internal sealed class DiagramCleanup
             var metricsLine = (stdout ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("metrics "));
             var metrics = metricsLine is null ? null : ParseWireMetrics(metricsLine["metrics ".Length..]);
             var ok = true;
-            if (rewritten > 0 || resized > 0 || fitted is not null || shared is { Dirty: true })
+            if (rewritten > 0 || resized > 0 || labels > 0 || fitted is not null || shared is { Dirty: true })
             {
                 var rebuild = JsonNode.Parse(await pylv.RebuildAsync(mainXml, viPath, timeoutSeconds, ct: ct));
                 if (shared is not null) shared.Dirty = false;

@@ -7,6 +7,11 @@ internal readonly record struct Box(int L, int T, int W, int H)
     public int B => T + H;
     public bool Contains(int x, int y, int slack = 0) =>
         x >= L - slack && x <= R + slack && y >= T - slack && y <= B + slack;
+    /// <summary>Whether a wire that ends at (x, y) ends on THIS tunnel: a wire's end is its terminal's
+    /// top-left corner. Asked as "inside the box, 1 px slack", a shift register 8 px under a 9 px
+    /// tunnel lost its wire to the tunnel (the Car Wash main VI's class constant, 2026-12-22); with 3 px, a
+    /// tunnel 2 px beside a Case selector lost its wire to the selector, and two ports came out on one spot.</summary>
+    public bool Meets(int x, int y) => Math.Abs(x - L) <= 1 && Math.Abs(y - T) <= 1;
     public bool Overlaps(Box o, int gap = 0) =>
         L < o.R + gap && o.L < R + gap && T < o.B + gap && o.T < B + gap;
     public Box Offset(int dx, int dy) => this with { L = L + dx, T = T + dy };

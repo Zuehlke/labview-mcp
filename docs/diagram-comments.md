@@ -275,3 +275,49 @@ call. No labels rather than wrong ones: `framesNotLabelled` says why when the im
 from the file's, or when the file does not record the shown frame - OpenG's `Dictionary
 Example.vi`, a LabVIEW 9.0 file, carries `dIdx` 32, 36, 39 on structures of 2 to 15 frames, and
 no frame flag marks the shown one.
+
+## Wire labels - `lvai_set_wire_labels`, 2026-12-22
+
+A label ON a wire (`Boiler Data` on the shift-register wire; the CLD exams ask for "labels on
+appropriate wires") is not a comment and not in AIXML. The CLD and ATM cold builds had none. The
+user's decision: written with pylabview, into the file, no VI Server scripting.
+
+**What LabVIEW saves**, read from 1 400 of NI's 2026 example, template and project-template VIs
+(a random sample; 1 329 wires had a label, 95 of them shown):
+
+- the label is `<label class="label" uid=...>` INSIDE the `signal`, right after its `termList`. It is in no
+  `zPlaneList`;
+- `objFlags` 1507586 shown, 1507594 hidden (bit 0x8). `partID` 16, `howGrow` 4096, `ImageResID` -619,
+  `fgColor` 01000000, `bgColor` 01000037, `textRec` mode 8471556, `view` (0, 2, 0, 0);
+- `bounds` are in the coordinates of the wire's DIAGRAM, 17 px tall. Of the 95 shown ones 71 had their top
+  7 to 9 px above the wire's line, most often 8: the text is centred on a horizontal run;
+- the width follows a proportional font. The tool's estimate was 0 to 18 px too wide
+  on the shown ones, never too narrow.
+
+**The tool** (`scripts/pylv-set-wire-labels.py`, `scripts/aixml-pylabview/wire_labels.py`):
+
+- without `labelsJson` it lists the wires: source, sinks, shown label, longest straight run;
+- `labelsJson` `[{"fromUid","fromTerminal","text"}]` names each wire by its SOURCE. An empty text removes
+  the label; a hidden label LabVIEW saved is reused;
+- place: on the longest horizontal run that holds the text clear, else just above or below a run, else
+  beside a vertical one. At most 6 % of the label may be covered, and only at its rim. Without such a spot the label is NOT
+  written and its row says `noRoom`. The first version wrote it anyway: `Now (s)` came out on top of
+  a subVI's icon in the Boiler main VI. `overlap` true still does that;
+- 24 characters at most (`textTooLong`; 60 until the user's review of the Car Wash main VI the same day);
+- a label that repeats the control, constant or by-name row at an end of its wire, or a label another wire
+  of the diagram has, is not written (`needless`; `overlap` true writes it);
+- the edit is checked from the rebuilt file (every label, no wire gone) before the VI is replaced.
+
+**Few and short** (the user's rule of 2026-12-22, after 16 labels on the Car Wash main VI, one of them three
+times): a wire gets a label only where a spec or the user asks for it, or where its data cannot be told from
+its ends - a long run out of a tunnel or a shift register. One to three words, once per diagram. A
+spec that asks for "labels on appropriate wires" is met with two to four on the whole VI.
+
+**What keeps them.** `lvai_layout_diagram`'s file route moves a label with its wire's first end, and
+`lvbd_post_layout.py` seats one again that ended up away from its wire or on an object
+(`fanRouting.wireLabelsReseated`). Measured on a copy of `Car Wash.vi`: three labels written, 15 of 26
+wires redrawn by the layout, all three still on their wires in LabVIEW's render, `execState` 1.
+**An AIXML regeneration loses them**: the reader does not carry them. So label a VI LAST.
+
+Not measured: a label on a wire inside a Case or Event frame in LabVIEW's render, and what LabVIEW's own
+Clean Up Diagram does with a label the tool wrote.

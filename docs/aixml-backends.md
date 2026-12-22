@@ -38,7 +38,7 @@ section, "History: NI's gRPC service".
   a backend). A reader call is served a cached NI export of an unchanged installation file first,
   then the reader's own, else it reads and caches (`CachedReader`; `exportBy` says whose). No NI
   entry is written any more. Section "The reader's exports in the cache".
-- **Composed helpers** live in `%TEMP%\LabVIEWMCP\helpers-pylabview`, one subfolder per
+- **Composed helpers** live in `%TEMP%\LabVIEWMCP\helpers-pylabview`, one subfolder per version of the helpers and
   installation; NI's built ones in `helpers` are neither written nor run.
 - **The station check is `pylv_status`**: server version, the composer and its parts
   (`aixmlBackend`), the running LabVIEWs and whether ActiveX may attach, `labviewHealth`, the

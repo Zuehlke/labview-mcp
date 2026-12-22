@@ -64,6 +64,21 @@ public sealed class PylabviewTypedControlRefnumTests
         Assert.Equal(refType, (string?)read.Descendants("Indicator").Single().Attribute("type"));
     }
 
+    /// <summary>
+    /// A reference LabVIEW made (Create Control Reference) to a TYPEDEF instance names the control
+    /// inside the holder. It read as <c>element="?"</c>, and lvai_bind_control_references answered
+    /// <c>ok: false</c> for a sound edit (2026-12-22). The fixture was bound by that tool.
+    /// </summary>
+    [Fact]
+    public async Task A_reference_to_a_typedef_instance_is_read_by_its_label()
+    {
+        if (!ComposerHere()) return;
+        var read = await ReadAsync(Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures",
+                                                "graft", "typedef reference.vi"));
+        var reference = read.Descendants("Node").Single(n => (string?)n.Attribute("_name") == "VI Server Reference");
+        Assert.Equal("Settings", (string?)reference.Attribute("element"));
+    }
+
     [Fact]
     public async Task An_unknown_class_is_refused_by_name()
     {

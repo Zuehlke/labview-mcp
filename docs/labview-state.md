@@ -213,7 +213,28 @@ reason. For a timing comparison, use a LabVIEW that has been up for six minutes,
 for the LabVIEW folders, which is for the station's administrator to decide; why replay 3 was three times
 faster than replay 2, and why run 24 met no stall although its LabVIEW was 3 to 5 minutes old.
 
-## 8. Not measured yet
+## 8. Two copies of the server composed each other's helpers again (2026-12-22)
+
+**Symptom (the user's picture).** LabVIEW stood with "The VI lvai_vis_modified_project.vi has changed on disk since last
+saved or loaded by LabVIEW", Revert / Cancel, and a load window behind it.
+
+Two builds of the server ran in turn on one station. The helpers under `%TEMP%\LabVIEWMCP\helpers-pylabview\` are
+shared, and the `.parts` stamp beside each held the FOLDER of the parts and the time of the property table. So each build
+found the other's helpers stale and composed them again, under a LabVIEW that had them loaded. The plugin beside a
+development build does the same.
+
+The first repair, a stamp by content, raised the same dialog once more: the new stamp fitted no helper on the station, so all
+were composed again IN PLACE. That is what every update of the server under a running LabVIEW does. So:
+
+- **A helper is not written over.** `ComposedHelpers.Folder` is one folder per LabVIEW AND per version of the helpers (a
+  hash of the helper AIXML and the parts, line ends aside). Another version is composed beside the old one.
+- Two copies of one build share a folder and write nothing twice; the AIXML's time no longer counts, its content does.
+
+Tests: `CacheStampTests`. Left: a DQMH wrapper is still composed again in place when Delacor's VIs change, and so is a
+helper whose AIXML is edited while the server runs. Old folders are not swept. Servers from before this change still
+write into the old folder, and among themselves they still disagree.
+
+## 9. Not measured yet
 
 - `possible-dialog` and its screenshot on this station: no dialog was up.
 - Which instance a VI opened with `lvai_open_file` WITHOUT a project lands in.

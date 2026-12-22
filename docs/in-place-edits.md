@@ -991,3 +991,8 @@ Measured on the project's own VIs, every edited copy run afterwards:
 **`placed.room` was only the gap between the wire's ends.** `Clear Errors.vi` went on top of a constant
 and the answer said `room: true`. The node now takes the free spot nearest the middle of the wire, at
 the source's height, and `room` is false when there is none.
+
+## 16. Labels on wires - `lvai_set_wire_labels`, 2026-12-22
+
+On the same route as §14 and §15 (memory guard, extract, edit, strip, rebuild, check, backup, `execState`).
+Format, placement and measurements: `docs/diagram-comments.md`, "Wire labels".

@@ -30,7 +30,8 @@ public sealed class LayoutTerminalPlacementTests(ITestOutputHelper output)
         var plan = DiagramLayout.Plan(model);
         Box P(int index) => plan.Predicted[model.Top.Objects.Single(o => o.Index == index).Key];
         var (path, loop, errorIn) = (P(20), P(21), P(16));
-        var crossings = DiagramLayout.DataCrossings(model, plan);
+        // with the tunnels where the plan puts them: the terminals move along with them (8z)
+        var crossings = DiagramLayout.DataCrossings(model, plan, plannedPorts: true);
         output.WriteLine($"TDMS File Path {path}, consumer loop {loop}, error in {errorIn}, {crossings} crossings");
         // until 7af: at the left edge, 407 px before the loop, 13 crossings; with the event loop on
         // top and Register For Events beside it, 3 (11 while a comment held it at the bottom)

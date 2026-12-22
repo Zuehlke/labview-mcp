@@ -33,7 +33,12 @@ public class LayoutBandTests(ITestOutputHelper output)
     [MemberData(nameof(GeneratedTests))]
     public void A_generated_test_is_laid_out_in_bands_with_no_crossing(string fixture)
     {
-        var columns = DiagramLayout.Plan(Load(fixture), bands: false);
+        // the control arm is the column plan of 2026-10-17: with the assertions in one column
+        // (2026-12-22) the heater3 test crosses nothing there either
+        LayoutPlan columns;
+        DiagramLayout.AssertColumn = 0;
+        try { columns = DiagramLayout.Plan(Load(fixture), bands: false); }
+        finally { DiagramLayout.AssertColumn = 1; }
         var model = Load(fixture);
         var bands = DiagramLayout.Plan(model);
         var before = DiagramLayout.DataCrossings(Load(fixture), columns);

@@ -63,6 +63,39 @@ public sealed class ClusterIconsTests
         Assert.Contains("clusters as icons 0", again.StdOut);
     }
 
+    /// <summary>The queue element constant of the Car Wash main VI: a 38 px icon whose label stayed 97 px
+    /// down, in a box of 107 x 112 - the layout planned its wire from the middle of nothing (2026-12-22).
+    /// The label stands left of the icon now, and the icon where it was on the diagram.</summary>
+    [Fact]
+    public async Task A_labelled_typedef_constant_is_as_big_as_its_icon_and_its_label()
+    {
+        var bundle = PyLabview.Locate();
+        if (bundle is null) return;
+        var dir = Path.Combine(Path.GetTempPath(), "LabVIEWMCP-tests", "clustericons", Path.GetRandomFileName());
+        Directory.CreateDirectory(dir);
+        var heap = Path.Combine(dir, "x_BDHb.xml");
+        File.Copy(RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "layout", "cluster-icons", "labelled-typedef-constant.xml"), heap);
+        var script = RepoTree.Path("scripts", "lvbd_cluster_icons.py");
+        static int[] Bounds(XElement e) => ((string)e.Element("bounds")!).Trim('(', ')').Split(',').Select(int.Parse).ToArray();
+        static (XElement Holder, XElement Body, XElement Label) Read(string file)
+        {
+            var holder = XDocument.Load(file).Descendants("ddo").First(d => (string?)d.Attribute("class") == "typeDef");
+            var parts = holder.Element("partsList")!.Elements().ToList();
+            return (holder, parts.Single(p => (string?)p.Attribute("class") == "stdClust"), parts.Single(p => (string?)p.Attribute("class") == "label"));
+        }
+        var was = Read(heap);
+        var run = await PyLabview.RunAsync(bundle, script, [heap], 120, CancellationToken.None);
+        Assert.Contains("clusters as icons 1", run.StdOut);
+        var now = Read(heap);
+        var (h0, b0, h, b, l) = (Bounds(was.Holder), Bounds(was.Body), Bounds(now.Holder), Bounds(now.Body), Bounds(now.Label));
+        Assert.Equal((38, 38), (b[2] - b[0], b[3] - b[1]));
+        Assert.Equal((h0[0] + b0[0], h0[1] + b0[1]), (h[0] + b[0], h[1] + b[1]));
+        Assert.True(l[3] <= b[1] && l[0] >= 0 && l[2] <= 38, "the label stands left of the icon");
+        Assert.Equal((38, b[3]), (h[2] - h[0], h[3] - h[1]));
+        var again = await PyLabview.RunAsync(bundle, script, [heap], 120, CancellationToken.None);
+        Assert.Contains("clusters as icons 0", again.StdOut);
+    }
+
     [Fact]
     public async Task Check_writes_nothing()
     {

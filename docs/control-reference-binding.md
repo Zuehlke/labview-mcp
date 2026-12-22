@@ -77,6 +77,12 @@ same on 2 549 of 2 549. What stays true: the constant is a different object clas
 `ctlRefDCO`) from an unbound refnum constant, with the binding in `ddo` - and since 2026-10-20 it is
 authored through the `VI Server Reference` node anyway (header).
 
+**For a TYPEDEF instance the `ddo` is the control INSIDE the holder** (the part with partID 8010),
+not the `typeDef` holder - as for an event registration. The reader knew only the holder and wrote
+`element="?"`, so `lvai_bind_control_references` answered `ok: false` ("no VI Server Reference to
+'Wash Options' in the saved VI") for a binding that was sound; fixed 2026-12-22. The composer writes
+the HOLDER's uid and that ran too: `Label.Text` read through it was right.
+
 ## 3. SO DO NOT PATCH THE HEAP FOR IT
 
 pylabview is documented as unable to compose objects from nothing ("adds no nodes and no wires"), and

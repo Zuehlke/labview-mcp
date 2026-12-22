@@ -266,6 +266,21 @@ learned to open the emptied `<EventNodeEvents elements="0" />`. It CLOSES the pr
 pylabview edit and opens it again afterwards (`projectReopened`, since 2026-10-02). User-event
 frames are not touched. `docs/cold-build-carwash-pc.md`.
 
+**A WIRED `NewVal` SURVIVES THE GRAFT** (fixed 2026-12-22). The Car Wash OO build lost the wire
+from an Event Data Node's `NewVal` into `Enqueue Car Wash Message.vi`: `execState` 0, "required
+input 'Car Position' is not wired", beside `wiringMatchesScaffold: true`. Deleting a duplicate drops
+the event registered on it, `NewVal` loses its type, its wire reads as broken - and the rewire
+helper's `BD.Remove Bad Wires` deleted it BEFORE the registration was written back. Now, when the
+scaffold wires an Event Data Node, the helper leaves the clean-up out (`Keep Broken Wires`) and
+`lvbd_remove_bad_wires` runs after the re-registration (`badWireCleanup` in the answer). Measured on
+a fixture (a `uint8` and a typedef cluster `NewVal`) and on the Car Wash scaffold itself: graft `ok`,
+nothing left to remove, both operating scenarios passed. A placeholder node plus
+`lvai_set_event_data_fields` is no longer needed.
+
+**`inputsLeftUnwired` names every node or subVI input the scaffold wires and the graft does not**,
+and fails `ok`. `wiringMatchesScaffold` compares only wires that end on a panel terminal, which is
+why it said true above.
+
 **TWO EVENT KINDS DO NOT SURVIVE A REBUILD: `Timeout` and anything but `Value Change`.** Both
 were found by a field user rebuilding a VI with a Web Browser control, and both cost a redesign
 there; written down so the next build plans for them instead of discovering them.
@@ -591,6 +606,23 @@ reports `diagramReplaced` with the counts.
   before the copy is cleared or pasted into, and names each node. The route is §6g: a `ref{LV.<Class>}`
   stand-in control in its place, `allowNewControls`, then `lvai_bind_control_references`. A
   reference to a NEW control is not refused - that control is kept.
+
+### 6j. A typedef-bound cluster INDICATOR lost its wire - fixed 2026-12-22
+
+Two CLD cold builds (Boiler, Car Wash) lost the wire into the supplied status cluster:
+`wiringMismatches` named `Boiler Status Indicators`, and its swap row read `sinksReconnected` 0 AND
+`sourcesReconnected` 0. It happened only with `ctl=` on the scaffold's indicator; the agents worked
+around it by leaving `ctl=` out.
+
+**The composer was at fault, not the graft.** LabVIEW sets bit 0x1 of the panel record's `objFlags` on every
+indicator, and a typedef instance carries it on the HOLDER as well as on the body: 18 of 18 bound
+indicators in the VIs measured, 0 of 25 bound controls. Our bound holder was 524324 for both. The VI ran
+correctly, but on a paste LabVIEW took the terminal for a CONTROL, so the rewire looked for sinks where the
+wire had a source. The holder is now 524325 for an indicator.
+
+Reproduced and re-run on copies of the Boiler files: the old scaffold `ok: false` with the mismatch
+above; the same scaffold composed again `ok: true`, `sourcesReconnected` 1, no mismatch. A
+scaffold composed BEFORE the fix still loses the wire - generate it again.
 
 ### Still open
 
