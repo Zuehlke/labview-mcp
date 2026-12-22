@@ -100,6 +100,19 @@ class WireLabels(unittest.TestCase):
         e.set_wire_labels({"labels": [{"from": {"uid": "4200"}, "text": "RPM"}], "overlap": True})
         self.assertEqual(("RPM", "1507586"), (wl.text_of(s), s.findtext("label/objFlags")))
 
+    def test_a_wire_through_the_text_is_never_room(self):
+        """One wire straight down through a long label covers less than ROOM of it and strikes a letter out
+        ("ATM Session" of the ATM main VI, 2026-12-22); one that only grazes the rim is room."""
+        e, _ = self.labelled("x")
+        make = next(m for d, m in wl.diagrams(e.bd) if d.find("signalList") is not None)
+        dia, box = make(), (1000, 1000, 1017, 1100)
+        free, limit = dia._cost("none", box), wl.ROOM * 17 * 100
+        self.assertEqual(0, free)
+        dia.lines["999999"] = [((900, 1050), (1100, 1050))]
+        self.assertGreater(dia._cost("none", box), limit)
+        dia.lines["999999"] = [((900, 1100), (1100, 1100))]
+        self.assertLessEqual(dia._cost("none", box), limit)
+
     def test_no_room_is_answered_and_nothing_written(self):
         cost = wl.Diagram._cost
         self.addCleanup(setattr, wl.Diagram, "_cost", cost)

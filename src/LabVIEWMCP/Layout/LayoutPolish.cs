@@ -34,6 +34,8 @@ internal static class LayoutPolish
     private const int TerminalW = 32;    // a control terminal's own width; the dump's holds its name too
     private const int RowClear = 6;      // px between a constant and the row of a wire that passes it
     private const int WireRoom = 20;     // px between a node and its frame's border where a wire runs between the two
+    private const int NameLane = 6;      // px between two wires that turn before one border
+    private const int WireLane = 10;     // px between two constants where a wire runs between them
     private const int Ahead = 400;       // what another order may cost before things stand level again
     private const int Looks = 60000;     // changes looked at in one plan: a count, so a plan is the same on every machine
 
@@ -248,6 +250,9 @@ internal static class LayoutPolish
         var changes = Order();
         OutOfTheRow();
         NamesOffTheWires();
+        ReferenceNames();
+        LaneBetweenConstants();
+        FeederBesideStop();
         BorderRoom();
         return changes;
 
@@ -344,6 +349,119 @@ internal static class LayoutPolish
                     foreach (var v in members) ShiftX(v.Obj!, -left);
                 }
             }
+        }
+
+        // A control reference's NAME stands over it and is often wider than it: the lanes before the loop it
+        // feeds lay on the name's end - its own wire's, and those of wires that come down past it (`Card
+        // Simulator` of the ATM main VI, 2026-12-22). It goes left until its name ends before them
+        void ReferenceNames()
+        {
+            foreach (var (_, scene) in scenes)
+            {
+                Box Now(Var o) => o.Ext.Offset(0, At(o.Obj!).T - o.Y0);
+                foreach (var column in scene.Objects.Where(v => v.Obj!.Class == Reference && v.Nets.Count > 0 && plan.Predicted.ContainsKey(v.Obj.Key))
+                                                    .GroupBy(v => At(v.Obj!).L).Where(c => c.Count() == 1).ToList())
+                {
+                    var v = column.First();
+                    var name = Now(v);
+                    var rows = (T: name.T, B: At(v.Obj!).T);
+                    // the wires that turn between here and the first border or node behind
+                    var turning = scene.Nets.SelectMany(n => n.To.Select(e => (n.From, To: e, Own: n.From.V == v)))
+                        .Where(w => !w.To.Top && w.To.X > name.L + TerminalW && w.To.X <= name.R + 2 * WireRoom && w.From.X < name.R
+                                    && Math.Min(w.From.Y, w.To.Y) < rows.B && Math.Max(w.From.Y, w.To.Y) > rows.T && w.From.Y != w.To.Y).ToList();
+                    if (!turning.Any(w => w.Own)) continue;
+                    var need = name.R + RowClear - (turning.Min(w => w.To.X) - 12 - NameLane * (turning.Count - 1));
+                    var beside = scene.Objects.Where(o => o != v && !o.Obj!.IsText).Select(Now)
+                        .Where(b => b.L < name.L && name.T < b.B + RowClear && b.T < name.B + RowClear).Select(b => b.R);
+                    if (need > 0 && need <= name.L - beside.DefaultIfEmpty(name.L - WireRoom - TerminalW).Max() - RowClear) ShiftX(v.Obj!, -need);
+                }
+            }
+        }
+
+        // THE CLUSTER OF A BUNDLE BY NAME comes in at half its height, between two of the constants stacked for its fields,
+        // and the stack's gap is no way through: the class wire of `Handle ATM Command` ran 1 px under the
+        // message constant (2026-12-22). The constants under the pin go down by what a wire lacks there
+        void LaneBetweenConstants()
+        {
+            foreach (var (d, scene) in scenes)
+                foreach (var node in scene.Objects.Where(v => v.Obj!.Terms.Any(t => t.Name == "input cluster")).ToList())
+                {
+                    var (o, box) = (node.Obj!, At(node.Obj!));
+                    var term = o.Terms.First(t => t.Name == "input cluster");
+                    var pin = box.T + term.Box.T - o.Box.T + term.Box.H / 2;
+                    Box Now(Var c) => c.Ext.Offset(0, At(c.Obj!).T - c.Y0);
+                    var fields = scene.Nets.Where(n => n.From.V is { Obj.IsConstant: true, Nets.Count: 1 } c && plan.Predicted.ContainsKey(c.Obj!.Key) && n.To.Count == 1 && n.To[0].V == node)
+                        .Select(n => (C: n.From.V!, Pin: box.T + n.To[0].Dy)).Where(f => f.Pin != pin).ToList();
+                    var (over, under) = (fields.Where(f => f.Pin < pin).Select(f => f.C).ToList(), fields.Where(f => f.Pin > pin).Select(f => f.C).ToList());
+                    if (over.Count == 0 || under.Count == 0) continue;
+                    var left = fields.Min(f => Now(f.C).L);
+                    var cluster = scene.Nets.FirstOrDefault(n => n.To.Any(e => e.V == node && box.T + e.Dy == pin && e.X >= box.L + term.Box.L - o.Box.L));
+                    if (cluster is null || cluster.From.V is { Obj.IsConstant: true } || cluster.From.X >= left) continue;
+                    var lack = over.Max(c => Now(c).B) + WireLane - under.Min(c => Now(c).T);
+                    if (lack is <= 0 or > WireLane) continue;
+                    // everything stacked under the way goes along, or nothing does
+                    var free = scene.Objects.Where(x => !under.Contains(x)).ToList();
+                    if (under.Any(c => free.Any(x => Now(x).Overlaps(Now(c).Offset(0, lack), 2) && !Now(x).Overlaps(Now(c), 2)))) continue;
+                    if (d.Owner is { } owner)
+                    {
+                        var frame = At(owner);
+                        var more = under.Max(c => Now(c).B) + lack + 12 - frame.B;
+                        if (more > 0 && !(RoomUnder(owner, frame, more) && Taller(owner, frame, more))) continue;
+                    }
+                    foreach (var c in under) Shift(c.Obj!, lack);
+                }
+        }
+
+        // THE NODE THAT FEEDS THE STOP TERMINAL stands right of what feeds IT. In the ATM consumer the Or
+        // stood under the Merge Errors it reads, and the error wire ran back round it (the review of
+        // 2026-12-22). The loop gets wider by what is missing, and what stands right of it makes room.
+        // Here and not where the loop is sized: 80 px more there sent the search of the Car Wash main VI
+        // to another arrangement, with 17 bends more and two wires on others
+        void FeederBesideStop()
+        {
+            if (DiagramLayout.StopFeederLane <= 0) return;
+            foreach (var (d, scene) in scenes)
+            {
+                if (d.Owner is not { } loop || DiagramLayout.StopFeeder(d) is not { } feeder || !plan.Predicted.ContainsKey(feeder.Node.Key)) continue;
+                if (d.Objects.FirstOrDefault(o => o.IsLoopTerminal && !o.OwnSource) is not { } stop || !plan.Predicted.ContainsKey(stop.Key)) continue;
+                var reach = scene.Nets.Where(n => n.From.V is { Obj: not null } && n.To.Any(e => e.V?.Obj == feeder.Node))
+                    .Select(n => At(n.From.V!.Obj!).R).DefaultIfEmpty(int.MinValue / 2).Max();
+                var more = reach + DiagramLayout.StopFeederLane - At(feeder.Node).L;
+                if (more <= 0 || !Wider(loop, more)) continue;
+                ShiftX(feeder.Node, more);
+                ShiftX(stop, more);
+            }
+        }
+
+        bool Wider(DObject owner, int more)
+        {
+            // a structure round it would have to grow as well, and so on out: only on the top diagram
+            var home = model.Diagrams[owner.DiagramId];
+            var at = plan.Sizes.FindIndex(s => s.DiagramId == owner.DiagramId && s.Index == owner.Index);
+            if (home.Owner is not null || at < 0) return false;
+            var box = At(owner);
+            var others = home.Objects.Where(o => o != owner && !o.IsDecoration).ToList();
+            var right = others.Where(o => At(o).L >= box.R).ToList();
+            var room = right.Select(o => Whole(o).L).DefaultIfEmpty(int.MaxValue / 2).Min() - box.R;
+            var push = Math.Max(0, more - Math.Max(0, room - WireRoom));
+            if (push > 0 && right.Any(o => o.IsStructure || !plan.Predicted.ContainsKey(o.Key))) return false;
+            var grown = box with { W = box.W + more };
+            if (others.Except(right).Any(o => Whole(o).Overlaps(grown, 4) && !Whole(o).Overlaps(box, 4))) return false;
+            foreach (var o in right.Where(_ => push > 0)) ShiftX(o, push);
+            var s = plan.Sizes[at];
+            plan.Sizes[at] = s with { FrameW = s.FrameW + more, Target = s.Target with { W = s.Target.W + more } };
+            plan.Predicted[owner.Key] = grown;
+            for (var i = 0; i < plan.Tunnels.Count; i++)
+                if (plan.Tunnels[i] is var t && t.ApplyPath == home.ApplyPath && t.Index == owner.Index && t.X > box.L + box.W / 2)
+                    plan.Tunnels[i] = t with { X = t.X + more };
+            return true;
+        }
+
+        // the box with the name that belongs to it, where it stands now
+        Box Whole(DObject o)
+        {
+            var (b, over) = (At(o), o.IsText ? default : o.Overhang);
+            return new Box(b.L - over.L, b.T - over.T, b.W + over.L + over.R, b.H + over.T + over.B);
         }
 
         void ShiftX(DObject o, int dx)

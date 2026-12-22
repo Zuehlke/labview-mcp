@@ -4003,5 +4003,29 @@ does not tell it, the name stays. What came with it:
 
 Wires through a name, 70 VIs: 16 -> 6, and what is left crosses it straight down, to a pin under it.
 
-Not done: a wire from a loop's left border to its right one still goes round a node that stands in its row, and
-the names of constants and control references are no obstacle yet.
+**Four faults of a cold build** (run 30 of the ATM, the same day, `docs/cold-build-atm-pc-oo-30.md` 4):
+
+- *Wires through a control reference's name.* `lvbd_refine.read` took only the names of terminals for obstacles; those of
+  `ctlRefConst` count now too. "Card Simulator" is wider than its reference, and the lanes before the loop lay on its end:
+  `LayoutPolish.ReferenceNames` moves a reference that stands alone in its column left, until its name ends before them.
+- *A wire through a label on a wire.* 6 % of a label may be covered, and ONE wire straight down through a long label covers
+  less: it struck a letter of "ATM Session" out. A wire through the text (3 px inside the box) is never free now.
+- *An error wire back round the Or before the stop terminal.* The Or stood 18 px and its own width from the border, under the
+  Merge Errors it reads. `LayoutPolish.FeederBesideStop` makes the loop wider until the Or stands 14 px right of what feeds it
+  (`StopFeederLane`); what stands right of the loop makes room. Only for a loop on the top diagram. It is done AFTER the
+  search: 80 px more where the loop is sized sent the search of the Car Wash main VI to another arrangement, with 17 bends more
+  and two pairs of wires on one another.
+- *A class wire along the edge of a constant.* The cluster input of a Bundle By Name lies between two of the constants
+  stacked for its fields, with 6 px between them. `LayoutPolish.LaneBetweenConstants` moves the ones under it down until
+  10 px are free, and the router's margin falls to 0 only on the side of an object where the wire starts, not on all four.
+  The error wire of that frame had run BEHIND the constant and the Bundle. The lowest wire that only passes through a frame now
+  goes under the code (`lvbd_refine.OVER`), where it used to go over it if it went round at all.
+
+134 VIs of three projects (70 CLD, two ATM), before -> after: bends 5210 -> 5201, running back 38 -> 34, wires through a name
+15 -> 9, pairs on one another 4 -> 4 (stubs 2 and 3 px apart in one ATM main VI, there before). 13 VIs change; two of them get
+2 and 3 bends more, both `Handle ATM Command`, for the error wire that can be seen now.
+
+Tests: `RefineTests`, `test_refine.py`, `test_wire_labels.py`.
+
+Not done: the names of constants are no obstacle yet, and a wire that is not the lowest still goes round a node in its row
+over it or under it, as it costs less.

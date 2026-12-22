@@ -29,6 +29,7 @@ HEIGHT, ABOVE_LINE = 17, 8
 LONGEST = 24        # characters: one to three words (the user's rule of 2026-12-22; it was 60)
 MARGIN = 3              # px kept from an object beside the label
 ROOM = 0.06             # the share of a label's box that may be covered: a wire crossing its rim
+RIM = 3                 # px at each edge of a label that its text leaves free
 TOUCH = 12              # px: a label nearer than this to its wire still reads as the wire's
 
 
@@ -84,9 +85,13 @@ class Diagram:
         padded = (box[0], box[1] - MARGIN, box[2], box[3] + MARGIN)
         c = sum(_overlap(padded, b) for b in self.boxes)
         c += sum(_overlap(padded, b) for u, b in self.labels.items() if u != uid)
+        text = (box[0] + RIM, box[1] + RIM, box[2] - RIM, box[3] - RIM)
         for u, segs in self.lines.items():
             if u != uid:
                 c += sum(_overlap(box, _seg_box(p, q)) for p, q in segs)
+                # ROOM is for the rim. A wire straight down through the text covers no more of a long label
+                # than that, and strikes a letter out ("ATM Session" of the ATM main VI, 2026-12-22)
+                c += sum(HEIGHT * (box[3] - box[1]) for p, q in segs if _overlap(text, _seg_box(p, q, 1)))
         if self.limit is not None:
             # outside the frame that clips the diagram
             t, l, b, r = self.limit

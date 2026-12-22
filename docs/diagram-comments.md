@@ -300,7 +300,7 @@ user's decision: written with pylabview, into the file, no VI Server scripting.
 - `labelsJson` `[{"fromUid","fromTerminal","text"}]` names each wire by its SOURCE. An empty text removes
   the label; a hidden label LabVIEW saved is reused;
 - place: on the longest horizontal run that holds the text clear, else just above or below a run, else
-  beside a vertical one. At most 6 % of the label may be covered. Without such a spot the label is NOT
+  beside a vertical one. At most 6 % of the label may be covered, and only at its rim. Without such a spot the label is NOT
   written and its row says `noRoom`. The first version wrote it anyway: `Now (s)` came out on top of
   a subVI's icon in the Boiler main VI. `overlap` true still does that;
 - 24 characters at most (`textTooLong`; 60 until the user's review of the Car Wash main VI the same day);

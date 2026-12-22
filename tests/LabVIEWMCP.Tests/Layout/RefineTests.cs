@@ -36,7 +36,8 @@ public sealed class RefineTests(ITestOutputHelper output)
     }
 
     /// <summary>Only heights change: every column, and the place and size of every structure, are the
-    /// plan's own; and the data wires cross no more than before.</summary>
+    /// plan's own; and the data wires cross no more than before. (A loop made wider for the node before
+    /// its stop terminal is a later step, with a test of its own.)</summary>
     [Theory]
     [InlineData("atm-start-session-ours.txt")]
     [InlineData("atm-verify-session-account-ours.txt")]
@@ -45,7 +46,7 @@ public sealed class RefineTests(ITestOutputHelper output)
     public void The_height_search_keeps_columns_and_structures(string fixture)
     {
         var model = Load(fixture);
-        var (plain, polished) = (Plan(model, 0), Plan(model, 1));
+        var (plain, polished) = (Plan(model, 0), PlanWithLane(model, 0));
         var structures = model.Diagrams.Values.SelectMany(d => d.Objects).Where(o => o.IsStructure).Select(o => o.Key).ToHashSet();
         Assert.Equal(plain.Predicted.Keys.Order(), polished.Predicted.Keys.Order());
         foreach (var (key, b) in plain.Predicted)
@@ -98,7 +99,7 @@ public sealed class RefineTests(ITestOutputHelper output)
     public void A_wire_that_runs_back_has_room_between_its_node_and_the_border()
     {
         var model = Load("car-wash-oo-main-2026-12-22.txt");
-        var plan = Plan(model, 1);
+        var plan = PlanWithLane(model, 0);      // with the lane no wire runs back here any more
         var loops = model.Top.Objects.Where(o => o.Class == "WhileLoop").OrderBy(o => plan.Predicted[o.Key].T).ToList();
         var (producer, consumer) = (loops[0], loops[1]);
         List<Box> Nodes(DObject loop) => loop.Frames[0].Objects.Where(o => o.Class == "Function").Select(o => plan.Predicted[o.Key]).ToList();
@@ -107,6 +108,85 @@ public sealed class RefineTests(ITestOutputHelper output)
         var size = plan.Sizes.Single(s => s.DiagramId == consumer.DiagramId && s.Index == consumer.Index);
         Assert.Equal(plan.Predicted[consumer.Key].H, size.Target.H);
         Assert.InRange(plan.Predicted[consumer.Key].B - Nodes(consumer).Max(b => b.B), 20, 40);
+    }
+
+    private static LayoutPlan PlanWithLane(DiagramModel model, int lane)
+    {
+        var was = DiagramLayout.StopFeederLane;
+        DiagramLayout.StopFeederLane = lane;
+        try { return Plan(model, 1); }
+        finally { DiagramLayout.StopFeederLane = was; }
+    }
+
+    /// <summary>The Or before the stop terminal stood under the Merge Errors it reads, and the error wire ran
+    /// back round it (the review of the ATM main VI, 2026-12-22). The loop gets wider AFTER the search: the
+    /// rest of the diagram keeps its arrangement, and what stands right of the loop makes room.</summary>
+    [Theory]
+    [InlineData("atm-main-run30-2026-12-22.txt")]
+    [InlineData("car-wash-oo-main-2026-12-22.txt")]
+    public void The_node_before_the_stop_terminal_stands_right_of_what_feeds_it(string fixture)
+    {
+        var model = Load(fixture);
+        var (before, plan) = (PlanWithLane(model, 0), Plan(model, 1));
+        var widened = 0;
+        foreach (var d in model.Diagrams.Values)
+        {
+            if (DiagramLayout.StopFeeder(d) is not { } feeder || d.Owner is not { } loop) continue;
+            var fed = d.Wires.Where(w => w.Ends.Any(e => feeder.Node.Terms.Any(t => !t.Source && (t.Box.L, t.Box.T) == e))).SelectMany(w => w.Ends).ToHashSet();
+            var sources = d.Objects.Where(o => !o.IsStructure && o.Terms.Any(t => t.Source && fed.Contains((t.Box.L, t.Box.T)))).ToList();
+            var (or, box) = (plan.Predicted[feeder.Node.Key], plan.Predicted[loop.Key]);
+            foreach (var s in sources) Assert.True(plan.Predicted[s.Key].R + DiagramLayout.StopFeederLane <= or.L, $"{s.Key} {plan.Predicted[s.Key]} / {or}");
+            var more = box.W - before.Predicted[loop.Key].W;
+            if (more == 0) continue;
+            widened++;
+            // no wire runs back under the node any more, so the loop needs no room for one there
+            Assert.Equal(before.Predicted[loop.Key] with { W = box.W, H = box.H }, box);
+            Assert.InRange(before.Predicted[loop.Key].H - box.H, 0, 8);
+            Assert.Equal(box.W, plan.Sizes.Single(s => s.DiagramId == loop.DiagramId && s.Index == loop.Index).Target.W);
+            var stop = plan.Predicted[d.Objects.Single(o => o.IsLoopTerminal && !o.OwnSource).Key];
+            Assert.True(or.R < stop.L && stop.R < box.R);
+            var home = model.Diagrams[loop.DiagramId];
+            foreach (var t in plan.Tunnels.Where(t => t.ApplyPath == home.ApplyPath && t.Index == loop.Index && t.X > box.L + box.W / 2))
+                Assert.InRange(t.X, box.R - 16, box.R);
+            foreach (var o in home.Objects.Where(o => o != loop && !o.IsDecoration && plan.Predicted.ContainsKey(o.Key)))
+            {
+                Assert.False(plan.Predicted[o.Key].Overlaps(box, 0), $"{o.Key} lies on the loop");
+                Assert.InRange(plan.Predicted[o.Key].L - before.Predicted[o.Key].L, 0, more);
+            }
+        }
+        Assert.Equal(1, widened);
+    }
+
+    /// <summary>`Card Simulator` over its reference was wider than the reference, and the lanes before the
+    /// loop lay on the name's end (the ATM main VI, 2026-12-22): it stands further left.</summary>
+    [Fact]
+    public void A_references_name_ends_before_the_lanes_of_the_loop()
+    {
+        var model = Load("atm-main-run30-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var reference = model.Top.Objects.Single(o => o.Class == "ControlReferenceConstant" && o.Terms[0].Name == "Card Simulator");
+        var name = plan.Predicted[reference.Key].L - reference.Overhang.L + reference.Box.W + reference.Overhang.L + reference.Overhang.R;
+        var loop = model.Top.Objects.Where(o => o.IsStructure).Min(o => plan.Predicted[o.Key].L);
+        Assert.True(loop - name >= 24, $"{loop - name} px for the lanes");
+    }
+
+    /// <summary>The class wire into the Bundle By Name of `Handle ATM Command` had 6 px between the message
+    /// and the constant under it (2026-12-22): the constants under the cluster input make room.</summary>
+    [Fact]
+    public void The_cluster_of_a_bundle_has_a_lane_between_the_constants()
+    {
+        var model = Load("atm-handle-command-2026-12-22.txt");
+        var plan = Plan(model, 1);
+        var frame = model.Diagrams.Values.Single(d => d.Objects.Any(o => o.Class == "StringConstant" && o.Box.H == 60));
+        var bundle = frame.Objects.Single(o => o.Class == "NamedBundler");
+        var pin = plan.Predicted[bundle.Key].T + bundle.Box.H / 2;
+        var constants = frame.Objects.Where(o => o.IsConstant).Select(o => plan.Predicted[o.Key]).OrderBy(b => b.T).ToList();
+        var message = constants.Single(b => b.H == 60);
+        var under = constants.Where(b => b.T >= message.B).ToList();
+        Assert.Equal(6, under.Count);
+        Assert.True(under[0].T - message.B >= 10, $"{message} / {under[0]}, pin {pin}");
+        Assert.True(under.Zip(under.Skip(1)).All(p => p.First.B <= p.Second.T));
+        Assert.True(under[^1].B + 12 <= plan.Predicted[frame.Owner!.Key].B);
     }
 
     /// <summary>A shift register 8 px under a 9 px tunnel: a wire that ends on it was taken for the

@@ -219,6 +219,63 @@ class Refine(unittest.TestCase):
         w.names = []
         self.assertEqual([], rf.round_names(w, set(), []))
 
+    def test_the_name_of_a_control_reference_is_read(self):
+        """A wire ran through "Card Simulator" of the ATM main VI (2026-12-22): only a terminal's name counted."""
+        root = ET.fromstring(heap("atm-main").encode("utf-8"))
+        geo = wire_route.Geometry(root)
+        hot = wire_route.Hotpoints(os.path.join(REPO, "scripts", "aixml-pylabview", "parts"))
+        seen = 0
+        for diag in root.iter():
+            if diag.get("class") != "diag" or diag.find("signalList") is None:
+                continue
+            want = []
+            for o, b in rf.fan.diag_objects(diag):
+                lab = o.find("label") if o.get("class") == "ctlRefConst" else None
+                if lab is not None and lab.findtext("bounds") and not int(lab.findtext("objFlags") or "0") & 8:
+                    t, l, bb, r = [int(v) for v in lab.findtext("bounds").strip("()").split(",")]
+                    want.append((b[0] + t + 1, b[1] + l + 1, b[0] + bb - 1, b[1] + r - 1))
+            wires, _, _ = rf.read(diag, geo, hot, None)
+            if want and wires:
+                seen += len(want)
+                self.assertLessEqual(set(want), set(wires[0].names))
+        self.assertGreater(seen, 0)
+
+    def test_the_lowest_wire_goes_under_the_code(self):
+        """The error wire of `Handle ATM Command` found a constant and the Bundle in its row (2026-12-22)."""
+        limit = (8, 8, 200, 300)
+
+        class Sig(dict):
+            pass
+
+        def wire(uid, src, sink, segs):
+            return rf.Wire(Sig(uid=uid), src, [sink], segs, [(40, 60, 140, 240)], [], limit)
+        up = [((100, 4), (100, 20)), ((100, 20), (30, 20)), ((30, 20), (30, 280)), ((30, 280), (100, 280)), ((100, 280), (100, 304))]
+        err, data = wire("1", (100, 4), (100, 304), up), wire("2", (60, 4), (60, 55), [((60, 4), (60, 55))])
+        lines = {w.sig.get("uid"): w.segs for w in (err, data)}
+        self.assertIs(err, rf.lowest_through([data, err], lines, limit))
+        # a corner just inside the border is no end there, an end on the border is one
+        self.assertIs(err, rf.lowest_through([err], {**lines, "3": [((60, 4), (60, 11)), ((60, 11), (120, 11)), ((120, 11), (120, 50))]}, limit))
+        self.assertIsNone(rf.lowest_through([err], {**lines, "3": [((120, 4), (120, 55))]}, limit))
+        self.assertEqual(rf.own_cost(up, limit), err.cost(up))
+        err.low = 100 - maze.LANE
+        self.assertEqual(rf.own_cost(up, limit) + rf.OVER, err.cost(up))
+        ways = rf.draw(err, set(), [], None)
+        self.assertTrue(ways)
+        self.assertTrue(all(min(y for s in segs for y, _ in s) >= err.low for segs, _ in ways))
+        self.assertEqual([(40, 60, 140, 240)], err.others)          # the wall over it is gone again
+        # no way under it: over the code, as any other wire
+        err.others = [(40, 60, 400, 240)]
+        self.assertTrue(rf.draw(err, set(), [], None))
+
+    def test_an_object_is_passed_closely_only_where_the_wire_starts(self):
+        """The class wire that started 3 px left of a constant ran on 1 px under it (2026-12-22)."""
+        box = (158, 16, 220, 219)
+        pts = maze.route((171, 4), (199, 327), [box], [], limit=(8, 8, 400, 400), edges=(0,))
+        self.assertTrue(pts)
+        rows = [p[0] for p, q in zip(pts, pts[1:]) if p[0] == q[0] and min(p[1], q[1]) < box[3] and max(p[1], q[1]) > box[1] + 20]
+        self.assertTrue(rows)
+        self.assertTrue(all(y <= box[0] - maze.MARGIN or y >= box[2] + maze.MARGIN for y in rows), rows)
+
     def test_what_a_wire_costs(self):
         straight, step = [((10, 0), (10, 50))], [((10, 0), (10, 20)), ((10, 20), (30, 20)), ((30, 20), (30, 50))]
         self.assertEqual(50, rf.shape_cost(straight))

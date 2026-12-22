@@ -109,12 +109,19 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit, cross=0, back=
         if bb < lo_y or t > hi_y or r < lo_x or l > hi_x:
             continue
         m = MARGIN
-        # an object standing on an end's stub is passed as closely as it must be
-        if any(t - m < y < bb + m and l - m < x < r + m for y, x in (a, b, src, snk)):
-            m = 0
+        mt = ml = mb = mr = m
+        # an object standing on an end's stub is passed as closely as it must be, on the side the stub is at:
+        # on all four, a wire that started 3 px left of a constant ran on 1 px under it (2026-12-22)
+        close = [(y, x) for y, x in (a, b, src, snk) if t - m < y < bb + m and l - m < x < r + m]
+        if close:
             if any(t < y < bb and l < x < r for y, x in (a, b)):
                 continue
-        walls.append((t - m, l - m, bb + m, r + m))
+            for y, x in close:
+                ml, mr = 0 if x <= l else ml, 0 if x >= r else mr
+                mt, mb = 0 if y <= t else mt, 0 if y >= bb else mb
+                if t < y < bb and l < x < r:
+                    mt = ml = mb = mr = 0
+        walls.append((t - mt, l - ml, bb + mb, r + mr))
     walls += own_walls
     xs = {a[1], b[1]}
     # a lane above and below each end, for the turn of a wire that runs back

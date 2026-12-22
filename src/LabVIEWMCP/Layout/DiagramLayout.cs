@@ -5600,12 +5600,14 @@ internal static class DiagramLayout
     public static int Polish = 1;
 
     public static int StopRow = 1;
+    /// <summary>px between the right edge of what feeds the stop terminal's node and that node (LayoutPolish).</summary>
+    public static int StopFeederLane = 14;
 
     /// <summary>The small node that feeds a While Loop's stop terminal and nothing else - the Or
     /// of two stop conditions. It stands in the terminals' row at the bottom, beside the stop
     /// terminal, as a developer puts it; in a column of the code it made the loop a row taller
     /// (a DQMH helper loop of 32 px of code stood 168 px high).</summary>
-    private static (DObject Node, Term Out)? StopFeeder(Diagram d)
+    internal static (DObject Node, Term Out)? StopFeeder(Diagram d)
     {
         if (StopRow != 1 || d.Owner is not { Class: "WhileLoop" }) return null;
         var stop = d.Objects.FirstOrDefault(o => o.IsLoopTerminal && !o.OwnSource);

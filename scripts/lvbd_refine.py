@@ -41,6 +41,8 @@ NAME = 90       # a wire through a terminal's name
 ON = 10             # px for every px drawn on another wire, and TOUCH for doing it at all: NO WIRE LIES ON
 TOUCH = 400         # ANOTHER (the user's rule, 2026-12-22) - no detour and no crossing costs as much
 TOUCH_RUN = 4       # px of shared run that counts
+OVER = 300          # the LOWEST wire of a frame that only passes through it, drawn up and over the code: an error wire
+                    # that finds the code in its row goes under it, where it crosses nothing
 EDGE = 60           # a run along the inside of the frame's border, closer than maze.EDGE
 NEAR = 1            # px for every px closer to a parallel wire than maze.WIRE_GAP
 PASSES = 4
@@ -140,15 +142,35 @@ class Wire:
         self.sig, self.src, self.sinks, self.segs = sig, src, sinks, segs
         self.others, self.mine, self.limit = others, mine, limit
         self.table = None
-        self.names = []         # the names of terminals on its diagram
+        self.names = []         # the names of terminals and control references on its diagram
+        self.low = None         # for the lowest wire from border to border: the y it should not rise above
         self.inner = []         # its sinks in the MIDDLE of a node: (y, x)
+
+    def cost(self, segs):
+        """own_cost, and OVER."""
+        over_code = self.low is not None and any(min(p[0], q[0]) < self.low for p, q in segs)
+        return own_cost(segs, self.limit, self.mine, self.names) + (OVER if over_code else 0)
+
+
+def lowest_through(wires, drawn, limit):
+    """The wire that comes in at the left border of a frame and leaves at the right one, with no other
+    wire's end on either border below it; None where there is none."""
+    left, right = limit[1], limit[3]            # what lies outside is on the border; a corner just inside is no end
+    through = [w for w in wires if len(w.sinks) == 1 and w.src[1] < left and w.sinks[0][1] > right]
+    if not through:
+        return None
+    w = max(through, key=lambda v: max(v.src[0], v.sinks[0][0]))
+    y = max(w.src[0], w.sinks[0][0])
+    own = w.sig.get("uid")
+    return None if any(z[0] > y and not left <= z[1] <= right for u, segs in drawn.items() if u != own for s in segs for z in s) else w
 
 
 def read(diag, geo, hot, limit):
     """The wires of one diagram that can be drawn again, and the segments of those that cannot."""
     boxes, structures, names = [], set(), []
     for o, b in fan.diag_objects(diag):
-        name = o.find("label") if o.get("class") == "fPTerm" else None
+        # a terminal's name, and a control reference's: a wire ran through "Card Simulator" (2026-12-22)
+        name = o.find("label") if o.get("class") in ("fPTerm", "ctlRefConst") else None
         if name is not None and name.findtext("bounds") and not int(name.findtext("objFlags") or "0") & 8:
             t, l, bb, rr = [int(v) for v in name.findtext("bounds").strip("()").split(",")]
             names.append((b[0] + t + 1, b[1] + l + 1, b[0] + bb - 1, b[1] + rr - 1))
@@ -205,6 +227,9 @@ def read(diag, geo, hot, limit):
                     w.inner.append(k)
                     break
         wires.append(w)
+    low = lowest_through(wires, drawn, limit) if limit is not None else None
+    if low is not None:
+        low.low = min(low.src[0], low.sinks[0][0]) - maze.LANE
     return wires, fixed, structures
 
 
@@ -231,6 +256,15 @@ def draw(w, structures, rest, most, inner=False):
     # off the border of its frame, and up to it: what it costs decides
     if inner:
         return _inner(w, structures, rest)
+    if w.low is not None:
+        # under the code first; where there is no way, as any other wire
+        was, w.others = w.others, w.others + [(-10 ** 6, -10 ** 6, w.low, 10 ** 6)]
+        try:
+            under = [way for edge in (maze.EDGE, 0) for way in _draw(w, structures, rest, None, (edge,))]
+        finally:
+            w.others = was
+        if under:
+            return under
     ways = [way for edge in ((maze.EDGE, 0) if w.limit is not None else (None,)) for way in _draw(w, structures, rest, most, (edge,))]
     return ways or _draw(w, structures, rest, most, (None,))
 
@@ -325,14 +359,14 @@ def refine_diagram(diag, geo, hot, limit, until, stats):
             rest = still + [s for v in wires if v is not w for s in v.segs]
             blocked = any(lw._hit([p, q], w.others, 0) for p, q in w.segs)
             meet = meet_cost(w.segs, rest)
-            have = own_cost(w.segs, limit, w.mine, w.names) + meet + (1000 if blocked else 0)
+            have = w.cost(w.segs) + meet + (1000 if blocked else 0)
             least = min(abs(w.src[0] - y) + abs(w.src[1] - x) + (0 if y == w.src[0] and x > w.src[1] else 2 * BEND)
                         for y, x in w.sinks)
             if len(w.sinks) == 1 and have <= least:
                 continue                                   # nothing is cheaper than this
             best = None
             for segs, table in draw(w, structures, rest, have) + (draw(w, structures, rest, None, True) if meet >= TOUCH else []) + round_names(w, structures, rest):
-                c = own_cost(segs, limit, w.mine, w.names) + meet_cost(segs, rest)
+                c = w.cost(segs) + meet_cost(segs, rest)
                 if c < have - 1 and (best is None or c < best[0]):
                     best = (c, segs, table)
             if best is None:
@@ -375,7 +409,7 @@ def _together(wires, still, structures, limit, until, stats):
                     ways = draw(v, structures, rest, None) + draw(v, structures, rest, None, True)
                     if not ways:
                         break
-                    v.segs, v.table = min(ways, key=lambda z: own_cost(z[0], limit, v.mine, v.names) + meet_cost(z[0], rest))
+                    v.segs, v.table = min(ways, key=lambda z: v.cost(z[0]) + meet_cost(z[0], rest))
                     done.append(v)
                 if len(done) == len(group):
                     c = _sum(group, others, limit)
@@ -395,7 +429,7 @@ def _together(wires, still, structures, limit, until, stats):
 def _sum(group, others, limit):
     c = 0
     for i, v in enumerate(group):
-        c += own_cost(v.segs, limit, v.mine, v.names) + meet_cost(v.segs, others + [s for u in group[i + 1:] for s in u.segs])
+        c += v.cost(v.segs) + meet_cost(v.segs, others + [s for u in group[i + 1:] for s in u.segs])
     return c
 
 
