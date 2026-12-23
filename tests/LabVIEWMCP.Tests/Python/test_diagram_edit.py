@@ -21,6 +21,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 REPO = sys.argv.pop(1) if len(sys.argv) > 1 else os.getcwd()
+ONLY = sys.argv[1:]      # class names: DiagramEditToolsTests runs each class in a process of its own
 sys.path.insert(0, os.path.join(REPO, "scripts", "aixml-pylabview"))
 import aixml2vi  # noqa: E402
 import heap_edit  # noqa: E402
@@ -712,6 +713,7 @@ class Insert(Base):
 if __name__ == "__main__":
     # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
     # script through exec, where `__main__` is the worker - it found no test and passed
-    suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromTestCase(c) for c in (Delete, WireTableShape, PanelLinked, BareDcoReference, PartOfStructure, LocalVariable, Whitelist, DynamicDispatch, Insert,))
+    suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromTestCase(c) for c in (Delete, WireTableShape, PanelLinked, BareDcoReference, PartOfStructure, LocalVariable, Whitelist, DynamicDispatch, Insert,)
+                               if not ONLY or c.__name__ in ONLY)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

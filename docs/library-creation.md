@@ -198,7 +198,11 @@ the items were left out of the search because they "relink with it", and the mai
 | two classes, a method of one calling the other, both orders | execState 1 | unchanged |
 
 Such items are opened before the add and saved after it like the others, and are named under
-`callers.amongItems` (`LibraryTools.ItemCallersOfClasses`). Two classes need nothing: a class's
+`callers.amongItems` (`LibraryTools.ItemCallersOfClasses`). Until 2026-12-23 `callersLeftBroken` named
+such an item as well when the project did not list it, although it was saved and read execState 1 (ATM runs
+31, 32, 33, 35 and 36): the search for the classes' callers did not know the call's other items. Replayed on the
+fixture with only `Cls.lvclass` listed: the old build named `C.vi`, the new one names nothing, execState 1 in both.
+Two classes need nothing: a class's
 members load with it. A `.ctl` item holding a class of the same call is not covered and not measured.
 
 **A stop part-way still saves the callers** (since 2026-12-11, ATM run 4,

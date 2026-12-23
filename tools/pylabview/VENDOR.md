@@ -30,7 +30,7 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-41 entries; the paragraphs below group them by the defect each fixes.
+43 entries; the paragraphs below group them by the defect each fixes.
 
 `salt-counts-collections` (`LVdatatype.py`, 2026-12-10): the password salt counts the pane's
 number, string and path terminals, and upstream does not descend into a Set or Map, whose element
@@ -121,6 +121,11 @@ test project (`docs/diagram-layout.md` 8e).
 container could create a file anywhere the user can write. Reproduced with a crafted container
 (`PylabviewMemberNameTests`; unpatched, the member and the block's `.bin` both land outside).
 Patched, NI's `task.llb` extracts to the same 114 files, byte-identical.
+
+`quad-frexp-large`, `quad-frexp-small` (`LVmisc.py`, 2026-12-23): a speed-up, not a defect.
+`frexpQuadFloat` asked `int(d) > 0` in each of up to 16 384 steps, for the largest extended value on a
+number of 4932 digits: about 10 s for every extract or rebuild of a VI with an extended value. Comparing
+`d` itself gives identical bytes over 1618 values (`PylabviewQuadFloatTests`, `docs/test-suite-time.md`).
 
 **The failure mode the mechanism is built against is silence.** A Find/Replace against a line of
 upstream source stops matching when upstream edits that line - and then the bundle assembles

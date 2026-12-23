@@ -489,25 +489,18 @@ def frexpQuadFloat(d, e_largest=16384):
         return Decimal("0"), 0
 
     elif d >= 1:
-        w_dec = int(d)
         e_dec = 0
-        while w_dec > 0 and abs(e_dec) <= e_largest:
+        while d >= 1 and abs(e_dec) <= e_largest:
             d /= 2
-            w_dec = int(d)
             e_dec += 1
         return d, e_dec
 
     else:
         # 0 < d < 1
-        w_dec = 0
         e_dec = 0
-        while w_dec == 0 and abs(e_dec) <= e_largest:
-            w_dec = int(d*2)
-            if w_dec > 0:
-                break
-            else:
-                d *= 2
-                e_dec -= 1
+        while d*2 < 1 and abs(e_dec) <= e_largest:
+            d *= 2
+            e_dec -= 1
         return d, e_dec
 
 def prepareQuadFloat(val):

@@ -375,6 +375,10 @@ internal sealed class GraftTools
                 ["wiringMatchesScaffold"] = check?.WiringMatches,
                 ["wiringMismatches"] = check is null ? null
                     : new JsonArray(check.Mismatches.Select(m => (JsonNode)m).ToArray()),
+                // scaffold name -> name in the graft: LabVIEW names a dynamic event anew on the paste
+                ["eventSourcesRenamed"] = check is null || check.EventSourcesRenamed.Count == 0 ? null
+                    : new JsonObject(check.EventSourcesRenamed.Select(kv =>
+                        new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))),
                 ["nodeCountsMatch"] = check?.CountsMatch,
                 ["inputsLeftUnwired"] = check is null ? null
                     : new JsonArray(check.LostInputs.Select(l => (JsonNode)l).ToArray()),
@@ -618,7 +622,11 @@ internal sealed class GraftTools
 
     internal sealed record Check(bool Clean, IReadOnlyList<string> Leftover, bool WiringMatches,
                                  IReadOnlyList<string> Mismatches, bool CountsMatch,
-                                 IReadOnlyList<string> LostInputs);
+                                 IReadOnlyList<string> LostInputs)
+    {
+        public IReadOnlyDictionary<string, string> EventSourcesRenamed { get; init; } =
+            new Dictionary<string, string>();
+    }
 
     /// <summary>
     /// Whether an Event Data Node of the scaffold feeds anything: its fields take their type from the
@@ -657,16 +665,18 @@ internal sealed class GraftTools
         var graftedTerminals = Terminals(grafted);
         var leftover = graftedTerminals.Select(t => t.Label).Where(l => !panelLabels.Contains(l)).ToList();
 
+        var renamed = RenamedEventSources(scaffold, grafted);
+        var scaffoldNamed = renamed.Count == 0 ? scaffold : WithEventSources(scaffold, renamed);
         var mismatches = new List<string>();
         var graftedByLabel = graftedTerminals.GroupBy(t => t.Label).ToDictionary(g => g.Key, g => g.First());
-        foreach (var t in Terminals(scaffold))
+        foreach (var t in Terminals(scaffoldNamed))
         {
             if (!graftedByLabel.TryGetValue(t.Label, out var g))
             {
                 mismatches.Add($"{t.Label}: missing from the grafted VI");
                 continue;
             }
-            var want = WiringSignature(scaffold, t);
+            var want = WiringSignature(scaffoldNamed, t);
             var got = WiringSignature(grafted, g);
             if (want != got) mismatches.Add($"{t.Label}: scaffold [{want}] grafted [{got}]");
         }
@@ -675,7 +685,56 @@ internal sealed class GraftTools
         var countsMatch = kinds.All(k => scaffold.Descendants(k).Count() == grafted.Descendants(k).Count());
         var lost = LostInputs(scaffold, grafted);
         return new(leftover.Count == 0 && mismatches.Count == 0 && countsMatch && lost.Count == 0,
-                   leftover, mismatches.Count == 0, mismatches, countsMatch, lost);
+                   leftover, mismatches.Count == 0, mismatches, countsMatch, lost)
+               { EventSourcesRenamed = renamed };
+    }
+
+    /// <summary>
+    /// The DYNAMIC event sources the graft names differently, scaffold name to grafted name.
+    /// `&lt;Display&gt;: User Event` names its source by the LABEL in the registration refnum's type,
+    /// and LabVIEW derives that label anew when it types the pasted diagram: the ATM graft of
+    /// 2026-12-23 went in as `&lt;Display&gt;` and came back as `&lt;Display Event&gt;`, the same event in the
+    /// same frame, and every terminal in it was reported as a wiring mismatch.
+    /// A name counts as renamed only where it is GONE from the graft and the one in its place is
+    /// NEW: two events that changed places keep both names, and that stays a mismatch.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> RenamedEventSources(XElement scaffold, XElement grafted)
+    {
+        var none = new Dictionary<string, string>();
+        var before = EventSources(scaffold);
+        var after = EventSources(grafted);
+        if (before.Count != after.Count) return none;
+        var map = new Dictionary<string, string>();
+        for (var i = 0; i < before.Count; i++)
+        {
+            if (before[i] == after[i]) continue;
+            if (after.Contains(before[i]) || before.Contains(after[i])) return none;
+            if (map.TryGetValue(before[i], out var known) ? known != after[i] : map.ContainsValue(after[i]))
+                return none;
+            map[before[i]] = after[i];
+        }
+        return map;
+    }
+
+    /// <summary>A dynamic event source in a frame's selector; a control's name stands in quotes.</summary>
+    private static readonly Regex EventSource = new("<([^<>]+)>", RegexOptions.CultureInvariant);
+
+    private static IEnumerable<XElement> EventFramesOf(XElement vi) =>
+        vi.Descendants("Structure").Where(s => (string?)s.Attribute("_name") == "Event Structure")
+          .SelectMany(s => s.Elements("CaseFrame"));
+
+    private static List<string> EventSources(XElement vi) =>
+        [.. EventFramesOf(vi).SelectMany(f => EventSource.Matches((string?)f.Attribute("selector") ?? "")
+                                                         .Select(m => m.Groups[1].Value))];
+
+    private static XElement WithEventSources(XElement vi, IReadOnlyDictionary<string, string> renamed)
+    {
+        var copy = new XElement(vi);
+        foreach (var frame in EventFramesOf(copy))
+            if ((string?)frame.Attribute("selector") is { } selector)
+                frame.SetAttributeValue("selector", EventSource.Replace(selector, m =>
+                    renamed.TryGetValue(m.Groups[1].Value, out var name) ? $"<{name}>" : m.Value));
+        return copy;
     }
 
     /// <summary>

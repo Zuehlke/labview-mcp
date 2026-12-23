@@ -258,6 +258,20 @@ def llb_split(path):
 _LLB_MEMBERS = {}
 
 
+def _rename_when_free(src, dst):
+    """os.rename of a folder written a moment ago. Windows refuses it with PermissionError while
+    another program (a virus scanner) still holds a file in it - 1 of 12 extractions of VI Tester
+    API.llb (2026-12-23) - and the container then read as empty: `no VI Tester API.lvlib in the
+    installation`. Tried again for about 3 s; a destination that is there already is not waited for."""
+    for wait in (0.05, 0.1, 0.2, 0.4, 0.8, 1.5, None):
+        try:
+            return os.rename(src, dst)
+        except PermissionError:
+            if wait is None or os.path.exists(dst):
+                raise
+            time.sleep(wait)
+
+
 def llb_members(container):
     """{member name lower: extracted file} of an .llb container, extracting it on first use.
     {} when pylabview cannot read it."""
@@ -289,7 +303,7 @@ def llb_members(container):
                 os.rmdir(out_dir)       # refuses a folder that holds anything
             except OSError:
                 pass                    # none there, a whole copy, or another process was first
-            os.rename(tmp, out_dir)
+            _rename_when_free(tmp, out_dir)
         except (RuntimeError, OSError):
             pass        # extraction failed, or another process put its whole copy in place first
         finally:

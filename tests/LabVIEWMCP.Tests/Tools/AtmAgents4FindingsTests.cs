@@ -62,10 +62,9 @@ public sealed class AtmAgents4FindingsTests
     {
         // 128 AIXML files in the repository were scanned for this before the check was added, and
         // none contradicts itself - a false positive here would block lvai_generate_vi on them
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(RepoTree.Root, "scripts"), "*.xml",
-                                                      SearchOption.AllDirectories))
+        foreach (var (_, text) in ManyFiles.Read(Directory.EnumerateFiles(
+                     Path.Combine(RepoTree.Root, "scripts"), "*.xml", SearchOption.AllDirectories)))
         {
-            var text = File.ReadAllText(file);
             if (!text.TrimStart().StartsWith("<VI", StringComparison.Ordinal)) continue;
             Assert.DoesNotContain(AixmlCheck.Check(text), f => f.Code == "uidParentContradictsNesting");
         }

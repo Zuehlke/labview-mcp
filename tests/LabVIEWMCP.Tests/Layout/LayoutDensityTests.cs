@@ -69,12 +69,10 @@ public sealed class LayoutDensityTests(ITestOutputHelper output)
     public void No_two_objects_sit_closer_than_stacked_constants()
     {
         var bad = new List<string>();
-        foreach (var f in Directory.GetFiles(RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "layout"), "*.txt").OrderBy(x => x))
+        foreach (var (f, model, plan) in LayoutFixtures.All)
         {
-            var model = DiagramModel.Parse(File.ReadAllLines(f));
-            var plan = DiagramLayout.Plan(model);
             foreach (var (a, b, g) in TightPairs(model, plan, DiagramLayout.StackGap))
-                bad.Add($"{Path.GetFileName(f)} {a.DiagramId} {a.Class}#{a.Index} / {b.Class}#{b.Index}: {g} px");
+                bad.Add($"{f} {a.DiagramId} {a.Class}#{a.Index} / {b.Class}#{b.Index}: {g} px");
         }
         foreach (var line in bad) output.WriteLine(line);
         Assert.Empty(bad);

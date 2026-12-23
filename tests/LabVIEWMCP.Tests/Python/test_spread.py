@@ -13,6 +13,7 @@ staircase that keeps its order, which the step must leave alone.
 """
 import glob
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,33 @@ class Spread(unittest.TestCase):
         vi = os.path.join(FIXTURES, "Destroy Request Events.vi")
         _, moved = worst_pair(vi, spread=True)
         self.assertEqual(moved, 0)
+
+    def test_what_is_looked_up_once_a_line_answers_as_a_look_at_everything(self):
+        """line_test and close_run_of are the fast forms (2026-12-23) of a look at every box and every wire."""
+        r = random.Random(20261223)
+        m = fr.MARGIN
+
+        def seg():
+            y, x = r.randrange(0, 320), r.randrange(0, 560)
+            return ((y, x), (y, x + r.randrange(-120, 120))) if r.random() < .5 else ((y, x), (y + r.randrange(-90, 90), x))
+        hit = 0
+        for _ in range(60):
+            boxes = [(t, l, t + r.randrange(4, 90), l + r.randrange(4, 130))
+                     for t, l in ((r.randrange(0, 300), r.randrange(0, 500)) for _ in range(6))]
+            lines = {i: [seg() for _ in range(3)] for i in range(8)}
+            ix = fr.seg_index(lines, 0)
+            blocked = fr.line_test(boxes, ix)
+            beside = fr.level_and_upright(lines, {0})
+            for _ in range(60):
+                (y1, x1), (y2, x2) = seg()
+                lx, hx, ly, hy = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+                want = (any(t - m < hy and ly < b + m and l - m < hx and lx < q + m for t, l, b, q in boxes)
+                        or fr.along_ix((y1, x1), (y2, x2), ix))
+                self.assertEqual(want, blocked(x1, y1, x2, y2), (x1, y1, x2, y2))
+                hit += want
+                pts = [(y1, x1), (y1, x2 + 30), (y2 + 40, x2 + 30)]
+                self.assertEqual(fr.close_run(pts, lines, {0}), fr.close_run_of(pts, *beside), pts)
+        self.assertTrue(600 < hit < 3000, hit)              # both answers, often
 
 
 if __name__ == "__main__":

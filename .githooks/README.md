@@ -6,7 +6,12 @@ Versioned Git hooks for this repo.
 
 `pre-push` runs the test suite before every push and **rejects the push unless all tests
 pass**. The suite needs no LabVIEW, no hardware and no network, and takes about
-twelve minutes (2026-12-16; "about ten seconds" when this was written).
+three to four minutes with the build (2026-12-23; twelve on 2026-12-16).
+
+**The suite runs in four processes at once** since 2026-12-23: Layout, Tools, Infra and the rest, which is
+the complement of the others. Each has its own `TEMP` below the gate's, and a part that ran no test
+fails the gate. `-OneProcess` runs it as before, and so does a machine with fewer than four cores.
+`docs/test-suite-time.md`.
 
 Before testing, a run WITHOUT `-AsOnGitHub` **stops an MCP server running from this tree's own build output**
 (`src\LabVIEWMCP\bin`). It has to: there is a single configuration and a single artifact (README
@@ -37,9 +42,9 @@ installed server on the same machine then answered `1059`.
 **Focus-dependent tests are left out.** A test marked `[Trait("Category", "Interactive")]` presses
 keys on a LabVIEW panel and needs the keyboard focus, so anything the user does at the same time can
 fail it - `SignalLatchedTests.A_latched_button_is_pressed_and_a_path_is_set` blocked two pushes on
-2026-11-24 while a LabVIEW project was open. The gate runs `dotnet test --filter
-"Category!=Interactive"`; `run-tests.ps1 -IncludeInteractive` runs them too, by hand, with the
-keyboard left alone.
+2026-11-24 while a LabVIEW project was open. The gate filters with
+`Category!=Interactive`; `run-tests.ps1 -IncludeInteractive` runs them too, by hand and after the
+others have ended, with the keyboard left alone.
 
 ## As on GitHub: `-AsOnGitHub`
 

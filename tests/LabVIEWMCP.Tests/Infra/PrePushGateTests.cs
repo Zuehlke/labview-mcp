@@ -250,8 +250,34 @@ public sealed class PrePushGateTests : IDisposable
         Assert.Contains("$env:TEMP = $testTemp", script);
         Assert.Contains("$env:TMP = $testTemp", script);
         Assert.True(script.IndexOf("$env:TEMP = $testTemp", StringComparison.Ordinal) <
-                    script.IndexOf("& $dotnet test", StringComparison.Ordinal),
+                    script.IndexOf("Start-Process -FilePath $dotnet", StringComparison.Ordinal),
                     "TEMP must be set before the suite runs");
+        // and each of the parallel processes has one of its own below it
+        Assert.Contains("$env:TEMP = $dir", script);
+    }
+
+    /// <summary>
+    /// The suite runs in several processes since 2026-12-23. Every test must be in exactly one of them:
+    /// the last part is the complement of the others, and a part that matched nothing is a failure -
+    /// `dotnet test` itself answers 0 then.
+    /// </summary>
+    [Fact]
+    public void The_parts_of_the_gate_cover_every_test_once()
+    {
+        var script = File.ReadAllText(RepoTree.Path(".githooks", "run-tests.ps1"));
+        var areas = System.Text.RegularExpressions.Regex.Match(script, @"\$areas = @\(([^)]*)\)").Groups[1].Value
+            .Split(',').Select(a => a.Trim().Trim('\'')).ToList();
+        Assert.True(areas.Count >= 3, string.Join(", ", areas));
+        Assert.Contains("$name~LabVIEWMcp.Tests.$a.", script);
+        Assert.Contains("$name!~LabVIEWMcp.Tests.$_.", script);
+        Assert.Contains("$ran -gt 0", script);
+
+        var names = typeof(PrePushGateTests).Assembly.GetTypes().Select(t => t.FullName + ".").ToList();
+        foreach (var area in areas)
+            Assert.Contains(names, n => n.StartsWith($"LabVIEWMcp.Tests.{area}.", StringComparison.OrdinalIgnoreCase));
+        // no name holds two of them, so no test runs twice
+        Assert.DoesNotContain(names, n =>
+            areas.Count(a => n.Contains($"LabVIEWMcp.Tests.{a}.", StringComparison.OrdinalIgnoreCase)) > 1);
     }
 
     [Fact]

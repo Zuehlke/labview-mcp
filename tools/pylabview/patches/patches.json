@@ -339,6 +339,22 @@
    "replace": "fext_try = re.sub('[\\\\\\\\/\\r\\n*:<>|\\0]+', '-', fext_try)",
    "why": "The character class is written '[\\\\/*...]' in a plain string, so the regex engine sees an escaped slash and the BACKSLASH is not in the set. On Windows it is a path separator: with --keep-names a section named `..\\..\\x.vi` was joined to the output folder as it stands and written outside it. resolve.py extracts every .llb a project brings with --keep-names, so reading a foreign container could write a file anywhere the user can. Found by the security audit of 2026-12-16. Patched, the name becomes one file name inside the output folder; a name without a backslash is unchanged (PylabviewMemberNameTests).",
    "upstream": "not reported yet. Remove this entry once upstream's class holds the backslash - a fix there rewrites this line."
+  },
+  {
+   "id": "quad-frexp-large",
+   "file": "pylabview/LVmisc.py",
+   "find": "        w_dec = int(d)\r\n        e_dec = 0\r\n        while w_dec > 0 and abs(e_dec) <= e_largest:\r\n            d /= 2\r\n            w_dec = int(d)\r\n            e_dec += 1\r\n",
+   "replace": "        e_dec = 0\r\n        while d >= 1 and abs(e_dec) <= e_largest:\r\n            d /= 2\r\n            e_dec += 1\r\n",
+   "why": "A speed-up, not a defect: frexpQuadFloat halves the value until it is below 1 and asked int(d) > 0 each time - for the largest extended value a number of 4932 digits, up to 16384 times. An extract or rebuild of a VI with an extended value took about 10 s, a compose of one extendedwaveform control 21 s (2026-12-23). d >= 1 asks the same of a positive value: over 1618 values (range edges, denormals, random bits) prepareQuadFloat writes identical bytes in 0.3 s instead of 68.9 s, and infinity and NaN raise the same errors (PylabviewQuadFloatTests).",
+   "upstream": "not reported yet. Remove this entry once upstream compares without int()."
+  },
+  {
+   "id": "quad-frexp-small",
+   "file": "pylabview/LVmisc.py",
+   "find": "        w_dec = 0\r\n        e_dec = 0\r\n        while w_dec == 0 and abs(e_dec) <= e_largest:\r\n            w_dec = int(d*2)\r\n            if w_dec > 0:\r\n                break\r\n            else:\r\n                d *= 2\r\n                e_dec -= 1\r\n",
+   "replace": "        e_dec = 0\r\n        while d*2 < 1 and abs(e_dec) <= e_largest:\r\n            d *= 2\r\n            e_dec -= 1\r\n",
+   "why": "The other half of quad-frexp-large: the loop for a value below 1, written the same way. Measured together with it: identical bytes over 1618 values, denormals included (PylabviewQuadFloatTests).",
+   "upstream": "not reported yet. Remove this entry once upstream compares without int()."
   }
  ]
 }

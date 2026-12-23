@@ -19,14 +19,18 @@ public sealed class LayoutTerminalGainMeasureTests(ITestOutputHelper output)
 {
     private sealed record Sum(int Crossings, int Inside, long Area);
 
-    private static Sum Measure(IEnumerable<DiagramModel> models)
+    private static Sum Measure(IEnumerable<DiagramModel> models) => Measure(models.Select(model =>
+    {
+        try { return (model, Plan: DiagramLayout.Plan(model)); }
+        catch (Exception) { return (model, Plan: (LayoutPlan?)null); }
+    }));
+
+    private static Sum Measure(IEnumerable<(DiagramModel Model, LayoutPlan? Plan)> planned)
     {
         var (crossings, inside, area) = (0, 0, 0L);
-        foreach (var model in models)
+        foreach (var (model, plan) in planned)
         {
-            LayoutPlan plan;
-            try { plan = DiagramLayout.Plan(model); }
-            catch (Exception) { continue; }
+            if (plan is null) continue;
             crossings += DiagramLayout.DataCrossings(model, plan);
             var top = model.Top.Objects.Where(o => !o.IsText && plan.Predicted.ContainsKey(o.Key)).ToList();
             var code = top.Where(o => !o.IsControlTerminal).Select(o => plan.Predicted[o.Key]).ToList();
@@ -42,8 +46,8 @@ public sealed class LayoutTerminalGainMeasureTests(ITestOutputHelper output)
     [Fact]
     public void Fewer_terminals_stand_inside_the_code_for_hardly_more_crossings()
     {
-        var folder = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_MEASURE") is { Length: > 0 } f
-            ? f : RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "layout");
+        var own = Environment.GetEnvironmentVariable("LABVIEWMCP_LAYOUT_MEASURE") is { Length: > 0 } f ? f : null;
+        var folder = own ?? LayoutFixtures.Folder;
         var models = Directory.GetFiles(folder, "*.txt")
             .Select(p => { try { return DiagramModel.Parse(File.ReadAllLines(p)); } catch (Exception) { return null; } })
             .OfType<DiagramModel>().ToList();
@@ -53,7 +57,8 @@ public sealed class LayoutTerminalGainMeasureTests(ITestOutputHelper output)
             DiagramLayout.TerminalMovesWithoutGain = true;
             var old = Measure(models);
             DiagramLayout.TerminalMovesWithoutGain = false;
-            var now = Measure(models);
+            // the shipped rule over our own fixtures is planned once for all tests
+            var now = own is null ? Measure(LayoutFixtures.All.Select(x => (x.Model, (LayoutPlan?)x.Plan))) : Measure(models);
             output.WriteLine($"{models.Count} diagrams in {folder}");
             output.WriteLine($"7af rule:  {old.Crossings} crossings, {old.Inside} terminals inside the code, {old.Area / 1e6:F2} Mpx");
             output.WriteLine($"7an rule:  {now.Crossings} crossings, {now.Inside} terminals inside the code, {now.Area / 1e6:F2} Mpx");

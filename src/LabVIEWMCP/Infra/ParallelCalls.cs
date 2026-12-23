@@ -37,8 +37,16 @@ internal sealed class ParallelCalls(Func<DateTime> clock)
     /// </summary>
     internal static readonly TimeSpan Window = TimeSpan.FromSeconds(60);
 
-    /// <summary>The longest wait for the lock; below the 50 s after which LateCalls answers for a call.</summary>
-    internal static TimeSpan MaxWait { get; set; } = TimeSpan.FromSeconds(45);
+    /// <summary>
+    /// The longest wait for the lock; below the 50 s after which LateCalls answers for a call. Tests
+    /// shorten it, and so does <c>LABVIEWMCP_PROJECT_WAIT_SECONDS</c> (1-45) for a process they start.
+    /// </summary>
+    internal static TimeSpan MaxWait { get; set; } =
+        int.TryParse(Environment.GetEnvironmentVariable(MaxWaitVariable), out var s) && s is >= 1 and <= 45
+            ? TimeSpan.FromSeconds(s)
+            : TimeSpan.FromSeconds(45);
+
+    internal const string MaxWaitVariable = "LABVIEWMCP_PROJECT_WAIT_SECONDS";
 
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(20);
 

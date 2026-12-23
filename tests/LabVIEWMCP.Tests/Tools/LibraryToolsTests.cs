@@ -417,6 +417,8 @@ public class LibraryToolsTests
             Assert.True(answer["ok"]!.GetValue<bool>());
             Assert.Contains("BEFORE", answer["callersLeftBrokenNote"]!.GetValue<string>());
 
+            // An ITEM of the same call is opened and saved by the route, listed or not (ATM run 36).
+            Assert.Empty(LibraryTools.ClassCallersLeftBroken(project, [.. items, Path.Combine(root, "C.vi")]));
             // Listed, it is relinked by the route, and nothing is left broken.
             var listed = WriteProject(root, ["A.vi", "C.vi", "Cls\\Cls.lvclass"]);
             Assert.Empty(LibraryTools.ClassCallersLeftBroken(listed, items));

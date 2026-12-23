@@ -17,6 +17,7 @@ implied by the sink. A wire with three or more ends is a depth-first tree (wire_
 only where every end's hotpoint is EXACT - the kinds learn_hotpoints_fanout.py found reproduced in
 LabVIEW's own fan-outs (parts/hotpoints_exact.json), and the calibrated constants.
 """
+import functools
 import json
 import os
 
@@ -293,6 +294,15 @@ def route_heap(bd, hotpoints, source_first=True, absolute_owners=(), only=None, 
     return done, left
 
 
+@functools.lru_cache(maxsize=None)
+def _json(path):
+    """The file's content, read once a process: every step of a layout makes its own Hotpoints."""
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 class Hotpoints:
     """Where a terminal attaches: the base rule (the rectangle's centre; a constant's distance from
     its right edge) plus a learned (dy, dx) per terminal kind, and which kinds are known EXACTLY in
@@ -324,13 +334,8 @@ class Hotpoints:
         def find(name):
             p = os.path.join(parts_dir, name)
             return p if os.path.exists(p) else os.path.join(lvheap.own_parts(), name)
-        self.corr = {}
-        p = find("hotpoints.json")
-        if os.path.exists(p):
-            for k, v in json.load(open(p, encoding="utf-8")).items():
-                self.corr[k] = tuple(v)
-        p = find("hotpoints_exact.json")
-        self.exact_keys = set(json.load(open(p, encoding="utf-8"))) if os.path.exists(p) else set()
+        self.corr = {k: tuple(v) for k, v in (_json(find("hotpoints.json")) or {}).items()}
+        self.exact_keys = set(_json(find("hotpoints_exact.json")) or ())
 
     @staticmethod
     def keys(prim, pos, kind):

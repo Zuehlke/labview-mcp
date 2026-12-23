@@ -624,6 +624,24 @@ Reproduced and re-run on copies of the Boiler files: the old scaffold `ok: false
 above; the same scaffold composed again `ok: true`, `sourcesReconnected` 1, no mismatch. A
 scaffold composed BEFORE the fix still loses the wire - generate it again.
 
+### 6k. A user event LabVIEW named anew was reported as ten wiring mismatches - fixed 2026-12-23
+
+ATM cold build 38: the graft answered `ok: false` on a correct main VI. All ten `wiringMismatches` differed
+in one thing, the frame's name: `<Display>: User Event` in the scaffold, `<Display Event>: User Event`
+in the graft. `execState` was 1, no input was lost, and the driven scenarios passed.
+
+The name in angle brackets is no wiring. It is the LABEL of the event in the registration refnum's type:
+our composer writes one, and LabVIEW derives it anew when it types the pasted diagram. Run 37 had the same
+name on both sides, so it did not show there.
+
+`Verify` now takes the graft's name for a dynamic event where the scaffold's is GONE from the graft and the
+one in its place is NEW, one to one, and the answer lists it in `eventSourcesRenamed`. Two events that
+changed places keep both names and stay a mismatch, and so do two events that come back under one name. What names alone
+cannot show: two events that are BOTH renamed and changed places.
+
+Repeated on a copy of the build (scaffold generated again against the library's members): the old build
+`ok: false` with ten mismatches, the new one `ok: true`, `eventSourcesRenamed` `Display` -> `Display Event`.
+
 ### Still open
 
 - Placing and styling a new control to match the panel (`Position`, and `Move`/`duplicate` or

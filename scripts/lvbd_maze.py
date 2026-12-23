@@ -27,7 +27,7 @@ COVER = 140     # px such a crossing is worth beside CROSS
 REACH = 160     # px round both ends that the route may use
 
 E, S, W, N = 0, 1, 2, 3
-STEP = ((0, 1), (1, 0), (0, -1), (-1, 0))          # (dy, dx)
+AHEAD = ((E, S, N), (E, S, W), (S, W, N), (E, W, N))      # the headings after each: all but back
 
 
 def route(src, snk, boxes, own=(), tree=None, wide=(), lines=(), limit=None, cross=0, back=0, gap=None, most=None,
@@ -201,124 +201,132 @@ def _route(src, snk, boxes, own, tree, wide, lines, reach, limit, cross=0, back=
     # over every wall and wire (2026-12-22)
     lying = [(p[0], min(p[1], q[1]), max(p[1], q[1])) for p, q in near if p[0] == q[0]]
     standing = [(p[1], min(p[0], q[0]), max(p[0], q[0])) for p, q in near if p[1] == q[1]]
-    rows, cols = {}, {}
+
+    def walled(y, x1, x2):
+        """the straight run out of an end, or into it, through a wall"""
+        lo, hi = (min(x1, x2), max(x1, x2)) if x1 != x2 else (x1 - 1, x1 + 1)
+        return any(l < hi and lo < r for t, l, bb, r in walls if t < y + 1 and y - 1 < bb)
+
+    if (end is None and walled(ky, b[1], kx - 1)) or (tree is None and walled(sy, sx + 1, a[1])):
+        return None
+    pin_rows = {}
+    if cross:
+        for py, px in pins:
+            pin_rows.setdefault(py, []).append(px)
+    covering = cross * (1 + COVER // cross) if cross else 0
+    nx, ny = len(xs), len(ys)
+
+    def line(at, spans, beside, crossing, upright):
+        """What each step along one grid line costs: 0 where it is blocked - through a wall, or ALONG another
+        wire; across one is fine - else 1 and what it crosses. One entry more than steps, 0: the edge."""
+        grid = ys if upright else xs
+        costs = [1] * (len(grid) - 1) + [0]
+        if cross:
+            for v in crossing:
+                # a wire on a grid line counts once, with the step that ends there
+                k = bisect.bisect_left(grid, v) - 1
+                if 0 <= k < len(grid) - 1:
+                    costs[k] += covering if upright and v in pin_rows and any(abs(x - at) <= PIN for x in pin_rows[v]) else cross
+        for lo, hi in spans + beside:
+            i, k = max(bisect.bisect_right(grid, lo) - 1, 0), min(bisect.bisect_left(grid, hi), len(grid) - 1)
+            if i < k:
+                costs[i:k] = [0] * (k - i)
+        return costs
 
     def on_row(y):
-        """(walls across the row, wires along it, wires that cross it), as x spans and columns"""
-        got = rows.get(y)
-        if got is None:
-            got = rows[y] = ([(l, r) for t, l, bb, r in walls if t < y + 1 and y - 1 < bb],
-                             [(lo, hi) for v, lo, hi in lying if abs(v - y) < gap],
-                             [v for v, lo, hi in standing if lo < y < hi])
-        return got
+        return line(y, [(l, r) for t, l, bb, r in walls if t < y + 1 and y - 1 < bb],
+                    [(lo, hi) for v, lo, hi in lying if abs(v - y) < gap],
+                    [v for v, lo, hi in standing if lo < y < hi] if cross else (), False)
 
     def on_col(x):
-        got = cols.get(x)
-        if got is None:
-            got = cols[x] = ([(t, bb) for t, l, bb, r in walls if l < x + 1 and x - 1 < r],
-                             [(lo, hi) for v, lo, hi in standing if abs(v - x) < gap],
-                             [v for v, lo, hi in lying if lo < x < hi])
-            got[2].extend([v for v in got[2] if covers(v, x)] * (COVER // cross) if cross else [])
-        return got
+        return line(x, [(t, bb) for t, l, bb, r in walls if l < x + 1 and x - 1 < r],
+                    [(lo, hi) for v, lo, hi in standing if abs(v - x) < gap],
+                    [v for v, lo, hi in lying if lo < x < hi] if cross else (), True)
 
-    def covers(y, x):
-        return any(py == y and abs(px - x) <= PIN for py, px in pins)
-
-    def blocked(y1, x1, y2, x2, wires=True):
-        """not through a wall, not ALONG another wire; across one is fine"""
-        if y1 == y2 and x1 == x2:
-            return any(l < x1 + 1 and x1 - 1 < r for l, r in on_row(y1)[0])
-        if y1 == y2:
-            spans, beside, _ = on_row(y1)
-            lo, hi = (x1, x2) if x1 < x2 else (x2, x1)
-        else:
-            spans, beside, _ = on_col(x1)
-            lo, hi = (y1, y2) if y1 < y2 else (y2, y1)
-        for a0, a1 in spans:
-            if a0 < hi and lo < a1:
-                return True
-        if wires:
-            for a0, a1 in beside:
-                if a0 < hi and lo < a1:
-                    return True
-        return False
-
-    def crossed(y1, x1, y2, x2):
-        """crossings of the step with the wires drawn; one on a grid line counts once"""
-        lo, hi = (min(x1, x2), max(x1, x2)) if y1 == y2 else (min(y1, y2), max(y1, y2))
-        return sum(1 for v in (on_row(y1) if y1 == y2 else on_col(x1))[2] if lo < v <= hi)
-
-    if (end is None and blocked(b[0], b[1], ky, kx - 1, False)) or (tree is None and blocked(sy, sx + 1, a[0], a[1], False)):
-        return None
-    goal = (ys.index(b[0]), xs.index(b[1]))
-    best, came, heap = {}, {}, []
+    # A state is ONE number, (row * columns + column) * 8 + heading: it sorts as the triple does, so of two ways
+    # that cost the same the same one is found first, and a list holds what is known of each
+    goal = ys.index(b[0]) * nx + xs.index(b[1])
+    far = 1 << 30
+    best, came, heap = [far] * (nx * ny * 8), {}, []
     if tree is None:
-        start = (ys.index(a[0]), xs.index(a[1]), E)
+        start = (ys.index(a[0]) * nx + xs.index(a[1])) * 8 + E
         best[start] = 0
         heap.append((0, 0, start))
     else:
         for c, dirs in seeds.items():
-            iy, ix = ys.index(c[0]), xs.index(c[1])
+            at = (ys.index(c[0]) * nx + xs.index(c[1])) * 8
             for d in dirs:
                 # the state BEFORE the first step: heading d, so the step goes on straight
-                best[(iy, ix, d + 4)] = 0
-                heap.append((abs(c[0] - b[0]) + abs(c[1] - b[1]), 0, (iy, ix, d + 4)))
+                best[at + d + 4] = 0
+                heap.append((abs(c[0] - b[0]) + abs(c[1] - b[1]), 0, at + d + 4))
         heapq.heapify(heap)
-    free = {}
-
-    def step_cost(iy, ix, ny, nx):
-        """0 where the step is blocked, else 1 and what it crosses"""
-        key = (iy, ix, ny, nx) if (iy, ix) < (ny, nx) else (ny, nx, iy, ix)
-        ok = free.get(key)
-        if ok is None:
-            ok = 0 if blocked(ys[iy], xs[ix], ys[ny], xs[nx]) else 1
-            if ok and cross:
-                ok += cross * crossed(ys[iy], xs[ix], ys[ny], xs[nx])
-            free[key] = ok
-        return ok
+    rows, cols = [None] * ny, [None] * nx
+    down, along = [abs(y - b[0]) for y in ys], [abs(x - b[1]) for x in xs]
+    limit_f = float("inf") if most is None else most
+    # the bends still to come: it enters the sink eastwards, in the sink's row
+    turns = (0, BEND, 2 * BEND, BEND) if end is None else (0, 0, 0, 0)
+    turns_off = 2 * BEND if end is None else 0
+    last_in = None if end is None else N if end < ky else S
+    pop, push = heapq.heappop, heapq.heappush
 
     inside = True
     while heap:
-        _, g, node = heapq.heappop(heap)
-        if g > best.get(node, 1 << 30):
+        _, g, node = pop(heap)
+        if g > best[node]:
             continue
-        iy, ix, d = node
-        if not (0 < iy < len(ys) - 1 and 0 < ix < len(xs) - 1):
+        at, d = node >> 3, node & 7
+        iy, ix = divmod(at, nx)
+        if not (0 < iy < ny - 1 and 0 < ix < nx - 1):
             inside = False
         first = d >= 4
-        d %= 4
-        if (iy, ix) == goal and (d != W and not (first and d != E) if end is None else d != (N if end < ky else S) and not first):
+        d &= 3
+        if at == goal and (d != W and not (first and d != E) if end is None else d != last_in and not first):
             pts = [(ky, kx), (ys[iy], xs[ix])]
             while node in came:
                 node = came[node]
-                pts.append((ys[node[0]], xs[node[1]]))
+                iy, ix = divmod(node >> 3, nx)
+                pts.append((ys[iy], xs[ix]))
             if tree is None:
                 pts.append((sy, sx))
             return tidy(pts[::-1])
-        for nd in ((d,) if first else (E, S, W, N)):
-            if (nd + 2) % 4 == d:
-                continue
-            ny, nx = iy + STEP[nd][0], ix + STEP[nd][1]
-            if not (0 <= ny < len(ys) and 0 <= nx < len(xs)):
-                continue
-            ok = step_cost(iy, ix, ny, nx)
-            if not ok:
-                continue
-            step = abs(ys[ny] - ys[iy]) + abs(xs[nx] - xs[ix])
-            ng = g + step + (BEND if nd != d or first else 0) + ok - 1
-            if back and nd == W and (d != W or first):
-                ng += back
-            nxt = (ny, nx, nd)
-            if ng < best.get(nxt, 1 << 30):
+        for nd in ((d,) if first else AHEAD[d]):
+            # the last entry of a line is 0, and so is what stands before its first step: [-1]
+            if nd == E or nd == W:
+                costs = rows[iy]
+                if costs is None:
+                    costs = rows[iy] = on_row(ys[iy])
+                if nd == E:
+                    ok, to = costs[ix], ix + 1
+                else:
+                    ok, to = costs[ix - 1], ix - 1
+                if not ok:
+                    continue
+                ng = g + abs(xs[to] - xs[ix]) + ok - 1
+                nxt = (iy * nx + to) * 8 + nd
+                h = down[iy] + along[to] + (turns_off if down[iy] else turns[nd])
+            else:
+                costs = cols[ix]
+                if costs is None:
+                    costs = cols[ix] = on_col(xs[ix])
+                if nd == S:
+                    ok, to = costs[iy], iy + 1
+                else:
+                    ok, to = costs[iy - 1], iy - 1
+                if not ok:
+                    continue
+                ng = g + abs(ys[to] - ys[iy]) + ok - 1
+                nxt = (to * nx + ix) * 8 + nd
+                h = down[to] + along[ix] + turns[nd]
+            if nd != d or first:
+                ng += BEND
+                if back and nd == W:
+                    ng += back
+            if ng < best[nxt]:
                 best[nxt] = ng
                 came[nxt] = node
-                h = abs(ys[ny] - b[0]) + abs(xs[nx] - b[1])
-                if end is None:
-                    # the bends still to come: it enters the sink eastwards, in the sink's row
-                    h += (BEND if nd in (S, N) else 2 * BEND if ys[ny] != b[0] or nd == W else 0)
-                if most is not None and ng + h > most:
+                if ng + h > limit_f:
                     continue
-                heapq.heappush(heap, (ng + h, ng, nxt))
+                push(heap, (ng + h, ng, nxt))
     return False if inside else None
 
 

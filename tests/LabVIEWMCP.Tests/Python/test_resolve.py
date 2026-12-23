@@ -241,10 +241,43 @@ class NetworkShare(unittest.TestCase):
                          (3, [r"\\localhost\C$", "Temp", "LinkProbeFar", "lib", "Remote Scale.vi"]))
 
 
+class RenameWhenFree(unittest.TestCase):
+    """A just written folder another program still holds (2026-12-23): refused twice, then free."""
+    def setUp(self):
+        self.real, self.calls = os.rename, 0
+        self.tmp = tempfile.mkdtemp(prefix="rename-")
+        self.src, self.dst = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "b")
+        os.mkdir(self.src)
+
+    def tearDown(self):
+        os.rename = self.real
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def refuse(self, times):
+        def rename(src, dst):
+            self.calls += 1
+            if self.calls <= times:
+                raise PermissionError(13, "Access is denied")
+            return self.real(src, dst)
+        os.rename = rename
+
+    def test_a_refusal_that_passes_is_waited_out(self):
+        self.refuse(2)
+        resolve._rename_when_free(self.src, self.dst)
+        self.assertTrue(os.path.isdir(self.dst))
+        self.assertEqual(self.calls, 3)
+
+    def test_a_copy_another_process_put_there_is_not_waited_for(self):
+        self.refuse(99)
+        os.mkdir(self.dst)
+        self.assertRaises(PermissionError, resolve._rename_when_free, self.src, self.dst)
+        self.assertEqual(self.calls, 1)
+
+
 if __name__ == "__main__":
     # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
     # script through exec, so sys.modules["__main__"] is the WORKER and main() found no tests
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Selection, Lookup, Configured, NetworkShare))
+    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Selection, Lookup, Configured, NetworkShare, RenameWhenFree))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

@@ -81,6 +81,10 @@ param(
     # gate leaves them out; run them by hand with this switch, hands off the keyboard.
     [switch]$IncludeInteractive,
 
+    # Run the whole suite in ONE process, as until 2026-12-23. The default is four at once: 142 s
+    # instead of 362 s (docs/test-suite-time.md). A machine with fewer than four cores gets one anyway.
+    [switch]$OneProcess,
+
     # Run the suite the way the RELEASE WORKFLOW runs it (.github/workflows/release.yml, the only
     # workflow that tests): a fresh one-commit clone of HEAD, no LabVIEW, an empty export cache, no
     # settings file, culture en-US. Four tests that needed vi.lib passed here and stopped the release
@@ -360,15 +364,93 @@ Write-Host ("  test TEMP       : {0}" -f $testTemp) -ForegroundColor DarkGray
 # directory (a nuget.config, a Directory.Build.* probe) belongs to that tree too.
 Push-Location $repoRoot
 try {
-    $filterArgs = @()
-    if ($IncludeInteractive) {
-        Write-Host '  -> including Category=Interactive tests (keep hands off the keyboard)' -ForegroundColor Yellow
-    } else {
-        $filterArgs = @('--filter', 'Category!=Interactive')
-        Write-Host '  -> leaving out Category=Interactive tests (focus-dependent; -IncludeInteractive runs them)' -ForegroundColor DarkGray
-    }
-    & $dotnet test $testProj --configuration Debug --nologo @filterArgs
+    & $dotnet build $testProj --configuration Debug --nologo -v quiet -clp:ErrorsOnly
     $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        Write-Host '  the build failed.' -ForegroundColor Red
+    } else {
+        # SEPARATE PROCESSES, not xunit's parallel collections: many tests set static switches. Each
+        # has its own TEMP, because the test cache and the job folder lie there (CacheRedirect).
+        # 'rest' is the complement of the others, so a new namespace cannot fall out.
+        $name = 'FullyQualifiedName'
+        $areas = @('Layout', 'Tools', 'Infra')
+        $parts = [ordered]@{}
+        if ($OneProcess -or [Environment]::ProcessorCount -lt 4) {
+            $parts['all'] = 'Category!=Interactive'
+        } else {
+            foreach ($a in $areas) { $parts[$a.ToLowerInvariant()] = "Category!=Interactive&$name~LabVIEWMcp.Tests.$a." }
+            $parts['rest'] = 'Category!=Interactive&' + (($areas | ForEach-Object { "$name!~LabVIEWMcp.Tests.$_." }) -join '&')
+        }
+
+        function Start-Part([string]$part, [string]$filter) {
+            $dir = Join-Path $testTemp $part
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $trx = Join-Path $dir 'result.trx'
+            if (Test-Path $trx) { Remove-Item -Force $trx }
+            $env:TEMP = $dir
+            $env:TMP = $dir
+            $log = Join-Path $dir 'log.txt'
+            $arguments = @('test', "`"$testProj`"", '--configuration', 'Debug', '--no-build', '--nologo',
+                           '--filter', "`"$filter`"", '--logger', '"trx;LogFileName=result.trx"',
+                           '--results-directory', "`"$dir`"")
+            $process = Start-Process -FilePath $dotnet -ArgumentList $arguments -PassThru -NoNewWindow `
+                -RedirectStandardOutput $log -RedirectStandardError (Join-Path $dir 'error.txt')
+            $null = $process.Handle      # without it Windows PowerShell answers no ExitCode
+            $env:TEMP = $testTemp
+            $env:TMP = $testTemp
+            [pscustomobject]@{ Name = $part; Process = $process; Log = $log; Trx = $trx; Reported = $false }
+        }
+
+        # Prints one finished part and answers whether it is green. A part that ran NO test is not:
+        # `dotnet test` answers 0 when its filter matches nothing.
+        function Test-Part($run) {
+            $run.Process.WaitForExit()
+            $ran = 0; $passed = 0; $failed = 0
+            if (Test-Path $run.Trx) {
+                $counters = ([xml](Get-Content -Raw -Encoding UTF8 $run.Trx)).TestRun.ResultSummary.Counters
+                $ran = [int]$counters.executed; $passed = [int]$counters.passed; $failed = [int]$counters.failed
+            }
+            $script:testsRun += $ran
+            $seconds = [int]((Get-Date) - $run.Process.StartTime).TotalSeconds
+            $green = $run.Process.ExitCode -eq 0 -and $ran -gt 0 -and $passed -eq $ran
+            $color = if ($green) { 'Green' } else { 'Red' }
+            Write-Host ("  {0,-12} {1,5} run, {2,5} passed, {3} failed  ({4} s, exit {5})" -f $run.Name, $ran, $passed, $failed, $seconds, $run.Process.ExitCode) -ForegroundColor $color
+            if (-not $green) {
+                if ($ran -eq 0) { Write-Host '  this part ran NO test.' -ForegroundColor Red }
+                Get-Content -Encoding UTF8 $run.Log | Write-Host
+                Get-Content -Encoding UTF8 (Join-Path (Split-Path -Parent $run.Log) 'error.txt') | Write-Host
+            }
+            return $green
+        }
+
+        if (-not $IncludeInteractive) {
+            Write-Host '  -> leaving out Category=Interactive tests (focus-dependent; -IncludeInteractive runs them)' -ForegroundColor DarkGray
+        }
+        Write-Host ("  -> {0} process(es): {1}" -f $parts.Count, ($parts.Keys -join ', ')) -ForegroundColor DarkGray
+        $script:testsRun = 0
+        $runs = @()
+        try {
+            foreach ($part in $parts.Keys) { $runs += Start-Part $part $parts[$part] }
+            while ($open = @($runs | Where-Object { -not $_.Reported })) {
+                foreach ($run in $open) {
+                    if (-not $run.Process.HasExited) { continue }
+                    $run.Reported = $true
+                    if (-not (Test-Part $run)) { $code = 1 }
+                }
+                Start-Sleep -Milliseconds 300
+            }
+            if ($IncludeInteractive) {
+                # alone: they press keys and need the focus
+                Write-Host '  -> Category=Interactive tests (keep hands off the keyboard)' -ForegroundColor Yellow
+                $runs += Start-Part 'interactive' 'Category=Interactive'
+                if (-not (Test-Part $runs[-1])) { $code = 1 }
+            }
+        } finally {
+            # stopped half-way: the parts this run started, and nothing else
+            $runs | Where-Object { -not $_.Process.HasExited } | ForEach-Object { & taskkill /F /T /PID $_.Process.Id 2>$null | Out-Null }
+        }
+        Write-Host ("  {0} tests run" -f $script:testsRun)
+    }
 } finally {
     Pop-Location
 }
