@@ -439,6 +439,69 @@ public sealed class GraftToolsTests
     }
 
     /// <summary>
+    /// Two user events, each frame writing one indicator - as the scaffold's export names them, and
+    /// as the graft's does.
+    /// </summary>
+    private static XElement TwoUserEvents(string first, string second, string inFirst = "Message",
+                                          string inSecond = "Menu") => XElement.Parse($"""
+        <VI><Structure _name="Event Structure" uid="1" uid_parent="root">
+          <CaseFrame selector=" &lt;{first}&gt;\3A User Event " uid="2" uid_parent="1">
+            <Node _name="Event Data Node" uid="3" uid_parent="2" fields="Data" outputs="Data:3.Data"/>
+            <Indicator _name="{inFirst}" type="string" uid="4" uid_parent="2" inputs="value:3.Data"/>
+          </CaseFrame>
+          <CaseFrame selector=" &lt;{second}&gt;\3A User Event " uid="5" uid_parent="1">
+            <Node _name="Event Data Node" uid="6" uid_parent="5" fields="Data" outputs="Data:6.Data"/>
+            <Indicator _name="{inSecond}" type="string" uid="7" uid_parent="5" inputs="value:6.Data"/>
+          </CaseFrame></Structure></VI>
+        """);
+
+    private static GraftTools.Check VerifyEvents(XElement grafted) => GraftTools.Verify(
+        XElement.Parse("""<VI><Indicator _name="Message" type="string" uid="1"/><Indicator _name="Menu" type="string" uid="2"/></VI>"""),
+        TwoUserEvents("Display", "Stopped"), grafted);
+
+    /// <summary>
+    /// The ATM graft of 2026-12-23: `&lt;Display&gt;: User Event` came back as `&lt;Display Event&gt;: User
+    /// Event`, and a correct graft answered `ok: false` with a mismatch for every terminal in it.
+    /// </summary>
+    [Fact]
+    public void A_user_event_LabVIEW_named_anew_is_no_mismatch_and_is_reported()
+    {
+        var check = VerifyEvents(TwoUserEvents("Display Event", "Stopped"));
+
+        Assert.True(check.Clean, string.Join(" | ", check.Mismatches));
+        Assert.Equal("Display Event", check.EventSourcesRenamed["Display"]);
+        Assert.Single(check.EventSourcesRenamed);
+    }
+
+    [Fact]
+    public void Two_user_events_that_changed_places_stay_a_mismatch()
+    {
+        var check = VerifyEvents(TwoUserEvents("Stopped", "Display"));
+
+        Assert.False(check.Clean);
+        Assert.Empty(check.EventSourcesRenamed);
+        Assert.Equal(2, check.Mismatches.Count);
+    }
+
+    [Fact]
+    public void A_terminal_in_the_wrong_frame_is_caught_beside_a_renamed_event()
+    {
+        var check = VerifyEvents(TwoUserEvents("Display Event", "Stopped", "Menu", "Message"));
+
+        Assert.False(check.Clean);
+        Assert.Equal(2, check.Mismatches.Count);
+    }
+
+    [Fact]
+    public void Two_user_events_that_came_back_as_one_name_stay_a_mismatch()
+    {
+        var check = VerifyEvents(TwoUserEvents("Event", "Event"));
+
+        Assert.False(check.Clean);
+        Assert.Empty(check.EventSourcesRenamed);
+    }
+
+    /// <summary>
     /// The Car Wash graft of 2026-12-22 lost the NewVal wire into a subVI and still answered
     /// `wiringMatchesScaffold: true`: no panel terminal sits on that wire.
     /// </summary>
