@@ -617,8 +617,16 @@ internal sealed class LibraryTools
     /// </summary>
     internal static List<string> ClassCallersLeftBroken(string projectPath, IEnumerable<string> itemPaths)
     {
-        var classes = itemPaths.Where(p => p.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)).ToList();
-        return classes.Count == 0 ? [] : OutsideCallers(projectPath, classes).NotInProject;
+        var items = itemPaths.ToList();
+        var classes = items.Where(p => p.EndsWith(".lvclass", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (classes.Count == 0) return [];
+        // A VI ITEM of the same call that calls the class is no left-over: the route opens and saves it
+        // (ItemCallersOfClasses). It was named as broken in five ATM builds (runs 31-36, 2026-12) with
+        // execState 1. Only those are taken off - an item the route does not open stays named.
+        var relinked = ItemCallersOfClasses(items).Select(Path.GetFullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. OutsideCallers(projectPath, classes).NotInProject
+            .Where(p => !relinked.Contains(Path.GetFullPath(p)))];
     }
 
     /// <summary>
