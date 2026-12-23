@@ -60,6 +60,23 @@ public sealed class RefineTests(ITestOutputHelper output)
         Assert.True(after <= before, $"{before} data wires crossed, now {after}");
     }
 
+    /// <summary>The search remembers what wires cost and weighs only the pairs that can meet (2026-12-23). What it
+    /// says a change gains is what the whole cost, counted anew, falls by - else something remembered is stale.</summary>
+    [Theory]
+    [InlineData("car-wash-oo-main-2026-12-22.txt")]
+    [InlineData("atm-main-run30-2026-12-22.txt")]
+    [InlineData("mp3-synthesize-original.txt")]
+    public void What_the_height_search_remembers_is_still_so(string fixture)
+    {
+        var changes = new List<(double Said, double Is)>();
+        LayoutPolish.Audit = (said, @is) => changes.Add((said, @is));
+        try { Plan(Load(fixture), 1); }
+        finally { LayoutPolish.Audit = null; }
+        output.WriteLine($"{fixture}: {changes.Count} changes");
+        Assert.True(changes.Count > 10, $"only {changes.Count} changes");
+        Assert.All(changes, c => Assert.Equal(c.Is, c.Said, 6));
+    }
+
     /// <summary>What the user marked in the laid-out Car Wash main VI: Start stood over Wash Options and
     /// fed the input under it, and the class constant reached into the queue's row, so the queue went
     /// down, back and up again beside itself. Fixture: that VI's dump, 2026-12-22.</summary>

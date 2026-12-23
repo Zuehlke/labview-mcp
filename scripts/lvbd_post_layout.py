@@ -36,32 +36,35 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
-    heap = argv[1]
+    heap, comments = argv[1], ()
+    if "--comments" in argv:
+        with open(argv[argv.index("--comments") + 1], encoding="utf-8") as f:
+            comments = json.load(f)
+    # read once and written once: each step did both, 15 files opened per VI (2026-12-23)
+    with open(heap, encoding="utf-8", newline="") as f:
+        was = text = f.read()
     if route:
-        rc = lvbd_fan_route.main(["lvbd_fan_route.py"] + argv[1:])
-        if rc:
-            return rc
+        text, said = lvbd_fan_route.route_text(text, comments)
+        print("\n".join(said))
         # the wires of each diagram once more, together: crossings, runs back, bends (8z)
         if os.environ.get("LVBD_REFINE", "1") == "1":
-            with open(heap, encoding="utf-8", newline="") as f:
-                text = f.read()
             new, stats = lvbd_refine.refine(text)
             if new != text:
-                with open(heap, "w", encoding="utf-8", newline="") as f:
-                    f.write(new)
+                text = new
                 print("refined %s" % json.dumps(stats))
         # a label on a wire goes back onto its wire, which the router may have drawn elsewhere
-        with open(heap, encoding="utf-8", newline="") as f:
-            text = f.read()
         text, moved = wire_labels.reseat_text(text)
         if moved:
-            with open(heap, "w", encoding="utf-8", newline="") as f:
-                f.write(text)
             print("wire labels %d" % moved)
-    rc = lvbd_fit_view.main(["lvbd_fit_view.py", heap])
-    if rc:
-        return rc
-    print("metrics " + json.dumps(lvbd_wire_metrics.measure_root(ET.parse(heap).getroot())))
+    root = ET.fromstring(text.encode("utf-8"))
+    # the view changes pBounds alone, which the metrics do not read
+    text, said = lvbd_fit_view.fit_text(text, root)
+    print(said)
+    metrics = lvbd_wire_metrics.measure_root(root)
+    if text != was:
+        with open(heap, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    print("metrics " + json.dumps(metrics))
     return 0
 
 

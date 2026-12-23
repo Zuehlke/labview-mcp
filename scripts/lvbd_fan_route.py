@@ -301,6 +301,37 @@ def along_ix(a, b, ix, tol=ALONG, run=ALONG_MIN):
     return False
 
 
+def line_test(boxes, ix, margin=MARGIN, tol=ALONG, run=ALONG_MIN):
+    """blocked(x1, y1, x2, y2) for an upright or level segment: within margin of a box, or along a wire of a
+    seg_index. What lies on a line is gathered once, with the first segment on it: the passes try a column
+    or a row at many lengths, and 5.6 million such tests over all boxes were half of this step's time over the
+    ATM project (2026-12-23)."""
+    rows, cols = {}, {}
+
+    def blocked(x1, y1, x2, y2):
+        if y1 == y2:
+            got = rows.get(y1)
+            if got is None:
+                got = rows[y1] = ([(l - margin, r + margin) for t, l, bb, r in boxes if t - margin < y1 < bb + margin],
+                                  [s for k in range(y1 - tol, y1 + tol + 1) for s in ix[0].get(k, ()) if s[1] - s[0] > run])
+            lo, hi = (x1, x2) if x1 <= x2 else (x2, x1)
+        else:
+            got = cols.get(x1)
+            if got is None:
+                got = cols[x1] = ([(t - margin, bb + margin) for t, l, bb, r in boxes if l - margin < x1 < r + margin],
+                                  [s for k in range(x1 - tol, x1 + tol + 1) for s in ix[1].get(k, ()) if s[1] - s[0] > run])
+            lo, hi = (y1, y2) if y1 <= y2 else (y2, y1)
+        for a, b in got[0]:
+            if a < hi and lo < b:
+                return True
+        if hi - lo > run:
+            for a, b in got[1]:
+                if (hi if hi < b else b) - (lo if lo > a else a) > run:
+                    return True
+        return False
+    return blocked
+
+
 WHY = collections.Counter()      # why the detour pass rewrote each wire
 
 # Two wires drawn closer than CLOSE px side by side over more than CLOSE_RUN px read as a doubled
@@ -438,6 +469,40 @@ def _cross(pa, pb):
     return False
 
 
+def level_and_upright(lines, skip):
+    """The segments of every wire but those of skip, as ([(y, lo, hi)], [(x, lo, hi)])."""
+    h, v = [], []
+    for uid, segs in lines.items():
+        if uid in skip:
+            continue
+        for p, q in segs:
+            if p[0] == q[0]:
+                h.append((p[0], min(p[1], q[1]), max(p[1], q[1])))
+            elif p[1] == q[1]:
+                v.append((p[1], min(p[0], q[0]), max(p[0], q[0])))
+    return h, v
+
+
+def close_run_of(pts, h, v):
+    """close_run() over level_and_upright()."""
+    total = 0
+    for (y1, x1), (y2, x2) in zip(pts, pts[1:]):
+        if y1 == y2:
+            if x1 == x2:
+                continue
+            at, table, lo, hi = y1, h, min(x1, x2), max(x1, x2)
+        else:
+            at, table, lo, hi = x1, v, min(y1, y2), max(y1, y2)
+        if hi - lo <= CLOSE_RUN:
+            continue
+        for k, a, b in table:
+            if -CLOSE < k - at < CLOSE:
+                run = (hi if hi < b else b) - (lo if lo > a else a)
+                if run > CLOSE_RUN:
+                    total += run
+    return total
+
+
 def _length(pts):
     return sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:]))
 
@@ -454,7 +519,7 @@ def spread(diag, parent, objects, lines, wires, tables):
     def blocker(uid, others):
         ends = wires[uid][0]
         boxes = [clear_of(x, b) for x, b in objects if not any(_holds(b, e[0]) for e in ends)] + labels
-        ix = seg_index(others, uid)
+        taken = line_test(boxes, seg_index(others, uid))
         # the node the wire runs into: its hotpoint is the middle of the terminal, 50 px inside a
         # Bundle By Name, and a vertical short of it stood IN the node (the ATM's references,
         # 2026-12-17)
@@ -463,11 +528,7 @@ def spread(diag, parent, objects, lines, wires, tables):
         def blocked(x1, y1, x2, y2):
             if x1 == x2 and any(l - MARGIN < x1 < r for t, l, bb, r in into):
                 return True
-            lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
-            if any(t - MARGIN < hi_y and lo_y < bb + MARGIN and l - MARGIN < hi_x and lo_x < r + MARGIN
-                   for t, l, bb, r in boxes):
-                return True
-            return along_ix((y1, x1), (y2, x2), ix)
+            return taken(x1, y1, x2, y2)
         return blocked
 
     def best(uid, others):
@@ -475,12 +536,23 @@ def spread(diag, parent, objects, lines, wires, tables):
         if kx - sx < 2 * MARGIN + 6:
             return None
         found = None
+        beside = level_and_upright(others, {uid})
+        # each other wire as _cross reads it: from its first point through every segment's end
+        across = [level_and_upright({u: list(zip(p, p[1:]))}, ()) for u, p in
+                  ((u, [sg[0][0]] + [q for _, q in sg]) for u, sg in others.items() if u != uid)]
+
+        def crossed(pts):
+            own_h, own_v = level_and_upright({None: list(zip(pts, pts[1:]))}, ())
+            return sum(1 for h, v in across
+                       if any(lo < x < hi and a < y < b for y, lo, hi in own_h for x, a, b in v)
+                       or any(lo < x < hi and a < y < b for x, a, b in own_v for y, lo, hi in h))
         for table, pts in routes(sx, sy, kx, ky, blocker(uid, others), limits):
             # then the fewest crossings: spread apart, the two outputs of the fan probe's Index
             # Array crossed, the lower one's vertical turning right of the upper one's
-            crossing = sum(1 for u, sg in others.items() if u != uid
-                           and _cross(pts, [sg[0][0]] + [q for _, q in sg]))
-            key = (close_run(pts, others, {uid}), crossing, len(pts), _length(pts))
+            run = close_run_of(pts, *beside)
+            if found is not None and run > found[0][0]:
+                continue
+            key = (run, crossed(pts), len(pts), _length(pts))
             if found is None or key < found[0]:
                 found = (key, table, pts)
         return found
@@ -588,16 +660,10 @@ def detours(root, geo, hot, skip):
                     return b[0] - 2 <= r[0] and b[1] - 2 <= r[1] and r[2] <= b[2] + 2 and r[3] <= b[3] + 2
                 boxes = [b for x, b in objects if not any(holds(b, e[0]) for e in ends)]
 
-                def on_box(x1, y1, x2, y2, margin=MARGIN):
-                    lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
-                    return any(t - margin < hi_y and lo_y < bb + margin and l - margin < hi_x and lo_x < r + margin
-                               for t, l, bb, r in boxes)
-
                 ix = seg_index(lines, uid)
 
-                def blocked(x1, y1, x2, y2):
-                    # a NEW segment keeps off objects and off the run of other wires
-                    return on_box(x1, y1, x2, y2) or along_ix((y1, x1), (y2, x2), ix)
+                # a NEW segment keeps off objects and off the run of other wires
+                blocked = line_test(boxes, ix)
                 solid = [b for x, b in objects if (x.get("class") or x.tag) in SOLID
                          and not any(holds(b, e[0]) for e in ends)]
 
@@ -925,10 +991,23 @@ def main(argv):
         print(__doc__)
         return 2
     heap_path = argv[1]
-    parts = argv[2] if len(argv) > 2 else os.path.join(HERE, "aixml-pylabview", "parts")
-    root = ET.parse(heap_path).getroot()
+    parts = argv[2] if len(argv) > 2 else None
+    with open(heap_path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    new, said = route_text(text, comments, parts)
+    if new != text:
+        with open(heap_path, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+    print("\n".join(said))
+    return 0
+
+
+def route_text(text, comments=(), parts=None):
+    """(the heap's text with its wires routed, the lines main prints)"""
+    said = []
+    root = ET.fromstring(text.encode("utf-8"))
     geo = wire_route.Geometry(root)
-    hot = wire_route.Hotpoints(parts)
+    hot = wire_route.Hotpoints(parts or os.path.join(HERE, "aixml-pylabview", "parts"))
     fans = collections.defaultdict(list)          # sink owner uid -> [(signal uid, src hp, snk hp)]
     for s in root.iter("SL__arrayElement"):
         if s.get("class") != "signal" or s.find("termList") is None or len(s.find("termList")) != 2:
@@ -989,30 +1068,26 @@ def main(argv):
     tables.update(routed)
     resized = 0
     if comments:
-        text, resized = comment_sizes(open(heap_path, encoding="utf-8", newline="").read(), comments)
-        if resized:
-            open(heap_path, "w", encoding="utf-8", newline="").write(text)
-    print("comments %d" % resized)
+        text, resized = comment_sizes(text, comments)
+    said.append("comments %d" % resized)
     if not tables:
-        print("fans %d, wires rewritten 0" % sum(1 for w in fans.values() if len(w) >= 2))
-        print("detours 0")
-        print("trees 0 (%s)" % ", ".join("%s %d" % kv for kv in sorted(why.items())))
-        return 0
-    text = open(heap_path, encoding="utf-8", newline="").read()
+        said.append("fans %d, wires rewritten 0" % sum(1 for w in fans.values() if len(w) >= 2))
+        said.append("detours 0")
+        said.append("trees 0 (%s)" % ", ".join("%s %d" % kv for kv in sorted(why.items())))
+        return text, said
     for uid, table in tables.items():
         text, n = re.subn(r'(<SL__arrayElement class="signal" uid="%s">.*?<compressedWireTable>)[0-9A-Fa-f]*(</compressedWireTable>)' % uid,
                           lambda m: m.group(1) + table + m.group(2), text, count=1, flags=re.S)
         if n != 1:
             raise SystemExit("signal %s: table not found" % uid)
-    open(heap_path, "w", encoding="utf-8", newline="").write(text)
-    print("fans %d, wires rewritten %d" % (sum(1 for w in fans.values() if len(w) >= 2), len(tables)))
+    said.append("fans %d, wires rewritten %d" % (sum(1 for w in fans.values() if len(w) >= 2), len(tables)))
     if refs:
-        print("reference wires %d" % len(refs))
-    print("detours %d (%s)" % (len(detoured), ", ".join("%s %d" % kv for kv in sorted(WHY.items()))))
-    print("trees %d (%s)" % (len(routed), ", ".join("%s %d" % kv for kv in sorted(why.items()))))
+        said.append("reference wires %d" % len(refs))
+    said.append("detours %d (%s)" % (len(detoured), ", ".join("%s %d" % kv for kv in sorted(WHY.items()))))
+    said.append("trees %d (%s)" % (len(routed), ", ".join("%s %d" % kv for kv in sorted(why.items()))))
     for uid, table in tables.items():
-        print("  signal %s -> %s" % (uid, table))
-    return 0
+        said.append("  signal %s -> %s" % (uid, table))
+    return text, said
 
 
 if __name__ == "__main__":

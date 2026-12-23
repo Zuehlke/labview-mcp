@@ -120,16 +120,14 @@ public sealed class LayoutInputAlignmentTests(ITestOutputHelper output)
     public void Print_bent_inputs_over_all_fixtures()
     {
         int all = 0, bent = 0;
-        foreach (var f in Directory.GetFiles(RepoTree.Path("tests", "LabVIEWMCP.Tests", "Fixtures", "layout"), "*.txt").OrderBy(x => x))
+        foreach (var (f, model, plan) in LayoutFixtures.All)
         {
-            var model = DiagramModel.Parse(File.ReadAllLines(f));
-            var plan = DiagramLayout.Plan(model);
             var wires = InputWires(model, plan);
             var b = wires.Where(w => Math.Abs(w.From - w.To) > 1).ToList();
             all += wires.Count;
             bent += b.Count;
             if (b.Count > 0)
-                output.WriteLine($"{Path.GetFileName(f)}: {b.Count}/{wires.Count} bent - "
+                output.WriteLine($"{f}: {b.Count}/{wires.Count} bent - "
                                  + string.Join(", ", b.Select(w => $"{w.Name} {w.From}->{w.To}")));
         }
         output.WriteLine($"TOTAL {bent}/{all} bent");

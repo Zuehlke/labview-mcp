@@ -41,6 +41,9 @@ internal static class LayoutPolish
     private const int Ahead = 400;       // what another order may cost before things stand level again
     private const int Looks = 60000;     // changes looked at in one plan: a count, so a plan is the same on every machine
 
+    /// <summary>For the tests: what a change was said to gain, and what the whole cost, counted anew, fell by.</summary>
+    [ThreadStatic] internal static Action<double, double>? Audit;
+
     private sealed class Var
     {
         public DObject? Obj;             // an object, or
@@ -53,6 +56,11 @@ internal static class LayoutPolish
         public List<Box> Parts = [];     // Ext piece by piece: itself, and each comment tied to it
         public bool Movable, Left, Both, Error;
         public readonly List<Net> Nets = [];
+        // fixed while the search runs - only heights change - and looked up once (Prepare)
+        public List<Var> Column = [];    // what stands over or under it, near enough in x to be too close
+        public List<Var> Border = [];    // the ports of its border that share a side with it
+        public List<Var> Hiding = [];    // Event Data Nodes on its border
+        public int Lowest, Highest;      // the border's room for a port
         public int D => Y - Y0;
         public Box Extent => Ext with { T = Ext.T + D };
     }
@@ -71,6 +79,37 @@ internal static class LayoutPolish
         public List<End> To = [];
         public bool Error;
         public HashSet<Var> Holders = [];
+
+        // fixed while the search runs (Prepare)
+        public int Index, MinX, MaxX;
+        public List<Var>[] InTheWay = [];   // per end of To: what could stand in that wire's way, by x
+        public List<Link> Links = [];       // the wires it could cross or be out of order with
+
+        // the search's memory: Rev counts the changes taken, and a cost is good as long as it stands
+        public int Rev, OwnRev = -1, OwnSceneRev = -1, Stamp, Touched;
+        public double OwnNow;
+    }
+
+    /// <summary>Two wires of one diagram, seen from P, and the pairs of their ends that can cost anything
+    /// whatever the heights are. By x alone most pairs of a diagram can not.</summary>
+    private sealed class Link(Net p, Net q)
+    {
+        public readonly Net P = p, Q = q;
+        public readonly List<(End A, End B, bool Cross, bool Sinks, bool Sources)> Pairs = [];
+        public readonly double Share = Math.Max(p.To.Count, q.To.Count);
+        public int RevP = -1, RevQ = -1;
+        public double Now;
+    }
+
+    /// <summary>What one try needs, kept from try to try: a plan makes up to 120 000 of them.</summary>
+    private sealed class Work
+    {
+        public int Stamp;
+        public readonly List<Net> Touched = [], Beside = [];
+        public readonly List<DObject> Owners = [];
+        public readonly List<(Var V, int Old, int New)> Moves = [];
+        public readonly List<(Var V, int Lack)> Crowded = [];
+        public readonly List<Net> Bent = [];
     }
 
     private sealed class Scene
@@ -79,6 +118,7 @@ internal static class LayoutPolish
         public List<Net> Nets = [];
         public List<Var> Objects = [];
         public int Top, Bottom;
+        public int Rev;                  // changes taken that moved an object of it
     }
 
     public static int Apply(DiagramModel model, LayoutPlan plan)
@@ -547,20 +587,31 @@ internal static class LayoutPolish
                    && (home.Owner is not { } outer || At(outer).B - box.B >= more + 12);
         }
 
-        double Total() => scenes.Values.Sum(s => DiagramCost(s, s.Nets.ToHashSet(), true)) + portsOf.Values.Sum(BorderCost);
+        // a change is TAKEN: what was remembered of the wires it holds is no longer so
+        void Take(Var v, int y)
+        {
+            if (v.Y == y) return;
+            v.Y = y;
+            foreach (var n in v.Nets) n.Rev++;
+            if (v.Obj is not null) scenes[v.Home].Rev++;
+        }
+
+        double Total() => scenes.Values.Sum(s => DiagramCost(s)) + portsOf.Values.Sum(BorderCost);
         int Order()
         {
         // TWO SEARCHES, the second on from the first: then a constant may also step out of a wire's row, and
         // ports may stand closer together. A queue and a time-out go into inputs 7 px apart, and at
         // the plan's gap one of the two tunnels stood off its row. From the START both were worse: ports
         // packed before anything else had found its place
+        Prepare(all, scenes, portsOf, At);
+        var work = new Work();
         var start = Total();
         var tries = new List<(double Cost, int Taken, Dictionary<Var, int> At)>();
         var steps = 0;
         foreach (var (clear, gap) in new[] { (false, DiagramLayout.StackGap), (true, PortsTight) })
         {
             PortGap = gap;
-            var n = Search(clear);
+            var n = Search(clear, work);
             if (n > 0) tries.Add((Total(), steps += n, all.ToDictionary(v => v, v => v.Y)));
             DiagramLayout.Trace?.Invoke($"POLISH clear={clear} taken={n} cost {start:0} -> {Total():0}");
         }
@@ -598,7 +649,7 @@ internal static class LayoutPolish
         }
         }
 
-        int Search(bool clear)
+        int Search(bool clear, Work work)
         {
             var taken = 0;
             var looks = Looks;
@@ -610,11 +661,13 @@ internal static class LayoutPolish
                 foreach (var move in Moves(v, all, scenes, portsOf, level, clear))
                 {
                     looks--;
-                    var g = Try(move, scenes, portsOf, At);
+                    var g = Try(move, scenes, portsOf, work);
                     if (g > gain + 0.01) (best, gain) = (move, g);
                 }
                 if (best is null) return 0;
-                foreach (var (m, y) in best) m.Y = y;
+                var before = Audit is null ? 0 : Total();
+                foreach (var (m, y) in best) Take(m, y);
+                Audit?.Invoke(gain, before - Total());
                 return gain;
             }
             for (var round = 0; round < 4 && looks > 0; round++)
@@ -637,15 +690,15 @@ internal static class LayoutPolish
                     foreach (var move in Moves(v, all, scenes, portsOf, false, clear).Where(m => m.Count > 1).ToList())
                     {
                         if (--looks <= 0) break;
-                        var g = Try(move, scenes, portsOf, At);
+                        var g = Try(move, scenes, portsOf, work);
                         if (g < -Ahead) continue;
                         var was = all.ToDictionary(x => x, x => x.Y);
-                        foreach (var (m, y) in move) m.Y = y;
+                        foreach (var (m, y) in move) Take(m, y);
                         var after = move.Keys.Concat(move.Keys.SelectMany(m => m.Nets).SelectMany(n => n.Holders)).Where(x => x.Movable).Distinct().ToList();
                         for (var again = 0; again < 2; again++)
                             foreach (var x in after) g += Improve(x, 0.5, level: true);
-                        if (g > Gain) { found++; break; }
-                        foreach (var (x, y) in was) x.Y = y;
+                        if (g > Gain + 0.01) { found++; break; }      // as in Improve: a sum of thirds is never exactly Gain
+                        foreach (var (x, y) in was) Take(x, y);
                     }
                 }
                 taken += found;
@@ -859,30 +912,143 @@ internal static class LayoutPolish
 
     // ------------------------------------------------------------------ what it is worth
 
-    private static double Try(Dictionary<Var, int> move, Dictionary<Diagram, Scene> scenes,
-                              Dictionary<DObject, List<Var>> portsOf, Func<DObject, Box> at)
+    /// <summary>What the search asks again and again and no change of heights can alter: neighbours by x,
+    /// and the pairs of wires that can meet at all. Without it 60 000 looks weighed every wire of a diagram
+    /// against every other, and a plan took up to 13 s (2026-12-23, docs/diagram-layout.md 8z).</summary>
+    private static void Prepare(List<Var> all, Dictionary<Diagram, Scene> scenes, Dictionary<DObject, List<Var>> portsOf, Func<DObject, Box> at)
     {
-        var old = move.ToDictionary(m => m.Key, m => m.Key.Y);
-        var touched = move.Keys.SelectMany(v => v.Nets).ToHashSet();
-        var diagrams = touched.Select(n => n.D).Concat(move.Keys.Where(v => v.Obj is not null).Select(v => v.Home)).ToHashSet();
-        // the room first, as it is now: a pair that is close already may stay as close
-        var tightNow = move.Keys.ToDictionary(v => v, v => Crowding(v, scenes, portsOf, at));
-        var heldNow = touched.Where(Held).ToHashSet();
-        foreach (var (v, y) in move) v.Y = y;
-        var fits = move.Keys.All(v => Crowding(v, scenes, portsOf, at) <= tightNow[v]);
-        fits = fits && !touched.Any(n => heldNow.Contains(n) && !Held(n));
-        if (!fits)
+        foreach (var v in all)
         {
-            foreach (var (v, y) in old) v.Y = y;
-            return double.MinValue;
+            if (v.Port is null)
+            {
+                v.Column = scenes[v.Home].Objects.Where(o => o != v && o.Ext.L < v.Ext.R + 4 && v.Ext.L < o.Ext.R + 4).ToList();
+                continue;
+            }
+            var (owner, box) = (v.Owner!, at(v.Owner!));
+            v.Border = portsOf[owner].Where(p => p != v && (p.Left == v.Left || p.Both || v.Both)).ToList();
+            // clear of the border's corners and of the frames' labels
+            v.Highest = owner.Frames.SelectMany(f => scenes.TryGetValue(f, out var s) ? s.Objects.Where(o => o.Obj!.IsSubdiagramLabel).Select(o => o.Ext.B + 2) : [])
+                .DefaultIfEmpty(box.T + 20).Max();
+            v.Lowest = box.B - 12;
+            // what stands on the border itself - an Event Data Node - hides a wire behind it
+            if (v.Left || v.Both)
+                v.Hiding = owner.Frames.SelectMany(f => scenes.TryGetValue(f, out var s)
+                    ? s.Objects.Where(o => !o.Obj!.IsText && DiagramLayout.IsBorderNode(f, o.Obj!) && o.Ext.L < box.L + 20) : []).ToList();
+        }
+        foreach (var scene in scenes.Values)
+        {
+            for (var i = 0; i < scene.Nets.Count; i++)
+            {
+                var n = scene.Nets[i];
+                n.Index = i;
+                (n.MinX, n.MaxX) = (Math.Min(n.From.X, n.To.Min(t => t.X)), Math.Max(n.From.X, n.To.Max(t => t.X)));
+                n.InTheWay = n.To.Select(t => scene.Objects.Where(o => CanHit(o, n.From, t)).ToList()).ToArray();
+            }
+            foreach (var p in scene.Nets)
+                foreach (var q in scene.Nets)
+                {
+                    if (p == q) continue;
+                    var link = new Link(p, q);
+                    foreach (var a in p.To)
+                        foreach (var b in q.To)
+                        {
+                            var cross = !(Math.Max(p.From.X, a.X) <= Math.Min(q.From.X, b.X) || Math.Max(q.From.X, b.X) <= Math.Min(p.From.X, a.X));
+                            var (sinks, sources) = (CanInvert(a, b, p.From, q.From), CanInvert(p.From, q.From, a, b));
+                            if (cross || sinks || sources) link.Pairs.Add((a, b, cross, sinks, sources));
+                        }
+                    if (link.Pairs.Count > 0) p.Links.Add(link);
+                }
+        }
+    }
+
+    /// <summary>What <paramref name="move"/> gains: the cost of what it touches as it stands, less the cost after it.</summary>
+    private static double Try(Dictionary<Var, int> move, Dictionary<Diagram, Scene> scenes,
+                              Dictionary<DObject, List<Var>> portsOf, Work w)
+    {
+        w.Moves.Clear(); w.Touched.Clear(); w.Beside.Clear(); w.Owners.Clear(); w.Crowded.Clear(); w.Bent.Clear();
+        var stamp = ++w.Stamp;
+        foreach (var (v, y) in move)
+        {
+            w.Moves.Add((v, v.Y, y));
+            if (v.Port is not null && !w.Owners.Contains(v.Owner!)) w.Owners.Add(v.Owner!);
+            foreach (var n in v.Nets)
+                if (n.Stamp != stamp)
+                {
+                    n.Stamp = n.Touched = stamp;
+                    w.Touched.Add(n);
+                }
+        }
+        Set(after: true);
+        foreach (var (v, _, _) in w.Moves)
+            if (Crowding(v, scenes) is > 0 and var lack) w.Crowded.Add((v, lack));
+        foreach (var n in w.Touched)
+            if (!Held(n)) w.Bent.Add(n);
+        if (w.Crowded.Count + w.Bent.Count > 0)
+        {
+            // against the room as it is now: a pair that is close already may stay as close
+            Set(after: false);
+            foreach (var (v, lack) in w.Crowded)
+                if (lack > Crowding(v, scenes)) return double.MinValue;
+            foreach (var n in w.Bent)
+                if (Held(n)) return double.MinValue;
+            Set(after: true);
         }
         // only an object that moves can come into the way of a wire it does not hold
-        var shifted = move.Keys.Any(v => v.Obj is not null);
-        double Cost() => diagrams.Sum(d => DiagramCost(scenes[d], touched, shifted))
-                         + move.Keys.Where(v => v.Port is not null).Select(v => v.Owner!).Distinct().Sum(o => BorderCost(portsOf[o]));
-        var after = Cost();
-        foreach (var (v, y) in old) v.Y = y;
-        return Cost() - after;
+        foreach (var (v, old, y) in w.Moves)
+            if (v.Obj is not null)
+                foreach (var n in scenes[v.Home].Nets)
+                    if (n.Stamp != stamp && v.Ext.L < n.MaxX && n.MinX < v.Ext.R && Passes(n, Math.Min(old, y) - 5, Math.Max(old, y) + v.H + 5))
+                    {
+                        n.Stamp = stamp;
+                        w.Beside.Add(n);
+                    }
+        double after = 0, now = 0;
+        foreach (var n in w.Beside) after += Self(n);
+        foreach (var n in w.Touched)
+        {
+            after += Self(n);
+            foreach (var l in n.Links)
+                if (Counts(l)) after += Between(l);
+        }
+        foreach (var o in w.Owners) after += BorderCost(portsOf[o]);
+        Set(after: false);
+        foreach (var n in w.Beside) now += SelfNow(n);
+        foreach (var n in w.Touched)
+        {
+            now += SelfNow(n);
+            foreach (var l in n.Links)
+                if (Counts(l)) now += BetweenNow(l);
+        }
+        foreach (var o in w.Owners) now += BorderCost(portsOf[o]);
+        return now - after;
+
+        void Set(bool after)
+        {
+            foreach (var (v, old, y) in w.Moves) v.Y = after ? y : old;
+        }
+
+        // a pair counts once: of two touched wires, seen from the first
+        bool Counts(Link l) => l.Q.Index > l.P.Index || l.Q.Touched != stamp;
+
+        double SelfNow(Net n)
+        {
+            var rev = scenes[n.D].Rev;
+            if (n.OwnRev != n.Rev || n.OwnSceneRev != rev) (n.OwnNow, n.OwnRev, n.OwnSceneRev) = (Self(n), n.Rev, rev);
+            return n.OwnNow;
+        }
+
+        static double BetweenNow(Link l)
+        {
+            if (l.RevP != l.P.Rev || l.RevQ != l.Q.Rev) (l.Now, l.RevP, l.RevQ) = (Between(l), l.P.Rev, l.Q.Rev);
+            return l.Now;
+        }
+
+        static bool Passes(Net n, int top, int bottom)
+        {
+            var (lo, hi) = (n.From.Y, n.From.Y);
+            foreach (var t in n.To) (lo, hi) = (Math.Min(lo, t.Y), Math.Max(hi, t.Y));
+            return lo < bottom && top < hi;
+        }
     }
 
     /// <summary>Straight by a rule of the plan, and kept so whatever a bend would save elsewhere: an input
@@ -894,7 +1060,7 @@ internal static class LayoutPolish
             : n.From.V is { Port: not null } && Math.Abs(n.To.Max(t => t.Y) - n.From.Y) <= 2;
 
     /// <summary>How much v lacks of the room it should have: 0 where nothing is too near.</summary>
-    private static int Crowding(Var v, Dictionary<Diagram, Scene> scenes, Dictionary<DObject, List<Var>> portsOf, Func<DObject, Box> at)
+    private static int Crowding(Var v, Dictionary<Diagram, Scene> scenes)
     {
         var lack = 0;
         if (v.Port is null)
@@ -902,9 +1068,8 @@ internal static class LayoutPolish
             var scene = scenes[v.Home];
             var e = v.Extent;
             lack += Math.Max(0, scene.Top - e.T) + Math.Max(0, e.B - scene.Bottom);
-            foreach (var o in scene.Objects)
+            foreach (var o in v.Column)
             {
-                if (o == v || o.Ext.L >= e.R + 4 || e.L >= o.Ext.R + 4) continue;
                 var want = DiagramLayout.StackGap + (o.Obj!.IsStructure ? 6 : 0);
                 // piece by piece: the hull of a node and its comment has corners where nothing stands
                 foreach (var a in v.Parts)
@@ -917,20 +1082,11 @@ internal static class LayoutPolish
             }
             return lack;
         }
-        var box = at(v.Owner!);
-        // clear of the border's corners and of the frames' labels
-        var top = v.Owner!.Frames.SelectMany(f => scenes.TryGetValue(f, out var s) ? s.Objects.Where(o => o.Obj!.IsSubdiagramLabel).Select(o => o.Ext.B + 2) : [])
-            .DefaultIfEmpty(box.T + 20).Max();
-        lack += Math.Max(0, top - v.Y) + Math.Max(0, v.Y + v.H + 12 - box.B);
-        foreach (var p in portsOf[v.Owner!])
-            if (p != v && (p.Left == v.Left || p.Both || v.Both))
-                lack += Math.Max(0, PortGap - Math.Max(p.Y - v.Y - v.H, v.Y - p.Y - p.H));
-        // what stands on the border itself - an Event Data Node - hides a wire behind it
-        if (v.Left || v.Both)
-            foreach (var f in v.Owner!.Frames)
-                if (scenes.TryGetValue(f, out var s))
-                    foreach (var o in s.Objects.Where(o => !o.Obj!.IsText && DiagramLayout.IsBorderNode(f, o.Obj!) && o.Ext.L < box.L + 20))
-                        lack += Math.Max(0, 4 - Math.Max(o.Extent.T - v.Y - v.H, v.Y - o.Extent.B));
+        lack += Math.Max(0, v.Highest - v.Y) + Math.Max(0, v.Y + v.H - v.Lowest);
+        foreach (var p in v.Border)
+            lack += Math.Max(0, PortGap - Math.Max(p.Y - v.Y - v.H, v.Y - p.Y - p.H));
+        foreach (var o in v.Hiding)
+            lack += Math.Max(0, 4 - Math.Max(o.Extent.T - v.Y - v.H, v.Y - o.Extent.B));
         return lack;
     }
 
@@ -942,75 +1098,93 @@ internal static class LayoutPolish
         return c;
     }
 
-    private static double DiagramCost(Scene scene, HashSet<Net> touched, bool every)
+    private static double DiagramCost(Scene scene)
     {
         double c = 0;
         foreach (var n in scene.Nets)
-            if (every || touched.Contains(n)) c += Self(scene, n);
-        for (var i = 0; i < scene.Nets.Count; i++)
         {
-            var p = scene.Nets[i];
-            if (!touched.Contains(p)) continue;
-            for (var j = 0; j < scene.Nets.Count; j++)
-            {
-                var q = scene.Nets[j];
-                if (i == j || (j < i && touched.Contains(q))) continue;      // a pair counts once
-                foreach (var a in p.To)
-                    foreach (var b in q.To)
-                    {
-                        c += Cross * MustCross(p.From, a, q.From, b) / (double)Math.Max(p.To.Count, q.To.Count);
-                        // the feeders of one node stand in the order of its inputs (the user's review of 2026-12-08)
-                        // and the ports one node feeds in the order of its outputs
-                        if (Inverted(a, b, p.From, q.From) || Inverted(p.From, q.From, a, b)) c += PinOrder;
-                    }
-            }
+            c += Self(n);
+            foreach (var l in n.Links)
+                if (l.Q.Index > n.Index) c += Between(l);
+        }
+        return c;
+    }
+
+    private static double Between(Link l)
+    {
+        double c = 0;
+        var (p, q) = (l.P.From, l.Q.From);
+        foreach (var (a, b, cross, sinks, sources) in l.Pairs)
+        {
+            if (cross) c += Cross * MustCross(p, a, q, b) / l.Share;
+            // the feeders of one node stand in the order of its inputs (the user's review of 2026-12-08)
+            // and the ports one node feeds in the order of its outputs
+            if (sinks && Inverted(a, b, p, q) || sources && Inverted(p, q, a, b)) c += PinOrder;
         }
         return c;
     }
 
     /// <summary>Two pins of one node, and what they are wired to in one column in the other order.</summary>
     private static bool Inverted(End a, End b, End f, End h) =>
-        a.V is { Port: null } && a.V == b.V && !a.Top && !b.Top && !f.Top && !h.Top && a.Y != b.Y
-        && f.V is not null && h.V is not null && f.V != h.V && Math.Abs(f.X - h.X) < 40 && (a.Y < b.Y) != (f.Y < h.Y);
+        a.Y != b.Y && (a.Y < b.Y) != (f.Y < h.Y) && CanInvert(a, b, f, h);
 
-    private static double Self(Scene scene, Net n)
+    /// <summary>The part of <see cref="Inverted"/> no height changes.</summary>
+    private static bool CanInvert(End a, End b, End f, End h) =>
+        a.V is { Port: null } && a.V == b.V && !a.Top && !b.Top && !f.Top && !h.Top
+        && f.V is not null && h.V is not null && f.V != h.V && Math.Abs(f.X - h.X) < 40;
+
+    private static double Self(Net n)
     {
         double c = 0;
-        var rows = new HashSet<int>();
-        foreach (var t in n.To)
+        for (var i = 0; i < n.To.Count; i++)
         {
+            var (t, way) = (n.To[i], n.InTheWay[i]);
             var dy = Math.Abs(t.Y - n.From.Y);
             c += dy;
             if (t.Top)
             {
                 // entered from above: the run belongs over the node, with nothing in its way
-                c += Bend + (n.From.Y >= t.Y - 4 ? 2 * Blocked : 0) + Blocked * Hits(scene, n, n.From, t, t.X);
+                c += Bend + (n.From.Y >= t.Y - 4 ? 2 * Blocked : 0) + Blocked * Hits(way, n.From, t, t.X);
                 continue;
             }
-            if (dy > 0 && rows.Add(t.Y)) c += (dy <= Hair ? Bend / 2 : 2 * Bend) * (n.Error && t.Rail ? ErrorWeight : 1);
+            // ends in one row share their bend
+            var first = true;
+            for (var k = 0; k < i && first; k++) first = n.To[k].Top || n.To[k].Y != t.Y;
+            if (dy > 0 && first) c += (dy <= Hair ? Bend / 2 : 2 * Bend) * (n.Error && t.Rail ? ErrorWeight : 1);
             // what stands in the way of the best of its plain routes: the vertical by either end, or halfway
             // (a reference under a wider one can turn neither before it nor beside the loop)
-            var hits = int.MaxValue;
-            foreach (var x in Turns(n.From, t).Append((n.From.X + t.X) / 2)) hits = Math.Min(hits, Hits(scene, n, n.From, t, x));
+            var hits = Hits(way, n.From, t, (n.From.X + t.X) / 2);
+            if (hits > 0)
+            {
+                var (x1, x2) = Turns(n.From, t);
+                hits = Math.Min(hits, Hits(way, n.From, t, x1));
+                if (hits > 0 && x2 != x1) hits = Math.Min(hits, Hits(way, n.From, t, x2));
+            }
             c += Blocked * hits * (n.Error && t.Rail ? ErrorWeight : 1);
         }
         return c;
     }
 
-    private static int[] Turns(End a, End b) =>
-        a.Y == b.Y || b.X - a.X < 24 ? [(a.X + b.X) / 2] : [a.X + 12, b.X - 12];
+    private static (int, int) Turns(End a, End b) =>
+        a.Y == b.Y || b.X - a.X < 24 ? ((a.X + b.X) / 2, (a.X + b.X) / 2) : (a.X + 12, b.X - 12);
 
-    private static int Hits(Scene scene, Net n, End a, End b, int x)
+    /// <summary>Whether o could be in the way of a wire from a to b at some height. Its own two ends are not in
+    /// its way; another node the same wire feeds is: an Or that reads the error stood ON the rail, and the
+    /// wire went round it.</summary>
+    private static bool CanHit(Var o, End a, End b) =>
+        !(o.Obj!.IsText || o == a.V || o == b.V || (o.Obj.IsStructure && (a.V?.Owner == o.Obj || b.V?.Owner == o.Obj)))
+        && Math.Min(a.X, b.X) < o.Ext.R && o.Ext.L < Math.Max(a.X, b.X);
+
+    private static int Hits(List<Var> way, End a, End b, int x)
     {
         var hits = 0;
-        foreach (var o in scene.Objects)
+        var (ay, by) = (a.Y, b.Y);
+        foreach (var o in way)
         {
-            // its own two ends are not in its way; another node the same wire feeds is: an Or that reads
-            // the error stood ON the rail, and the wire went round it
-            if (o.Obj!.IsText || o == a.V || o == b.V || (o.Obj.IsStructure && (a.V?.Owner == o.Obj || b.V?.Owner == o.Obj))) continue;
             var y = o.Y;
-            var (l, r, t, bt) = (o.Ext.L, o.Ext.R, o.Obj.IsStructure ? o.Extent.T - 4 : y - 5, o.Obj.IsStructure ? o.Extent.B + 4 : y + o.H + 5);
-            if (Row(a.X, x, a.Y) || Row(x, b.X, b.Y) || (x > l && x < r && Math.Min(a.Y, b.Y) < bt && t < Math.Max(a.Y, b.Y))) hits++;
+            var structure = o.Obj!.IsStructure;
+            var (l, r, t, bt) = (o.Ext.L, o.Ext.R, structure ? o.Extent.T - 4 : y - 5, structure ? o.Extent.B + 4 : y + o.H + 5);
+            if (Row(a.X, x, ay) || Row(x, b.X, by) || (x > l && x < r && Math.Min(ay, by) < bt && t < Math.Max(ay, by))) hits++;
             bool Row(int x1, int x2, int yy) => yy > t && yy < bt && Math.Min(x1, x2) < r && l < Math.Max(x1, x2);
         }
         return hits;
@@ -1024,15 +1198,14 @@ internal static class LayoutPolish
         var (alo, ahi) = (Math.Min(a1.Y, a2.Y), Math.Max(a1.Y, a2.Y));
         var (blo, bhi) = (Math.Min(b1.Y, b2.Y), Math.Max(b1.Y, b2.Y));
         if (ahi < blo || bhi < alo) return 0;
-        var least = int.MaxValue;
-        foreach (var x in Turns(a1, a2))
-            foreach (var u in Turns(b1, b2))
-            {
-                var c = Hit(a1.X, x, a1.Y, u, blo, bhi) + Hit(x, a2.X, a2.Y, u, blo, bhi)
-                        + Hit(b1.X, u, b1.Y, x, alo, ahi) + Hit(u, b2.X, b2.Y, x, alo, ahi);
-                if (c < least) least = c;
-            }
+        var ((x1, x2), (u1, u2)) = (Turns(a1, a2), Turns(b1, b2));
+        var least = With(x1, u1);
+        if (least > 0 && u2 != u1) least = Math.Min(least, With(x1, u2));
+        if (least > 0 && x2 != x1) least = Math.Min(least, With(x2, u1));
+        if (least > 0 && x2 != x1 && u2 != u1) least = Math.Min(least, With(x2, u2));
         return least;
+        int With(int x, int u) => Hit(a1.X, x, a1.Y, u, blo, bhi) + Hit(x, a2.X, a2.Y, u, blo, bhi)
+                                  + Hit(b1.X, u, b1.Y, x, alo, ahi) + Hit(u, b2.X, b2.Y, x, alo, ahi);
         static int Hit(int x1, int x2, int y, int v, int lo, int hi) =>
             Math.Min(x1, x2) < v && v < Math.Max(x1, x2) && lo < y && y < hi ? 1 : 0;
     }

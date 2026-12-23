@@ -27,20 +27,26 @@ def main(argv):
         print(__doc__)
         return 2
     path = argv[1]
-    tree = ET.parse(path)
-    if not lvheap.fit_window_view(tree.getroot()):
-        print("view unchanged")
-        return 0
-    text = open(path, encoding="utf-8", newline="").read()
-    old = tree.getroot().find("pBounds")
+    with open(path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    new, said = fit_text(text, ET.fromstring(text.encode("utf-8")))
+    if new != text:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+    print(said)
+    return 0
+
+
+def fit_text(text, root):
+    """(the heap's text with its view fitted, what main prints); root: the text, parsed"""
+    if not lvheap.fit_window_view(root):
+        return text, "view unchanged"
+    old = root.find("pBounds")
     # edit the one line, so nothing else of the heap is re-serialised; the heap's own pBounds
     # follows its root object, after anything nested
     start = text.rindex("<pBounds>")
     end = text.index("</pBounds>", start)
-    text = text[:start] + "<pBounds>" + old.text + text[end:]
-    open(path, "w", encoding="utf-8", newline="").write(text)
-    print("view fitted %s" % old.text)
-    return 0
+    return text[:start] + "<pBounds>" + old.text + text[end:], "view fitted %s" % old.text
 
 
 if __name__ == "__main__":

@@ -3905,6 +3905,35 @@ and of terminals and constants wired to nothing else: level with an end, another
 Same rule: only when the estimate falls, and the whole search is dropped when the plan's own count of data
 crossings (`DataCrossings`, `plannedPorts`) rises. Columns and structures stay. Switch: `LO_SET="Polish=0"`.
 
+*What the search costs (2026-12-23).* As first written it weighed every wire it touched against every other wire of
+the diagram, twice per look, at up to 60 000 looks a search and two searches a plan. "The plan itself takes
+milliseconds" was no longer so: the 73 fixtures took 134 s to plan (Debug build, 12 at once), the slowest 13 s. The
+symptom was the test step of the release workflow: 22.4 min for v4.1.4, 5 to 10 min before. Only heights change in the
+search, so what depends on x alone is now looked up once (`Prepare`: neighbours, the pairs of wires that can meet), and
+the cost as it stands is remembered until a change is taken (`Net.Rev`, `Scene.Rev`): 23 s for the same 73, the slowest
+under 2 s. Every plan came out identical, compared in full in four settings (as shipped, `StopFeederLane=0`,
+`AssertColumn=0`, `TerminalMovesWithoutGain`). One comparison had no tolerance (`g > Gain` in the two-step search):
+a gain of exactly 6 was taken or not by a rounding error of 1e-13, and one plan (`atm-main-run30`) hung on it. It is
+`Gain + 0.01` now, as in `Improve`. `RefineTests.What_the_height_search_remembers_is_still_so` holds the remembered costs
+against a full count. Tests that go through all fixtures share one plan of each (`LayoutFixtures`).
+
+*What drawing the wires costs (2026-12-23).* With the search fast, the wires were the dearest step: of the 82 VIs of the
+ATM project `postLayout` took 48 s summed, `plan` 4 s. Three things, none of them a decision about a wire:
+- `lvbd_maze._route` asked wall by wall and wire by wire for every step between two grid points. What each step along a
+  row or a column costs is now worked out for the whole line when the search first comes to it (`line`), and a state
+  is one number instead of a triple. The number sorts as the triple did, so of two ways that cost the same the same
+  one is found.
+- the detour and spread passes of `lvbd_fan_route` tested 5.6 million segments against every box. `line_test` gathers
+  what lies on a row or column once; `close_run_of` goes over the other wires' segments flattened once.
+- every step read and wrote the heap itself, 15 files opened a VI. `lvbd_post_layout.py` reads once and writes once
+  (`route_text`, `fit_text`), and the hotpoints are read once a process.
+
+`postLayout` 48 -> 26 s, `fileApply` (the same router) 12.5 -> 7.9 s; the whole project 19.9 -> 13.1 s with `parallel` 4,
+8.6 s with 8. The ATM main VI 6.7 -> 3.2 s. Every file came out byte for byte as before, and some 57 000 routes over
+random diagrams were the same, old router against new. No VI came near the time limit (`LVBD_REFINE_SECONDS`), before or
+after; a diagram that does reach it now gets further. Of what is left about 0.14 s a VI is Python starting.
+`test_spread.py` holds the fast forms against a look at everything.
+
 *Tried and withdrawn:* the same search over nodes as well. It gave fewer bends (ATM 2575), and broke some 24 rules of
 earlier reviews: bands, the merge on its rail, constants beside their node, the references in one column. So
 nodes stay where the rules put them. Two rules are held inside the search: an input straight into its tunnel, and a
