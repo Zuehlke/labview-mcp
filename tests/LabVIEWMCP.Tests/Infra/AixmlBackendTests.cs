@@ -185,10 +185,12 @@ public sealed class AixmlBackendTests
         var parts = RepoTree.Path("scripts", AixmlComposer.ComposerFolder, "parts");
         Assert.True(Directory.Exists(parts), parts);
         var absolute = new System.Text.RegularExpressions.Regex(@"[A-Za-z]:(\\\\|\\|/)[A-Za-z]");
-        var offenders = Directory.EnumerateFiles(parts, "*", SearchOption.AllDirectories)
+        var files = Directory.EnumerateFiles(parts, "*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".xml") || f.EndsWith(".json") || f.EndsWith(".tsv"))
-            .Where(f => absolute.IsMatch(File.ReadAllText(f)))
-            .Select(Path.GetFileName)
+            .ToList();
+        var offenders = ManyFiles.Read(files)
+            .Where(f => absolute.IsMatch(f.Text))
+            .Select(f => Path.GetFileName(f.Path))
             .ToList();
         Assert.True(offenders.Count == 0, "absolute paths in: " + string.Join(", ", offenders.Take(10)));
     }
@@ -203,7 +205,8 @@ public sealed class AixmlBackendTests
     {
         var parts = RepoTree.Path("scripts", AixmlComposer.ComposerFolder, "parts");
         var broken = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(parts, "*", SearchOption.AllDirectories))
+        Parallel.ForEach(Directory.EnumerateFiles(parts, "*", SearchOption.AllDirectories),
+                         new ParallelOptions { MaxDegreeOfParallelism = 16 }, file =>
         {
             try
             {
@@ -214,9 +217,9 @@ public sealed class AixmlBackendTests
             }
             catch (Exception e) when (e is System.Xml.XmlException or System.Text.Json.JsonException)
             {
-                broken.Add(Path.GetFileName(file) + ": " + e.Message);
+                lock (broken) broken.Add(Path.GetFileName(file) + ": " + e.Message);
             }
-        }
+        });
         Assert.True(broken.Count == 0, string.Join("\n", broken.Take(10)));
     }
 

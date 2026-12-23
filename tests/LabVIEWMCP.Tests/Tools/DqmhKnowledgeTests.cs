@@ -193,10 +193,10 @@ public class DqmhKnowledgeTests
         Assert.True(files.Length >= 15, $"only {files.Length} text files found in {folder}");
         Assert.Contains(files, f => Path.GetFileName(f) == "MCP_Presentation.html");
 
-        foreach (var path in files)
+        foreach (var (path, text) in ManyFiles.Read(files))
         {
             var name = Path.GetFileName(path);
-            foreach (var token in Regex.Split(StripGeneratedPayloads(File.ReadAllText(path)),
+            foreach (var token in Regex.Split(StripGeneratedPayloads(text),
                                               "[^A-Za-z0-9]+"))
             {
                 if (token.Length < 3) continue;
@@ -256,10 +256,10 @@ public class DqmhKnowledgeTests
             .ToArray();
         Assert.True(files.Length >= 30, $"only {files.Length} text files found in {folder}");
 
-        foreach (var path in files)
+        foreach (var (path, text) in ManyFiles.Read(files))
         {
             var name = Path.GetFileName(path);
-            foreach (var token in Regex.Split(File.ReadAllText(path), "[^A-Za-z0-9]+"))
+            foreach (var token in Regex.Split(text, "[^A-Za-z0-9]+"))
             {
                 if (token.Length < 3) continue;
 

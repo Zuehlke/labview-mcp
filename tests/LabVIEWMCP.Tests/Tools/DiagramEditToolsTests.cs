@@ -54,8 +54,22 @@ public sealed class DiagramEditToolsTests : IDisposable
         var bundle = PyLabview.Locate();
         if (bundle is null) return;
         var script = Path.Combine(RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Python", "test_diagram_edit.py");
-        var run = await PyLabview.RunAsync(bundle, script, [RepoTree.Root], 600, CancellationToken.None);
-        Assert.True(run.ExitCode == 0, run.StdErr + run.StdOut);
+        // each class in a process of its own: one after another they took 33 to 84 s (2026-12-23)
+        var classes = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(script), @"(?m)^class (\w+)\(Base\)")
+            .Select(m => m.Groups[1].Value).ToList();
+        Assert.True(classes.Count >= 9, string.Join(", ", classes));
+        using var four = new SemaphoreSlim(4);
+        await Task.WhenAll(classes.Select(async name =>
+        {
+            await four.WaitAsync();
+            try
+            {
+                var run = await PyLabview.RunAsync(bundle, script, [RepoTree.Root, name], 600, CancellationToken.None);
+                Assert.True(run.ExitCode == 0, name + ": " + run.StdErr + run.StdOut);
+                Assert.DoesNotContain("Ran 0 tests", run.StdErr);
+            }
+            finally { four.Release(); }
+        }));
     }
 
     [Fact]
