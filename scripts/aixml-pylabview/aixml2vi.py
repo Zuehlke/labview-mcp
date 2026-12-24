@@ -5318,10 +5318,18 @@ class Composer:
         # NI's build carries. A part cut from a .ctl has none - the user-event refnum's, off
         # mxLvBuildNewItem.ctl - and its control came up "Insane FrontPanelDataController ...
         # termList n=0", a FATAL insanity that took LabVIEW down on load (2026-10-16)
-        if fpdco.find("termListLength") is None:
+        # ... and exactly ONE until add_local counts its locals: seven parts carry the count (2 to 5) and
+        # the has-a-local flag (64) of the VI they were cut from - an int16 slide, an array of VISA
+        # refnums. The list then held a null terminal, and LabVIEW ended while loading the copy of
+        # User Event Generation.vi, "Insane CrossList ... n=3: ..., null" (2026-12-24)
+        tll = fpdco.find("termListLength")
+        if tll is None:
             tll = ET.Element("termListLength")
-            tll.text = "1"
             fpdco.append(tll)                    # after ddo and conNum, as LabVIEW writes it
+        tll.text = "1"
+        f = fpdco.find("objFlags")
+        if f is not None and f.text:
+            f.text = str(int(f.text) & ~64)
         if con is not None:
             # A control ON the pane carries fPDCO objFlags 0x10000, plus 0x200 when recommended
             # and 0x80 when required - read off an AIXML-generated stub. Without it LabVIEW logs

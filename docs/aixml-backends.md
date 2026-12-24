@@ -5203,6 +5203,16 @@ opened in LabVIEW 2026 (32-bit).
 - **An error case whose Default is frame 0** read as `selector=""` there: LabVIEW never writes `SelectDefaultCase` 00, and
   the rule "absent means frame 0" left error clusters out. Single codes without a `No Error` frame are recognised as
   codes, too. NI's Simple TCP client and server came out broken by it.
+## A control counted a terminal that does not exist (fixed 2026-12-24)
+
+- **A control could count a terminal that does not exist, and LabVIEW ended while loading the VI.** Seven front-panel
+  parts kept the `termListLength` (2 to 5) of the VI they were cut from: the `int16` and `int32` slides, an array of
+  extended complex numbers, a colour indicator, an array of VISA refnums, one ternary and one XControl part. The copy
+  of `User Event Generation.vi` took LabVIEW down on 2026-12-24 ("Insane CrossList ... n=3: ..., ..., null",
+  `DAbort` in `fpsane.cpp`). The count is 1 now until a local adds to it; that copy and four probes load executable.
+  A LEAD, not tried: arrays of VISA sessions are refused because they "killed LabVIEW on load" (2026-11-08), and
+  their part is one of the seven. Their element also lacks the `stdTag` inside its `stdRefNum`, so lifting the
+  refusal needs that first, and a load on its own.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
