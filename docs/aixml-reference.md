@@ -1189,7 +1189,9 @@ frame. And a terminal whose **name embeds its default value** must be spelled ou
 `inputs`: `Error Cluster From Error Code.vi` takes `error code (0)` and
 `error message (&quot;&quot;)`, quotes included.
 
-A quoted case string may hold two dots (`"a..c"`, `".."`); only dots outside the quotes make a range (refused until 2026-12-24).
+A range's `..` and the word `Default` count only OUTSIDE the quotes: `"x..y"` is an item, `"A".."C"`
+a range, `"Default"` an enum item of that name and `Default` the default frame. Until 2026-12-24 the
+composer refused `"x..y"` and made the frame of an item named Default the default frame in silence.
 
 #### Case selector label
 

@@ -13083,6 +13083,17 @@ class Composer:
         items.append("".join(cur).strip())
         return [x for x in items if x]
 
+    @staticmethod
+    def _case_item(x):
+        """One selector item as its ends, without their quotes: ("A",) for a value, ("A", "C") for a
+        range; "Default" for the default frame. The dots of a range and the word Default stand OUTSIDE
+        the quotes: an enum item `x..y` was read as a range and refused, and the frame of an item
+        named `Default` became the default frame in silence (2026-12-24)."""
+        if x == "Default":
+            return x
+        m = re.fullmatch(r'("[^"]*"|[^"]*?)[.][.]("[^"]*"|[^"]*)', x)
+        return tuple(e.replace('"', "") for e in (m.groups() if m else (x,)))
+
     def add_case_n(self, el):
         """A Case Structure on an integer, an enum, a string or an error cluster, with any
         number of frames. Measured on AIXML-generated VIs: every frame is a diagram whose sRN
@@ -13172,7 +13183,8 @@ class Composer:
 
     @staticmethod
     def _enum_case_item(el, tree, item):
-        """A NUMERIC case item on an enum wire, `2`, `1..2` or `1..`, spelled with the enum's labels."""
+        """A NUMERIC case item on an enum wire, `2`, `1..2` or `1..`, as the enum's labels, one per end
+        (the form `_case_item` answers)."""
         labels = [e.text or "" for e in tree.findall("EnumLabel")]
 
         def label(x):
@@ -13184,7 +13196,7 @@ class Composer:
                                   "%s has no item - LabVIEW aborts on it" % (
                                       el.get("uid"), len(labels), ", ".join("%d %s" % x for x in enumerate(labels)), item))
             return labels[k]
-        return "..".join(label(x) for x in item.split("..", 1))
+        return tuple(label(x) for x in item.split("..", 1))
 
     @staticmethod
     def _merged_spans(own):
@@ -13250,7 +13262,7 @@ class Composer:
                     # NI's export QUOTES an enum case's items ("Off", "Auto".."Manual") - the
                     # wire, not the quotes, says it is an enum (11 NI VIs refused as a string case)
                     kind = "enum"
-                    items = [[x.replace('"', "") for x in its] for its in items]
+                    items = [[self._case_item(x) for x in its] for its in items]
                 elif is_enum(it):
                     # NUMBERS on an enum wire - `Disabled` of a Property Node is one, though it reads as
                     # a uint8: they are item INDEXES. A value past the last item, or an open end written
@@ -13261,10 +13273,7 @@ class Composer:
                 if kind == "string":
                     if it.get("Type") != "String":
                         raise Unsupported("Case Structure %s: string selectors on a %s wire" % (el.get("uid"), it.get("Type")))
-                    # a RANGE has its two dots outside the quotes ("a".."c", ..'"c"'); "a..c" and
-                    # ".." are one string each, and were refused as ranges until 2026-12-24
-                    ranged = re.compile(r'(".*")?\.\.(".*")?$').match
-                    strs = sorted({x[1:-1] for its in items for x in its if x.startswith('"') and not ranged(x)},
+                    strs = sorted({x[1:-1] for its in items for x in its if x.startswith('"') and len(self._case_item(x)) == 1},
                                   key=lvheap.value_bytes)
                     strings = strs
                     value = lambda x: strs.index(x[1:-1])
@@ -13297,7 +13306,7 @@ class Composer:
                        "UnitUInt32": "NumUInt32"}.get(it.get("Type"), it.get("Type"))
                 if num in INT_RANGE:
                     lo, hi = INT_RANGE[num]
-                if kind == "enum":
+                if is_enum(it):
                     # an ENUM's open end is its LAST ITEM, not the type's maximum: NI's Interpolation
                     # Solver.vi, `"Rational"..` on a 4-item uint16 enum is (3, 3, 1, 3), IIR Filter
                     # Design.vi's `"Bessel"..` on 5 items (4, 4, 1, 3) - both crashed composed with 65535
@@ -13311,16 +13320,17 @@ class Composer:
                                 raise Unsupported("Case Structure %s: two frames are Default" % el.get("uid"))
                             default = i
                             continue
-                        if ".." in x and kind != "string":
-                            a, b = x.split("..", 1)
+                        ends = x if isinstance(x, tuple) else self._case_item(x)
+                        if len(ends) == 2 and kind != "string":
+                            a, b = ends
                             s, st_t = (value(a), 1) if a else (lo, 3)
                             e, et_t = (value(b), 1) if b else (hi, 3)
                             if s > e and st_t == et_t == 1:
                                 s, e = e, s         # `6..4` is 4..6, as LabVIEW takes it
-                        elif kind == "string" and ranged(x):
+                        elif len(ends) == 2:
                             raise Unsupported("Case Structure %s: string ranges are not composable yet" % el.get("uid"))
                         else:
-                            s = e = value(x)
+                            s = e = value(ends[0] if kind == "enum" else x)
                             st_t = et_t = 0
                         if kind != "string" and not lo <= s <= e <= hi:
                             raise Unsupported("Case Structure %s: the frame for %s is outside the selector's type %s, "
@@ -13438,11 +13448,7 @@ class Composer:
         out = []
         for x in its:
             if kind == "enum" and x != "Default":
-                if ".." in x:
-                    a, b = x.split("..", 1)
-                    x = ('"%s"' % a if a else "") + ".." + ('"%s"' % b if b else "")
-                else:
-                    x = '"%s"' % x
+                x = "..".join('"%s"' % e if e else "" for e in x)
             elif kind == "error" and x == "Error":
                 x = "Error .."
             out.append(x)
