@@ -13845,6 +13845,22 @@ class Composer:
             rf = right.find("objFlags")
             rf.text = str(int(rf.text or 0) | 0x8000)
             self.ends[(el.get("uid"), "dynout")] = (right.get("uid"), self.diag_of(el))
+        for f, d in zip(frames_el, node.find("diagramList")):
+            given = getattr(self, "dyn_frame_given", {}).get(f.get("uid"))
+            if not given:
+                continue
+            inner = {t.find("dco").get("uid"): t for n in d.find("nodeList") if n.get("class") == "sRN"
+                     for t in n.find("termList") if t.find("dco") is not None}
+            for t in dyn:
+                mine = inner.get(t.find("dco").get("uid"))
+                if mine is None:
+                    raise Unsupported("Event Structure %s: frame %s has no dynamic event terminals of its own"
+                                      % (el.get("uid"), f.get("uid")))
+                takes = t is not left[0]
+                if given[takes]:
+                    if takes:
+                        _set_obj_flags(mine, 0x8000, 0x8000)
+                    self.ends[(f.get("uid"), "dynset" if takes else "dynget")] = (mine.get("uid"), self.diagrams[f.get("uid")])
 
     def add_event_reg(self, el):
         """Register For Events (eventRegNode): built like a property node - four fixed hGrowCItem
@@ -16071,7 +16087,9 @@ class Composer:
         if el.tag == "Condition":
             return [], [(n, (el.get("_loop"), "stop")) for _, n in pairs(el.get("inputs")) if n]
         if el.tag == "CaseFrame":
-            return ([(el.get("selectout"), (uid, "selectout"))] if el.get("selectout") else []), []
+            get, put = getattr(self, "dyn_frame_given", {}).get(uid, ("", ""))
+            return (([(el.get("selectout"), (uid, "selectout"))] if el.get("selectout") else [])
+                    + ([(get, (uid, "dynget"))] if get else []), [(put, (uid, "dynset"))] if put else [])
         if el.tag == "Structure" and el.get("_name") == "Event Structure":
             net = getattr(self, "dyn_reg", {}).get(uid)
             out = getattr(self, "dyn_out_given", {}).get(uid) if net else None
@@ -16964,6 +16982,17 @@ class Composer:
         for mc in re.finditer(r'<[?]lvmcp\s+dynout\s+uid="([^"]*)"\s+net="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.dyn_out_given[mc.group(1)] = html.unescape(mc.group(2))
         self._fold_unread_registration_tunnels(vi)
+        # a frame's own pair of dynamic event terminals (the reader's `dynframe`): its frame's uid -> the net
+        # its left one drives, the net its right one takes
+        self.dyn_frame_given = {
+            mc.group(1): (html.unescape(mc.group(2)), html.unescape(mc.group(3)))
+            for mc in re.finditer(r'<[?]lvmcp\s+dynframe\s+uid="([^"]*)"\s+in="([^"]*)"\s+out="([^"]*)"\s*[?]>',
+                                  tail[1] if len(tail) == 2 else "")}
+        for f in vi.iter("CaseFrame"):
+            net = self.dyn_frame_given.get(f.get("uid"), ("", ""))[0]
+            reg = self.dyn_given.get(f.get("uid_parent"))
+            if net and reg:
+                self.dyn_out_alias[net] = reg      # typed as the registration going into the structure
         for mc in re.finditer(r'<\?lvmcp\s+scripttypes\s+uid="([^"]*)"\s+types="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
             self.script_types[mc.group(1)] = [(unescape(k), v) for k, _, v in
                                               (x.partition(":") for x in split_top(html.unescape(mc.group(2)).replace("|", ",")))]

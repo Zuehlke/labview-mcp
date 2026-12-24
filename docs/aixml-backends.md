@@ -5026,6 +5026,13 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
 - **An unwired input that LabVIEW saved with terminal flag 0x4000** (`error in` of a Destroy User Event) was read as an
   OUTPUT. A terminal of such a flag that nothing drives is an input now.
 
+## A registration made again in an event frame (2026-12-24)
+
+- **A registration made again inside an event frame** lost both its wires, and the copy was refused ("the registration
+  refnum wired in is not typed"): each frame has its own pair of dynamic event terminals, which NI's AIXML cannot name.
+  The reader writes `<?lvmcp dynframe uid="<frame>" in="<net>" out="<net>"?>` after `</VI>`: `in` is what the left one
+  gives inside the frame, `out` what the right one takes. All seven DQMH API testers do it.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

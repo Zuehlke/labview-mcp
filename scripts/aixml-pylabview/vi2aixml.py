@@ -1575,6 +1575,7 @@ class Reader:
         self.out = ET.Element("VI")
         self.term_owner = _Owners()    # heap term uid -> (aixml element, terminal name, is_sink)
         self.soft_inputs = set()       # the SOFT_SINK terminals that are inputs by their DCO
+        self.dyn_frame_terms, self.dyn_frame_nets = {}, {}
         self.notes = []
         # the libraries the VI itself belongs to (LIBN), outermost first: a link record saved
         # RELATIVE to them (LinkSaveFlag 2) names its target without them
@@ -3699,9 +3700,13 @@ class Reader:
                     # off the structure again, as LabVIEW code passes it on (2026-12-13)
                     self.dyn_out_terms = getattr(self, "dyn_out_terms", {})
                     self.dyn_out_terms[term.get("uid")] = el
-                for ts in frame_srn_terms:
+                for i, ts in enumerate(frame_srn_terms):
                     for t in ts.get(d.get("uid"), []):
                         self.term_owner[t.get("uid")] = IGNORED
+                        # inside a frame the left one gives the registration and the right one takes the
+                        # next, which NI's export drops too (`dynframe` after </VI>, 2026-12-24)
+                        self.dyn_frame_terms[t.get("uid")] = (
+                            frame_els[i], "out" if int(d.findtext("objFlags") or 0) & 1 else "in")
                 continue
             if dc == "eventTimeOut":
                 # the TIMEOUT input. NI's export carries no attribute for it (154 of 154 Event
@@ -5140,6 +5145,13 @@ class Reader:
             if any(e is None for e in ends):
                 self.notes.append("signal %s touches an unread terminal" % sig.get("uid"))
                 continue
+            dyn_ends = [self.dyn_frame_terms[t.get("uid")] for t in sig.find("termList")
+                        if t.get("uid") in self.dyn_frame_terms]
+            if dyn_ends and not ends:
+                # the registration passed straight through a frame: both ends are the structure's own
+                for fr, side in dyn_ends:
+                    self.dyn_frame_nets.setdefault(fr.get("uid"), {})[side] = "%s.dynframe" % fr.get("uid")
+                continue
             srcs = [e for e in ends if not e[2]]
             if len(srcs) > 1:
                 # inputs flagged SOFT_SINK instead of SINK: the one end without it is the source
@@ -5190,6 +5202,9 @@ class Reader:
                 self._add(src_el, "outputs", src_term, net)
             for tu in sig.find("termList"):
                 self.term_net[tu.get("uid")] = net
+                if tu.get("uid") in self.dyn_frame_terms:
+                    fr, side = self.dyn_frame_terms[tu.get("uid")]
+                    self.dyn_frame_nets.setdefault(fr.get("uid"), {})[side] = net
                 st = getattr(self, "dyn_terms", {}).get(tu.get("uid"))
                 if st is not None:
                     self.dyn_nets = getattr(self, "dyn_nets", {})
@@ -5237,6 +5252,9 @@ class Reader:
                     self._add(el, "inputs", term, net)
             for tu in sig.find("termList"):
                 self.term_net[tu.get("uid")] = net
+                if tu.get("uid") in self.dyn_frame_terms:
+                    fr, side = self.dyn_frame_terms[tu.get("uid")]
+                    self.dyn_frame_nets.setdefault(fr.get("uid"), {})[side] = net
                 st = getattr(self, "dyn_out_terms", {}).get(tu.get("uid"))
                 if st is not None:
                     self.dyn_out_nets = getattr(self, "dyn_out_nets", {})
@@ -5517,6 +5535,11 @@ def main(argv):
         # the net the RIGHT dynamic event terminal drives - sourceless in AIXML, named after its
         # first consumer; the composer makes that terminal its source again
         text += '\n<?lvmcp dynout uid="%s" net="%s"?>' % (uid, html.escape(net, quote=True))
+    for uid, nets in sorted(reader.dyn_frame_nets.items()):
+        # the two dynamic event terminals INSIDE a frame: the registration it reads, and the one it hands
+        # on - a re-registration, as in every DQMH API tester
+        text += '\n<?lvmcp dynframe uid="%s" in="%s" out="%s"?>' % (
+            uid, *(html.escape(nets.get(k, ""), quote=True) for k in ("in", "out")))
     for el, types in getattr(reader, "script_types", []):
         # a script node's OUTPUT types, which its code does not declare
         if el.get("uid"):

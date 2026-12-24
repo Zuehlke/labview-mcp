@@ -80,6 +80,11 @@ internal static class AixmlShorthand
     private static readonly System.Text.RegularExpressions.Regex Trailer =
         new(@"^(dynreg|dynout)\s+uid=""[^""]*""\s+net=""([^""]*)""", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    /// <summary>...and <c>dynframe</c>, a frame's own pair of dynamic event terminals: <c>in</c> DRIVES a
+    /// net inside the frame, <c>out</c> READS one.</summary>
+    private static readonly System.Text.RegularExpressions.Regex FrameTrailer =
+        new(@"^dynframe\s+uid=""[^""]*""\s+in=""([^""]*)""\s+out=""([^""]*)""", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     internal static Result Expand(string xml)
     {
         var unchanged = new Result(xml, 0, 0, []);
@@ -125,6 +130,11 @@ internal static class AixmlShorthand
         foreach (var instruction in document.Nodes().OfType<XProcessingInstruction>())
             if (instruction.Target == "lvmcp" && Trailer.Match(instruction.Data) is { Success: true } m)
                 (m.Groups[1].Value == "dynout" ? (ICollection<string>)declared : trailerReads).Add(m.Groups[2].Value);
+            else if (instruction.Target == "lvmcp" && FrameTrailer.Match(instruction.Data) is { Success: true } f)
+            {
+                declared.Add(f.Groups[1].Value);
+                trailerReads.Add(f.Groups[2].Value);
+            }
 
         var derived = new Dictionary<XElement, List<(string Term, string Net)>>();
         var notDerived = new List<string>();
