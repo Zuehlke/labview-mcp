@@ -5263,6 +5263,10 @@ A control, indicator or constant whose cluster holds objects of DIFFERENT classe
 to the other one's class: the link names a panel object, and the objects were taken in z-order, which
 runs newest first, not in the cluster's (`ddoList`). The VI loaded with `Wire: Class conflict` on the
 Unbundle behind it. Found by a class whose private data holds two objects.
+## The parts of a complex waveform (2026-12-24)
+
+- **Complex To Re/Im and To Polar of a waveform** answer waveforms of doubles; typing them from their input as a plain
+  number stopped the composer with `KeyError: 'MeasureData'`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

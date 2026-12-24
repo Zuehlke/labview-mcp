@@ -2550,6 +2550,15 @@ def comparison_type(types):
     return out
 
 
+def _real_waveform(t):
+    """What Complex To Re/Im and To Polar answer on a waveform: a real one of double, as in NI's
+    Extract Multiple Tone Information example (2026-12-25)."""
+    t = unlabel(t)
+    if t.get("Flavor") == "Complex128Waveform":
+        t.set("Flavor", "Float64Waveform")
+    return t
+
+
 def measure_type(name, types):
     """Arithmetic on a time stamp or a waveform, alone or in an array: a waveform stays a waveform,
     a time stamp stays one, and time stamp minus time stamp is the double between them (measured
@@ -2656,7 +2665,7 @@ def result_type(name, types, aggregate=False, terminal=None):
         return None if t is None else map_leaves(t, lambda x: type_tree(SPELLED[COMPLEX_OF[
             "NumFloat64" if x.get("Type") in INT_RANGE else REAL_PART.get(x.get("Type"), x.get("Type"))]]))
     if name in FROM_COMPLEX:
-        return map_leaves(types[0], lambda x: type_tree(SPELLED[
+        return map_leaves(types[0], lambda x: _real_waveform(x) if x.get("Type") == "MeasureData" else type_tree(SPELLED[
             "NumFloat64" if x.get("Type") in INT_RANGE else REAL_PART.get(x.get("Type"), x.get("Type"))]))
     if name == "Split Number":
         half = {16: "uint8", 32: "uint16", 64: "uint32"}
