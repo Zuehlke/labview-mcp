@@ -167,6 +167,15 @@ now run first, each group in the order given; `results` keeps the order asked fo
 names the entries that moved. Nothing depended on the old order: generating a VI does not load it,
 so a later entry could never call an earlier one without an open in between anyway.
 
+### The execution state is that of the file you get (2026-12-24)
+
+LabVIEW's verdict used to be read once, right after composing, and pane, panel, diagram and icon steps
+wrote the file after it. A VI with a map typedef was answered `ok: true`, `executable: true`, and the
+layout's rebuild had left a file LabVIEW refused with load error code 1 (issue #293). Where a later step
+changed the file (its SHA-256 differs from the composed one), the state is now read again: step
+`finalState`, whose verdict replaces the first. A VI broken on the way answers `ok: false`,
+`failedAtStep: finalState`. A batch entry deferred to the batch's end was always read last.
+
 ## `pylv_apply`
 
 ```

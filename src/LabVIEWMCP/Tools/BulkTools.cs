@@ -217,10 +217,12 @@ internal sealed class BulkTools
             if (composerIcon is { } written && Parsed(answer) is JsonObject done && IconWanted(done)
                 && DefaultIcon.ComposedStep(ComposerReport(done), viPath, written.Lines,
                                             kept: written.Lines is null) is { } composedStep)
-                return DefaultIcon.AppendTo(answer, composedStep);
-            return await WithIconAsync(answer, viPath, icon,
-                                       (measureDiagram || keptIcon is not null) && !openVI && KeptForOlderLabView(viPath) is null,
-                                       timeoutSeconds, ct, keptIcon);
+                answer = DefaultIcon.AppendTo(answer, composedStep);
+            else
+                answer = await WithIconAsync(answer, viPath, icon,
+                                             (measureDiagram || keptIcon is not null) && !openVI && KeptForOlderLabView(viPath) is null,
+                                             timeoutSeconds, ct, keptIcon);
+            return await WithFinalStateAsync(answer, viPath, timeoutSeconds, ct);
         }
         finally
         {
@@ -246,6 +248,60 @@ internal sealed class BulkTools
                 is { } drawn ? (drawn.Png, drawn.Lines, folder) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The convert step's note of the file it left, for <see cref="WithFinalStateAsync"/>; never answered.</summary>
+    private const string ComposedHash = "composedSha256";
+
+    private static string? FileHash(string path)
+    {
+        try { return File.Exists(path) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// THE STATE OF THE FILE THAT IS DELIVERED. The convert step reads LabVIEW's verdict on the VI as
+    /// COMPOSED, and pane repair, panel, diagram, strip and icon may write the file after it: a VI with
+    /// a map typedef was answered `ok` and `executable: true` while the layout's rebuild had left a file
+    /// LabVIEW refused with load error 1 (issue #293, 2026-12-24). So where a later step changed the
+    /// file and the first read said it runs, it is read again, and that verdict replaces the first.
+    /// Nothing is read again for an unchanged file, a VI already known broken, or a batch's deferred
+    /// entry (<see cref="CompleteDeferredAsync"/> reads it last anyway).
+    /// </summary>
+    internal static async Task<string> WithFinalStateAsync(string answer, string viPath, int timeoutSeconds,
+                                                           CancellationToken ct)
+    {
+        if (Parsed(answer) is not JsonObject o
+            || (o["steps"] as JsonArray)?.OfType<JsonObject>().LastOrDefault(s => StepName(s) == "convert") is not { } step
+            || step[ComposedHash]?.GetValue<string>() is not { } composedAs)
+            return answer;
+        step.Remove(ComposedHash);
+        if (step["answer"] is not JsonObject convert || !IsTrue(convert["executable"]) || FileHash(viPath) == composedAs)
+            return o.ToJsonString(Indented);
+
+        var watch = Stopwatch.StartNew();
+        var read = await AixmlTools.ReadExecutabilityAsync(viPath, timeoutSeconds, ct);
+        var facts = read.Facts(asked: true).ToList();
+        foreach (var (key, value) in facts) convert[key] = value?.DeepClone();
+        var final = new JsonObject { ["step"] = "finalState", ["ok"] = !read.Broken && !read.Unopenable };
+        foreach (var (key, value) in facts.Where(f => f.Item1 != "ok" && f.Item2 is not null)) final[key] = value?.DeepClone();
+        final["elapsedMs"] = watch.ElapsedMilliseconds;
+        (o["steps"] as JsonArray)!.Add(final);
+        var note = o["note"]?.GetValue<string>() ?? "";
+        if (read.Broken || read.Unopenable)
+        {
+            o["ok"] = false;
+            o["failedAtStep"] = "finalState";
+            o["note"] = "THE VI WAS EXECUTABLE AS COMPOSED and is not any more: a later step that wrote the file " +
+                        "(pane, panel, diagram or icon - read `steps`) broke it. " +
+                        (read.Unopenable ? UnopenableNote(read.OpenError) : BrokenNote(convert)) +
+                        " cleanUpDiagram: false and cleanUpPanel: false leave the VI as composed. " + note;
+        }
+        else if (read.ExecNote is { } unmeasured)
+            o["note"] = note + " Its state was NOT read again after the last step wrote the file - " + unmeasured;
+        if (o["totalElapsedMs"] is JsonValue before && before.TryGetValue<long>(out var ms))
+            o["totalElapsedMs"] = ms + watch.ElapsedMilliseconds;
+        return o.ToJsonString(Indented);
     }
 
     /// <summary>The composer's report lines out of a generate answer's convert step.</summary>
@@ -793,7 +849,9 @@ internal sealed class BulkTools
                                                             checkExecutable: true, ct: ct);
             }
             finally { AixmlComposer.DefaultPane.Value = paneBefore; }
-            steps.Add(Step("convert", convert));
+            var convertStep = Step("convert", convert);
+            if (FileHash(viPath) is { } composedAs) convertStep[ComposedHash] = composedAs;
+            steps.Add(convertStep);
             // A WRITTEN but BROKEN VI answers ok:false too, which Failed() reads as a failure, so
             // this is decided first: until 2026-10-14 such a VI was reported as "the composer
             // failed and wrote nothing: No Error" beside a file on disk and its Error List lines.
