@@ -120,7 +120,7 @@ internal static class ResumableCall
                 return Refusal(Describe(otherFamily.Label ?? otherFamily.Key[(family.Length + 1)..]),
                     DateTimeOffset.Now - otherFamily.Started, otherFamily.Pid);
 
-            var (entry, collected, lost) = await JobStore.FromOtherProcessAsync(fullKey, budget, ct, NewestLabviewStart());
+            var (entry, collected, lost) = await JobStore.FromOtherProcessAsync(fullKey, budget, ct, LabviewStart());
             if (lost)
                 return JobStore.Lost(entry!, entry!.Label ?? family);   // never run again in silence (issue #276)
             if (collected is not null)
@@ -169,7 +169,7 @@ internal static class ResumableCall
         // client was stopped failed when LabVIEW was killed, and the same call on the fresh
         // LabVIEW minutes later was handed that "no port serving lvai.LVAI" as its answer
         if (!Jobs.TryGetValue(fullKey, out var existing)) return null;
-        return IsStale(existing, DateTimeOffset.Now, NewestLabviewStart()) ? null : existing;
+        return IsStale(existing, DateTimeOffset.Now, LabviewStart()) ? null : existing;
     }
 
     private static string AnswerOf(Task<string> work) =>
@@ -310,6 +310,10 @@ internal static class ResumableCall
         Jobs.Values.Where(j => !j.Work.IsCompleted).Select(Task (j) => j.Work).ToArray();
 
     /// <summary>For tests: forget every job.</summary>
+    /// <summary>When the newest LabVIEW started; a test poses its own, or a LabVIEW started on the machine
+    /// a minute ago makes a stored job stale and fails it.</summary>
+    internal static Func<DateTimeOffset?> LabviewStart { get; set; } = NewestLabviewStart;
+
     internal static void Reset()
     {
         foreach (var key in Jobs.Keys) JobStore.Remove(key);
