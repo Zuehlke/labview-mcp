@@ -5394,6 +5394,9 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **A ring CONSTANT lost its item names and became a plain number**, value kept, nothing said: 36 of 1607 examples,
   and every ring constant in a newly written document. The parts were there and never asked for. A type without a
   ring part (`int8`, 64 bit, floating point) still comes out a number, and the composer's report says so now.
+- **A reference to a listbox was typed as a numeric's** (`{LV.Digital}` in the next export, with `Item Names` on it).
+  LabVIEW repaired it on load - the VI ran before the fix too - so this only corrects the file and its export. The
+  multicolumn listbox's class id comes from the class table; its data type is assumed, not measured.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

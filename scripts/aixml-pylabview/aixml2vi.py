@@ -1910,6 +1910,10 @@ FPCLASS_REF = {"stdSlide": ("0x0015", True), "stdKnob": ("0x0020", True),
                "treeControl": ("0x0042", False), "htmlControl": ("0x008B", False)}
 FPCLASS_PLAIN_DATA = tuple(FPCLASS_REF)
 
+# a LISTBOX's strictly typed reference holds its int32 (an NI example, an event's CtlRef);
+# without its class here it was a Digital's, and `Item Names` a property of a numeric (2026-12-24)
+LISTBOX_REF = {"listbox": ("0x000C", True), "mcListbox": ("0x002E", True)}  # mcListbox: the int32 is assumed, not measured
+
 GRAPH_STYLE_CLASS = {"graph21703": "0x0018",    # Waveform Graph
                      "graph21717": "0x0017",    # Waveform Chart
                      "graph21716": "0x0053",    # XY Graph
@@ -1926,6 +1930,8 @@ def control_ref_type(ctl_tree, label=None, style=None):
         flags, inner = GRAPH_STYLE_CLASS[style], True
     elif (style or "").startswith("fpclass:") and style[8:] in FPCLASS_REF:
         flags, inner = FPCLASS_REF[style[8:]]
+    elif (style or "").startswith("fpclass:") and style[8:] in LISTBOX_REF:
+        flags, inner = LISTBOX_REF[style[8:]]
     elif style == "Combo Box":
         # a combo box's reference: ComboBox 0x001D, untyped - NI's Pulse Generation (178x Smart
         # Camera).vi writes its Strings [] through exactly this (parts/refnum-classes.tsv agrees)
@@ -5636,6 +5642,8 @@ class Composer:
             self._xcontrol_instance(fpdco, xctl)
         elif force in ("listbox", "mcListbox"):
             self._listbox_strings(fpdco.find("ddo"), getattr(self, "listbox_strings", {}).get(el.get("uid")))
+            self.graph_styles = getattr(self, "graph_styles", {})
+            self.graph_styles[name] = "fpclass:" + force
         if _CLASS_CTX["names"]:
             # a control holding CLASSES gets their links in write_class_links: FPPI naming its
             # udClassDDO objects, DDPI naming the control (NI's Light Color Read.vi)
