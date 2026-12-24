@@ -1136,6 +1136,10 @@ spurious differences on every shift register.
   `selector="True"` and `selector="False"`** - capital first letter, as the shipped skeletons and
   `scripts/lvai_add_class_method.xml` write them. A lookup for `Case Structure` did not return this
   until 2026-10-02, and the third Web Browser acceptance build had to grep the skeletons for it.
+- NUMBERS on an ENUM wire are item indexes, and `1..` ends at the last item. **`Disabled` of a
+  Property Node is such a wire** although it reads as a uint8 (Enabled, Disabled, Disabled and Grayed
+  Out): a frame for `3` there is refused. Until 2026-12-24 it was written, and LabVIEW ABORTED on load
+  ("Fatal insanities", fpsane.cpp 560).
 - `selectout` optionally exposes the selector value inside the frame; `""` when unused. The net is
   named after the frame's **own** `uid` — `selectout="400.value"` on `uid="400"`, and a node inside
   reads `400.value`. That is how the offending value reaches an error message in a `Default` frame.

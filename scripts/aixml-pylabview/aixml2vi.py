@@ -13170,6 +13170,22 @@ class Composer:
         self.pending_cases.append((case, el, kind, items, donor_ranges, frames_el))
         self.report.append("Structure 'Case Structure' (%s, %d frames) <- %s" % (kind, len(frames_el), src))
 
+    @staticmethod
+    def _enum_case_item(el, tree, item):
+        """A NUMERIC case item on an enum wire, `2`, `1..2` or `1..`, spelled with the enum's labels."""
+        labels = [e.text or "" for e in tree.findall("EnumLabel")]
+
+        def label(x):
+            if x.strip() == "" and ".." in item:
+                return ""
+            k = int(x, 0)
+            if not 0 <= k < len(labels):
+                raise Unsupported("Case Structure %s: the selector wire is an ENUM of %d items (%s), so a frame for "
+                                  "%s has no item - LabVIEW aborts on it" % (
+                                      el.get("uid"), len(labels), ", ".join("%d %s" % x for x in enumerate(labels)), item))
+            return labels[k]
+        return "..".join(label(x) for x in item.split("..", 1))
+
     def finish_cases(self):
         """Selector type and value-to-frame ranges, once every wire is typed."""
         INT_MIN, INT_MAX = -2 ** 31, 2 ** 31 - 1
@@ -13221,6 +13237,13 @@ class Composer:
                     # wire, not the quotes, says it is an enum (11 NI VIs refused as a string case)
                     kind = "enum"
                     items = [[x.replace('"', "") for x in its] for its in items]
+                elif is_enum(it):
+                    # NUMBERS on an enum wire - `Disabled` of a Property Node is one, though it reads as
+                    # a uint8: they are item INDEXES. A value past the last item, or an open end written
+                    # as the type's 255, is a "Fatal insanity" that ends LabVIEW on load (DAbort
+                    # 0x1A7102DF, fpsane.cpp 560; semantic oracle seed 140145, 2026-12-24)
+                    kind = "enum"
+                    items = [[x if x == "Default" else self._enum_case_item(el, it, x) for x in its] for its in items]
                 if kind == "string":
                     if it.get("Type") != "String":
                         raise Unsupported("Case Structure %s: string selectors on a %s wire" % (el.get("uid"), it.get("Type")))
