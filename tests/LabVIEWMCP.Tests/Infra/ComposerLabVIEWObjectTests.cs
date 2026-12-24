@@ -89,4 +89,20 @@ public sealed class ComposerLabVIEWObjectTests
             Assert.NotEqual(0, int.Parse(obj.Element("objFlags")!.Value) & 0x200000);
         }
     }
+
+    [Fact]
+    public async Task An_array_constant_of_the_root_class_is_composed()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="Objects.">
+              <Constant type="array{ref{UDClassInst}}" value="[]" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Node _name="Array Size" uid="4203" uid_parent="root" inputs="array:4201.v" outputs="size(s):4203.s"/>
+              <Indicator _name="n" type="int32" value="0" uid="4202" uid_parent="root" inputs="value:4203.s"/>
+            </VI>
+            <?lvmcp classes uid="4201" names="LabVIEW Object"?>
+            """);
+        Assert.Equal("array{ref{UDClassInst}}", vi.Element("Constant")!.Attribute("type")!.Value);
+    }
 }

@@ -5240,6 +5240,8 @@ The reader's own export of an unedited NI example did not compose again, or lost
   value is five zero bytes. Its object also needs `objFlags` bit `0x200000`, on the panel as well: the front-panel
   case composed since the entry above, but LabVIEW loaded that VI BROKEN until the bit was set. Constant, control
   and indicator run now. A class that IS named but not found near the VI is now reported as that.
+- **An array or cluster constant holding `LabVIEW Object`** looked for a `LabVIEW Object.lvclass` and was refused; the
+  root class needs no link record there either.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

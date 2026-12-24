@@ -5870,6 +5870,9 @@ class Composer:
         2026-10-23."""
         objs = [e for e in term.iter() if e.get("class") == "udClassDDO"]
         for obj, qual in zip(objs, names):
+            if qual == "LabVIEW Object":        # built in: no link record, only its flag
+                set_flag(obj, ROOT_CLASS_FLAG)
+                continue
             parts = qual.split(":")
             if self.resolver is None:
                 self.resolver = resolve.Resolver()
