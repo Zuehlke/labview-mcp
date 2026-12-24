@@ -9312,6 +9312,23 @@ class Composer:
             if t is not None and typedef_inner(t).get("RefType") == "UDClassInst":
                 self.net_type[net] = own
 
+    def _refuse_polymorphic(self, el, target, callee):
+        """A POLYMORPHIC VI has no pane of its own; what is called is one of its instances. Without
+        `instance` the call was refused as having `no input 'X' on its pane (has: )`."""
+        kind = callee.main.find("LVSR/Section/Instrument")
+        if kind is None or kind.get("Type") != "Polymorph":
+            return
+        owner, names = target.rpartition(":")[0], []
+        for v in callee.main.iterfind("LIvi/Section/LVIN/VIVI"):
+            qual = [s.text or "" for s in v.iterfind("LinkSaveQualName/String")]
+            if len(qual) == 1 and owner:        # a member names its fellow members without the library
+                if "error" not in self.resolver.resolve("%s:%s" % (owner, qual[0]), self.search_dirs,
+                                                        getattr(self, "caller_file", None)):
+                    qual.insert(0, owner)
+            names.append(":".join(qual))
+        raise Unsupported("Call %s: %s is a polymorphic VI - say which instance to call with the attribute "
+                          "instance=\"...\" beside target=, one of: %s" % (el.get("uid"), target, ", ".join(names)))
+
     def add_call(self, el):
         """A subVI call, composed from the CALLEE'S OWN FILE - no LabVIEW, no gRPC.
 
@@ -9401,6 +9418,7 @@ class Composer:
                                                               NEWER_THAN_TARGET["malleable VI"], self.target_major))
         diag = self.diag_of(el)
         callee = lvheap.Bundle(_extract_callee(path))
+        self._refuse_polymorphic(el, target, callee)
         if not express:
             res = self._library_qualified(res, callee)
             res = self._class_in_library(res)

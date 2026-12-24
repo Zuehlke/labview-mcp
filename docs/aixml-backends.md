@@ -5131,6 +5131,11 @@ The reader's own export of an unedited NI example did not compose again until th
   Where the event cluster's own copy of an argument typedef is older than the VI's, the argument's `.ctl` says what is a
   typedef in it.
 
+## A Call of a polymorphic VI (2026-12-24)
+
+- **A `Call` of a polymorphic VI without `instance`** was refused as `has no input 'X' on its pane (has: )`. The refusal
+  names the attribute and lists the instances, spelled as `instance=` takes them.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
