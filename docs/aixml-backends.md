@@ -4977,6 +4977,14 @@ both `<uid>.value`. Where both are wired, the composer kept the later source and
 the count: NI's 3D Scatter Graph.vi divides `i` by `N`, and its edited copy divided `N` by `N` -
 executable, and wrong in silence. It was in 12 of the first 697 NI examples. The second net is `<uid>.value2` now, and the composer REFUSES a document in which two
 outputs name one net, which exports made before that day can still hold: export the VI again.
+## The configuration of an Express VI (2026-12-24)
+
+- **An Express VI lost its configuration, in silence.** It is a VI of its own inside the caller (block `VINS`, linked as
+  `Instance:<n>`); the copy called the template in `vi.lib` instead. Measured in LabVIEW 2026: NI's Scaling and Mapping
+  example gives 93.98 dB for 1 Pa, its copy gave 1. The reader now writes `<?lvmcp express uid= id= from=?>` - the hash of
+  the instance and the file that holds it - and the composer copies the instance out of that file, or refuses by name
+  where it is gone. A call WITHOUT the line is a new Express VI with the template's defaults. This also opened the
+  Simulate Signal examples, whose terminals exist only on the instance.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

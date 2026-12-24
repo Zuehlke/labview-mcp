@@ -1073,6 +1073,34 @@ def _extract_callee(path):
     return got
 
 
+def express_instance(digest, files):
+    """The EXPRESS VI instance with this id, as a file of its own: a section of the VINS block of the
+    first of `files` that has it. The file is cached by the id, the hash of its content, so a VI may
+    be written over the very file that held it."""
+    out = os.path.join(tempfile.gettempdir(), "LabVIEWMCP", "expressinst", digest + ".vi")
+    if os.path.isfile(out) and (_file_digest(out) or b"") and hashlib.sha1(open(out, "rb").read()).hexdigest()[:16] == digest:
+        return out
+    for f in files:
+        if not f or not os.path.isfile(f):
+            continue
+        try:
+            b = lvheap.Bundle(_extract_callee(f))
+        except (Unsupported, OSError, ET.ParseError):
+            continue
+        for sec in b.main.findall("VINS/Section"):
+            if sec.get("Format") != "bin" or not sec.get("File"):
+                continue
+            data = open(os.path.join(b.dir, sec.get("File")), "rb").read()
+            if hashlib.sha1(data).hexdigest()[:16] == digest:
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                part = "%s.%d" % (out, os.getpid())
+                with open(part, "wb") as g:
+                    g.write(data)
+                os.replace(part, out)
+                return out
+    return None
+
+
 def normalise_property_access(vi):
     """A Property Node field with no `read+`/`write+` prefix READS, as the AIXML reference says
     (and NI's converter takes it). Every site here partitions on "+", so a bare `Disabled` became
@@ -9021,6 +9049,17 @@ class Composer:
             self.resolver = resolve.Resolver()
         res = self.resolver.resolve(target, self.search_dirs, getattr(self, "caller_file", None))
         link = getattr(self, "call_links", {}).get(el.get("uid"))
+        express = getattr(self, "express_given", {}).get(el.get("uid"))
+        if express:
+            # an EXPRESS VI carries its configuration in an instance of its own, a VI inside the caller
+            inst = express_instance(express[0], [express[1], getattr(self, "caller_file", None)])
+            if inst is None:
+                raise Unsupported("Call %s: the configuration of Express VI %s is stored in %s, which is not there "
+                                  "any more or holds another one" % (el.get("uid"), target, express[1]))
+            names = self.express_names = getattr(self, "express_names", {})
+            nm = names.setdefault(inst, str(len(names)))
+            res, link = {"path": inst, "qual": ["Instance", nm], "path_ref": ("1", [nm]), "lib_ref": None,
+                         "kind": "express instance", "save_flag": "1"}, None
         if link and ":" not in target:
             # the file the ORIGINAL call linked, from the reader's <?lvmcp calllink?>: a bare name
             # resolves to the first namesake the installation has, and MGI's Set Combobox Value.vi
@@ -9066,8 +9105,9 @@ class Composer:
                                                               NEWER_THAN_TARGET["malleable VI"], self.target_major))
         diag = self.diag_of(el)
         callee = lvheap.Bundle(_extract_callee(path))
-        res = self._library_qualified(res, callee)
-        res = self._class_in_library(res)
+        if not express:
+            res = self._library_qualified(res, callee)
+            res = self._class_in_library(res)
         conp = int(callee.main.find("CONP/Section/TypeDesc").get("TypeID"))
         # dynamic dispatch is a PANE property: a terminal whose Flags carry 0x8000
         # (Infra/PaneDispatch.cs, measured against NI's IsStaticMethod) - the LVSR flag stays
@@ -11145,7 +11185,7 @@ class Composer:
         for path, link in self.links.items():
             cons = self.types.use(self.types.register(link["pane"]))
             for tag, holder in (("VIVI", lvin), ("IUVI", bdhp)):
-                rec = ET.SubElement(holder, tag, dict(attrs))
+                rec = ET.SubElement(holder, tag, dict(attrs, LinkSaveFlag=link.get("save_flag", "0")))
                 qual = ET.SubElement(rec, "LinkSaveQualName")
                 for q in link["qual"]:
                     ET.SubElement(qual, "String").text = q
@@ -16726,6 +16766,8 @@ class Composer:
         self.script_types = {}
         self.dyn_given = {}
         self.call_links = {}
+        self.express_given = {m.group(1): (m.group(2), html.unescape(m.group(3))) for m in re.finditer(
+            r'<[?]lvmcp\s+express\s+uid="([^"]*)"\s+id="([0-9a-f]{16})"\s+from="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else "")}
         self.xcontrol_given, self.fpclass_given = {}, {}
         for mc in re.finditer(r'<[?]lvmcp\s+xcontrol\s+uid="([^"]*)"\s+xctl="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.xcontrol_given[mc.group(1)] = html.unescape(mc.group(2))
@@ -17695,6 +17737,18 @@ class Composer:
         sl.set("IndexShift", str(INDEX_SHIFT))
         sl.set("Count", str(heap_count))
         m.find("MUID/Section").set("Value", str(max(self.used_uids)))
+        if getattr(self, "express_names", None):
+            # the first block, as in LabVIEW's own files: section 0 the names, each in 256 bytes, then
+            # one section per instance
+            blk = ET.Element("VINS")
+            m.insert(0, blk)
+            index = struct.pack(">I", len(self.express_names)) + b"".join(
+                (bytes([len(nm)]) + nm.encode("ascii")).ljust(256, b"\0") for nm in self.express_names.values())
+            for i, data in enumerate([index] + [open(p, "rb").read() for p in self.express_names]):
+                fn = "%s_VINS%d.bin" % (base, i)
+                with open(os.path.join(out_dir, fn), "wb") as f:
+                    f.write(data)
+                ET.SubElement(blk, "Section", {"Index": str(i), "Format": "bin", "File": fn})
         if getattr(self, "piccs", None):
             # the PICC block sits right before the front-panel heap, as in LabVIEW's own files
             blk = ET.Element("PICC")

@@ -14,6 +14,7 @@ between them. What it does not read yet is written as an XML comment naming the 
 so nothing is dropped in silence.
 """
 import copy
+import hashlib
 import html
 import json
 import math
@@ -1593,6 +1594,7 @@ class Reader:
             read_files_at_once(sorted({f for f in (self._checked_callee(p) for p in self.call_paths.values())
                                        if f and newer_than(f, vi_path) and _file_key(f) not in _CALLEE_PANES}),
                                callee_pane)
+        self.express_ids, self.express_calls = {}, {}
         self.instance_names = self._express_instances()
         self.prop_items = {}     # property node uid -> its items' code paths, in field order
         self.diags = []         # every diagram walked, for wiring
@@ -1748,6 +1750,7 @@ class Reader:
             if not f:
                 continue
             data = open(os.path.join(self.b.dir, f), "rb").read()
+            self.express_ids[nm] = hashlib.sha1(data).hexdigest()[:16]   # dropped again for a malleable one
             m = re.search(rb"Ex_Inst_[^\x00-\x1f]{1,120}?\.vi", data)
             if m:
                 out[nm] = lvheap.value_text(m.group(0))
@@ -1775,6 +1778,7 @@ class Reader:
             if found:
                 out[nm] = found
                 continue
+            del self.express_ids[nm]
             vim = self._malleable_source(data)
             if vim:
                 out[nm] = vim
@@ -3132,7 +3136,10 @@ class Reader:
             self.notes.append("call node %s: no link record names it" % node.get("uid"))
             target = "?"
         elif target.startswith("Instance:") and target[len("Instance:"):] in self.instance_names:
-            target = self.instance_names[target[len("Instance:"):]]    # an Express VI
+            inst = target[len("Instance:"):]
+            if inst in self.express_ids:
+                self.express_calls[node.get("uid")] = self.express_ids[inst]
+            target = self.instance_names[inst]    # an Express VI
         if recs.get("PUPV") and recs.get("IUVI"):
             # a polymorphic call: NI writes the polymorphic VI as target, the instance it
             # adapted to as instance, and adapt="true" - but ONLY where the instance is chosen
@@ -5449,6 +5456,11 @@ def main(argv):
         if lp and lp[1]:
             text += '\n<?lvmcp calllink uid="%s" tp="%d" path="%s"?>' % (
                 el.get("uid"), lp[0], html.escape("|".join(lp[1]), quote=True))
+    for uid, digest in getattr(reader, "express_calls", {}).items():
+        # an EXPRESS VI's CONFIGURATION is a VI of its own inside the caller (VINS), far too big for a
+        # document: named by the file that holds it and by its content. Without this the copy called
+        # the unconfigured template - a logarithmic scaling came back as "linear, times 1" (2026-12-24)
+        text += '\n<?lvmcp express uid="%s" id="%s" from="%s"?>' % (uid, digest, html.escape(os.path.abspath(reader.vi_path or ""), quote=True))
     if getattr(reader, "xcontrol_fp", None):
         # which XControl each xControl object is: the front panel's XCXI link names its objects
         xctl_of = {}
