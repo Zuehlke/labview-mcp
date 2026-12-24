@@ -1474,9 +1474,10 @@ def _xctl_apply(el):
 
 def class_ref_type(qual):
     """A class refnum as VCTP writes it - NI's Light Color Read.vi: Refnum UDClassInst,
-    Field0 0x0000, MultiItem 1, one Item per step of the qualified name."""
+    Field0 0x0000, MultiItem 1, one Item per step of the qualified name. The root class LabVIEW
+    Object has MultiItem 0 (NI's Rotating Tool.lvclass:Turn.vi)."""
     el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "UDClassInst", "Field0": "0x0000",
-                                 "MultiItem": "1", "Format": "inline"})
+                                 "MultiItem": "0" if qual == "LabVIEW Object" else "1", "Format": "inline"})
     for q in qual.split(":"):
         ET.SubElement(el, "Item", {"Text": q})
     return el
