@@ -8915,6 +8915,34 @@ class Composer:
         del el.attrib["dimensions"]
         return el
 
+    def _grow_scan_args(self, node, tl, by_key, count):
+        """Scan From String's arguments 2..count, each a copy of the template's first: the input
+        term carries the dco and lists both terminals, the output term refers to it. Each one row
+        lower, the node as much taller."""
+        first_in, first_out = by_key["default value 1"], by_key["output 1"]
+        dl = node.find("dcoList")
+        top, left, bottom, right = lvheap.parse_bounds(first_in.find("dco/termBounds").text)
+        pitch = bottom - top
+        after = first_out
+        for k in range(2, count + 1):
+            pair = ET.Element("pair")
+            pair.extend([copy.deepcopy(first_in), copy.deepcopy(first_out)])
+            lvheap.renumber(pair, self.alloc)
+            t_in, t_out = list(pair)
+            t_in.set("aixml", "default value %d" % k)
+            t_out.set("aixml", "output %d" % k)
+            dco = t_in.find("dco")
+            dco.find("termBounds").text = lvheap.fmt_bounds((top + (k - 1) * pitch, left, bottom + (k - 1) * pitch, right))
+            at = list(tl).index(after)
+            tl.insert(at + 1, t_in)
+            tl.insert(at + 2, t_out)
+            after = t_out
+            ET.SubElement(dl, "SL__arrayElement", {"uid": dco.get("uid")})
+            by_key["default value %d" % k], by_key["output %d" % k] = t_in, t_out
+        dl.set("elements", str(len(dl)))
+        b = lvheap.parse_bounds(node.find("bounds").text)
+        node.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[2] + (count - 1) * pitch, b[3]))
+
     def add_template_node(self, el):
         """A node rebuilt from a harvested template whose terminals carry their AIXML names.
         The template must have the element's terminals; a growable node (Merge Errors,
@@ -8947,6 +8975,15 @@ class Composer:
             if len(chunks) > 1:
                 later = {key for c in chunks[1:] for key, _ in c.values()}
                 want_in = [k for k in want_in if k not in later]
+        # Scan From String grows by ARGUMENTS: `default value k` and `output k` are one heap
+        # dco with two terminals, and the harvested template has one. The others are cloned
+        # from it below (a node with two or more outputs was refused until 2026-12-24)
+        args, match_out = 0, want_out
+        if name == "Scan From String":
+            later = {k for k in want_in + want_out if re.match(r"(default value|output) ([2-9]|\d\d+)$", k)}
+            args = max([int(k.rsplit(" ", 1)[1]) for k in later] or [1])
+            want_in = [k for k in want_in if k not in later]
+            match_out = [k for k in want_out if k not in later]
         best = None
         for key, t_in, t_out in self._templates(name):
             if dims_node and el.get("dimensions"):
@@ -8954,7 +8991,7 @@ class Composer:
                 # index (col)); NI's export says how many in `dimensions`
                 if sum(1 for k in t_in if "index" in k) != int(el.get("dimensions")):
                     continue
-            if not set(want_out) <= set(t_out):
+            if not set(match_out) <= set(t_out):
                 continue
             if set(want_in) <= set(t_in):
                 score = len(t_in) - len(want_in)
@@ -8984,6 +9021,8 @@ class Composer:
         by_key = {t.get("aixml"): t for t in tl if t.get("aixml")}
         if len(chunks) > 1:
             self._clone_replace_chunks(node, tl, by_key, chunks)
+        if args > 1:
+            self._grow_scan_args(node, tl, by_key, args)
         # the template's repeated inputs, per kind, before any is cloned or removed: their
         # stacking is re-laid below (_restack_growable)
         grown = {}
