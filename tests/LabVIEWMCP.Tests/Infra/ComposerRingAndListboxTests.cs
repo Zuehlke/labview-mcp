@@ -80,4 +80,23 @@ public sealed class ComposerRingAndListboxTests
             """);
         Assert.Contains(vi.Descendants("Node"), n => n.Attribute("fields")?.Value == "read+Edit Position");
     }
+
+    [Fact]
+    public async Task A_ring_with_sequential_values_gains_no_value_list()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="Sequential rings.">
+              <Control _name="r" type="uint16" uid="4201" uid_parent="root" items="Off,On" style="Ring" value="1" outputs="value:"/>
+              <Constant type="uint16" uid="4203" uid_parent="root" items="Off,On" style="Ring" value="1" outputs="value:4203.v"/>
+              <Indicator _name="o" type="uint16" value="0" uid="4202" uid_parent="root" inputs="value:4203.v"/>
+            </VI>
+            """);
+        foreach (var ring in new[] { vi.Element("Control")!, vi.Element("Constant")! })
+        {
+            Assert.Equal("Off,On", ring.Attribute("items")?.Value);
+            Assert.Null(ring.Attribute("values"));
+        }
+    }
 }

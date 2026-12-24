@@ -5040,9 +5040,14 @@ class Composer:
             ddo.insert(list(ddo).index(dis) if dis is not None else len(ddo), sparse)
         for x in list(sparse):
             sparse.remove(x)
-        for v in vals:
-            ET.SubElement(sparse, "SL__arrayElement").text = heap_int(v)
-        sparse.set("elements", str(len(vals)))
+        if values in (None, ""):
+            # SEQUENTIAL VALUES: LabVIEW writes no list at all (NI's examples), and one written out
+            # came back from every edit as a `values` the document never had (2026-12-24)
+            ddo.remove(sparse)
+        else:
+            for v in vals:
+                ET.SubElement(sparse, "SL__arrayElement").text = heap_int(v)
+            sparse.set("elements", str(len(vals)))
         # the limits are data of the RING'S type: an int16 ring kept the int32 part's
         # -2147483648 and pylabview refused the VI (`int too big to convert`,
         # niFpgaCommUtilsConvertDataTypeRingToEnum.vi, vi.lib sweep 2026-11-08) - clamped into

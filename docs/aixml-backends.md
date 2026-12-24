@@ -5399,6 +5399,8 @@ The reader's own export of an unedited NI example did not compose again, or lost
   multicolumn listbox's class id comes from the class table; its data type is assumed, not measured.
 - **A table's `Edit Position` was written as `Old Edit Position`**: the property catalogue gave both names the code
   of the old one. The code of the new one is NI's own (`104038449`, FFT and Power Spectrum Units.vi).
+- **A ring without `values` came back with one** (`[0,1,2]`): the composer wrote the sequential list out, where
+  LabVIEW writes none. Same values, but a change on every edit of such a VI.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
