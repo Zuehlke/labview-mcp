@@ -3162,7 +3162,9 @@ LabVIEW bound itself (Use Config.vi, Replace'd from Config.ctl and saved):
   labelled as the instance, Nested>}` + `Label "Config.ctl"`;
 - its record becomes a HOLDER, `ddo class="typeDef"`, typed the same way. Its parts are the old
   label (masterPart 8010), on the diagram a glyph cosm (partID 120), the BODY, and the old annex
-  (rsrcID 3403 on the panel, 3411 on the diagram);
+  (rsrcID 3403 on the panel, 3411 on the diagram). A string's or path's `annexDDOFlag` stays on the
+  body's annex only: until 2026-12-24 the holder's kept a copy, and LabVIEW logged `Insane Annex
+  {flags} (0x1000): owner=Type Definition` for each at every load (none of NI's own has it there);
 - the BODY is the old record. It gets partID 8010, the inner type WITHOUT its label, a blank label
   of its own, and `savedSize` = minus the holder's top-left. On the panel its parts sit below the
   holder's label. Since 2026-12-06 `savedSize` is written only where the body had one or is a

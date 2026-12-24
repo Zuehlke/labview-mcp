@@ -5527,6 +5527,10 @@ class Composer:
             if rs is None:
                 rs = ET.SubElement(annex, "rsrcID")
             rs.text = "3403" if fp else "3411"
+            # annexDDOFlag (LabVIEW's dragDropFlags, 2 on a string or path) is the BODY's alone: on
+            # the holder LabVIEW logged `Insane Annex {flags} (0x1000)` at every load (2026-12-24)
+            for x in annex.findall("annexDDOFlag"):
+                annex.remove(x)
         parts.set("elements", str(len(parts)))
         ddo.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(inner)
         # savedSize on a body that has one, or is a cluster: LabVIEW's Replace of a SCALAR
