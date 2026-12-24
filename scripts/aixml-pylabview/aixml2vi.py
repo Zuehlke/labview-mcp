@@ -16486,12 +16486,16 @@ class Composer:
             # name too it was found, and the wire in and the wire out met on the output: "Insane
             # Wire {sub}", a fatal abort of LabVIEW on load (2026-12-24)
             for i, ((e, key), u) in enumerate(zip([ends["src"]] + ends["sinks"], uids)):
-                if u in joined or (i and e.tag == "Node" and is_output.get(u)):
+                # only a name the document lists as an OUTPUT too: a Feedback Node's `next value` is an
+                # input that carries the output bit
+                onto_output = (i and e.tag == "Node" and is_output.get(u)
+                               and key[1] in {t for t, _ in pairs(e.get("outputs"))})
+                if u in joined or onto_output:
                     what = unescape(e.get("_name") or e.tag)
                     raise Unsupported("%s %r %s: %s - LabVIEW ends on loading it. Look the terminal names up with "
                                       "lvai_aixml_reference node=%s" % (
                                           e.tag, what, e.get("uid"),
-                                          "net %r is an input on %r, which is an output" % (net, key[1]) if i and is_output.get(u)
+                                          "net %r is an input on %r, which is an output" % (net, key[1]) if onto_output
                                           else "nets %r and %r meet on one terminal, %r" % (joined[u], net, key[1].split("\0")[0]), what))
                 joined[u] = net
             sig = ET.SubElement(diag.signals, "SL__arrayElement", {"class": "signal", "uid": str(self.alloc())})
