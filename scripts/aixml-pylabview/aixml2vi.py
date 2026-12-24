@@ -2599,10 +2599,16 @@ def array_type(element, dims=1):
 
 # Primitives whose result type follows from the WIRED inputs alone, so no donor has a say in it.
 SAME_AS_INPUTS = {"Add", "Subtract", "Multiply", "Increment", "Decrement", "Negate", "Absolute Value",
-                  "Square", "Quotient & Remainder", "Max & Min", "And", "Or", "Exclusive Or", "Not"}
+                  "Square", "Quotient & Remainder", "Max & Min", "And", "Or", "Exclusive Or", "Not",
+                  "Round To Nearest", "Round Toward -Infinity", "Round Toward +Infinity", "Sign"}
 BOOLEAN_LOGIC = {"And", "Or", "Exclusive Or", "Not"}
 FLOAT_OF_INPUTS = {"Divide", "Reciprocal", "Square Root", "Sine", "Cosine", "Exponential",
-                   "Natural Logarithm", "Logarithm Base 10", "Sine & Cosine"}    # integers answer a double
+                   "Natural Logarithm", "Logarithm Base 10", "Sine & Cosine",   # integers answer a double
+                   "Tangent", "Secant", "Cosecant", "Cotangent", "Inverse Sine", "Inverse Cosine",
+                   "Inverse Tangent", "Inverse Tangent (2 Input)", "Hyperbolic Sine", "Hyperbolic Cosine",
+                   "Hyperbolic Tangent", "Inverse Hyperbolic Sine", "Inverse Hyperbolic Cosine",
+                   "Inverse Hyperbolic Tangent", "Natural Logarithm (Arg +1)", "Exponential (Arg) -1",
+                   "Logarithm Base 2", "Logarithm Base X", "Power Of 2", "Power Of 10", "Power Of X", "Sinc"}
 TO_COMPLEX = {"Re/Im To Complex", "Polar To Complex"}
 FROM_COMPLEX = {"Complex To Re/Im", "Complex To Polar"}
 COMPARISONS = {"Equal?", "Not Equal?", "Greater?", "Less?", "Greater Or Equal?", "Less Or Equal?"}
@@ -2659,13 +2665,10 @@ def result_type(name, types, aggregate=False, terminal=None):
         return map_leaves(t, lambda x: type_tree(twice[INT_BITS[x.get("Type")]])
                           if INT_BITS.get(x.get("Type"), 0) in twice else None)
     if name in FLOAT_OF_INPUTS:
-        t = elementwise_type(types)
-        if t is None:
-            return None
-        leaf = elem_of(t) if t.get("Type") == "Array" else t
-        if leaf.get("Type") in INT_RANGE:
-            leaf = type_tree("double")
-        return array_type(leaf, len(t.findall("Dimension"))) if t.get("Type") == "Array" else unlabel(leaf)
+        # one input is taken element by element, through clusters too; two join first
+        t = types[0] if len(types) == 1 else elementwise_type(types)
+        return None if t is None else map_leaves(t, lambda x: type_tree("double") if x.get("Type") in INT_RANGE
+                                                 else unlabel(x) if x.get("Type") in NUM_RANK else None)
     if name in Composer.CONVERT_TO or name == "To Time Stamp":
         # element by element, through arrays and clusters; a time stamp converts to a number and back
         def leaf(x):

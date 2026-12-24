@@ -41,6 +41,10 @@ public sealed class ComposerNumericResultTypeTests
     [InlineData("Re/Im To Complex", "x:1.i,y:1.i", "x + iy", "complexdouble")]
     [InlineData("Complex To Polar", "r * e^(i*theta):1.z", "r", "single")]
     [InlineData("Absolute Value", "x:1.z", "abs(x)", "single")]
+    [InlineData("Tangent", "x:1.i", "tan(x)", "double")]
+    [InlineData("Tangent", "x:1.c", "tan(x)", "cluster{double,double}")]
+    [InlineData("Power Of X", "y:1.i,x:1.i", "x^y", "double")]
+    [InlineData("Round To Nearest", "number:1.d", "nearest integer value", "double")]
     public async Task A_result_carries_the_type_LabVIEW_gives_it(string node, string inputs, string output, string expected)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
