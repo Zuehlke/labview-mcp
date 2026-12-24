@@ -1505,7 +1505,7 @@ NODE_READERS = {"nMux": "nmux", "mux": "mux", "demux": "demux", "aIndx": "aindx"
                 "decimate": "decimate", "xNode": "xnode", "extFunc": "extfunc", "Class0183": "pythonnode",
                 "Class0193": "matlabnode", "mergeSignal": "mergesignals",
                 "sharedVariable": "sharedvariable", "constructorNode": "constructornode",
-                "eventRegCallback": "eventregcallback", "Class018B": "buildmap",
+                "eventRegCallback": "eventregcallback", "Class018B": "buildmap", "Class0189": "buildset",
                 "xDataNode": "xdatanode"}
 CA_OPS ={0: "Add", 1: "Multiply", 2: "AND", 3: "OR", 4: "XOR"}
 # a bDFixed constant's `cnst` code -> its AIXML FixedConst name (the composer's own table, reversed)
@@ -2641,6 +2641,15 @@ class Reader:
             else:
                 self.term_owner[t.get("uid")] = (el, "key" if k % 2 == 0 else "value", True)
                 k += 1
+        return el
+
+    def buildset(self, node, parent_uid):
+        """BUILD SET (Class0189): out `set`, one `element` per input (Remove Duplicates From 1D
+        Array.vim, 2026-12-24)."""
+        el = self._node_el(node, parent_uid, "Build Set")
+        for t in node.find("termList"):
+            out = self._is_out(t)
+            self.term_owner[t.get("uid")] = (el, "set" if out else "element", not out)
         return el
 
     def eventregcallback(self, node, parent_uid):

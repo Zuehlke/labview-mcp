@@ -5345,6 +5345,10 @@ Each document below was refused, or its wire carried a wrong type; composed with
 
 - **A queue of ARRAYS** handed its elements out of `Flush Queue`, `Release Queue` and `Get Queue Status` as an array of
   arrays, which LabVIEW does not have; they come in one-field clusters. Run in LabVIEW.
+## Build Set (2026-12-24)
+
+- **`Build Set`** had no part and the reader did not read it (`Class0189`). Its template comes from `vi.lib\Array\Remove
+  Duplicates From 1D Array.vim` and grows like Build Map. Run in LabVIEW with one to five elements of nine types.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

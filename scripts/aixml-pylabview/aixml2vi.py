@@ -2764,6 +2764,13 @@ def result_type(name, types, aggregate=False, terminal=None):
             set_label(t, label)
             m.append(t)
         return m
+    if name == "Build Set":
+        # as Build Map: the part's donor is a set of one type, and the wires settle it
+        if not types:
+            return None
+        s = ET.Element("TypeDesc", {"Type": "Set", "Format": "inline"})
+        s.append(unlabel(types[0] if len({type_sig(t) for t in types}) == 1 else elementwise_type(types) or types[0]))
+        return s
     if name == "Index & Bundle Cluster Array":
         arrays = [_as_array(typedef_inner(t)) for t in types]
         if any(a.get("Type") != "Array" or len(a.findall("Dimension")) != 1 for a in arrays):
@@ -9139,7 +9146,7 @@ class Composer:
     # 2026-12-10. Build Map on its three-pair template with the third pair unwired loaded BROKEN,
     # all three wired executable - the Concatenate Strings case below, so they grow and shrink too
     GROWABLE = {"Merge Errors", "Concatenate Strings", "Compound Arithmetic", "Format Into String",
-                "Build Map", "Build Cluster Array", "Merge Signals", "Index & Bundle Cluster Array",
+                "Build Map", "Build Set", "Build Cluster Array", "Merge Signals", "Index & Bundle Cluster Array",
                 "Initialize Array"}
     # inputs that grow in PAIRS (key, value, key, value): restacked one kind at a time they overlap
     PAIRED_GROWABLE = {"Build Map"}
