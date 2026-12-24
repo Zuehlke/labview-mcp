@@ -5401,6 +5401,14 @@ The reader's own export of an unedited NI example did not compose again, or lost
   of the old one. The code of the new one is NI's own (`104038449`, FFT and Power Spectrum Units.vi).
 - **A ring without `values` came back with one** (`[0,1,2]`): the composer wrote the sequential list out, where
   LabVIEW writes none. Same values, but a change on every edit of such a VI.
+## Graphs and charts of a type no part was cut for (fixed 2026-12-24)
+
+- **A graph or chart of a type no part was cut for** became a plain numeric, cluster or array: an `int32` chart, a
+  chart of two bundled doubles, an XY graph with `int32` X. 78 of 1607 examples - 66 lost the graph with only a line
+  in the composer's report, 12 were refused for a property node bound to it. The data type stands in a graph twice
+  and in a chart also in its history buffer (`histTD`); a clean part of the same kind is retyped in those places.
+  Ten types loaded and ran in LabVIEW, two charts through 2000 updates (the buffer holds 1024). A type the graph
+  cannot show (a string array) still comes out plain, as before.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

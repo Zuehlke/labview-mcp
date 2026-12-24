@@ -4575,6 +4575,75 @@ class Composer:
         h, w = lvheap.size_of(ddo)
         return (holder if tag is None else ddo), src, h, w
 
+    # One CLEAN part per graph kind and data shape, retyped by _graph_donor for the types without a part
+    GRAPH_DONORS = {
+        "stdGraph21703": {"cluster": "Cluster", "array": "Array.NumFloat64", "array2": "Array2.NumFloat64",
+                          "clusters": "Array.Cluster"},
+        "stdGraph21716": {"cluster": "Cluster", "clusters": "Array.Cluster"},
+        "stdGraph21717": {"scalar": "NumFloat64", "cluster": "NumFloat64", "array": "Array.NumFloat64",
+                          "array2": "Array2.NumFloat64", "clusters": "Array.Cluster",
+                          "dynamic": "Array.MeasureData.Float64Waveform"},
+        "stdGraph21720": {"array2": "Array2.NumFloat64"},
+    }
+
+    def _graph_donor(self, force, tree):
+        """The part a graph or chart of a type with NO part of its own is retyped from, or None. The data
+        type stands in a graph twice, on its terminal and on the stdGraph, and in a chart also as the
+        element of the history buffer (histTD); everything else in the object is the same whatever it shows -
+        read off NI's charts of int32, int16, single and clusters of doubles (2026-12-24). Until then an
+        int32 chart was composed as a plain number: 66 of 1289 NI examples lost a graph that way, and 12 more
+        were refused for a property node bound to one. Only shapes such a graph accepts are taken."""
+        donors = self.GRAPH_DONORS.get(force)
+        if donors is None or tree is None:
+            return None
+
+        def number(t):
+            k = t.get("Type") or ""
+            return (k.startswith("Num") and "Complex" not in k or k.startswith("UnitFloat")
+                    or lvheap.type_key(t) == "MeasureData.TimeStamp")
+
+        def points(t):
+            # a cluster this kind of graph can plot
+            if t.get("Type") != "Cluster":
+                return False
+            fs = fields(t)
+            if force == "stdGraph21717":
+                return bool(fs) and all(number(f) for f in fs)
+            leaves = [x for x in t.iter("TypeDesc") if x.get("Type") not in ("Cluster", "Array")]
+            return bool(leaves) and all(number(x) for x in leaves)
+        kind, t = None, tree.get("Type")
+        if number(tree):
+            kind = "scalar"
+        elif t == "Cluster" and points(tree):
+            arrays = [f.get("Type") == "Array" for f in fields(tree)]
+            if force == "stdGraph21717" or arrays == {"stdGraph21703": [False, False, True],
+                                                      "stdGraph21716": [True, True]}.get(force):
+                kind = "cluster"
+        elif t == "Array":
+            dims, elem = len(tree.findall("Dimension")), elem_of(tree)
+            if number(elem) and dims < 3:
+                kind = "array" if dims == 1 else "array2"
+            elif dims == 1 and points(elem):
+                kind = "clusters"
+        elif lvheap.type_key(tree) == "MeasureData.Dynamicdata":
+            kind = "dynamic"
+        if kind not in donors:
+            return None
+        key = "fpdco/%s/ind/%s" % (force, donors[kind])
+        return key if self.parts.get(key) is not None else None
+
+    def _graph_history_tid(self, donor, tree):
+        """A retyped chart's histTD: the donor's buffer around the new type's element. A dynamic data chart
+        keeps the donor's, an array of waveforms, as NI's own."""
+        hist = copy.deepcopy(donor)
+        if lvheap.type_key(tree) != "MeasureData.Dynamicdata":
+            elem = unlabel(elem_of(tree) if tree.get("Type") == "Array" else tree)
+            for a in [x for x in hist.iter("TypeDesc") if x.get("Type") == "Array"]:
+                for c in [c for c in a if c.tag == "TypeDesc"]:
+                    a.remove(c)
+                a.append(copy.deepcopy(elem))
+        return self.heap_tid(hist)
+
     def build_ddo(self, tree, is_ind, prefix="fpdco", tag="ddo", in_array=False, force_class=None):
         """One data object for `tree` (labelled: the label is the object's name), composed from
         parts. A cluster is a stdClust whose paneHierarchy holds one object per field (ddoList
@@ -4854,6 +4923,11 @@ class Composer:
             key = next((k for k in cands if k == "fpdco/xControl/%s/%s" % (want, tkey)), None) or \
                 next((k for k in cands if k.startswith("fpdco/xControl/%s/" % want)), None) or \
                 next(iter(cands), None)
+        # a type without a part of its own, or whose part was built around another cluster
+        graph = self._graph_donor(ddo_class, tree) if ddo_class.startswith("stdGraph") and (
+            key is None or type_sig(self.parts.get(key)[1][0]) != type_sig(tree)) else None
+        if graph is not None:
+            key = graph
         if key is None and ddo_class == "listbox":
             key = self._listbox_part(want, tkey)
         if key is None and tkey in ("Refnum.UsrDefndTag", "Refnum.UsrDefTagFlt") and lvheap.tag_refnum_class(tree):
@@ -4929,6 +5003,8 @@ class Composer:
             same = ET.tostring(plain(lvheap.strip_label(dt))) == own
             # an inner part keeps its donor type WITH its label (the waveform's t0, dt, Y)
             tids.append(self.heap_tid(tree) if same else self.heap_tid(plain(dt)))
+        if graph is not None and ddo.find("histTD") is not None:
+            tids[-1] = self._graph_history_tid(donor_types[-1], tree)
         lvheap.set_typeids(holder, tids or [self.heap_tid(tree) for _ in lvheap.typeid_elements(holder)])
         if tag is None:
             return holder, src, 0, 0
@@ -5565,7 +5641,8 @@ class Composer:
                 # showed only the charts hanging; with histTD carried all ten load clean
                 # (lvheap.TYPEID_TAGS). AIXML2VI_GRAPHS=0 composes the plain controls instead.
                 got = None
-            if got is None or type_sig(got[1][0]) != type_sig(tree):
+            if (got is None or type_sig(got[1][0]) != type_sig(tree)) and \
+                    (os.environ.get("AIXML2VI_GRAPHS") == "0" or self._graph_donor(force, tree) is None):
                 self.report.append("style %r of %r not composed (no %s part for this type) - shown as a plain %s"
                                    % (style, name, force, tree.get("Type")))
                 self._note_degraded(name, style, tree)
