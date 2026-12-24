@@ -66,5 +66,6 @@ public sealed class ComposerEnumCaseNumberTests
         var composed = await new AixmlTools().ConvertAixmlToViAsync(xml, tree.PathOf("probe.vi"), checkExecutable: false);
         Assert.NotEqual(0, Res.Int(composed, "errorCode"));
         Assert.Contains("ENUM of 3 items", Res.Str(composed, "errorMessage"));
+        Assert.Contains("outside the 3 items of the enum", Res.Str(composed, "errorMessage"));
     }
 }

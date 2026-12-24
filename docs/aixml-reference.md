@@ -2861,6 +2861,9 @@ Note the difference from an enum, which encodes its labels inside the *type*
 (`uint8{Label A,Label B}`, §5): a Ring keeps `type` plain and lists the labels separately,
 because its values need not be consecutive.
 
+A Case Structure frame for a value outside an enum's items ends LabVIEW on load (`Insane Case
+Structure`), so the composer refuses it by name. Measured 2026-12-24.
+
 A comma INSIDE an item is `\2C` (`items="0504 0001h \2C comma"`) - never replace it with another
 character. The composer keeps the item text and `values` as written, any character of the
 station's code page included (since 2026-11-19; `docs/aixml-backends.md`, "Text in the

@@ -13193,8 +13193,9 @@ class Composer:
             k = int(x, 0)
             if not 0 <= k < len(labels):
                 raise Unsupported("Case Structure %s: the selector wire is an ENUM of %d items (%s), so a frame for "
-                                  "%s has no item - LabVIEW aborts on it" % (
-                                      el.get("uid"), len(labels), ", ".join("%d %s" % x for x in enumerate(labels)), item))
+                                  "%s is outside the %d items of the enum - LabVIEW aborts on it" % (
+                                      el.get("uid"), len(labels), ", ".join("%d %s" % x for x in enumerate(labels)),
+                                      item, len(labels)))
             return labels[k]
         return tuple(label(x) for x in item.split("..", 1))
 
