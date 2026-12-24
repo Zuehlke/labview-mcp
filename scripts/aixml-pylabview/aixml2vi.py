@@ -8520,7 +8520,7 @@ class Composer:
     # 2026-12-10. Build Map on its three-pair template with the third pair unwired loaded BROKEN,
     # all three wired executable - the Concatenate Strings case below, so they grow and shrink too
     GROWABLE = {"Merge Errors", "Concatenate Strings", "Compound Arithmetic", "Format Into String",
-                "Build Map", "Build Cluster Array", "Merge Signals"}
+                "Build Map", "Build Cluster Array", "Merge Signals", "Index & Bundle Cluster Array"}
     # inputs that grow in PAIRS (key, value, key, value): restacked one kind at a time they overlap
     PAIRED_GROWABLE = {"Build Map"}
 

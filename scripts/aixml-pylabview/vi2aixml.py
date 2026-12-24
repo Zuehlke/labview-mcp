@@ -4368,6 +4368,11 @@ class Reader:
             # first, its composed copy carried a type no rule explained (2026-11-06)
             el.set("_name", "Build Cluster Array")
             names = ["array of clusters"] + ["component element"] * (len(terms) - 1)
+        elif cls == "cABuild":
+            # the class's templates name both nodes, so a two-input node took Build Cluster Array's
+            # `component element` by its terminal count and did not compose again: NI's FuzzyEx
+            # Tanks with PI control.vi and Parametric Curve Fit.vi (2026-12-24)
+            names = ["array of clusters"] + ["component array"] * (len(terms) - 1)
         dirs = None
         if cls in ("aReplace", "aDelete"):
             # named by their own flags above, so their direction is the DCO's too - the template's
