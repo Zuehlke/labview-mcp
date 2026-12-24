@@ -6039,10 +6039,20 @@ class Composer:
         diag = self.diag_of(el)
         name = unescape(el.get("_name") or "")
         tree = type_tree(aixml_type, label=name or None, constant=True)
-        term, src, _, _ = self.build_ddo(tree, None, "const", None)
+        # A TEXT RING constant (style="Ring" items= values=) is a stdRing like the control's. Until
+        # 2026-12-24 it came out a plain number: the value right, its item names gone in silence
+        # (36 of NI's 1607 examples). A type no ring part was cut for stays the number, and says so
+        ring = el.get("style") == "Ring" and self.parts.get("const/stdRing/%s" % tree.get("Type")) is not None
+        if el.get("style") == "Ring" and not ring:
+            self.report.append("Constant %r: a ring of %s has no part here - composed as a plain number, "
+                               "its item names dropped" % (name, tree.get("Type")))
+        term, src, _, _ = self.build_ddo(tree, None, "const", None, force_class="stdRing" if ring else None)
         dco = term.find("dco")
         ddo = dco.find("ddo")
-        bound = self._typedef_binding(el, tree, name, "constant", plain_look=True)
+        if ring:
+            self._set_ring(ddo, tree, el.get("items") or "", el.get("values"))
+            self._ring_width(ddo)
+        bound = self._typedef_binding(el, tree, name, "constant", plain_look=not ring)
         if bound is not None:
             self.typedef_binds.append(("bd", dco, ddo, bound, el.get("ctl")))
         old = int(ddo.get("uid"))
@@ -6204,6 +6214,26 @@ class Composer:
     # hidden number (numLabel 10) beyond the frame - read off the donor, whose item field was 12 px
     # wide, so LabVIEW drew the glyph and the arrow and no item at all (LayoutCheck, 2026-10-16).
     RING_ITEM_PAD = 6
+
+    def _ring_width(self, ddo):
+        """A ring constant as wide as its longest item. Its donors carry the label ABOVE the value and
+        hidden, which _fit_inline leaves alone, so the item field kept the donor's width."""
+        parts = [p for p in ddo.find("partsList") if p.find("bounds") is not None]
+        ml = next((p for p in parts if p.get("class") == "multiLabel" and p.find("buf") is not None), None)
+        items = re.findall(r'"([^"]*)"', ml.findtext("buf") or "") if ml is not None else []
+        if not items:
+            return
+        fb = lvheap.fmt_bounds
+        b = list(lvheap.parse_bounds(ml.findtext("bounds")))
+        grow = max(int(-(-text_width(i) // 1)) for i in items) + self.RING_ITEM_PAD - (b[3] - b[1])
+        for p in parts + [ddo]:
+            q = list(lvheap.parse_bounds(p.findtext("bounds")))
+            if p is ml or p is ddo or (p.get("class") == "cosm" and p.findtext("partID") == "9"):
+                q[3] += grow
+            elif p.get("class") == "multiCosm":
+                q[1] += grow
+                q[3] += grow
+            p.find("bounds").text = fb(tuple(q))
 
     def _fit_inline(self, ddo, name):
         """A diagram constant whose label sits LEFT of its value - a Boolean, an enum, a ring, a

@@ -5387,6 +5387,13 @@ value and waveforms against an array of numbers are broken. `refuse_operands` na
 - **A diagram wider or higher than 32767 px** ended in `OverflowError: int too big to convert` out of the rebuild; it is
   refused with its width and height now. A chain of 1200 nodes ended in a `RecursionError` before that and composes
   (the top level wraps into bands). Three diagrams of up to 30420 px ran in LabVIEW.
+## Rings, listboxes and tables on the edit route (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **A ring CONSTANT lost its item names and became a plain number**, value kept, nothing said: 36 of 1607 examples,
+  and every ring constant in a newly written document. The parts were there and never asked for. A type without a
+  ring part (`int8`, 64 bit, floating point) still comes out a number, and the composer's report says so now.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
