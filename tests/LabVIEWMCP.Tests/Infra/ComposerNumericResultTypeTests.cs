@@ -45,6 +45,8 @@ public sealed class ComposerNumericResultTypeTests
     [InlineData("Tangent", "x:1.c", "tan(x)", "cluster{double,double}")]
     [InlineData("Power Of X", "y:1.i,x:1.i", "x^y", "double")]
     [InlineData("Round To Nearest", "number:1.d", "nearest integer value", "double")]
+    [InlineData("Equal?", "x:1.t,y:1.t", "x = y?", "bool")]
+    [InlineData("Greater?", "x:1.f,y:1.d", "x > y?", "array{bool}")]
     public async Task A_result_carries_the_type_LabVIEW_gives_it(string node, string inputs, string output, string expected)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;

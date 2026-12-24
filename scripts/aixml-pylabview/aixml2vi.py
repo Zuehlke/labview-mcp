@@ -2530,7 +2530,12 @@ def comparison_type(types):
         return None if e is None else array_type(e, dims.pop())
     cluster = next((t for t in ts if t.get("Type") == "Cluster"), None)
     if cluster is None:
-        return None if any(t.get("Type") in ("MeasureData", "Void", None) for t in ts) else type_tree("bool")
+        if any(t.get("Type") in ("Void", None) for t in ts):
+            return None
+        # a waveform is compared sample by sample; a time stamp is one value
+        if any(waveform_paths(t) for t in ts):
+            return array_type(type_tree("bool"))
+        return type_tree("bool")
     out = copy.deepcopy(cluster)
     for i, f in enumerate(fields(out)):
         pair = [fields(t)[i] if t.get("Type") == "Cluster" and i < len(fields(t)) else t for t in ts]
