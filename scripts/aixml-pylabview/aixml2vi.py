@@ -3252,6 +3252,19 @@ def term_slot(dco, node_class="prim"):
     return "out"
 
 
+def library_lists(library, vi_path):
+    """True when an <Item> of this .lvlib has a URL that is exactly this file. LabVIEW counts it from the
+    library FILE: `../X.vi` lies beside the library (335 of 335 items in NI's examples)."""
+    try:
+        items = ET.parse(library).getroot().iter("Item")
+    except (OSError, ET.ParseError):
+        return False
+    base, want = os.path.abspath(library), os.path.normcase(os.path.abspath(vi_path))
+    urls = (i.get("URL") for i in items)
+    return any(os.path.normcase(os.path.abspath(os.path.join(base, u))) == want
+               for u in urls if u and not u.startswith(("/", "\\")))
+
+
 def pairs(attr):
     """'x:5.value,y:7.out' -> [('x', '5.value'), ('y', '7.out')]; an empty net is None."""
     out = []
@@ -18773,8 +18786,11 @@ class Composer:
                 self.resolver = resolve.Resolver()
             here = os.path.normcase(os.path.dirname(os.path.abspath(self.caller_file)))
             owners = self.resolver._owner_files(quals[-2], self.search_dirs)
+            # ...or where the library LISTS this very file, wherever it lies: NI's Weather Message
+            # Queue.lvlib, in support\\Message Queue, has ../../../Clean Up Message Queues.vi (2026-12-24)
             if not any(here == d or here.startswith(d + os.sep)
-                       for d in (os.path.normcase(os.path.dirname(os.path.abspath(o))) for o in owners)):
+                       for d in (os.path.normcase(os.path.dirname(os.path.abspath(o))) for o in owners)) \
+                    and not any(library_lists(o, os.path.join(here, quals[-1])) for o in owners):
                 self.report.append("NOTE: %s is not beside the VI - written as a loose VI" % quals[-2])
                 self.class_member_of = None
         self.pane_terms = []

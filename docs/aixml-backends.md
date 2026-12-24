@@ -5579,6 +5579,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **Unwired terminals of a VI's XNodes were wired to each other**: an absent net was written as the text `None`, one
   net for all of them, so an unwired input hung on an unwired output of another XNode. This was
   silent. An unwired input has no tunnel now, and its reader is unwired too.
+## A member of a library in a subfolder (2026-12-24)
+
+- **A library member whose `.lvlib` lies in a subfolder** was written as a loose VI, silently but for a NOTE, and its
+  callers lost it (`SubVI is missing`). It stays a member where an item of the library names this very file; LabVIEW
+  counts an item's URL from the library FILE, so `../X.vi` lies beside it.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
