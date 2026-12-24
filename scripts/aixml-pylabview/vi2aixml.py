@@ -5625,6 +5625,12 @@ def main(argv):
         # 4815 recomposed as 4833 - the XControl sweep, 2026-10-22). AFTER </VI>, the one place
         # NI's service ignores (docs/aixml-frontpanel-extension.md); the composer reads it.
         text += '\n<?lvmcp pane="%d"?>' % pane
+        # and how it is TURNED or mirrored (Rotate / Flip Connector Pane): the same binding, so a
+        # subVI recomposed upright broke every caller (NI's Get Row and Column.vi, 2026-12-24)
+        turn = int((reader.b.fp.find("root/conPane/permutation").text or "0")
+                   if reader.b.fp.find("root/conPane/permutation") is not None else "0", 16) & 7
+        if turn:
+            text += '\n<?lvmcp paneturn="%d"?>' % turn
     acts = getattr(reader, "bool_actions", [])
     if acts:
         # which boolean controls LATCH and which are switches, cluster elements as

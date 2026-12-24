@@ -5564,6 +5564,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
   event terminal had no type (`Tunnel 569: the type of '569.value' is not known`) and then no source, because both were set
   only for a structure with a frame for a dynamic event. A DQMH API tester (`Test TestStand Manager_DQMH API.vi`) round trips
   unchanged; an own program with such a structure ran in LabVIEW 2026: timeout taken, no error after Unregister For Events.
+## A turned or mirrored connector pane (fixed 2026-12-24)
+
+- **A turned or mirrored connector pane** (Rotate, Flip) came back upright, silently: conPane `permutation` and the low
+  three bits of the pane code are part of what a caller is linked against, so every caller of the copy was broken
+  (`Bad linkage to subVI`). The reader writes `<?lvmcp paneturn="2"?>` after `</VI>`, the composer both fields.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

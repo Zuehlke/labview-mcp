@@ -18443,6 +18443,16 @@ class Composer:
             self.con_id = bigger[0]
             self.fp.find("root/conPane/conId").text = str(self.con_id)
         code, slots = self.pane_codes.get(self.con_id, (0x108, 16))
+        turn = getattr(self, "pane_turn", 0)
+        if turn:
+            # a TURNED pane: the code's low three bits, mirrored by conPane `permutation` after conId
+            code |= turn
+            con_pane = self.fp.find("root/conPane")
+            perm = con_pane.find("permutation")
+            if perm is None:
+                perm = ET.Element("permutation")
+                con_pane.insert(list(con_pane).index(con_pane.find("conId")) + 1, perm)
+            perm.text = "%02X" % turn
         void = 0
         for func_flags, idx in ((0x200, 0), (0x0, 1)):
             f = ET.Element("TypeDesc", {"Type": "Function", "FuncFlags": "0x%X" % func_flags,
@@ -18714,6 +18724,8 @@ class Composer:
         if mp and int(mp.group(1)) in self.pane_codes and self.fp.find("root/conPane/conId") is not None:
             self.con_id = int(mp.group(1))
             self.fp.find("root/conPane/conId").text = str(self.con_id)
+            mo = re.search(r'<\?lvmcp\s+paneturn="([1-7])"\s*\?>', tail[1])
+            self.pane_turn = int(mo.group(1)) if mo else 0
         # an XControl's FACADE is named as NI's exporter writes a library member,
         # "NISAST Include Paths.xctl:Facade.vi"; it is written as a member of that library (LIBN)
         # with the instrument type Facade, as LabVIEW saves NI's facades, and only there are the
