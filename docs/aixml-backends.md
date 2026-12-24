@@ -5091,6 +5091,13 @@ The reader's own export of an unedited NI example did not compose again until th
   which class. The strictly typed refnum wired into `reference` knows it, and the pane is taken from there: every DQMH
   module's Start Module.vi.
 
+## A typedef owned by a library (2026-12-24)
+
+- **A typedef owned by a library is bound in the file** (`Broadcast Events--cluster.ctl` of every DQMH module): its label
+  names the library, and a typedef held only inside a refnum - a user event's payload - no longer stops it. Before,
+  165 of 525 DQMH VIs lost the link on a constant and 82 on a control or indicator. A typedef with a typedef as
+  a FIELD (`Module Data--cluster.ctl`) is still left to LabVIEW's Replace (`typedefNotBound`).
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

@@ -332,11 +332,14 @@ def typedef_body(holder):
 #   type WITHOUT its label, its own label a blank one - and the old annex;
 #   TDCC in LIfp / LIbd names the .ctl and the holders' uids (LinkOffsetList), VICC in LIvi the
 #   .ctl with the TypeDef as the .ctl defines it.
-# Bound here: a typedef .ctl outside any library, of exactly the terminal's type - or, on an ARRAY,
-# of its ELEMENT's type (2026-12-25). A typedef INSIDE the typedef is bound with it, each field and
+# Bound here: a typedef .ctl of exactly the terminal's type - or, on an ARRAY, of its ELEMENT's type
+# (2026-12-25). A LIBRARY's typedef is linked by its qualified name, as a member VI is: every typedef
+# of a DQMH module is one, so a module read and composed again lost all of them (issue #301). A typedef INSIDE the typedef is bound with it, each field and
 # array element a holder of its own: LabVIEW's save has the same holder at every depth (label
 # masterPart 8010, body partID 8010, annex 3403 / 3411), the TypeDef inside the outer's Cluster, and
-# a VICC / TDCC per nested .ctl with TypedLinkFlags 2048 (`docs/typedef-constants.md`). Anything
+# a VICC / TDCC per nested .ctl with TypedLinkFlags 2048 (`docs/typedef-constants.md`) - on a TDCC
+# whose holders are ALL nested, and on the VICC when either TDCC has it (525 DQMH VIs). The data of a
+# queue, notifier or user event REFNUM is an object inside it, so a typedef there is such a field too. Anything
 # else is composed plain and left to LabVIEW's Replace (reported as
 # typedefNotBound, read by lvai_generate_vi). Not measured: a STRICT typedef, whose look LabVIEW
 # takes from the .ctl - the body is the composer's own look.
@@ -497,18 +500,52 @@ def ctl_typedef(path):
 _CTL_NESTED = {}
 
 
+def _default_bytes(text):
+    """The bytes of a front-panel object's <DefaultData>, the reverse of Composer._set_default; none
+    for a type's own default, which LabVIEW does not write."""
+    text = (text or "").strip()
+    if len(text) < 2:
+        return b""
+    data = re.sub("&#x([0-9A-Fa-f]{2});", lambda m: chr(int(m.group(1), 16)) if int(m.group(1), 16) < 128
+                  else bytes([int(m.group(1), 16)]).decode("mac_roman"), text[1:-1]).encode("mac_roman", "replace")
+    return data if any(data) else b""
+
+
+def ctl_default(path):
+    """The default value a .ctl gives its instances, as bytes (b"" for the type's own), or None."""
+    try:
+        b = lvheap.Bundle(_extract_callee(path))
+        f = next((e for e in b.fp.iter("SL__arrayElement") if e.get("class") == "fPDCO"), None)
+        return None if f is None else _default_bytes(f.findtext("DefaultData"))
+    except (Unsupported, OSError, ET.ParseError, AttributeError):
+        return None
+
+
 def ctl_nested_paths(path):
-    """{file name of a typedef INSIDE the .ctl: its absolute path}, from the .ctl's own links."""
+    """{qualified name, lower case, of a typedef INSIDE the .ctl: its absolute path}, from the .ctl's own
+    links. A link saved relative to the .ctl's library names it without that library."""
     key = (os.path.normcase(os.path.abspath(path)), _file_digest(path))
     if key not in _CTL_NESTED:
         import vi2aixml             # imports this module, so only here
         tmp = tempfile.mkdtemp(prefix="ctl_")
+        out = {}
         try:
             main = ET.parse(lvheap.extract(path, tmp)).getroot()
-            links = vi2aixml.typedef_links_by_uid(main, os.path.abspath(path))
-            _CTL_NESTED[key] = {os.path.basename(p).lower(): p for p in links.values()}
+            libs = [l.text.strip() for l in main.findall("LIBN/Section/Library") if (l.text or "").strip()]
+            for rec in main.iter("TDCC"):
+                qual = [x.text or "" for x in rec.findall("LinkSaveQualName/String")]
+                ref = rec.find("LinkSavePathRef")
+                if not qual or ref is None:
+                    continue
+                link = (int(ref.get("TpVal") or 0), [x.text or "" for x in ref.findall("String")])
+                file = vi2aixml.link_file(link, os.path.abspath(path)) or \
+                    vi2aixml.ctl_beside(vi2aixml.link_target_text(link, path), path)
+                if file:
+                    out[":".join(vi2aixml.qualify_link(qual, rec.get("LinkSaveFlag"), libs)).lower()] = \
+                        os.path.normpath(file)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        _CTL_NESTED[key] = out
     return _CTL_NESTED[key]
 
 
@@ -526,35 +563,71 @@ def without_typedefs(tree):
     return tree
 
 
-def nested_typedef_problem(tree, ctl):
-    """Why the typedefs INSIDE `tree` (the type `ctl` defines) cannot be bound in the file, or None."""
-    for f in fields(tree):
-        if not holds_typedef(f):
-            continue
-        if f.get("Type") in ("Cluster", "Array"):
-            why = nested_typedef_problem(f, ctl)
-        elif f.get("Type") != "TypeDef":
-            why = "it holds a typedef inside a %s" % f.get("Type")
-        else:
-            qual, inner = typedef_qualified_name(f) or "", fields(f)[0] if fields(f) else None
-            path = ctl_nested_paths(ctl).get(qual.lower())
-            if ":" in qual:
-                why = "it holds %s: its link names the library" % qual
-            elif inner is None or inner.get("Type") == "Array":
-                why = "it holds the array typedef %s" % qual
-            elif path is None or not os.path.isfile(path):
-                why = "it holds %s, whose file its links do not lead to" % (qual or "a typedef with no name")
-            else:
-                td, libs, why = ctl_typedef(path)
-                if td is not None and libs:
-                    why = "it holds %s, a member of %s: its link names the library" % (qual, ":".join(libs))
-                elif td is not None and _type_shape(without_typedefs(td)) != _type_shape(without_typedefs(f)):
-                    why = "its copy of %s is older than the file" % qual
-                elif td is not None:
-                    why = nested_typedef_problem(inner, path)
-        if why:
-            return why
-    return None
+class NotBindable(Exception):
+    """Why a typedef cannot be bound in the file."""
+
+
+# the refnums whose data is an object inside them, and so may be a typedef holder
+DATA_REFNUMS = ("Queue", "Notifier", "UserEvent", "DataValueRef")
+
+
+def with_typedefs_inside(tree, model, ctl, top=True):
+    """`tree` (a terminal's type, no typedef in it) with the typedefs `model` has inside, the type `ctl`
+    defines; raises NotBindable. A .ctl keeps the copy of an inner typedef it was saved with, which can be
+    older than that typedef's file - DQMH's event clusters do - so the inner .ctl itself is asked."""
+    def level(x):
+        return _type_shape(x, top)[0], [(c.tag, sorted(c.attrib.items())) for c in x
+                                        if isinstance(c.tag, str) and c.tag != "TypeDesc"]
+    mine, its = ([c for c in x if c.tag == "TypeDesc"] for x in (tree, model))
+    if len(mine) != len(its) or level(tree) != level(model):
+        raise NotBindable("its type is not the terminal's")
+    out = copy.deepcopy(tree)
+    at = [i for i, c in enumerate(out) if c.tag == "TypeDesc"]
+    for i, a, b in zip(at, mine, its):
+        if b.get("Type") == "TypeDef":
+            out[i] = _with_typedef(a, b, ctl)
+        elif holds_typedef(b):
+            if b.get("Type") not in ("Cluster", "Array") and not (
+                    b.get("Type") == "Refnum" and b.get("RefType") in DATA_REFNUMS):
+                raise NotBindable("it holds a typedef inside a %s" % " ".join(
+                    x for x in (b.get("RefType"), b.get("Type")) if x))
+            out[i] = with_typedefs_inside(a, b, ctl, False)
+        elif _type_shape(a, False) != _type_shape(b, False):
+            raise NotBindable("its type is not the terminal's")
+    return out
+
+
+def _with_typedef(tree, model, ctl):
+    """The TypeDef `model` (inside the type of `ctl`) around `tree`."""
+    qual, held = typedef_qualified_name(model) or "", fields(model)[0] if fields(model) else None
+    if held is None or held.get("Type") == "Array":
+        raise NotBindable("it holds the array typedef %s" % qual)
+    path = ctl_nested_paths(ctl).get(qual.lower())
+    if path is None or not os.path.isfile(path):
+        raise NotBindable("it holds %s, whose file its links do not lead to" % (qual or "a typedef with no name"))
+    td, _, why = ctl_typedef(path)
+    if td is None:
+        raise NotBindable("it holds %s: %s" % (qual, why))
+    if (typedef_qualified_name(td) or "").lower() != qual.lower():
+        raise NotBindable("it holds %s, and that file names itself %s" % (qual, typedef_qualified_name(td)))
+    if (tree.get("Label") or "") != (held.get("Label") or ""):
+        raise NotBindable("its type is not the terminal's")
+    current = fields(td)[0]
+    try:
+        inside = with_typedefs_inside(tree, current, path)
+    except NotBindable as ex:
+        raise NotBindable("%s inside it: %s" % (qual, ex))
+    same = _type_shape(without_typedefs(current)) == _type_shape(without_typedefs(held))
+    out = ET.Element("TypeDesc", {k: v for k, v in (model if same else td).attrib.items() if k != "Format"})
+    for k in ("Nested", "Label"):       # the element's own place, whatever the .ctl says of itself
+        out.attrib.pop(k, None)
+        if model.get(k) is not None:
+            out.set(k, model.get(k))
+    inside.attrib.pop("Format", None)
+    inside.set("Nested", "True")
+    out.append(inside)
+    out.extend(copy.deepcopy(l) for l in td.findall("Label"))
+    return out
 
 
 def _type_shape(tree, top=True):
@@ -4635,8 +4708,8 @@ class Composer:
         td, libs, why = ctl_typedef(path)
         if td is None:
             return no(why)
-        if libs:
-            return no("a member of %s: its link names the library" % ":".join(libs))
+        if libs and [l.get("Text") for l in td.findall("Label")][:-1] != libs:
+            return no("its type does not name its library %s" % ":".join(libs))
         inner = next((c for c in td if c.tag == "TypeDesc"), None)
         if inner is None:
             return no("the typedef wraps no type")
@@ -4644,19 +4717,13 @@ class Composer:
             return no("an array typedef is not composed bound yet")
         array = tree if tree.get("Type") == "Array" else None
         plain_tree = tree if array is None else unlabel(elem_of(tree))
-        nested = holds_typedef(inner)
-        if _type_shape(without_typedefs(inner) if nested else inner) != _type_shape(plain_tree):
-            return no("its type is not the terminal's" if array is None else
-                      "its type is not the array's ELEMENT type, which ctl= names on an array")
-        why = nested_typedef_problem(inner, path) if nested else None
-        if why:
-            return no(why)
+        try:
+            body = with_typedefs_inside(plain_tree, inner, path)
+        except NotBindable as ex:
+            why = str(ex)
+            return no("its type is not the array's ELEMENT type, which ctl= names on an array"
+                      if array is not None and why == "its type is not the terminal's" else why)
         inst = ET.Element("TypeDesc", {k: v for k, v in td.attrib.items() if k != "Format"})
-        body = copy.deepcopy(plain_tree)
-        if nested:
-            body = lvheap.strip_label(copy.deepcopy(inner))
-            if plain_tree.get("Label") is not None:
-                body.set("Label", plain_tree.get("Label"))
         body.set("Nested", "True")
         inst.append(body)
         for lab in td.findall("Label"):
@@ -4674,9 +4741,13 @@ class Composer:
         it takes the control's final bounds (TYPEDEF_BOUND_REPORT has the measurement)."""
         self.typedef_links = {}
         self.typedef_nested = set()     # the .ctl files bound only INSIDE another typedef
+        self.nested_holders = set()     # the uids of the holders inside another typedef
         direct = set()
         for where, outer, ddo, td, ctl in self.typedef_binds:
             direct.add(os.path.normcase(unescape(ctl)))
+            own = _default_bytes(outer.findtext("DefaultData")) if where == "fp" else \
+                bytes.fromhex(outer.findtext("ConstValue") or "")
+            self.bound_value = own if any(own) else b""
             if td.get("Type") == "Array":       # ctl= names the ELEMENT's typedef
                 outer.find("typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
                 self._retype_record(ddo, td)
@@ -4694,12 +4765,13 @@ class Composer:
             tree.set("Label", old.get("Label"))
         td.text = "TypeID(%d)" % self.heap_tid(tree)
 
-    def _bind_inside(self, where, rec, tree, ctl, element=None):
+    def _bind_inside(self, where, rec, tree, ctl, element=None, in_refnum=False):
         """Every typedef inside a cluster, array or refnum record `rec`, now of type `tree`: `element` is
         the .ctl of an array's own element, else the paths come from the links of `ctl`. A queue,
         notifier, user event or DVR holds its element in a `ddo` of its own, as an array does; read as a
         cluster it raised a TypeError (Job Queue.ctl, 2026-12-26)."""
         refnum = tree.get("Type") == "Refnum"
+        in_refnum = in_refnum or refnum
         if refnum or tree.get("Type") == "Array":
             pairs_ = [(rec, rec.find("ddo"), elem_of(tree))]
         else:
@@ -4711,18 +4783,19 @@ class Composer:
                 continue
             if f.get("Type") != "TypeDef":
                 self._retype_record(child, f)
-                self._bind_inside(where, child, f, ctl)
+                self._bind_inside(where, child, f, ctl, in_refnum=in_refnum)
                 continue
             path = element or ctl_nested_paths(ctl)[typedef_qualified_name(f).lower()]
             if element is None:
                 self.typedef_nested.add(os.path.normcase(path))
+                self.nested_holders.add(child.get("uid"))
             # the holder is made in a dco; an element has none, so it runs on a stand-in
             tag, at, outer = child.tag, list(holder_list).index(child), ET.Element("dco")
             index = child.attrib.pop("index", None)
             holder_list.remove(child)
             outer.append(child)
             self._bind_holder(where, outer, child, f, path.replace("\\", "\\5C"),
-                              refnum or tree.get("Type") == "Array", refnum)
+                              refnum or tree.get("Type") == "Array", refnum, in_refnum)
             holder = outer.find("ddo")
             holder.tag = tag
             if index is not None:
@@ -4743,7 +4816,7 @@ class Composer:
         ET.SubElement(tr, "bgColor").text = "01000000"
         return blank
 
-    def _bind_holder(self, where, outer, ddo, td, ctl, array_element=False, refnum_element=False):
+    def _bind_holder(self, where, outer, ddo, td, ctl, array_element=False, refnum_element=False, in_refnum=False):
         """One typedef holder in place of the record `ddo` of `outer`, with those inside it. The element
         of a refnum is a dead object: its holder takes the bits 0x18 and its body loses 0x38, on the
         panel (61 and 60, 6299653) and in a constant (60, 6291460) as LabVIEW 2026's Replace saved
@@ -4863,11 +4936,25 @@ class Composer:
         hparts.set("elements", str(len(hparts)))
         ET.SubElement(holder, "typeDesc").text = "TypeID(%d)" % self.heap_tid(td)
         ET.SubElement(holder, "MouseWheelSupport").text = "0"
-        ET.SubElement(holder, "kSLHDefaultValueMatchesCtlVI").text = "True"
+        matches = "True"
+        if hasattr(self, "types"):      # composing: the bind scripts bind a control LabVIEW saved
+            # the version of the typedef the control was last brought up to, its type's Flag1: without it
+            # LabVIEW updates the control on load, and a cluster or picture lost its own default in
+            # silence (2026-12-25). A constant has none in LabVIEW's files and keeps its value
+            stamp = int(td.get("Flag1") or "0", 16)
+            if fp and stamp:
+                ET.SubElement(holder, "stamp").text = "%08X" % stamp
+            # True only where the value IS the .ctl's own, as LabVIEW writes it; of a nested one only the
+            # case where everything is the type's default is known. A refnum's data has no value to differ in
+            nested = holder.get("uid") in self.nested_holders
+            if not (in_refnum or array_element and not nested) and (
+                    nested and self.bound_value or self.bound_value != ctl_default(unescape(ctl))):
+                matches = None
+        ET.SubElement(holder, "kSLHDefaultValueMatchesCtlVI").text = matches
         self.typedef_links.setdefault(os.path.normcase(unescape(ctl)), (unescape(ctl), td, [], []))[
             2 if fp else 3].append(int(holder.get("uid")))
         if holds_typedef(inner):
-            self._bind_inside(where, ddo, inner, unescape(ctl))
+            self._bind_inside(where, ddo, inner, unescape(ctl), in_refnum=in_refnum)
 
     def write_dotnet_links(self, lvin):
         """DNVA ("VI To Assembly Object Ref") in LIvi, one per .NET assembly a Constructor Node
@@ -4949,23 +5036,22 @@ class Composer:
         if self.resolver is None:
             self.resolver = resolve.Resolver()
         for key, (path, td, fp_uids, bd_uids) in links.items():
-            own_attrs = dict(attrs)
-            if key in self.typedef_nested:
-                own_attrs["TypedLinkFlags"] = "2048"
+            held = [bool(uids) and all(str(u) in self.nested_holders for u in uids) for uids in (fp_uids, bd_uids)]
+            nested_attrs = dict(attrs, TypedLinkFlags="2048")
             ref = self.resolver.ref(path, getattr(self, "caller_file", None))
             qual = [l.get("Text") or "" for l in td.findall("Label")]
             own = copy.deepcopy(td)          # the TypeDef as the .ctl defines it, its own label
             cons = self.types.use(self.types.register(own))
-            rec = ET.SubElement(lvin, "VICC", own_attrs)
+            rec = ET.SubElement(lvin, "VICC", dict(nested_attrs if any(held) else attrs))
             q = ET.SubElement(rec, "LinkSaveQualName")
             for x in qual:
                 ET.SubElement(q, "String").text = x
             path_ref(rec, "LinkSavePathRef", *ref)
             ET.SubElement(rec, "TypeDesc", {"TypeID": str(cons)})
-            for holder, uids in ((fphp, fp_uids), (bdhp, bd_uids)):
+            for holder, uids, inside in ((fphp, fp_uids, held[0]), (bdhp, bd_uids, held[1])):
                 if not uids:
                     continue
-                rec = ET.SubElement(holder, "TDCC", own_attrs)
+                rec = ET.SubElement(holder, "TDCC", dict(nested_attrs if inside else attrs))
                 q = ET.SubElement(rec, "LinkSaveQualName")
                 for x in qual:
                     ET.SubElement(q, "String").text = x
