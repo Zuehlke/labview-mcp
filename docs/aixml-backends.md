@@ -5590,6 +5590,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
   single-precision slide "Temperature at the upper boundary of the plate.", waveform arrays and datalog refnums likewise.
   A shipped part's own description is emptied when it is read; an error cluster keeps NI's palette text.
 
+## The visibility of a control (2026-12-24)
+
+- **A visible graph of dynamic data came back HIDDEN**: its part was cut from a hidden one (so were two waveform
+  controls'), and nothing cleared the donor's state. `visible` and `disabled` come from the document alone now.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

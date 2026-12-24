@@ -4025,6 +4025,11 @@ class Parts:
         heap = copy.deepcopy(list(root.find("heap"))[0])
         if os.path.dirname(p) == os.path.normpath(self.d) and "/errClust/" not in key:
             self.drop_donor_description(heap)
+            # nor its donor's state: a graph of dynamic data was cut from a HIDDEN one, and every copy
+            # of a visible graph was hidden (2026-12-25). `visible` and `disabled` are the document's
+            ddo = heap.find("ddo")
+            if ddo is not None:
+                _set_obj_flags(ddo, FP_HIDDEN_BIT | FP_DISABLED_MASK, 0)
         images = {int(i.get("index")): i.text for i in root.find("images")} if root.find("images") is not None else {}
         if images:
             heap.set("_images", json.dumps(images))   # carried to instantiate(), removed there
