@@ -3546,7 +3546,9 @@ def _tsv(path):
 # with `name` unwired (every attribute) and `value` with it wired - NI's converter wrote `value`
 # for the Read CSV cold build's Summarize Waveforms.vi, slots 4/5/6/out read off that VI's heap
 # (2026-10-27).
-TERM_ALIASES = {("8208", "1"): ("value",)}
+# Search and Replace String's slot 2 is `case sensitive?` in LabVIEW's own table and IGNORES case when
+# TRUE (run 2026-12-24): the second name says what it does.
+TERM_ALIASES = {("3914", "2"): ("ignore case?",), ("8208", "1"): ("value",)}
 
 
 def load_names():

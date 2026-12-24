@@ -1998,6 +1998,8 @@ string is the kind of thing an author assumes is illegal and works around.
 | `Script Node` | `error in` (1/2) | `2-D Array of Real`, `error out` (1/2) |
 <!-- END generated: node terminals -->
 
+On `Search and Replace String`, `TRUE` on `case sensitive?` IGNORES case and unwired or `FALSE` is case sensitive (run on LabVIEW 2026, 2026-12-24); the name is the one the export uses. Write it as `ignore case?`, which the composer takes for the same terminal.
+
 ### `New VI Object` needs `style` or `path` wired (issue #203)
 
 LabVIEW breaks a `New VI Object` with NEITHER `style` nor `path` wired: "New VI Object: Contains
