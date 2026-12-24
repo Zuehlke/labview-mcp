@@ -4064,8 +4064,10 @@ class Reader:
     def _inplace_named_pair(self, el, node, l, r, outer, poser_class):
         """One of INPLACE_NAMED: the left node (no _id) and the right naming it in _id, each term
         registered on the structure's OUTER terminal where its DCO reaches the edge, else on the
-        node's own. Variant To / From Element names by TYPE instead: the variant `Variant`, the error
-        cluster `error out`, the left's other outer input `type`, an inner end `data`."""
+        node's own. Variant To / From Element names by the half's own POINTERS to its DCOs, and by
+        type only where one is missing: by type alone an element that IS an error cluster (or a
+        variant) had its `type` and `data` read as `error out` (`Variant`), and the export did not
+        compose again (2026-12-24)."""
         name, lnames, rnames = self.INPLACE_NAMED[poser_class]
         left = ET.SubElement(el, "Node", {"_name": name, "uid": l.get("uid"), "uid_parent": node.get("uid")})
         right = ET.Element("Node", {"_id": l.get("uid"), "_name": name, "uid": r.get("uid"),
@@ -4073,12 +4075,17 @@ class Reader:
         split = poser_class == "arraySplitPoserInterface"
         for half, owner, names, sink_outer in ((l, left, lnames, True), (r, right, rnames, False)):
             ports = {"inputs": [], "outputs": []}
+            roles = {half.find(tag).get("uid"): role for tag, role in
+                     (("staticState", "Variant"), ("funcName", "data"), ("mFilePath", "type"), ("errOut", "error out"))
+                     if names is None and half.find(tag) is not None}
             for i, t in enumerate(half.find("termList")):
                 d = t.find("dco")
                 if d is None:
                     continue
                 o = outer.get(d.get("uid"))
-                if names is None:
+                if d.get("uid") in roles:
+                    nm = roles[d.get("uid")]
+                elif names is None:
                     tree = self.tid_tree(t)
                     typ = tree.get("Type") if tree is not None else None
                     nm = ("Variant" if typ == "LVVariant" else "error out" if typ == "Cluster"

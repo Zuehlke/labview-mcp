@@ -5315,6 +5315,9 @@ Composed with each fix below, LabVIEW ran the programs and answered the expected
   Elements` pair and in a collecting or concatenating loop tunnel (refused, or an array of arrays until then).
 - **The right half of an In Place pair waits for its left half.** Fed from a constant it was ready first and refused as
   `no left Variant To / From Element`.
+- **Reader: `Variant To / From Element` of an error cluster** was exported with `error out` for `type` and `data`: the
+  terminals were named by type. They are now named by the node's own pointers (`staticState` the variant, `mFilePath`
+  the type, `funcName` the data, `errOut` the error).
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
