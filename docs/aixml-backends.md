@@ -5307,6 +5307,12 @@ share, and with several and no common class the document is refused, because Lab
 
 `cond=` on a loop's output tunnel is composed on a concatenating (`mode="concat"`) and a last-value tunnel (no
 `mode`) too, not only on an indexing one. LabVIEW ran the programs composed with it and answered the expected values.
+## In Place Element Structure pairs refused or read back wrong (fixed 2026-12-24)
+
+Composed with each fix below, LabVIEW ran the programs and answered the expected values.
+
+- **A piece of an In Place array split is a sub-array**, and counts as an array in a nested `Array Index / Replace
+  Elements` pair and in a collecting or concatenating loop tunnel (refused, or an array of arrays until then).
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

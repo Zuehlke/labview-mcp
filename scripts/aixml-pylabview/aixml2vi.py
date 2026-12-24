@@ -15852,6 +15852,8 @@ class Composer:
             tree = self.net_type.get(src)
             if tree is None:
                 raise Unsupported("Node %s: the type of %r is not known" % (el.get("uid"), src))
+            if cls == "arrayPoserInterface":
+                tree = _as_array(tree)      # a sub-array (Reverse 1D Array ...) is indexed as the array it views
             got = self.instantiate("inplacepair/%s" % cls)
             if got is None:
                 raise Unsupported("Node %s: no %s part harvested" % (el.get("uid"), name))
@@ -16681,6 +16683,8 @@ class Composer:
         tree = self.net_type.get(src_net)
         if tree is None:
             raise Unsupported("Tunnel %s: the type of %r is not known" % (el.get("uid"), src_net))
+        if mode == "concat":
+            tree = _as_array(tree)
         if mode == "concat" and typedef_inner(tree).get("Type") != "Array":
             raise Unsupported("Tunnel %s: a concatenating output needs an array inside" % el.get("uid"))
         if mode == "index":
@@ -16716,7 +16720,7 @@ class Composer:
                         ET.SubElement(elem, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
                     elem.append(copy.deepcopy(unlabel(elem_of(base))))
             else:
-                elem = tree
+                elem = _as_array(tree)      # a sub-array collects as the array it is a view of
                 # collecting arrays builds ONE array of one more dimension, never an array of
                 # arrays (LabVIEW has none)
                 base = elem_of(elem) if elem.get("Type") == "Array" else elem
