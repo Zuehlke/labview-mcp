@@ -67,4 +67,20 @@ public sealed class ComposerConstantDetailTests
         Assert.Equal("true", constants["shown"]);
         Assert.Null(constants["hidden"]);
     }
+
+    [Fact]
+    public async Task An_expression_node_computes_on_an_array()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="Expression on an array.">
+              <Control _name="xs" type="array{double}" value="[]" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Node _name="Expression Node" uid="4202" uid_parent="root" text="3*A" inputs="input:4201.v" outputs="output:4202.v"/>
+              <Indicator _name="ys" type="array{double}" value="[]" uid="4203" uid_parent="root" inputs="value:4202.v"/>
+            </VI>
+            """);
+        Assert.Equal("3*A", vi.Descendants("Node").Single().Attribute("text")!.Value);
+        Assert.Equal("array{double}", vi.Element("Indicator")!.Attribute("type")!.Value);
+    }
 }

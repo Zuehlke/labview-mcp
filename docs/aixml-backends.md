@@ -5457,6 +5457,8 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **A class constant's shown label.** `labelVisible="true"` was ignored for a class constant: its part comes with
   a hidden label. It is shown now, and the constant grows to hold it, as LabVIEW draws one.
+- **An Expression Node on an array** of numbers (`3*A`), which computes element by element: 7 examples. Run in
+  LabVIEW: `[1,2,5]` gives `[3,6,15]`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

@@ -12124,8 +12124,13 @@ class Composer:
         ins, outs = dict(pairs(el.get("inputs"))), dict(pairs(el.get("outputs")))
         src_net = ins.get("input")
         tree = self.net_type.get(src_net) if src_net else None
-        if tree is None or not (tree.get("Type") or "").startswith("Num"):
-            raise Unsupported("Expression Node %s: needs a numeric wire into input" % el.get("uid"))
+        # ...or an ARRAY of numbers, computed element by element: both terminals carry the array's type
+        # (NI's Curve Fitting examples, `3*A`; 7 of 1607 examples were refused for it, 2026-12-24)
+        inner = typedef_inner(tree) if tree is not None else None
+        if inner is not None and inner.get("Type") == "Array":
+            inner = typedef_inner(elem_of(inner))
+        if inner is None or not (inner.get("Type") or "").startswith("Num"):
+            raise Unsupported("Expression Node %s: needs a numeric wire or an array of numbers into input" % el.get("uid"))
         diag = self.diag_of(el)
         got = self.instantiate("node/exprNode", own_uid=el.get("uid"))
         if got is None:
