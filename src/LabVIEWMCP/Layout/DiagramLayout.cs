@@ -4510,14 +4510,17 @@ internal static class DiagramLayout
             // the nearest to the rail lowest
             // of two as near, the SHIFT REGISTER: it stands on both borders, and put on the rail for the right
             // one alone it came down on the left tunnel that had kept it (a test VI of 2026-12-22)
-            var keeper = errors.OrderBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).ThenByDescending(p => p.ShiftRegister).First();
+            // and a register before any tunnel, however near: each side is stacked by itself, the right one had
+            // only the register and put it on the rail, where the left one had put its tunnel - the two lay on
+            // each other, and LabVIEW dropped the wire into both from a 17.0 file (eBad, 2026-12-24)
+            var keeper = errors.OrderBy(p => !p.ShiftRegister).ThenBy(p => Math.Abs((p.Inner ?? int.MinValue / 2) - rail)).First();
             keeper.RelY = side && dataTop is { } dt0 && rail + keeper.Room / 2 + StackGap > dt0
                 ? Math.Max(shape.PortTop + keeper.Room / 2, dt0 - StackGap - keeper.Room / 2) : rail;
             // by their ROOM, as the ports above them are: by the bare tunnel height the port over
             // Handle ATM Command's error tunnel stood 5 px nearer it than its control terminal
             // stood to `error in`, and that wire bent
             var top = keeper.RelY - keeper.Room / 2;
-            foreach (var p in errors.Where(p => p != keeper).OrderByDescending(p => p.Inner ?? int.MinValue))
+            foreach (var p in errors.Where(p => p != keeper).OrderBy(p => !p.ShiftRegister).ThenByDescending(p => p.Inner ?? int.MinValue))
             {
                 top -= StackGap + p.Room;
                 p.RelY = top + p.Room / 2;

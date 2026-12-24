@@ -607,3 +607,10 @@ open all correct, at most one retry each; `Gibtsnicht.vi` refused as `subViNotOn
 
 `lvai_exec_state` opens its VI without an application reference too, and has not been measured
 against this.
+
+## A bound control that has an event, or a property node on the diagram (2026-12-24)
+
+`lvai_bind_pane_typedef` answered `ok` for a VI that afterwards was eBad ("Property Node: Invalid property"), and an
+event on the bound control no longer fired. Both are fixed in `pylv-bind-typedef.py`: the property node's class index
+follows the type list (`docs/class-method-tooling.md` §6), the event names the control inside the typedef's holder
+(`docs/keep-supplied-front-panel.md` §6m).

@@ -470,6 +470,8 @@ internal sealed class TypedefCreateTools
                     "project holding it first, because LabVIEW refuses to save over a loaded file."));
             if (string.IsNullOrWhiteSpace(type))
                 return (null, Json.Error("badArguments", "type is empty. Pass an AIXML type literal."));
+            if (AnsiText.NameProblem("the typedef", Path.GetFileName(ctlPath)) is { } unspellable)
+                return (null, Json.Error("nameNotCp1252", unspellable, new { ctlPath }));
 
             var name = string.IsNullOrWhiteSpace(label)
                 ? Path.GetFileNameWithoutExtension(full)

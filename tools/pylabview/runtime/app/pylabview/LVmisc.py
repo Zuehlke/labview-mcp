@@ -20,6 +20,38 @@ from ctypes import BigEndianStructure, Array, c_ubyte
 from collections import OrderedDict
 
 
+_CP1252_HOLES = (0x81, 0x8D, 0x8F, 0x90, 0x9D)
+
+
+def decodeNameText(data):
+    """ A NAME - of a VI, a control, a class or a library - as LabVIEW for Windows stores it:
+    Windows-1252, the five undefined bytes as the C1 controls of the same number.
+    """
+    try:
+        return data.decode("cp1252")
+    except UnicodeDecodeError:
+        return "".join(chr(b) if b in _CP1252_HOLES else bytes([b]).decode("cp1252") for b in data)
+
+
+def encodeNameText(text):
+    """ The inverse of decodeNameText; a character Windows-1252 lacks is an error naming it.
+    """
+    try:
+        return text.encode("cp1252")
+    except UnicodeEncodeError:
+        data = bytearray()
+        for c in text:
+            if ord(c) in _CP1252_HOLES:
+                data.append(ord(c))
+                continue
+            try:
+                data += c.encode("cp1252")
+            except UnicodeEncodeError:
+                raise ValueError("nameNotCp1252: LabVIEW stores a name in Windows-1252, which has no {!r} (U+{:04X}) as in {!r}"
+                                 .format(c, ord(c), text))
+        return bytes(data)
+
+
 class RSRCStructure(BigEndianStructure):
     _pack_ = 1
 

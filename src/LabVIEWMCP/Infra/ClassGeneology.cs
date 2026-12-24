@@ -101,7 +101,7 @@ internal static class ClassGeneology
             at += 4;
             for (var i = 0; i < n; i++)
             {
-                names.Add(Encoding.Latin1.GetString(td, at + 1, td[at]));
+                names.Add(AnsiText.Windows1252.GetString(td, at + 1, td[at]));
                 at += 1 + td[at];
             }
             // the class, then its control; a class inside a library has the library before both
@@ -133,6 +133,57 @@ internal static class ClassGeneology
     }
 
     /// <summary>
+    /// The type list a NEW class's first entry with fields carries: as <see cref="EntryTypes"/>, but
+    /// a field may be a cluster or a typedef of one. Its members stand BEFORE it in the list and it
+    /// names them by index (Wide.lvclass of 2026-12-24: `Entry.ctl` = {Id, Balance} gave Id, Balance,
+    /// then the TypeDef). An array, a refnum and an object are refused.
+    /// </summary>
+    public static (List<byte[]> Types, int Fields) NestedEntryTypes(byte[] ctl, string classFile)
+    {
+        var types = ConsolidatedTypes(ctl);
+        var own = types.FirstOrDefault(td => td[3] == TypeDefCode && Names(td) is { Count: >= 2 } n &&
+                                             string.Equals(n[^2], classFile, StringComparison.OrdinalIgnoreCase))
+                  ?? throw new Refused("notPrivateData", $"the control carries no TypeDef of {classFile}");
+        var entry = new List<byte[]>();
+
+        int Emit(byte[] td)
+        {
+            var copy = (byte[])td.Clone();
+            var at = copy[3] == TypeDefCode ? BodyAt(copy) : 0;
+            if (at + 4 > copy.Length) throw new Refused("typeTableUnread", "a TypeDef of the control does not parse");
+            if (copy[at + 3] == ClusterCode)
+                for (int i = 0, n = U16(copy, at + 4); i < n; i++)
+                    BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(at + 6 + 2 * i, 2), (ushort)Emit(types[U16(copy, at + 6 + 2 * i)]));
+            else if (!IsScalar(copy[at + 3]) && copy[at + 3] != TimestampCode)
+                throw new Refused("fieldType", $"a field is of type 0x{copy[at + 3]:X2}, which is not written in the file");
+            entry.Add(copy);
+            return entry.Count - 1;
+        }
+
+        Emit(own);
+        return (entry, U16(own, BodyAt(own) + 4));
+    }
+
+    private static List<string> Names(byte[] td)
+    {
+        var names = new List<string>();
+        var at = 12;
+        for (var n = U32(td, 8); n > 0; n--)
+        {
+            names.Add(AnsiText.Windows1252.GetString(td, at + 1, td[at]));
+            at += 1 + td[at];
+        }
+        return names;
+    }
+
+    private static int BodyAt(byte[] td)
+    {
+        var at = 12;
+        for (var n = U32(td, 8); n > 0; n--) at += 1 + td[at];
+        return at;
+    }
+
+    /// <summary>
     /// The type a TypeDef descriptor wraps (header, Flag1, u32 name count, Pascal names, then the
     /// body to the end), or null when it does not parse - a field bound to a <c>.ctl</c> (§10h). The
     /// body's own length word is not trusted: LabVIEW's bind wrote 0x0F over an 11-byte DBL.
@@ -150,6 +201,8 @@ internal static class ClassGeneology
     }
 
     /// <summary>numerics (incl. complex), enums, boolean, string, path.</summary>
+    private const byte TimestampCode = 0x54;
+
     private static bool IsScalar(byte code) => code is (>= 0x01 and <= 0x0E) or (>= 0x15 and <= 0x18) or 0x21 or 0x30 or 0x32;
 
     /// <summary>A scalar descriptor's label: the Pascal string that ends it when flag 0x40 is set.</summary>
@@ -161,7 +214,7 @@ internal static class ClassGeneology
             var n = td[start];
             if (start + 1 + n == td.Length || start + 2 + n == td.Length && td[^1] == 0)
                 if (n > 0 && td.AsSpan(start + 1, n).ToArray().All(c => c >= 0x20))
-                    return Encoding.Latin1.GetString(td, start + 1, n);
+                    return AnsiText.Windows1252.GetString(td, start + 1, n);
         }
         return "";
     }
@@ -173,7 +226,7 @@ internal static class ClassGeneology
         0x02 or 0x06 or 0x16 => 2,
         0x03 or 0x07 or 0x09 or 0x17 => 4,
         0x04 or 0x08 or 0x0A or 0x0C or 0x18 => 8,
-        0x0B or 0x0D => 16,
+        0x0B or 0x0D or TimestampCode => 16,
         0x0E => 32,
         0x30 => 4 + U32(data, at),
         0x32 => 8 + U32(data, at + 4),
@@ -257,7 +310,7 @@ internal static class ClassGeneology
         var at = 4;
         for (var k = U32(old, 0); k > 0; k--) at += 1 + old[at];
         at = Align(at, 2);
-        if (Encoding.ASCII.GetString(old, at, 4) != "PTH0")
+        if (FlatPath.IndexIn(old, at) != at)
             throw new Refused("geneologyUnread", "no path where the history's header has one");
         var countAt = Align(at + 8 + U32(old, at + 4) + 4, 4);
         var count = U32(old, countAt);
@@ -286,11 +339,11 @@ internal static class ClassGeneology
         if (old.AsSpan(p, parentAt - p).ContainsAnyExcept((byte)0))
             throw new Refused("geneologyUnread", "the last entry's default data does not end where its types say");
         var parent = old.AsSpan(parentAt);
-        if (parent.Length < 12 || U32(old, parentAt) is < 1 or > 16 || parent.IndexOf("PTH0"u8) < 0)
+        if (parent.Length < 12 || U32(old, parentAt) is < 1 or > 16 || FlatPath.IndexIn(parent) < 0)
             throw new Refused("geneologyUnread", "no parent section after the last entry");
         // THE LAST entry, not an earlier one with the same version and fields: after the parent's
         // path only its few trailing bytes (19 on every class seen) may follow, never another entry
-        var path = parent.IndexOf("PTH0"u8);
+        var path = FlatPath.IndexIn(parent);
         var tailAt = parentAt + path + 8 + U32(old, parentAt + path + 4);
         if (!IsHistoryTail(old, tailAt))
             throw new Refused("geneologyUnread", "the entry for the class's fields is not the history's last");
@@ -429,7 +482,7 @@ internal static class ClassGeneology
     }
 
     /// <summary>u32 count, the descriptors, u16 1, u16 the TypeDef's (last) index, u32 field count.</summary>
-    private static void WriteTypes(Stream s, List<byte[]> types)
+    internal static void WriteTypes(Stream s, List<byte[]> types, int? fields = null)
     {
         Span<byte> b = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(b, (uint)types.Count);
@@ -438,13 +491,13 @@ internal static class ClassGeneology
         BinaryPrimitives.WriteUInt16BigEndian(b, 1);
         BinaryPrimitives.WriteUInt16BigEndian(b[2..], (ushort)(types.Count - 1));
         s.Write(b);
-        BinaryPrimitives.WriteUInt32BigEndian(b, (uint)(types.Count - 1));
+        BinaryPrimitives.WriteUInt32BigEndian(b, (uint)(fields ?? types.Count - 1));
         s.Write(b);
     }
 
     /// <summary>
     /// A new scalar field's default as flattened data, from its AIXML type and literal (null = the
-    /// type's empty default). Refuses what the file route does not write: a timestamp, a non-empty
+    /// type's empty default). Refuses what the file route does not write: a timestamp's own default, a non-empty
     /// path, a string outside ASCII.
     /// </summary>
     public static byte[] FlattenDefault(string type, string? literal)
@@ -470,6 +523,7 @@ internal static class ClassGeneology
                 "uint16" => Be(b => BinaryPrimitives.WriteUInt16BigEndian(b, checked((ushort)UL())), 2),
                 "uint32" => Be(b => BinaryPrimitives.WriteUInt32BigEndian(b, checked((uint)UL())), 4),
                 "uint64" => Be(b => BinaryPrimitives.WriteUInt64BigEndian(b, UL()), 8),
+                "timestamp" when text.Length == 0 => new byte[16],
                 "string" when text.All(c => c is >= ' ' and <= '~') =>
                     [.. Be(b => BinaryPrimitives.WriteInt32BigEndian(b, text.Length), 4), .. Encoding.ASCII.GetBytes(text)],
                 "path" when text.Length == 0 => [.. "PTH0"u8, 0, 0, 0, 4, 0, 0, 0, 0],

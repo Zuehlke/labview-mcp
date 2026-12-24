@@ -335,6 +335,9 @@ internal static class LvClass
                     throw new ArgumentException($"'{entry}': {problem}");
             }
 
+            if (AnsiText.NameProblem("the field", name) is { } unspellable)
+                throw new ArgumentException(unspellable);
+
             if (allowTypedefMarkers && type == TypedefMarker)
             {
                 if (fieldDefault is not null)
@@ -1003,7 +1006,7 @@ internal static class LvClass
         {
             if (Property(root, property) is not { Length: > 0 } encoded) continue;
 
-            var decoded = Encoding.Latin1.GetString(Decode(Unescape(encoded)));
+            var decoded = AnsiText.Windows1252.GetString(Decode(Unescape(encoded)));
             var names = Regex.Matches(decoded, @"[\w \-.()]{2,}\.lv(?:class|lib)")
                 .Select(m => m.Value)
                 .Distinct(StringComparer.Ordinal)
@@ -1055,7 +1058,7 @@ internal static class LvClass
             return [];
         try
         {
-            var text = Encoding.Latin1.GetString(DecodeProperty(blob));
+            var text = AnsiText.Windows1252.GetString(DecodeProperty(blob));
             return [.. Regex.Matches(text, @"[\w \-.()]{2,}\.lvclass").Select(m => m.Value)];
         }
         catch (InvalidDataException) { return []; }

@@ -667,6 +667,37 @@ The close box itself was measured the same day on a grafted test panel, with `WM
 `SC_CLOSE`: the ` Panel Close? ` frame ran, `Discard?` TRUE kept the panel open and the VI running.
 A scaffold with all 15 source-less events grafts and runs too; `Panel Resize` fired in it as well.
 
+### 6m. The file route (2026-12-24)
+
+`lvai_graft_diagram` writes the FILE by default: no LabVIEW, no project, no clipboard, beside other calls. Sections
+2 to 6l describe LabVIEW's clipboard route, which is the fallback (`fileRouteSkipped`) and `route: "labview"`.
+
+A VI's file holds the panel and the diagram as two heaps, and the diagram names the panel in five places only: a
+control's terminal, a bound control reference, a linked property or invoke node, an event, a local variable. So the
+scaffold's diagram takes the place of the supplied one and those five are pointed at the supplied controls by label
+(`scripts/aixml-pylabview/heap_graft.py`). The panel keeps every object. What LabVIEW counts there - locals,
+references, linked nodes - follows; a wrong count ends LabVIEW on load.
+
+**Measured** on 52 panel and scaffold pairs of earlier ATM builds: all executable, wired as the scaffold, typedefs
+and supplied controls unchanged, about 9 s each. Driven beside the VI delivered then, the applications compared
+behaved the same. Six grafts at once in one server took 4 s together.
+
+**What it can do that the clipboard cannot:**
+
+- `VI Server Reference` nodes bound to a supplied control and local variables come along, so
+  `lvai_bind_control_references` is left for controls AIXML cannot create (the Web Browser);
+- an unwired scaffold terminal is no reason to refuse;
+- the supplied VI's save version is kept: a scaffold of another version is composed again for it.
+
+**What it asks for:** a control that an event, a reference or a local variable reads names its typedef in the
+scaffold when the panel's is one (`ctl=`), else `typePropagates`.
+
+**AN EVENT OF A TYPEDEF CONTROL NEVER FIRED** (found by driving the small pair of this section). The event named the
+typedef's holder; LabVIEW names the control in it - 11 of 11 of NI's own VIs with such an event, while a bound
+reference names the holder, 9 of 9. The VI read as executable and nothing said so. It was the composer's fault, in
+every VI with `ctl=` on an event's control, and `lvai_bind_pane_typedef`'s; `pylv-set-event-spec.py` had known the
+rule since 2026-12-08. All three write the control now, and the graft puts a scaffold of before right.
+
 ### Still open
 
 - Placing and styling a new control to match the panel (`Position`, and `Move`/`duplicate` or

@@ -2685,3 +2685,61 @@ goes through VI Server (`scripts/lvai_set_member_scope.xml`, `fileRouteSkipped`)
 file route made protected; the `.lvlib` arm in LabVIEW (it writes the property §8b of
 `docs/library-creation.md` measured, but not the member's `VILB` link, which a member added by our own
 or LabVIEW's add has).
+
+## 11. A new class, a new interface and the accessors written in the FILES (2026-12-24)
+
+`lvai_create_class`, `lvai_create_interface` and `lvai_create_accessors` need no LabVIEW and no project any
+more. `route` omitted is the file route; what it does not fit goes to NI's provider and the answer says why
+(`fileRouteSkipped`); `"file"` refuses instead (`fileRouteRefused`), `"labview"` is the provider only. §0 to §5
+describe that provider route, which stays as it was.
+
+**The class file**, read off 26 classes and interfaces LabVIEW 2026's providers made that day: UTF-8 with a BOM,
+CRLF, one tab per level, properties in name order, the parents in name order under `Parent Libraries`, then the
+private data.
+
+- `NI.Lib.Version` counts steps: 1.0.0.0 as created, +1 for a parent CLASS, +1 for the fields (all in one step).
+  An interface among the parents counts for nothing.
+- `NI.LVClass.Geneology` has one entry per such step.
+- An interface has `IsInterface`, no private data, no history, and stays at 1.0.0.0.
+- `NI.Lib.SourceVersion` is written only in the running LabVIEW's version.
+
+Composed from the same values and LabVIEW's own private data control, 18 reference classes are LabVIEW's byte for
+byte but for the icon's colour (`NewClassFileTests`, `Fixtures/new-class`). The private data control is composed as
+one cluster and turned into the class's typedef by `pylv-compose-ctl.py --private-data`.
+
+**The accessors** follow the wizard's own: pane 4815, class in 11 and 3, value in 10 (Write) or 2 (Read), errors in
+8 and 0, a case on the error around the Bundle or Unbundle By Name; a static one reentrant, a dynamic one not. All
+fields go in one call - the slices of §5 are the provider's. All or nothing: if one VI cannot be composed the ones
+already written are removed and the wizard gets the whole call. 86 accessors were executable in LabVIEW.
+
+**A class WITHOUT FIELDS needs a real private data control as well**: the first attempt left the empty cluster out
+and LabVIEW ended while loading it. `pylv-compose-ctl.py --empty` writes the one LabVIEW writes.
+
+**ONE QUALIFIED CLASS NAME IS ONE CLASS.** A VI linking `Bare.lvclass` at two paths was eBad and ended LabVIEW 2026
+on load, four times out of four, with no dump. The composer refuses such a VI ("two classes of one name") and
+names both files.
+
+**NAMES WITH UMLAUTS: ONE NAME, TWO ENCODINGS** (measured 2026-12-24 on `Größe.lvclass`, fields `Länge`, `Maß`, made
+by LabVIEW 2026's providers). Until that day such a class was refused by the accessor route's own check and went to
+the provider, because pylabview decodes every string as MacRoman.
+
+| where | encoding |
+|---|---|
+| owner (`LIBN`), VI name (`LVSR`), qualified names in link records, a typedef's and a class refnum's names, labels | Windows-1252 |
+| the components of a path in a link record or a path constant, when one is not ASCII: `PTH2`, a four-letter kind (`rel `, `abs `, `unc `, `!pth`), two-byte lengths | UTF-8 |
+| the same path when all of it is ASCII: `PTH0`, one-byte lengths | - |
+
+- The names are decoded and encoded in pylabview itself (`patches.json`, the `name-text-*` entries), so the XML holds
+  real text and no script converts a NAME. A heap text and a type's `Label` keep pylabview's MacRoman form and go
+  through `lvheap.lv_text` / `pylv_to_text` (`FlatDefaults.FromPyLabview` in the server).
+- We write such a path as `PTH0` in Windows-1252; LabVIEW 2026 loads it and turns it into `PTH2` when it saves.
+- A name Windows-1252 lacks (`Ωmega`, `Прибор`) is `nameNotCp1252` on every route, before anything is written.
+- The server's own scanners read both path forms (`FlatPath`): before, a caller LabVIEW had saved with a link to
+  `Erhöhe.vi` was not seen as one, so `hasCallers` could miss it.
+- A subVI's terminal `Länge` was read as `L‰nge`, so no composed `Call` could wire it (`aixml2vi.vi_label`).
+
+Run in LabVIEW with umlauts in every name: class, child, interface, accessors, overrides (ours and the provider's), a
+method composed in one pass, a typedef on a pane, a class constant, a path constant, swaps on both routes one after
+the other, a graft, a library, a project pinned to 20.0. All VIs executable, all values right. For ASCII names
+nothing changed: 250 of 250 files of the installation rebuild to the same bytes with and without the patches, and 100
+read to the same AIXML.

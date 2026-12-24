@@ -363,7 +363,7 @@ def _carries(container, name):
     # answered "neither near the caller nor in the installation" (2026-11-13)
     data = data.lower()
     try:
-        return name.lower().encode("mac_roman") in data
+        return name.lower().encode("cp1252") in data
     except UnicodeEncodeError:
         return name.lower().encode("utf-8", "ignore") in data
 

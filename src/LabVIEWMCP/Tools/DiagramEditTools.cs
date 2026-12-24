@@ -270,9 +270,12 @@ internal sealed class DiagramEditTools
     /// Extract, run the script, strip compiled code, rebuild beside, CHECK the rebuilt file's own
     /// reading, then back up and replace the VI and read its executability. Nothing is written
     /// unless the rebuilt file holds what the script's answer says.
+    /// <paramref name="from"/>: the file that is edited where it is not <paramref name="vi"/> itself -
+    /// lvai_graft_diagram edits the supplied VI INTO another path, which need not exist.
     /// </summary>
-    private async Task<string> EditAsync(string vi, string script, JsonObject spec, IReadOnlyList<string> extraArgs,
-                                         bool dryRun, bool verify, int timeoutSeconds, CancellationToken ct)
+    internal async Task<string> EditAsync(string vi, string script, JsonObject spec, IReadOnlyList<string> extraArgs,
+                                         bool dryRun, bool verify, int timeoutSeconds, CancellationToken ct,
+                                         string? from = null)
     {
         if (PyLabview.Locate() is not { } bundle) return Json.Error("notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts)
@@ -293,7 +296,7 @@ internal sealed class DiagramEditTools
         try
         {
             var py = new PyLabviewTools();
-            var extract = JsonNode.Parse(await py.ExtractAsync(vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
+            var extract = JsonNode.Parse(await py.ExtractAsync(from ?? vi, Path.Combine(work, "in"), annotate: false, timeoutSeconds, ct));
             var mainXml = extract?["mainXml"]?.GetValue<string>();
             if (mainXml is null || !File.Exists(mainXml))
                 return Json.Error("extractFailed", "pylabview could not read the VI; nothing was written.", new { viPath = vi });
@@ -316,6 +319,13 @@ internal sealed class DiagramEditTools
                 done["dryRun"] = true;
                 done["viPath"] = vi;
                 done["note"] = "The plan only - nothing was written.";
+                return Json.Document(done);
+            }
+
+            if (done["nothingWritten"]?.GetValue<bool>() == true)      // lvai_swap_subvis: a name is not there
+            {
+                done["ok"] = false;
+                done["saved"] = false;
                 return Json.Document(done);
             }
 
@@ -355,12 +365,15 @@ internal sealed class DiagramEditTools
                     "The rebuilt VI does not hold what the edit says, so it was NOT written; the file is untouched.",
                     new { viPath = vi, missing = verdict?["missing"]?.DeepClone(), edit = done.DeepClone() });
 
-            var backup = InPlaceEditTools.Backup(vi);
+            var backup = File.Exists(vi) ? InPlaceEditTools.Backup(vi) : null;
+            Directory.CreateDirectory(Path.GetDirectoryName(vi)!);
             File.Copy(rebuilt, vi, overwrite: true);
 
             done["viPath"] = vi;
             done["saved"] = true;
             done["verified"] = true;
+            foreach (var key in new[] { "callTargets", "diagramSubVis" })
+                if (verdict[key] is { } read) done[key] = read.DeepClone();
             done["route"] = "file";
             done["backupPath"] = backup;
             done["savedAs"] = SaveVersions.Of(vi);

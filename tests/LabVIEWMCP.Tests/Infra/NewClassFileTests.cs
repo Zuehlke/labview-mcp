@@ -1,0 +1,211 @@
+// NewClassFileTests.cs - the file route of lvai_create_class, lvai_create_interface and the class
+// side of lvai_create_accessors (2026-12-24). The reference is LabVIEW's own: classes and interfaces
+// its project providers made that day (Fixtures/new-class), and the same classes after its accessor
+// wizard ran (Fixtures/new-class/accessors). docs/lvclass-creation.md §11.
+using System.Text;
+using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
+using LabVIEWMcp.Tools;
+using Xunit;
+
+namespace LabVIEWMcp.Tests.Infra;
+
+[Collection("StaleInMemoryGuard")]
+public sealed class NewClassFileTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "newclass-" + Guid.NewGuid().ToString("n")[..8]);
+
+    public NewClassFileTests()
+    {
+        Directory.CreateDirectory(_dir);
+        StaleInMemoryGuard.Override = () => Task.FromResult<Dictionary<string, (string, bool)>?>(
+            new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    public void Dispose()
+    {
+        StaleInMemoryGuard.Override = null;
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private static string Fixture(params string[] parts) =>
+        Path.Combine([RepoTree.Root, "tests", "LabVIEWMCP.Tests", "Fixtures", "new-class", .. parts]);
+
+    private static string Class(string name) => Fixture(name, name + ".lvclass");
+
+    /// <summary>A class exactly as it is on disk, without the BOM.</summary>
+    private static string Raw(string path) => Encoding.UTF8.GetString(File.ReadAllBytes(path)).TrimStart('\uFEFF');
+
+    private static string IconText(string path) =>
+        System.Xml.Linq.XDocument.Load(path).Root!.Elements("Property")
+            .Single(p => (string?)p.Attribute("Name") == OwnerXmlEdit.IconProperty).Value;
+
+    private static byte[] Control(string text) => LvClass.Unwrap(ClassGeneology.PrivateData.Match(text).Groups[2].Value);
+    private static byte[] History(string text) => LvClass.DecodeProperty(ClassGeneology.Property.Match(text).Groups[2].Value);
+
+    private static NewClassFile.Parent Parent(string name, bool isInterface) =>
+        new($"{name}.lvclass", $"../../{name}/{name}.lvclass", isInterface);
+
+    /// <summary>Class, its fields as (type, default), its parents as (name, interface?).</summary>
+    public static TheoryData<string, string[], string[], string[]> Classes => new()
+    {
+        { "Empty", [], [], [] },
+        { "Stat", ["string", "double"], [], [] },
+        { "Child", ["int32"], ["Prop"], [] },
+        { "Impl", ["int32"], ["Prop"], ["Lever"] },
+        { "Prop", ["string", "double"], [], [] },
+        { "Wide", ["string", "double=1.5", "int32=3", "bool", "path", "timestamp", "single", "uint8",
+                   "uint16{Off,Slow,Fast}=2", "cluster{string.Id,double.Balance}=[,0]"], [], [] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Classes))]
+    public void A_class_composed_around_LabVIEWs_private_data_is_LabVIEWs_file(
+        string name, string[] fields, string[] parentClass, string[] interfaces)
+    {
+        var labview = Raw(Class(name));
+        var control = Control(labview);
+        byte[] defaults = [.. fields.SelectMany(f => NewClassFile.Flatten(f.Split('=')[0], f.Contains('=') ? f.Split('=')[1] : null))];
+        var ours = NewClassFile.Compose(name, "26008000", "26008000", IconText(Class(name)), control, fields.Length > 0, defaults,
+            [.. parentClass.Select(p => Parent(p, false)), .. interfaces.Select(i => Parent(i, true))]);
+
+        Assert.Equal(Convert.ToHexString(History(labview)), Convert.ToHexString(History(ours)));
+        Assert.Equal(labview, ours);
+    }
+
+    [Theory]
+    [InlineData("Lever")]
+    [InlineData("Turn", "Lever")]
+    public void An_interface_is_LabVIEWs_file(string name, params string[] parents)
+    {
+        var ours = NewClassFile.Compose(name, "26008000", "26008000", IconText(Class(name)), null, false, [],
+                                        [.. parents.Select(p => Parent(p, true))]);
+        Assert.Equal(Raw(Class(name)), ours);
+    }
+
+    [Fact]
+    public void A_class_for_an_older_LabVIEW_carries_no_source_version()
+    {
+        var control = Control(Raw(Class("Empty")));
+        var ours = NewClassFile.Compose("Empty", "20008000", "26008000", IconText(Class("Empty")), control, false, [], []);
+        Assert.Contains("LVVersion=\"20008000\"", ours);
+        Assert.DoesNotContain("NI.Lib.SourceVersion", ours);
+    }
+
+    [Theory]
+    [InlineData("array{double}", "", "fieldType")]
+    [InlineData("array{double}", "[1,2]", "fieldDefault")]
+    [InlineData("cluster{string.Id,double.Balance}", "[1]", "fieldDefault")]
+    [InlineData("cluster{string.Id,double.Balance}", "x", "fieldDefault")]
+    public void A_default_the_history_cannot_carry_is_refused(string type, string value, string kind) =>
+        Assert.Equal(kind, Assert.Throws<ClassGeneology.Refused>(() => NewClassFile.Flatten(type, value)).Kind);
+
+    [Fact]
+    public void An_element_type_ends_at_the_first_dot_outside_its_braces()
+    {
+        Assert.Equal("cluster{string.Id}", NewClassFile.ElementType("cluster{string.Id}.Entry"));
+        Assert.Equal("double", NewClassFile.ElementType("double.A.B"));
+    }
+
+    // ================================================================== the accessors' entries
+
+    private static IEnumerable<OwnerXmlEdit.Accessor> Accessors(bool dynamic, bool errorTerminals, string[] fields) =>
+        from field in fields
+        from read in new[] { true, false }
+        let name = $"{(read ? "Read" : "Write")} {field}.vi"
+        select new OwnerXmlEdit.Accessor(name, "../" + name, field, dynamic ? 0 : 0x1000000,
+            AccessorFileRoute.InvokeUsage(dynamic, read, errorTerminals), dynamic ? 1116209664 : 1116209152);
+
+    [Theory]
+    [InlineData("Prop", "Prop", true, true, "Properties", true)]
+    [InlineData("Stat", "Stat", false, true, null, false)]
+    [InlineData("Bare", "Bare", true, false, null, false)]
+    public void Accessors_are_listed_as_LabVIEWs_wizard_lists_them(
+        string before, string after, bool dynamic, bool errorTerminals, string? folder, bool properties)
+    {
+        var ours = OwnerXmlEdit.AddAccessors(Raw(Class(before)), [.. Accessors(dynamic, errorTerminals, ["Name", "Gain"])],
+                                             folder, properties);
+        // two LabVIEW runs made the two files, so their private data and history carry different times
+        // (and LabVIEW's second save writes the first one's \r\r\n as two line ends)
+        static string NoTimes(string xml) => System.Text.RegularExpressions.Regex.Replace(
+            ClassGeneology.PrivateData.Replace(ClassGeneology.Property.Replace(xml, "#"), "#"), "[\r\n]+", "\n");
+        Assert.Equal(NoTimes(Raw(Fixture("accessors", after + ".lvclass"))), NoTimes(ours));
+    }
+
+    // ================================================================== the tools' own sequence
+
+    private static bool Ready()
+    {
+        if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null || AixmlComposer.Locate(out _) is null) return false;
+        try { return ClassFileRoute.RunningStamp() == "26008000"; }
+        catch (LabViewVersionStamp.UnknownVersionException) { return false; }
+    }
+
+    private string Copy(string name)
+    {
+        var target = Path.Combine(_dir, name, name + ".lvclass");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Copy(Class(name), target);
+        return target;
+    }
+
+    [Fact]
+    public async Task A_child_class_is_written_with_no_LabVIEW_and_reads_back()
+    {
+        if (!Ready()) return;
+        var parent = Copy("Prop");
+        var made = await ClassFileRoute.CreateAsync(new(Path.Combine(_dir, "Kid", "Kid.lvclass"),
+            LvClass.ParseFields("string.Label=abc,double.Gain=1.5").ToList(), parent, [], null), 120, CancellationToken.None);
+        Assert.True(made.Kind is null, $"{made.Kind}: {made.Detail}");
+        var info = LvClass.Read(Path.Combine(_dir, "Kid", "Kid.lvclass"));
+        Assert.Equal("1.0.0.2", made.Step!["classVersion"]!.GetValue<string>());
+        Assert.Contains("Prop.lvclass", Raw(info.Path));
+        // the reference for the same question is LabVIEW's Child.lvclass: same shape, same property order
+        static string Shape(string xml) => string.Join("\n", System.Text.RegularExpressions.Regex
+            .Matches(xml, "<(?:Property|Item) Name=\"([^\"]*)\"").Select(m => m.Groups[1].Value));
+        Assert.Equal(Shape(Raw(Class("Child"))), Shape(Raw(info.Path)).Replace("Kid.ctl", "Child.ctl"));
+    }
+
+    [Fact]
+    public async Task What_the_route_does_not_know_is_refused_and_leaves_nothing()
+    {
+        if (!Ready()) return;
+        var lever = Copy("Lever");
+        var target = Path.Combine(_dir, "Bad", "Bad.lvclass");
+        foreach (var (request, kind) in new (ClassFileRoute.Request, string)[]
+                 {
+                     (new(target, [], lever, [], null), "parentIsInterface"),
+                     (new(target, [new LvClass.Field("array{double}", "Values")], null, [], null), "fieldType"),
+                     (new(Path.Combine(_dir, "Bad", "B\u0416d.lvclass"), [], null, [], null), "nameNotCp1252"),
+                 })
+        {
+            var made = await ClassFileRoute.CreateAsync(request, 120, CancellationToken.None);
+            Assert.Null(made.Step);
+            Assert.Equal(kind, made.Kind);
+        }
+        Assert.False(Directory.Exists(Path.Combine(_dir, "Bad")) && Directory.GetFiles(Path.Combine(_dir, "Bad")).Length > 0);
+    }
+
+    [Fact]
+    public async Task Accessors_are_composed_listed_and_never_written_over_a_file()
+    {
+        if (!Ready()) return;
+        var cls = Copy("Prop");
+        AccessorFileRoute.Request Ask() => new(cls, true, true, true, true, false, "", 0, null, false);
+        var (answer, kind, detail) = await AccessorFileRoute.CreateAsync(Ask(), 180, CancellationToken.None);
+        Assert.True(answer is not null, $"{kind}: {detail}");
+        var folder = Path.GetDirectoryName(cls)!;
+        Assert.Equal(["Read Gain.vi", "Read Name.vi", "Write Gain.vi", "Write Name.vi"],
+                     Directory.GetFiles(folder, "*.vi").Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(4, LvClass.Read(cls).Members.Count(m => m.Name.EndsWith(".vi")));
+
+        // a second call finds them listed; the same files unlisted are the caller's
+        var bytes = File.ReadAllBytes(cls);
+        (answer, _, _) = await AccessorFileRoute.CreateAsync(Ask(), 180, CancellationToken.None);
+        Assert.NotNull(answer);
+        Assert.Equal(bytes, File.ReadAllBytes(cls));
+        File.Copy(Class("Prop"), cls, overwrite: true);
+        (answer, _, _) = await AccessorFileRoute.CreateAsync(Ask(), 180, CancellationToken.None);
+        Assert.Contains("accessorFileExists", answer);
+    }
+}

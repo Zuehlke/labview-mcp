@@ -240,13 +240,14 @@ internal sealed class DiagramCleanup
     }
 
     /// <summary>The file route of the panel step: (the step, null, null) when it ran or skipped
-    /// a tab/splitter panel, (null, kind, detail) when LabVIEW's route must take it.</summary>
-    private async Task<(JsonObject? Step, string? Kind, string? Detail)> ArrangePanelInFileAsync(
-        string full, int timeoutSeconds, CancellationToken ct)
+    /// a tab/splitter panel, (null, kind, detail) when LabVIEW's route must take it. A caller with several
+    /// VIs passes its one reading of LabVIEW's memory: a reading took 5.8 s where LabVIEW held much.</summary>
+    internal async Task<(JsonObject? Step, string? Kind, string? Detail)> ArrangePanelInFileAsync(
+        string full, int timeoutSeconds, CancellationToken ct, StaleInMemoryGuard.Reading? memory = null)
     {
         if (PyLabview.Locate() is not { } bundle) return (null, "notProvisioned", PyLabview.NotProvisionedMessage());
         if (StatusTools.ScriptsDirectory() is not { } scripts) return (null, "noScriptsDirectory", "the scripts folder is missing");
-        var memory = await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
+        memory ??= await new StaleInMemoryGuard().ReadingAsync(Math.Min(timeoutSeconds, 60), ct);
         if (memory.Held.TryGetValue(full, out var where))
             return (null, "viInMemory", $"LabVIEW holds the VI in memory ({where.Context} instance" +
                                         (where.Modified ? ", with UNSAVED changes" : "") + ")");

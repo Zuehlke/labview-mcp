@@ -68,7 +68,7 @@ internal static class PaneDispatch
             var ctl = type.Elements("Label").Select(l => (string?)l.Attribute("Text"))
                 .LastOrDefault(t => t?.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase) == true);
             if (ctl is null) continue;
-            var terminal = (string?)type.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label") ?? "";
+            var terminal = FlatDefaults.FromPyLabview((string?)type.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label")) ?? "";
             typedefs.Add(new PaneTypedef(terminal, ctl));
         }
         return new Facts(dynamic, typedefs);

@@ -30,10 +30,11 @@ Two agents in one folder overwrite each other's files: give each its own.
 ## Only you open and close projects
 
 Parallel agents share ONE LabVIEW, and a project close SAVES LabVIEW's copy over the `.lvproj`.
-Agents generate files; you alone open and close projects, swap subVIs (`lvai_swap_subvis`) and
-list VIs in a project (`lvai_add_vis_to_project`). A project change and a graft run
-alone: the server makes them wait for running calls, and later calls for them. Close with
-`projectPath`. The main builder grafts by itself once `mode=callees` says `ready`.
+Agents generate files; you alone open and close projects and list VIs in one
+(`lvai_add_vis_to_project`). A project change runs alone: the server makes it wait for running
+calls, and later calls for it. Classes, swaps and grafts need no project; repeat a call an agent
+reports as `fileRouteRefused` with the project. Close with `projectPath`. The main builder
+grafts once `mode=callees` says `ready`.
 Restart LabVIEW between two builds of one application: `lvai_ensure_labview restart: "ifNeeded"`.
 
 ## A multi-VI application starts with a build contract

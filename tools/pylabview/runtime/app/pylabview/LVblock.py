@@ -312,7 +312,7 @@ class Block(object):
                 section.start.int5 = int(block_int5, 0)
 
             if name_text is not None:
-                section.name_text = name_text.encode(self.vi.textEncoding)
+                section.name_text = LV.encodeNameText(name_text)
             if section.start.section_idx in self.sections:
                 raise IOError("BlockSectionStart of given section_idx exists twice")
             self.sections[section.start.section_idx] = section
@@ -862,7 +862,7 @@ class Block(object):
                 section.name_obj.exportXML(subelem, fname_base)
 
             elif section.name_text is not None:
-                section_elem.set("Name", section.name_text.decode(self.vi.textEncoding))
+                section_elem.set("Name", LV.decodeNameText(section.name_text))
             if block_int5 is not None:
                 section_elem.set("Int5", "0x{:08X}".format(block_int5))
 
@@ -4690,7 +4690,7 @@ class LIBN(CompleteBlock):
             elif (subelem.tag == "Library"):
                 name_text = subelem.text
                 if name_text is not None:
-                    name = name_text.encode(self.vi.textEncoding)
+                    name = LV.encodeNameText(name_text)
                 else:
                     name = b''
                 section.content.append(name)
@@ -4701,7 +4701,7 @@ class LIBN(CompleteBlock):
     def exportXMLSectionData(self, section_elem, section_num, section, fname_base):
         for name in section.content:
             subelem = ET.SubElement(section_elem, "Library")
-            subelem.text = name.decode(self.vi.textEncoding)
+            subelem.text = LV.decodeNameText(name)
         pass
 
     def getContent(self, section_num=None):

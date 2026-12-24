@@ -402,8 +402,7 @@ the Write and Read accessor calls must show none; the dots on Caraya's `Actual`/
 are the ordinary conversion into a Variant, which the tool reports as `intoVariant` under
 `coercedIntoVariant` and leaves out of `clean` - so `clean: true` is the whole check and there are
 no terminals to read by hand. A dot left on an accessor call is
-repaired with `lvai_bind_typedef_constants` (the constant is labelled `written <n>`), with the
-class's project active.
+repaired with `lvai_bind_typedef_constants` (the constant is labelled `written <n>`).
 
 **A FAILED RUN POISONS THE SOCKET NAMES for the rest of the LabVIEW session.** The tool numbers them
 by slot, so a retry after fixing anything reuses the same names — and a name whose validation failed
@@ -776,11 +775,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 **In that situation pass `leaveProjectOpen: true` to EVERY generator** (`lvai_generate_test`,
 `lvai_generate_class_test`, `lvai_generate_method_test`, `lvai_generate_caraya_test_runner`) and give

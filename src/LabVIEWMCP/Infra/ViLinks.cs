@@ -3,15 +3,11 @@
 // LIfp, LIbd) with no LabVIEW and no pylabview, and whether an installation of
 // LabVIEW holds the ones under its own folders (<vilib>, <userlib>, ...).
 // =============================================================================
-using System.Buffers.Binary;
-using System.Text;
-
 namespace LabVIEWMcp.Infra;
 
 /// <summary>
-/// The path references in a LabVIEW file's link records. Each is a <c>PTH0</c> record: the four
-/// letters, a big-endian u32 length of what follows, a u16 type (0 absolute or symbolic, 1
-/// relative), a u16 component count, then each component as a length-prefixed Latin-1 string.
+/// The path references in a LabVIEW file's link records. Each is a flattened path,
+/// <c>PTH0</c> or <c>PTH2</c> (<see cref="FlatPath"/>).
 /// Measured 2026-11-14 against pylabview's decode of NI's Read Configuration (INI) File.vi (four
 /// `&lt;vilib&gt;\Utility\config.llb\...` links, byte for byte) and over the 1 809 files of LabVIEW
 /// 2026's examples: 20 641 records, roots `&lt;vilib&gt;` 10 135, relative 8 530,
@@ -49,36 +45,11 @@ internal static class ViLinks
         return refs;
     }
 
-    /// <summary>The <c>PTH0</c> records in one block; a record whose length does not add up is skipped.</summary>
+    /// <summary>The path records in one block; a record whose length does not add up is skipped.</summary>
     internal static IEnumerable<PathRef> Scan(byte[] block)
     {
-        var marker = "PTH0"u8.ToArray();
-        for (var at = block.AsSpan().IndexOf(marker); at >= 0;)
-        {
-            if (Parse(block, at) is { } path) yield return path;
-            var next = block.AsSpan(at + 4).IndexOf(marker);
-            at = next < 0 ? -1 : at + 4 + next;
-        }
-    }
-
-    private static PathRef? Parse(byte[] block, int at)
-    {
-        if (at + 12 > block.Length) return null;
-        var length = BinaryPrimitives.ReadUInt32BigEndian(block.AsSpan(at + 4));
-        if (length < 4 || at + 8 + length > block.Length) return null;
-        var type = BinaryPrimitives.ReadUInt16BigEndian(block.AsSpan(at + 8));
-        var count = BinaryPrimitives.ReadUInt16BigEndian(block.AsSpan(at + 10));
-        var parts = new List<string>(count);
-        var p = at + 12;
-        for (var i = 0; i < count; i++)
-        {
-            if (p >= block.Length) return null;
-            int n = block[p];
-            if (p + 1 + n > block.Length) return null;
-            parts.Add(Encoding.Latin1.GetString(block, p + 1, n));
-            p += 1 + n;
-        }
-        return p - (at + 8) == length ? new PathRef(type, parts) : null;
+        for (var at = FlatPath.IndexIn(block); at >= 0; at = FlatPath.IndexIn(block, at + 4))
+            if (FlatPath.Parse(block, at) is { } path) yield return new PathRef(path.Kind, path.Parts);
     }
 
     /// <summary>What an installation says about one linked path under its own folders.</summary>
@@ -126,8 +97,7 @@ internal static class ViLinks
                 Containers[container] = bytes;
             }
         }
-        var name = Encoding.Latin1.GetBytes(member);
-        if (name.Length is 0 or > 255) return false;
+        if (FlatPath.NameBytes(member) is not { Length: > 0 and <= 255 } name) return false;
         var needle = new byte[name.Length + 1];
         needle[0] = (byte)name.Length;
         name.CopyTo(needle, 1);

@@ -99,6 +99,41 @@ def flattened_bytes(text):
     return bytes(out)
 
 
+PATH_KINDS = {b"abs ": 0, b"rel ": 1, b"!pth": 2, b"unc ": 3}
+
+
+def find_path(data, start=0):
+    """Where the next flattened path starts, -1 for none. LabVIEW writes one as PTH0 (a uint16 kind
+    and count, components with a one-byte length, Windows-1252) and, where a component is not ASCII,
+    as PTH2 (a four-letter kind, a two-byte length each, UTF-8; measured on 2026, 2026-12-24)."""
+    return min((p for p in (data.find(t, start) for t in (b"PTH0", b"PTH1", b"PTH2")) if p >= 0), default=-1)
+
+
+def path_parts(b):
+    """A flattened path, either form -> (kind, [components]) with PTH0's kinds; None if it is none."""
+    if len(b) < 12 or b[:4] not in (b"PTH0", b"PTH1", b"PTH2"):
+        return None
+    end = min(len(b), 8 + int.from_bytes(b[4:8], "big"))
+    i, comps = 12, []
+    if b[:4] == b"PTH0":
+        kind, count = struct.unpack(">HH", b[8:12])
+        for _ in range(count):
+            if i >= end:
+                return None
+            comps.append(value_text(b[i + 1:i + 1 + b[i]]))
+            i += 1 + b[i]
+        return kind, comps
+    while i + 2 <= end:
+        n = int.from_bytes(b[i:i + 2], "big")
+        raw = b[i + 2:i + 2 + n]
+        try:
+            comps.append(raw.decode("utf-8") if b[:4] == b"PTH2" else value_text(raw))
+        except UnicodeDecodeError:
+            comps.append(value_text(raw))
+        i += 2 + n
+    return PATH_KINDS.get(b[8:12], 2), comps
+
+
 def parent_link_info(text):
     """NI.LVClass.ParentClassLinkInfo -> (parent class NAME, flattened PTH0 path bytes or None),
     or (None, None). A class file written before the plain-text Parent item (LabVIEW 2019 and
@@ -108,14 +143,14 @@ def parent_link_info(text):
     relative to the class file (measured on LabVIEW 2026's Pane Relief Main UI.lvclass and MGI's
     Special Monitor.lvclass)."""
     data = flattened_bytes(text)
-    names = re.findall(rb"[\w \-.()]{2,}\.lvclass", data)
+    names = re.findall(rb"[\w \-.()\x80-\xff]{2,}\.lvclass", data)
     if not names:
         return None, None
-    p = data.find(b"PTH0")
+    p = find_path(data)
     path = None
     if p >= 0 and p + 8 <= len(data):
         path = data[p:p + 8 + int.from_bytes(data[p + 4:p + 8], "big")]
-    return names[-1].decode("latin-1"), path
+    return value_text(names[-1]), path
 
 
 def value_bytes(s):

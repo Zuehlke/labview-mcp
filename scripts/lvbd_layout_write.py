@@ -827,12 +827,15 @@ def rewire(old_text, new_text):
                 sinks = spots
                 m = tr.match(None, sinks, ho) if sinks and len(sinks) == len(uids) - 1 else None
                 reason = "tree: ends not matched" if sinks else "tree: table not read"
-                if m is None and not sinks:
+                if m is None and not (sinks and same):
                     # a table that says nothing about where its ends are - the composer's
                     # placeholder for a fan-out whose hotpoints it does not know exactly (a class
                     # constant into two dynamic-dispatch calls, #177's demo, 2026-12-07) - is
                     # planned from the estimates, as a two-ended wire is; LabVIEW bends the ends
                     # to their terminals on load. Kept, LabVIEW drew it through the first call.
+                    # A tree that names ends the wire no longer has goes the same way: kept over moved
+                    # objects, LabVIEW 2026 repaired it in a 26.0 file and DROPPED it in a 17.0 one -
+                    # eBad, 13 loose ends (an error wire into two loop tunnels, 2026-12-24)
                     s = source_end(new_root, uids)
                     if s is not None:
                         m = (s, [i for i in range(len(uids)) if i != s], None)

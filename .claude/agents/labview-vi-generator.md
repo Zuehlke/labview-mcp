@@ -64,8 +64,8 @@ Measured facts that each cost minutes when found at run time. Plan around them f
   and the `.ctl` in your report and the orchestrator binds them. An unbound copy does not follow the typedef. A typedef CONSTANT: one wired into a subVI CALL's typedef
   input is bound by `lvai_bind_typedef_constants`; any other - a cluster constant into `Bundle By
   Name`, a queue's element type - by `lvai_swap_subvis` `constantsJson`
-  `[{"label":"<constant label>","class":"<the .ctl>"}]` (needs the project active; measured
-  2026-11-11 on a Bundle input, `constantsSwapped: 1`, the `.ctl` in the VI's link table).
+  `[{"label":"<constant label>","class":"<the .ctl>"}]` (in the file, no project; a type the
+  constant passes on, as a queue does, goes to LabVIEW and needs the project active).
   `docs/typedef-disconnect.md` §13a-§13b.
 - **Check the 1920 x 1080 budget BEFORE generating**: `lvai_check_aixml` `diagramChain`
   (10 stages). Fold a sequential stretch into a subVI while the AIXML is text - one ATM main VI came
@@ -869,8 +869,7 @@ bindings kept, panel render byte-identical. `docs/keep-supplied-front-panel.md`.
 
 **ONLY FOR THE MAIN GUI - the user's rule of 2026-09-30.** This route is for the ONE top-level VI
 whose front panel is the supplied or user-facing GUI. The graft call itself takes seconds, but the
-route around it - a scaffold with exactly the panel's terminals, an active project, event
-re-registration, switch actions - costs minutes and has failure modes of its own, and a subVI's
+route around it - a scaffold with exactly the panel's terminals - costs minutes and has failure modes of its own, and a subVI's
 panel carries nothing worth it. **Never graft a subVI**: generate subVIs normally, even when a
 supplied subVI panel exists, unless the user explicitly asks to keep that panel.
 
@@ -880,8 +879,10 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    and DISCARDS that code - use it only when the task says the existing code is to be replaced (an
    example or template whose panel you are given to reuse); when the code must be kept, this is an
    EDIT - hand it back rather than regenerating. Its terminals ARE your Phase 1 contract: labels, kinds and types are fixed, so
-   copy them verbatim. A typedef comes out as a bare cluster - write it bare too; the graft keeps
-   the supplied control's binding.
+   copy them verbatim, `ctl=` of a typedef included; the graft keeps the supplied control's binding.
+   **A control that an event, a bound reference or a Local Variable reads names its TYPEDEF** when
+   the panel's is one: `ctl="<path of the .ctl>"` (from the export) on the scaffold's control -
+   without it the graft refuses (`typePropagates`).
    **EXPORT A RENAMED COPY, NOT THE SUPPLIED FILE** - the supplied VI, your scratch copy and the
    output usually share one file name, and LabVIEW holds one VI per name in an instance: loading
    the original under that name and then converting or grafting to another path with it is the
@@ -907,8 +908,9 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    line said the opposite until 2026-10-15), but it raises the same kind of modal on an error. So
    return `NEEDS CLARIFICATION` asking whether an `error out` indicator may be added, and name
    `Simple Error Handler.vi` as the alternative with that cost.
-   **EVERY EVENT BUTTON MUST BE WIRED IN THE SCAFFOLD, even one whose value the program never
-   needs** - the graft refuses an unwired terminal (`scaffoldTerminalUnwired`). The pattern that
+   **WIRE EVERY EVENT BUTTON IN THE SCAFFOLD, even one whose value the program never needs**: a
+   latched button nobody reads stays pressed. (LabVIEW's route also refuses it,
+   `scaffoldTerminalUnwired`.) The pattern that
    keeps the user's click count right: put the button's terminal INSIDE its own Value Change
    frame and wire it to a Case selector whose TRUE case does the work. A LATCHED button read in
    its own frame answers TRUE for the press and resets itself on that read, so one click is one
@@ -918,12 +920,10 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    pointed out for its Back/Forward; nobody clicked it by hand. The latch behaviour is LabVIEW's
    documented Latch When Released semantics, not a measurement of ours.
    **AN ACTION AT START-UP ON A SUPPLIED CONTROL** (load the default URL, apply a setting):
-   its terminal already sits in its event frame, and a Local Variable in the scaffold would be
-   bound to the pasted DUPLICATE, which the graft deletes. Read it through a reference instead:
-   a stand-in control of the control's class (`URL Ref`, `type="ref{LV.String}"`) feeding a
-   `{LV.String}` Property Node `read+Value` before the event loop, then bind it in the same call
-   as the browser - `{"WB Ref":"Web Browser Control","URL Ref":"URL String"}`. Measured
-   2026-10-02 on a plain VI: bound, `execState 1`, the read returned the control's value.
+   its terminal already sits in its event frame, so read it through a reference: a bound
+   `<Node _name="VI Server Reference" element="<label>" outputs="<label>:<net>"/>` feeding a
+   `{LV.String}` Property Node `read+Value` before the event loop. Bound references and Local
+   Variables travel with the graft (file route, 2026-12-24); no stand-in, no bind.
    **To make the start-up value REACH something that only its event frame touches** (the URL
    into the browser), write it back with a second Property Node on the same reference,
    `write+Value (Signaling)` - that fires the control's own Value Change frame, so start-up and
@@ -957,27 +957,18 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    place** (an exam template). When the task names an output elsewhere, or says the supplied
    file must not change, `outputViPath` is the path the task names - the supplied file is then
    never written.
-   It needs an ACTIVE project (`lvai_open_file` on the project - `Error 1055` otherwise) and the
-   supplied VI must not have been opened itself, or LabVIEW keeps serving the copy it loaded.
-   **Every scaffold terminal must be WIRED** - an unwired one is refused (`scaffoldTerminalUnwired`),
-   because its duplicate has no wire ends to move. An Event Structure's frames are re-registered on
-   the supplied controls by the graft itself (`events`); the graft closes the project for that
-   pylabview edit and OPENS IT AGAIN afterwards (`events.projectReopened`), so the bind can follow
-   directly - only on `projectReopened: false` open it yourself. **In a parallel build graft as soon as
+   It is written into the FILE: open NO project for it (`projectPath` only where the scaffold calls
+   code that lies elsewhere in the project). The output must not be open in LabVIEW, or the file
+   route stands back (`viInMemory`). Only an answer with `fileRouteSkipped` went through LabVIEW:
+   that needs the project active (`projectPath` opens it), and leaves it open. **In a parallel build graft as soon as
    YOUR CALLEES ARE REAL, without stopping for a message**: after the scaffold call
    `lvai_check_build_contract mode=callees forBuilder=<you>` until `ready: true` (it waits up to 40 s by
-   itself; call it again, never sleep), then graft, bind, describe and check, and CLOSE THE PROJECT at once
-   (`lvai_close_active_project` with `projectPath`): while it is open, no other builder can regenerate a VI
-   yours calls. Other agents may still be testing. `notReady` unchanged after 5 calls, or `differs`: stop
+   itself; call it again, never sleep), then graft (`route: "file"`), describe and check. A project a bind (step 5b)
+   opened is CLOSED at once (`lvai_close_active_project` with `projectPath`). Other agents may still be testing. `notReady` unchanged after 5 calls, or `differs`: stop
    and report the scaffold path with that answer. Only a prompt that says to wait for GRAFT NOW makes you wait.
-   The graft runs ALONE - it waits for the calls running, and later calls wait for it - so never sleep
-   before it. `projectChangeWhileParallel` means that a call it names still ran after 45 s and nothing was
-   done: call the graft again. LabVIEW's close-save may list the
-   SCAFFOLD in the project at target level: move it with `lvai_add_vis_to_project`
-   `folderName: By-products`.
+   The file route runs beside other calls; never sleep before it.
    **A scaffold that calls a project-local subVI resolves it BY FILE**: pass `projectPath` to the
-   generating call. (NI's converter, removed 2026-12-21, needed it opened again: the graft closes
-   the project and a run unloads the hierarchy, measured 2026-10-02.)
+   generating call.
    **Latched buttons a test must signal**: drive the delivered VI as it is - `signalsJson` presses
    a latched button (`signals.latchedPressed`), and `lvai_running_vi` `press` presses one by key -
    and make NO test copy. (`switchActionControls` on a SECOND, test-only graft was the route while
@@ -1028,7 +1019,7 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
 5c. **Give the grafted VI its description.** The graft keeps the SUPPLIED VI's description,
    usually empty, not the scaffold's `<VI description>` (ATM run 15, 2026-12-20). Write it after
    the bind with `lvai_set_vi_descriptions` (file route: no LabVIEW, icon and save version kept).
-   A VI LabVIEW still holds is refused as `viInMemory`; close the project the graft left open
+   A VI LabVIEW still holds is refused as `viInMemory`; close the project a bind left open
    first (`lvai_close_active_project` with `projectPath`), unless other agents are running - then
    report the text so the orchestrator writes it.
    TIP STRIPS and control descriptions the task asks for: `tipStrip="…"` and `description="…"` on the
@@ -1039,10 +1030,10 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    icon only when the task asks for one.
 7. **Report the scaffold** as a by-product that can be deleted and dropped from the project.
 
-**SHARED LabVIEW: the graft goes through the SYSTEM CLIPBOARD.** If the task prompt says other
-agents are running, do NOT graft - stop after step 3 and report the scaffold path, the supplied
-path and the exact `lvai_graft_diagram` call, so the orchestrator grafts. Two grafts at once
-paste each other's diagrams.
+**A PARALLEL BUILD GRAFTS WITH `route: "file"`.** It needs no project, no LabVIEW and no clipboard,
+so other agents may be running. Where it refuses (`fileRouteRefused` with `reason`), LabVIEW's route
+would need a project: report the scaffold path, the output path, the reason and the exact
+`lvai_graft_diagram` call, so the orchestrator grafts.
 
 ### Phase 7 — The icon, last
 
@@ -1304,11 +1295,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 ## Related agents
 

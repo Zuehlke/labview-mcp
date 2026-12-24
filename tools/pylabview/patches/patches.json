@@ -403,6 +403,126 @@
    "replace": "        if type(clientTD.nested) is TDObject and clientTD.nested.raw_data and len(clientTD.nested.raw_data) > 4:\r\n            # A type this library has no class for (a map 0x74, a set 0x73): its bytes ARE the\r\n            # descriptor, label and padding included. Taking the label off and putting the one\r\n            # that was never parsed back on lost it, and left two zero bytes more every time.\r\n            data_buf = clientTD.nested.raw_data[4:]\r\n        else:\r\n            data_buf = clientTD.nested.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n            data_buf += clientTD.nested.prepareRSRCDataFinish()\r\n",
    "why": "Issue #293: a TYPEDEF that is a map or a set stores that type NESTED, and pylabview has no class for 0x74/0x73, so it carries raw bytes. The nested writer strips a label off the bytes and appends the object's own, which was never parsed (b''): NI's Receive Map.ctl and Warning_Map.ctl came back 10 and 14 bytes shorter, and a typedef with an empty label grew by 2 bytes per rebuild until LabVIEW refused the VI with load error code 1. The bytes are now written as they were read.",
    "upstream": "not reported yet. Remove this entry once upstream parses map and set types."
+  },
+  {
+   "id": "name-text-codec",
+   "file": "pylabview/LVmisc.py",
+   "find": "class RSRCStructure(BigEndianStructure):\r\n",
+   "replace": "_CP1252_HOLES = (0x81, 0x8D, 0x8F, 0x90, 0x9D)\r\n\r\n\r\ndef decodeNameText(data):\r\n    \"\"\" A NAME - of a VI, a control, a class or a library - as LabVIEW for Windows stores it:\r\n    Windows-1252, the five undefined bytes as the C1 controls of the same number.\r\n    \"\"\"\r\n    try:\r\n        return data.decode(\"cp1252\")\r\n    except UnicodeDecodeError:\r\n        return \"\".join(chr(b) if b in _CP1252_HOLES else bytes([b]).decode(\"cp1252\") for b in data)\r\n\r\n\r\ndef encodeNameText(text):\r\n    \"\"\" The inverse of decodeNameText; a character Windows-1252 lacks is an error naming it.\r\n    \"\"\"\r\n    try:\r\n        return text.encode(\"cp1252\")\r\n    except UnicodeEncodeError:\r\n        data = bytearray()\r\n        for c in text:\r\n            if ord(c) in _CP1252_HOLES:\r\n                data.append(ord(c))\r\n                continue\r\n            try:\r\n                data += c.encode(\"cp1252\")\r\n            except UnicodeEncodeError:\r\n                raise ValueError(\"nameNotCp1252: LabVIEW stores a name in Windows-1252, which has no {!r} (U+{:04X}) as in {!r}\"\r\n                                 .format(c, ord(c), text))\r\n        return bytes(data)\r\n\r\n\r\nclass RSRCStructure(BigEndianStructure):\r\n",
+   "why": "A name with a character past ASCII came out of the XML as other text and went in as other bytes. LabVIEW stores one name in TWO encodings (measured 2026-12-24 on a class of LabVIEW 2026 with umlauts in its name): Windows-1252 in the library names (LIBN), the section name, a link's qualified name, a class refnum's items and a typedef's labels, and UTF-8 in the components of a PTH2 path. pylabview reads both as MacRoman, so the two spellings of one name did not even compare equal and no script could follow the link. These functions serve the name entries below; heap texts and type labels keep pylabview's encoding, which the scripts convert (lvheap.lv_text).",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-lib-in",
+   "file": "pylabview/LVblock.py",
+   "find": "                    name = name_text.encode(self.vi.textEncoding)\r\n                else:\r\n                    name = b''\r\n",
+   "replace": "                    name = LV.encodeNameText(name_text)\r\n                else:\r\n                    name = b''\r\n",
+   "why": "Part of name-text-codec: a library name (LIBN) read from the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-lib-out",
+   "file": "pylabview/LVblock.py",
+   "find": "            subelem.text = name.decode(self.vi.textEncoding)\r\n        pass\r\n",
+   "replace": "            subelem.text = LV.decodeNameText(name)\r\n        pass\r\n",
+   "why": "Part of name-text-codec: a library name (LIBN) written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-section-in",
+   "file": "pylabview/LVblock.py",
+   "find": "section.name_text = name_text.encode(self.vi.textEncoding)\r\n",
+   "replace": "section.name_text = LV.encodeNameText(name_text)\r\n",
+   "why": "Part of name-text-codec: a section's name - the VI's own - read from the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-section-out",
+   "file": "pylabview/LVblock.py",
+   "find": "section_elem.set(\"Name\", section.name_text.decode(self.vi.textEncoding))\r\n",
+   "replace": "section_elem.set(\"Name\", LV.decodeNameText(section.name_text))\r\n",
+   "why": "Part of name-text-codec: a section's name written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-path1-in",
+   "file": "pylabview/LVclasses.py",
+   "find": "        self.tpident = obj_elem.get(\"TpIdent\").encode(encoding='ascii')\r\n        for i, subelem in enumerate(obj_elem):\r\n            if (subelem.tag == \"String\"):\r\n                if subelem.text is not None:\r\n                    self.content.append(subelem.text.encode(self.vi.textEncoding))\r\n                else:\r\n                    self.content.append(b'')\r\n            else:\r\n                raise AttributeError(\"LVPath1 subtree",
+   "replace": "        kind = {\"0\": \"abs \", \"1\": \"rel \", \"2\": \"!pth\", \"3\": \"unc \"}.get(obj_elem.get(\"TpVal\"), obj_elem.get(\"TpIdent\"))\r\n        self.tpident = kind.encode(encoding='ascii')\r\n        for i, subelem in enumerate(obj_elem):\r\n            if (subelem.tag == \"String\"):\r\n                if subelem.text is not None:\r\n                    if self.ident == b'PTH2' and subelem.get(\"Ansi\") != \"1\":\r\n                        self.content.append(subelem.text.encode(\"utf-8\"))\r\n                    else:\r\n                        self.content.append(LV.encodeNameText(subelem.text))\r\n                else:\r\n                    self.content.append(b'')\r\n            else:\r\n                raise AttributeError(\"LVPath1 subtree",
+   "why": "Part of name-text-codec: a PTH2 path's components are UTF-8. One that was not is marked Ansi in the XML and goes back as it came. The path's kind may also be given as TpVal, the number a PTH0 path has for it. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-path1-out",
+   "file": "pylabview/LVclasses.py",
+   "find": "        obj_elem.set(\"TpIdent\", self.tpident.decode(encoding='ascii'))\r\n        for text_val in self.content:\r\n            subelem = ET.SubElement(obj_elem, \"String\")\r\n\r\n            pretty_string = text_val.decode(self.vi.textEncoding)\r\n",
+   "replace": "        obj_elem.set(\"TpIdent\", self.tpident.decode(encoding='ascii'))\r\n        kind = {b'abs ': \"0\", b'rel ': \"1\", b'!pth': \"2\", b'unc ': \"3\"}.get(self.tpident)\r\n        if kind is not None:\r\n            obj_elem.set(\"TpVal\", kind)\r\n        for text_val in self.content:\r\n            subelem = ET.SubElement(obj_elem, \"String\")\r\n\r\n            try:\r\n                pretty_string = text_val.decode(\"utf-8\") if self.ident == b'PTH2' else LV.decodeNameText(text_val)\r\n            except UnicodeDecodeError:\r\n                subelem.set(\"Ansi\", \"1\")\r\n                pretty_string = LV.decodeNameText(text_val)\r\n",
+   "why": "Part of name-text-codec: a PTH2 path's components written to the XML. Its kind is written as TpVal too, so a script reads both path forms the same way. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-path0-in",
+   "file": "pylabview/LVclasses.py",
+   "find": "                if subelem.text is not None:\r\n                    self.content.append(subelem.text.encode(self.vi.textEncoding))\r\n                else:\r\n                    self.content.append(b'')\r\n            else:\r\n                raise AttributeError(\"LVPath0 subtree",
+   "replace": "                if subelem.text is not None:\r\n                    self.content.append(LV.encodeNameText(subelem.text))\r\n                else:\r\n                    self.content.append(b'')\r\n            else:\r\n                raise AttributeError(\"LVPath0 subtree",
+   "why": "Part of name-text-codec: a PTH0 path's components read from the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-path0-out",
+   "file": "pylabview/LVclasses.py",
+   "find": "            obj_elem.set(\"ZeroFill\", \"True\")\r\n        for text_val in self.content:\r\n            subelem = ET.SubElement(obj_elem, \"String\")\r\n\r\n            pretty_string = text_val.decode(self.vi.textEncoding)\r\n",
+   "replace": "            obj_elem.set(\"ZeroFill\", \"True\")\r\n        for text_val in self.content:\r\n            subelem = ET.SubElement(obj_elem, \"String\")\r\n\r\n            pretty_string = LV.decodeNameText(text_val)\r\n",
+   "why": "Part of name-text-codec: a PTH0 path's components written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-qualified-in",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "                    items.append(elem_text.encode(self.vi.textEncoding))\r\n",
+   "replace": "                    items.append(encodeNameText(elem_text))\r\n",
+   "why": "Part of name-text-codec: a link's qualified name read from the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-qualified-out",
+   "file": "pylabview/LVlinkinfo.py",
+   "find": "            name_text = name.decode(self.vi.textEncoding)\r\n",
+   "replace": "            name_text = decodeNameText(name)\r\n",
+   "why": "Part of name-text-codec: a link's qualified name written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-class-item-in",
+   "file": "pylabview/LVdatatyperef.py",
+   "find": "        item.text = itemStr.encode(encoding=self.vi.textEncoding)\r\n",
+   "replace": "        item.text = encodeNameText(itemStr)\r\n",
+   "why": "Part of name-text-codec: a class refnum's class and library names read from the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-class-item-out",
+   "file": "pylabview/LVdatatyperef.py",
+   "find": "        conn_subelem.set(\"Text\", item.text.decode(self.vi.textEncoding))\r\n",
+   "replace": "        conn_subelem.set(\"Text\", decodeNameText(item.text))\r\n",
+   "why": "Part of name-text-codec: a class refnum's class and library names written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-typedef-in",
+   "file": "pylabview/LVdatatype.py",
+   "find": "                    label = subelem.get(\"Text\").encode(self.vi.textEncoding)\r\n",
+   "replace": "                    label = encodeNameText(subelem.get(\"Text\"))\r\n",
+   "why": "Part of name-text-codec: a typedef's qualified name (its Label elements) read from the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
+  },
+  {
+   "id": "name-text-typedef-out",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            label_text = label.decode(self.vi.textEncoding)\r\n",
+   "replace": "            label_text = decodeNameText(label)\r\n",
+   "why": "Part of name-text-codec: a typedef's qualified name written to the XML. Without it the name comes out as the MacRoman characters of its Windows-1252 bytes (`Größe` as `Grˆﬂe`) and an authored one goes in as MacRoman bytes, so LabVIEW looks for another name: measured 2026-12-24 on accessors of Größe.lvclass, whose owner check failed. Codec and measurement: name-text-codec.",
+   "upstream": "not reported yet. Remove these entries once upstream decodes link and library names by the encoding LabVIEW stores them in."
   }
  ]
 }

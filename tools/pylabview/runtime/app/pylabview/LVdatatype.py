@@ -1954,7 +1954,7 @@ class TDObjectTypeDef(TDObjectContainer):
                     clientTD = self.initWithXMLNestedTD(subelem)
                     self.clients.append(clientTD)
                 elif (subelem.tag == "Label"):
-                    label = subelem.get("Text").encode(self.vi.textEncoding)
+                    label = encodeNameText(subelem.get("Text"))
                     self.labels.append(label)
                 else:
                     raise AttributeError("Type Descriptor contains unexpected tag '{}'"\
@@ -1976,7 +1976,7 @@ class TDObjectTypeDef(TDObjectContainer):
         for i, label in enumerate(self.labels):
             subelem = ET.SubElement(conn_elem,"Label")
 
-            label_text = label.decode(self.vi.textEncoding)
+            label_text = decodeNameText(label)
             subelem.set("Text", "{:s}".format(label_text))
 
         conn_elem.set("Format", "inline")

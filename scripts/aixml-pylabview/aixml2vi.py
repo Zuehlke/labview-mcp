@@ -523,6 +523,22 @@ CAPTION_VISIBLE = ("true", "false")
 CAPTION_PAD = 4          # Composer.FP_LABEL_PAD: a panel label's text advances + 4 px
 
 
+def check_names(aixml, out_vi):
+    """Refuse, before anything is built, a VI, class or typedef name LabVIEW cannot store: a name in
+    a link record is Windows-1252 (patches.json, name-text-codec), and pylabview raised a
+    traceback on one that is not. A control's LABEL keeps its fallback (lvheap.lv_text)."""
+    root = ET.parse(aixml).getroot()
+    named = [("the VI's file name", os.path.basename(out_vi)), ("_name", unescape(root.get("_name") or ""))]
+    named += [("%s=" % a, unescape(e.get(a))) for e in root.iter() for a in ("target", "class") if e.get(a)]
+    for what, name in named:
+        for ch in name:
+            try:
+                lvheap.value_bytes(ch)
+            except UnicodeEncodeError:
+                raise Unsupported("nameNotCp1252: %s %r holds %r (U+%04X); LabVIEW stores a name in "
+                                  "Windows-1252, which has no such character" % (what, name, ch, ord(ch)))
+
+
 def _label_parts(ddo):
     """(label part, caption part) of a control record - for a typedef the HOLDER's own parts."""
     parts = ddo.find("partsList")
@@ -2370,7 +2386,9 @@ def vi_label(ddo):
             t = t[1:-1] if t.startswith('"') and t.endswith('"') else t
             # pylabview writes control characters other than LF and TAB as literal &#xNN; text;
             # a label that is one NUL is EMPTY, as the reader reads it (_L_localizedStrings.vi)
-            return re.sub(r"&#x([0-9A-Fa-f]{2});", lambda m: chr(int(m.group(1), 16)), t).replace("\x00", "")
+            # in Windows-1252, as LabVIEW wrote it: read as MacRoman, a subVI's terminal `Länge` was
+            # `L‰nge` and no call could wire it (2026-12-24)
+            return lvheap.pylv_to_text(re.sub(r"&#x([0-9A-Fa-f]{2});", lambda m: chr(int(m.group(1), 16)), t).replace("\x00", ""))
     return ""
 
 
@@ -3952,7 +3970,7 @@ class Composer:
             for part in self._ddo_of(holder).iter("SL__arrayElement"):
                 if part.get("class") == "label" and part.findtext("partID") == "84" \
                         and part.find("textRec/text") is not None:
-                    part.find("textRec/text").text = '"%s"' % self._class_of_refnum(tree)[3:]
+                    part.find("textRec/text").text = '"%s"' % lv_text(self._class_of_refnum(tree)[3:])
         if tkey in ("Refnum.UsrDefndTag", "Refnum.IVIRef"):
             # a user-defined tag refnum is CLASS-specific inside: its tag ddo names the class's
             # DLL (tagDLLName "nisyscfg.*") and its STR section the class (typeClass) - a part
@@ -4285,6 +4303,13 @@ class Composer:
             outer.insert(at, holder)
             ddo.tag = "SL__arrayElement"
             ddo.set("uid", str(self.alloc()))
+            if fp and getattr(self, "bd", None) is not None:
+                # AN EVENT NAMES THE CONTROL IN THE HOLDER - 11 of 11 of NI's, a ring, a listbox, a tab
+                # control, a cluster - where a bound reference names the holder (9 of 9). With the holder
+                # a Value Change NEVER FIRED, in a VI that read as executable (2026-12-24)
+                for e in self.bd.iter("ddoUID"):
+                    if (e.text or "").strip() == holder.get("uid"):
+                        e.text = ddo.get("uid")
             if flags & FP_HIDDEN_BIT:
                 ddo.find("objFlags").text = str(flags & ~FP_HIDDEN_BIT)
             at = list(ddo).index(ddo.find("objFlags")) + 1 if ddo.find("objFlags") is not None else 0
@@ -4889,6 +4914,8 @@ class Composer:
                 self.resolver = resolve.Resolver()
             owners = [explicit_owner] if explicit_owner else self.resolver._owner_files(parts[-1], self.search_dirs)
             if owners:
+                # of two copies near the caller, the one that carries the whole name
+                owners = sorted(owners, key=lambda o: ":".join(self._file_class_qual(o)).lower() != known.lower())
                 cls_tree = class_ref_type(known)
                 res = {"owner": owners[0], "lib_ref": self.resolver.ref(owners[0], getattr(self, "caller_file", None))}
             elif explicit:
@@ -4936,7 +4963,7 @@ class Composer:
                 t.attrib.pop("Label", None)
             typed.append(self.heap_tid(t))
         lvheap.set_typeids(term, typed)
-        names = b"".join(bytes([len(q.encode("mac_roman"))]) + q.encode("mac_roman") for q in qual) + b"\x00"
+        names = b"".join(bytes([len(lvheap.value_bytes(q))]) + lvheap.value_bytes(q) for q in qual) + b"\x00"
         value = (1).to_bytes(4, "big") + bytes([len(names)]) + names
         value += b"\x00" * (-len(value) % 4) + b"\x00" * 8
         dco.find("ConstValue").text = value.hex().upper()
@@ -6939,7 +6966,7 @@ class Composer:
             node.find("ddo").set("uid", linked_uid)
             lab = node.find("label")
             if lab is not None:
-                lab.find("textRec/text").text = '"%s"' % link
+                lab.find("textRec/text").text = '"%s"' % lv_text(link)
                 lb = lvheap.parse_bounds(lab.find("bounds").text)
                 lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(link)))
         diag.nodes.append(node)
@@ -7141,7 +7168,7 @@ class Composer:
                 '<ImageResID>-619</ImageResID></image><fgColor>01000000</fgColor><bgColor>01000000</bgColor>'
                 '<textRec class="textHair"><mode>82948</mode><text /><bgColor>01000000</bgColor></textRec>'
                 '</label>' % (self.alloc(), label_width(link)))
-            lab.find("textRec/text").text = '"%s"' % link
+            lab.find("textRec/text").text = '"%s"' % lv_text(link)
             node.insert(list(node).index(node.find("termList")) + 1, lab)
 
     def _om_id_of(self, tree):
@@ -7670,7 +7697,7 @@ class Composer:
         # local read "pseq.vi"; the control's name there was an insane GRefDCO {sub} and a crash
         lab = node.find("label/textRec/text")
         if lab is not None:
-            lab.text = '"%s"' % self.vi_name           # raw: pylabview escapes nothing
+            lab.text = '"%s"' % lv_text(self.vi_name)           # raw: pylabview escapes nothing
         fit_variable(node, name, LOCAL_PAD)
         self.ends[(el.get("uid"), name)] = (term.get("uid"), diag)
         for _, net in outs:
@@ -7743,7 +7770,7 @@ class Composer:
             x.attrib.pop("_t", None)
         lab = node.find("label/textRec/text")
         if lab is not None:
-            lab.text = '"%s"' % os.path.basename(res["path"])
+            lab.text = '"%s"' % lv_text(os.path.basename(res["path"]))
         fit_variable(node, name, GLOBAL_PAD)
         self.ends[(el.get("uid"), name)] = (term.get("uid"), diag)
         for _, net in outs:
@@ -8508,16 +8535,29 @@ class Composer:
             raise Unsupported("Node %s: %s names no parent class - neither a Parent item nor "
                               "NI.LVClass.ParentClassLinkInfo in %s" % (el.get("uid"), ":".join(owner), owners[0]))
         target = "%s:%s" % (parent_name, self.vi_name.split(":")[-1])
+        # THE PARENT THE CLASS FILE NAMES, not the first of its name near the VI: with a copy of the
+        # classes in a folder beside, the search by name took the copy's (2026-12-24)
+        before = self.search_dirs
+        if parent:
+            self.search_dirs = [os.path.dirname(parent)] + [d for d in before if d != os.path.dirname(parent)]
+        try:
+            self._add_call_parent(el, owner, target)
+        finally:
+            self.search_dirs = before
+
+    def _add_call_parent(self, el, owner, target):
         res = self.resolver.resolve(target, self.search_dirs, getattr(self, "caller_file", None))
         if "error" in res:
             raise Unsupported("Node %s: the parent method %s - %s" % (el.get("uid"), target, res["error"]))
         callee = lvheap.Bundle(_extract_callee(res["path"]))
-        parent_at = {}
+        parent_at, dispatched = {}, set()
         for fpdco in callee.fp.iter("SL__arrayElement"):
             if fpdco.get("class") == "fPDCO" and fpdco.find("ddo") is not None:
                 con = int(fpdco.findtext("conNum") or 0)
                 if con >= 0:
                     parent_at[con] = vi_label(fpdco.find("ddo"))
+                    if int(fpdco.findtext("objFlags") or 0) & 0x1000:
+                        dispatched.add(parent_at[con])
         own_at = {unescape(e.get("_name") or ""): int(e.get("conIdx")) for e in self._elements
                   if e.tag in ("Control", "Indicator") and e.get("conIdx") is not None}
         known = set(parent_at.values())
@@ -8543,12 +8583,14 @@ class Composer:
             for key in (new, new + "\x00out"):
                 if (el.get("uid"), key) in self.ends:
                     self.ends[(el.get("uid"), key.replace(new, old, 1))] = self.ends[(el.get("uid"), key)]
-        # the CLASS output follows the dynamic input: it carries the calling class, not the
+        # the DYNAMIC class output - no other object output, whose class the parent declares: an
+        # `Item out` or Do.vi's `Actor out` came typed as the calling class until 2026-12-24 -
+        # follows the dynamic input: it carries the calling class, not the
         # parent - Line.lvclass:prep.vi unbundles Line's own fields off it (X Vector ...), and
         # typed by Base Datatype the Unbundle found no field at all
         own = class_ref_type(":".join(owner))
-        for _, net in pairs(el.get("outputs")):
-            t = self.net_type.get(net) if net else None
+        for tname, net in pairs(translate(el.get("outputs"))):
+            t = self.net_type.get(net) if net and tname in dispatched else None
             if t is not None and typedef_inner(t).get("RefType") == "UDClassInst":
                 self.net_type[net] = own
 
@@ -8735,7 +8777,7 @@ class Composer:
         node.find("objFlags").text = "512"
         for part in node.iter("label"):
             if part.find("textRec/text") is not None:
-                part.find("textRec/text").text = '"%s"' % target.split(":")[-1]
+                part.find("textRec/text").text = '"%s"' % lv_text(target.split(":")[-1])
                 break
         listed = {"in": [], "out": []}
         for direction, attr in (("in", "inputs"), ("out", "outputs")):
@@ -10675,7 +10717,7 @@ class Composer:
         lab = node.find("label")
         if lab is not None:
             name = target.split(":")[-1]
-            lab.find("textRec/text").text = '"%s"' % name
+            lab.find("textRec/text").text = '"%s"' % lv_text(name)
             lb = lvheap.parse_bounds(lab.find("bounds").text)
             lab.find("bounds").text = lvheap.fmt_bounds((lb[0], lb[1], lb[2], lb[1] + label_width(name)))
         for tname, net in pairs(el.get("outputs")):
@@ -10882,14 +10924,15 @@ class Composer:
         return 1 << 48
 
     @staticmethod
-    def _lit(data):
+    def _lit(data, name=False):
         """Bytes as pylabview reads a string back: a control byte as the literal text `&#xNN;` -
         EXCEPT TAB and LF, which pylabview neither escapes nor unescapes (LVxml's control-char
         list leaves out 0x09 and 0x0A), so those go in RAW - and a byte above 0x7E as its
         MacRoman character, the file's encoding. Written as `&#x09;` / `&#x0A;` they stayed six
         characters long in the file: a class-link content of 9 or 10 - the eighth method a VI
         calls - and LabVIEW refused the VI, `linker info inconsistent`, Error 74 (the user's
-        bug report, 2026-10-12). A nested method name's length byte goes through here too."""
+        bug report, 2026-10-12). A nested method name's length byte goes through here too
+        (`name`: pylabview spells a link's NAME in Windows-1252, patches.json name-text-codec)."""
         out = []
         for b in data:
             if b in (0x09, 0x0A):
@@ -10897,7 +10940,7 @@ class Composer:
             elif b < 0x20:
                 out.append("&#x%02X;" % b)
             elif b > 0x7E:
-                out.append(bytes([b]).decode("mac_roman"))
+                out.append(lvheap.value_text(bytes([b])) if name else bytes([b]).decode("mac_roman"))
             else:
                 out.append(chr(b))
         return "".join(out)
@@ -11099,7 +11142,7 @@ class Composer:
             nrows = r
         dl.set("elements", str(len(dl)))
         tl.set("elements", str(len(tl)))
-        node.find("nodeName").text = '"%s"' % os.path.splitext(file_name)[0][:31]
+        node.find("nodeName").text = '"%s"' % lv_text(os.path.splitext(file_name)[0])[:31]
         node.find("ddo").set("uid", info[2].find("ddo").get("uid"))
         b = lvheap.parse_bounds(node.find("bounds").text)
         node.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[0] + 9 + 16 * nrows + 1, b[3]))
@@ -11159,6 +11202,18 @@ class Composer:
         lib = next(((p.text or "").strip() for p in (root.iter("Property") if root is not None else [])
                     if p.get("Name") == "NI.Lib.ContainingLib" and (p.text or "").strip()), None)
         return ([lib] if lib else []) + [os.path.basename(cls_file)]
+
+    def _class_name_now(self, name):
+        """A class the trailer names BARE that a library has taken in since the export was read: its
+        qualified name. A Call finds its owner by file and named the library, the class constant
+        beside it kept `X.lvclass`, and LabVIEW read "Refers to a missing LabVIEW class" (graft of
+        scaffolds built before the application's library, 2026-12-24)."""
+        if ":" in name or not name.lower().endswith(".lvclass"):
+            return name
+        if self.resolver is None:
+            self.resolver = resolve.Resolver()
+        quals = [self._file_class_qual(o) for o in self.resolver._owner_files(name, self.search_dirs)]
+        return ":".join(quals[0]) if quals and all(len(q) > 1 for q in quals) else name
 
     def _lib_item_path(self, f, url):
         """A library item's URL as a path: relative to the library FILE treated as a directory,
@@ -11896,6 +11951,17 @@ class Composer:
             classes.setdefault(owner, {"qual": c["qual"], "lib_ref": c["lib_ref"]})
         if not classes:
             return
+        # ONE QUALIFIED NAME IS ONE CLASS IN LabVIEW: a VI linking `Bare.lvclass` at two paths was
+        # eBad and ENDED LabVIEW 2026 on load, four times out of four, with no dump (2026-12-24)
+        seen = {}
+        for owner, c in classes.items():
+            key = ":".join(c["qual"]).lower()
+            other = seen.setdefault(key, owner)
+            if os.path.normcase(os.path.abspath(other)) != os.path.normcase(os.path.abspath(owner)):
+                raise Unsupported("two classes of one name, %s: '%s' and '%s' - LabVIEW holds one class per "
+                                  "name, and loading such a VI ended it. Name the class by its path "
+                                  "(class=\"<path to the .lvclass>\") wherever the VI names it"
+                                  % (":".join(c["qual"]), other, owner))
 
         def record(holder, tag, owner, second, content, tail, cache=None, at=None, call_parent=0):
             c = classes[owner]
@@ -11931,8 +11997,8 @@ class Composer:
             # LabVIEW 2025 and aborted its diagram render, `bad image in ValidateImage` (the
             # user's bug report, 2026-10-12, image2.cpp 262).
             for n, link in enumerate(self.dyn_links.values(), 1):
-                name = link["qual"][-1].encode("mac_roman")
-                nested = self._lit(bytes([1, len(name)])) + link["qual"][-1]
+                name = lvheap.value_bytes(link["qual"][-1])
+                nested = self._lit(bytes([1, len(name)]), name=True) + link["qual"][-1]
                 record(bdhp, "DyOM", link["owner"], nested, n, zero, cache=link["offsets"],
                        call_parent=2 if link.get("call_parent") else 0)
             for owner, c in self.class_consts.items():
@@ -11948,8 +12014,8 @@ class Composer:
         for i, owner in enumerate(classes):
             record(lvin, "VIPI", owner, self._lit(b"\x07\x00"), 0, zero, at=i)
         for path, link in self.dyn_links.items():
-            name = link["qual"][-1].encode("mac_roman")
-            nested = self._lit(bytes([1, len(name)])) + link["qual"][-1]
+            name = lvheap.value_bytes(link["qual"][-1])
+            nested = self._lit(bytes([1, len(name)]), name=True) + link["qual"][-1]
             rec = record(lvin, "VIPI", link["owner"], nested, 0, zero)
             index = list(lvin).index(rec)
             rec.find("APILinkContent").text = self._lit(index.to_bytes(2, "big"))
@@ -11960,10 +12026,10 @@ class Composer:
             # nested as 02, length, name; its cache list the propItem. NI's SFTP List
             # Directory.vi writes the content as an id (3, 4); 0 loads the same (A/B, 2026-11-24)
             for vi_name, item_uid, key in c["items"]:
-                name = vi_name.encode("mac_roman")
+                name = lvheap.value_bytes(vi_name)
                 vivi = self.prop_accessors[key].get("rec")
                 index = list(lvin).index(vivi) if vivi is not None else 0
-                record(bdhp, "PNOM", owner, self._lit(bytes([2, len(name)])) + vi_name, index, heap_tail,
+                record(bdhp, "PNOM", owner, self._lit(bytes([2, len(name)]), name=True) + vi_name, index, heap_tail,
                        cache=[item_uid])
         for owner, c in self.class_consts.items():
             # FPPI names the class objects, DDPI the constants holding them - the same uids for
@@ -12058,6 +12124,7 @@ class Composer:
             if folder not in self.search_dirs:
                 self.search_dirs.append(folder)
             explicit = ":".join(([html.unescape(lib.group(1))] if lib else []) + [os.path.basename(owner)])
+            self.__dict__.setdefault("class_files", {})[explicit.lower()] = owner
         return [explicit] * max(1, (el.get("type") or "").count("UDClassInst"))
 
     def _fp_class_links(self):
@@ -12071,10 +12138,17 @@ class Composer:
             # missing LabVIEW class" (NI's Math Plot examples, 2026-10-22)
             objs = [e for e in fpdco.iter() if e.get("class") == "udClassDDO"]
             for obj, qual in zip(objs, names):
+                if qual.lower() == "labview object":
+                    # the root class has no .lvclass, and LabVIEW's file no link to one (the Actor
+                    # Framework example's Do.vi, 2026-12-24); refused as "no such .lvclass" till then
+                    continue
                 parts = qual.split(":")
                 if self.resolver is None:
                     self.resolver = resolve.Resolver()
-                owners = self.resolver._owner_files(parts[-1], self.search_dirs)
+                # THE FILE class= NAMED WINS over a search by name: with a second class of that name
+                # nearer the VI the control linked to the other one (2026-12-24)
+                named = getattr(self, "class_files", {}).get(qual.lower())
+                owners = [named] if named else self.resolver._owner_files(parts[-1], self.search_dirs)
                 if not owners:
                     raise Unsupported("class %s of a front-panel control: no such .lvclass in the "
                                       "installation or near the VI" % qual)
@@ -13859,7 +13933,7 @@ class Composer:
             raise Unsupported("Conditional Disable %s: condition %r is not composable yet" % (el.get("uid"), s))
         strs = ET.SubElement(info, "Tag0000", {"elements": "2"})
         for x in (m.group(1), m.group(3)):
-            ET.SubElement(strs, "SL__arrayElement").text = x.encode("mac_roman").hex().upper()
+            ET.SubElement(strs, "SL__arrayElement").text = lvheap.value_bytes(x).hex().upper()
         tree = ET.SubElement(info, "activeDiag", {"elements": "3"})
         op_plot = "FE" if m.group(2) == "!=" else "FD"
         for tag0, ad, mk, plot in (("FF", "01", "2", op_plot), ("00", "FF", "-1", "00"), ("00", "FF", "-1", "01")):
@@ -16245,7 +16319,7 @@ class Composer:
         self._inline_xnodes(vi, tail[1] if len(tail) == 2 else "")
         self.class_names = {}
         for mc in re.finditer(r'<\?lvmcp\s+classes\s+uid="([^"]*)"\s+names="([^"]*)"\s*\?>', tail[1] if len(tail) == 2 else ""):
-            self.class_names[mc.group(1)] = html.unescape(mc.group(2)).split("|")
+            self.class_names[mc.group(1)] = [self._class_name_now(n) for n in html.unescape(mc.group(2)).split("|")]
         self.xctl_items = {}
         self.script_types = {}
         self.dyn_given = {}
@@ -17459,6 +17533,7 @@ def main(argv):
     c.search_dirs = [os.path.dirname(os.path.abspath(out_vi))] + search
     c.caller_file = os.path.abspath(out_vi)   # relative links are computed from the caller FILE
     try:
+        check_names(src, out_vi)
         c.compose(src)
     except Unsupported as ex:
         print("UNSUPPORTED: %s" % ex, file=sys.stderr)
@@ -17468,7 +17543,11 @@ def main(argv):
     # behind in %TEMP% (50 MB) before this was cleaned up, 2026-10-10
     bdir = keep or tempfile.mkdtemp(prefix="aixml2vi_")
     try:
-        main_xml = c.write(bdir, base)
+        try:
+            main_xml = c.write(bdir, base)
+        except Unsupported as ex:           # the links' own refusals come here, not from compose
+            print("UNSUPPORTED: %s" % ex, file=sys.stderr)
+            return 2
         if target is not None:
             retarget_version(bdir, base, target, bound_types=c.bound_type_ids)
         # ATOMIC: rebuilt beside the target, then renamed over it. Written in place, a parallel

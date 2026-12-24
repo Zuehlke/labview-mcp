@@ -124,15 +124,15 @@ they were all measured, most of them twice.
   the helper reports **`parent opened`**, a boolean: read it on every child, and read `inheritsFrom`
   in the verify step. `ok` is already gated on it.
 
-- **Accessors go in slices, one class at a time, on clean memory.** A 7-field class needs about
-  70 s and the MCP client gives up near 60 s, twice leaving 12 of 14 VIs half-written. Three fields
-  fit the *first* call; two is the honest default afterwards, because the per-field library save
-  gets slower as the class grows. `nextFromField` in the answer tells you where to resume.
-
-- **Leave `tidyProject` and `closeProject` OFF on `lvai_create_accessors`.** Both are measured
-  LabVIEW killers: `tidyProject` rewrites the `.lvproj` while LabVIEW holds it open (A/B/A tested —
-  three runs failed, 0 members, LabVIEW gone in twenty seconds), and `closeProject` immediately
-  after a run produced eight `BadLinkerObjs` assertions and a dead process two seconds later.
+- **Accessors: ONE call per class, with the class's project CLOSED.** `lvai_create_accessors` writes
+  every field's VIs and the class file with no LabVIEW (`route: "file"`, 2026-12-24); so do
+  `lvai_create_class`, `lvai_create_interface`, `lvai_set_class_interfaces` and
+  `lvai_create_override`. Open no project for them.
+- **Only where an answer says `fileRouteSkipped`** did NI's provider do it: that one needs the project
+  open and active, works in slices (`nextFromField` says where to resume; three fields fit the first
+  call, two the later ones), and `tidyProject` and `closeProject` stay OFF - both ended LabVIEW.
+- **ONE CLASS NAME, ONE FILE.** Never leave a copy of a class of the same name where a VI could link
+  both: such a VI is eBad and ENDED LabVIEW on load, four times of four (2026-12-24).
 
 - **`lvai_open_file` has NO `filePath` parameter.** A near-miss name is folded onto `viPath`, and a
   `.lvproj` passed as a VI comes back as `Error 7, File not found` for a file that plainly exists.
@@ -349,7 +349,8 @@ it again.
    message loop, Stop Core's stops the nested actors. Never build one with
    `lvai_add_class_method`: an Actor Core without its Call Parent has no message loop at all.
    Create each one with **`lvai_create_override`** (`classPath`, `parentMethod` such as
-   `"Actor Core"`, `projectPath`) - NI's own provider places Call Parent - and put its body in as a
+   `"Actor Core"`) - written in the file, Call Parent wired terminal by terminal; keep the project
+   closed - and put its body in as a
    class-member **hook** VI with **`lvai_af_add_hook`**: `seriesAfter` on Pre Launch Init (the
    hook's error reaches the launcher - measured, error 5000), `branch` on Actor Core (beside the
    message loop), `seriesAfter` on Stop Core, Handle Error and Handle Last Ack Core. Build each
@@ -1098,7 +1099,8 @@ Everything here was verified before this agent was written. Treat it as fact.
 - **Nothing on the class path needs a placeholder anyway.** The only VI this route generates is the
   carrier, which is front-panel controls and no `Call` at all; the helpers call NI's providers by
   their library-qualified names, which resolve.
-- **NI's providers need a project OPEN AND ACTIVE**; they reach LabVIEW through
+- **NI's providers - the fallback of the class tools since 2026-12-24 - need a project OPEN AND
+  ACTIVE**; they reach LabVIEW through
   `Project:Active Project` and answer `Error 1055` otherwise.
 - **`New Class Owner` is left unwired on purpose.** Wiring it would have the provider list the class
   in the live project — but it needs a `{LV.ProjectItem}` refnum, and the VI Server catalogue
@@ -1228,11 +1230,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 ## Related agents
 

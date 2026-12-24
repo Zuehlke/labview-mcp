@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -48,12 +48,11 @@ internal sealed class ClassTools
                    Title = "Create a .lvclass with its private data in one call")]
     [Description("""
         Class: creates a `.lvclass` with a private data control holding the named fields, and lists
-        it in a project. NI's own project providers do the work (a private data control is compiler
-        output and cannot be written from AIXML); every step is returned under `steps`, and the
-        result is verified FROM THE CLASS FILE. Needs a running LabVIEW; the providers run in the
-        project this call opens and answer Error 1055 when no project became active. CLOSE THE
-        PROJECT FIRST if another tool left it open - this call writes the .lvproj as a file, and a
-        later save of LabVIEW's older copy deletes the entry. Back-to-back calls on one project work.
+        it in a project. WRITTEN IN THE FILES by default: no LabVIEW, no open project, in the
+        project's pinned save version, as LabVIEW's own provider writes it, and verified from the
+        file. What that route does not fit goes to NI's provider in a throwaway project
+        (`fileRouteSkipped` says why). KEEP THE PROJECT CLOSED: a later save of LabVIEW's older copy
+        deletes the new entry.
         FIELDS: scalars only (string, path, bool, double, single, timestamp, int/uint widths); a
         cluster, array or enum field is refused by name - use typedefFieldsJson for a typedef.
         INHERITANCE: parentClassPath is opened from its path (no project membership needed);
@@ -112,10 +111,13 @@ internal sealed class ClassTools
             """)]
         bool keepCarrier = true,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
+        [Description(ClassFileRoute.RouteDescription)] string? route = null,
         CancellationToken ct = default)
     {
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
+            route = string.IsNullOrWhiteSpace(route) ? null : route.Trim().ToLowerInvariant();
+            if (route is not null && !IsRoute(route)) return Json.Error("badArguments", $"route '{route}' is neither \"file\" nor \"labview\".");
             // ---- arguments, all of it before anything is written -------------------------
             if (string.IsNullOrWhiteSpace(className))
                 return Json.Error("badArguments", "className is empty.");
@@ -125,6 +127,9 @@ internal sealed class ClassTools
                 return Json.Error("badArguments",
                     $"className '{className}' is not a bare class name. Pass 'Auto', not " +
                     "'Auto.lvclass' and not a path.");
+
+            if (AnsiText.NameProblem("className", className) is { } unspellable)
+                return Json.Error("nameNotCp1252", unspellable);
 
             List<LvClass.Field> parsed;
             try { parsed = LvClass.ParseFields(fields, allowTypedefMarkers: true); }
@@ -169,6 +174,17 @@ internal sealed class ClassTools
                     "no members, dropping every VI the existing class owns. Pass overwrite=true if " +
                     "that is what you want, or use lvai_describe_class to see what is there.");
 
+            JsonObject? skipped = null;
+            if (route != OwnerDescriptionTools.LabViewRoute)
+            {
+                var (written, kind, detail) = await CreateClassInFileAsync(
+                    new ClassFileRoute.Request(classPath, parsed, parentClassPath, interfacePaths, projectPath),
+                    typedefFields, timeoutSeconds, ct);
+                if (written is not null) return written;
+                if (route == OwnerDescriptionTools.FileRoute) return Json.Error("fileRouteRefused", $"{kind}: {detail}");
+                skipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
+
             // ---- the sequence -------------------------------------------------------------
             //
             // NI'S OWN PROVIDER VIs DO THE WORK, and that is the whole design. A class private
@@ -188,6 +204,7 @@ internal sealed class ClassTools
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
+            if (skipped is not null) steps.Add(new JsonObject { ["step"] = "fileRoute", ["fileRouteSkipped"] = skipped });
             var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "classes",
                 $"{className}-{Environment.ProcessId}-{total.GetHashCode():x}");
             Directory.CreateDirectory(work);
@@ -526,6 +543,68 @@ internal sealed class ClassTools
         }), AixmlBackend.Current);
     }
 
+    /// <summary>
+    /// The file route of both creation tools: the class written, its typedef fields bound in the
+    /// file, the entry added to the project. Null with a reason sends the call to LabVIEW's provider;
+    /// nothing is on disk then. A bind that fails afterwards is the same failure as after the
+    /// provider's creation - the class exists with placeholders - and is reported as that.
+    /// </summary>
+    private async Task<(string? Answer, string? Kind, string? Detail)> CreateClassInFileAsync(
+        ClassFileRoute.Request request, IReadOnlyList<TypedefField> typedefs, int timeoutSeconds, CancellationToken ct)
+    {
+        var total = Stopwatch.StartNew();
+        var made = await ClassFileRoute.CreateAsync(request, timeoutSeconds, ct);
+        if (made.Step is null) return (null, made.Kind, made.Detail);
+
+        var steps = new JsonArray { (JsonNode)made.Step };
+        var name = Path.GetFileNameWithoutExtension(request.ClassPath);
+        var project = EnsureUserProject(request.Project, request.ClassPath, request.ParentClass, ClassFileRoute.RunningStamp());
+        steps.Add(project is { Length: > 0 }
+            ? AddClassToProject(project, request.ClassPath, name, [])
+            : new JsonObject
+            {
+                ["step"] = "projectEntry",
+                ["action"] = "noProject",
+                ["note"] = "No projectPath was given, so it belongs to no project. The .lvclass itself is complete.",
+            });
+
+        if (!await BindTypedefFieldsAsync(typedefs, request.ClassPath, project, steps, timeoutSeconds, ct))
+            return (Routed(Outcome(false, "bindTypedefFields", steps, total, request.ClassPath, null, TypedefBindFailedNote)), null, null);
+        var bind = steps[^1]?["answer"];
+        if (typedefs.Count > 0 && bind?["route"]?.GetValue<string>() == OwnerDescriptionTools.FileRoute)
+            steps.Add(new JsonObject
+            {
+                ["step"] = "history",
+                ["keptBecause"] = await ClassFileRoute.RewriteHistoryAsync(request, ct),
+            });
+
+        var info = LvClass.Read(request.ClassPath);
+        steps.Add(new JsonObject
+        {
+            ["step"] = "verify",
+            ["isInterface"] = info.IsInterface,
+            ["privateDataBytes"] = info.PrivateDataBytes,
+            ["inheritsFrom"] = info.BaseClass?.Name is { Length: > 0 } b ? b : "LabVIEW Object",
+            ["interfacesImplemented"] = new JsonArray([.. info.Interfaces.Select(i => (JsonNode)i.Name)]),
+            ["parentKindsAreComplete"] = info.ParentKindsAreComplete,
+            ["fieldsAsked"] = request.Fields?.Count,
+            ["fieldsAdded"] = request.Fields?.Count,
+        });
+        return (Routed(Outcome(true, null, steps, total, request.ClassPath, null, request.Fields is null
+            ? "Written in the file as NI's interface provider writes it, and read back: IsInterface, no private data, "
+              + "every parent. It has NO METHODS yet - add them all before the first class that implements it."
+            : $"Written in the file as NI's class provider writes it, and read back: {request.Fields.Count} field(s), "
+              + $"inherits from '{info.BaseClass?.Name ?? "LabVIEW Object"}'. LabVIEW derives the private data's data "
+              + "space when it loads the class.")), null, null);
+
+        static string Routed(string answer)
+        {
+            var o = (JsonObject)Parsed(answer)!;
+            o["route"] = OwnerDescriptionTools.FileRoute;
+            return o.ToJsonString(Indented);
+        }
+    }
+
     // ---------------------------------------------------------------- create interface
 
     private const string CreateInterfaceHelperAixmlFileName = "lvai_create_interface.xml";
@@ -637,13 +716,15 @@ internal sealed class ClassTools
         { ["field"] = f.Field, ["ctlPath"] = f.CtlPath })]);
         var bound = Parsed(await new ClassBindTools().BindClassFieldsAsync(
             classPath, bindings.ToJsonString(), userProject, timeoutSeconds: timeoutSeconds, ct: ct));
-        var closed = await new CloseTools().CloseActiveProjectAsync(
-            projectPath: userProject, timeoutSeconds: timeoutSeconds, ct: ct);
+        // the file route opened nothing, so an active project is somebody else's
+        var closed = (bound as JsonObject)?["route"]?.GetValue<string>() == OwnerDescriptionTools.FileRoute ? null
+            : await new CloseTools().CloseActiveProjectAsync(
+                projectPath: userProject, timeoutSeconds: timeoutSeconds, ct: ct);
         steps.Add(new JsonObject
         {
             ["step"] = "bindTypedefFields",
             ["answer"] = bound,
-            ["closeProject"] = Parsed(closed),
+            ["closeProject"] = closed is null ? null : Parsed(closed),
         });
         return (bound as JsonObject)?["ok"]?.GetValue<bool>() == true;
     }
@@ -652,9 +733,9 @@ internal sealed class ClassTools
                    Title = "Create a LabVIEW interface (.lvclass with no private data)")]
     [Description("""
         Class: creates a LabVIEW INTERFACE - a `.lvclass` with no private data - and lists it in a
-        project, through NI's own interface provider. Needs a running LabVIEW; the provider runs in
-        a throwaway project this call opens (Error 1055 when none became active), so the project
-        you keep is never opened or saved over. No fields: if you want data, you want a class.
+        project. WRITTEN IN THE FILES by default, with no LabVIEW and no open project, as NI's own
+        provider writes it; what that route does not fit goes to the provider (`fileRouteSkipped`).
+        KEEP THE PROJECT CLOSED. No fields: if you want data, you want a class.
         An interface inherits only from interfaces (parentInterfaces).
         METHODS: add them with lvai_add_class_method. FINISH THE INTERFACE - the .lvclass AND every
         method - BEFORE the first class that implements it: a declared method breaks every
@@ -691,10 +772,13 @@ internal sealed class ClassTools
             """)]
         int settleMs = 400,
         [Description("Local budget in seconds, per step")] int timeoutSeconds = 180,
+        [Description(ClassFileRoute.RouteDescription)] string? route = null,
         CancellationToken ct = default)
     {
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
+            route = string.IsNullOrWhiteSpace(route) ? null : route.Trim().ToLowerInvariant();
+            if (route is not null && !IsRoute(route)) return Json.Error("badArguments", $"route '{route}' is neither \"file\" nor \"labview\".");
             if (string.IsNullOrWhiteSpace(interfaceName))
                 return Json.Error("badArguments", "interfaceName is empty.");
 
@@ -704,6 +788,9 @@ internal sealed class ClassTools
                     $"interfaceName '{interfaceName}' is not a bare name. Pass 'Lever', not " +
                     "'Lever.lvclass' and not a path. An interface is a .lvclass file, so the " +
                     "extension is added here.");
+
+            if (AnsiText.NameProblem("interfaceName", interfaceName) is { } unspellable)
+                return Json.Error("nameNotCp1252", unspellable);
 
             if (StatusTools.ScriptsDirectory() is null)
                 return Json.Error("noScriptsDirectory",
@@ -724,6 +811,16 @@ internal sealed class ClassTools
                     "overwrite=true if that is what you want, or use lvai_describe_class - it " +
                     "reports isInterface and the member list.");
 
+            JsonObject? skipped = null;
+            if (route != OwnerDescriptionTools.LabViewRoute)
+            {
+                var (written, kind, detail) = await CreateClassInFileAsync(
+                    new ClassFileRoute.Request(interfacePath, null, null, parents, projectPath), [], timeoutSeconds, ct);
+                if (written is not null) return written;
+                if (route == OwnerDescriptionTools.FileRoute) return Json.Error("fileRouteRefused", $"{kind}: {detail}");
+                skipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
+
             LabViewVersionStamp.Resolution stamp;
             try { stamp = LabViewVersionStamp.Resolve(); }
             catch (LabViewVersionStamp.UnknownVersionException unknown)
@@ -731,6 +828,7 @@ internal sealed class ClassTools
 
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
+            if (skipped is not null) steps.Add(new JsonObject { ["step"] = "fileRoute", ["fileRouteSkipped"] = skipped });
             var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "interfaces",
                 $"{interfaceName}-{Environment.ProcessId}-{total.GetHashCode():x}");
             Directory.CreateDirectory(work);
@@ -1844,26 +1942,22 @@ internal sealed class ClassTools
     [McpServerTool(Name = "lvai_create_accessors", Destructive = true, OpenWorld = true,
                    Title = "Create the accessor VIs for a class's private data fields")]
     [Description("""
-        Class: creates Read and/or Write accessor VIs for the private data fields of a .lvclass,
-        through LabVIEW's own "VI for Data Member Access" wizard, saves them beside the class and
-        lists them in the class file. AIXML cannot author an accessor (class-typed terminal).
-        PRECONDITION: the class's project must be OPEN and ACTIVE in the IDE. `classIndex` -1 means
-        the class was not among the active project's classes - check the project and the path
-        spelling. Run it ONCE PER CLASS on a clean memory: unsaved accessors from a failed run make
-        the next run produce "Read X 2.vi"; close the project or restart LabVIEW first.
-        SLICED AND RESUMABLE: fromField -1 resumes from the class file's member count, and one call
-        builds slice after slice until done or budgetSeconds is spent, each starting after the
-        fields the one before was given (so an explicit fromField past a field without accessors
-        holds); answers `moreToDo`, `slices`,
-        `membersBefore`, `membersAfter`, `nextFromField`. On "Request timed out" call again with
-        the same arguments - the work usually completed. A half-built field is REFUSED as
-        `halfBuiltAccessors` (delete that accessor and its <Item> with the project closed, then
-        retry); duplicate accessors on disk give `ok: false` with `mangledAccessors`.
-        `fieldIndex` is the field's real position in the cluster.
-        Accessors come out SOURCE-ONLY (`sourceOnly` per VI): with a project, its "Separate compiled
-        code" setting is switched on first (`projectSourceOnly`); compiled code after that is
-        `ok: false`. Verify with lvai_describe_class (reads the file, no LabVIEW).
-        docs/lvclass-creation.md.
+        Class: creates Read and/or Write accessor VIs for the private data fields of a .lvclass, beside
+        the class and listed in it, as LabVIEW's "VI for Data Member Access" wizard writes them.
+        WRITTEN IN THE FILES by default: no LabVIEW, no project - keep the class's project CLOSED. Every
+        field from fromField on is done in one call; an accessor the class lists already is left alone
+        (`alreadyListed`), so a missing half is simply added. All or nothing: a refusal writes nothing.
+        LabVIEW's wizard takes over where the file route steps aside (`fileRouteSkipped`: LabVIEW holds
+        the class, a field with a typedef inside a plain type, a typedef the composer cannot bind) and
+        then needs the project OPEN AND ACTIVE; `route` picks one.
+        ON THE WIZARD'S ROUTE: `classIndex` -1 means the class was not among the active project's
+        classes. SLICED AND RESUMABLE: fromField -1 resumes from the class file's member count, and a
+        call builds slice after slice until done or budgetSeconds is spent; answers `moreToDo`, `slices`,
+        `nextFromField`. On "Request timed out" call again with the same arguments. A half-built field
+        is REFUSED as `halfBuiltAccessors`; duplicate accessors ("Read X 2.vi") give `ok: false` with
+        `mangledAccessors`: close the project or restart LabVIEW first.
+        `fieldIndex` is the field's real position in the cluster. Accessors come out SOURCE-ONLY.
+        Verify with lvai_describe_class (reads the file, no LabVIEW). docs/lvclass-creation.md.
         """)]
     public async Task<string> CreateAccessorsAsync(
         [Description(@"Absolute path to the .lvclass whose fields need accessors")]
@@ -1915,7 +2009,12 @@ internal sealed class ClassTools
             Draw an icon on each new accessor (class word banner, READ/WRITE and the field). A class
             with its own icon keeps the wizard's template. Reported under `icons`, never gating.
             """)]
-        bool setIcons = true)
+        bool setIcons = true,
+        [Description("""
+            Omitted: the file route, LabVIEW's wizard where it steps aside. "file" refuses instead
+            (`fileRouteRefused`, nothing written), "labview" goes to the wizard.
+            """)]
+        string? route = null)
     {
         return AixmlTools.WithBackend(await Rpc.GuardAsync(async () =>
         {
@@ -1944,6 +2043,25 @@ internal sealed class ClassTools
                     $"'{lvclassPath}' declares no Class Private Data item, so it has no fields to " +
                     "make accessors for.",
                     new { className = info.ClassName });
+
+            // THE FILE ROUTE FIRST: no LabVIEW, no project, every field in one call
+            JsonObject? fileRouteSkipped = null;
+            if (route is { Length: > 0 } && !IsRoute(route))
+                return Json.Error("badArguments", $"route '{route}' is not one of \"file\", \"labview\".",
+                    new { accepted = new[] { "file", "labview" } });
+            if (!string.Equals(route, "labview", StringComparison.OrdinalIgnoreCase))
+            {
+                var (fileAnswer, kind, detail) = await AccessorFileRoute.CreateAsync(new AccessorFileRoute.Request(
+                    Path.GetFullPath(lvclassPath), dynamicDispatch, Read: accessIndex != 1, Write: accessIndex != 0,
+                    includeErrorTerminals, makeAvailableThroughPropertyNodes, virtualFolderName, fromField,
+                    projectPath is { Length: > 0 } p ? Path.GetFullPath(p) : null, setIcons), timeoutSeconds, ct);
+                if (fileAnswer is not null) return fileAnswer;
+                if (string.Equals(route, "file", StringComparison.OrdinalIgnoreCase))
+                    return Json.Error("fileRouteRefused",
+                        $"The file route does not make these accessors ({kind}): {detail}. Nothing was written. " +
+                        "Omit route to let LabVIEW's wizard do it.", new { lvclassPath, reason = kind });
+                fileRouteSkipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
 
             var aixml = (StatusTools.ScriptsDirectory() is { } scripts
                 ? Path.Combine(scripts, AccessorHelperAixmlFileName) : null)
@@ -2164,6 +2282,8 @@ internal sealed class ClassTools
             // it was - with the multi-slice bookkeeping added beside it.
             if (Parsed(verdict) is JsonObject final)
             {
+                final["route"] = "labview";
+                final["fileRouteSkipped"] = fileRouteSkipped;
                 final["slicesRun"] = slices.Count;
                 final["slices"] = slices;
                 final["moreToDo"] = moreToDo;
@@ -2263,6 +2383,9 @@ internal sealed class ClassTools
                 closeProject, timeoutSeconds, ct: ct);
         }), AixmlBackend.Current);
     }
+
+    internal static bool IsRoute(string route) =>
+        route.Equals("file", StringComparison.OrdinalIgnoreCase) || route.Equals("labview", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The four blocks a VI saved WITH compiled code carries, and a source-only one does not.</summary>
     internal static readonly string[] CompiledBlockTags = ["VICD", "TM80", "DFDS", "CCST"];

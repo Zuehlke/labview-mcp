@@ -98,7 +98,7 @@ class LinkObjBase:
             if (subelem.tag == "String"):
                 if subelem.text is not None:
                     elem_text = ET.unescape_safe_store_element_text(subelem.text)
-                    items.append(elem_text.encode(self.vi.textEncoding))
+                    items.append(encodeNameText(elem_text))
                 else:
                     items.append(b'')
             else:
@@ -109,7 +109,7 @@ class LinkObjBase:
         for i, name in enumerate(items):
             subelem = ET.SubElement(qn_elem,"String")
 
-            name_text = name.decode(self.vi.textEncoding)
+            name_text = decodeNameText(name)
             ET.safe_store_element_text(subelem, name_text)
         pass
 

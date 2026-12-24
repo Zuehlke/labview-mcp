@@ -70,6 +70,8 @@ internal sealed class LibraryCreateTools
             var library = Path.GetFullPath(libraryPath);
             if (!library.EndsWith(".lvlib", StringComparison.OrdinalIgnoreCase))
                 return Json.Error("badArguments", $"'{library}' does not end in .lvlib.", new { libraryPath = library });
+            if (AnsiText.NameProblem("the library", Path.GetFileName(library)) is { } unspellable)
+                return Json.Error("nameNotCp1252", unspellable, new { libraryPath = library });
             if (File.Exists(library))
                 return Json.Error("libraryExists",
                     $"'{library}' already exists and is not overwritten. Fill it with lvai_add_to_library.",

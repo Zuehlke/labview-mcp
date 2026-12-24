@@ -462,6 +462,14 @@ checks. The graft then waits for that call through the lock.
 **A prompt copied from ATM run 28 or older** still says "two phases, STOP, wait for GRAFT NOW", and an agent
 follows it. Write the graft into the one prompt: scaffold, `mode=callees`, graft, bind, checks, close, report.
 
+### 8c. A graft, a swap, a class need no project any more (2026-12-24)
+
+`lvai_graft_diagram` and `lvai_swap_subvis` write the file by default and run beside other calls; only their LabVIEW
+route is a project change that runs alone. `lvai_create_class`, `lvai_create_interface`, `lvai_create_accessors`,
+`lvai_create_override` and `lvai_set_class_interfaces` need no project either. In a parallel build a builder calls
+the first two with `route: "file"` and reports a refusal instead of falling back. §8a and §8b describe the graft as
+it was before.
+
 ## 9. Measured: a contract stub in place of a callee (2026-12-07)
 
 The question: can every builder start at once, with the callers composed against STUBS written

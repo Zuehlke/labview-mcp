@@ -619,12 +619,7 @@ def _decode_value(tree, hexstr):
     if t == "Path":
         if len(b) < 12:
             return ""
-        kind, count = struct.unpack(">HH", b[8:12])
-        comps, i = [], 12
-        for _ in range(count):
-            n = b[i]
-            comps.append(lvheap.value_text(b[i + 1:i + 1 + n]))
-            i += 1 + n
+        kind, comps = lvheap.path_parts(b) or (0, [])       # PTH2 where a component is not ASCII
         if kind == 0 and comps:
             return escape_value(comps[0] + ":\\" + "\\".join(comps[1:]))
         # a relative path's EMPTY component is one level up, which NI writes `..`
@@ -678,7 +673,7 @@ def _nested_text(text):
     """A qualified-name string as pylabview writes it - unprintable bytes as literal `&#xNN;` -
     back to its bytes, then expanded like a binary record's nested name."""
     raw = re.sub(r"&#x([0-9A-Fa-f]{2});", lambda m: chr(int(m.group(1), 16)), text)
-    return [x.decode("mac_roman", "replace") for x in _expand_nested(raw.encode("mac_roman", "replace"))]
+    return [lvheap.value_text(x) for x in _expand_nested(lvheap.value_bytes(raw))]
 
 
 def binary_link_records(data):
@@ -708,14 +703,14 @@ def binary_link_records(data):
                 cand, end = _pascal_names(data, s, n)
                 if not cand or not cand[-1].lower().endswith((b".vi", b".vim", b".ctl", b".vit")):
                     continue
-                p = data.find(b"PTH0", end)
+                p = lvheap.find_path(data, end)
                 if 0 <= p and p - end <= 8:
                     names, j = cand, end
                     break
             if names is None:
                 continue
-            names = [x.decode("mac_roman", "replace") for nm in names for x in _expand_nested(nm)]
-            p1 = data.find(b"PTH0", j)
+            names = [lvheap.value_text(x) for nm in names for x in _expand_nested(nm)]
+            p1 = lvheap.find_path(data, j)
             ln = int.from_bytes(data[p1 + 4:p1 + 8], "big")
             path_end = p1 + 8 + ln
             # LinkSaveFlag: the uint32 right after the path (pylabview's BasicLinkSaveInfo) - 2
@@ -723,7 +718,7 @@ def binary_link_records(data):
             flag = int.from_bytes(data[path_end:path_end + 4], "big") if path_end + 4 <= len(data) else None
             path = _path_components(data[p1:path_end])
             nxt = min([k for k in (data.find(t, i + 4) for t in RECORD_TAGS) if k > 0] or [len(data)])
-            p2 = data.find(b"PTH0", path_end)
+            p2 = lvheap.find_path(data, path_end)
             if 0 <= p2 < nxt:
                 end, floor = p2, p1
             else:
@@ -743,19 +738,9 @@ def binary_link_records(data):
 
 
 def _path_components(b):
-    """A flattened PTH0 path -> (type, [components]): type 0 absolute (an anchor such as `<vilib>`
+    """A flattened path -> (type, [components]): type 0 absolute (an anchor such as `<vilib>`
     first), 1 relative to the caller FILE with "" for each level up. None if it is not one."""
-    if len(b) < 12 or b[:4] != b"PTH0":
-        return None
-    kind, count = struct.unpack(">HH", b[8:12])
-    comps, i = [], 12
-    for _ in range(count):
-        if i >= len(b):
-            return None
-        n = b[i]
-        comps.append(b[i + 1:i + 1 + n].decode("mac_roman", "replace"))
-        i += 1 + n
-    return kind, comps
+    return lvheap.path_parts(b)
 
 
 _RESOLVER = None
@@ -840,12 +825,27 @@ def dispatch_owner(class_file, vi_name, depth=0):
     return dispatch_owner(nxt, vi_name, depth + 1)
 
 
+_CALLEE_LIBS = {}       # file -> the libraries it says it belongs to, outermost first
+
+
+def callee_name(path):
+    """A VI file's QUALIFIED name, by the libraries it names itself (LIBN): `L.lvlib:C.lvclass:X.vi`."""
+    callee_slots(path)
+    return ":".join(_CALLEE_LIBS.get(path, []) + [os.path.basename(path)])
+
+
 def callee_slots(path):
     """A VI file -> {conIdx: terminal label}, read off its front panel heap: the pane's `cons`
     array (sparse - an element carries `index=` only where it jumps) names each slot's fPDCO, and
-    the fPDCO's own label is the terminal's name. Cached per file; {} when it cannot be read."""
-    if path in _CALLEE_SLOTS:
-        return _CALLEE_SLOTS[path]
+    the fPDCO's own label is the terminal's name. Cached per file and its time - the server's
+    resident worker (worker.py) outlives an edit of it; {} when it cannot be read."""
+    try:
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None            # a member of an .llb
+    if _CALLEE_SLOTS.get(path, (0,))[0] == stamp:
+        return _CALLEE_SLOTS[path][1]
     out = {}
     tmp = tempfile.mkdtemp(prefix="callee_")
     try:
@@ -857,6 +857,7 @@ def callee_slots(path):
             real = resolve.materialize(path) or path
         shutil.copyfile(real, cp)
         b = lvheap.Bundle(lvheap.extract(cp, tmp))
+        _CALLEE_LIBS[path] = [l.text.strip() for l in b.main.findall("LIBN/Section/Library") if (l.text or "").strip()]
         dcos = {e.get("uid"): e for e in b.fp.iter("SL__arrayElement") if e.get("class") == "fPDCO"}
         cons = next(b.fp.iter("cons"), None)
         cursor = 0
@@ -872,7 +873,7 @@ def callee_slots(path):
         out = {}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    _CALLEE_SLOTS[path] = out
+    _CALLEE_SLOTS[path] = (stamp, out)
     return out
 
 
@@ -1723,7 +1724,7 @@ class Reader:
             if pos >= len(idx):
                 break
             ln = idx[pos]
-            names.append(idx[pos + 1:pos + 1 + ln].decode("mac_roman", "replace"))
+            names.append(lvheap.value_text(idx[pos + 1:pos + 1 + ln]))
             pos += 1 + ln
         out = {}
         for k, nm in enumerate(names):
@@ -1733,7 +1734,7 @@ class Reader:
             data = open(os.path.join(self.b.dir, f), "rb").read()
             m = re.search(rb"Ex_Inst_[^\x00-\x1f]{1,120}?\.vi", data)
             if m:
-                out[nm] = m.group(0).decode("mac_roman", "replace")
+                out[nm] = lvheap.value_text(m.group(0))
                 continue
             # else the template path, then seven zero bytes and a Pascal string: `Localized` after
             # most (File Dialog Source.vi), `NI.LV.AL...` after Dual Channel Spectral Measurement
@@ -1747,7 +1748,7 @@ class Reader:
                     tail = m.group(1)
                     for i in range(len(tail) - 4, -1, -1):
                         if m.start(1) + i > 0 and data[m.start(1) + i - 1] == len(tail) - i:
-                            name = tail[i:].decode("mac_roman", "replace")
+                            name = lvheap.value_text(tail[i:])
                             if not name.startswith("Configure "):
                                 found = name
                             break
@@ -1791,8 +1792,8 @@ class Reader:
                 if not 1 <= n <= 4:
                     continue
                 cand, end = _pascal_names(raw, s, n)
-                if cand and cand[-1].lower().endswith(b".vim") and 0 <= raw.find(b"PTH0", end) - end <= 8:
-                    return ":".join(x.decode("mac_roman", "replace") for nm_ in cand for x in _expand_nested(nm_))
+                if cand and cand[-1].lower().endswith(b".vim") and 0 <= lvheap.find_path(raw, end) - end <= 8:
+                    return ":".join(lvheap.value_text(x) for nm_ in cand for x in _expand_nested(nm_))
             return None
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -2915,7 +2916,7 @@ class Reader:
             name = tree.get("Label") if tree is not None and tree.get("Label") else None
             if name is None:
                 try:
-                    name = bytes.fromhex(d.findtext("id") or "").decode("mac_roman")
+                    name = lvheap.value_text(bytes.fromhex(d.findtext("id") or ""))
                 except ValueError:
                     name = "?"
             out = bool(int(d.findtext("objFlags") or 0) & 1)
@@ -4177,7 +4178,7 @@ class Reader:
             # SelectorInfoElement > activeDiag (ExpressionInfo) > Tag0000 (the strings) and
             # activeDiag (the tree, its root's activePlot the operator)
             expr = info.find("activeDiag")
-            strs = [bytes.fromhex(x.text).decode("mac_roman") if x.text else ""
+            strs = [lvheap.value_text(bytes.fromhex(x.text)) if x.text else ""
                     for x in (expr.findall("Tag0000/SL__arrayElement") if expr is not None else [])]
             root_plot = (expr.findtext("activeDiag/SL__arrayElement/activePlot") if expr is not None else None) or ""
             op = "!=" if root_plot.upper() == "FE" else "=="

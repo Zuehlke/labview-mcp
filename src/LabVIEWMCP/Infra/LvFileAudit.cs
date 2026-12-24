@@ -544,26 +544,15 @@ internal static class LvFileAudit
             var vilb = IndexOf(p, "VILB"u8, 0);
             if (vilb < 0) continue;
             if (IndexOf(p, "VILB"u8, vilb + 4) >= 0) throw new InvalidDataException("multiple VILB entries");
-            var pth = IndexOf(p, "PTH0"u8, vilb + 4);
-            if (pth < 0) throw new InvalidDataException("VILB entry without its PTH0 path");
-            var length = I32(p, pth + 4);
-            var end = checked(pth + 8 + length);
-            Slice(p, pth, end - pth);
-            var type = (p[pth + 8] << 8) | p[pth + 9];
-            var count = (p[pth + 10] << 8) | p[pth + 11];
-            if (count > 128) throw new InvalidDataException("too many PTH0 components");
-            var c = pth + 12;
+            var pth = FlatPath.IndexIn(p, vilb + 4);
+            if (pth < 0) throw new InvalidDataException("VILB entry without its path");
+            var link = FlatPath.Parse(p, pth) ?? throw new InvalidDataException("inconsistent path length");
+            if (link.Parts.Count > 128) throw new InvalidDataException("too many path components");
+            if (link.Kind != 1 || link.Parts.Count == 0) continue;     // absolute or token: not checked
             var current = viPath;
-            for (var i = 0; i < count; i++)
-            {
-                var len = Slice(p, c, 1)[0];
-                var part = Encoding.Latin1.GetString(Slice(p, c + 1, len));
-                c += 1 + len;
+            foreach (var part in link.Parts)
                 current = part.Length == 0 ? System.IO.Path.GetDirectoryName(current)!
                                            : System.IO.Path.Combine(current, part);
-            }
-            if (c != end) throw new InvalidDataException("inconsistent PTH0 length");
-            if (type != 1 || count == 0) continue;     // absolute or token: not checked
             owner = System.IO.Path.GetFullPath(current);
         }
         return owner;

@@ -1,4 +1,4 @@
-// Add or remove the interfaces of a class that already exists, through VI Server.
+// Add or remove the interfaces of a class that already exists: in the file, or through VI Server.
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
@@ -18,7 +18,11 @@ namespace LabVIEWMcp.Tools;
 /// file, the members kept, the override created afterwards and both VIs at execState 1 read cold;
 /// an empty list takes the link out again.
 ///
-/// The method REPLACES the list, so the helper (scripts/lvai_set_class_interfaces.xml) is handed
+/// THE FILE ROUTE is the default since 2026-12-24: LabVIEW's save after that method changes the
+/// <c>Parent Libraries</c> item alone - not the class's version, not its history
+/// (docs/lvclass-interfaces.md) - so the item is written as it writes it, with no LabVIEW.
+///
+/// The VI Server method REPLACES the list, so the helper (scripts/lvai_set_class_interfaces.xml) is handed
 /// the complete new one: what the file lists, minus what is removed, plus what is added. That is
 /// why an interface link that cannot be opened refuses the call - it could not be kept.
 /// </summary>
@@ -31,11 +35,12 @@ internal sealed class ClassInterfaceTools
         Title = "Add or remove interfaces on an existing class")]
     [Description("""
         Class: ADDS interfaces to, or REMOVES them from, a class (or interface) that ALREADY
-        EXISTS - members, private data and parent class stay. MUTATING. Through VI Server's
-        `Write Parent Interfaces`; the class is saved. Use it instead of deleting and recreating a
-        class that should implement one more interface.
-        NEEDS A PROJECT OPEN AND ACTIVE - pass projectPath and it is opened.
-        Refused from the files before LabVIEW: a path that is not an interface, an interface to
+        EXISTS - members, private data and parent class stay. MUTATING. Written INTO THE FILE with
+        no LabVIEW and no project, the pinned save version kept; VI Server's `Write Parent
+        Interfaces` where that does not fit (`fileRouteSkipped`, e.g. LabVIEW holds the class) -
+        that route needs a project open and active: pass projectPath and it is opened. Use it
+        instead of deleting and recreating a class that should implement one more interface.
+        Refused from the files on either route: a path that is not an interface, an interface to
         remove that the class does not list, an existing interface link that cannot be opened.
         Verified from the saved .lvclass (`interfaces`). AFTER AN ADD the class owes an override
         per dynamic interface method: `missingInterfaceOverrides` names them - until each exists
@@ -52,9 +57,13 @@ internal sealed class ClassInterfaceTools
             ("Lever.lvclass"). The class's overrides of its methods stay, as ordinary methods.
             """)]
         string? removeInterfaces = null,
-        [Description("The .lvproj to open first; omit only when the class's project is already open and active.")]
+        [Description("""
+            The .lvproj, for LabVIEW's route, which opens it; the file route opens nothing. Pass it when
+            LabVIEW may hold the class.
+            """)]
         string? projectPath = null,
         [Description("Local budget in seconds")] int timeoutSeconds = 300,
+        [Description(ClassFileRoute.EditRouteDescription)] string? route = null,
         CancellationToken ct = default) =>
         await Rpc.GuardAsync(() => BackendRoute.WithBackendAsync(async () =>
         {
@@ -72,11 +81,26 @@ internal sealed class ClassInterfaceTools
                 });
             if (projectPath is { Length: > 0 } && !File.Exists(projectPath))
                 return Json.Error("badArguments", $"No .lvproj at projectPath '{projectPath}'.");
+            if (route is { Length: > 0 } && !ClassTools.IsRoute(route))
+                return Json.Error("badArguments", $"route '{route}' is neither \"file\" nor \"labview\".");
+            route = route?.Trim().ToLowerInvariant();
+            var stopwatch = Stopwatch.StartNew();
+            var steps = new JsonArray();
+            JsonObject? skipped = null;
+            if (route != "labview")
+            {
+                var (written, kind, detail) = await WriteInFileAsync(plan, timeoutSeconds, ct);
+                if (written is not null)
+                {
+                    steps.Add((JsonNode)written);
+                    return await AnswerAsync(plan, OwnerDescriptionTools.FileRoute, null, null, null, steps, stopwatch, timeoutSeconds, ct);
+                }
+                if (route == OwnerDescriptionTools.FileRoute) return Json.Error("fileRouteRefused", $"{kind}: {detail}");
+                skipped = new JsonObject { ["reason"] = kind, ["detail"] = detail };
+            }
             if (StatusTools.ScriptsDirectory() is not { } scripts)
                 return Json.Error("scriptsMissing", "No scripts folder next to the exe.");
 
-            var stopwatch = Stopwatch.StartNew();
-            var steps = new JsonArray();
             var (project, projectError) = await new AfOverrideTools()
                 .EnsureProjectAsync(projectPath, steps, timeoutSeconds, ct);
             if (projectError is not null) return projectError;
@@ -107,20 +131,28 @@ internal sealed class ClassInterfaceTools
                         ? "LVClass.Open failed. Error 1055 points at no active project."
                         : "Read `errorSource`; the class file is as it was unless `saveClass` is the stage.",
                     ["classPath"] = plan.ClassPath,
+                    ["fileRouteSkipped"] = skipped,
                     ["steps"] = steps,
                 });
+            var opened = int.TryParse(DqmhTools.Scalar(values, "interfaces opened"), out var n) ? n : (int?)null;
+            return await AnswerAsync(plan, "labview", skipped, project, opened, steps, stopwatch, timeoutSeconds, ct);
+        }));
 
+    /// <summary>What the saved class says after either route, and the overrides it owes now.</summary>
+    private static async Task<string> AnswerAsync(InterfacePlan plan, string route, JsonObject? skipped, string? project,
+        int? opened, JsonArray steps, Stopwatch stopwatch, int timeoutSeconds, CancellationToken ct)
+    {
             // ASK THE FILE: the list LabVIEW saved, each link's kind settled by opening it.
             var saved = LvClass.Read(plan.ClassPath);
             var linked = saved.Interfaces.Select(i => i.ResolvedPath ?? "").ToList();
             var same = linked.Count == plan.After.Count &&
                        plan.After.All(a => linked.Contains(a, StringComparer.OrdinalIgnoreCase));
-            var opened = int.TryParse(DqmhTools.Scalar(values, "interfaces opened"), out var n) ? n : (int?)null;
-
             var answer = new JsonObject
             {
                 ["ok"] = same,
                 ["changed"] = true,
+                ["route"] = route,
+                ["fileRouteSkipped"] = skipped,
                 ["classPath"] = plan.ClassPath,
                 ["interfaces"] = new JsonArray([.. saved.Interfaces.Select(i => (JsonNode)i.Name)]),
                 ["added"] = Names(plan.Added),
@@ -147,7 +179,7 @@ internal sealed class ClassInterfaceTools
             answer["steps"] = steps;
             answer["elapsedMs"] = stopwatch.ElapsedMilliseconds;
             answer["note"] = !same
-                ? "The helper reported no error but the saved class does not list the interfaces asked " +
+                ? "The write reported no error but the saved class does not list the interfaces asked " +
                   "for. Treat this as a failure and read `interfaces`."
                 : owed > 0
                     ? $"Written and saved. THE CLASS NOW OWES {owed} OVERRIDE(S) (`missingInterfaceOverrides`) " +
@@ -156,7 +188,69 @@ internal sealed class ClassInterfaceTools
                     : "Written and saved. Read a member cold with lvai_exec_state (project closed) before " +
                       "trusting it.";
             return Json.Document(answer);
-        }));
+    }
+
+    /// <summary>
+    /// The <c>Parent Libraries</c> item written, or (null, kind, detail) when the call is LabVIEW's:
+    /// it holds the class, the class is of a form older than that item, or a link's spelling was
+    /// not measured. The file is backed up first and put back when it does not read back as asked.
+    /// </summary>
+    internal static async Task<(JsonObject? Step, string? Kind, string? Detail)> WriteInFileAsync(
+        InterfacePlan plan, int timeoutSeconds, CancellationToken ct)
+    {
+        var path = plan.ClassPath;
+        var guard = await new OwnerMemoryGuard().CheckAsync(OwnerFile.Read(path), timeoutSeconds, ct);
+        if (guard.Held) return (null, "ownerInMemory", guard.Reason);
+        string? backup = null;
+        try
+        {
+            var loaded = OwnerXmlEdit.Load(path);
+            // an older file names its one parent in an encoded property, which this edit does not write
+            if (loaded.Content.Contains("Name=\"NI.LVClass.ParentClassLinkInfo\"", StringComparison.Ordinal))
+                return (null, "parentForm", "the class names its parent in NI.LVClass.ParentClassLinkInfo, the form before LabVIEW 2020's");
+            if (System.Text.RegularExpressions.Regex.Match(loaded.Content, "<LVClass\\b[^>]*\\bLVVersion=\"(\\w+)\"") is { Success: true } m &&
+                m.Groups[1].Value is var version && string.CompareOrdinal(version, LabViewVersionStamp.Stamp(2020)) < 0)
+                return (null, "interfaceTooOld", $"interfaces came with LabVIEW 2020, and the class is saved as {version}");
+            var before = LvClass.Read(path);
+            var add = new List<(string, string)>();
+            foreach (var added in plan.Added)
+            {
+                if (NewClassFile.ParentUrl(path, added) is not { } url)
+                    return (null, "parentSpelling", $"how LabVIEW names a parent at '{added}' was not measured");
+                add.Add((LvClass.QualifiedName(added), url));
+            }
+            var remove = before.Interfaces.Where(i => plan.Removed.Contains(Path.GetFullPath(i.ResolvedPath!), StringComparer.OrdinalIgnoreCase))
+                .Select(i => i.Name).ToList();
+            var text = OwnerXmlEdit.ChangeParents(loaded.Content, add, remove);
+            System.Xml.Linq.XDocument.Parse(text);
+            if ((backup = InPlaceEditTools.Backup(path, InPlaceEditTools.BackupFolder())) is null)
+                return (null, "backupFailed", "the class file could not be backed up, so it was not written");
+            await File.WriteAllBytesAsync(path, OwnerXmlEdit.Bytes(loaded with { Content = text }), ct);
+
+            var after = LvClass.Read(path);
+            var linked = after.Interfaces.Select(i => Path.GetFullPath(i.ResolvedPath ?? ".")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var wrong = !linked.SetEquals(plan.After) ? $"it lists {string.Join(", ", after.Interfaces.Select(i => i.Name))}"
+                : after.Members.Count != before.Members.Count ? "a member was lost"
+                : after.BaseClass?.Name != before.BaseClass?.Name ? "its parent class changed" : null;
+            if (wrong is not null)
+            {
+                File.Copy(backup, path, overwrite: true);
+                return (null, "verifyFailed", wrong + " - the class was put back");
+            }
+            return (new JsonObject
+            {
+                ["step"] = "writeInterfaces", ["route"] = OwnerDescriptionTools.FileRoute,
+                ["links"] = new JsonArray([.. add.Select(a => (JsonNode)new JsonObject { ["name"] = a.Item1, ["url"] = a.Item2 })]),
+                ["savedAs"] = SaveVersions.Of(path), ["backupPath"] = backup, ["memoryCheck"] = guard.Check,
+            }, null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException
+                                      or System.Xml.XmlException or InvalidDataException)
+        {
+            if (backup is not null) try { File.Copy(backup, path, overwrite: true); } catch (IOException) { }
+            return (null, "fileRouteFailed", e.Message);
+        }
+    }
 
     /// <summary>The helper's stages in diagram order, each with the name a failure reports.</summary>
     internal static readonly (string Indicator, string Label)[] Stages =

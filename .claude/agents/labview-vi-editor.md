@@ -800,10 +800,10 @@ route costs minutes, and a subVI's panel carries nothing worth them.
    needs: put its terminal inside its own Value Change frame, wired to a Case selector whose TRUE
    case does the work. A LATCHED button read there answers TRUE for the press and resets itself,
    so one click is one action - keep it latched in the deliverable (see step 4 for tests).
-   An action at START-UP on a supplied control reads it through a bound reference - a stand-in
-   of its class (`ref{LV.String}`) into a `read+Value` Property Node, bound with the same
-   `lvai_bind_control_references` call - never through a Local Variable, which the graft would
-   leave bound to the deleted duplicate. To make that value reach what only the control's event
+   An action at START-UP on a supplied control reads it through a bound reference -
+   `<Node _name="VI Server Reference" element="<label>" outputs="<label>:<net>"/>` into a
+   `read+Value` Property Node; bound references and Local Variables travel with the graft (file
+   route, 2026-12-24). To make that value reach what only the control's event
    frame touches (a URL into the browser), write it back on the same reference with
    `write+Value (Signaling)`: the frame then handles start-up and every later change alike. For a
    Web Browser fire it from the poll loop once the browser first answers a script, never right
@@ -811,13 +811,15 @@ route costs minutes, and a subVI's panel carries nothing worth them.
    and its `Read Page Title.vi` carry the shape. The event loop's chain starts from a `No Error`
    constant in its shift register.
    The scaffold carries no `conIdx` and no `error in`.
+   **A control that an event, a bound reference or a Local Variable reads names its TYPEDEF** when
+   the panel's is one: `ctl="<path of the .ctl>"` (from the export) on the scaffold's control -
+   without it the graft refuses (`typePropagates`).
 3. **Generate and verify the scaffold** as Phase 6 and 7 describe - `lvai_generate_vi`,
    `execState`, a run. It IS the program; the graft only moves it. A scaffold built on reference
    STAND-INS cannot show behaviour by running (its references are null until the bind): check
    `execState` and a short start-up run, and test on the grafted, bound VI. A start-up test needs
    `runForMs` 12000 (cold browser per run), and 6 s between signals after Back/Forward.
-   The graft reopens the project it closed for the event registration (`events.projectReopened`),
-   so the bind can follow directly. A subVI generated on the way gets its own icon; the grafted
+   A subVI generated on the way gets its own icon; the grafted
    VI keeps the supplied one.
 4. **Graft IN PLACE**, because the supplied VI keeps its path and name - unless the task names
    another output or says the supplied file must not change; then `outputViPath` is the path the
@@ -826,13 +828,9 @@ route costs minutes, and a subVI's panel carries nothing worth them.
    lvai_graft_diagram  panelViPath=<the Phase 4 backup>  scaffoldViPath=<the scaffold>
                        outputViPath=<the supplied VI's own path>  overwrite=true
    ```
-   It needs an ACTIVE project (the owning one, opened in Phase 2 - `Error 1055` otherwise), and the
-   supplied VI must NOT have been opened: LabVIEW would keep serving the copy it loaded. Every
-   scaffold terminal must be WIRED (`scaffoldTerminalUnwired` otherwise). Event frames are
-   re-registered by the graft (`events`), which closes the project for that edit and reopens it
-   (`events.projectReopened`). A REGENERATED scaffold that calls a project-local subVI resolves
-   it BY FILE with `projectPath` (NI's converter, removed 2026-12-21, needed it opened again after
-   a run). Latched buttons a test must signal: drive
+   It is written into the FILE with no project - CLOSE the owning one first: a VI LabVIEW holds sends
+   the call to its own route (`fileRouteSkipped`, `viInMemory`), which needs the project active.
+   A scaffold that calls a project-local subVI resolves it BY FILE with `projectPath`. Latched buttons a test must signal: drive
    the delivered VI as it is - `signalsJson` presses them (`signals.latchedPressed`), and
    `lvai_running_vi` `press` presses them by key - and make no test copy. Only
    where neither can be used: graft a SECOND, test-only copy
@@ -868,10 +866,10 @@ route costs minutes, and a subVI's panel carries nothing worth them.
 7. **Report the scaffold** as a by-product that can be deleted (and dropped from the project); it
    is not part of the deliverable.
 
-**SHARED LabVIEW: the graft goes through the SYSTEM CLIPBOARD.** If the task prompt says other
-agents are running, do NOT graft - stop after step 3 and report the scaffold path, the output path
-and the exact `lvai_graft_diagram` call, so the orchestrator grafts. Two grafts at once paste each
-other's diagrams.
+**A PARALLEL BUILD GRAFTS WITH `route: "file"`.** It needs no project, no LabVIEW and no clipboard,
+so other agents may be running. Where it refuses (`fileRouteRefused` with `reason`), LabVIEW's route
+would need a project: report the scaffold path, the output path, the reason and the exact
+`lvai_graft_diagram` call, so the orchestrator grafts.
 
 ### Phase 7 — Prove it still works
 
@@ -1198,11 +1196,12 @@ because other agents share the LabVIEW (below), or a tool converts with the proj
 `lvai_swap_subvis`; never hand-build a stand-in: an inexact clone is `Error 7, Bad Linkage`, with
 nothing in the message about panes.
 
-**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT AND DO NOT SWAP.** A close
+**WHEN SEVERAL AGENTS SHARE ONE LabVIEW, DO NOT OPEN OR CLOSE A PROJECT.** A close
 SAVES LabVIEW's copy over the `.lvproj` (two class entries were lost that way), and
-`lvai_swap_subvis` needs an ACTIVE project. When the task prompt says other agents are running,
-author the `Call` against the callee's file or its placeholder, and report any socket
-for the orchestrator to swap centrally.
+LabVIEW's routes need one. When the task prompt says other agents are running, author the `Call`
+against the callee's file or its placeholder, and swap a socket with `lvai_swap_subvis`
+`route: "file"`, which needs no project; report one it refuses (`fileRouteRefused`) for the
+orchestrator to swap centrally.
 
 ## Related agents
 

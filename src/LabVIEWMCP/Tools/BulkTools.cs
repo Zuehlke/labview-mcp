@@ -2325,8 +2325,7 @@ internal sealed class BulkTools
     {
         var full = Path.GetFullPath(viPath);
         var name = Path.GetFileName(full);
-        var nameBytes = System.Text.Encoding.Latin1.GetBytes(name);
-        if (nameBytes.Length > 255) return ([], 0, false);
+        if (FlatPath.NameBytes(name) is not { Length: <= 255 } nameBytes) return ([], 0, false);
         byte[] needle = [(byte)nameBytes.Length, .. nameBytes];
 
         var callers = new List<string>();

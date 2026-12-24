@@ -1461,7 +1461,7 @@ internal sealed class TypedefTools
             var ctl = type.Elements("Label").Select(l => (string?)l.Attribute("Text"))
                 .LastOrDefault(t => t is not null && t.EndsWith(".ctl", StringComparison.OrdinalIgnoreCase));
             if (ctl is null) continue;
-            found.Add(new PaneTypedef((string?)type.Element("TypeDesc")?.Attribute("Label") ?? "", ctl));
+            found.Add(new PaneTypedef(FlatDefaults.FromPyLabview((string?)type.Element("TypeDesc")?.Attribute("Label")) ?? "", ctl));
         }
         return found;
     }

@@ -95,6 +95,10 @@ route there calls `os.path.basename`, which `LVdatatype.py` never imports - so w
 `VCTP` block fell back to raw, the round trip stayed exact, and the reader lost every type of such a
 VI (found through `pylv_extract`'s `rawFallbackWarnings` on Map Collection - Word Counting.vi).
 
+`name-text-*` (six modules, 2026-12-24): a NAME - owner, VI, qualified link name, typedef, class refnum - is
+Windows-1252 and a `PTH2` path component UTF-8, where upstream decodes every string as MacRoman, so
+`Größe.lvclass` read as `Grˆﬂe.lvclass` and was written wrongly. `docs/lvclass-creation.md` §11.
+
 `td-size-4byte-main`, `-nested`, `-bin` (`LVdatatype.py`, 2026-12-03): a type descriptor whose whole length
 passes 0x7FFF bytes is written by LabVIEW with the 4-byte form of its size field (top bit set);
 upstream wrote 2 bytes, the reader took the high bit for the 4-byte flag and lost every later

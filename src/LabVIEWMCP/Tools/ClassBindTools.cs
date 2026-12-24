@@ -891,9 +891,9 @@ internal sealed class ClassBindTools
         /// a bound field would become unaddressable by name the moment it was bound.
         /// </summary>
         private static string? FieldLabel(XElement resolved, XElement child) =>
-            (string?)resolved.Attribute("Label")
+            FlatDefaults.FromPyLabview((string?)resolved.Attribute("Label")
             ?? (string?)child.Attribute("Label")
-            ?? (string?)resolved.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label");
+            ?? (string?)resolved.Elements("TypeDesc").FirstOrDefault()?.Attribute("Label"));
 
         /// <summary>The label LabVIEW puts on the cluster holding a class's fields.</summary>
         private const string PrivateDataClusterLabel = "Cluster of class private data";

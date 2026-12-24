@@ -4124,3 +4124,12 @@ Tests: `RefineTests`, `LayoutNotWrittenTests`, `test_refine.py`, `test_wire_labe
 
 Not done: the names of constants are no obstacle yet, and a wire that is not the lowest still goes round a node in its row
 over it or under it, as it costs less.
+
+### 8za. A tunnel on a register's row, and a tree of a wire that lost ends, 2026-12-24
+
+Two findings of the 52 grafts, both on supplied panels of ATM builds:
+
+- an error tunnel and a shift register were put on one spot of a loop's border, and LabVIEW dropped the wire
+  (`Fixtures/layout/atm-graft-error-tunnel-and-register.txt`, `LayoutTunnelOnRegisterTests`);
+- a fan-out whose stored tree names ends the wire no longer has was kept over moved objects. LabVIEW repaired it in a
+  26.0 file and DROPPED it in a 17.0 one: eBad, 13 loose ends. It is planned again from the estimates now.

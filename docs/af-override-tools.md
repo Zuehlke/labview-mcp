@@ -114,6 +114,20 @@ worked at once: compose the member in ONE pass with `lvai_generate_vi`
 (`class-method-tooling.md` §3f), which replaces the provider's file. The `panelTerminalNotWired`
 refusal names that route too.
 
+### 2z. In the FILE (2026-12-24)
+
+`lvai_create_override` composes the override by default, with no LabVIEW and no project. Read back from 47 overrides
+NI's provider made: the parent method's pane - pattern, slots, types, defaults, descriptions, execution settings -
+with nothing from off the pane; the DYNAMIC class terminals, and only those, retyped to the child and renamed after
+it; a Call Parent Class Method wired terminal by terminal. An override of an interface method has no parent to call.
+The parent's export is the template, and every terminal of the written VI is read back and compared. 42 cases, 56 of
+56 VIs executable on both routes.
+
+**One deliberate difference**: in an interface override NI leaves `error in` and `error out` unwired, which drops an
+incoming error. Ours wires it through.
+
+`lvai_af_add_hook` and `lvai_af_remove_hook` still work through VI Server with the project open.
+
 ## 3. `lvai_af_add_hook`
 
 Inputs:

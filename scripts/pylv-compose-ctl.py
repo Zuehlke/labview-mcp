@@ -2,6 +2,7 @@
 `<VI><Control .../></VI>`) into a TYPEDEF .ctl, in place, as LabVIEW saves one - with no LabVIEW.
 
     python -I pylv-compose-ctl.py <main.xml> <file name of the .ctl>
+    python -I pylv-compose-ctl.py <main.xml> <X.ctl> --private-data <X.lvclass> [--empty]
 
 The bundle is then rebuilt to the .ctl path (pylabview readRSRC -c).
 
@@ -26,10 +27,18 @@ Flag1 as a value of unknown derivation (0xE73B0149 for a DBL); element typedefs 
 refnum whose element is a typedef. Where LabVIEW places the control on the .ctl's panel depends on
 how it was pasted; the composer's place is kept.
 
+--private-data makes it a class's PRIVATE DATA CONTROL as LabVIEW 2026 writes a new one (read off
+Empty, Prop, Child and Impl.lvclass, 2026-12-24, docs/lvclass-creation.md §11): besides the above a
+STRICT typedef, `IsPrivateDataForUDClass` 1, the class in LIBN, a VILB link with an empty path in
+LIvi, and the TypeDef named by the class AND the control, its Flag1 the time of the change in
+LabVIEW seconds since 1904 UTC. --empty takes the cluster's one element out again: the composer
+builds no empty cluster, and a class without fields has one.
+
 Prints one JSON object: {"typedef": "<file>.ctl", "heapTypes": n}. Refuses (exit 2,
 `CANNOT SET (<kind>): ...`) a bundle that is not one front-panel control.
 """
 import copy
+import datetime
 import json
 import os
 import sys
@@ -68,7 +77,38 @@ class Refusal(Exception):
         self.kind = kind
 
 
-def compose(main_xml, ctl_name):
+def modified_now():
+    """The time now as LabVIEW stamps a type's change: seconds since 1904 UTC."""
+    return int((datetime.datetime.now(datetime.timezone.utc) -
+                datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)).total_seconds()) & 0xFFFFFFFF
+
+
+def empty_cluster(dco, trees, wanted):
+    """The cluster control with its elements taken out: off its pane, and out of its types."""
+    ddo = dco.find("ddo")
+    pane = ddo.find("paneHierarchy/zPlaneList") if ddo is not None else None
+    if pane is None or ddo.get("class") != "stdClust":
+        raise Refusal("notACluster", "the control to empty is no cluster")
+    # the elements stand on the cluster's pane, and its ddoList names them again: LabVIEW 2026 DIED
+    # loading a class whose list still named one that was gone ("Unswizzle record", 2026-12-24)
+    for held in (pane, ddo.find("ddoList")):
+        if held is not None:
+            for child in list(held):
+                held.remove(child)
+            held.set("elements", "0")
+    for tree in trees:
+        if tree.get("Type") == "Cluster" and tree.get("Label") == wanted:
+            for child in [c for c in tree if c.tag == "TypeDesc"]:
+                tree.remove(child)
+
+
+def dangling(root):
+    """The uids a panel heap REFERS to (an element with a uid and no class) and does not hold."""
+    held = {e.get("uid") for e in root.iter() if e.get("class")}
+    return sorted({e.get("uid") for e in root.iter() if e.get("uid") and not e.get("class")} - held)
+
+
+def compose(main_xml, ctl_name, class_file=None, empty=False):
     folder = os.path.dirname(os.path.abspath(main_xml))
     base = os.path.splitext(os.path.basename(main_xml))[0]
     fp_path = os.path.join(folder, base + "_FPHb.xml")
@@ -87,6 +127,9 @@ def compose(main_xml, ctl_name):
     count = int(slice_.get("Count"))
     inner = bundle.heap_type_tree(int(t[7:-1]), snapshot=True)
     heap = [bundle.heap_type_tree(i, snapshot=True) for i in range(1, count + 1)]
+
+    if empty:
+        empty_cluster(dco, [inner] + heap, inner.get("Label"))
 
     # ---- the catalogue
     main.set("Type", "LVCC")
@@ -108,13 +151,25 @@ def compose(main_xml, ctl_name):
     livi = main.find("LIvi/Section")
     for child in list(livi):
         livi.remove(child)
-    ET.SubElement(livi, "LVCC")
+    link = ET.SubElement(livi, "LVCC")
+    if class_file:
+        sec.find("Execution").set("StrictTypeDefVI", "1")
+        sec.find("Execution2").set("IsPrivateDataForUDClass", "1")
+        vilb = ET.SubElement(link, "VILB", {"LinkSaveFlag": "2"})
+        ET.SubElement(vilb, "LinkSaveQualName")
+        ET.SubElement(ET.SubElement(vilb, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": "1"}), "String")
+        libn = ET.Element("LIBN")
+        ET.SubElement(ET.SubElement(libn, "Section", {"Index": "0", "Format": "inline"}), "Library").text = class_file
+        main.insert(0, libn)
 
     # ---- the type table: the typedef first, then the panel's heap types
-    typedef = ET.Element("TypeDesc", {"Type": "TypeDef", "Flag1": "0x0", "Format": "inline"})
+    typedef = ET.Element("TypeDesc", {
+        "Type": "TypeDef", "Flag1": "0x%08X" % modified_now() if class_file else "0x0", "Format": "inline"})
     nested = copy.deepcopy(inner)
     nested.set("Nested", "True")
     typedef.append(nested)
+    if class_file:
+        ET.SubElement(typedef, "Label", {"Text": class_file})
     ET.SubElement(typedef, "Label", {"Text": ctl_name})
     table = lvheap.TypeTable()
     table.toplevel.append(table.register(typedef))
@@ -131,6 +186,9 @@ def compose(main_xml, ctl_name):
     stale = dco.find("termListLength")
     if stale is not None:
         dco.remove(stale)
+    lost = dangling(fp.getroot())
+    if lost:
+        raise Refusal("danglingReference", "the panel refers to objects it does not hold: uid " + ", ".join(lost))
     fp.write(fp_path, encoding="utf-8", xml_declaration=True)
     with open(os.path.join(folder, base + "_BDHb.xml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(BD_HEAP)
@@ -139,8 +197,11 @@ def compose(main_xml, ctl_name):
 
 
 def main(argv):
+    args, empty = [a for a in argv[1:] if a != "--empty"], "--empty" in argv
+    if len(args) not in (2, 4) or (len(args) == 4 and args[2] != "--private-data") or (empty and len(args) != 4):
+        sys.exit(__doc__)
     try:
-        result = compose(argv[1], argv[2])
+        result = compose(args[0], args[1], args[3] if len(args) == 4 else None, empty)
     except Refusal as r:
         print("CANNOT SET (%s): %s" % (r.kind, r), file=sys.stderr)
         return 2

@@ -255,6 +255,7 @@ class Bind(rep.Edit):
                 return self.heap_tid(tree)
             composer.heap_tid = heap_tid
             composer.alloc = self.alloc
+            composer.bd = self.bd
             aixml2vi.Composer.bind_typedef_instances(composer)
             holder = outer.find("ddo")
             holder.tag = "SL__arrayElement"
@@ -327,6 +328,7 @@ class Bind(rep.Edit):
                                   for where, dco, ddo, inst, ctl, _ in self.binds]
         composer.heap_tid = self.heap_tid
         composer.alloc = self.alloc
+        composer.bd = self.bd
         aixml2vi.Composer.bind_typedef_instances(composer)
         holders = {}
         for (where, dco, ddo, inst, ctl, td), b in zip(self.binds, self.bound):
@@ -491,6 +493,10 @@ class Bind(rep.Edit):
             self.trees[len(self.trees) + 1] = tree
         refs = [e for r in (self.fp, self.bd) for e in heap_refs(r)]
         after = {int(TID.fullmatch(e.text.strip()).group(1)) for e in refs}
+        # a property node's class is named by oMId, not by TypeID: moved up or dropped with the rest, the
+        # VI came out eBad, "Property Node: Invalid property" (2026-12-24)
+        held = {id(t) for _, t in self.class_ids}
+        after |= {i - shift + 1 for i, t in self.trees.items() if id(t) in held}
         gone = sorted(before - after)
         if not gone:
             return
