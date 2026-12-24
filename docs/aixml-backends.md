@@ -5438,6 +5438,12 @@ An edit lost them without a word: 1347 free texts in 794 of NI's 1607 examples. 
 places among them (`docs/aixml-reference.md`, "What lies on the front panel beside the controls"). What is not carried is a line
 `panel not carried: ...` there and `panelNotCarried` in the export tools' answers. A tab control still comes back as its enum and
 is named; `AIXML2VI_TABS=1` composes it, which is for measurements only: LabVIEW ended twice while loading such a copy.
+## Property and Invoke Nodes on the edit route (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **`Execution:Retain Wire Values`** of a VI (code 621, `Exec.PostExecutionProbes`), which every DQMH `Init
+  Module.vi` of the examples writes, was not in the property table.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
