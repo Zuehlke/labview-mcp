@@ -1591,7 +1591,7 @@ class Reader:
         # terminals its link carries no labels for
         self.vi_path = vi_path
         self.call_paths = {}
-        _, self.term_names = aixml2vi.load_names()
+        prim_ids, self.term_names = aixml2vi.load_names()
         self.prim_name = {}
         import csv, html
         with open(os.path.join(aixml2vi.TABLES, "primitive-names.tsv"), encoding="utf-8") as f:
@@ -1602,6 +1602,13 @@ class Reader:
         if os.path.exists(extra):
             for row in aixml2vi._tsv(extra):
                 self.prim_name.setdefault(row[0], aixml2vi.unescape(html.unescape(row[1])))
+        # LabVIEW's own name table, read by the composer and not here: 148 primitives composed and came
+        # back as `?primResID 9107` (2026-12-24). Only a name the composer maps to the SAME primitive -
+        # NI has two called Flatten To String, and the other one's name would swap the node
+        for row in aixml2vi._tsv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "primitive-names-labview.tsv")):
+            name = aixml2vi.unescape(html.unescape(row[1]))
+            if prim_ids.get(name) == row[0]:
+                self.prim_name.setdefault(row[0], name)
         self.out = ET.Element("VI")
         self.term_owner = _Owners()    # heap term uid -> (aixml element, terminal name, is_sink)
         self.soft_inputs = set()       # the SOFT_SINK terminals that are inputs by their DCO
