@@ -5141,6 +5141,11 @@ class Reader:
             src_el, src_term, _ = srcs[0]
             if src_term in INTERNAL_TERMS:
                 net = "%s.value" % src_el.get("uid")
+                if net in (src_el.get("count"), src_el.get("maxout")):
+                    # a For Loop whose `i` AND inner `N` are both wired: one name for both nets fed
+                    # every reader of `i` the count - NI's 3D Scatter Graph.vi plotted N/N instead of
+                    # i/N once edited, executable and silent (12 of 697 examples, 2026-12-24)
+                    net += "2"
                 if src_term == "#count":
                     src_el.set("count", net)
                 elif src_term == "#maxout":

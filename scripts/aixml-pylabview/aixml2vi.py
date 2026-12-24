@@ -15883,7 +15883,14 @@ class Composer:
         for el in elements:
             srcs, sinks = self.endpoints(el)
             for net, key in srcs:
-                nets.setdefault(net, {"src": None, "sinks": []})["src"] = (el, key)
+                had = nets.setdefault(net, {"src": None, "sinks": []})
+                if had["src"] is not None and had["src"] != (el, key):
+                    # the later one used to win in silence: a For Loop's count= and maxout= of one
+                    # name, as exports of 2026 have them, wired N wherever the VI read `i`
+                    raise Unsupported("net %r has two sources, %s of %s %s and %s of %s %s: give each output a "
+                                      "net name of its own" % (net, had["src"][1][1], had["src"][0].tag,
+                                                               had["src"][0].get("uid"), key[1], el.tag, el.get("uid")))
+                had["src"] = (el, key)
             for net, key in sinks:
                 nets.setdefault(net, {"src": None, "sinks": []})["sinks"].append((el, key))
         for net, ends in nets.items():
