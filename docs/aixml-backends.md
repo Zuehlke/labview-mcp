@@ -5008,6 +5008,14 @@ wire on load, so the VI ran; what the composer built NEXT was typed from it, or 
 one wins, any integer with a single is a single, and at EQUAL WIDTH the UNSIGNED type wins (int32 +
 uint32 is uint32). `NUM_RANK` had the signed one winning. `Divide` of any two integers is a double.
 
+**The numeric primitives followed the same day** (`ops_numerics.py`): a comparison of clusters
+answers a cluster of Booleans (it was ONE Boolean, and Cluster To Array behind it was refused);
+conversions go through clusters; Split Number is two unsigned halves and Join Numbers the unsigned
+double of the WIDER input; a time stamp stays one through Add/Subtract (time stamp minus time stamp
+is a double) and a waveform stays a waveform. A complex result's precision is the widest FLOAT:
+`complexsingle + double` is complexdouble, `complexsingle + int64` stays complexsingle, two integers
+make complexdouble; the magnitude and the parts of a complex number are real at its precision.
+
 **A double may select an integer case.** LabVIEW coerces it to int32, rounding to the nearest even:
 1.5 and 2.5 take `2`, 0.5 takes `0`, 1e12 takes `2147483647`; the selector inside the frame is that
 int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
