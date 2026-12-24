@@ -10767,6 +10767,17 @@ class Composer:
         if dynamic:
             parent_call = getattr(self, "_call_parent", False)
             node.set("class", "callParentDynIUse" if parent_call else "dynIUse")
+            # as LabVIEW saves it, in 48 calls of its examples: 0x80 on the node, 0x1000 on each terminal
+            # the callee's pane has dynamic. Without them it logged "Did not find dynamic input
+            # terminal" on load and repaired the call (2026-12-24)
+            node.find("objFlags").text = str(int(node.findtext("objFlags")) | 0x80)
+            for slot, t in zip(slots, tl):
+                if int(slot.get("ref.Flags") or "0", 16) & 0x8000:
+                    f = t.find("dco/objFlags")
+                    if f is None:
+                        f = ET.Element("objFlags")
+                        t.find("dco").insert(0, f)
+                    f.text = str(int(f.text or 0) | 0x1000)
             dyn = ET.SubElement(node, "dynLink", {"class": "dynLink", "uid": str(self.alloc()),
                                                   "ScopeInfo": "0"})
             link = self.dyn_links.setdefault(path + ("|callparent" if parent_call else ""),

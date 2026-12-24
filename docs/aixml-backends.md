@@ -5617,6 +5617,11 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
   because LabVIEW's helper finds a constant by its label, though the composer binds each by element. 55 of NI's examples, state
   machines mostly: 340 constants named where 37 were, 338 bound in the copy, 46 of 46 that compose load executable in LabVIEW
   2026. `lvai_generate_vi` refuses two alike no longer; one the composer leaves unbound fails the `controlLook` step by name.
+## The marks of a dynamic dispatch call (fixed 2026-12-24)
+
+- **A dynamic dispatch call** was written without the marks LabVIEW saves: 0x80 on the node and 0x1000 on each terminal
+  the callee's pane has dynamic, in all 48 such calls read from NI's examples. The VI loaded executable, but LabVIEW
+  logged `Did not find dynamic input terminal` and repaired it.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
