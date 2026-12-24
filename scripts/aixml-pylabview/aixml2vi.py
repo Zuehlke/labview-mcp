@@ -13110,8 +13110,17 @@ class Composer:
         flat = [x for its in items for x in its if x != "Default"]
         # NI's own export writes the error frame "Error .." (23 of 23 in the cache)
         items = [[("Error" if x.strip() == "Error .." else x) for x in its] for its in items]
+        # an ERROR CODE frame, `Error 1..5` or `Error 6, 10, 20` - the word written once: every item
+        # carries it from here on (_case_label_text takes it off again)
+        code = re.compile(r"(-?\d+)?\.\.(-?\d+)?|-?\d+")
+        items = [["Error " + x if x is not its[0] and re.match(r"Error -?[\d.]", its[0]) and code.fullmatch(x) else x
+                  for x in its] for its in items]
         flat = [x for its in items for x in its if x != "Default"]
-        if flat and all(x in ("No Error", "Error") for x in flat):
+        by_code = [x for x in flat if x.startswith("Error ") and code.fullmatch(x[6:])]
+        if by_code and "Error" in flat:
+            raise Unsupported("Case Structure %s: a frame for every error ('Error') beside frames for single codes "
+                              "covers the same codes twice - make it the Default frame" % el.get("uid"))
+        if flat and all(x in ("No Error", "Error") or x in by_code for x in flat):
             kind = "error"
         elif any(x.startswith('"') for x in flat):
             kind = "string"
@@ -13248,6 +13257,19 @@ class Composer:
                     for x in its:
                         if x == "Default":
                             default = i
+                            continue
+                        if x not in by_name:
+                            # on the CODE, as LabVIEW saves it (NI's Case Structure - Selector Data
+                            # Types.vi): a code (56, 56, 0, 0), a range (1, 5, 1, 1), an open end type 3
+                            a, dots, b = x[6:].partition("..")
+                            lo, hi = int(a or INT_MIN), int(b or INT_MAX) if dots else int(a)
+                            r = ET.Element("SL__arrayElement", {"class": "SelectorRange"})
+                            for tag, v in (("start", lo), ("end", hi), ("startRangeType", (1 if a else 3) if dots else 0),
+                                           ("endRangeType", (1 if b else 3) if dots else 0), ("diagramIdx", i)):
+                                ET.SubElement(r, tag).text = str(v)
+                            ranges.append(((lo, hi), r))
+                            if case.find("SelectSelLabFlags") is not None:
+                                case.find("SelectSelLabFlags").text = "10DC"    # 109C with No Error / Error alone
                             continue
                         for di, r in donor_ranges:
                             if di == by_name[x]:
@@ -13452,6 +13474,8 @@ class Composer:
                 x = "..".join('"%s"' % e if e else "" for e in x)
             elif kind == "error" and x == "Error":
                 x = "Error .."
+            elif kind == "error" and x.startswith("Error ") and any(o.startswith("Error ") for o in out):
+                x = x[6:]
             out.append(x)
         return ", ".join(out)
 

@@ -5191,6 +5191,12 @@ opened in LabVIEW 2026 (32-bit).
   same, only the simulated temperature differs (39.92 and 39.83). Not measured: the other two modules running.
 - The left terminals of a stacked shift register lay on top of each other in every laid-out VI, values right. The layout
   did it, not the composer: `docs/diagram-layout.md` 8zc.
+## Error case frames for single error codes (fixed 2026-12-24)
+
+- **An error case with frames for single codes** (`Error 62, 64, 66`, `Error 1..5`) was refused as an enum case on a
+  cluster. The selector table holds the codes as they are - a code, a closed range, an open end - beside `No Error`,
+  read off three of NI's examples. Run in LabVIEW with 13 codes, both ends of every range, and a code without
+  `status`, which takes `No Error`. A frame for every error (`Error`) beside such frames is refused: write `Default`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
