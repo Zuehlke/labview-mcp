@@ -63,4 +63,24 @@ public sealed class ComposerEnumMathsTests
             """);
         if (r.Ran) Assert.True(r.Code == 0, r.Message);
     }
+
+    /// <summary>Compound Arithmetic's result stayed the enum: the frame for 4 then lay outside its items and
+    /// LabVIEW ENDED on loading the VI ("Insane Case Structure", a fatal abort). On an enum the frame for 1 reads back
+    /// as its label, "Slow".</summary>
+    [Fact]
+    public async Task Compound_Arithmetic_on_an_enum_answers_a_number()
+    {
+        var r = await RoundTripAsync(Constant(Mode, "2", 4203) + $"""
+            <Node _name="Compound Arithmetic" operation="Add" inputs="value:4203.v,value:4203.v" outputs="result:4210.v" uid="4210" uid_parent="root"/>
+            <Structure _name="Case Structure" selectin="4210.v" uid="4300" uid_parent="root">
+              <CaseFrame selector="1" selectout="" uid="4301" uid_parent="4300"/>
+              <CaseFrame selector="4" selectout="" uid="4302" uid_parent="4300"/>
+              <CaseFrame selector="Default" selectout="" uid="4303" uid_parent="4300"/>
+            </Structure>
+            """);
+        if (!r.Ran) return;
+        Assert.True(r.Code == 0, r.Message);
+        Assert.Contains("selector=\"1\"", r.Back);
+        Assert.Contains("selector=\"4\"", r.Back);
+    }
 }

@@ -9361,7 +9361,10 @@ class Composer:
         arr = types.get("array")
         if name == "Compound Arithmetic":
             for k in want_out:
-                types[k] = numeric_join(wired) if wired else types.get(k)
+                # an enum counts as its number (number_of_enum): left the enum, the case behind the
+                # result had a frame outside its items and LabVIEW ended on loading it (2026-12-24)
+                numbers = [number_of_enum(t) for t in wired]
+                types[k] = (elementwise_type(numbers) or numeric_join(numbers)) if wired else types.get(k)
         elif name == "Initialize Array" and types.get("element") is not None:
             a = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
             for _ in [k for k in by_key if k.startswith("dimension size")]:
