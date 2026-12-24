@@ -8222,6 +8222,21 @@ class Composer:
             if in_loop is None:
                 raise Unsupported("Feedback Node %s: only at the top level or directly in a loop" % el.get("uid"))
         ins, outs = dict(pairs(el.get("inputs"))), dict(pairs(el.get("outputs")))
+        init = ins.get("initializer")
+        if in_loop is not None and init:
+            # wired from INSIDE the loop it was refused by the router as a net that "crosses a
+            # diagram boundary without a tunnel" - and a tunnel is not the repair (2026-12-24)
+            loop_el = in_loop[1].owner
+            made_in = next((x for x in loop_el for y in ([x] if x.tag != "ShiftReg" else x)
+                            if init in [n for _, n in pairs(y.get("outputs"))]
+                            and not (x.tag == "Tunnel" and x.get("_id", "").startswith("Out"))), None)
+            if made_in is not None:
+                raise Unsupported(
+                    "Feedback Node %s: its initializer %r is made inside the loop %s, and the initializer "
+                    "terminal of a Feedback Node in a loop sits on the loop's BORDER - wire it from the "
+                    "diagram AROUND the loop, straight and with no tunnel (move the constant out of the "
+                    "loop, or name the net that feeds the tunnel). It is read once, when the loop starts."
+                    % (el.get("uid"), init, loop_el.get("uid")))
         # (an Element with no children is falsy, so no `a or b` here)
         tree = self.net_type.get(ins.get("initializer"))
         if tree is None:
