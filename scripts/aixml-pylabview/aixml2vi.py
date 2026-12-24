@@ -2282,8 +2282,12 @@ def class_text(c):
 
 
 def unlabel(tree):
-    """The type a WIRE carries: the outer label goes, field labels stay (they are the type)."""
-    return lvheap.strip_label(tree)
+    """The type a WIRE carries: the outer label goes, field labels stay (they are the type). So does
+    `Nested`, the mark of the type INSIDE a typedef: a maths result typed from a typedef'd input
+    kept it, and pylabview refused the type table ("could not prepare binary data", 2026-12-24)."""
+    t = lvheap.strip_label(tree)
+    t.attrib.pop("Nested", None)
+    return t
 
 
 def set_label(tree, name):
