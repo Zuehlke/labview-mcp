@@ -18169,8 +18169,12 @@ class Composer:
             for o, r in getattr(self, "dyn_out_alias", {}).items():
                 if r in self.net_type and o not in self.net_type:
                     self.net_type[o] = self.net_type[r]
+            # the RIGHT half of an In Place pair (_id names the left one) also waits for its left
+            # half: fed from a constant or a tunnel it was ready first, and refused as "no left ..."
+            waiting = {e.get("uid") for e in pending if e.tag == "Node"}
             ready = [e for e in pending if all(net in self.net_type or net is None
-                                               for _, net in inputs_of(e))]
+                                               for _, net in inputs_of(e))
+                     and not (e.tag == "Node" and e.get("_id") in waiting)]
             if not ready:
                 # an object's case tunnel whose other frame hangs on the tunnel itself (a loop's
                 # register) goes by the frames that are typed
