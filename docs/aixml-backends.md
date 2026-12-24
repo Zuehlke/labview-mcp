@@ -5082,8 +5082,8 @@ The reader's own export of an unedited NI example did not compose again until th
 - **A class in an uninitialized Feedback Node** is named the same way, in the `classes=` of its `srtype` trailer.
 - **An uninitialized Feedback Node inside a Case, Event or Sequence frame** was refused ("only at the top level or
   directly in a loop"): 11 of the first 156 refused examples, DQMH's `Obtain Request Events.vi` among them. Its heap
-  form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3. One WITH an
-  initializer in a frame is still refused - its border terminal was not measured there.
+  form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3.
+  One WITH an initializer in a frame keeps it on the node, read on the first call (#298).
 
 ## Start Asynchronous Call with a class terminal (2026-12-24)
 
@@ -5405,3 +5405,42 @@ This section stood in the README until 2026-12-16, when the README stopped descr
   back 10 bytes shorter - and LabVIEW then refused the VI with load error code 1 ("Memory is full"),
   AFTER the generate call had read `executable: true`. Five typedefs (two maps, a map of clusters, a
   set, a cluster holding a map) now bind in the file, load, run and render.
+
+The reader named the nets of a loop's `count=` (the iteration terminal) and `maxout=` (the inner `N`)
+both `<uid>.value`. Where both are wired, the composer kept the later source and every reader of `i` got
+the count: NI's 3D Scatter Graph.vi divides `i` by `N`, and its edited copy divided `N` by `N` -
+executable, and wrong in silence. Found by `experiments/semantic-oracle/corpus.py`, 12 of the first 697
+NI examples. The second net is `<uid>.value2` now, and the composer REFUSES a document in which two
+outputs name one net, which exports made before that day can still hold: export the VI again.
+
+## Class objects the edit route refused (fixed 2026-12-24)
+
+Found by `experiments/semantic-oracle/corpus.py`: the reader's own export of an unedited NI example did not
+compose again.
+
+- **`LabVIEW Object` on a front panel.** The root class is built in: it has no `.lvclass`, LabVIEW writes no link
+  record for it, and its type has `MultiItem="0"` (read off NI's `Rotating Tool.lvclass:Turn.vi`). The composer
+  looked for a class file.
+- **A class in an uninitialized shift register.** The `srtype` trailer named the type and not the class; it has
+  `classes="A.lvclass|B.lvclass"` now, one name per `ref{UDClassInst}` in the type.
+- **A class inside a strict VI reference** (`ref{LV.VI}{function{...}}`) was not named by the reader at all.
+- **A library member beyond the caller's surroundings.** A `calllink` was followed for a bare name only. For a
+  member the owner is now looked for beside the linked file and up to five folders above it, and taken only when
+  it resolves to that same file.
+- **An uninitialized Feedback Node** whose next value is made from its previous one - a functional global - had
+  no `srtype` from the reader, though the composer reads one. It is written now, and the node no longer waits for
+  its next value when it has one.
+- **A class constant's shown label.** `labelVisible="true"` was ignored for a class constant: its part comes with
+  a hidden label. It is shown now, and the constant grows to hold it, as LabVIEW draws one.
+
+## Constructs refused on the edit route (fixed 2026-12-24)
+
+- **An uninitialized Feedback Node inside a Case, Event or Sequence frame** was refused ("only at the top level or
+  directly in a loop"): 11 of the first 156 refused examples, DQMH's `Obtain Request Events.vi` among them. Its heap
+  form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3.
+  One WITH an initializer in a frame keeps it on the node, read on the first call (#298).
+- **Several elements in one `Array Index / Replace Elements` pair** (swap two elements in place) of a 1D array. Per
+  further element both halves get an element and an index terminal, 8 px a row. Run in LabVIEW with three elements.
+  Several elements of a 2D array are still refused.
+- **`Execution:Retain Wire Values`** of a VI (code 621, `Exec.PostExecutionProbes`), which every DQMH `Init
+  Module.vi` of the examples writes, was not in the property table.

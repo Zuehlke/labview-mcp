@@ -73312,6 +73312,14 @@
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"UnitUInt32\" Prop1=\"0\" Format=\"inline\"><EnumLabel>invalid priority</EnumLabel>\n        <EnumLabel>background priority</EnumLabel>\n        <EnumLabel>normal priority</EnumLabel>\n        <EnumLabel>above normal priority</EnumLabel>\n        <EnumLabel>high priority</EnumLabel>\n        <EnumLabel>time critical priority</EnumLabel>\n        <EnumLabel>subroutine</EnumLabel>\n        </TypeDesc>"
    },
+   "Execution:Retain Wire Values": {
+    "access": "rw",
+    "code": 621,
+    "declaredBy": "LV.VI",
+    "label": "Exec.PostExecutionProbes",
+    "source": "<labview>\\examples\\DQMH Consortium\\DQMH Fundamentals - Thermal Chamber\\Libraries\\TestStand Manager_DQMH\\Init Module.vi",
+    "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
+   },
    "Execution:Run When Opened": {
     "access": "r",
     "code": 524,
