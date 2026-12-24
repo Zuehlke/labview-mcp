@@ -4023,6 +4023,8 @@ class Parts:
                     raise Unsupported("part %s carries its donor's type ids inside a typedef - run "
                                       "repair_nested_types.py on %s" % (key, self.d))
         heap = copy.deepcopy(list(root.find("heap"))[0])
+        if os.path.dirname(p) == os.path.normpath(self.d) and "/errClust/" not in key:
+            self.drop_donor_description(heap)
         images = {int(i.get("index")): i.text for i in root.find("images")} if root.find("images") is not None else {}
         if images:
             heap.set("_images", json.dumps(images))   # carried to instantiate(), removed there
@@ -4032,6 +4034,21 @@ class Parts:
             heap.set("_strs", json.dumps({s.get("Index"): ET.tostring(s, encoding="unicode")
                                           for s in root.find("strs")}))
         return heap, types, root.get("source")
+
+    @staticmethod
+    def drop_donor_description(heap):
+        """A shipped part's own DESCRIPTION is its donor's: every knob composed without one came out
+        with "Amplitude of the noise to be added ..." of NI's Pulse Demo.vi in its Context Help, in
+        silence (2026-12-24). Emptied as LabVIEW writes none, [NULL], with the copies of the same text
+        on the parts inside; an error cluster keeps NI's palette text, and so do its fields."""
+        text = "description/strings/SL__arrayElement"
+        ddo = heap.find("ddo") if heap.find("ddo") is not None else heap
+        own = {d.findtext(text) for d in [ddo] + list(ddo.findall("partsList/SL__arrayElement")
+                                                      if ddo.get("class") == "typeDef" else [])}
+        for d in heap.iter("description"):
+            t = d.find("strings/SL__arrayElement")
+            if t is not None and t.text in own:
+                t.text = "[NULL]"
 
     def clean(self, key):
         p = self.path(key)
