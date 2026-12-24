@@ -199,12 +199,17 @@ class WireTableShape(Base):
     """Issue #254, 2026-12-17: the router declines some fan-outs and leaves the table they had. A
     two-ended wire that became a fan-out then kept the two-ended format, and LabVIEW could not load
     the diagram ("load error code 6") while the answer said verified. On composed/Monitor
-    Main.vi `Unregister For Events` hangs on a four-ended error wire the router declines."""
+    Main.vi `Unregister For Events` hangs on a four-ended error wire. The router declined it until it
+    learned the sequence tunnel's place (2026-12-24), so the declining is staged here."""
 
     def unrouted(self, spec, ends):
         vi = self.copy("composed/Monitor Main.vi", "composed")
         e = self.edit(vi)
-        r = e.delete(dict(spec, uid="4469"))
+        router, heap_edit.wire_route.route_heap = heap_edit.wire_route.route_heap, lambda *a, **k: None
+        try:
+            r = e.delete(dict(spec, uid="4469"))
+        finally:
+            heap_edit.wire_route.route_heap = router
         wire = next(w for w in r["wiresWritten"] if w["uid"] == "22232")
         self.assertEqual({"uid": "22232", "ends": ends, "routed": False}, wire)
         back = self.rebuilt(e, vi)
@@ -224,6 +229,15 @@ class WireTableShape(Base):
 
     def test_a_fan_out_that_loses_a_sink_gets_a_table_of_its_new_shape(self):
         self.unrouted({}, 3)
+
+    def test_that_fan_out_is_routed_now(self):
+        e = self.edit(self.copy("composed/Monitor Main.vi", "composed"))
+        r = e.delete({"uid": "4469", "bypass": "auto"})
+        self.assertIn({"uid": "22232", "ends": 5, "routed": True}, r["wiresWritten"])
+        sig = next(s for s in e.signals() if s.get("uid") == "22232")
+        table = sig.findtext("compressedWireTable")
+        self.assertEqual(5, wire_tree.ends(table))
+        self.assertNotEqual(wire_tree.generic(5), table)
 
     def test_the_ends_of_a_table(self):
         # every table here is one LabVIEW saved
