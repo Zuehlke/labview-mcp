@@ -16445,6 +16445,9 @@ class Composer:
                 had["src"] = (el, key)
             for net, key in sinks:
                 nets.setdefault(net, {"src": None, "sinks": []})["sinks"].append((el, key))
+        is_output = {t.get("uid"): int(t.findtext("dco/objFlags") or 0) & 1 for t in self.bd.iter("SL__arrayElement")
+                     if t.get("class") == "term"}
+        joined = {}             # terminal uid -> the net on it
         for net, ends in nets.items():
             if ends["src"] is None:
                 raise Unsupported("net %r has no source" % net)
@@ -16479,6 +16482,18 @@ class Composer:
                 raise Unsupported("net %r crosses a diagram boundary without a tunnel" % net)
             diag = resolved[0][1]
             uids = [u for u, _ in resolved]
+            # A TERMINAL HAS ONE WIRE. Build Array's output is `appended array`; written as an INPUT
+            # name too it was found, and the wire in and the wire out met on the output: "Insane
+            # Wire {sub}", a fatal abort of LabVIEW on load (2026-12-24)
+            for i, ((e, key), u) in enumerate(zip([ends["src"]] + ends["sinks"], uids)):
+                if u in joined or (i and e.tag == "Node" and is_output.get(u)):
+                    what = unescape(e.get("_name") or e.tag)
+                    raise Unsupported("%s %r %s: %s - LabVIEW ends on loading it. Look the terminal names up with "
+                                      "lvai_aixml_reference node=%s" % (
+                                          e.tag, what, e.get("uid"),
+                                          "net %r is an input on %r, which is an output" % (net, key[1]) if i and is_output.get(u)
+                                          else "nets %r and %r meet on one terminal, %r" % (joined[u], net, key[1].split("\0")[0]), what))
+                joined[u] = net
             sig = ET.SubElement(diag.signals, "SL__arrayElement", {"class": "signal", "uid": str(self.alloc())})
             tl = ET.SubElement(sig, "termList", {"elements": str(len(uids))})
             for u in uids:
