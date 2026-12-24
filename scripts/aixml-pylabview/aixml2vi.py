@@ -2650,6 +2650,9 @@ def result_type(name, types, aggregate=False, terminal=None):
     tunnel, Index Array or case the composer built NEXT was typed from it or refused (2026-12-24)."""
     if not types:
         return None
+    if name == "Scan String For Tokens":
+        return None     # its two token lists are arrays, its results are not: an int32 array for `offset past
+                        # token` broke NI's Parse Postfix (RPN) String.vi (2026-12-25)
     if name in BOOLEAN_LOGIC:
         # an error cluster goes straight in and counts as its status
         types = [type_tree("bool") if is_error_cluster(t) else t for t in types]
