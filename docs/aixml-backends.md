@@ -5444,6 +5444,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **`Execution:Retain Wire Values`** of a VI (code 621, `Exec.PostExecutionProbes`), which every DQMH `Init
   Module.vi` of the examples writes, was not in the property table.
+- **One property named several times in one Property Node** (`Active Plot`, `Plot.Color`, `Active Plot`,
+  `Plot.Color`; an accessor of a class likewise): 8 examples. The n-th row is the n-th terminal of that name in
+  `inputs` or `outputs`. Every row used to land on the last one of its name - refused where two were wired, and
+  IN SILENCE where only one was. A document that names fewer terminals than rows is refused now. Run in LabVIEW:
+  two plot names written by one node and read back in the other order by a second.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

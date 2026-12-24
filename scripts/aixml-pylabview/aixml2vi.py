@@ -7990,6 +7990,24 @@ class Composer:
         "LabVIEW holds open, give each frame a value ({LV.Terminal} Create Constant)",
     }
 
+    @staticmethod
+    def _field_end(el, name, mode, seen):
+        """(endpoint key, net) of the next row called `name` of a Property Node. One node may write ONE
+        property several times - Active Plot, Plot.Color, Active Plot, Plot.Color - and its n-th row is the
+        n-th terminal of that name in `inputs` (a written one) or `outputs` (a read one). Keyed by the bare
+        name every row landed on the LAST one: refused where two were wired, in silence where one was
+        (8 of 1607 NI examples, 2026-12-24)."""
+        n = seen.get((mode, name), 0)
+        seen[(mode, name)] = n + 1
+        nets = [net for t, net in pairs(el.get("outputs" if mode == "read" else "inputs")) if t == name]
+        rows = sum(1 for f in split_top(el.get("fields") or "") if unescape(f) == "%s+%s" % (mode, name))
+        if rows > 1 and any(nets) and len(nets) != rows:
+            raise Unsupported("Property Node %s: %d rows %s %r but %d terminals of that name in `%s` - name every "
+                              "one, an unwired one as `%s:`" % (el.get("uid"), rows, mode, name, len(nets),
+                                                               "outputs" if mode == "read" else "inputs", name))
+        key = rep_key(name, n)
+        return (out_key(el, key) if mode == "read" else key), (nets[n] if n < len(nets) else None)
+
     def add_property_node(self, el):
         """A Property Node on a VI Server class (type="{LV.VI}"), composed from one harvested
         propNode: the four fixed terminals (reference, reference out, error in, error out) are
@@ -8178,6 +8196,7 @@ class Composer:
         for c in list(dl):
             dl.remove(c)
         width = int(lvheap.parse_bounds(node.find("bounds").text)[3] - lvheap.parse_bounds(node.find("bounds").text)[1])
+        seen_fields = {}
         for k, (mode, name, row) in enumerate(items):
             t = copy.deepcopy(tpl)
             lvheap.renumber(t, self.alloc)
@@ -8266,9 +8285,10 @@ class Composer:
                 t.remove(tf)
             tl.append(t)
             ET.SubElement(dl, "SL__arrayElement", {"uid": d.get("uid")})
-            self.ends[(el.get("uid"), out_key(el, name) if mode == "read" else name)] = (t.get("uid"), diag)
-            if mode == "read" and outs.get(name):
-                self.net_type[outs[name]] = dt
+            key, net = self._field_end(el, name, mode, seen_fields)
+            self.ends[(el.get("uid"), key)] = (t.get("uid"), diag)
+            if mode == "read" and net:
+                self.net_type[net] = dt
         tl.set("elements", str(len(tl)))
         dl.set("elements", str(len(dl)))
         for role, t in fixed.items():
@@ -12957,6 +12977,7 @@ class Composer:
         fields_ = [x for x in split_top(el.get("fields") or "") if x]
         if not fields_:
             raise Unsupported("Property Node %s: no fields" % uid)
+        seen_fields = {}
         for r, field in enumerate(fields_):
             access, _, pid = unescape(field).partition("+")
             read = access == "read"
@@ -13018,10 +13039,10 @@ class Composer:
             tl.append(t)
             ET.SubElement(dl, "SL__arrayElement", {"uid": d.get("uid")})
             links["items"].append((os.path.basename(vi), int(d.get("uid")), self._accessor_link(d_qual, vi)))
-            self.ends[(uid, pid if not read else out_key(el, pid))] = (t.get("uid"), diag)
-            for n, net in pairs(el.get("outputs")):
-                if n == pid and net:
-                    self.net_type[net] = lvheap.strip_label(vt)
+            key, net = self._field_end(el, pid, "read" if read else "write", seen_fields)
+            self.ends[(uid, key)] = (t.get("uid"), diag)
+            if read and net:
+                self.net_type[net] = lvheap.strip_label(vt)
         dl.set("elements", str(len(dl)))
         tl.set("elements", str(len(tl)))
         # oMId: the CONSOLIDATED type index (hex) of the class refnum, unlabelled - 000D in NI's
