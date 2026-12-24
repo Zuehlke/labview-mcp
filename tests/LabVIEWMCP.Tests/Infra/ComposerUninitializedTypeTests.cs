@@ -140,4 +140,26 @@ public sealed class ComposerUninitializedTypeTests
             """);
         Assert.Contains("type=\"ref{UDClassInst}\" classes=\"Probe Object.lvclass\"", back);
     }
+
+    [Fact]
+    public async Task An_uninitialized_feedback_node_sits_in_a_case_frame()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="Feedback in a frame.">
+              <Control _name="go" type="bool" value="false" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Structure _name="Case Structure" uid="4220" uid_parent="root" selectin="4201.v">
+                <CaseFrame selector="True" uid="4221" uid_parent="4220" selectout="">
+                  <Node _name="Feedback Node" uid="4222" uid_parent="4221" inputs="initializer:,next value:4223.v" outputs="previous value:4222.v"/>
+                  <Node _name="Increment" uid="4223" uid_parent="4221" inputs="x:4222.v" outputs="x+1:4223.v"/>
+                </CaseFrame>
+                <CaseFrame selector="False" uid="4225" uid_parent="4220" selectout=""/>
+              </Structure>
+            </VI>
+            <?lvmcp srtype uid="4222" type="int32"?>
+            """);
+        var node = vi.Descendants("Node").Single(n => n.Attribute("_name")!.Value == "Feedback Node");
+        Assert.Equal("True", node.Parent!.Attribute("selector")!.Value);
+    }
 }

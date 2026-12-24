@@ -5080,6 +5080,10 @@ The reader's own export of an unedited NI example did not compose again until th
   `classes="A.lvclass|B.lvclass"` now, one name per `ref{UDClassInst}` in the type.
 - **A class inside a strict VI reference** (`ref{LV.VI}{function{...}}`) was not named by the reader at all.
 - **A class in an uninitialized Feedback Node** is named the same way, in the `classes=` of its `srtype` trailer.
+- **An uninitialized Feedback Node inside a Case, Event or Sequence frame** was refused ("only at the top level or
+  directly in a loop"): 11 of the first 156 refused examples, DQMH's `Obtain Request Events.vi` among them. Its heap
+  form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3. One WITH an
+  initializer in a frame is still refused - its border terminal was not measured there.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
