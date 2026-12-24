@@ -5016,6 +5016,9 @@ is a double) and a waveform stays a waveform. A complex result's precision is th
 `complexsingle + double` is complexdouble, `complexsingle + int64` stays complexsingle, two integers
 make complexdouble; the magnitude and the parts of a complex number are real at its precision.
 
+`Initialize Array` grows to any number of dimension sizes (refused beyond two until 2026-12-24;
+`Index Array` still takes a 1D or 2D array only).
+
 **A double may select an integer case.** LabVIEW coerces it to int32, rounding to the nearest even:
 1.5 and 2.5 take `2`, 0.5 takes `0`, 1e12 takes `2147483647`; the selector inside the frame is that
 int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
