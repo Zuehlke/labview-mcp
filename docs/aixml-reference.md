@@ -1180,6 +1180,8 @@ frame. And a terminal whose **name embeds its default value** must be spelled ou
 `inputs`: `Error Cluster From Error Code.vi` takes `error code (0)` and
 `error message (&quot;&quot;)`, quotes included.
 
+A quoted case string may hold two dots (`"a..c"`, `".."`); only dots outside the quotes make a range (refused until 2026-12-24).
+
 #### Case selector label
 
 The label on a Case Structure's top border (`selString` in the heap) is CACHED in the file: its

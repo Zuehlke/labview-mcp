@@ -13224,7 +13224,10 @@ class Composer:
                 if kind == "string":
                     if it.get("Type") != "String":
                         raise Unsupported("Case Structure %s: string selectors on a %s wire" % (el.get("uid"), it.get("Type")))
-                    strs = sorted({x[1:-1] for its in items for x in its if x.startswith('"') and ".." not in x},
+                    # a RANGE has its two dots outside the quotes ("a".."c", ..'"c"'); "a..c" and
+                    # ".." are one string each, and were refused as ranges until 2026-12-24
+                    ranged = re.compile(r'(".*")?\.\.(".*")?$').match
+                    strs = sorted({x[1:-1] for its in items for x in its if x.startswith('"') and not ranged(x)},
                                   key=lvheap.value_bytes)
                     strings = strs
                     value = lambda x: strs.index(x[1:-1])
@@ -13270,7 +13273,7 @@ class Composer:
                             a, b = x.split("..", 1)
                             s, st_t = (value(a), 1) if a else (lo, 3)
                             e, et_t = (value(b), 1) if b else (hi, 3)
-                        elif ".." in x:
+                        elif kind == "string" and ranged(x):
                             raise Unsupported("Case Structure %s: string ranges are not composable yet" % el.get("uid"))
                         else:
                             s = e = value(x)
