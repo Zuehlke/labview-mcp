@@ -15280,13 +15280,14 @@ class Composer:
         asked = [unescape(x) for x in split_top(el.get("fields") or "") if x] or [k for k, _ in pairs(el.get("outputs"))]
         if "CtlRef" in asked:
             # the reference LabVIEW writes was measured for these control types only (probes of
-            # 2026-10-10) - reading it off another is refused rather than guessed
+            # 2026-10-10; Array and Cluster 2026-12-24, 7 frames alone, in pairs and mixed) -
+            # reading it off another is refused rather than guessed
             for it in sel_items:
                 c, k = self._event_of(it)
                 c_el = next((e for e in self._by_uid.values() if e.tag in ("Control", "Indicator")
                              and unescape(e.get("_name") or "") == c), None) if self._dyn_source(it) is None else None
                 t = type_tree(c_el.get("type")).get("Type", "") if c_el is not None else ""
-                if c_el is not None and not (t in ("Boolean", "String", "Path", "Refnum") or t.startswith("Unit")
+                if c_el is not None and not (t in ("Boolean", "String", "Path", "Refnum", "Array", "Cluster") or t.startswith("Unit")
                                              or (t.startswith("Num") and not is_enum(type_tree(c_el.get("type"))))):
                     raise Unsupported("Event Data Node %s: CtlRef of a %s control is not measured yet" % (el.get("uid"), t))
         cl = ET.Element("TypeDesc", dict(donor.attrib))

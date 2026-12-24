@@ -748,7 +748,9 @@ field they all have with different types becomes the common class's plain refnum
 Variant (OldVal, NewVal) or a plain u32 (Type), and a user-event reference with differing payloads
 disappears - checked against LabVIEW's own save of two probes, 18 frames, every one identical, and
 run: one frame took Value Change from two controls, another two user events. A static event's
-CtlRef is the control's STRICT refnum, a latched Boolean's plain. FINDINGS §7a, "Frames that
+CtlRef is the control's STRICT refnum, a latched Boolean's plain - an ARRAY's (`0x000E`) and a
+CLUSTER's (`0x001E`) too, with the data type inside; reading those two was refused until 2026-12-24,
+when 7 frames came out as LabVIEW saves them. FINDINGS §7a, "Frames that
 handle several events".
 
 **STATIC MOUSE EVENTS compose** - Mouse Down, Up, Move and Wheel on any control the composer builds -
