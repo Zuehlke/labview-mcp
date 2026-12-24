@@ -2663,6 +2663,35 @@ def number_of_enum(tree):
     return e if t.get("Type") != "Array" else array_type(e, len(t.findall("Dimension")))
 
 
+# What LabVIEW's Error List refuses on an ANALOG WAVEFORM (or an array of them), MEASURED 2026-12-24
+# on LabVIEW 2026 with each of them wired: "Polymorphic terminal cannot accept this data type". The
+# other maths take one - Exponential, the logarithms of one input, Square Root, Reciprocal, Power Of 2
+# and Of 10, Add to Divide, rounding, conversions - and answer a waveform.
+NO_WAVEFORM = {"Sine", "Cosine", "Tangent", "Secant", "Cosecant", "Cotangent", "Sine & Cosine", "Sinc",
+               "Inverse Sine", "Inverse Cosine", "Inverse Tangent", "Inverse Tangent (2 Input)",
+               "Hyperbolic Sine", "Hyperbolic Cosine", "Hyperbolic Tangent", "Inverse Hyperbolic Sine",
+               "Inverse Hyperbolic Cosine", "Inverse Hyperbolic Tangent", "Power Of X", "Logarithm Base X",
+               "Not", "Max & Min", "Quotient & Remainder"}
+# these take a waveform and a number, but not two waveforms
+ONE_WAVEFORM = {"Greater?", "Less?", "Greater Or Equal?", "Less Or Equal?", "Compound Arithmetic"}
+
+
+def refuse_waveform(name, types, uid):
+    """A maths node on a waveform input LabVIEW does not accept, refused by name: composed, the VI
+    loaded broken."""
+    if name not in NO_WAVEFORM and name not in ONE_WAVEFORM:
+        return
+    n = 0
+    for t in types:
+        t = _as_array(typedef_inner(t))
+        t = typedef_inner(elem_of(t)) if t.get("Type") == "Array" else t
+        n += t.get("Type") == "MeasureData" and t.get("Flavor") in WAVEFORM_Y
+    if n > (name in ONE_WAVEFORM):
+        raise Unsupported("Node %r %s: LabVIEW does not take %s here - read Y with Get Waveform Components, "
+                          "compute on that array and put it back with Build Waveform"
+                          % (name, uid, "two waveforms" if name in ONE_WAVEFORM else "a waveform"))
+
+
 def result_type(name, types, aggregate=False, terminal=None):
     """The type of a primitive's result, or None where it is not one of the above or its inputs do
     not settle it. The donor a primitive was cut from wired other types, and what the adaptation
@@ -7188,6 +7217,7 @@ class Composer:
         # the ARRAY comes first for the array primitives: Split 1D Array has an index beside it
         first = sorted(wired_in, key=lambda i: typedef_inner(new_types[i]).get("Type") not in ("Array", "SubArray"))
         in_types = [self.net_type[wired_in[i]] for i in first]
+        refuse_waveform(name, in_types, el.get("uid"))
         if adapted_dots is not None:
             # an enum or a typedef among the operands: adapt_operands has answered, and only an
             # integer it left on a Divide is still to become the double
@@ -9457,6 +9487,7 @@ class Composer:
         for k, net in ins:
             types[k] = self.net_type.get(net) if net else None
         wired = [types[k] for k, _ in ins if types.get(k) is not None]
+        refuse_waveform(name, wired, el.get("uid"))
         for k, t in by_key.items():
             if types.get(k) is None:
                 types[k] = donor(t)
