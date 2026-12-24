@@ -17,6 +17,24 @@ namespace LabVIEWMcp.Infra;
 /// </summary>
 internal static class GuardedFile
 {
+    /// <summary>
+    /// A project, class or library another call reads or writes this very moment is had a few
+    /// milliseconds later (2026-12-24: one of eight lvai_create_class at once failed on the .lvproj
+    /// "being used by another process"). Any other file, and one held longer, fails as before.
+    /// </summary>
+    private static T Shared<T>(string path, Func<T> use)
+    {
+        const int SharingViolation = unchecked((int)0x80070020);
+        for (var tries = 0; ; tries++)
+        {
+            try { return use(); }
+            catch (IOException e) when (e.HResult == SharingViolation && tries < 25 && IsOwner(path)) { Thread.Sleep(20); }
+        }
+    }
+
+    private static bool IsOwner(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".lvproj" or ".lvclass" or ".lvlib";
+
     public static bool Exists(string? path) => Check(path) && IoFile.Exists(path);
     public static FileInfo Info(string path) => new(Guard(path));
     public static FileAttributes GetAttributes(string path) => IoFile.GetAttributes(Guard(path));
@@ -25,10 +43,10 @@ internal static class GuardedFile
     public static DateTime GetLastWriteTimeUtc(string path) => IoFile.GetLastWriteTimeUtc(Guard(path));
     public static void SetLastWriteTimeUtc(string path, DateTime time) => IoFile.SetLastWriteTimeUtc(Guard(path), time);
 
-    public static FileStream OpenRead(string path) => IoFile.OpenRead(Guard(path));
-    public static byte[] ReadAllBytes(string path) => IoFile.ReadAllBytes(Guard(path));
+    public static FileStream OpenRead(string path) => Shared(path, () => IoFile.OpenRead(Guard(path)));
+    public static byte[] ReadAllBytes(string path) => Shared(path, () => IoFile.ReadAllBytes(Guard(path)));
     public static Task<byte[]> ReadAllBytesAsync(string path, CancellationToken ct = default) => IoFile.ReadAllBytesAsync(Guard(path), ct);
-    public static string ReadAllText(string path) => IoFile.ReadAllText(Guard(path));
+    public static string ReadAllText(string path) => Shared(path, () => IoFile.ReadAllText(Guard(path)));
     public static string ReadAllText(string path, Encoding encoding) => IoFile.ReadAllText(Guard(path), encoding);
     public static Task<string> ReadAllTextAsync(string path, CancellationToken ct = default) => IoFile.ReadAllTextAsync(Guard(path), ct);
     public static Task<string> ReadAllTextAsync(string path, Encoding encoding, CancellationToken ct = default) => IoFile.ReadAllTextAsync(Guard(path), encoding, ct);
@@ -38,8 +56,13 @@ internal static class GuardedFile
 
     public static void AppendAllText(string path, string? text) => IoFile.AppendAllText(Guard(path), text);
     public static Task AppendAllTextAsync(string path, string? text, CancellationToken ct = default) => IoFile.AppendAllTextAsync(Guard(path), text, ct);
-    public static void WriteAllBytes(string path, byte[] bytes) => IoFile.WriteAllBytes(Guard(path), bytes);
-    public static Task WriteAllBytesAsync(string path, byte[] bytes, CancellationToken ct = default) => IoFile.WriteAllBytesAsync(Guard(path), bytes, ct);
+    public static void WriteAllBytes(string path, byte[] bytes) => Shared(path, () => { IoFile.WriteAllBytes(Guard(path), bytes); return true; });
+    public static Task WriteAllBytesAsync(string path, byte[] bytes, CancellationToken ct = default)
+    {
+        if (!IsOwner(path)) return IoFile.WriteAllBytesAsync(Guard(path), bytes, ct);
+        WriteAllBytes(path, bytes);
+        return Task.CompletedTask;
+    }
     public static void WriteAllLines(string path, IEnumerable<string> lines) => IoFile.WriteAllLines(Guard(path), lines);
     public static void WriteAllText(string path, string? text) => IoFile.WriteAllText(Guard(path), text);
     public static void WriteAllText(string path, string? text, Encoding encoding) => IoFile.WriteAllText(Guard(path), text, encoding);

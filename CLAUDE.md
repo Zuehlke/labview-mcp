@@ -108,7 +108,9 @@ The server LOCKS each change, for as long as it takes and no longer (`ParallelCa
 for the calls running, calls that arrive meanwhile wait for them, and nothing is timed. Only a wait of
 45 s is refused (`projectChangeWhileParallel`, nothing done: call again). A tool's INTERNAL open or
 listing takes the same lock for that moment. It cannot tell an agent from the orchestrator, so WHO may
-change a project stays a rule, not a refusal. `lvai_dqmh_place_handler` and the AF hook tools still PUT OFF
+change a project stays a rule, not a refusal. Two calls that edit ONE class or library queue for it, and so do
+edits of one `.lvproj` (`OwnerTurn`, 2026-12-24: four `lvai_set_class_interfaces` at once all said `ok` and one of
+four was listed). `lvai_dqmh_place_handler` and the AF hook tools still PUT OFF
 their source-only strip to the next `lvai_close_active_project` with `projectPath`
 (`deferredSourceOnly`) while agents are at work (an overlap in the last 60 s) - place_handler's close
 under four other agents raised a modal dialog that stalled them all on 2026-11-18.

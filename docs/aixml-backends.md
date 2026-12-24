@@ -5269,6 +5269,15 @@ This section stood in the README until 2026-12-16, when the README stopped descr
   in a container, and `resource\` and `help\` after them. A tie INSIDE one tree is named at the top of
   the answer (`ambiguousCalls`); a namesake in another tree is not - 2 983 of 31 938 VI names on this
   station occur more than once in the palettes' trees. Tested on a synthetic tree, not on LabVIEW 2020.
+  **A project that lists a class with a member of that name took the member** (found the same day by
+  running the issue's example in a project that also held NI's FPGA host interface, whose class has a
+  `Clear Errors.vi` of its own): `Call 'Clear Errors.vi' has no input 'error in (no error)'`. The server
+  hands every folder a project lists to the resolver, and a VI found there won as if it sat beside the
+  caller. A bare name now passes over a VI that names a
+  library itself (its LIBN block) whose file is neither in the caller's own folder nor above it, when a
+  VI without an owner or the palette has the name; a member nothing competes with is still found
+  (`Resolver._callable_by_name`). The VI is asked and not the class file: NI's class lists the member as
+  `/<instrlib>/...`, so a first version that compared the listed paths did not see it.
 - **#293, a typedef that is a map or a set.** The composer died on `ctl=` naming one, because the type
   sits NESTED inside the TypeDef and only top-level ones were read. Behind it was a second fault: the
   rebuild lost the nested type's label or added two bytes each time - NI's own `Receive Map.ctl` came

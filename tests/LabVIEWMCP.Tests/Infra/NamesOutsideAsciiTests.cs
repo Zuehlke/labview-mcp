@@ -109,6 +109,7 @@ public sealed class NamesOutsideAsciiTests : IDisposable
     public async Task A_class_and_its_accessors_are_written_with_umlauts_and_no_LabVIEW()
     {
         if (PyLabview.Locate() is null || StatusTools.ScriptsDirectory() is null || AixmlComposer.Locate(out _) is null) return;
+        if (AixmlBackend.LabViewInUse() is null) return;   // no LabVIEW installed: nothing says which version to stamp
         var cls = Path.Combine(_dir, "Größe", "Größe.lvclass");
         var written = await ClassFileRoute.CreateAsync(
             new(cls, LvClass.ParseFields("double.Länge,string.Maß"), null, [], null), 180, CancellationToken.None);

@@ -92,6 +92,9 @@ internal static class ClassMemberListing
         // LabVIEW's own byte style kept - BOM and line endings (LvTextFile)
         try
         {
+            // a call that edits this class may run beside the composing one (OwnerTurn); what was
+            // read above is looked at again under the turn only for the text, which it appends to
+            using var turn = OwnerTurn.Hold(classPath);
             var (text, style) = LvTextFile.Read(classPath);
             var close = text.LastIndexOf("</LVClass>", StringComparison.Ordinal);
             if (close < 0) return new Result("classUnreadable", classPath, "No </LVClass> closing tag.");

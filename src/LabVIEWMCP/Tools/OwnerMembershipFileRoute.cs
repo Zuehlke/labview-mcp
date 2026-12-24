@@ -230,6 +230,7 @@ internal static class OwnerMembershipFileRoute
     {
         var dropped = new List<string>();
         if (!OwnerChainPaths(ownerPath).Any(o => OwnerMemoryGuard.Lists(projectPath, o))) return dropped;
+        using var turn = OwnerTurn.Hold(projectPath);
         var (text, style) = LvTextFile.Read(projectPath);
         var directory = Path.GetFullPath(projectPath);
         var lines = text.Split('\n');

@@ -447,6 +447,7 @@ internal sealed class LibraryCreateTools
     internal static IReadOnlyList<string> RemoveLooseEntries(string project, IReadOnlyCollection<string> names)
     {
         if (names.Count == 0) return [];
+        using var turn = OwnerTurn.Hold(project);
         var (text, style) = LvTextFile.Read(project);
         var lines = text.Split(style.Newline).ToList();
         var removed = new List<string>();

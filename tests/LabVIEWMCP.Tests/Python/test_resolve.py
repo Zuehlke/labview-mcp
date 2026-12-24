@@ -11,6 +11,7 @@ were measured on LabVIEW 26.3.1 (resolve.select_addons).
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -228,6 +229,89 @@ class PaletteFirst(unittest.TestCase):
         got = r.resolve("Twin.vi", [])
         self.assertTrue(got["ambiguous"])
         self.assertEqual(r.ties["Twin.vi"], (got["path"], 2))
+
+
+def vi_with_owner(*libraries):
+    """The smallest resource file whose block table lists one LIBN."""
+    body = struct.pack(">I", len(libraries)) + b"".join(
+        bytes([len(n.encode("cp1252"))]) + n.encode("cp1252") for n in libraries)
+    data = struct.pack(">I", len(body)) + body
+    info = 32 + len(data)
+    header = b"RSRC\r\n" + struct.pack(">H", 3) + b"LVINLBVW" + struct.pack(">IIII", info, 0, 32, len(data))
+    table = struct.pack(">I", 0) + b"LIBN" + struct.pack(">II", 0, 16) + struct.pack(">IIIII", 0, 0, 0, 0, 0)
+    return header + data + header + struct.pack(">IIIII", 0, 0, 0, 52, 0) + table
+
+
+class NearTheCaller(unittest.TestCase):
+    """A bare name and a namesake that ANOTHER folder's class owns: `Clear Errors.vi` was taken from
+    an FPGA host interface the caller's project lists and not from the palette."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="resolve-")
+        self.lv = os.path.join(self.tmp, "LabVIEW 2026")
+        self.palette = os.path.join(self.lv, "vi.lib", "Utility", "Clear.vi")
+        write(self.palette)
+        self.proj = os.path.join(self.tmp, "proj")
+        self.caller = os.path.join(self.proj, "Main")
+        os.makedirs(self.caller)
+        self.member = self.owned("Host", "Clear")
+        self.r = resolve.Resolver(self.lv, os.path.join(self.tmp, "LVAddons"))
+
+    def owned(self, folder, name):
+        d = os.path.join(self.proj, folder) if folder else self.proj
+        write(os.path.join(d, name + ".lvclass"), LVCLASS.format(name=name, iface="false", parent=""))
+        vi = os.path.join(d, name + ".vi")
+        os.makedirs(d, exist_ok=True)
+        with open(vi, "wb") as f:
+            f.write(vi_with_owner(name + ".lvclass"))
+        return vi
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def path(self, target):
+        return self.r.resolve(target, [self.caller]).get("path")
+
+    def test_the_palette_beats_a_foreign_member(self):
+        self.assertEqual(self.path("Clear.vi"), self.palette)
+
+    def test_the_palette_beats_a_member_in_a_folder_the_project_lists(self):
+        host = os.path.join(self.proj, "Host")
+        for deep in (host, os.path.join(host, "Public")):       # beside the class, and below it
+            os.makedirs(deep, exist_ok=True)
+            got = self.r.resolve("Clear.vi", [self.caller, deep], os.path.join(self.caller, "Main.vi"))
+            self.assertEqual(got["path"], self.palette)
+        inside = self.r.resolve("Clear.vi", [host], os.path.join(host, "Other.vi"))
+        self.assertEqual(inside["path"], self.member)           # called from its own class
+
+    def test_the_projects_own_free_vi_beats_both(self):
+        free = os.path.join(self.proj, "SubVIs", "Clear.vi")
+        write(free)
+        self.assertEqual(self.path("Clear.vi"), free)
+
+    def test_a_foreign_member_with_no_rival_is_still_found(self):
+        os.remove(self.palette)
+        self.assertEqual(self.path("Clear.vi"), self.member)
+
+    def test_a_member_of_the_library_above_the_caller_beats_the_palette(self):
+        shutil.rmtree(os.path.join(self.proj, "Host"))
+        own = self.owned(None, "Clear")
+        self.assertEqual(self.path("Clear.vi"), own)
+
+    def test_the_vi_says_who_owns_it_not_the_class_file(self):
+        # the class lists the member at its installed place (/<instrlib>/...), as NI's own does
+        cls = os.path.join(self.proj, "Host", "Clear.lvclass")
+        write(cls, open(cls, encoding="utf-8").read().replace('URL="../', 'URL="/&lt;instrlib&gt;/Host/'))
+        self.assertEqual(self.path("Clear.vi"), self.palette)
+
+    def test_a_vis_libraries_are_read_from_its_own_table(self):
+        self.assertEqual(resolve.libraries_of(self.member), ["Clear.lvclass"])
+        nested = os.path.join(self.tmp, "Nested.vi")
+        with open(nested, "wb") as f:
+            f.write(vi_with_owner("Übung.lvlib", "Größe.lvclass"))
+        self.assertEqual(resolve.libraries_of(nested), ["Übung.lvlib", "Größe.lvclass"])
+        self.assertEqual(resolve.libraries_of(self.palette), [])                    # no VI at all
+        self.assertEqual(resolve.libraries_of(os.path.join(self.tmp, "no.vi")), [])
 
 
 class Configured(unittest.TestCase):

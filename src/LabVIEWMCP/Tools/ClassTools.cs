@@ -205,6 +205,12 @@ internal sealed class ClassTools
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
             if (skipped is not null) steps.Add(new JsonObject { ["step"] = "fileRoute", ["fileRouteSkipped"] = skipped });
+            // LabVIEW's route opens a throwaway project and closes the ACTIVE one, so it runs alone: beside another
+            // such call two throwaway projects stayed open in the IDE, unsaved, and blocked its restart (2026-12-24)
+            var (alone, busy) = await ParallelCalls.Shared.AloneFromInsideAsync(ParallelCalls.MaxWait, ct);
+            if (alone is null) return ParallelCalls.RefusalJson("lvai_create_class", busy!);
+            using var turn = alone;
+
             var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "classes",
                 $"{className}-{Environment.ProcessId}-{total.GetHashCode():x}");
             Directory.CreateDirectory(work);
@@ -829,6 +835,12 @@ internal sealed class ClassTools
             var total = Stopwatch.StartNew();
             var steps = new JsonArray();
             if (skipped is not null) steps.Add(new JsonObject { ["step"] = "fileRoute", ["fileRouteSkipped"] = skipped });
+            // LabVIEW's route opens a throwaway project and closes the ACTIVE one, so it runs alone: beside another
+            // such call two throwaway projects stayed open in the IDE, unsaved, and blocked its restart (2026-12-24)
+            var (alone, busy) = await ParallelCalls.Shared.AloneFromInsideAsync(ParallelCalls.MaxWait, ct);
+            if (alone is null) return ParallelCalls.RefusalJson("lvai_create_interface", busy!);
+            using var turn = alone;
+
             var work = Path.Combine(Path.GetTempPath(), "LabVIEWMCP", "interfaces",
                 $"{interfaceName}-{Environment.ProcessId}-{total.GetHashCode():x}");
             Directory.CreateDirectory(work);
@@ -1532,6 +1544,7 @@ internal sealed class ClassTools
     {
         try
         {
+            using var turn = OwnerTurn.Hold(projectPath);
             // RESTORE FIRST, then add. LabVIEW's close saves its own copy of the project over the
             // file, and a class it never had in memory is deleted by that save - so the entries
             // this run started with are re-asserted before the new one goes in. AddToProject is
@@ -2143,6 +2156,11 @@ internal sealed class ClassTools
             // dispatch flags - cost about 19 s of wall clock against essentially zero LabVIEW time,
             // 23 % of a class build. projectPath was already a parameter here; it was just unused
             // until the very end.
+            // From here the active project is closed, opened and closed again: alone, as in lvai_create_class
+            var (alone, busy) = await ParallelCalls.Shared.AloneFromInsideAsync(ParallelCalls.MaxWait, ct);
+            if (alone is null) return ParallelCalls.RefusalJson("lvai_create_accessors", busy!);
+            using var turn = alone;
+
             var callWall = Stopwatch.StartNew();
 
             // SOURCE-ONLY ACCESSORS, BY LabVIEW's OWN SETTING. NI's wizard saves every accessor it
@@ -2544,6 +2562,7 @@ internal sealed class ClassTools
         {
             try
             {
+                using var turn = OwnerTurn.Hold(project);
                 var (projectText, projectStyle) = LvTextFile.Read(project);
                 var (stripped, count, _) = StripHelperItems(projectText, project);
                 removed = count;

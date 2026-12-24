@@ -1173,6 +1173,7 @@ internal static class LvClass
     /// </summary>
     public static string? SetProjectSourceOnly(string projectPath)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         var (text, style) = LvTextFile.Read(projectPath);
         var (changed, action) = WithProjectSourceOnly(text);
         if (action is null or "alreadyTrue") return action;
@@ -1282,6 +1283,7 @@ internal static class LvClass
 
     private static bool AddOwnerToProject(string projectPath, string name, string type, string relativeUrl)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         var document = XmlFile.Load(projectPath);
         var target = document.Root?.Elements("Item")
             .FirstOrDefault(i => (string?)i.Attribute("Type") == "My Computer")
@@ -1525,6 +1527,7 @@ internal static class LvClass
     public static int AddVisToProject(string projectPath, string folderName,
                                       IReadOnlyList<(string Name, string Url)> vis)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         if (vis.Count == 0) return 0;
 
         var document = XmlFile.Load(projectPath);
@@ -1651,6 +1654,7 @@ internal static class LvClass
     public static IReadOnlyList<string> RemoveLooseViEntries(string projectPath,
                                                              IEnumerable<string> viPaths)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         if (!File.Exists(projectPath)) return [];
         var wanted = viPaths.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (wanted.Count == 0) return [];
@@ -1698,6 +1702,7 @@ internal static class LvClass
     public static IReadOnlyList<string> RemoveTargetLevelVis(string projectPath,
                                                              IReadOnlyCollection<string> names)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         if (names.Count == 0) return [];
 
         var wanted = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1793,6 +1798,7 @@ internal static class LvClass
     /// </summary>
     public static IReadOnlyList<string> RemoveDuplicateViEntries(string projectPath)
     {
+        using var turn = OwnerTurn.Hold(projectPath);
         var hits = DuplicateViEntries(projectPath);
         if (hits.Count == 0) return [];
 

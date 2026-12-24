@@ -470,6 +470,30 @@ route is a project change that runs alone. `lvai_create_class`, `lvai_create_int
 the first two with `route: "file"` and reports a refusal instead of falling back. §8a and §8b describe the graft as
 it was before.
 
+### 8d. Two calls on one class, library or project queue (2026-12-24)
+
+Nothing kept two FILE routes off the same file. Each reads it, changes it and writes it, so of two that overlap
+the later write takes the earlier change away. Measured with calls sent at once to one server:
+
+| at once | before | with `OwnerTurn` |
+|---|---|---|
+| 4 x `lvai_set_class_interfaces`, one class | all `ok`, ONE interface listed | all listed, 1.7 s |
+| 8 x `lvai_create_class`, one project | one `IOException`, that class not in the project | all listed, 2.2 s |
+| 6 x `lvai_generate_vi`, methods of one class | one failed | all `ok`, 4.4 s |
+| 4 x `lvai_create_override`, one class | `ok`, by luck of the timing (2.7 s) | `ok`, one after another, 6.9 s |
+
+A call that edits the class or library in its arguments now has it for the whole call (`OwnerTurn.Editing`); an
+edit of a `.lvproj` and the listing of a composed method have the file for that edit. Different classes still run
+side by side, also into one project (accessors of 8 classes: 7.5 s before and after). It holds between
+processes, so for `--call` and for a second server too. After 5 minutes the answer is `ownerBusy`, nothing done.
+A project, class or library that is being written at that moment is read some milliseconds later instead of failing.
+
+**LabVIEW's route of `lvai_create_class`, `lvai_create_interface` and `lvai_create_accessors` runs alone too.** It
+opens a throwaway `<name>-loadcheck.lvproj` and later closes the ACTIVE project. Two classes, an interface and a run of
+accessors sent at once with `route: "labview"` all answered `ok`, and each round left two throwaway projects open in
+the IDE, unsaved, so `lvai_ensure_labview restart: "ifNeeded"` refused with `unsavedChanges`. With the lock of §8a, taken
+where that route starts, none is left (two rounds each, 14 s before, 15 s after). The file route needs no lock.
+
 ## 9. Measured: a contract stub in place of a callee (2026-12-07)
 
 The question: can every builder start at once, with the callers composed against STUBS written
