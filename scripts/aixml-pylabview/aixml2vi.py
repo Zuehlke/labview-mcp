@@ -10272,6 +10272,25 @@ class Composer:
             if lp and os.path.basename(lp).lower() == target.split(":")[-1].lower() and                     os.path.normcase(lp) != os.path.normcase(res.get("path") or ""):
                 res = {"path": lp, "qual": [target], "path_ref": self.resolver.ref(lp, getattr(self, "caller_file", None)),
                        "lib_ref": None, "kind": "linked"}
+        if link and ":" in target and "CHANNEL template" not in res.get("error", ""):
+            # a LIBRARY MEMBER by the file the original call linked: its owner is looked for beside that
+            # file and in the folders above it. The name alone found nothing where the library lies beyond
+            # the caller's own surroundings, or a namesake library's member (NI's Nested Endpoints example)
+            cands = [getattr(self, "caller_file", None)] + [os.path.join(d, "caller.vi") for d in self.search_dirs]
+            lp = self.resolver.linked_file(link[0], link[1], cands)
+            if lp and os.path.basename(lp).lower() == target.split(":")[-1].lower() and \
+                    os.path.normcase(lp) != os.path.normcase(res.get("path") or ""):
+                owner_name, d = target.split(":")[-2], os.path.dirname(lp)
+                for _ in range(6):
+                    if os.path.isfile(os.path.join(d, owner_name)):
+                        by_link = self.resolver.resolve(target, [d] + list(self.search_dirs),
+                                                        getattr(self, "caller_file", None))
+                        if os.path.normcase(by_link.get("path") or "") == os.path.normcase(lp):
+                            res = by_link
+                        break
+                    if os.path.dirname(d) == d:
+                        break
+                    d = os.path.dirname(d)
         if "error" in res and link and "CHANNEL template" in res["error"] and link[1][:2] == ["<extravilib>", "ChannelInstances"]:
             if self.target_major is not None and self.target_major < NEWER_THAN_TARGET["channel wire"]:
                 raise Unsupported("Call %s: a channel wire is LabVIEW 20%02d and later, and this VI is "

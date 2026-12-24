@@ -5461,6 +5461,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
   LabVIEW: `[1,2,5]` gives `[3,6,15]`.
 - **A picture constant** had no encoding although the reader wrote its bytes: 10 examples. Length-prefixed like a
   string.
+## A library member found by the file the original call linked (fixed 2026-12-24)
+
+- **A library member beyond the caller's surroundings.** A `calllink` was followed for a bare name only. For a
+  member the owner is now looked for beside the linked file and up to five folders above it, and taken only when
+  it resolves to that same file.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
