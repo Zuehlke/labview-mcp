@@ -3190,6 +3190,9 @@ Composed plain and left to LabVIEW's Replace, named as `typedefNotBound control|
   one holding a library's typedef, and one whose copy of an inner typedef is older than that file were
   left to Replace until issue #301; they are bound now, linked by the qualified name.)
 - a `.ctl` that is itself an ARRAY typedef;
+- a typedef holding a typedef of its own as a field (one inside a refnum - a user event's payload - is bound; a
+  typedef owned by a library is bound too since 2026-12-24, and was left to Replace before);
+- an array (on a Control or Indicator `ctl=` names the element);
 - a control with a style or class of its own;
 - a type that is not the terminal's.
 
