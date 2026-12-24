@@ -2632,6 +2632,8 @@ FROM_COMPLEX = {"Complex To Re/Im", "Complex To Polar"}
 COMPARISONS = {"Equal?", "Not Equal?", "Greater?", "Less?", "Greater Or Equal?", "Less Or Equal?"}
 SAME_ARRAY = {"Split 1D Array", "Interleave 1D Arrays", "Rotate 1D Array", "Sort 1D Array", "Reverse 1D Array"}
 ARRAY_ELEMENT = {"Add Array Elements", "Multiply Array Elements"}
+NUMBER_TO_STRING = {"Number To Decimal String", "Number To Hexadecimal String", "Number To Octal String",
+                    "Number To Engineering String", "Number To Exponential String", "Number To Fractional String"}
 
 
 def is_error_cluster(tree):
@@ -2651,6 +2653,14 @@ def result_type(name, types, aggregate=False, terminal=None):
     if name in BOOLEAN_LOGIC:
         # an error cluster goes straight in and counts as its status
         types = [type_tree("bool") if is_error_cluster(t) else t for t in types]
+    if name in NUMBER_TO_STRING or (terminal or "").startswith("offset past "):
+        # one string per number, and an `offset past ...` an int32 per string: neither follows the
+        # `default` or the `precision` beside it, whose type the donor's happened to share (2026-12-24)
+        leaf = type_tree("string" if name in NUMBER_TO_STRING else "int32")
+        shape = next((a for a in map(lambda t: _as_array(typedef_inner(t)), types) if a.get("Type") == "Array"), None)
+        if shape is None:
+            return leaf
+        return array_type(leaf, len(shape.findall("Dimension")))
     if name in COMPARISONS:
         return type_tree("bool") if aggregate else comparison_type(types)
     if name in SAME_AS_INPUTS or name == "Divide":
@@ -6794,7 +6804,12 @@ class Composer:
                     and fields(d) and fields(w)):
                 de, we = ET.tostring(plain(lvheap.strip_label(fields(d)[0]))), unlabel(fields(w)[0])
                 for j in range(len(terms)):
-                    if (j != i and j not in wired_in and ET.tostring(donor[j]) == de
+                    if j not in wired_in and ET.tostring(donor[j]) == ET.tostring(d):
+                        # the SAME queue comes out: Enqueue Element of an int32 into a uint64 queue
+                        # answered an int32 queue, and the next Dequeue its element (2026-12-24)
+                        new_types[j] = unlabel(w)
+                        canon[j] = b"queue out %d" % j
+                    elif (j != i and j not in wired_in and ET.tostring(donor[j]) == de
                             and not canon[j].startswith(b"error terminal")):
                         new_types[j] = we
                         canon[j] = b"queue element %d" % j
@@ -6866,7 +6881,8 @@ class Composer:
             di = type_sig(donor[i])
             for j in range(len(terms)):
                 d = donor[j]
-                if (j == i or j in wired_in or canon[i].startswith(b"error terminal") or d.get("Type") != "Refnum"
+                if (j == i or j in wired_in or canon[j].startswith(b"queue out ")
+                        or canon[i].startswith(b"error terminal") or d.get("Type") != "Refnum"
                         or d.get("RefType") not in REFNUM_CONTAINERS.values() or not fields(d)):
                     continue
                 if type_sig(fields(d)[0]) == di:
@@ -9325,6 +9341,7 @@ class Composer:
                 lw = dict(ins).get("length")
                 types["deleted portion"] = arr if lw else unlabel(elem_of(arr)) if arr.get("Type") == "Array" else arr
         elif name == "Scan From String":
+            types["offset past scan"] = type_tree("int32")      # not the first default's type
             for k in list(by_key):
                 if k.startswith("output "):
                     dv = types.get("default value " + k.split(" ", 1)[1])

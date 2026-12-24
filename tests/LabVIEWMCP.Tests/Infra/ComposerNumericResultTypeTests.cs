@@ -23,6 +23,11 @@ public sealed class ComposerNumericResultTypeTests
           <Constant _name="Z" type="complexsingle" value="1+1i" outputs="value:1.z" uid="4207" uid_parent="root"/>
           <Constant _name="Y" type="array{double}" value="[1,2]" outputs="value:1.y" uid="4208" uid_parent="root"/>
           <Node _name="Build Waveform" fields="Y" inputs="waveform:,Y:1.y" outputs="output waveform:1.f" uid="4209" uid_parent="root"/>
+          <Constant _name="U" type="uint32" value="1" outputs="value:1.u" uid="4211" uid_parent="root"/>
+          <Constant _name="X" type="array{string}" value="[1,2]" outputs="value:1.x" uid="4212" uid_parent="root"/>
+          <Constant _name="Q" type="uint64" value="1" outputs="value:1.e" uid="4213" uid_parent="root"/>
+          <Constant _name="F" type="string" value="%d" outputs="value:1.fmt" uid="4214" uid_parent="root"/>
+          <Node _name="Obtain Queue" inputs="element data type:1.e" outputs="queue out:1.q" uid="4215" uid_parent="root"/>
         """;
 
     [Theory]
@@ -47,6 +52,12 @@ public sealed class ComposerNumericResultTypeTests
     [InlineData("Round To Nearest", "number:1.d", "nearest integer value", "double")]
     [InlineData("Equal?", "x:1.t,y:1.t", "x = y?", "bool")]
     [InlineData("Greater?", "x:1.f,y:1.d", "x > y?", "array{bool}")]
+    [InlineData("Number To Exponential String", "number:1.y,precision (6):1.i", "E-format string", "array{String}")]
+    [InlineData("Number To Decimal String", "number:1.i", "decimal integer string", "String")]
+    [InlineData("Decimal String To Number", "string:1.fmt,default (0L):1.u", "offset past number", "int32")]
+    [InlineData("Decimal String To Number", "string:1.x,default (0L):1.u", "offset past number", "array{int32}")]
+    [InlineData("Scan From String", "input string:1.fmt,format string:1.fmt,default value 1:1.u", "offset past scan", "int32")]
+    [InlineData("Enqueue Element", "queue:1.q,element:1.i", "queue out", "queue{NumUInt64}")]
     public async Task A_result_carries_the_type_LabVIEW_gives_it(string node, string inputs, string output, string expected)
     {
         if (AixmlComposer.Locate(out _) is not { } setup) return;
@@ -68,6 +79,7 @@ public sealed class ComposerNumericResultTypeTests
                 k = t.get("Type")
                 if k in ("Array", "SubArray"): return "array{%s}" % shape(A.fields(t)[0])
                 if k == "Cluster": return "cluster{%s}" % ",".join(shape(f) for f in A.fields(t))
+                if k == "Refnum": return "%s{%s}" % (t.get("RefType").lower(), ",".join(shape(f) for f in A.fields(t)))
                 if k == "TypeDef": return shape(A.fields(t)[0])
                 if k == "MeasureData": return {"TimeStamp": "timestamp", "Float64Waveform": "doublewaveform"}.get(t.get("Flavor"), t.get("Flavor"))
                 return {"NumFloat64": "double", "NumFloat32": "single", "Boolean": "bool", "NumUInt16": "uint16",
