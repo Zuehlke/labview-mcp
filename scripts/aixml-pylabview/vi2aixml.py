@@ -4938,6 +4938,14 @@ class Reader:
                 elif idx is not None and idx.strip().isdigit() and int(idx) < len(elems) and elems[int(idx)] in same:
                     nm = self._field_name(elems[int(idx)])
             nm = nm or "?"
+            # a field INSIDE a cluster of the payload, by its path as on Unbundle By Name: its bare name
+            # said nothing about where it sits, and the composer had "no field" (DQMH's Test Settings
+            # Editor API.vi, Settings.Signal Type, 2026-12-24)
+            i = (t.findtext("dco/i") or "").strip()
+            if agg is not None and i.isdigit():
+                paths = aixml2vi.field_paths(agg)
+                if int(i) < len(paths) and paths[int(i)][0].endswith("." + nm):
+                    nm = paths[int(i)][0]
             fields.append(nm)
             self.term_owner[t.get("uid")] = (el, nm, flt)
         el.set("fields", ",".join(escape(x) for x in fields))

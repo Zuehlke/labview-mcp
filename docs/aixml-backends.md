@@ -5039,6 +5039,12 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
   the composer named it by its payload, `Calibrate DAQ Argument`, or `#5` where that is a typedef: "no registration
   carries the user event". Field and datatype label are found through tunnels too, also for Create User Event.
 
+## An event data field inside a cluster (2026-12-24)
+
+- **An Event Data Node reading a field INSIDE a payload's cluster** was read as the bare field name and refused as "no
+  field". It is written by its path now, `Settings.Signal Type`, as on Unbundle By Name; a bare name still composes
+  where only one field has it.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

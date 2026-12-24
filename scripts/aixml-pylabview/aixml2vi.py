@@ -14380,10 +14380,18 @@ class Composer:
         agg.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(cl)
         want = [unescape(x) for x in split_top(el.get("fields") or "") if x] or [k for k, _ in pairs(el.get("outputs"))]
         outs = dict(keyed(pairs(el.get("outputs"))))
+        paths = field_paths(cl)
         for k in want:
+            deep = None
             if k not in labels:
-                raise Unsupported("Event Data Node %s: no field %r for %s" % (el.get("uid"), k, kind))
-            idx = labels.index(k)
+                # a field inside a cluster of the payload, by its path - or by its bare name, as the
+                # reader wrote it until 2026-12-24, where only one field has that name
+                deep = [i for i, (p, _) in enumerate(paths) if p == k] or \
+                    [i for i, (p, _) in enumerate(paths) if p.endswith("." + k)]
+                if len(deep) != 1:
+                    raise Unsupported("Event Data Node %s: %s field %r for %s"
+                                      % (el.get("uid"), "more than one" if deep else "no", k, kind))
+            idx = 0 if deep else labels.index(k)
             if kind == "User Event" and labels.count(k) > 1:
                 # a payload field named like the event's own (Source, Type, Time): the PAYLOAD,
                 # which is what a handler reads - first-match gave the event's Source, and the
@@ -14394,12 +14402,13 @@ class Composer:
             # LabVIEW counts a nested cluster's own fields too, as on Unbundle By Name: by position alone
             # every field AFTER a cluster in the payload read that cluster's elements instead
             # (Sprinkler build, 2026-12-17: Zones after Zone Indicators read its boolean North)
-            t = self._term_from(tpl, fs[idx], index=self._depth_first_index(fs, idx))
+            ftype, at = (paths[deep[0]][1], deep[0]) if deep else (fs[idx], self._depth_first_index(fs, idx))
+            t = self._term_from(tpl, ftype, index=at)
             node.find("termList").append(t)
             ET.SubElement(dl, "SL__arrayElement", {"uid": t.find("dco").get("uid")})
             self.ends[(el.get("uid"), k)] = (t.get("uid"), diag)
             if outs.get(k):
-                self.net_type[outs[k]] = unlabel(fs[idx])
+                self.net_type[outs[k]] = unlabel(ftype)
         node.find("termList").set("elements", str(len(node.find("termList"))))
         dl.set("elements", str(len(dl)))
         # one row of 16 px per field, the fields from 8 px in: as LabVIEW draws its own, over the
