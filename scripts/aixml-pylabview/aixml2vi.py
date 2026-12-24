@@ -15869,6 +15869,10 @@ class Composer:
                 dims = len(inner.findall("Dimension")) if inner.get("Type") == "Array" else 0
                 if dims not in (1, 2) or (dims == 2 and "index (row)" not in ins):
                     raise Unsupported("Node %s: %s on a %s is not composable yet" % (el.get("uid"), name, inner.get("Type")))
+                rows = sum(1 for k, _ in pairs(el.get("inputs")) if k == ("index (row)" if dims == 2 else "index"))
+                if dims == 2 and rows > 1:
+                    raise Unsupported("Node %s: %s with %d elements of a 2D array is not composable yet"
+                                      % (el.get("uid"), name, rows))
                 elem = unlabel(elem_of(inner))
                 fields = []
             else:
@@ -15942,6 +15946,39 @@ class Composer:
                     outers.append(o_col)
                     outer_by_dco[col.find("dco").get("uid")] = o_col
                     roles[(is_r, "index (row)")], roles[(is_r, "index (col)")] = row, col
+            for k in range(1, rows if cls == "arrayPoserInterface" and dims == 1 else 0):
+                # SEVERAL ELEMENTS of a 1D array (swap two in place): per further one an element terminal and
+                # an index terminal, 8 px a row, in that order in termList and dcoList - the first element is
+                # the dcoAgg and not in dcoList. Read off NI's Bubble Sort Person Array examples (2026-12-24)
+                for is_r, half in ((False, left), (True, right)):
+                    for role, top in (("element", 18 + 8 * k), ("index", 18 + 8 * k)):
+                        src_t = roles[(is_r, role)]
+                        t = copy.deepcopy(src_t)
+                        lvheap.renumber(t, self.alloc)
+                        dco, tb = t.find("dco"), t.find("dco/termBounds")
+                        if dco.find("termHotPoint") is not None:
+                            dco.remove(dco.find("termHotPoint"))
+                        if tb is not None:
+                            b = lvheap.parse_bounds(tb.text)
+                            tb.text = lvheap.fmt_bounds((top, b[1], top + 8, b[3]))
+                        if role == "index":
+                            o = copy.deepcopy(outer_by_dco[src_t.find("dco").get("uid")])
+                            lvheap.renumber(o, self.alloc)
+                            o.find("dco").set("uid", dco.get("uid"))
+                            refs = dco.find("termList")
+                            if refs is not None and len(refs) == 2:
+                                refs[0].set("uid", t.get("uid"))
+                                refs[1].set("uid", o.get("uid"))
+                            outers.append(o)
+                            outer_by_dco[dco.get("uid")] = o
+                        half.find("termList").append(t)
+                        ET.SubElement(half.find("dcoList"), "SL__arrayElement", {"uid": dco.get("uid")})
+                        roles[(is_r, "%s#%d" % (role, k))] = t
+                    for lst in (half.find("termList"), half.find("dcoList")):
+                        lst.set("elements", str(len(lst)))
+                    if half.find("bounds") is not None:
+                        b = lvheap.parse_bounds(half.find("bounds").text)
+                        half.find("bounds").text = lvheap.fmt_bounds((b[0], b[1], b[2] + 8, b[3]))
             if cls == "clusterPoserInterface":
                 # one field DCO per field, each a clone of the part's with its <i> and type
                 for half in (left, right):
@@ -16011,6 +16048,9 @@ class Composer:
             for idx in ("index", "index (row)", "index (col)"):
                 if (is_right, idx) in roles:
                     keys[idx] = (outer_of(roles[(is_right, idx)]), parent)
+            for (half_r, role), t in roles.items():
+                if half_r is is_right and "#" in role:
+                    keys[role] = (t, d) if role.startswith("element") else (outer_of(t), parent)
             elem_t = unlabel(elem_of(typedef_inner(info["tree"])))
             out_types = {"element": elem_t, "array": info["tree"], "index": type_tree("int32"),
                          "index (row)": type_tree("int32")}

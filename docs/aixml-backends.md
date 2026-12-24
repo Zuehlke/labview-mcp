@@ -5319,6 +5319,12 @@ Composed with each fix below, LabVIEW ran the programs and answered the expected
   terminals were named by type. They are now named by the node's own pointers (`staticState` the variant, `mFilePath`
   the type, `funcName` the data, `errOut` the error).
 
+## Several elements in one in-place array pair (fixed 2026-12-24)
+
+- **Several elements in one `Array Index / Replace Elements` pair** (swap two elements in place) of a 1D array. Per
+  further element both halves get an element and an index terminal, 8 px a row. Run in LabVIEW with three elements.
+  Several elements of a 2D array are still refused.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
