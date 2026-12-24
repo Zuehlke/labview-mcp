@@ -15941,7 +15941,9 @@ class Composer:
         if (not init or init[0] is None) and given:
             # an UNINITIALIZED register, typed by the reader after </VI> (`srtype`) - it keeps
             # its value between calls, as the 2D Math Plots' facades keep their state
+            _CLASS_CTX["names"] = getattr(self, "sr_classes", {}).get(el.get("uid"), [])
             tree = type_tree(given)
+            _CLASS_CTX["names"] = []
         elif (not init or all(n is None for n in init)) and right is not None and \
                 any(n in self.net_type for _, n in pairs(right.get("inputs")) if n):
             # an UNINITIALIZED register with no hint - NI's export writes none - takes the type of
@@ -17022,8 +17024,11 @@ class Composer:
             if mc.group(4):
                 self.listbox_strings[mc.group(1)] = json.loads(html.unescape(mc.group(4)))
         self.sr_given = {}
-        for mc in re.finditer(r'<[?]lvmcp\s+srtype\s+uid="([^"]*)"\s+type="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
+        self.sr_classes = {}
+        for mc in re.finditer(r'<[?]lvmcp\s+srtype\s+uid="([^"]*)"\s+type="([^"]*)"(?:\s+classes="([^"]*)")?\s*[?]>',
+                              tail[1] if len(tail) == 2 else ""):
             self.sr_given[mc.group(1)] = html.unescape(mc.group(2))
+            self.sr_classes[mc.group(1)] = html.unescape(mc.group(3) or "").split("|")
         for mc in re.finditer(r'<[?]lvmcp\s+calllink\s+uid="([^"]*)"\s+tp="([^"]*)"\s+path="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.call_links[mc.group(1)] = (mc.group(2), html.unescape(mc.group(3)).split("|"))
         for mc in re.finditer(r'<[?]lvmcp\s+dynreg\s+uid="([^"]*)"\s+net="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):

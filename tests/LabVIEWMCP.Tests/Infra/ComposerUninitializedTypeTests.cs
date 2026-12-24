@@ -1,0 +1,96 @@
+using System.Xml.Linq;
+using LabVIEWMcp.Infra;
+using LabVIEWMcp.Tests.Support;
+using LabVIEWMcp.Tools;
+using Xunit;
+
+namespace LabVIEWMcp.Tests.Infra;
+
+/// <summary>
+/// What a register or a Feedback Node with nothing on its initializer holds, classes included.
+/// Found by composing NI's shipping examples unedited, 2026-12-24. SKIPS without the bundled interpreter.
+/// </summary>
+public sealed class ComposerUninitializedTypeTests
+{
+    private static async Task<string> ComposeAsync(TempTree tree, string xml, string vi)
+    {
+        var composed = await new AixmlTools().ConvertAixmlToViAsync(xml, vi, checkExecutable: false);
+        Assert.True(Res.Int(composed, "errorCode") == 0, Res.Str(composed, "errorMessage"));
+        var back = Path.ChangeExtension(vi, ".back.xml");
+        await new AixmlTools().ConvertViToAixmlAsync(vi, back);
+        return back;
+    }
+
+    /// <summary>compose, read, and compose what was read: the edit route with nothing edited</summary>
+    private static async Task<string> FirstExportAsync(TempTree tree, string aixml)
+    {
+        var xml = tree.PathOf("probe.xml");
+        await File.WriteAllTextAsync(xml, aixml);
+        var first = await ComposeAsync(tree, xml, tree.PathOf("probe.vi"));
+        await ComposeAsync(tree, first, tree.PathOf("again.vi"));
+        return await File.ReadAllTextAsync(first);
+    }
+
+    private static async Task<XElement> TwiceAsync(TempTree tree, string aixml)
+    {
+        var tools = new AixmlTools();
+        var xml = tree.PathOf("probe.xml");
+        await File.WriteAllTextAsync(xml, aixml);
+        foreach (var (from, name) in new[] { (xml, "probe"), (tree.PathOf("probe.back.xml"), "again") })
+        {
+            var composed = await tools.ConvertAixmlToViAsync(from, tree.PathOf(name + ".vi"), checkExecutable: false);
+            Assert.True(Res.Int(composed, "errorCode") == 0, Res.Str(composed, "errorMessage"));
+            await tools.ConvertViToAixmlAsync(tree.PathOf(name + ".vi"), tree.PathOf(name + ".back.xml"));
+        }
+        return XDocument.Load(tree.PathOf("again.back.xml")).Root!;
+    }
+
+    /// <summary>A class file beside the VI, for a node or register to hold.</summary>
+    private static Task ProbeClassAsync(TempTree tree) => File.WriteAllTextAsync(tree.PathOf("Probe Object.lvclass"), """
+        <?xml version='1.0' encoding='UTF-8'?>
+        <LVClass LVVersion="26008000">
+        	<Property Name="NI.Lib.Version" Type="Str">1.0.0.0</Property>
+        </LVClass>
+        """);
+
+    [Fact]
+    public async Task An_uninitialized_register_of_objects_keeps_its_class()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        await ProbeClassAsync(tree);
+        var back = await FirstExportAsync(tree, """
+            <VI _name="Probe.vi" description="Object register probe.">
+              <Constant _name="Points" type="int32" value="1" outputs="value:4203.v" uid="4203" uid_parent="root"/>
+              <Structure _name="For Loop" uid="4210" uid_parent="root" count="" maxin="4203.v" maxout="">
+                <ShiftReg uid="4211" uid_parent="4210">
+                  <Left uid="4212" uid_parent="4211" inputs="value:" outputs="value:4212.v"/>
+                  <Right uid="4213" uid_parent="4211" inputs="value:4212.v" outputs="value:4213.v"/>
+                </ShiftReg>
+              </Structure>
+              <Indicator _name="object out" type="ref{UDClassInst}" value="" uid="4202" uid_parent="root" inputs="value:4213.v"/>
+            </VI>
+            <?lvmcp classes uid="4202" names="Probe Object.lvclass"?>
+            <?lvmcp srtype uid="4211" type="ref{UDClassInst}" classes="Probe Object.lvclass"?>
+            """);
+        Assert.Contains("type=\"ref{UDClassInst}\" classes=\"Probe Object.lvclass\"", back);
+    }
+
+    [Fact]
+    public async Task A_class_inside_a_strict_vi_reference_is_named_by_the_reader()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        await ProbeClassAsync(tree);
+        const string type = "ref{LV.VI}{function{78,0,0,1200{void,void,ref{UDClassInst}.object}}}";
+        var back = await FirstExportAsync(tree, $"""
+            <VI _name="Probe.vi" description="Strict reference probe.">
+              <Control _name="vi" type="{type}" value="" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Indicator _name="vi out" type="{type}" value="" uid="4202" uid_parent="root" inputs="value:4201.v"/>
+            </VI>
+            <?lvmcp classes uid="4201" names="Probe Object.lvclass"?>
+            <?lvmcp classes uid="4202" names="Probe Object.lvclass"?>
+            """);
+        Assert.Equal(2, back.Split("names=\"Probe Object.lvclass\"").Length - 1);
+    }
+}

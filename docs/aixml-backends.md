@@ -5072,6 +5072,14 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
   LabVIEW 2019 or older names its parent only in `NI.LVClass.ParentClassLinkInfo`. The resolver follows that path now
   (`External Launch` of DQMH's Cloneable Module Admin, 7 VIs).
 
+## Classes in uninitialized registers and Feedback Nodes (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again until this was fixed.
+
+- **A class in an uninitialized shift register.** The `srtype` trailer named the type and not the class; it has
+  `classes="A.lvclass|B.lvclass"` now, one name per `ref{UDClassInst}` in the type.
+- **A class inside a strict VI reference** (`ref{LV.VI}{function{...}}`) was not named by the reader at all.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
