@@ -17951,7 +17951,9 @@ class Composer:
                 print("NOTE: a facade's Event Structure without `timeoutin` keeps its timeout at -1: "
                       "wire one (timeoutin=\"<net>\") or end the loop in every XControl event's "
                       "frame, or the facade never returns", file=sys.stderr)
-        m.find("STRG/Section/String").text = lv_text(self.description)
+        # a CR as pylabview spells it: a raw one is a line break to an XML parser, so CR LF - what a DQMH
+        # module's descriptions hold - came out as two line feeds (2026-12-24)
+        m.find("STRG/Section/String").text = lv_text(self.description).replace("\r", "&#x0D;")
         # The heap slice is fixed BEFORE the link types are added: a callee's pane type is a
         # consolidated type of the VI, not a heap type - LabVIEW's own callers keep it outside
         # the DTHP slice (consolidated index 1 in an AIXML-generated caller).
