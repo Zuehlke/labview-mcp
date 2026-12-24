@@ -5341,6 +5341,11 @@ Each document below was refused, or its wire carried a wrong type; composed with
 - **`Get Variant Attribute`** has two forms on one part: with `name` wired it answers `value` (the default's type, a
   variant without one) and `found`, without it `values` and `names`. `value` was no known terminal.
 
+## A queue of arrays (2026-12-24)
+
+- **A queue of ARRAYS** handed its elements out of `Flush Queue`, `Release Queue` and `Get Queue Status` as an array of
+  arrays, which LabVIEW does not have; they come in one-field clusters. Run in LabVIEW.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

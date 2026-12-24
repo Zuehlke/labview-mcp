@@ -2607,6 +2607,13 @@ def elementwise_type(types):
     return leaf if shape is None else array_type(leaf, len(shape.findall("Dimension")))
 
 
+def cluster_of(types):
+    c = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline"})
+    for t in types:
+        c.append(unlabel(t))
+    return c
+
+
 def array_type(element, dims=1):
     a = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
     for _ in range(dims):
@@ -6862,7 +6869,10 @@ class Composer:
                         # cluster where its queue carries the control references
                         arr = copy.deepcopy(donor[j])
                         arr.remove(fields(arr)[0])
-                        arr.append(copy.deepcopy(we))
+                        # LabVIEW has no array of arrays: the elements of a queue of ARRAYS come out
+                        # in one-field clusters (measured 2026-12-24)
+                        arr.append(copy.deepcopy(we) if _as_array(typedef_inner(we)).get("Type") != "Array"
+                                   else cluster_of([we]))
                         new_types[j] = arr
                         canon[j] = b"queue elements %d" % j
         # A SUB-ARRAY output (Reverse 1D Array, Array Subset: Type SubArray in VCTP) is not in
