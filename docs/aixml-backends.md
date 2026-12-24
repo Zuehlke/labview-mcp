@@ -5331,6 +5331,9 @@ Each document below was refused, or its wire carried a wrong type; composed with
 
 - **`Not`, `And`, `Or` of an error cluster** answer its status, a boolean. The wire kept the cluster's type, so the
   tunnel or register built behind it was typed as a cluster.
+- **`Build Map`** kept its donor's `map{string.name,double.amount}`: `no field 'key' (has name, amount)`. The type now
+  follows the wired pairs; the entry's fields are labelled after the constants or controls of the first pair (as in
+  NI's Map Collection - Comparing Test Results.vi), `key` and `value` where the wire comes from something else.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

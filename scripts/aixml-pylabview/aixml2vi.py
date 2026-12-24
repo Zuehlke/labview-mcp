@@ -2746,6 +2746,17 @@ def result_type(name, types, aggregate=False, terminal=None):
         # one dimension per `dimension size` wired beside the array
         a = _as_array(typedef_inner(types[0]))
         return array_type(elem_of(a), len(types) - 1) if a.get("Type") == "Array" and len(types) > 1 else None
+    if name == "Build Map":
+        # key, value, key, value ...: the part's donor is a map of string to double, and every
+        # other map left the node with that type and the donor's field names (2026-12-24)
+        if len(types) < 2 or len(types) % 2:
+            return None
+        m = ET.Element("TypeDesc", {"Type": "Map", "Format": "inline"})
+        for label, group in (("key", types[::2]), ("value", types[1::2])):
+            t = unlabel(group[0] if len({type_sig(g) for g in group}) == 1 else elementwise_type(group) or group[0])
+            set_label(t, label)
+            m.append(t)
+        return m
     if name == "Index & Bundle Cluster Array":
         arrays = [_as_array(typedef_inner(t)) for t in types]
         if any(a.get("Type") != "Array" or len(a.findall("Dimension")) != 1 for a in arrays):
@@ -9427,6 +9438,15 @@ class Composer:
         else:
             # the ARRAY first, as add_node orders them: Reshape Array's sizes are wired beside it
             answer = result_type(name, wired if arr is None else [arr] + [t for t in wired if t is not arr])
+            if name == "Build Map" and answer is not None:
+                # the entry's fields are named after what is wired into the first pair, as LabVIEW
+                # wrote them for the constants `name` and `amount` (Map Collection - Comparing
+                # Test Results.vi); a wire from anything else leaves key and value
+                named = {n: unescape(e.get("_name") or "") for e in self._elements if e.tag in ("Constant", "Control")
+                         for _, n in pairs(e.get("outputs"))}
+                for t, (_, net) in zip(fields(answer), ins):
+                    if named.get(net):
+                        set_label(t, named[net])
             for k in want_out if answer is not None else ():
                 types[k] = answer
         for k, t in by_key.items():
