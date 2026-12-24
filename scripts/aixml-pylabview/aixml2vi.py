@@ -10728,7 +10728,7 @@ class Composer:
         input (0, 0, 25, 16), outputs (8k, 16, 8k + 8, 32), the node 25 x 32)."""
         ins, outs = pairs(el.get("inputs")), pairs(el.get("outputs"))
         net = dict(ins).get("array")
-        tree = self.net_type.get(net) if net else None
+        tree = _as_array(self.net_type.get(net)) if net else None
         if tree is None or typedef_inner(tree).get("Type") != "Array":
             raise Unsupported("Decimate 1D Array %s: needs an array wired into `array`" % el.get("uid"))
         n = max(1, len(outs))
