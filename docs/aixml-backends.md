@@ -5066,6 +5066,12 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
   type `Polymorph` with them. Such a document holds the instances' `Call`s and nothing else, or it is refused. Any
   other panel below 1 px keeps its place and drops its size.
 
+## Properties inherited through an old class file (2026-12-24)
+
+- **A property inherited from a class whose link is in the old form** was refused as "no property": a class file of
+  LabVIEW 2019 or older names its parent only in `NI.LVClass.ParentClassLinkInfo`. The resolver follows that path now
+  (`External Launch` of DQMH's Cloneable Module Admin, 7 VIs).
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
