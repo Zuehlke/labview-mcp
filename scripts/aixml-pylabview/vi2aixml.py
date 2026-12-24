@@ -479,6 +479,21 @@ def _flat_decode(tree, b, pos):
         # a TIMESTAMP in a cluster: 16 bytes, written EMPTY by NI as on its own (`[0,Doe,John,]`,
         # the Channels sorting examples, 2026-11-06); a non-zero one as the composer's literal
         return timestamp_text(b[pos:pos + 16]), pos + 16
+    if t == "MeasureData" and tree.get("Flavor") in aixml2vi.WAVEFORM_Y:
+        # a WAVEFORM: aixml2vi.waveform_hex's literal, "" for the empty one. One with an error or
+        # with attributes has no literal and stays undecoded
+        t0, pos = timestamp_text(b[pos:pos + 16]), pos + 16
+        dt, pos = struct.unpack(">d", b[pos:pos + 8])[0], pos + 8
+        count, pos = struct.unpack(">i", b[pos:pos + 4])[0], pos + 4
+        y = ET.Element("TypeDesc", {"Type": aixml2vi.SCALARS[aixml2vi.WAVEFORM_Y[tree.get("Flavor")]][0]})
+        ys = []
+        for _ in range(count):
+            v, pos = _flat_decode(y, b, pos)
+            ys.append(v)
+        if any(b[pos:pos + 9]) or b[pos + 13:pos + 29] != EMPTY_VARIANT_TAIL:
+            raise ValueError("a waveform with an error or attributes")
+        return ("" if not t0 and dt == 1 and not ys else
+                "[%s,%s,[%s]]" % (t0, fmt_float(dt), ",".join(ys))), pos + 29
     if t == "LVVariant":
         if b[pos + 4:pos + 20] == EMPTY_VARIANT_TAIL:
             return "", pos + 20
@@ -594,6 +609,8 @@ def _decode_value(tree, hexstr):
         # LVVariant on its own: an EMPTY variant, as inside a cluster - 21 of 21 sampled in the
         # 139 VIs of the vi.lib sweep that noted one (2026-11-08); one holding data still raises
         return _flat_decode(tree, bytes.fromhex(hexstr) if hexstr else b"", 0)[0]
+    if tree.get("Type") == "MeasureData" and tree.get("Flavor") in aixml2vi.WAVEFORM_Y:
+        return _flat_decode(tree, bytes.fromhex(hexstr), 0)[0] if hexstr else ""
     if tree.get("Type") == "MeasureData" and lvheap.type_key(tree) == "MeasureData.TimeStamp":
         # a TIMESTAMP constant: NI writes it empty, the ZERO time. Any other is written as the
         # composer's literal since 2026-11-29 (timestamp_text; it stayed undecoded until then)

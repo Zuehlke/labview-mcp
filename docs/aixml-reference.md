@@ -2977,6 +2977,16 @@ UTC (over ActiveX it crosses as a local DATE; measured: `+02:00` in summer time 
 UTC, 3865737600 s). It read `01/01/2000 01:00:00` - local, culture-shaped - and refused every
 timestamp input until that day.
 
+### Waveform literals (pylabview, 2026-12-25)
+
+An analog waveform (`doublewaveform`, `int16waveform`, ...) takes `value="[t0,dt,[Y,...]]"`, `t0` as
+above: `[2025-06-01T12:00:00Z,0.001,[0,0.5,1.5]]`; empty is dt 1 and no samples. It works in a Control,
+a Constant and an array of waveforms. OUR extension: NI's export writes every waveform empty, and so did
+our reader, without a word - `Resampling a Waveform (single-shot).vi` lost the 25 samples it resamples -
+while the composer refused a waveform constant. A waveform with attributes or an error has no literal.
+**Measured** on LabVIEW 2026: t0, dt and Y of a constant, a control default, an empty constant and an
+array element read back with Get Waveform Components.
+
 ### Error clusters on the panel: NI's palette controls (pylabview, 2026-12-07)
 
 A `Control` or `Indicator` of type `cluster{bool.status,int32.code,string.source}`, with no `ctl=`

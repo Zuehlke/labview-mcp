@@ -3476,6 +3476,8 @@ def _shape(tree):
     tree = typedef_inner(tree)
     if tree.get("Type") == "Cluster":
         return [_shape(f) for f in fields(tree)]
+    if tree.get("Flavor") in WAVEFORM_Y:
+        return [None, None, ("arr", None)]      # t0, dt, Y (waveform_hex)
     if tree.get("Type") == "Array":
         inner = _shape(elem_of(tree))
         for _ in tree.findall("Dimension"):
@@ -3590,7 +3592,7 @@ def _flat(tree, value):
             vals = []
         ndims = len(tree.findall("Dimension"))
         elem = elem_of(tree)
-        compound = elem.get("Type") in ("Cluster", "Array")
+        compound = elem.get("Type") in ("Cluster", "Array") or elem.get("Flavor") in WAVEFORM_Y
         dims, cur = [], vals
         for _ in range(ndims):
             dims.append(len(cur) if isinstance(cur, list) else 0)
@@ -3611,6 +3613,8 @@ def _flat(tree, value):
             return [x for item in v for x in leaves(item, depth - 1, shape[1:])]
         return "".join(struct.pack(">i", d).hex().upper() for d in dims) + \
             "".join(_flat(elem, x) for x in leaves(vals, ndims, dims))
+    if tree.get("Flavor") in WAVEFORM_Y:
+        return waveform_hex(tree, value)
     if isinstance(value, list):
         raise _bad_literal(tree, value, "a list where a scalar belongs")
     if t in ENUM_BASE.values():
@@ -3794,8 +3798,34 @@ def timestamp_hex(text, tree=None):
     return struct.pack(">qQ", whole, frac).hex().upper()
 
 
+# what follows Y in a flattened waveform: no error (status, code, source) and an empty variant of
+# attributes, as LabVIEW writes an empty one (_const_value)
+WAVEFORM_TAIL = "00" * 9 + "2600800000000001000400000001000000000000"
+
+
+def waveform_hex(tree, value):
+    """An analog waveform's literal `[t0,dt,[Y,...]]` - OUR extension, as a timestamp's is: NI's export
+    writes every waveform empty, and Resampling a Waveform (single-shot).vi lost its demo data.
+    Flattened: t0 as a timestamp, dt a double, Y an array, then WAVEFORM_TAIL. Empty is dt 1 and no Y
+    (NI's TDMS examples)."""
+    vals = parse_literal(value, tree) if isinstance(value, str) else (value or [])
+    if not isinstance(vals, list):
+        if vals.strip():
+            raise _bad_literal(tree, value, "a waveform is written [t0,dt,[Y,...]]")
+        vals = []
+    if vals and (len(vals) != 3 or not isinstance(vals[2], list) or isinstance(vals[0], list)
+                 or isinstance(vals[1], list)):
+        raise _bad_literal(tree, value, "a waveform is written [t0,dt,[Y,...]]")
+    t0, dt, ys = vals or ["", "", []]
+    y = ET.Element("TypeDesc", {"Type": SCALARS[WAVEFORM_Y[tree.get("Flavor")]][0]})
+    return (timestamp_hex(_text(t0), tree) + struct.pack(">d", float(dt.strip() or 1)).hex().upper()
+            + struct.pack(">i", len(ys)).hex().upper() + "".join(_flat(y, v) for v in ys) + WAVEFORM_TAIL)
+
+
 def _const_value(tree, value):
     t = tree.get("Type")
+    if t == "MeasureData" and tree.get("Flavor") in WAVEFORM_Y:
+        return waveform_hex(tree, value)
     if t == "FixedPoint":
         return fixed_hex(tree, value)
     if t.startswith("Unit") and tree.find("PhysUnit") is not None:
