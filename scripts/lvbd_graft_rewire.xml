@@ -3,7 +3,7 @@
   <Control _name="Target Path" conIdx="1" connection="recommended" description="The VI holding the pasted diagram. Saved in place." outputs="value:4210.value" type="string" uid="4210" uid_parent="root" value=""/>
   <Control _name="Originals" conIdx="2" connection="recommended" description="Labels of the supplied controls, one per pair." outputs="value:4211.value" type="array{string}" uid="4211" uid_parent="root" value="[]"/>
   <Control _name="Duplicates" conIdx="3" connection="recommended" description="Labels of their pasted duplicates, in the same order." outputs="value:4214.value" type="array{string}" uid="4214" uid_parent="root" value="[]"/>
-  <Control _name="Copy Descriptions" conIdx="4" connection="recommended" description="TRUE copies a non-empty description from the duplicate onto the supplied control before the duplicate is deleted." outputs="value:4215.value" type="bool" uid="4215" uid_parent="root" value="true"/>
+  <Control _name="Copy Descriptions" conIdx="4" connection="recommended" description="TRUE copies a non-empty description and tip strip from the duplicate onto the supplied control before the duplicate is deleted." outputs="value:4215.value" type="bool" uid="4215" uid_parent="root" value="true"/>
   <Control _name="error in" conIdx="11" connection="recommended" description="Error chain in." outputs="value:4212.value" type="cluster{bool.status,int32.code,string.source}" uid="4212" uid_parent="root" value="[false,0,]"/>
   <Control _name="Switch Labels" description="Labels of boolean controls whose Mechanical Action is set to Switch When Pressed, in the same run and before the save. Empty sets none." outputs="value:4216.value" type="array{string}" uid="4216" uid_parent="root" value="[]"/>
   <Control _name="Keep Broken Wires" description="TRUE leaves BD.Remove Bad Wires to the caller. Deleting a duplicate drops the event registered on it, NewVal loses its type, and the clean-up would delete the wire it feeds before the registration is back." outputs="value:4218.value" type="bool" uid="4218" uid_parent="root" value="false"/>
@@ -36,7 +36,7 @@
     <Node _name="Index Array" inputs="array:4307.ctrls,index:4309.index of element" outputs="element:4311.element" uid="4311" uid_parent="4300"/>
     <Node _name="Index Array" inputs="array:4307.ctrls,index:4310.index of element" outputs="element:4312.element" uid="4312" uid_parent="4300"/>
 
-    <Node _name="Property Node" fields="read+Terminal,read+Description" type="{LV.Control}" inputs="reference:4312.element,error in (no error):4304.err" outputs="Terminal:4313.dterm,Description:4313.ddesc,reference out:,error out:4313.error out" uid="4313" uid_parent="4300"/>
+    <Node _name="Property Node" fields="read+Terminal,read+Description,read+Tip Strip" type="{LV.Control}" inputs="reference:4312.element,error in (no error):4304.err" outputs="Terminal:4313.dterm,Description:4313.ddesc,Tip Strip:4313.dtip,reference out:,error out:4313.error out" uid="4313" uid_parent="4300"/>
     <Node _name="Property Node" fields="read+Is Source?,read+Diagram,read+Position,read+Position\3ALeft,read+Position\3ATop,read+Connected Wire" type="{LV.Terminal}" inputs="reference:4313.dterm,error in (no error):4313.error out" outputs="Is Source?:4314.dsrc,Diagram:4314.ddiag,Position:4314.dpos,Position\3ALeft:4314.dleft,Position\3ATop:4314.dtop,Connected Wire:4314.wire,reference out:,error out:4314.error out" uid="4314" uid_parent="4300"/>
     <Node _name="Property Node" fields="read+Terminals[]" type="{LV.Wire}" inputs="reference:4314.wire,error in (no error):4314.error out" outputs="Terminals[]:4315.ends,reference out:,error out:4315.error out" uid="4315" uid_parent="4300"/>
     <Structure _name="For Loop" count="" maxin="" maxout="" uid="4320" uid_parent="4300">
@@ -55,12 +55,16 @@
       <Tunnel _id="Out2" cond="4330.takesrc" inputs="value:4321.end" mode="index" outputs="value:4332.value" uid="4332" uid_parent="4320"/>
     </Structure>
 
-    <Node _name="Property Node" fields="read+Terminal,read+Description" type="{LV.Control}" inputs="reference:4311.element,error in (no error):4326.value" outputs="Terminal:4340.tterm,Description:4340.tdesc,reference out:,error out:4340.error out" uid="4340" uid_parent="4300"/>
+    <Node _name="Property Node" fields="read+Terminal,read+Description,read+Tip Strip" type="{LV.Control}" inputs="reference:4311.element,error in (no error):4326.value" outputs="Terminal:4340.tterm,Description:4340.tdesc,Tip Strip:4340.ttip,reference out:,error out:4340.error out" uid="4340" uid_parent="4300"/>
     <Node _name="String Length" inputs="string:4313.ddesc" outputs="length:4345.length" uid="4345" uid_parent="4300"/>
     <Node _name="Greater Than 0?" inputs="x:4345.length" outputs="x &gt; 0?:4346.hasdesc" uid="4346" uid_parent="4300"/>
     <Node _name="And" inputs="x:4346.hasdesc,y:4308.copy" outputs="x .and. y?:4347.take" uid="4347" uid_parent="4300"/>
     <Node _name="Select" inputs="t:4313.ddesc,s:4347.take,f:4340.tdesc" outputs="s? t\3Af:4348.desc" uid="4348" uid_parent="4300"/>
-    <Node _name="Property Node" fields="write+Description" type="{LV.Control}" inputs="reference:4311.element,error in (no error):4340.error out,Description:4348.desc" outputs="reference out:,error out:4349.error out" uid="4349" uid_parent="4300"/>
+    <Node _name="String Length" inputs="string:4313.dtip" outputs="length:4355.length" uid="4355" uid_parent="4300"/>
+    <Node _name="Greater Than 0?" inputs="x:4355.length" outputs="x &gt; 0?:4356.hastip" uid="4356" uid_parent="4300"/>
+    <Node _name="And" inputs="x:4356.hastip,y:4308.copy" outputs="x .and. y?:4357.take" uid="4357" uid_parent="4300"/>
+    <Node _name="Select" inputs="t:4313.dtip,s:4357.take,f:4340.ttip" outputs="s? t\3Af:4358.tip" uid="4358" uid_parent="4300"/>
+    <Node _name="Property Node" fields="write+Description,write+Tip Strip" type="{LV.Control}" inputs="reference:4311.element,error in (no error):4340.error out,Description:4348.desc,Tip Strip:4358.tip" outputs="reference out:,error out:4349.error out" uid="4349" uid_parent="4300"/>
 
     <Constant _name="duplicate" outputs="value:4341.value" type="bool" uid="4341" uid_parent="4300" value="false"/>
     <Node _name="Invoke Node" target="Move" type="{LV.Terminal}" inputs="reference:4340.tterm,error in (no error):4349.error out,position:4314.dpos,owner:4314.ddiag,duplicate:4341.value" outputs="reference out:,error out:4342.error out" uid="4342" uid_parent="4300"/>

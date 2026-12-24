@@ -16,11 +16,11 @@
   </Structure>
   <Node _name="Search 1D Array" inputs="1D array:4254.value,element:4203.value,start index (0):" outputs="index of element:4266.index" uid="4266" uid_parent="root"/>
   <Node _name="Index Array" inputs="array:4245.controls,index:4266.index" outputs="element:4284.element" uid="4284" uid_parent="root"/>
-  <Node _name="Property Node" fields="read+Description" type="{LV.Control}" inputs="reference:4284.element,error in (no error):4245.err" outputs="Description:4280.desc,reference out:,error out:4280.err" uid="4280" uid_parent="root"/>
+  <Node _name="Property Node" fields="read+Description,read+Tip Strip" type="{LV.Control}" inputs="reference:4284.element,error in (no error):4245.err" outputs="Description:4280.desc,Tip Strip:4280.tip,reference out:,error out:4280.err" uid="4280" uid_parent="root"/>
   <Node _name="Invoke Node" target="Replace" type="{LV.Control}" inputs="reference:4284.element,Path:4231.path,error in (no error):4280.err" outputs="reference out:,error out:4285.err,Replace:4285.new" uid="4285" uid_parent="root"/>
   <Constant type="ref{LV.Control}" value="" outputs="value:4287.value" uid="4287" uid_parent="root"/>
   <Node _name="To More Specific Class" inputs="reference:4285.new,error in:4285.err,target class:4287.value" outputs="specific class reference:4288.ctl,error out:4288.err" uid="4288" uid_parent="root"/>
-  <Node _name="Property Node" fields="write+Description" type="{LV.Control}" inputs="reference:4288.ctl,error in (no error):4288.err,Description:4280.desc" outputs="reference out:,error out:4286.err" uid="4286" uid_parent="root"/>
+  <Node _name="Property Node" fields="write+Description,write+Tip Strip" type="{LV.Control}" inputs="reference:4288.ctl,error in (no error):4288.err,Description:4280.desc,Tip Strip:4280.tip" outputs="reference out:,error out:4286.err" uid="4286" uid_parent="root"/>
   <Indicator _name="control index" type="int32" uid="4294" uid_parent="root" value="0" inputs="value:4266.index"/>
   <Indicator _name="replace error" type="cluster{bool.status,int32.code,string.source}" uid="4293" uid_parent="root" value="[false,0,]" inputs="value:4286.err"/>
   <Node _name="Invoke Node" target="Save.Instrument" type="{LV.VI}" inputs="reference:4235.vi,error in (no error):4286.err,Path to saved file:,Save a Copy:,Without Diagram:" outputs="reference out:,error out:4310.err" uid="4310" uid_parent="root"/>

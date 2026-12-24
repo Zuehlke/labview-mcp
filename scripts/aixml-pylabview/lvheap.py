@@ -168,6 +168,70 @@ def pylv_to_text(s):
         return s
 
 
+def heap_string(t):
+    """A heap string's text as LabVIEW wrote it: unquoted, a byte pylabview could not print
+    (`&#xNN;`, a control character) decoded, in CP1252. "" for none ([NULL]). STRICT: pylabview
+    decodes control characters only, so a `&#x22;` is seven characters in the file and on the panel."""
+    if t in (None, "[NULL]"):
+        return ""
+    if len(t) > 1 and t.startswith('"') and t.endswith('"'):
+        t = t[1:-1]
+    return pylv_to_text(re.sub(r"&#x([01][0-9A-Fa-f]);", lambda m: chr(int(m.group(1), 16)), t))
+
+
+def help_object(ddo):
+    """The object that carries a control's description and tip strip: the control's record, or for
+    a typedef instance (class typeDef) the BODY inside the holder - the part that is neither its
+    label nor its annex. Where VI Server's write put both, measured 2026-12-24."""
+    if ddo.get("class") == "typeDef":
+        parts = ddo.find("partsList")
+        for p in (parts if parts is not None else []):
+            if p.get("class") not in (None, "label", "annex"):
+                return p
+    return ddo
+
+
+def read_help(ddo):
+    """(description, tip strip) of a control's record, "" for none."""
+    def texts(obj):
+        items = obj.findall("description/strings/SL__arrayElement") if obj is not None else []
+        return [heap_string(i.text) for i in items[:2]] + [""] * (2 - len(items[:2]))
+    own, body = texts(ddo), texts(help_object(ddo))
+    return own[0] or body[0], own[1] or body[1]
+
+
+def set_help(ddo, description, tip, new_uid):
+    """Write a control's DESCRIPTION and TIP STRIP; None leaves one as it is, "" clears it.
+    They are ONE cLStrObj, `<description>`, before the record's typeDesc: its strings are the
+    description and, second, the tip strip. As LabVIEW 2026 saved them after a VI Server write
+    (2026-12-24, eight controls of the ATM's main VI and a probe): an absent description beside a
+    tip strip is [NULL], and with no tip strip the list has one string. A quote goes in RAW, as in
+    a label: written as `&#x22;`, as descriptions were until that day, LabVIEW showed those seven
+    characters. `new_uid` gives the uid of
+    an object that has to be made."""
+    old = read_help(ddo)
+    description = old[0] if description is None else description
+    tip = old[1] if tip is None else tip
+    obj = help_object(ddo)
+    if obj is not ddo:
+        for d in ddo.findall("description"):      # the holder's own would hide the body's
+            ddo.remove(d)
+    d = obj.find("description")
+    if d is None:
+        if not description and not tip:
+            return
+        d = ET.Element("description", {"class": "cLStrObj", "uid": str(new_uid())})
+        td = obj.find("typeDesc")
+        obj.insert(list(obj).index(td) if td is not None else len(obj), d)
+    for c in list(d):
+        d.remove(c)
+    texts = [description, tip] if tip else [description]
+    strings = ET.SubElement(d, "strings", {"elements": str(len(texts))})
+    for t in texts:
+        ET.SubElement(strings, "SL__arrayElement").text = (
+            '"%s"' % lv_text(t) if t else "[NULL]")
+
+
 def _pylabview_argv():
     """How to start pylabview. The bundle's own python.exe on readRSRC.py, exactly what
     pylabview.cmd runs - NOT through `cmd /c`: cmd.exe re-parses the command line, so a path

@@ -1579,6 +1579,10 @@ internal static class AixmlCheck
                     findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
                         $"Constant '{name}' carries caption=\"{caption}\": a diagram constant has no caption, and "
                         + "the composer ignores it. Remove it.", uid));
+                if ((string?)el.Attribute(FrontPanelState.TipStripAttribute) is { } constantTip)
+                    findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
+                        $"Constant '{name}' carries tipStrip=\"{constantTip}\": a diagram constant has no tip "
+                        + "strip, and the composer ignores it. Remove it.", uid));
                 if ((string?)el.Attribute(FrontPanelState.FormatAttribute) is { } constantFormat)
                     findings.Add(new Finding(Severity.Warning, "frontPanelStateOnConstant",
                         $"Constant '{name}' carries format=\"{constantFormat}\": the composer writes a display format "

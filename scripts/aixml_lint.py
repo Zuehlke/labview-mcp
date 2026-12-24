@@ -1934,6 +1934,11 @@ def check_front_panel_state(elements: list[_El]) -> list[Finding]:
                     "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
                     f'caption="{caption}" on a Constant: a diagram constant has no caption, and the '
                     "composer ignores it. Remove it."))
+            if e.el.get("tipStrip") is not None:
+                findings.append(Finding(
+                    "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,
+                    f'tipStrip="{e.el.get("tipStrip")}" on a Constant: a diagram constant has no tip strip, '
+                    "and the composer ignores it. Remove it."))
             if e.el.get("format") is not None:
                 findings.append(Finding(
                     "warning", "front-panel-state-on-constant", e.uid, e.label(), e.path,

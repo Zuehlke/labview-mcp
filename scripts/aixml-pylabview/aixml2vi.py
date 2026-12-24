@@ -4140,23 +4140,12 @@ class Composer:
             vals.set("elements", "0")
 
     # ---- elements ------------------------------------------------------------------------
-    def _set_description(self, ddo, text):
-        """A control's or indicator's description (its tip strip and Context Help text): a
-        cLStrObj on the ddo, before its typeDesc, the text quoted as pylabview writes it - read
-        off vi.lib's Trim Whitespace (string).vi. The parts carry an EMPTY one ([NULL]) from
-        their donors; the text replaces that."""
-        if not text:
-            return
-        text = unescape(text)
-        d = ddo.find("description")
-        if d is None:
-            d = ET.Element("description", {"class": "cLStrObj", "uid": str(self.alloc())})
-            td = ddo.find("typeDesc")
-            ddo.insert(list(ddo).index(td) if td is not None else len(ddo), d)
-        for c in list(d):
-            d.remove(c)
-        strings = ET.SubElement(d, "strings", {"elements": "1"})
-        ET.SubElement(strings, "SL__arrayElement").text = '"%s"' % lv_text(text).replace('"', "&#x22;")
+    def _set_description(self, ddo, text, tip=None):
+        """A control's or indicator's description (its Context Help text) and TIP STRIP, the text
+        of `description=` and `tipStrip=` (our extension, 2026-12-24): lvheap.set_help says where
+        they sit. The parts carry an EMPTY one ([NULL]) from their donors; the texts replace that."""
+        if text or tip:
+            lvheap.set_help(ddo, unescape(text or ""), unescape(tip or ""), self.alloc)
 
     def _set_default(self, fpdco, tree, value, name):
         """A control's DEFAULT VALUE: the fPDCO's last child <DefaultData>, the flattened data
@@ -4616,7 +4605,7 @@ class Composer:
         self._direction(fpdco, is_ind)
         self._direction(ddo, is_ind)
         self._set_default(fpdco, tree, el.get("value"), name)
-        self._set_description(ddo, el.get("description"))
+        self._set_description(ddo, el.get("description"), el.get("tipStrip"))
         con = el.get("conIdx")
         # A conIdx a terminal EARLIER in the document already took leaves this one OFF the pane:
         # lvpane_probe.xml gives `VI Path` and `terminals` both conIdx 1, NI's converter's build
@@ -7108,7 +7097,7 @@ class Composer:
                 '<ImageResID>-619</ImageResID></image><fgColor>01000000</fgColor><bgColor>01000000</bgColor>'
                 '<textRec class="textHair"><mode>82948</mode><text /><bgColor>01000000</bgColor></textRec>'
                 '</label>' % (self.alloc(), label_width(link)))
-            lab.find("textRec/text").text = '"%s"' % link.replace('"', "&#x22;")
+            lab.find("textRec/text").text = '"%s"' % link
             node.insert(list(node).index(node.find("termList")) + 1, lab)
 
     def _om_id_of(self, tree):
@@ -11353,7 +11342,7 @@ class Composer:
                 continue
             pt, pl, pb, pr = lvheap.parse_bounds(bb.text)
             if part.get("class") == "label":
-                part.find("textRec/text").text = '"%s"' % lv_text(name).replace('"', "&#x22;")
+                part.find("textRec/text").text = '"%s"' % lv_text(name)
                 bb.text = lvheap.fmt_bounds((pt, pl, pb, pl + max(12, 6 * len(name) + 4)))
                 continue
             # the frame parts keep their offset from the panel's own edges (the donor's 324 x 641)
@@ -11510,7 +11499,7 @@ class Composer:
             for x in list(parent):
                 parent.remove(x)
             for t in strs:
-                ET.SubElement(parent, "SL__arrayElement").text = "[NULL]" if t is None else '"%s"' % lv_text(t).replace('"', "&#x22;")
+                ET.SubElement(parent, "SL__arrayElement").text = "[NULL]" if t is None else '"%s"' % lv_text(t)
             parent.set("elements", str(len(strs)))
         ch = ddo.find("columnHeaders")
         if ch is not None:

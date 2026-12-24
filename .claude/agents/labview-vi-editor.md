@@ -559,6 +559,9 @@ description into the file with no LabVIEW (a pinned save version is kept), so th
 panel and the icon are left as they are, and it verifies from the file with the icon checked
 unchanged. A VI LabVIEW holds in memory is skipped (`viInMemory`). Text outside
 Windows-1252 is refused, because LabVIEW would store it as `?`. `docs/lvclass-creation.md` §10c.
+**So are a control's TIP STRIP and description**: the same call with
+`"controls":[{"control":"Enter","tipStrip":…,"description":…}]` in the entry (`Cluster.Element` for a
+field). Never write a VI Server helper for them.
 
 ```
 NEEDS CLARIFICATION

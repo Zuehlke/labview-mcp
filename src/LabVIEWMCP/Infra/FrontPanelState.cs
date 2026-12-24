@@ -37,6 +37,9 @@ internal static class FrontPanelState
     /// <summary>The caption's TEXT attribute; any non-empty text (an empty one is refused).</summary>
     internal const string CaptionAttribute = "caption";
 
+    /// <summary>The tip strip's TEXT attribute (lvheap.set_help, 2026-12-24): any text; empty is none.</summary>
+    internal const string TipStripAttribute = "tipStrip";
+
     /// <summary>The display format's TEXT attribute: a numeric format string such as %.2f.</summary>
     internal const string FormatAttribute = "format";
 

@@ -1039,7 +1039,8 @@ internal sealed class GraftTools
     /// helpers just edited. The project that was active is OPENED AGAIN afterwards (`projectReopened`):
     /// lvai_bind_control_references needs it active, and leaving it closed cost one lvai_open_file per
     /// graft in the fifth Web Browser acceptance, 2026-10-02.
-    /// User-event frames are not touched: they are not bound to a panel control.
+    /// User-event frames and the VI's own events (Panel Close?) are not touched: they are not bound
+    /// to a panel control, so the swap leaves their registration alone.
     /// The same pylabview pass clears Enable automatic error handling when
     /// <paramref name="clearAutomaticErrorHandling"/> is set - and then runs even with no frame: a
     /// supplied exam template carries the setting on, the graft kept it, and every grafted main VI
@@ -1077,6 +1078,8 @@ internal sealed class GraftTools
             ["framesRegistered"] = ok ? frames.Count : 0,
             ["frames"] = new JsonArray(frames.Select(f => (JsonNode)$"[{f.Index}] {f.Control}: {f.Trigger}").ToArray()),
             ["userEventFramesLeftAlone"] = reading.Frames.Count(f => f.UserEvent is not null),
+            ["viEventFramesLeftAlone"] = new JsonArray(reading.Frames.Where(f => f.OfVi)
+                .Select(f => (JsonNode)$"[{f.Index}] {f.Trigger}").ToArray()),
             ["automaticErrorHandlingCleared"] = clearAutomaticErrorHandling ? ok : null,
             ["projectClosed"] = true,
             ["projectReopened"] = reopened,

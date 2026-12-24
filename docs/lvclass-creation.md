@@ -1995,6 +1995,22 @@ Over raw stdio with the branch build the same day: one VI in 1.0 s (`verified`, 
 `docs/diagram-layout.md` that used this tool "to have LabVIEW load and save" a VI used the LabVIEW
 route - with the default now the file, such a check needs `route: "labview"`.
 
+**TIP STRIPS and control descriptions go through the same call** (2026-12-24). An entry may carry
+`controls`, beside or instead of `description`:
+
+```json
+[{"viPath":"C:\\p\\Main.vi","controls":[
+  {"control":"Enter","tipStrip":"Confirm your entry (E)","description":"Sends the text."},
+  {"control":"Left Buttons.Func Button","tipStrip":"First choice"}]}]
+```
+
+A key left out keeps that text, `""` clears it, and `Cluster.Element` reaches a field.
+`scripts/pylv-set-control-help.py` writes the front-panel heap (`docs/aixml-reference.md` "Tip
+strip" says where); a label that is missing or occurs twice writes nothing (`controlNotFound`,
+`controlAmbiguous`), and the texts are read back from the rebuilt file BEFORE it replaces the VI.
+Only the file route has it; `route: "labview"` refuses `controls`. Two builds had written their own
+VI Server helper for this (`docs/cold-build-sprinkler-pc-oo-4.md`).
+
 **A VI that never had a description has NO `STRG` block** (measured 2026-12-06). The cold ATM
 build (`docs/cold-build-atm-pc-cold-1.md` §3.3) set the description of the grafted CLD template
 (saved by LabVIEW 17) and the file route answered `writeFailed`, "NO STRG: the bundle has no

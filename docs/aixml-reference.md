@@ -489,7 +489,7 @@ consistency matters. Widely spaced values leave room to insert elements later.
 | Element | Purpose | Attributes |
 |---|---|---|
 | `VI` | root | `_name`, `description` |
-| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `format`, `look` (§9) and `ctl` |
+| `Control` | front-panel input | `_name`, `type`, `value`, `conIdx`, `connection`, `style`, `description`, `items`, `values`, `outputs`; our extensions `visible`, `disabled`, `caption`, `captionVisible`, `tipStrip`, `format`, `look` (§9) and `ctl` |
 | `Indicator` | front-panel output | same, but `inputs` instead of `outputs` |
 | `Constant` | diagram constant | `_name`, `type`, `value`, `outputs` |
 | `FixedConst` | fixed terminal (e.g. loop iteration) | `_name`, `outputs` |
@@ -520,6 +520,8 @@ Enumerated values observed:
 - `Control.caption` / `Indicator.caption`: a SHOWN caption with this text, the label hidden;
   with `captionVisible="false"` a hidden caption with its own text, the label as it is - text
   escaped like `description`, never empty; see "Caption" in §9
+- `Control.tipStrip` / `Indicator.tipStrip`: the tip strip, the text shown when the mouse rests on
+  the control - escaped like `description`; see "Tip strip" in §9
 - `Control.format` / `Indicator.format`: a numeric's display format string (`%.2f`, `%x`,
   `%.2p`, `%.1f VA`) - text escaped like `description`, a `<` as `&lt;`; see
   "Display format" in §9
@@ -3950,6 +3952,40 @@ hidden one, one beside `disabled="true"`, an indicator - is executable, VI Serve
 caption and visibility as written, LabVIEW's log has no insanity line for it, and the reader
 writes the attributes back. Fixtures: `tests\LabVIEWMCP.Tests\Fixtures\reader\caption`; reading
 helper `experiments\mech-action-measure\Read Captions.vi`. NI's schema has neither attribute.
+
+### Tip strip (measured 2026-12-24)
+
+```xml
+<Control _name="Enter" type="bool" tipStrip="Confirm your entry (E)" description="Sends the text." ... />
+```
+
+The tip strip is the SECOND string of the object that holds the control's description. As
+LabVIEW 2026 saved it after VI Server wrote `Tip Strip` and `Description`:
+
+| on the control | `<description class="cLStrObj">` |
+|---|---|
+| neither | one string, `[NULL]` |
+| description only | one string (a tip strip once written and emptied: two, the second `[NULL]`) |
+| tip strip only | two strings, the first `[NULL]` |
+| both | description, then tip strip |
+
+It sits before the record's `typeDesc`; for a TYPEDEF instance on the body inside the holder, for a
+cluster on the cluster's own record, and each field of a cluster has its own. `lvheap.set_help` and
+`read_help` are the one place that knows this; the composer, the reader and
+`scripts/pylv-set-control-help.py` use them. Text is Windows-1252; on a `Constant` the attribute is
+ignored (`frontPanelStateOnConstant`). A field of a cluster has no AIXML element, so neither its
+tip strip nor its description can be authored here.
+
+**A quote goes into the heap text RAW.** Until 2026-12-24 the composer wrote a quote in a control's
+description, in a listbox item and in two labels as `&#x22;`. pylabview decodes control characters
+only, so LabVIEW showed the seven characters - and our reader turned them back, so every round trip
+of our own looked right. Read through VI Server after the fix: `Ring "tip" 5 €`, a line break,
+`&` and `<x>` as written. The reader still takes an old file's `&#x22;` for a quote.
+
+An EXISTING VI takes both texts with `lvai_set_vi_descriptions` `controls`, fields included, in the
+file (`docs/lvclass-creation.md` §10c). Until 2026-12-24 the reader dropped a tip strip, so an
+export, edit and regeneration lost it. Fixture, saved by LabVIEW:
+`tests\LabVIEWMCP.Tests\Fixtures\reader\tip-strip`.
 
 ### Display format (measured 2026-12-01)
 

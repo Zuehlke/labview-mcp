@@ -1028,6 +1028,10 @@ supplied subVI panel exists, unless the user explicitly asks to keep that panel.
    A VI LabVIEW still holds is refused as `viInMemory`; close the project the graft left open
    first (`lvai_close_active_project` with `projectPath`), unless other agents are running - then
    report the text so the orchestrator writes it.
+   TIP STRIPS and control descriptions the task asks for: `tipStrip="…"` and `description="…"` on the
+   scaffold's Control/Indicator travel with the graft; for a supplied control the scaffold does not
+   hold, or a cluster's field, add `"controls":[{"control":"Enter","tipStrip":…,"description":…}]`
+   (`Cluster.Element` for a field) to that same call. Never write a VI Server helper for them.
 6. **Keep the supplied icon.** Phase 7 applies to the scaffold at most; the supplied VI gets a new
    icon only when the task asks for one.
 7. **Report the scaffold** as a by-product that can be deleted and dropped from the project.

@@ -642,6 +642,27 @@ cannot show: two events that are BOTH renamed and changed places.
 Repeated on a copy of the build (scaffold generated again against the library's members): the old build
 `ok: false` with ten mismatches, the new one `ok: true`, `eventSourcesRenamed` `Display` -> `Display Event`.
 
+### 6l. A scaffold with a `Panel Close?` frame was refused - fixed 2026-12-24
+
+An ATM cold build's scaffold handled the window's close box, and the graft answered that it could
+not read the selector ` Panel Close? `. `EventFrames` knew front-panel events with a control and
+user events only. `Panel Close?`, `Key Down?`, `Menu Selection (User)` and the other events of the
+VI or the application name NO control: deleting the pasted duplicates takes nothing from them, so
+there is nothing to register again. `EventFrames.Unsourced` lists them, held to the composer's own table by
+a test, and the graft names the frames in `viEventFramesLeftAlone`. A selector without a control
+that is not on the list is still refused.
+
+The graft also carries the scaffold's TIP STRIPS onto the supplied controls now, by the rule its
+`copyDescriptions` has for descriptions: a non-empty one replaces the supplied control's, an empty
+one leaves it. For a control the scaffold gives no text, write it afterwards with
+`lvai_set_vi_descriptions` `controls`.
+
+Repeated on a copy of the build (scaffold generated again against the library's members, three tip
+strips in it): graft `ok: true`, `viEventFramesLeftAlone` `[6] Panel Close?`, `wiringMatchesScaffold`
+true, `execState` 1 after the references were bound. VI Server read the three tip strips on the
+supplied controls. Started and logged in, then `WM_CLOSE` posted to the panel window: the window
+closed and the VI had ended.
+
 ### Still open
 
 - Placing and styling a new control to match the panel (`Position`, and `Move`/`duplicate` or
