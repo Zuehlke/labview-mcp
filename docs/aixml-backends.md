@@ -5079,6 +5079,7 @@ The reader's own export of an unedited NI example did not compose again until th
 - **A class in an uninitialized shift register.** The `srtype` trailer named the type and not the class; it has
   `classes="A.lvclass|B.lvclass"` now, one name per `ref{UDClassInst}` in the type.
 - **A class inside a strict VI reference** (`ref{LV.VI}{function{...}}`) was not named by the reader at all.
+- **A class in an uninitialized Feedback Node** is named the same way, in the `classes=` of its `srtype` trailer.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

@@ -93,4 +93,51 @@ public sealed class ComposerUninitializedTypeTests
             """);
         Assert.Equal(2, back.Split("names=\"Probe Object.lvclass\"").Length - 1);
     }
+
+    [Fact]
+    public async Task A_functional_global_on_a_feedback_node_keeps_its_type()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var back = await FirstExportAsync(tree, """
+            <VI _name="Probe.vi" description="Feedback probe.">
+              <Node _name="Feedback Node" uid="4205" uid_parent="root" inputs="initializer:,next value:4206.v" outputs="previous value:4205.v"/>
+              <Node _name="Increment" uid="4206" uid_parent="root" inputs="x:4205.v" outputs="x+1:4206.v"/>
+              <Indicator _name="calls" type="int32" value="0" uid="4202" uid_parent="root" inputs="value:4206.v"/>
+            </VI>
+            <?lvmcp srtype uid="4205" type="int32"?>
+            """);
+        Assert.Matches("lvmcp srtype uid=\"[0-9]+\" type=\"int32\"", back);
+    }
+
+    [Fact]
+    public async Task A_functional_global_of_objects_keeps_its_class()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        await ProbeClassAsync(tree);
+        var back = await FirstExportAsync(tree, """
+            <VI _name="Probe.vi" description="Object feedback probe.">
+              <Control _name="new" type="ref{UDClassInst}" value="" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Control _name="set" type="bool" value="false" uid="4202" uid_parent="root" outputs="value:4202.v"/>
+              <Node _name="Feedback Node" uid="4205" uid_parent="root" inputs="initializer:,next value:4217.v" outputs="previous value:4205.v"/>
+              <Structure _name="Case Structure" uid="4210" uid_parent="root" selectin="4202.v">
+                <Tunnel _id="In1" uid="4211" uid_parent="4210" inputs="value:4205.v"/>
+                <Tunnel _id="In2" uid="4212" uid_parent="4210" inputs="value:4201.v"/>
+                <CaseFrame selector="True" selectout="" uid="4213" uid_parent="4210">
+                  <Tunnel _id="In2" uid="4214" uid_parent="4213" outputs="value:4214.v"/>
+                  <Tunnel _id="Out1" uid="4215" uid_parent="4213" inputs="value:4214.v"/>
+                </CaseFrame>
+                <CaseFrame selector="False" selectout="" uid="4216" uid_parent="4210">
+                  <Tunnel _id="In1" uid="4218" uid_parent="4216" outputs="value:4218.v"/>
+                  <Tunnel _id="Out1" uid="4219" uid_parent="4216" inputs="value:4218.v"/>
+                </CaseFrame>
+                <Tunnel _id="Out1" uid="4217" uid_parent="4210" outputs="value:4217.v"/>
+              </Structure>
+            </VI>
+            <?lvmcp classes uid="4201" names="Probe Object.lvclass"?>
+            <?lvmcp srtype uid="4205" type="ref{UDClassInst}" classes="Probe Object.lvclass"?>
+            """);
+        Assert.Contains("type=\"ref{UDClassInst}\" classes=\"Probe Object.lvclass\"", back);
+    }
 }

@@ -8416,7 +8416,9 @@ class Composer:
             # an UNINITIALIZED node whose next value is computed FROM its previous value (the
             # functional-global pattern) cannot be typed from its wires - the cycle - so it takes
             # the shift register's `srtype` hint after </VI> (request of 2026-11-28, point 8)
+            _CLASS_CTX["names"] = getattr(self, "sr_classes", {}).get(el.get("uid"), [])
             tree = type_tree(self.sr_given[el.get("uid")])
+            _CLASS_CTX["names"] = []
         if tree is None:
             raise Unsupported("Feedback Node %s: its type is not known - wire its initializer, or for an "
                               "uninitialized one write <?lvmcp srtype uid=\"%s\" type=\"...\"?> after </VI>"
