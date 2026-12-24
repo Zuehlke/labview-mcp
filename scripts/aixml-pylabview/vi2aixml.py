@@ -3779,7 +3779,10 @@ class Reader:
             sel_tree = sel_tree.find("TypeDesc")
         st = (sel_tree.get("Type") if sel_tree is not None else "") or ""
         labels = [e.text or "" for e in sel_tree.findall("EnumLabel")] if sel_tree is not None else []
-        ranges = node.findall("SelectRangeArray32/SL__arrayElement")
+        # a 64-bit selector keeps its ranges in a list of its own, and an unsigned one stores the
+        # signed number of the value's bits (LabVIEW's own save, 2026-12-24)
+        ranges = node.findall("SelectRangeArray32/SL__arrayElement") or node.findall("SelectRangeArray64/SL__arrayElement")
+        wrap = {"NumUInt32": 1 << 32, "UnitUInt32": 1 << 32, "NumUInt64": 1 << 64}.get(st, 0)
         # an ERROR case has two encodings (error_case_survey.py over 73 VIs, no exception): on the
         # STATUS - ranges 0 and 1, "No Error" / "Error" - and on the CODE, marked by INT_MIN or
         # INT_MAX somewhere: "No Error" is INT_MIN..INT_MIN, "Error .." INT_MIN..INT_MAX open at
@@ -3809,7 +3812,7 @@ class Reader:
                     if labels:
                         # QUOTED, as NI's exporter writes an enum item (`"State 1"`, t97)
                         return '"%s"' % esc_case_text(labels[v]) if 0 <= v < len(labels) else str(v)
-                    return str(v)
+                    return str(v + wrap if v < 0 else v)
                 if stt == 0 and ett == 0:
                     txt = val(s)
                 elif stt != 3 and ett != 3 and e == s + 1:

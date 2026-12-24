@@ -1140,6 +1140,11 @@ spurious differences on every shift register.
   Property Node is such a wire** although it reads as a uint8 (Enabled, Disabled, Disabled and Grayed
   Out): a frame for `3` there is refused. Until 2026-12-24 it was written, and LabVIEW ABORTED on load
   ("Fatal insanities", fpsane.cpp 560).
+- NUMERIC frames are checked against the selector's type since 2026-12-24: a value outside it (300 on a
+  uint8), a value two frames claim and a second Default are refused by name. `6..4` is stored as 4..6 and
+  overlaps inside ONE frame are joined, as LabVIEW does. uint32 and the 64-bit types take their whole
+  range (a 64-bit selector stores it in `SelectRangeArray64`); before, a large value was written raw into
+  the 32-bit list. A case without Default that does not cover every value is composed and not reported.
 - `selectout` optionally exposes the selector value inside the frame; `""` when unused. The net is
   named after the frame's **own** `uid` — `selectout="400.value"` on `uid="400"`, and a node inside
   reads `400.value`. That is how the offending value reaches an error message in a `Default` frame.
