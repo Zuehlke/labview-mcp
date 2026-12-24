@@ -61,4 +61,32 @@ public sealed class ComposerLabVIEWObjectTests
             """);
         Assert.Contains("names=\"LabVIEW Object\"", back);
     }
+
+    [Fact]
+    public async Task The_root_class_is_composed_as_a_constant_and_flagged_as_the_root()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="LabVIEW Object.">
+              <Constant _name="Task" type="ref{UDClassInst}" value="" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Indicator _name="out" type="ref{UDClassInst}" value="" uid="4202" uid_parent="root" inputs="value:4201.v"/>
+            </VI>
+            <?lvmcp classes uid="4201" names="LabVIEW Object"?>
+            <?lvmcp classes uid="4202" names="LabVIEW Object"?>
+            """);
+        // Without the bit LabVIEW loads the VI broken, though it composes and reads back the same.
+        var bundle = PyLabview.Locate();
+        Assert.NotNull(bundle);
+        var dir = Directory.CreateDirectory(tree.PathOf("x")).FullName;
+        var extract = await PyLabview.RunAsync(bundle!, bundle!.ReadRsrcPy,
+            ["-x", "-i", tree.PathOf("again.vi"), "-m", Path.Combine(dir, "again.xml")], 120, default);
+        Assert.True(extract.ExitCode == 0, extract.StdErr);
+        foreach (var heap in new[] { "*_FPHb.xml", "*_BDHb.xml" })
+        {
+            var obj = XElement.Load(Directory.GetFiles(dir, heap).Single()).DescendantsAndSelf()
+                .Single(e => e.Attribute("class")?.Value == "udClassDDO");
+            Assert.NotEqual(0, int.Parse(obj.Element("objFlags")!.Value) & 0x200000);
+        }
+    }
 }

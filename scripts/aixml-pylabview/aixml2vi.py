@@ -1472,6 +1472,19 @@ def _xctl_apply(el):
     return el
 
 
+# the objFlags bit of a udClassDDO holding the root class LabVIEW Object, on the panel (0x202000 in NI's
+# Turn.vi) and in a constant (0x200000, Work Dispatcher.vi): without it the VI loads BROKEN (2026-12-24)
+ROOT_CLASS_FLAG = 0x200000
+
+
+def set_flag(obj, bit):
+    f = obj.find("objFlags")
+    if f is None:
+        f = ET.Element("objFlags")
+        obj.insert(0, f)
+    f.text = str(int(f.text or 0) | bit)
+
+
 def class_ref_type(qual):
     """A class refnum as VCTP writes it - NI's Light Color Read.vi: Refnum UDClassInst,
     Field0 0x0000, MultiItem 1, one Item per step of the qualified name. The root class LabVIEW
@@ -5336,6 +5349,9 @@ class Composer:
             # udClassDDO objects, DDPI naming the control (NI's Light Color Read.vi)
             self.class_fp = getattr(self, "class_fp", [])
             self.class_fp.append((fpdco, list(_CLASS_CTX["names"])))
+            for obj, qual in zip([e for e in fpdco.iter() if e.get("class") == "udClassDDO"], _CLASS_CTX["names"]):
+                if qual == "LabVIEW Object":
+                    set_flag(obj, ROOT_CLASS_FLAG)
         if any(_XCTL_CTX["items"]):
             # a control holding XControl-typed refnums gets VIXC and HXCI in write_xctl_links
             self.xctl_fp = getattr(self, "xctl_fp", [])
@@ -5635,6 +5651,11 @@ class Composer:
             known = next((self._class_prop_type(e) for e in self._elements
                           if e.tag == "Node" and unescape(e.get("_name") or "") == "Property Node"
                           and self._class_prop_type(e) and dict(pairs(e.get("inputs"))).get("reference") in reach), None)
+        root = known == "LabVIEW Object"
+        if root:
+            # the ROOT CLASS is built in: no .lvclass to find, no link record, and its constant's value is
+            # an empty object (a queue of LabVIEW Object, NI's Work Dispatcher example, 2026-12-24)
+            cls_tree, res = class_ref_type(known), {"owner": "LabVIEW Object", "lib_ref": None}
         if (cls_tree is None or not res or not res.get("owner")) and known:
             # the class the READER named after </VI> (`<?lvmcp classes?>`): a constant wired into
             # a Bundle, a cluster or a To More Specific Class, as MGI's Init.vi wires its
@@ -5662,6 +5683,10 @@ class Composer:
                         if t is not None and t.get("RefType") == "UDClassInst":
                             cls_tree, res = t, r
                             break
+        if (cls_tree is None or not res or not res.get("owner")) and known:
+            raise Unsupported("Constant %r %s: its class %s was not found near the VI or in the installation - pass "
+                              "the tool projectPath, or name it with class=\"<path to the .lvclass>\""
+                              % (name, el.get("uid"), known))
         if cls_tree is None or not res or not res.get("owner"):
             raise Unsupported("Constant %r %s: a class constant (ref{UDClassInst}) must feed a "
                               "class terminal of a Call, which names its class - directly or through a "
@@ -5696,7 +5721,9 @@ class Composer:
         names = b"".join(bytes([len(lvheap.value_bytes(q))]) + lvheap.value_bytes(q) for q in qual) + b"\x00"
         value = (1).to_bytes(4, "big") + bytes([len(names)]) + names
         value += b"\x00" * (-len(value) % 4) + b"\x00" * 8
-        dco.find("ConstValue").text = value.hex().upper()
+        dco.find("ConstValue").text = "0000000000" if root else value.hex().upper()
+        if root:
+            set_flag(ddo, ROOT_CLASS_FLAG)
         diag = self.diag_of(el)
         diag.z.insert(0, ET.Element("SL__arrayElement", {"uid": term.get("uid")}))
         diag.srn_terms.append(term)
@@ -5705,6 +5732,9 @@ class Composer:
         self.tidy_consts.append((ddo, None, label_shown(el)))
         for net in nets:
             self.net_type[net] = lvheap.strip_label(cls_tree)
+        if root:
+            self.report.append("Constant %r <- %s (class %s)" % (name, src, known))
+            return
         c = self.class_consts.setdefault(res["owner"], {"qual": qual, "lib_ref": res["lib_ref"], "uids": []})
         c["uids"].append(int(ddo.get("uid")))
         c.setdefault("dd", []).append(int(ddo.get("uid")))

@@ -5236,6 +5236,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **`LabVIEW Object` on a front panel.** The root class is built in: it has no `.lvclass`, LabVIEW writes no link
   record for it, and its type has `MultiItem="0"` (read off NI's `Rotating Tool.lvclass:Turn.vi`). The composer
   looked for a class file.
+- **`LabVIEW Object` as a constant** (a queue of objects) was refused. It has no `.lvclass` and no link record; its
+  value is five zero bytes. Its object also needs `objFlags` bit `0x200000`, on the panel as well: the front-panel
+  case composed since the entry above, but LabVIEW loaded that VI BROKEN until the bit was set. Constant, control
+  and indicator run now. A class that IS named but not found near the VI is now reported as that.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
