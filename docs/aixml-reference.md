@@ -2910,6 +2910,11 @@ uninitialized feedback node in a loop of three iterations (its previous value pl
 called twice in a row, the second call fed by the first: 3, then 6 - it keeps its value between
 calls. Without the hint the composer refuses by name and says to write it.
 
+Since 2026-12-24 a hinted Feedback Node waits for nothing: until then one whose previous value
+entered a Case Structure that computed its next value - the usual functional global - was refused
+as `case tunnel In1: no typed wire reaches it`, depending on the order of the elements. The reader
+writes the hint for a Feedback Node too (it did for shift registers only).
+
 ### Timestamp literals (pylabview, 2026-11-29)
 
 A `timestamp` Control, Constant, Indicator default or cluster element takes a VALUE - OUR

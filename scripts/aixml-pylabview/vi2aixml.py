@@ -5061,6 +5061,13 @@ class Reader:
             nm = {"initFeedback": "initializer", "leftFeedback": "previous value"}.get(d.get("class") if d is not None else "")
             if nm:
                 self.term_owner[t.get("uid")] = (el, nm, nm == "initializer")
+            if nm == "previous value":
+                # its TYPE, as a shift register's: with nothing on its initializer the composer cannot
+                # type a functional global's ring - an exported one was refused (2026-12-24)
+                st = aixml_type(self.tid_tree(t))
+                if st:
+                    self.sr_types = getattr(self, "sr_types", [])
+                    self.sr_types.append((el, st))
         su = node.find("SlaveFBInputNode")
         slave = self.slaves.get(su.get("uid")) if su is not None else None
         if slave is not None:
@@ -5564,8 +5571,10 @@ def main(argv):
                 ' strings="%s"' % html.escape(json.dumps(strs), quote=True)
                 if strs and (strs[1] or strs[2]) else "")
     for el, st in getattr(reader, "sr_types", []):
-        # a shift register's type, used by the composer only where nothing initializes it
-        if el.get("uid") and not any(n for _, n in aixml2vi.pairs(next(iter(el.findall("Left")), el).get("inputs"))):
+        # a shift register's or Feedback Node's type, used only where nothing initializes it
+        init = [(k, n) for k, n in aixml2vi.pairs(next(iter(el.findall("Left")), el).get("inputs"))
+                if el.tag == "ShiftReg" or k == "initializer"]
+        if el.get("uid") and not any(n for _, n in init):
             text += '\n<?lvmcp srtype uid="%s" type="%s"?>' % (el.get("uid"), html.escape(st, quote=True))
     for uid, net in sorted(getattr(reader, "dyn_nets", {}).items()):
         # the net wired into an Event Structure's dynamic event terminal, which NI's export leaves

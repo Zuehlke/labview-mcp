@@ -17217,6 +17217,11 @@ class Composer:
                 # own output (a control, a constant, a call) - the rest stay refused
                 ins = pairs(e.get("inputs"))
                 init = [(k, n) for k, n in ins if k == "initializer"]
+                if not any(n for _, n in init) and e.get("uid") in getattr(self, "sr_given", {}):
+                    # typed by its `srtype` hint: it waits for nothing. Waiting for the next value it
+                    # left a case tunnel between the two "no typed wire reaches it" - a functional
+                    # global built from a Feedback Node and a case was refused (2026-12-24)
+                    return []
                 return init if any(n for _, n in init) else [(k, n) for k, n in ins if k == "next value"]
             if e.tag == "Node" and unescape(e.get("_name") or "") == "Event Data Node":
                 # a USER EVENT's data cluster is read off the registration wired into the
