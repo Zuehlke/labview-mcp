@@ -83,4 +83,18 @@ public sealed class ComposerConstantDetailTests
         Assert.Equal("3*A", vi.Descendants("Node").Single().Attribute("text")!.Value);
         Assert.Equal("array{double}", vi.Element("Indicator")!.Attribute("type")!.Value);
     }
+
+    [Fact]
+    public async Task A_picture_constant_keeps_its_bytes()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="Picture constant.">
+              <Constant _name="p" type="picture" value="\00(\00\01AB" uid="4201" uid_parent="root" outputs="value:4201.v"/>
+              <Indicator _name="out" type="picture" value="" uid="4202" uid_parent="root" inputs="value:4201.v"/>
+            </VI>
+            """);
+        Assert.Equal(@"\00(\00\01AB", vi.Element("Constant")!.Attribute("value")!.Value);
+    }
 }

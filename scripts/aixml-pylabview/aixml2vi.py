@@ -3784,7 +3784,9 @@ def _const_value(tree, value):
         # an EMPTY variant, the only one NI's exports write (value=""): flattened with the
         # version stamp of the LabVIEW that wrote it, read off probes/pclean.xml's constant
         return "2600800000000001000400000001000000000000"
-    if t in ("String", "Tag"):
+    if t in ("String", "Tag", "Picture"):
+        # a PICTURE is length-prefixed bytes as well, as the reader decodes it (Create New Palette.vi's
+        # icons, 2026-12-24)
         # a Tag constant (a DAQmx terminal name ...) is flattened like a string: measured
         # 0000000C 4F6E626F617264436C6F636B for "OnboardClock"
         b = lvheap.value_bytes(_text(value))
