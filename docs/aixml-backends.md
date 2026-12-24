@@ -1974,8 +1974,10 @@ Measured over every cached NI export holding a comment, 658 VIs:
 | free comments missed | 4, inside constructs the reader does not read |
 
 Free comments survive a compose: reader -> composer -> reader kept 1/1, 1/1, 2/2 and 9/9 on four
-examples. Anchored ones do NOT - the composer reports and skips `comment=` on a node ("comments are
-not composed yet"), so they are read and not yet written back.
+examples. Anchored ones survive since 2026-12-24: the composer writes the label, the `attachment` with
+its `attachedObject` and the arrow (a PICC line). Until then it reported and skipped `comment=`, so
+every edit lost them. The text of a comment on a tunnel or shift register, which is no object of the
+diagram, becomes a free comment, and so does a SECOND comment anchored to one object.
 
 ## The run route's panel read is cached, and a VI can be held (2026-10-16)
 

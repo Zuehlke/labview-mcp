@@ -2403,9 +2403,10 @@ class Reader:
             a = o.find("attachment")
             att = self.attachments.get(a.get("uid")) if a is not None else None
             owner = att.find("attachedObject") if att is not None else None
-            if owner is not None and owner.get("uid"):
-                self.anchored.setdefault(owner.get("uid"), text)
+            if owner is not None and owner.get("uid") and owner.get("uid") not in self.anchored:
+                self.anchored[owner.get("uid")] = text
                 continue
+            # (a SECOND comment anchored to one object has no attribute left: kept as a free one)
             container.append(ET.Element("FreeLabel", {"comment": escape_description(text),
                                                       "uid": o.get("uid"), "uid_parent": parent_uid}))
 

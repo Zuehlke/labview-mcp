@@ -6727,11 +6727,6 @@ class Composer:
     del _n
 
     def check_attrs(self, el, extra=()):
-        if el.get("comment"):
-            # a comment NI attaches to a node is documentation, like a FreeLabel: reported, not
-            # composed - refused, it stopped eight of NI's VIs at their first such node
-            self.report.append("skipped comment on %s %s (comments are not composed yet)"
-                               % (unescape(el.get("_name") or el.tag), el.get("uid")))
         unknown = [a for a in el.attrib if a not in self.NODE_ATTRS and a not in extra and a != "comment"]
         if unknown:
             raise Unsupported("Node %r: mode %s is not composable yet" % (
@@ -17893,6 +17888,71 @@ class Composer:
         ET.SubElement(rec, "bgColor").text = self.LABEL_COLOUR
         diag.z.insert(0, lab)                   # z-order runs newest first
         diag.placed.append((lab, el))
+        return lab
+
+    def add_anchored_comments(self):
+        """`comment=` on an element: a comment ANCHORED to it, as LabVIEW writes one - the free label
+        points at an `attachment` in the diagram's zPlaneList, and that names the object in
+        `attachedObject`. Skipped until 2026-12-24, so every edit of an existing VI lost these texts
+        (NI's Optimizing with Buffers.vi: five). An element with no object of its own in the diagram
+        (a tunnel, a shift register) keeps the text as a free label."""
+        obj_of = {}
+        for diag in self.diagrams.values():
+            for obj, el in diag.placed:
+                obj_of.setdefault(id(el), (obj, diag))
+        self.arrows = []
+        for el in list(self.doc.iter()):
+            if not isinstance(el.tag, str) or el.tag in ("VI", "FreeLabel") or not el.get("comment"):
+                continue
+            obj, diag = obj_of.get(id(el), (None, None))
+            home = el
+            while diag is None:     # the diagram the element sits in, else the nearest around it
+                diag = self.diagrams.get(home.get("uid_parent") or "root")
+                home = next((e for e in self.doc.iter() if e.get("uid") == home.get("uid_parent")), None)
+                if diag is None and home is None:
+                    diag = self.diagrams["root"]
+            parent = next(u for u, d in self.diagrams.items() if d is diag)
+            lab = self.add_label(ET.Element("FreeLabel", {"comment": el.get("comment"), "uid_parent": parent}))
+            if lab is None or obj is None or not obj.get("uid"):
+                continue
+            att = ET.Element("SL__arrayElement", {"class": "attachment", "uid": str(self.alloc())})
+            ET.SubElement(att, "objFlags").text = "3089"
+            ET.SubElement(att, "howGrow").text = "240"
+            ET.SubElement(att, "bounds").text = lvheap.fmt_bounds((0, 0, 1, 1))
+            img = ET.SubElement(att, "image", {"class": "Image"})
+            ET.SubElement(img, "ImageResID").text = "-770"
+            pic = ET.SubElement(img, "ImageInternalsResID")
+            ET.SubElement(att, "bgColor").text = "0000000C"
+            ET.SubElement(att, "attachedObject", {"uid": obj.get("uid")})
+            ET.SubElement(lab, "attachment", {"uid": att.get("uid")})
+            diag.z.insert(0, att)
+            self.arrows.append((lab, att, pic, obj))
+
+    def draw_comment_arrows(self):
+        """The arrow of each anchored comment, once both ends have their place: a PICC line in DIAGRAM
+        coordinates from the label's edge to the object's, the attachment's bounds around it relative
+        to the label (measured on NI's Optimizing with Buffers.vi)."""
+        for lab, att, pic, obj in getattr(self, "arrows", []):
+            t, l, b, r = lvheap.parse_bounds(lab.find("bounds").text)
+            box = obj.find("bounds") if obj.find("bounds") is not None else obj.find("dco/termBounds")
+            ot, ol, ob, o_r = lvheap.parse_bounds(box.text) if box is not None else (t, l, b, r)
+
+            def nearest(a0, a1, b0, b1):
+                """Coordinates on [a0, a1] and [b0, b1] facing each other: the gap, or one shared value."""
+                if a1 <= b0:
+                    return a1, b0
+                if b1 <= a0:
+                    return a0, b1
+                mid = (max(a0, b0) + min(a1, b1)) // 2
+                return mid, mid
+            y0, y1 = nearest(t, b, ot, ob)
+            x0, x1 = nearest(l, r, ol, o_r)
+            self.piccs = getattr(self, "piccs", None) or {}
+            n = max([1] + list(self.piccs)) + 1
+            self.piccs[n] = "00920902" + struct.pack(">4h", y0, x0, y1, x1).hex()
+            pic.text = str(n)
+            att.find("bounds").text = lvheap.fmt_bounds((min(y0, y1) - t - 1, min(x0, x1) - l - 1,
+                                                         max(y0, y1) - t + 1, max(x0, x1) - l + 1))
 
     def use_default_pane(self, pattern):
         """The pattern a NEW VI gets: the DefaultConPane of the LabVIEW in use, else LabVIEW's own
@@ -18480,6 +18540,7 @@ class Composer:
         self.check_wiring(elements)
         for el in labels:
             self.add_label(el)
+        self.add_anchored_comments()
         self.tidy_constants()
         self.layout(nets)
         self.place_case_labels()
@@ -18491,6 +18552,7 @@ class Composer:
             t1, l1 = lvheap.parse_bounds(hidden.find("bounds").text)[:2]
             for t in hidden.find("termList"):
                 _shift_bounds(t.find("dco/termBounds"), t1 - t0, l1 - l0)
+        self.draw_comment_arrows()
         self.set_array_anchors()
         self._place_map_documents()
         if os.environ.get("AIXML2VI_GENERIC_WIRES") != "1":
