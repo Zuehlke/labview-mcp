@@ -1574,6 +1574,7 @@ class Reader:
                 self.prim_name.setdefault(row[0], aixml2vi.unescape(html.unescape(row[1])))
         self.out = ET.Element("VI")
         self.term_owner = _Owners()    # heap term uid -> (aixml element, terminal name, is_sink)
+        self.soft_inputs = set()       # the SOFT_SINK terminals that are inputs by their DCO
         self.notes = []
         # the libraries the VI itself belongs to (LIBN), outermost first: a link record saved
         # RELATIVE to them (LinkSaveFlag 2) names its target without them
@@ -2112,6 +2113,11 @@ class Reader:
         for d in self.diags:
             self.wire(d)
         self._name_sourceless()
+        for tu in self.soft_inputs:
+            # no wire decided it, so the DCO does: a DQMH module's Destroy User Event had its unwired
+            # `error in` among the outputs (2026-12-24)
+            if not self.term_net.get(tu) and self.term_owner.get(tu) not in (None, IGNORED):
+                self.term_owner[tu] = self.term_owner[tu][:2] + (True,)
         if getattr(self, "event_timeouts", None):
             wired = {t.get("uid") for d in self.diags for sig in (d.find("signalList") if d.find("signalList") is not None else [])
                      for t in sig.find("termList")}
@@ -2562,6 +2568,8 @@ class Reader:
             if int(term.findtext("objFlags") or 0) & SOFT_SINK:
                 self.soft_sinks = getattr(self, "soft_sinks", set())
                 self.soft_sinks.add(term.get("uid"))
+                if not self._is_out(term):
+                    self.soft_inputs.add(term.get("uid"))
         return el
 
     def pythonnode(self, node, parent_uid):
@@ -4429,6 +4437,8 @@ class Reader:
             if int(t.findtext("objFlags") or 0) & SOFT_SINK:
                 self.soft_sinks = getattr(self, "soft_sinks", set())
                 self.soft_sinks.add(t.get("uid"))
+                if tsink:
+                    self.soft_inputs.add(t.get("uid"))
         if cls == "cpdArith":
             # the operation is objFlags 0x70000 only - 0x80000 is set beside it (0x90000 is a
             # Multiply), exactly the mask the composer writes
