@@ -15926,7 +15926,7 @@ class Composer:
         Left takes the initializer OUTSIDE and supplies the previous value INSIDE; Right
         collects the next value INSIDE and delivers the final one OUTSIDE. An UNINITIALIZED
         register (the functional-global pattern) is composed too: typed by an `srtype` hint
-        after </VI>, or - a single one - by the net wired into its Right side. A field report of
+        after </VI>, or by the net wired into its Right side. A field report of
         2026-11-28 still read this docstring's old "only an initialized register" as the rule."""
         left = next((c for c in el if isinstance(c.tag, str) and c.tag == "Left"), None)
         right = next((c for c in el if isinstance(c.tag, str) and c.tag == "Right"), None)
@@ -15942,17 +15942,18 @@ class Composer:
             # an UNINITIALIZED register, typed by the reader after </VI> (`srtype`) - it keeps
             # its value between calls, as the 2D Math Plots' facades keep their state
             tree = type_tree(given)
-        elif (not init or init[0] is None) and stack == 1 and right is not None and \
+        elif (not init or all(n is None for n in init)) and right is not None and \
                 any(n in self.net_type for _, n in pairs(right.get("inputs")) if n):
             # an UNINITIALIZED register with no hint - NI's export writes none - takes the type of
             # the value it is GIVEN each iteration, as a Feedback Node with no initializer takes
             # its next value's (the scheduler waits for that net); measured on niRFSA's
-            # Synchronization examples, which keep a property read in one (2026-10-30)
+            # Synchronization examples, which keep a property read in one (2026-10-30). A STACKED one
+            # too: every element holds that type, and it was refused until 2026-12-24
             tree = unlabel(next(self.net_type[n] for _, n in pairs(right.get("inputs")) if n in self.net_type))
         elif not init or init[0] is None or init[0] not in self.net_type:
             raise Unsupported("ShiftReg %s: an uninitialized register needs a type - wire the value it "
-                              "is given each iteration into its Right side (one register), or write "
-                              "<?lvmcp srtype uid=\"%s\" type=\"...\"?> after </VI> (a stacked one)"
+                              "is given each iteration into its Right side, or write "
+                              "<?lvmcp srtype uid=\"%s\" type=\"...\"?> after </VI>"
                               % (el.get("uid"), el.get("uid")))
         else:
             tree = self.net_type[init[0]]
