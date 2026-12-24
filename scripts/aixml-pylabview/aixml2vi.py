@@ -3540,7 +3540,9 @@ def _complex(value):
     split point (`1e-05+2i` was refused until 2026-11-08), and `nannani` - what the reader wrote
     for a NaN imaginary part until then - is read as NaN + NaN i."""
     v = unescape(value or "0").replace(" ", "").lower()
-    m = (re.fullmatch(r"([+-]?%s)(?:([+-]?%s)i)?" % (_REAL, _REAL), v)
+    # the imaginary part of a sum carries its SIGN: with it optional, `10i` was read as 1 + 0i and
+    # `2.5i` as 2 + 0.5i (2026-12-24)
+    m = (re.fullmatch(r"([+-]?%s)(?:([+-]%s|nan)i)?" % (_REAL, _REAL), v)
          or re.fullmatch(r"()([+-]?%s)i" % _REAL, v))
     if not m:
         raise Unsupported("complex literal %r is not readable" % value)
