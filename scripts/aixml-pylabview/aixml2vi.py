@@ -8608,6 +8608,10 @@ class Composer:
                     f = copy.deepcopy(unlabel(wired_type(net, "an element")))
                     if tname != "element":
                         set_label(f, tname)
+                    elif typedef_inner(f) is not None:
+                        # a typedef keeps the name of the terminal it comes from on the type INSIDE:
+                        # an output `n` of a subVI made the field `n`, refused (2026-12-24)
+                        typedef_inner(f).attrib.pop("Label", None)
                     ctype.append(f)
                 cref.find("objFlags").text = str(0x20040)
             elif not cin or cin[0] is None:

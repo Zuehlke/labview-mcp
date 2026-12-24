@@ -5349,6 +5349,10 @@ Each document below was refused, or its wire carried a wrong type; composed with
 
 - **`Build Set`** had no part and the reader did not read it (`Class0189`). Its template comes from `vi.lib\Array\Remove
   Duplicates From 1D Array.vim` and grows like Build Map. Run in LabVIEW with one to five elements of nine types.
+## Bundle of a typedef from a subVI (2026-12-24)
+
+- **A `Bundle` without a cluster, fed by a subVI output that is a typedef**, was refused as `no field 'element'`: the type
+  inside the typedef kept the terminal's name, and it was taken for the field's. The element is unnamed now.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
