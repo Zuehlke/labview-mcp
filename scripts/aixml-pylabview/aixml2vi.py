@@ -2198,8 +2198,11 @@ def signal_kind(tree):
     return 0x100 | code if code else 266
 
 
-NUM_RANK = ["NumUInt8", "NumInt8", "NumUInt16", "NumInt16", "NumUInt32", "NumInt32",
-            "NumUInt64", "NumInt64", "NumFloat32", "NumFloat64", "NumFloatExt",
+# At EQUAL WIDTH the unsigned type wins: LabVIEW coerces int32 + uint32 to uint32. Measured over
+# all 100 pairs of ten representations (experiments/semantic-oracle/coercion.py, 2026-12-24); this
+# list had the signed one winning until then.
+NUM_RANK = ["NumInt8", "NumUInt8", "NumInt16", "NumUInt16", "NumInt32", "NumUInt32",
+            "NumInt64", "NumUInt64", "NumFloat32", "NumFloat64", "NumFloatExt",
             "NumComplex64", "NumComplex128", "NumComplexExt"]
 
 
@@ -2276,7 +2279,12 @@ def coercion_dot(term):
 
 def numeric_join(types):
     """The type LabVIEW coerces mixed numeric inputs to: the widest representation wins.
+    Arrays of numbers, alone or beside a scalar, join element by element (elementwise_type).
     Non-numeric groups are returned as the first member - they are not coerced."""
+    if any(t.get("Type") in ("Array", "SubArray") for t in types):
+        joined = elementwise_type(types)
+        if joined is not None:
+            return joined
     ranked = [t for t in types if t.get("Type") in NUM_RANK]
     if len(ranked) != len(types):
         return types[0]
@@ -2347,6 +2355,100 @@ def adapt_operands(types, arithmetic):
     if not arithmetic and len({operand_sig(t) for t in types}) == 1:
         win = max(range(len(types)), key=lambda i: (is_td[i], i))
         return win, unlabel(types[win])
+
+
+def elementwise_type(types):
+    """What an ELEMENTWISE primitive makes of these inputs: the array shape of whichever of them is
+    an array, around their joined scalar type. None where the inputs do not say: two array shapes, a cluster, a refnum,
+    scalars that do not join."""
+    shape, leaves = None, []
+    for t in types:
+        t = _as_array(typedef_inner(t))
+        if t.get("Type") == "Array":
+            dims = len(t.findall("Dimension"))
+            if shape is not None and dims != len(shape.findall("Dimension")):
+                return None
+            shape, t = t, typedef_inner(elem_of(t))
+        if t.get("Type") in ("Array", "Cluster", "Refnum", "LVVariant", "Void", None):
+            return None
+        leaves.append(t)
+    if not leaves:
+        return None
+    kinds = {t.get("Type") for t in leaves}
+    if not (kinds <= set(NUM_RANK) or kinds == {"Boolean"}):
+        return None
+    leaf = unlabel(numeric_join(leaves))
+    return leaf if shape is None else array_type(leaf, len(shape.findall("Dimension")))
+
+
+def array_type(element, dims=1):
+    a = ET.Element("TypeDesc", {"Type": "Array", "Format": "inline"})
+    for _ in range(dims):
+        ET.SubElement(a, "Dimension", {"Flags": "0x00FF", "FixedSize": "0xFFFFFF"})
+    a.append(unlabel(element))
+    return a
+
+
+# Primitives whose result type follows from the WIRED inputs alone, so no donor has a say in it.
+SAME_AS_INPUTS = {"Add", "Subtract", "Multiply", "Increment", "Decrement", "Negate", "Absolute Value",
+                  "Square", "Quotient & Remainder", "Max & Min", "And", "Or", "Exclusive Or", "Not"}
+FLOAT_OF_INPUTS = {"Divide", "Reciprocal", "Square Root", "Sine", "Cosine", "Exponential",
+                   "Natural Logarithm", "Logarithm Base 10"}    # integers answer a double
+SAME_ARRAY = {"Split 1D Array", "Interleave 1D Arrays", "Rotate 1D Array", "Sort 1D Array", "Reverse 1D Array"}
+ARRAY_ELEMENT = {"Add Array Elements", "Multiply Array Elements"}
+
+
+def result_type(name, types, terminal=None):
+    """The type of a primitive's result, or None where it is not one of the above or its inputs do
+    not settle it. The donor a primitive was cut from wired other types, and what the adaptation
+    left of them reached the wire: Divide of two int32 answered an int32, Interleave 1D Arrays of
+    strings an array of doubles. LabVIEW re-derives the wire on load, so the VI still ran - but the
+    tunnel, Index Array or case the composer built NEXT was typed from it or refused (2026-12-24)."""
+    if not types:
+        return None
+    if name in SAME_AS_INPUTS:
+        if len(types) == 1:
+            return unlabel(types[0])     # the one operand's own type, a TYPEDEF kept
+        return elementwise_type(types)
+    if name in FLOAT_OF_INPUTS:
+        t = elementwise_type(types)
+        if t is None:
+            return None
+        leaf = elem_of(t) if t.get("Type") == "Array" else t
+        if leaf.get("Type") in INT_RANGE:
+            leaf = type_tree("double")
+        return array_type(leaf, len(t.findall("Dimension"))) if t.get("Type") == "Array" else unlabel(leaf)
+    if name in Composer.CONVERT_TO:
+        t = elementwise_type(types)
+        if t is None or (elem_of(t) if t.get("Type") == "Array" else t).get("Type") not in NUM_RANK:
+            return None
+        t = copy.deepcopy(t)
+        (elem_of(t) if t.get("Type") == "Array" else t).set("Type", Composer.CONVERT_TO[name])
+        return t
+    if name == "Array Max & Min":
+        a = _as_array(typedef_inner(types[0]))
+        if a.get("Type") != "Array" or terminal is None:
+            return None
+        if "index" not in terminal:
+            return unlabel(elem_of(a))
+        return type_tree("int32" if len(a.findall("Dimension")) == 1 else "array{int32}")
+    if name == "Reshape Array":
+        # one dimension per `dimension size` wired beside the array
+        a = _as_array(typedef_inner(types[0]))
+        return array_type(elem_of(a), len(types) - 1) if a.get("Type") == "Array" and len(types) > 1 else None
+    if name == "Index & Bundle Cluster Array":
+        arrays = [_as_array(typedef_inner(t)) for t in types]
+        if any(a.get("Type") != "Array" or len(a.findall("Dimension")) != 1 for a in arrays):
+            return None
+        cluster = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline"})
+        for a in arrays:
+            cluster.append(unlabel(elem_of(a)))
+        return array_type(cluster)
+    if name in SAME_ARRAY or name in ARRAY_ELEMENT:
+        a = _as_array(typedef_inner(types[0]))
+        if a.get("Type") != "Array":
+            return None
+        return unlabel(elem_of(a)) if name in ARRAY_ELEMENT else unlabel(a)
     return None
 
 
@@ -6536,6 +6638,20 @@ class Composer:
                 for j, t in enumerate(terms):
                     if j not in wired_in and int(t.find("dco").findtext("objFlags") or 0) & 1:
                         new_types[j] = r
+        # the ARRAY comes first for the array primitives: Split 1D Array has an index beside it
+        first = sorted(wired_in, key=lambda i: typedef_inner(new_types[i]).get("Type") not in ("Array", "SubArray"))
+        in_types = [self.net_type[wired_in[i]] for i in first]
+        if adapted_dots is not None:
+            # an enum or a typedef among the operands: adapt_operands has answered, and only an
+            # integer it left on a Divide is still to become the double
+            in_types = [to] if name in FLOAT_OF_INPUTS and typedef_inner(to).get("Type") in INT_RANGE else []
+        tname_of = {id(t): n for n, t in by_name.items() if not n.startswith("?parm")}
+        for j, t in enumerate(terms):
+            if j not in wired_in and int(t.find("dco").findtext("objFlags") or 0) & 1 \
+                    and not canon[j].startswith(b"error terminal"):
+                answer = result_type(name, in_types, tname_of.get(id(t)))
+                if answer is not None:
+                    new_types[j] = answer
         if name == "Create User Event" and "user event" in by_name:
             # its output is a UserEvent refnum around the datatype, NAMED by the datatype's label:
             # `Tick` in LabVIEW's own save of the user-event skeleton, and the event frame's
@@ -8697,6 +8813,11 @@ class Composer:
                     dv = types.get("default value " + k.split(" ", 1)[1])
                     if dv is not None:
                         types[k] = dv
+        else:
+            # the ARRAY first, as add_node orders them: Reshape Array's sizes are wired beside it
+            answer = result_type(name, wired if arr is None else [arr] + [t for t in wired if t is not arr])
+            for k in want_out if answer is not None else ():
+                types[k] = answer
         for k, t in by_key.items():
             # a terminal sharing another's DCO (an in-place pair: <dco uid=../>) has no type
             if types.get(k) is not None and t.find("dco/typeDesc") is not None:
@@ -12738,6 +12859,13 @@ class Composer:
             if st is None:
                 raise Unsupported("Case Structure %s: the selector wire %r is not typed" % (el.get("uid"), net))
             sel = next(t for t in case.find("termList") if t.find("dco").get("class") == "caseSel")
+            if kind not in ("error", "enum", "string") and typedef_inner(st).get("Type") in FLOAT_RANGE:
+                # a FLOATING-POINT wire is legal here: LabVIEW coerces it to int32, rounding to the
+                # nearest even (1.5 took frame 2, 0.5 the Default). The TERMINAL is the int32: typed
+                # with the double, the ranges are "Fatal insanities" and LabVIEW aborts on load
+                # (DAbort 0x1A7102DF, fpsane.cpp 560). Measured 2026-12-24.
+                st = type_tree("int32")
+                coercion_dot(sel)
             sel.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(st)
             for f in frames_el:
                 if f.get("selectout"):

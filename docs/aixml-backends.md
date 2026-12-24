@@ -4990,6 +4990,28 @@ outputs name one net, which exports made before that day can still hold: export 
 - **A Feedback Node's delay** was neither read nor written: `delay="5"` came back as 1 with no word. Its initializer may be
   wired from inside the loop or in any frame now - it sits on the node then, as in Light a Scene.vi - which was refused.
   Measured: delays 1, 2, 3 and 300, an array initializer.
+## A primitive's result typed by its part donor, and a double at a case selector (fixed 2026-12-24)
+
+**Symptom.** Documents LabVIEW runs were refused behind an ordinary primitive: `Index Array: a
+Boolean input is not composable yet` after `Greater?(array, scalar)`, `a concatenating output needs
+an array inside`, `string selectors on a NumFloat64 wire` after `Interleave 1D Arrays` of strings.
+
+**Cause.** `add_node` gave an output wire the coerced type of the inputs that SHARED a type in the
+VI the part was cut from; where they did not, the donor's own type stayed. Over 394 random programs
+1 wire in 18 was held for another type than LabVIEW gives it: `Divide` of two int32 an int32,
+`Add Array Elements` of int32 a double, `And(bool, array)` one boolean. LabVIEW re-derives such a
+wire on load, so the VI ran; what the composer built NEXT was typed from it, or refused.
+`result_type` now derives the result from the wired inputs for the primitives where they settle it.
+
+**The coercion table is measured**, `x+y` over all 100 pairs of ten representations: the wider
+one wins, any integer with a single is a single, and at EQUAL WIDTH the UNSIGNED type wins (int32 +
+uint32 is uint32). `NUM_RANK` had the signed one winning. `Divide` of any two integers is a double.
+
+**A double may select an integer case.** LabVIEW coerces it to int32, rounding to the nearest even:
+1.5 and 2.5 take `2`, 0.5 takes `0`, 1e12 takes `2147483647`; the selector inside the frame is that
+int32. It was refused as `an integer case on a NumFloat64 wire`. **The caseSel TERMINAL must be
+typed int32**: with the double on it and a range among the frames (`1..3`, `8..`) LabVIEW dies on
+load - `Fatal insanities(0x00020000)`, DAbort 0x1A7102DF, `fpsane.cpp(560)`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
