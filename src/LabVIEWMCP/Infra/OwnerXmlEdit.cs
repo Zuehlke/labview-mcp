@@ -256,6 +256,66 @@ internal static class OwnerXmlEdit
         return Render(doc);
     }
 
+    // ------------------------------------------------------------------ scope
+
+    /// <summary>
+    /// The access scope each item carries of its OWN (1 public, 2 private, 3 protected, 4 community):
+    /// <c>NI.LibItem.Scope</c>, the one LabVIEW enforces; an item without it is public.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, int> Scopes(string xml)
+    {
+        var scopes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in Walk(Parse(xml).Root).Where(n => n.Type != "Folder"))
+            scopes.TryAdd(item.Name, item.Parts.OfType<Line>()
+                .Select(l => Regex.Match(l.Value, "^\t*<Property Name=\"NI\\.LibItem\\.Scope\" Type=\"Int\">(\\d+)<"))
+                .Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).FirstOrDefault(1));
+        return scopes;
+    }
+
+    /// <summary>
+    /// The file with each item's scope set as LabVIEW's <c>Set Source Scope</c> writes it (measured
+    /// 2026-12-24): <c>NI.LibItem.Scope</c> after the item's other properties, no line at all for
+    /// public, and on a class member <c>NI.ClassItem.MethodScope</c> beside it - without which LabVIEW
+    /// enforces the scope all the same, while MethodScope alone enforces nothing.
+    /// </summary>
+    internal static string SetScope(string xml, IReadOnlyList<string> items, int scope, bool classMembers)
+    {
+        var doc = Parse(xml);
+        foreach (var name in items)
+        {
+            var hits = Walk(doc.Root).Where(n => n.Type != "Folder" && n.Name == name).ToList();
+            if (hits.Count != 1) throw new FormatException($"{hits.Count} items are named '{name}'.");
+            var item = hits[0];
+            if (item.SelfClosing)
+            {
+                item.Open = Content(item.Open)[..^2].TrimEnd() + ">" + doc.Nl;
+                item.Close = new string('\t', item.Depth) + "</Item>" + doc.Nl;
+            }
+            if (classMembers) Put(item, "NI.ClassItem.MethodScope", "UInt", scope, remove: false, doc.Nl);
+            Put(item, "NI.LibItem.Scope", "Int", scope, remove: scope == 1, doc.Nl);
+        }
+        return Render(doc);
+
+        static void Put(Node item, string key, string type, int value, bool remove, string nl)
+        {
+            var text = new string('\t', item.Depth + 1) + $"<Property Name=\"{key}\" Type=\"{type}\">{value}</Property>" + nl;
+            string? NameOf(object part) =>
+                part is Line { Continuation: false } l && Regex.Match(l.Value, "^\t*<Property Name=\"([^\"]*)\"") is { Success: true } m
+                    ? m.Groups[1].Value : null;
+            var at = item.Parts.FindIndex(p => NameOf(p) == key);
+            if (at >= 0)
+            {
+                if (remove) item.Parts.RemoveAt(at);
+                else item.Parts[at] = new Line(text, false);
+                return;
+            }
+            if (remove) return;
+            // LabVIEW writes an item's properties in name order, before any child item
+            var before = item.Parts.FindIndex(p => p is Node || NameOf(p) is { } n && string.CompareOrdinal(n, key) > 0);
+            item.Parts.Insert(before >= 0 ? before : item.Parts.Count, new Line(text, false));
+        }
+    }
+
     // ------------------------------------------------------------------ folders
 
     /// <summary>

@@ -478,8 +478,9 @@ documented class-wire strictness. A re-run drops the class entry first and needs
 `lvai_create_override` + `lvai_af_add_hook`. `docs/class-method-tooling.md` §3f,
 `docs/af-override-tools.md`.
 
-**A private class member must be STATIC**, and scope is set through VI Server, never by editing
-`NI.ClassItem.MethodScope`. Do not read `NI.ClassItem.Flags` to tell dispatch from static - read
+**A private class member must be STATIC**, and scope is set with `lvai_set_member_scope` - in the file by
+default, LabVIEW enforcing `NI.LibItem.Scope`; `NI.ClassItem.MethodScope` alone does nothing
+(`docs/lvclass-creation.md` §10l). Do not read `NI.ClassItem.Flags` to tell dispatch from static - read
 `connection=` from `lvai_vi_terminals`. `lvai_describe_class` tells interface from class parents
 by opening each link's URL.
 
@@ -692,7 +693,7 @@ RUNNING VERSION and end such work with `lvai_save_for_previous`: `lvai_set_vi_ic
 so did `lvai_set_vi_descriptions`, `lvai_swap_subvis` and `lvai_create_typedef` (the default
 routes of `lvai_set_vi_icon`, `lvai_set_vi_descriptions` and `lvai_set_constant` write the file
 and keep the pin, `lvai_set_representation`'s, `lvai_replace_primitive`'s and `lvai_create_typedef`'s file routes too, and so do `lvai_set_class_description` and `lvai_move_to_folder`
-when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers`, `lvai_add_to_class`, `lvai_add_class_field`, `lvai_add_to_library` and `lvai_remove_from_library` likewise
+and `lvai_set_member_scope` when LabVIEW does not hold the owner, `lvai_set_owner_icon` without `applyToMembers`, `lvai_add_to_class`, `lvai_add_class_field`, `lvai_add_to_library` and `lvai_remove_from_library` likewise
 (LabVIEW's route upgraded a 20.0 library to 26.0, `docs/class-icons.md` §9c), and `lvai_layout_diagram(s)` and `lvai_generate_vi`'s
 `cleanUpDiagram` when LabVIEW does not hold the VI); kept the pin:
 `lvai_set_representation` with `projectPath`, `lvai_bind_pane_typedef`, `lvai_create_library`,
@@ -792,7 +793,7 @@ document; `experiments/` does not ship.
 | VI execution settings: reentrancy, inline, priority, ... | `docs/vi-execution-settings.md` | `lvai_set_vi_execution` |
 | Icons of VIs, classes, libraries | `docs/class-icons.md` | `lvai_set_vi_icon`, `lvai_set_owner_icon`, `lvai_read_icons` |
 | Classes and their private data | `docs/lvclass-creation.md` | `lvai_create_class`, `lvai_add_class_field`, `lvai_create_accessors`, `lvai_describe_class` |
-| Class housekeeping: description, folders, members, VI descriptions; a control's TIP STRIP and description (`controls`; new VI: AIXML `tipStrip=`) | `docs/lvclass-creation.md` §10, §10f/§10g (file routes) | `lvai_set_class_description`, `lvai_move_to_folder`, `lvai_add_to_class`, `lvai_set_vi_descriptions` |
+| Class housekeeping: description, folders, members, access scope, VI descriptions; a control's TIP STRIP and description (`controls`; new VI: AIXML `tipStrip=`) | `docs/lvclass-creation.md` §10, §10f/§10g/§10l (file routes) | `lvai_set_class_description`, `lvai_move_to_folder`, `lvai_set_member_scope`, `lvai_add_to_class`, `lvai_set_vi_descriptions` |
 | Interfaces | `docs/lvclass-interfaces.md` | `lvai_create_interface`, `lvai_set_class_interfaces` |
 | Class methods | `docs/class-method-tooling.md` | `lvai_add_class_method` |
 | Libraries | `docs/library-creation.md` (§8, §9, §11 file routes) | `lvai_create_library`, `lvai_add_to_library`, `lvai_remove_from_library` |

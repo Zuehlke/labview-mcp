@@ -529,7 +529,9 @@ internal sealed class ClassBindTools
                 File.Copy(backup, classPath, overwrite: true);
                 return (null, "verifyFailed",
                     "the written class did not read back with every asked field bound and the rest as " +
-                    $"before, so it was put back from {backup}");
+                    $"before, so it was put back from {backup}. Read back: " +
+                    (after.Unavailable ?? string.Join(", ", after.Labels.Select((l, i) => $"{l} [{after.TypedefName(i)}]"))) +
+                    "; before: " + string.Join(", ", before.Labels.Select((l, i) => $"{l} [{before.TypedefName(i)}]")));
             }
 
             var accessors = AccessorCount(classPath);

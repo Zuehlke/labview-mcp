@@ -344,6 +344,7 @@ class	kind	name	files
 {LV.LVClassLibrary}	method	HiliteInProjectWindow	3
 {LV.LVClassLibrary}	method	Save	9
 {LV.LVClassLibrary}	method	Save a Copy	1
+{LV.LVClassLibrary}	method	Set Source Scope	1
 {LV.LVClassLibrary}	method	Write Parent Interfaces	2
 {LV.LVClassLibrary}	property	Is Interface	1
 {LV.LVClassLibrary}	property	Localized Name	1

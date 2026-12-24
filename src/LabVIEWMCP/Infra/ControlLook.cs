@@ -430,6 +430,26 @@ internal static class ControlLook
     }
 
     /// <summary>
+    /// The data type and default each of these .ctl files holds, as AIXML literals - read by
+    /// ctl_catalogue.py, no LabVIEW. A file it cannot read is left out.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, (string Type, string Value)>> CtlTypesAsync(
+        IReadOnlyList<string> ctls, int timeoutSeconds, CancellationToken ct)
+    {
+        var types = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
+        if (AixmlComposer.Locate(out _) is not { } setup) return types;
+        var run = await PyLabview.RunAsync(setup.Bundle, Path.Combine(setup.ComposerDirectory, "ctl_catalogue.py"),
+                                           [.. ctls.Distinct(StringComparer.OrdinalIgnoreCase)], timeoutSeconds, ct);
+        var json = run.StdOut.Split('\n').LastOrDefault(l => l.TrimStart().StartsWith('{'));
+        if (run.ExitCode != 0 || json is null || JsonNode.Parse(json) is not JsonObject o) return types;
+        foreach (var (path, list) in o)
+            if ((list as JsonArray)?.FirstOrDefault() is JsonObject e && e["type"]?.GetValue<string>() is { } type
+                && e["value"]?.GetValue<string>() is { } value)
+                types[path] = (type, value);
+        return types;
+    }
+
+    /// <summary>
     /// The composer's report line for a control it BUILT from its .ctl's own object
     /// (<c>customControl control|label|path</c>, issue #259) - no Replace follows for it;
     /// <c>customControlNotComposed control|label|why</c> names one left to LabVIEW's Replace.

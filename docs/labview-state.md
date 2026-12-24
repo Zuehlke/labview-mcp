@@ -183,6 +183,10 @@ anything. The content is not touched. A burst of edits therefore dates a file so
 With it: 1, 2, 3, 5, the same through a caller whose subVI was edited, and the layout at its planned
 size. Not covered: a file edited outside this server, by a script or another server process.
 
+**A caller is kept the same way when only its callee's OWNER changed** (2026-12-24): a method's access scope
+is in the `.lvclass`, and a caller checked under the old scope kept its state until the CALLER's write
+time moved (`StaleLoads.Refresh`, `docs/lvclass-creation.md` §10l).
+
 ## 7. A LabVIEW just started is slow for minutes: it loads its palettes (2026-12-21)
 
 **Symptom.** Run 25 of the ATM build lost about 73 s: six `lvai_generate_vis` calls that take 8 - 18 s came

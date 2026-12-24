@@ -2431,6 +2431,16 @@ decode`) and extracted before and after (`C:\Temp\LVMCP_BindFld2`):
 Fixtures: `tests/LabVIEWMCP.Tests/Fixtures/bind-class-fields/` (`before` as `lvai_create_class` and
 `lvai_create_typedef` left it, `labview` as LabVIEW's bind left the class).
 
+**A NEW class's typedef fields take the file route since 2026-12-24.** `lvai_create_class` created each
+`typedefFieldsJson` field as a `string` placeholder. The file route binds only a field of the typedef's
+own type, so every enum and cluster field was `typeMismatch` and went through LabVIEW. The placeholder
+now has the `.ctl`'s type and its default, read by `ctl_catalogue.py`. Measured: an enum with default
+item 2 and a cluster bound with `route: "file"`, 5.2 s for the class (8.5 - 12 s through LabVIEW), its 8
+accessors executable, and `Read Mode.vi` returned `Fast`, the `.ctl`'s default. A `.ctl` holding a
+refnum or an array keeps the `string` placeholder, and a library's typedef still goes to LabVIEW.
+A `.ctl` renamed on disk still carries its old name inside: the bind reads back that name and
+answers `verifyFailed`, now with the names it read; LabVIEW's route then binds it.
+
 ### 10i. `lvai_add_class_field` in the FILE (2026-12-06)
 
 Scalar fields are added with no LabVIEW and no project by default. The private data control keeps
@@ -2631,3 +2641,47 @@ kept `Mode` there), and the old accessor files deleted after a backup. Refused b
 an accessor another VI links (`hasCallers`; `renameAccessors: false` keeps the accessors' names).
 Measured with the tool: `Mode` -> `Speed` in 11.6 s, `Read Speed.vi`, `Write Speed.vi` and the
 `Rate` accessors executable cold.
+
+### 10l. `lvai_set_member_scope` - public, private, protected, community (2026-12-24)
+
+**The symptom.** In a cold ATM build the class agent had to make four methods private. No tool set a
+class member's scope: `lvai_add_to_library` writes one at the add, for a library. The agent wrote its
+own VI Server helper.
+
+**The file route works, and `NI.LibItem.Scope` is what counts.** Six copies of one class with four static
+methods, a caller outside it, each copy loaded cold by LabVIEW 2026 (`lvai_exec_state`):
+
+| written into the member's `<Item>` | the outside caller |
+|---|---|
+| nothing | executable |
+| `NI.ClassItem.MethodScope` 2 alone | executable - nothing is enforced |
+| `NI.LibItem.Scope` 2 alone | broken, "This VI cannot access the referenced item in private scope" |
+| both | broken, the same text |
+| LabVIEW's own `Set Source Scope` 2 + `Save` | broken, the same text |
+
+The class's own method that calls the private ones stayed executable in each. Protected (3) and
+community (4) written the same way broke the outside caller too, public left it executable. The note of
+2026-10-17 (`docs/lvlib-lvclass-structure.md`) said the scope is never set by a file edit; it had changed
+`MethodScope` only.
+
+**What the tool writes**: both properties, in name order, as LabVIEW does; for public `MethodScope` 1 and
+no `LibItem.Scope` line. LabVIEW also changes `NI.ClassItem.State` on some members; without that the
+scope is enforced all the same, so it is left alone. A `.lvlib` gets `LibItem.Scope` only.
+
+**A caller LabVIEW checked before keeps the OLD scope** while its own file is unchanged, although
+`lvai_vis_in_memory` lists neither it nor the class. A method made public left its outside caller at
+state 0; moving the class file's time on changed nothing, moving the CALLER's gave 1. So the file route
+moves the write time of every outside caller it finds (`callersTimeMoved`, content untouched). With
+it one session answered 1, 0, 1, 0, 1 for public, protected, public, community, public. A caller outside
+the project's folder is not found; it shows the old scope until LabVIEW restarts.
+
+**Refused, nothing written**: a private dynamic-dispatch method (`dynamicCannotBePrivate`, read from the
+member's own pane), private with callers outside the owner (`hasCallers`), an accessor inside a property
+definition, the private data control, protected in a `.lvlib`. Where LabVIEW holds the class the scope
+goes through VI Server (`scripts/lvai_set_member_scope.xml`, `fileRouteSkipped`); a held `.lvlib` is
+`ownerInMemory`.
+
+**Not measured**: a scope on a member whose folder carries one too; a child class calling a member the
+file route made protected; the `.lvlib` arm in LabVIEW (it writes the property §8b of
+`docs/library-creation.md` measured, but not the member's `VILB` link, which a member added by our own
+or LabVIEW's add has).

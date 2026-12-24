@@ -134,7 +134,9 @@ internal sealed class ClassTools
             // a `typedef.X` marker in fields decides where X's placeholder sits.
             var (typedefFields, typedefRefusal) = TypedefFieldRequest(typedefFieldsJson, parsed, projectPath);
             if (typedefRefusal is not null) return typedefRefusal;
-            parsed = WithTypedefPlaceholders(parsed, typedefFields);
+            parsed = WithTypedefPlaceholders(parsed, typedefFields,
+                typedefFields.Count == 0 ? null
+                    : await ControlLook.CtlTypesAsync([.. typedefFields.Select(t => t.CtlPath)], timeoutSeconds, ct));
 
             // pylabview is NO LONGER a precondition here. It was, while the private data control
             // was built by converting a generated VI; LabVIEW's own provider VIs need none of it.
@@ -587,24 +589,39 @@ internal sealed class ClassTools
     /// The field list the carrier is built from: a `typedef.X` marker becomes X's placeholder IN
     /// PLACE, and a typedef field with no marker is appended after the rest. The bind replaces
     /// the placeholder's type and keeps its position.
+    ///
+    /// THE PLACEHOLDER IS OF THE .ctl's OWN TYPE AND DEFAULT (<paramref name="types"/>, since
+    /// 2026-12-24), so the bind that follows is written into the class file. A `string` placeholder
+    /// matched only a string typedef: every enum and cluster field was `typeMismatch` there and went
+    /// through LabVIEW with the project open. A type with a refnum or class in it, an array and a .ctl
+    /// that cannot be read keep the `string`; LabVIEW's Replace takes those as before.
     /// </summary>
     internal static List<LvClass.Field> WithTypedefPlaceholders(
-        IReadOnlyList<LvClass.Field> parsed, IReadOnlyList<TypedefField> typedefs)
+        IReadOnlyList<LvClass.Field> parsed, IReadOnlyList<TypedefField> typedefs,
+        IReadOnlyDictionary<string, (string Type, string Value)>? types = null)
     {
-        const string placeholder = "string";
+        LvClass.Field Placeholder(string name)
+        {
+            var ctl = typedefs.FirstOrDefault(t => string.Equals(t.Field, name, StringComparison.OrdinalIgnoreCase)).CtlPath;
+            return ctl is not null && types is not null && types.TryGetValue(ctl, out var own) && FitsCarrier(own.Type)
+                ? new LvClass.Field(own.Type, name, Literal: own.Value) : new LvClass.Field("string", name);
+        }
+        static bool FitsCarrier(string type) =>
+            !type.StartsWith("array", StringComparison.Ordinal)
+            && !new[] { "ref{", "tag{", "variant", "?" }.Any(x => type.Contains(x, StringComparison.Ordinal));
         var placed = parsed
-            .Select(f => f.Type == LvClass.TypedefMarker ? new LvClass.Field(placeholder, f.Name) : f)
+            .Select(f => f.Type == LvClass.TypedefMarker ? Placeholder(f.Name) : f)
             .ToList();
         placed.AddRange(typedefs
             .Where(t => !parsed.Any(f => f.Type == LvClass.TypedefMarker &&
                                          string.Equals(f.Name, t.Field, StringComparison.OrdinalIgnoreCase)))
-            .Select(t => new LvClass.Field(placeholder, t.Field)));
+            .Select(t => Placeholder(t.Field)));
         return placed;
     }
 
     private const string TypedefBindFailedNote =
         "THE CLASS WAS CREATED, but binding its typedef field(s) did not complete - read the " +
-        "bindTypedefFields step. The fields exist with a placeholder `string` type; " +
+        "bindTypedefFields step. The fields exist with a placeholder type; " +
         "lvai_bind_class_fields repeats the bind on its own.";
 
     /// <summary>

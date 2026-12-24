@@ -228,7 +228,11 @@ internal static class LvClass
     /// DEFAULT value as the literal the carrier control is authored with (null = the type's empty
     /// literal).
     /// </summary>
-    public sealed record Field(string Type, string Name, string? Default = null);
+    /// <param name="Literal">
+    /// The carrier control's <c>value</c> as an AIXML literal already, for a type <see cref="Literals"/>
+    /// does not carry - a typedef field's own type and default, read from its .ctl.
+    /// </param>
+    public sealed record Field(string Type, string Name, string? Default = null, string? Literal = null);
 
     /// <summary>
     /// The AIXML scalar types a field may use, with the <c>value</c> literal each needs. AIXML
@@ -531,7 +535,7 @@ internal static class LvClass
         // a signature we emit ourselves crowds out the ones that mean something. Measured
         // 2026-09-07, three calls in one cold build reporting 4, 2 and 2 such repairs.
         var controls = string.Join("\n", fields.Select((f, i) =>
-            $"""  <Control _name="{f.Name}" outputs="value:" type="{f.Type}" uid="{AixmlCheck.SafeUidBase + i * 10}" uid_parent="root" value="{(f.Default is { } d ? DefaultLiteral(f.Type, d) : Literals[f.Type])}"/>"""));
+            $"""  <Control _name="{Xml(f.Name)}" outputs="value:" type="{Xml(f.Type)}" uid="{AixmlCheck.SafeUidBase + i * 10}" uid_parent="root" value="{(f.Literal is { } l ? Xml(l) : f.Default is { } d ? DefaultLiteral(f.Type, d) : Literals[f.Type])}"/>"""));
         return $"""
                 <VI _name="{className}-fields.vi" description="Carrier for the private data fields of {className}.lvclass. Its front-panel controls are handed to NI's Add Member Data to Private Data Control.vi as references\2C so each control's name and type becomes a field. Nothing here runs.">
                 {controls}

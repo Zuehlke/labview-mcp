@@ -1555,8 +1555,9 @@ internal sealed class BulkTools
         before its caller. Class members run together, and LabVIEW checks them once the last is
         written; one asking for a ctl= Replace runs alone. `results` keeps the given order. pairsJson is a JSON ARRAY, one object per VI:
           [{"aixml":"C:\\t\\a.xml","vi":"C:\\t\\a.vi","panePattern":4815},
-           {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi"}]
-        `panePattern` is optional and per VI. With openVI the entries run one by one.
+           {"aixml":"C:\\t\\b.xml","vi":"C:\\t\\b.vi","icon":"READ|CFG|FILE"}]
+        `panePattern` and `icon` (as lvai_generate_vi's: up to three lines, or "none") are optional
+        and per VI; any other key is refused. With openVI the entries run one by one.
         It does NOT stop at the first failure: each entry has its own answer, and `ok` is true only
         when every entry's own answer is ok - a VI written with a pane that failed its check
         counts under `generated` and `paneFailed`, not as ok. The AIXML is deleted on success and
@@ -1564,7 +1565,7 @@ internal sealed class BulkTools
         pane, warnings) with notes shared by all said once under `common`; a failed one keeps all.
         """)]
     public async Task<string> GenerateVisToolAsync(
-        [Description("JSON array of {aixml, vi, panePattern?} objects, a callee before its caller")]
+        [Description("JSON array of {aixml, vi, panePattern?, icon?} objects, a callee before its caller")]
         string pairsJson,
         [Description("Open each created VI in the LabVIEW editor")] bool openVI = false,
         [Description("Measure each connector pane afterwards and gate `ok` on it")]
@@ -1672,7 +1673,7 @@ internal sealed class BulkTools
                     GenerationSchedule.LabviewDeferred.Value = deferred?[index] == true;
                     parsedAnswers[index] = Parse(await GenerateViAsync(
                         request.Aixml, request.Vi, openVI, measurePane, request.PanePattern,
-                        timeoutSeconds, ct: ct, controlStyle: controlStyle));
+                        timeoutSeconds, ct: ct, icon: request.Icon, controlStyle: controlStyle));
                 }
                 finally { Interlocked.Increment(ref finished); }
             }
@@ -1781,8 +1782,10 @@ internal sealed class BulkTools
         CountsAsGenerated(answer) && answer?["ok"]?.GetValue<bool>() is true;
 
     /// <summary>One entry of <see cref="GenerateVisAsync"/>'s <c>pairsJson</c>.</summary>
-    internal sealed record GenerationRequest(string Aixml, string Vi, int? PanePattern)
+    internal sealed record GenerationRequest(string Aixml, string Vi, int? PanePattern, string? Icon = null)
     {
+        private static readonly string[] Keys = ["aixml", "vi", "panePattern", "icon"];
+
         public static List<GenerationRequest> ParseAll(string? json)
         {
             if (string.IsNullOrWhiteSpace(json))
@@ -1806,16 +1809,30 @@ internal sealed class BulkTools
             if (entry is not JsonObject o)
                 throw new ArgumentException($"pairsJson[{index}] is not an object.");
 
-            var aixml = o["aixml"]?.GetValue<string>();
-            var vi = o["vi"]?.GetValue<string>();
+            // REFUSED, NOT DROPPED (2026-12-24): an agent gave every entry an "icon", the batch
+            // answered ok, and the VIs came out with derived icons
+            if (o.Select(p => p.Key).Where(k => !Keys.Contains(k)).ToList() is { Count: > 0 } unknown)
+                throw new ArgumentException(
+                    $"pairsJson[{index}] has unknown key(s) {string.Join(", ", unknown)}; an entry takes " +
+                    $"{string.Join(", ", Keys)}. Everything else is a parameter of the whole call.");
+
+            var aixml = Text(o, "aixml", index);
+            var vi = Text(o, "vi", index);
             if (string.IsNullOrWhiteSpace(aixml) || string.IsNullOrWhiteSpace(vi))
                 throw new ArgumentException(
                     $"pairsJson[{index}] needs both \"aixml\" and \"vi\" as absolute paths.");
 
-            int? pattern = o["panePattern"] is { } p && int.TryParse(p.ToString(), out var value)
-                ? value : null;
-            return new GenerationRequest(Path.GetFullPath(aixml), Path.GetFullPath(vi), pattern);
+            int? pattern = null;
+            if (o["panePattern"] is { } p)
+                pattern = int.TryParse(p.ToString(), out var value) ? value : throw new ArgumentException(
+                    $"pairsJson[{index}].panePattern must be a whole number such as 4815, not {p.ToJsonString()}.");
+            return new GenerationRequest(Path.GetFullPath(aixml), Path.GetFullPath(vi), pattern, Text(o, "icon", index));
         }
+
+        private static string? Text(JsonObject o, string key, int index) =>
+            o[key] is not { } node ? null
+            : node is JsonValue v && v.TryGetValue<string>(out var text) ? text
+            : throw new ArgumentException($"pairsJson[{index}].{key} must be a string, not {node.ToJsonString()}.");
     }
 
     private static JsonNode? Parse(string answer)

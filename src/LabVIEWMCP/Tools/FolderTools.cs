@@ -322,7 +322,7 @@ internal sealed class FolderTools
                             types.FirstOrDefault() ?? "VI", toMove, already);
     }
 
-    private static List<string> ParseNames(string json)
+    internal static List<string> ParseNames(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
             throw new ArgumentException("itemNames is empty, so this call asks for nothing.");

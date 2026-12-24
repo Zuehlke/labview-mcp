@@ -123,6 +123,10 @@ file came back with the OLD description and `VERSION TWO` gone. With the guard, 
 0.2-0.3 s with `context: project`, the file's SHA-256 unchanged; a VI nobody held and the same VI
 after `lvai_close_active_project` generated normally.
 
+**An entry takes `aixml`, `vi`, `panePattern` and `icon`; any other key is refused by name** (2026-12-24). Until
+then an unknown key was dropped: an agent gave every entry an `icon`, the batch answered ok, and the
+VIs carried derived icons. A `panePattern` that is no number is refused too, where it was ignored.
+
 **`lvai_generate_vis` runs independent entries AT ONCE on pylabview** (2026-12-17, at most eight).
 The composer, the layout and the render are Python processes; only the executability read waits for
 LabVIEW. Measured on the ATM build's own VIs, the old and the new server on fresh copies of it:
