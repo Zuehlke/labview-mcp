@@ -18578,11 +18578,23 @@ class Composer:
             ins, outs = dict(pairs(call.get("inputs"))), dict(pairs(call.get("outputs")))
             for tun in frame.findall("Tunnel"):
                 term = unescape(tun.attrib.pop("xterm", "") or "")
+                # an UNWIRED terminal's net is None: written as "None" it was one net, and every unwired
+                # input of the VI's XNodes hung on an unwired output of another (until 2026-12-24)
                 if (tun.get("_id") or "").startswith("Out"):
-                    net = next((n for t, n in outs.items() if unescape(t) == term), "")
+                    net = next((n for t, n in outs.items() if unescape(t) == term), None) or ""
                     tun.set("outputs", "value:%s" % net)
                 else:
-                    net = next((n for t, n in ins.items() if unescape(t) == term), "")
+                    net = next((n for t, n in ins.items() if unescape(t) == term), None) or ""
+                    inner = [n for _, n in pairs(tun.get("outputs")) if n]
+                    if not net and not any(v in inner for e in frame.iter() for k, v in e.attrib.items()
+                                           if k not in ("uid", "outputs")):
+                        # nothing comes in: no tunnel, and what read it is unwired as well
+                        for e in frame.iter():
+                            if e.get("inputs"):
+                                for n in inner:
+                                    e.set("inputs", re.sub(r":%s(?=,|$)" % re.escape(n), ":", e.get("inputs")))
+                        frame.remove(tun)
+                        continue
                     tun.set("inputs", "value:%s" % net)
             frame.set("uid_parent", call.get("uid_parent") or "root")
             p = parent[call]
