@@ -7112,6 +7112,16 @@ class Composer:
             if j not in wired_in and int(t.find("dco").findtext("objFlags") or 0) & 1 \
                     and not canon[j].startswith(b"error terminal"):
                 answer = result_type(name, in_types, (el.get("aggregate") or "").lower() == "true", tname_of.get(id(t)))
+                if name in self.STRING_TO_NUMBER and tname_of.get(id(t)) == "number":
+                    # the `default`'s type, in the shape of the string; an int32 `offset` beside it
+                    # joined in. Unwired, the primitive's own, MEASURED 2026-12-24: `FFFFFFFF` in hex
+                    # is 4294967295, decimal 4294967295 is clipped to 2147483647
+                    at = next((i for i in wired_in if tname_of.get(id(terms[i]), "").startswith("default")), None)
+                    leaf = _as_array(typedef_inner(type_tree(self.STRING_TO_NUMBER[name]) if at is None else new_types[at]))
+                    leaf = unlabel(elem_of(leaf) if leaf.get("Type") == "Array" else leaf)
+                    at = idx_of[id(by_name["string"])] if "string" in by_name else None
+                    text = _as_array(typedef_inner(new_types[at])) if at in wired_in else leaf
+                    answer = array_type(leaf, len(text.findall("Dimension"))) if text.get("Type") == "Array" else leaf
                 if answer is not None:
                     new_types[j] = answer
         if name == "Create User Event" and "user event" in by_name:
@@ -7297,8 +7307,10 @@ class Composer:
     # it writes out. Flatten To XML is the measured one; the other two flatten the same way.
     WHOLE_VALUE = {"Flatten To XML", "Flatten To String", "To Variant"}
     # string-to-number conversions: element-wise over an array of strings
-    STRING_TO_NUMBER = {"Decimal String To Number", "Hexadecimal String To Number",
-                        "Octal String To Number", "Fract/Exp String To Number", "Engineering String To Number"}
+    # ...and the type of `number` with `default` unwired
+    STRING_TO_NUMBER = {"Decimal String To Number": "int32", "Hexadecimal String To Number": "uint32",
+                        "Octal String To Number": "uint32", "Fract/Exp String To Number": "double",
+                        "Engineering String To Number": "double"}
     # arithmetic that works element-wise on a cluster of numbers
     ELEMENTWISE = {"Add", "Subtract", "Multiply", "Divide", "Increment", "Decrement", "Negate",
                    "Absolute Value", "Square Root", "Square", "Reciprocal", "Round To Nearest"}

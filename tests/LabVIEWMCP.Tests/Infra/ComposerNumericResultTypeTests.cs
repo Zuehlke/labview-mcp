@@ -57,6 +57,10 @@ public sealed class ComposerNumericResultTypeTests
     [InlineData("Decimal String To Number", "string:1.fmt,default (0L):1.u", "offset past number", "int32")]
     [InlineData("Decimal String To Number", "string:1.x,default (0L):1.u", "offset past number", "array{int32}")]
     [InlineData("Scan From String", "input string:1.fmt,format string:1.fmt,default value 1:1.u", "offset past scan", "int32")]
+    [InlineData("Hexadecimal String To Number", "string:1.fmt,offset:1.i", "number", "uint32")]
+    [InlineData("Decimal String To Number", "string:1.fmt,offset:1.i,default (0L):1.w", "number", "uint16")]
+    [InlineData("Decimal String To Number", "string:1.x,offset:1.i,default (0L):1.w", "number", "array{uint16}")]
+    [InlineData("Fract/Exp String To Number", "string:1.x,offset:1.i", "number", "array{double}")]
     [InlineData("Enqueue Element", "queue:1.q,element:1.i", "queue out", "queue{NumUInt64}")]
     public async Task A_result_carries_the_type_LabVIEW_gives_it(string node, string inputs, string output, string expected)
     {

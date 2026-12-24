@@ -5019,6 +5019,11 @@ make complexdouble; the magnitude and the parts of a complex number are real at 
 The trigonometric, logarithm and power functions answer a double for an integer input, and the
 Round variants and Sign keep their input's representation.
 
+`... String To Number` answers its `default`'s type in the shape of the string; with `default` unwired
+that is uint32 for hexadecimal and octal, int32 for decimal (clipped) and double for the fractional
+ones. `offset past ...` is an int32, Number To ... String one string per number, and `queue out` the
+queue that went in, whatever element was wired beside it.
+
 `Initialize Array` grows to any number of dimension sizes (refused beyond two until 2026-12-24;
 `Index Array` still takes a 1D or 2D array only).
 
