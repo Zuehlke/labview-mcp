@@ -5033,6 +5033,12 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
   The reader writes `<?lvmcp dynframe uid="<frame>" in="<net>" out="<net>"?>` after `</VI>`: `in` is what the left one
   gives inside the frame, `out` what the right one takes. All seven DQMH API testers do it.
 
+## An event registered from a cluster field (2026-12-24)
+
+- **An event registered from a cluster's field** is named by the FIELD (`Unbundle By Name` -> Register For Events), where
+  the composer named it by its payload, `Calibrate DAQ Argument`, or `#5` where that is a typedef: "no registration
+  carries the user event". Field and datatype label are found through tunnels too, also for Create User Event.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

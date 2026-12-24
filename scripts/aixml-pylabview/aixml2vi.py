@@ -6666,7 +6666,7 @@ class Composer:
             # `Tick` in LabVIEW's own save of the user-event skeleton, and the event frame's
             # selector `<Tick>: User Event` must agree with it
             net = dict(ins).get("user event datatype")
-            lab = self._source_label(net) if net else None
+            lab = (self._source_label(net) or self._source_label(self._source_net(net))) if net else None
             dt = self.net_type.get(net) if net else None
             if dt is None or not lab:
                 raise Unsupported("Create User Event %s: the datatype needs a LABELLED source - the label "
@@ -6872,6 +6872,31 @@ class Composer:
                     labelled.set("Label", label)
                     td.text = "TypeID(%d)" % self.heap_tid(labelled)
                 return
+
+    def _source_net(self, net):
+        """The net that feeds `net` through tunnels - `net` itself where none is in between."""
+        for _ in range(32):
+            e = next((e for e in self._by_uid.values() if any(n == net for _, n in pairs(e.get("outputs")))), None)
+            if e is None or e.tag != "Tunnel":
+                return net
+            if not e.get("inputs"):      # the half inside a frame: its partner is on the structure
+                frame = self._by_uid.get(e.get("uid_parent"))
+                e = next((o for o in self._by_uid.values() if o.tag == "Tunnel" and o.get("_id") == e.get("_id")
+                          and frame is not None and o.get("uid_parent") == frame.get("uid_parent")), None)
+            up = next((n for _, n in pairs(e.get("inputs")) if n), None) if e is not None else None
+            if up is None:
+                return net
+            net = up
+        return net
+
+    def _unbundled_label(self, net):
+        """The field name of a net that an Unbundle By Name drives, looked up through tunnels, else None."""
+        net = self._source_net(net)
+        for e in self._by_uid.values():
+            if e.tag == "Node" and unescape(e.get("_name") or "") == "Unbundle By Name" and \
+                    any(n == net for _, n in pairs(e.get("outputs"))):
+                return self._source_label(net)
+        return None
 
     def _source_label(self, net):
         """The label of the terminal that drives `net`: a control's name, a primitive output's own
@@ -13927,7 +13952,10 @@ class Composer:
             for pos, (k, n) in enumerate(srcs, 1):
                 u = self.net_type.get(n)
                 if u is not None and u.get("Type") == "Refnum" and u.get("RefType") == "UserEvent" and fields(u):
-                    nm = fields(u)[0].get("Label") or ""
+                    # the field an Unbundle By Name took it from, else the payload's label - a typedef's
+                    # sits on the type inside. DQMH's Main.vi registers the fields of its request cluster one
+                    # by one, and was refused for it (2026-12-24)
+                    nm = self._unbundled_label(n) or typedef_inner(fields(u)[0]).get("Label") or ""
                     uev = copy.deepcopy(u)
                     uev.set("Label", nm)
                     entries.append((k, n, uev, ("0x0001", "0x0000", "0x03E8"), "0", nm))
