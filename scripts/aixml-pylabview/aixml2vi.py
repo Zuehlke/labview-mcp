@@ -13638,7 +13638,11 @@ class Composer:
             return info[2].find("ddo").get("uid")
         if link in getattr(self, "subpanel_uid", {}):
             return self.subpanel_uid[link]
-        return self._pane_uid(link)
+        pane = self._pane_uid(link)
+        if pane is not None:
+            return pane
+        nested = self._nested_object(link)      # an element inside a cluster, `Cluster.Element`
+        return nested[0] if nested else None
 
     def _listbox_part(self, want, tkey):
         """The listbox part for the original's rsrcID (the reader's fpclass trailer): the same

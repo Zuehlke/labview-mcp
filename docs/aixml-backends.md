@@ -5569,6 +5569,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **A turned or mirrored connector pane** (Rotate, Flip) came back upright, silently: conPane `permutation` and the low
   three bits of the pane code are part of what a caller is linked against, so every caller of the copy was broken
   (`Bad linkage to subVI`). The reader writes `<?lvmcp paneturn="2"?>` after `</VI>`, the composer both fields.
+## A property node bound to a cluster element (fixed 2026-12-24)
+
+- **A property node bound to an element inside a cluster** lost its `link=` in the reader: it read as a node on a wired
+  reference, and the copy was broken (`Contains unwired or bad terminal`). It is `link="Cluster.Element"` now, the path
+  an event source has, and the composer binds it.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

@@ -3681,7 +3681,9 @@ class Reader:
             return self.subpanels()[ddo.get("uid")][0]
         if any(e.get("uid") == ddo.get("uid") and e.get("class") == "pane" for e in self.b.fp.iter()):
             return self.panes_by_ddo().get(ddo.get("uid"), "Pane")
-        return None
+        # an element INSIDE a cluster, by its path as an event source is named: without a link= the
+        # node read as one on a wired reference, and its copy was broken (2026-12-24)
+        return self.nested_by_ddo().get(ddo.get("uid"))
 
     def subpanels(self):
         """uid -> (label, bounds) of every SUB PANEL of the front panel: a stdSubPanel object in
