@@ -1172,6 +1172,14 @@ the load-time repairs went **19 -> 0**, LabVIEW's save keeping all 9 changed tab
   by agents the same day (`C:\temp\UserHints1`, a producer/consumer with a user event and a
   timeout) then composed with no generic wire, and its five VIs loaded with **23 -> 0** repairs
   against the tables of the morning, LabVIEW's save keeping all 6 changed tables.
+- **Constants and nodes the tables did not know** (2026-12-24, mixed programs of
+  `experiments/semantic-oracle` composed, loaded and saved as copies by LabVIEW 2026, each repaired
+  fan-out read back). An array, enum, time stamp, map or set constant starts its wire at the middle
+  of its value part (107 wires, none elsewhere); sequence tunnels (`seqTun`), map and set nodes, the
+  In Place nodes, Interleave, Decimate and Insert Into Array sit on the base rule. The same 29
+  VIs, 3 072 wires, hold 153 three-ended placeholder tables composed before and 31 after. Still
+  generic: a fan-out with a sink left of its source, and `Scan From String`, whose terminals were
+  measured at two offsets. `ComposerFanoutHotpointTests`.
 - The layout step of `lvai_generate_vi` runs `CleanUpWire` on every wire and saves, so the tables
   in a DELIVERED VI are LabVIEW's; what the router changes there is what LabVIEW meets when it
   loads the composed file before the layout - repairs, and the risk that comes with them.
