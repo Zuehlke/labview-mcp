@@ -7917,6 +7917,10 @@ class Composer:
         have = {m for c, m in (self._catalogue() if kind == "property" else self._method_catalogue()) if c == plain}
         if not have:
             return
+        if kind == "method" and "Reinit To Dflt" in have:
+            # one method, two names: NI's catalogue says Reinit To Dflt, its exports Reinit To Default (both
+            # code 104012800) - refused on every plain control until 2026-12-24
+            have.add("Reinit To Default")
         top = (lambda m: m.split(".")[0].split(":")[0]) if kind == "property" else (lambda m: m)
         missing = [m for m in members if top(m) not in have and m not in have]
         if missing:
@@ -8358,6 +8362,9 @@ class Composer:
             alias = self._vi_server_table().get("methods", {}).get(cls, {}).get(meth, {}).get("heapName")
             if alias:
                 got = self.instantiate("invoke/%s/%s" % (cls, harvest_parts.meth_key(alias)), own_uid=el.get("uid"))
+        if got is None and meth == "Reinit To Default":
+            # the export's name of it, on the classes no alias row was learned for
+            got = self.instantiate("invoke/%s/Reinit To Dflt" % cls, own_uid=el.get("uid"))
         if got is None:
             # LabVIEW's CATALOGUE names a method one way and its export another - "Save VI Icon to
             # File" against "VI Icon.Save to File" - and NI's converter takes both. The one known

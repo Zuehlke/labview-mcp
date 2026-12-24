@@ -66,4 +66,21 @@ public sealed class ComposerPropertyRowTests
         Assert.Equal([Net("Control", "i", "outputs"), Net("Control", "j", "outputs")], Nets(node, "inputs", "Active Plot"));
         Assert.Equal([Net("Indicator", "a", "inputs"), Net("Indicator", "b", "inputs")], Nets(node, "outputs", "Plot.Plot Name"));
     }
+
+    [Theory]
+    [InlineData("string", "LV.String", "")]
+    [InlineData("double", "LV.Digital", "0")]
+    [InlineData("path", "LV.Path", "")]
+    public async Task Reinit_to_default_reaches_a_plain_control(string type, string cls, string value)
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, $$$"""
+            <VI _name="Probe.vi" description="Reinit To Default.">
+              <Control _name="c" type="{{{type}}}" value="{{{value}}}" uid="4201" uid_parent="root" outputs="value:"/>
+              <Node _name="Invoke Node" uid="4202" uid_parent="root" type="{{{{cls}}}}" link="c" target="Reinit To Default" inputs="error in (no error):" outputs="error out:"/>
+            </VI>
+            """);
+        Assert.StartsWith("Reinit To D", vi.Descendants("Node").Single().Attribute("target")!.Value);
+    }
 }

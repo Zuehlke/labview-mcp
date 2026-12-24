@@ -5449,6 +5449,8 @@ The reader's own export of an unedited NI example did not compose again, or lost
   `inputs` or `outputs`. Every row used to land on the last one of its name - refused where two were wired, and
   IN SILENCE where only one was. A document that names fewer terminals than rows is refused now. Run in LabVIEW:
   two plot names written by one node and read back in the other order by a second.
+- **`Reinit To Default` bound to a plain control** was refused: NI's catalogue calls the method `Reinit To Dflt`,
+  its exports `Reinit To Default`. Run in LabVIEW on a string and a numeric.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
