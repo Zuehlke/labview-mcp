@@ -64,4 +64,20 @@ public sealed class ComposerRingAndListboxTests
         Assert.Equal("{LV.ListBox}", vi.Descendants("Node")
             .Single(n => n.Attribute("_name")!.Value == "Property Node").Attribute("type")!.Value);
     }
+
+    [Fact]
+    public async Task A_tables_Edit_Position_is_not_its_Old_Edit_Position()
+    {
+        if (AixmlComposer.Locate(out _) is null) return;
+        using var tree = new TempTree("lvmcp-composer-");
+        var vi = await TwiceAsync(tree, """
+            <VI _name="Probe.vi" description="A table.">
+              <Control _name="t" type="array.2{string}" style="Table" value="[]" uid="4201" uid_parent="root" outputs="value:"/>
+              <Node _name="Property Node" uid="4204" uid_parent="root" fields="read+Edit Position" link="t" type="{LV.Table}" inputs="error in (no error):" outputs="error out:,Edit Position:4204.p"/>
+              <Node _name="Unbundle By Name" uid="4205" uid_parent="root" fields="Row" inputs="input cluster:4204.p" outputs="Row:4205.r"/>
+              <Indicator _name="row" type="int32" value="0" uid="4206" uid_parent="root" inputs="value:4205.r"/>
+            </VI>
+            """);
+        Assert.Contains(vi.Descendants("Node"), n => n.Attribute("fields")?.Value == "read+Edit Position");
+    }
 }
