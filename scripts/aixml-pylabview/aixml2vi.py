@@ -2642,6 +2642,20 @@ def is_error_cluster(tree):
         ("Boolean", "status"), ("NumInt32", "code"), ("String", "source")]
 
 
+def number_of_enum(tree):
+    """An enum - or an array of one - as the plain integer it is stored in; any other type itself.
+    MEASURED 2026-12-24 with `%s` on the result: every maths, logic and conversion primitive answers
+    the plain number for an enum (Add, Divide, Max & Min, And, Not ...); only Increment and Decrement
+    stay the enum. Left out, To Long Integer on an enum kept the donor's int32 ARRAY and the case
+    structure behind it was refused."""
+    t = _as_array(typedef_inner(tree))
+    e = typedef_inner(elem_of(t)) if t.get("Type") == "Array" else t
+    if e.get("Type") not in ENUM_BASE.values():
+        return tree
+    e = plain(unlabel(e))
+    return e if t.get("Type") != "Array" else array_type(e, len(t.findall("Dimension")))
+
+
 def result_type(name, types, aggregate=False, terminal=None):
     """The type of a primitive's result, or None where it is not one of the above or its inputs do
     not settle it. The donor a primitive was cut from wired other types, and what the adaptation
@@ -2666,6 +2680,11 @@ def result_type(name, types, aggregate=False, terminal=None):
         return array_type(leaf, len(shape.findall("Dimension")))
     if name in COMPARISONS:
         return type_tree("bool") if aggregate else comparison_type(types)
+    if name in SAME_AS_INPUTS or name in FLOAT_OF_INPUTS or name in Composer.CONVERT_TO:
+        numbers = [number_of_enum(t) for t in types]
+        if name in ("Increment", "Decrement") and numbers[0] is not types[0]:
+            return unlabel(types[0])    # the enum itself: the next item, the last one wraps to the first
+        types = numbers
     if name in SAME_AS_INPUTS or name == "Divide":
         t = measure_type(name, types)
         if t is not None:
