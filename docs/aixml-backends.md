@@ -5085,6 +5085,12 @@ The reader's own export of an unedited NI example did not compose again until th
   form is the top level's. Run in LabVIEW: five iterations through a case on even `i` count 1, 2, 3. One WITH an
   initializer in a frame is still refused - its border terminal was not measured there.
 
+## Start Asynchronous Call with a class terminal (2026-12-24)
+
+- **Start Asynchronous Call of a VI that takes a class object** was refused, because `type=` says `UDClassInst` and not
+  which class. The strictly typed refnum wired into `reference` knows it, and the pane is taken from there: every DQMH
+  module's Start Module.vi.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

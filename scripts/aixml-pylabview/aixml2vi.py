@@ -10051,14 +10051,15 @@ class Composer:
         literal) or, without it, the strictly typed VI refnum wired into `reference` carries."""
         self.check_attrs(el, ("type",))
         ins, outs = keyed(pairs(el.get("inputs"))), keyed(pairs(el.get("outputs")))
-        pane = None
-        if el.get("type"):
+        ref = self.net_type.get(dict(ins).get("reference") or "")
+        ref = typedef_inner(ref) if ref is not None else None
+        strict = ref is not None and [f.get("Type") for f in fields(ref)] == ["Function"]
+        # a CLASS object's terminal in type= does not say which class: the refnum's pane does. Every DQMH
+        # module's Start Module.vi hands its Module Admin object to Main.vi so, and was refused (2026-12-24)
+        if el.get("type") and not (strict and "UDClassInst" in el.get("type")):
             pane = type_tree(el.get("type"))
         else:
-            ref = self.net_type.get(dict(ins).get("reference") or "")
-            ref = typedef_inner(ref) if ref is not None else None
-            if ref is not None and [f.get("Type") for f in fields(ref)] == ["Function"]:
-                pane = copy.deepcopy(fields(ref)[0])
+            pane = copy.deepcopy(fields(ref)[0]) if strict else None
         if pane is None or pane.get("Type") != "Function":
             raise Unsupported("Call By Reference %s: no connector pane (type= or a strictly typed "
                               "VI refnum into reference)" % el.get("uid"))
