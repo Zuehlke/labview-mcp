@@ -2722,6 +2722,10 @@ def result_type(name, types, aggregate=False, terminal=None):
     if name in Composer.CONVERT_TO or name == "To Time Stamp":
         # element by element, through arrays and clusters; a time stamp converts to a number and back
         def leaf(x):
+            if (x.get("Type") or "").startswith("Unit") and name in Composer.CONVERT_TO:
+                # an ENUM or ring converts to the plain number; it is no member of NUM_RANK, so the
+                # output kept the donor's int32 ARRAY (semantic oracle seed 143008, 2026-12-24)
+                return ET.Element("TypeDesc", {"Type": Composer.CONVERT_TO[name], "Prop1": "0", "Format": "inline"})
             if x.get("Type") not in NUM_RANK and not (x.get("Type") == "MeasureData"
                                                       and x.get("Flavor") == "TimeStamp"):
                 return None
