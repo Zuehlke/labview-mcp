@@ -5380,6 +5380,11 @@ wired composed a broken VI). Execution state on LabVIEW 2026, the same for all f
 Comparisons, measured the same way, all six (`Greater?` and kin refuse two waveforms, see `ONE_WAVEFORM`): an array of
 waveforms with a single number is broken, with an array of numbers it runs. With `aggregate="true"` an array against a single
 value and waveforms against an array of numbers are broken. `refuse_operands` names each.
+## Diagrams over 32767 px (2026-12-24)
+
+- **A diagram wider or higher than 32767 px** ended in `OverflowError: int too big to convert` out of the rebuild; it is
+  refused with its width and height now. A chain of 1200 nodes ended in a `RecursionError` before that and composes
+  (the top level wraps into bands). Three diagrams of up to 30420 px ran in LabVIEW.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

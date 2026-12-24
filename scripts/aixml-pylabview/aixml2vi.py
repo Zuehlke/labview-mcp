@@ -17355,12 +17355,28 @@ class Composer:
                     src_of.setdefault(sink_rep, []).append(src_rep)
         level = {}
 
-        def dep_lv(uid, stack=()):
-            if uid in level:
-                return level[uid]
-            if uid in stack:
-                return 0
-            level[uid] = 1 + max([dep_lv(s, stack + (uid,)) for s in src_of.get(uid, [])] or [-1])
+        def dep_lv(uid):
+            # on a list, not by recursion: a chain of 1200 nodes ended in Python's RecursionError
+            path, on = [], set()
+
+            def enter(u):
+                path.append((u, iter(src_of.get(u, [])), [-1]))
+                on.add(u)
+            if uid not in level:
+                enter(uid)
+            while path:
+                u, sources, seen = path[-1]
+                for s in sources:
+                    if s not in level and s not in on:
+                        enter(s)
+                        break
+                    seen.append(level.get(s, 0))      # 0: a cycle, closed through a register
+                else:
+                    level[u] = 1 + max(seen)
+                    path.pop()
+                    on.discard(u)
+                    if path:
+                        path[-1][2].append(level[u])
             return level[uid]
 
         # A CONSTANT goes one column before its earliest consumer, not into column 0 with every
@@ -17376,7 +17392,7 @@ class Composer:
         def place_lv(uid, stack=()):
             if uid in constants and consumers.get(uid):
                 return max(dep_lv(uid), min(dep_lv(k) for k in consumers[uid]) - 1)
-            return dep_lv(uid, stack)
+            return dep_lv(uid)
         lv = place_lv
         sizes = {}
         frame_dims = {}       # (an Element takes no Python attributes)
@@ -18973,7 +18989,26 @@ class Composer:
             m.insert(at, cpsp)
         self.report.append("polymorphic VI of %d instances" % n)
 
+    MAX_COORD = 32767       # LabVIEW's heap holds a coordinate in 16 signed bits
+
+    def check_size(self):
+        """A panel or diagram larger than a coordinate can say, refused with its size: pylabview's
+        rebuild ended in a raw `OverflowError: int too big to convert` (2026-12-24)."""
+        for what, tree in (("block diagram", self.bd), ("front panel", self.fp)):
+            low = high = wide = 0
+            for e in tree.iter():
+                m = re.fullmatch(r"\((-?\d+), (-?\d+), (-?\d+), (-?\d+)\)", e.text or "") \
+                    if e.tag.lower().endswith(("bounds", "rect")) else None
+                if m:
+                    t, l, b, r = map(int, m.groups())
+                    low, high, wide = min(low, t, l), max(high, t, b), max(wide, l, r)
+            if max(high, wide) > self.MAX_COORD or low < -self.MAX_COORD - 1:
+                raise Unsupported("the %s is %d px wide and %d px high, and LabVIEW holds coordinates up to %d - "
+                                  "fold part of it into subVIs (a sequential stretch where it is too wide, "
+                                  "parallel or nested code where it is too high)" % (what, wide, high, self.MAX_COORD))
+
     def write(self, out_dir, base):
+        self.check_size()
         os.makedirs(out_dir, exist_ok=True)
         for f in os.listdir(self.skel):
             if f.endswith(".bin") or f.endswith(".png"):
