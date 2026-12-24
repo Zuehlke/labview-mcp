@@ -10491,6 +10491,9 @@ class Composer:
         for tname, net in listed["out"]:
             if net:
                 self.net_type[net] = by_dir["out"][tname][1]
+                given = getattr(self, "vim_given", {}).get(el.get("uid"), {}).get(tname)
+                if given and path.lower().endswith(".vim"):
+                    self.net_type[net] = type_tree(given)   # what this caller makes of it; LabVIEW adapts the call on load
         self._adapt_class_terminals(by_dir, listed, static=not dynamic)
         for tname, (t, _) in by_dir["in"].items():
             self.ends[(el.get("uid"), tname)] = (t.get("uid"), diag)
@@ -18453,6 +18456,10 @@ class Composer:
                 self.fpclass_rsrc[mc.group(1)] = mc.group(3)
             if mc.group(4):
                 self.listbox_strings[mc.group(1)] = json.loads(html.unescape(mc.group(4)))
+        self.vim_given = {}
+        for mc in re.finditer(r'<[?]lvmcp\s+vimtypes\s+uid="([^"]*)"\s+types="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
+            self.vim_given[mc.group(1)] = {unescape(k): v for k, _, v in
+                                           (x.partition(":") for x in split_top(html.unescape(mc.group(2))))}
         self.sr_given = {}
         self.sr_classes = {}
         for mc in re.finditer(r'<[?]lvmcp\s+srtype\s+uid="([^"]*)"\s+type="([^"]*)"(?:\s+classes="([^"]*)")?\s*[?]>',

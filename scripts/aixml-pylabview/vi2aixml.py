@@ -1686,6 +1686,7 @@ class Reader:
                                        if f and newer_than(f, vi_path) and _file_key(f) not in _CALLEE_PANES}),
                                callee_pane)
         self.express_ids, self.express_calls = {}, {}
+        self.vim_types = {}
         self.instance_names = self._express_instances()
         self.prop_items = {}     # property node uid -> its items' code paths, in field order
         self.diags = []         # every diagram walked, for wiring
@@ -3350,6 +3351,10 @@ class Reader:
             terms.append((i, name, bool(out), bool(int(term.findtext("objFlags") or 0) & 0x40000),
                           inner is not None and inner.get("Type") == "LVVariant", sink_td))
             self.term_owner[term.get("uid")] = (el, name, not out)
+            if out and target.lower().endswith(".vim") and not class_names(tree):
+                st = aixml_type(tree)
+                if st and st != "cluster{bool.status,int32.code,string.source}":
+                    self.vim_types.setdefault(node.get("uid"), []).append((el, name, st))
         if disk is not None:
             add_gained(None)
             if changes:
@@ -5673,6 +5678,13 @@ def main(argv):
                 el.get("uid"), cls, ' rsrc="%s"' % rsrc if rsrc else "",
                 ' strings="%s"' % html.escape(json.dumps(strs), quote=True)
                 if strs and (strs[1] or strs[2]) else "")
+    for uid, outs in getattr(reader, "vim_types", {}).items():
+        # what a MALLEABLE VI's outputs carry in this caller: its file types them for one caller only -
+        # JSONtext's From JSON Text.vim answers a variant there and the wired cluster here
+        wired = {k for k, n in aixml2vi.pairs(outs[0][0].get("outputs")) if n}
+        types = ["%s:%s" % (escape(name), st) for _, name, st in outs if name in wired]
+        if types:
+            text += '\n<?lvmcp vimtypes uid="%s" types="%s"?>' % (uid, html.escape(",".join(types), quote=True))
     for el, st, names in getattr(reader, "sr_types", []):
         # a shift register's or a Feedback Node's type, used by the composer only where nothing
         # initializes it
