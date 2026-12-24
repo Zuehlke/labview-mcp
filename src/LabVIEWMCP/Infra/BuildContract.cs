@@ -900,9 +900,11 @@ internal static class BuildContract
                 errors.Add(new Finding("error", "errorClusterType", vi.Path, e.Name,
                     $"type \"{e.Type}\" is not the error cluster.", $"write {ErrorClusterType}"));
 
+        // a STATED flag stands, as on lvai_generate_vi (issue #294): said, not refused
         if (errorIn is not null && errorIn.Connection != "required")
-            errors.Add(new Finding("error", "errorInNotRequired", vi.Path, errorIn.Name,
-                "A VI generated new has `error in` as required (the user's rule of 2026-10-31).",
+            (errorIn.Connection is { Length: > 0 } ? warnings : errors).Add(new Finding(
+                errorIn.Connection is { Length: > 0 } ? "warning" : "error", "errorInNotRequired", vi.Path, errorIn.Name,
+                "The house default for a VI generated new is `error in` as required (2026-10-31).",
                 "connection: required"));
 
         // ---- a class object names its class: a member's own class terminals carry the owner's, any

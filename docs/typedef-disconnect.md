@@ -1529,6 +1529,11 @@ Where LabVIEW places the control on the `.ctl`'s panel depends on how it was pas
 composer's position is kept, which is cosmetic. Test: `TypedefFileRouteTests`, against LabVIEW's
 saves in `tests/LabVIEWMCP.Tests/Fixtures/typedef-file`.
 
+**A typedef of a map or a set** (issue #293, 2026-12-24) is written and bound the same way. The
+wrapped type is raw bytes to pylabview, and its writer changed them on every rebuild until the patch
+`nested-raw-type-verbatim`: load error code 1 in the VI that used the `.ctl`. Fixtures:
+`tests/LabVIEWMCP.Tests/Fixtures/collection-typedef`.
+
 ## 15. A `.ctl`'s KIND changed in the file - measured 2026-12-14
 
 `lvai_set_ctl_kind` changes a `.ctl` between Control, Type Def and Strict Type Def with no LabVIEW

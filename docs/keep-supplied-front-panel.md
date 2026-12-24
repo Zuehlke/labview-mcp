@@ -660,8 +660,12 @@ one leaves it. For a control the scaffold gives no text, write it afterwards wit
 Repeated on a copy of the build (scaffold generated again against the library's members, three tip
 strips in it): graft `ok: true`, `viEventFramesLeftAlone` `[6] Panel Close?`, `wiringMatchesScaffold`
 true, `execState` 1 after the references were bound. VI Server read the three tip strips on the
-supplied controls. Started and logged in, then `WM_CLOSE` posted to the panel window: the window
-closed and the VI had ended.
+supplied controls, and the log-in scenario passed. (This paragraph also claimed the close box as tested,
+by `WM_CLOSE`. That proved nothing: `WM_CLOSE` closes the panel WITHOUT the event and ends any VI.)
+
+The close box itself was measured the same day on a grafted test panel, with `WM_SYSCOMMAND`
+`SC_CLOSE`: the ` Panel Close? ` frame ran, `Discard?` TRUE kept the panel open and the VI running.
+A scaffold with all 15 source-less events grafts and runs too; `Panel Resize` fired in it as well.
 
 ### Still open
 

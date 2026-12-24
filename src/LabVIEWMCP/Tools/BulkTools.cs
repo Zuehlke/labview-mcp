@@ -53,8 +53,8 @@ internal sealed class BulkTools
         lvai_validate_aixml + lvai_convert_aixml_to_vi + lvai_connector_pane by hand; it stops at
         the first failing step (`failedAtStep`) and returns each step's answer under `steps`.
         A `.vim` target is refused (use lvai_make_malleable). A fault LabVIEW would accept silently
-        and that cannot be repaired (`danglingParent`, `uidParentContradictsNesting`,
-        `noRequiredInput`) stops it before anything is written.
+        and that cannot be repaired (`danglingParent`, `uidParentContradictsNesting`)
+        stops it before anything is written.
         REGENERATING AN EXISTING VI (export, edit, generate): its icon is kept when no `icon` is
         given (`keptFromPreviousVi`), and the reader's export names every bound typedef instance
         with ctl=, so the bindings - and the controls' descriptions - come back. Its connector pane
@@ -643,6 +643,15 @@ internal sealed class BulkTools
             (reason, note) = ("skipped", "The layout step did not run (read savingStepsSkipped). Lay the VI " +
                               "out with lvai_layout_diagram.");
         o["laidOut"] = reason is null;
+        // a bare Call target several VIs of one palette tree carry: which one it links is an accident
+        // of the folder order, and nothing on the diagram shows it (issue #290)
+        var ties = (o["steps"] as JsonArray)?.OfType<JsonObject>()
+            .Where(s => s["step"]?.GetValue<string>() == "convert")
+            .SelectMany(s => ((s["answer"] as JsonObject)?["composerReport"] ?? s["composerReport"]) as JsonArray ?? [])
+            .Select(r => r?.GetValue<string>() ?? "")
+            .Where(r => r.StartsWith(AmbiguousCallPrefix, StringComparison.Ordinal))
+            .Select(r => (JsonNode)r[AmbiguousCallPrefix.Length..]).ToArray();
+        if (ties is { Length: > 0 }) o["ambiguousCalls"] = new JsonArray(ties);
         if (reason is not null)
             o["notLaidOut"] = new JsonObject { ["reason"] = reason, ["note"] = note?.Trim() };
         // a structure kind the engine moves WHOLE: `laidOut: true` was all the short answer said of
@@ -656,6 +665,8 @@ internal sealed class BulkTools
             };
         return o.ToJsonString(Indented);
     }
+
+    private const string AmbiguousCallPrefix = "WARNING: ambiguous call: ";
 
     /// <summary>A <c>&lt;?lvmcp window?&gt;</c> trailer naming the panel window's place or size
     /// (left, top, width, height) - what LabVIEW's Clean Up Panel would move.</summary>
@@ -743,8 +754,6 @@ internal sealed class BulkTools
                         "fault rather than fix it. Name the structure's real uid. " +
                         "`uidParentContradictsNesting` is its converse: an element written INSIDE " +
                         "a structure whose uid_parent names something else lands inside it anyway. " +
-                        "`noRequiredInput` is the rule for a VI generated completely new: one input " +
-                        "must be required - `error in`, or without one its most important input. " +
                         "lvai_convert_aixml_to_vi still generates it if you want LabVIEW's own " +
                         "behaviour.");
                 }
@@ -858,12 +867,24 @@ internal sealed class BulkTools
             var builtByComposer = ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray);
             var leftToReplace = ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray,
                                                              ControlLook.CustomNotComposedPrefix);
+            var classicParts = ControlLook.CustomByComposer(Parsed(convert)?["composerReport"] as JsonArray,
+                                                            ControlLook.CustomClassicPartPrefix);
             if (look is not null && (builtByComposer.Count > 0 || leftToReplace.Count > 0))
             {
                 look = look with
                 {
                     Replacements = [.. look.Replacements.Where(r => r.IsConstant || r.ArrayElement
                         || !builtByComposer.Any(b => b.Label == r.Label))],
+                    // an array or cluster the palette's shell cannot hold, and a field the palette has
+                    // no control for: no Replace follows, so they are named beside the other skips
+                    Skipped = [.. look.Skipped,
+                        .. leftToReplace.Where(l => !look.Replacements.Any(r => r.Label == l.Label))
+                            .Select(l => new JsonObject { ["control"] = l.Label, ["reason"] = l.Detail }),
+                        .. classicParts.Select(c => new JsonObject
+                        {
+                            ["control"] = c.Label, ["part"] = c.Detail,
+                            ["reason"] = "the palette has no control for this type - it keeps LabVIEW's own look",
+                        })],
                 };
                 steps.Add(new JsonObject
                 {

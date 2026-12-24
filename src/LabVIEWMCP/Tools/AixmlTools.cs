@@ -204,7 +204,7 @@ internal sealed class AixmlTools
         `outputs="value:"`) - each costs the WHOLE document with nothing written;
         `propertyNameUnknown`, a property name with its category dropped (`read+Version Number` on
         {LV.Application} killed LabVIEW; lvai_convert_aixml_to_vi and lvai_validate_aixml REFUSE such
-        a document); `noRequiredInput` on a new VI.
+        a document).
         WARNINGS: a duplicate `uid` (renumbered silently); a Ring default not in its `values`; an
         enum `value` given as a LABEL (written as 0) or past the last item (clamped); a pane terminal
         with no `connection` (read as REQUIRED - a required output breaks every caller with 1003); a
@@ -214,10 +214,11 @@ internal sealed class AixmlTools
         `fix` writes a missing value literal for a Control/Indicator but NEVER for a Constant (the
         literal is data), never repairs a timestamp, and writes a missing net only where the document
         decides it (empty net if nothing reads it, the net if exactly one thing does).
-        newVi (default): `error in` must be connection="required" (`errorInNotRequired`, repaired by
-        fix); without `error in` the most important input must be required (`noRequiredInput`, never
-        repaired). Pass newVi: false for a VI that ALREADY EXISTS - then no pane flag is checked or
-        repaired.
+        newVi (default): the house default is `error in` connection="required", or without `error in`
+        the most important input. A flag the AIXML STATES is kept, with a warning
+        (`errorInNotRequired`, `noRequiredInput`); fix writes required only where `error in` has no
+        `connection`. Pass newVi: false for a VI that ALREADY EXISTS - then no pane flag is checked
+        or repaired.
         """)]
     public Task<string> CheckAixmlAsync(
         [Description(@"Absolute path to the .xml file to check")] string aiXmlFilePath,

@@ -347,6 +347,17 @@ _CTL_TYPEDEFS = {}
 CUSTOM_PREFIX = "ctlfile-"
 CUSTOM_COMPOSED_REPORT = "customControl "
 CUSTOM_NOT_COMPOSED_REPORT = "customControlNotComposed "
+
+# AN ARRAY OR CLUSTER IN A PALETTE'S LOOK (issue #295): the palette ships its container as an empty
+# shell and a user drops palette controls into it. The server names the shell in ctl= and the
+# palette's control per role in PALETTE_ATTR ("role=path|role=path", ControlLook.PaletteRoles in the
+# server owns the file names); Composer._palette_ddo builds the same thing in the file, nested
+# likewise, every type the AIXML's. A leaf the palette has no control for stays LabVIEW's own look and
+# is named by a CUSTOM_CLASSIC_PART_REPORT line.
+PALETTE_ATTR = "paletteParts"
+CUSTOM_CLASSIC_PART_REPORT = "customControlClassicPart "
+PALETTE_FORCE = "palette"
+PALETTE_GAP = 6             # px between two fields, and between the fields and the pane's edge
 def _file_digest(path):
     """SHA-256 of a file's bytes, or None when it cannot be read."""
     h = hashlib.sha256()
@@ -406,6 +417,11 @@ def custom_control_parts(path):
     return result
 
 
+def palette_roles(el):
+    """{role: .ctl path} of a control's PALETTE_ATTR."""
+    return dict(p.split("=", 1) for p in unescape(el.get(PALETTE_ATTR) or "").split("|") if "=" in p)
+
+
 def ctl_typedef(path):
     """(the TypeDef a .ctl defines, its owner libraries, None) or (None, [], why not)."""
     # keyed on CONTENT, as _extract_callee: a .ctl replaced with the same size and write time kept
@@ -435,11 +451,11 @@ def ctl_typedef(path):
 
 
 def _type_shape(tree, top=True):
-    """A type's structure for comparing a terminal with its .ctl: every attribute but layout and
+    """A type's structure for comparing a terminal with its .ctl: every attribute but layout (File, HasLabel: the raw sidecar a map or set came from) and
     the outermost label (the instance's own)."""
     attrs = tuple(sorted((k, v) for k, v in tree.attrib.items()
-                         if k not in ("Format", "Nested") and not k.startswith("ref.")
-                         and not (top and k in ("Label", "HasLabel"))))
+                         if k not in ("Format", "Nested", "File", "HasLabel") and not k.startswith("ref.")
+                         and not (top and k == "Label")))
     kids = tuple(_type_shape(c, False) if c.tag == "TypeDesc" else (c.tag, tuple(sorted(c.attrib.items())))
                  for c in tree if isinstance(c.tag, str))
     return (attrs, kids)
@@ -3289,6 +3305,7 @@ class Composer:
         # when every net's type is known (check_wiring); and faults found while composing
         self.sink_checks = []
         self.wiring_faults = []
+        self.symbol_links = {}       # conditional disable symbol -> [uid of a structure using it]
         self.loops = []              # (loop heap element, its inner Diagram, parent Diagram)
         self.report = []
         self.validating = False     # --validate: wiring faults refuse instead of being reported
@@ -3640,6 +3657,10 @@ class Composer:
         their own kind. Returns (ddo, source, height, width)."""
         t = tree.get("Type")
         name = tree.get("Label") or ""
+        if prefix == "fpdco" and not force_class and getattr(self, "_palette", None):
+            built = self._palette_ddo(tree, is_ind, tag, in_array)
+            if built is not None:
+                return built
         if t in ("Map", "Set") and not force_class:
             return self._build_map_ddo(tree, is_ind, prefix, tag, in_array)
         want, other = ("ind", "ctl") if is_ind else ("ctl", "ind")
@@ -4527,8 +4548,11 @@ class Composer:
                 and style in (None, "", *MECHANICAL_ACTIONS):
             # ctl= naming a PLAIN custom control: built from the .ctl's own object
             # (CUSTOM_COMPOSED_REPORT says why), so no classic control is left for a Replace
-            custom = self._custom_control(el, name, tree, is_ind)
-            force = custom
+            if el.get(PALETTE_ATTR) and tree.get("Type") in ("Array", "Cluster"):
+                custom = self._palette_wanted(el, name, tree)
+            else:
+                custom = self._custom_control(el, name, tree, is_ind)
+                force = custom
         if force is None and not xctl and style in (None, "") and not el.get("ctl") \
                 and (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE \
                 and self.parts.get("fpdco/errClust/%s/Cluster" % want) is not None:
@@ -4541,7 +4565,14 @@ class Composer:
             # geometry; a ctl= or a style keeps its own route
             force = "errClust"
         self._listbox_rsrc = getattr(self, "fpclass_rsrc", {}).get(el.get("uid"))
-        fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=look_key or force)
+        self._palette = palette_roles(el) if custom == PALETTE_FORCE else None
+        self._palette_classic = []
+        try:
+            fpdco, src, h, _ = self.build_ddo(tree, is_ind, "fpdco", None, force_class=look_key or force)
+        finally:
+            self._palette = None
+        for what in self._palette_classic:
+            self.report.append(CUSTOM_CLASSIC_PART_REPORT + "control|%s|%s" % (name, what))
         # ctl= naming a typedef: composed BOUND (TYPEDEF_BOUND_REPORT), its holder made after layout
         bound = None if custom else self._typedef_binding(el, tree, name, "control",
                                                           plain_look=force is None and not xctl and look_key is None)
@@ -5677,6 +5708,13 @@ class Composer:
         out.append(items[0])
         return out
 
+    # the input that types a map or set primitive. Unwired it kept the DONOR's map beside the
+    # wired key and value, and opening the VI took the LabVIEW process down (issue #289)
+    COLLECTION_INPUT = {"Collection Size": "collection", "Empty Collection?": "collection",
+                        "Insert Into Set": "set in", "Remove From Set": "set in", "Element of Set?": "set",
+                        "Read Set Max & Min": "set", "Insert Into Map": "map in", "Remove From Map": "map in",
+                        "Look In Map": "map", "Read Map Max & Min Keys": "map"}
+
     def add_node(self, el):
         name = unescape(el.get("_name"))
         rid = self.prim_by_name.get(name)
@@ -5748,6 +5786,12 @@ class Composer:
                     continue
                 raise Unsupported("Node %r has no terminal %r (known: %s)"
                                   % (name, tname, ", ".join(sorted(by_name))))
+        need = self.COLLECTION_INPUT.get(name)
+        if need and not any(net and by_name.get(t) is by_name.get(need) for t, net in ins):
+            raise Unsupported("Node %r (uid %s): the required input %r is not wired. It gives the node its map "
+                              "or set type, and LabVIEW crashes opening the VI without it - wire a map or set, "
+                              "an EMPTY constant (type=\"map{...}\" value=\"\") at the least"
+                              % (name, el.get("uid"), need))
         # One typeDesc per term, in term order - checked rather than assumed, because the
         # whole type assignment below is indexed by it.
         tel = lvheap.typeid_elements(prim)
@@ -9203,6 +9247,32 @@ class Composer:
             ol = ET.SubElement(rec, "LinkOffsetList")
             ET.SubElement(ol, "Offset").text = "0x%04X" % node_uid
 
+    def write_symbol_links(self, lvin, bdhp):
+        """V2CC in LIvi and H2CC in LIbd, one pair per SYMBOL a Conditional Disable Structure
+        tests, H2CC naming every structure that does - as LabVIEW saves them (40 of NI's VIs read
+        2026-12-24: Get Data.vi has one TARGET_TYPE pair over two structures; Delacor's
+        DQMH_Disable_SEH, defined nowhere, has an EMPTY value). The value is the target's at save;
+        where the loading target's differs, LabVIEW evaluates the conditions again. Without the
+        pair it never does (issue #288)."""
+        for name, uids in self.symbol_links.items():
+            value = self.TARGET_SYMBOLS.get(name)
+            for tag, holder in (("V2CC", lvin), ("H2CC", bdhp)):
+                attrs = {"LinkSaveFlag": "0"}
+                if tag == "H2CC":
+                    attrs.update({"VILinkLibVersion": "1", "VILinkFieldA": "0", "VILinkField4": "2", "VILinkFieldB": "",
+                                  "VILinkFieldC": "", "VILinkFieldD": "0", "TypedLinkFlags": "0"})
+                attrs["CCSymbolLinkBool"] = "1"
+                rec = ET.SubElement(holder, tag, attrs)
+                ET.SubElement(ET.SubElement(rec, "LinkSaveQualName"), "String").text = name
+                ET.SubElement(rec, "LinkSavePathRef", {"Ident": "PTH0", "TpVal": "0", "ZeroFill": "True"})
+                if tag == "H2CC":
+                    ET.SubElement(rec, "TypeDesc", {"TypeID": "0"})
+                    ol = ET.SubElement(rec, "LinkOffsetList")
+                    for uid in uids:
+                        ET.SubElement(ol, "Offset").text = "0x%04X" % uid
+                ET.SubElement(rec, "String").text = value
+                ET.SubElement(rec, "CCSymbolStr").text = name
+
     def write_clfn_links(self, bdhp, path_ref):
         """One NEXF record per Call Library Function Node in LIbd/BDHP, as LabVIEW saves it: the
         library's name as the user typed it (lvanlys.*), its path (TpVal 0 from <resource>,
@@ -10670,6 +10740,7 @@ class Composer:
         self.write_dotnet_links(lvin)
         self.write_clfn_links(bdhp, path_ref)
         self.write_script_links(bdhp)
+        self.write_symbol_links(lvin, bdhp)
         for rec in getattr(self, "xnode_vi", []):
             lvin.append(rec)
         for rec in getattr(self, "xnode_bd", []):
@@ -11358,6 +11429,202 @@ class Composer:
         self.subpanel_uid = getattr(self, "subpanel_uid", {})
         self.subpanel_uid[name] = sp.get("uid")
         self.report.append("Sub panel %r <- %s" % (name, src))
+
+    # ---- a palette's own array and cluster shells (issue #295) -------------------------------
+
+    def _palette_wanted(self, el, name, tree):
+        """PALETTE_FORCE when the container can be built from its palette's shells, else None with
+        a CUSTOM_NOT_COMPOSED_REPORT line - it is then composed in LabVIEW's own look."""
+        def why(t):
+            if t.get("Type") == "Array" and len(t.findall("Dimension")) != 1:
+                return "the palette's array shell has one dimension, and this holds a %d-dimensional array" \
+                    % len(t.findall("Dimension"))
+            inner = [elem_of(t)] if t.get("Type") == "Array" else fields(t) if t.get("Type") == "Cluster" else []
+            return next((w for w in map(why, inner) if w), None)
+        reason = why(tree)
+        for path in ([] if reason else palette_roles(el).values()):
+            root, _, _, bad = custom_control_parts(path)
+            if root is None:
+                reason = "%s: %s" % (os.path.basename(path), bad)
+                break
+        if reason:
+            self.report.append(CUSTOM_NOT_COMPOSED_REPORT + "control|%s|%s" % (name, reason))
+            return None
+        self.report.append(CUSTOM_COMPOSED_REPORT + "control|%s|%s" % (name, unescape(el.get("ctl"))))
+        return PALETTE_FORCE
+
+    @staticmethod
+    def _palette_role(tree):
+        """The PALETTE_ATTR role a type is drawn by, or None (a refnum, a variant, a class, ...)."""
+        t = tree.get("Type")
+        if t == "Cluster":
+            inner = [(f.get("Type"), f.get("Label")) for f in fields(tree)]
+            return "error" if inner == [("Boolean", "status"), ("NumInt32", "code"), ("String", "source")] else "cluster"
+        if t == "Array":
+            e = elem_of(tree)
+            return "numericArray" if (e.get("Type") or "").startswith(("NumInt", "NumUInt", "NumFloat")) \
+                else "stringArray" if e.get("Type") == "String" else "array"
+        if is_enum(tree):
+            return "enum"
+        if t == "Boolean":
+            return "stop" if (tree.get("Label") or "").strip().lower() == "stop" else "bool"
+        if t == "MeasureData":
+            return "timestamp" if lvheap.type_key(tree) == "MeasureData.TimeStamp" else None
+        return "numeric" if (t or "").startswith(("NumInt", "NumUInt", "NumFloat")) else \
+            {"String": "string", "Path": "path"}.get(t)
+
+    def _palette_part(self, role):
+        """(overlay class, part key) of the palette's .ctl for a role, or (None, None)."""
+        path = self._palette.get(role)
+        root, cls, keys, _ = custom_control_parts(path) if path else (None, None, [], None)
+        if root is None:
+            return None, None
+        if root not in self.parts.extra:
+            self.parts.extra.append(root)
+        return cls, keys[0]
+
+    def _palette_holds(self, role, tree):
+        """Whether the palette's control for a role can be typed as `tree` (build_ddo's own pick)."""
+        cls, _ = self._palette_part(role)
+        return cls is not None and (is_enum(tree) or self.pick(
+            "fpdco/%s/" % cls, "ctl", "ind", lvheap.type_key(tree))[0] is not None)
+
+    def _palette_ddo(self, tree, is_ind, tag, in_array):
+        """build_ddo for a container of a palette's look, or None where the palette has nothing for
+        this type: the caller then builds LabVIEW's own object, reported as a classic part."""
+        role = self._palette_role(tree)
+        cls, key = self._palette_part(role) if role else (None, None)
+        if role == "numericArray" and not self._palette_holds("numeric", elem_of(tree)):
+            key = None                          # extended: no part retypes to it
+        if key is None and role in ("numericArray", "stringArray"):
+            role = "array"
+            cls, key = self._palette_part(role)
+        if key is not None and role not in ("cluster", "array", "numericArray", "stringArray") \
+                and not self._palette_holds(role, tree):
+            key = None
+        if key is None:
+            self._palette_classic.append("%s: %s" % (tree.get("Label") or "element", lvheap.type_key(tree)))
+            return None
+        if role in ("cluster", "array", "numericArray", "stringArray"):
+            holder, donor_types, src = self.instantiate(key)
+            for i, e in enumerate(lvheap.typeid_elements(holder)):
+                e.set("_t", str(i))
+            ddo = self._ddo_of(holder)
+            kids = self._palette_cluster(ddo, tree, is_ind) if role == "cluster" else \
+                self._palette_array(ddo, tree, is_ind)
+            self._direction(ddo, is_ind)
+            self._typed_donor(holder, donor_types, kids)
+            for e in (holder.find("typeDesc"), ddo.find("typeDesc"), holder.find("dco/typeDesc")):
+                if e is not None:
+                    e.text = "TypeID(%d)" % self.heap_tid(tree)
+            self._set_label(ddo, tree.get("Label") or "")
+            ddo = self._retag(ddo, tag)
+            if tag is None:
+                return holder, src, 0, 0
+        else:
+            ddo, src, _, _ = self.build_ddo(tree, is_ind, "fpdco", tag, False, force_class=cls)
+            if ddo.find("paneHierarchy/docBounds") is not None:
+                # an Error In built whole: _set_panel_frames moves its fields with it from here
+                own = lvheap.parse_bounds(ddo.findtext("bounds"))
+                doc = lvheap.parse_bounds(ddo.findtext("paneHierarchy/docBounds"))
+                ddo.set(self.PANEL_DOC, "%d,%d" % (doc[0] + own[0], doc[1] + own[1]))
+            if ddo.get("class") == "stdBool" and ddo.find("objFlags") is not None:
+                # the palette button's own latch action is none a cluster's field may carry
+                f = ddo.find("objFlags")
+                f.text = str(int(f.text or 0) & ~MECHANICAL_ACTION_MASK)
+        if in_array:
+            self._palette_element(ddo)
+        h, w = lvheap.size_of(ddo)
+        return ddo, src, h, w
+
+    def _palette_cluster(self, ddo, tree, is_ind):
+        """The fields stacked in the palette's cluster shell; every frame of it grown with the pane.
+
+        Where a field shows, read off the palettes' own Error In (Fuse and Silver): its bounds plus
+        the cluster's top-left, the pane's and the pane's origin, which is (h, v)."""
+        pane, dl = ddo.find("paneHierarchy"), ddo.find("ddoList")
+        z = pane.find("zPlaneList")
+        own, pb = lvheap.parse_bounds(ddo.findtext("bounds")), lvheap.parse_bounds(pane.findtext("bounds"))
+        oh, ov = (int(v) for v in pane.findtext("origin").strip("() ").split(","))
+        top, left = -own[0] - pb[0] - ov, -own[1] - pb[1] - oh
+        y, right, kids = top + PALETTE_GAP, left, []
+        for f in fields(tree):
+            child, _, h, w = self.build_ddo(f, is_ind, "fpdco", "SL__arrayElement")
+            place_obj(child, y, left + PALETTE_GAP)
+            y += h + PALETTE_GAP
+            right = max(right, left + PALETTE_GAP + w)
+            z.insert(0, child)
+            ET.SubElement(dl, "SL__arrayElement", {"uid": child.get("uid")})
+            kids.append(child)
+        for lst in (dl, z):
+            lst.set("elements", str(len(lst)))
+        H, W = y - top, right + PALETTE_GAP - left
+        dh, dw = H - (pb[2] - pb[0]), W - (pb[3] - pb[1])
+
+        def grow(e):
+            t, l, b, r = lvheap.parse_bounds(e.text)
+            e.text = lvheap.fmt_bounds((t, l, b + dh, r + dw))
+        for part in ddo.find("partsList"):
+            if part.get("class") == "cosm" and part.find("bounds") is not None:
+                grow(part.find("bounds"))
+        grow(pane.find("bounds"))
+        grow(ddo.find("bounds"))
+        boxes = {"28": (0, 0, H, W), "39": (0, W, H, W + 17), "38": (H, 0, H + 17, W), "44": (H, W, H + 17, W + 17)}
+        for part in pane.find("partsList"):
+            if part.get("class") == "cosm" and part.findtext("partID") in boxes:
+                part.find("bounds").text = lvheap.fmt_bounds(boxes[part.findtext("partID")])
+        pane.find("docBounds").text = lvheap.fmt_bounds((top, left, top + H, left + W))
+        ddo.set(self.PANEL_DOC, "%d,%d" % (top + own[0], left + own[1]))
+        return kids
+
+    def _palette_array(self, ddo, tree, is_ind):
+        """The element in the palette's array shell: Array - Numeric and - String carry one and keep
+        it retyped; Array (its type is Void) has a bare cell, which takes the element's size."""
+        elem, old = elem_of(tree), ddo.find("ddo")
+        parts = ddo.find("partsList")
+        cell = next(q for q in parts if q.get("class") == "cosm" and q.findtext("partID") == "28")
+        ct, cl, cb, cr = lvheap.parse_bounds(cell.findtext("bounds"))
+        if old is not None:
+            adapt_numeric(old, elem.get("Type"))
+            self._direction(old, is_ind)
+            for e in old.iter("typeDesc"):
+                if lvheap.TYPEID_RE.fullmatch((e.text or "").strip()):
+                    e.text = "TypeID(%d)" % self.heap_tid(elem)
+                    e.attrib.pop("_t", None)
+            return [old]
+        child, _, h, w = self.build_ddo(elem, is_ind, "fpdco", "ddo", True)
+        place_obj(child, ct, cl)
+        ddo.insert(list(ddo).index(ddo.find("MouseWheelSupport")) + 1, child)
+        self._fit_panel_array(ddo, child, (ct, cl, cb, cr))
+        return [child]
+
+    @staticmethod
+    def _palette_element(ddo):
+        """A panel object made an array's ELEMENT as the palettes' own arrays hold theirs: the label
+        hidden and above the box, the body's top-left at (0, 0)."""
+        parts = [q for q in ddo.find("partsList") if q.find("bounds") is not None]
+        label = next((q for q in parts if q.get("class") == "label" and q.findtext("partID") == "16"), None)
+        if label is not None:
+            _set_obj_flags(label, 0x8, 0x8)
+        body = [lvheap.parse_bounds(q.findtext("bounds")) for q in parts
+                if q is not label and not int(q.findtext("objFlags") or 0) & 0x8]
+        if not body:
+            return
+        dy, dx = -min(b[0] for b in body), -min(b[1] for b in body)
+        for q in parts:
+            _shift_bounds(q.find("bounds"), dy, dx)
+        pane = ddo.find("paneHierarchy")
+        t, l = lvheap.parse_bounds(ddo.findtext("bounds"))[:2]
+        if pane is not None:
+            _shift_bounds(pane.find("bounds"), dy, dx)
+            for f in [pane.find("docBounds")] + [c.find("bounds") for c in pane.find("zPlaneList")]:
+                _shift_bounds(f, -dy, -dx)      # what the pane shows is reckoned from its own corner
+            off = ddo.get(Composer.PANEL_DOC)
+            if off:
+                oy, ox = (int(v) for v in off.split(","))
+                ddo.set(Composer.PANEL_DOC, "%d,%d" % (oy - dy, ox - dx))
+        ddo.find("bounds").text = lvheap.fmt_bounds(
+            (t, l, t + max(b[2] for b in body) + dy, l + max(b[3] for b in body) + dx))
 
     def _custom_control(self, el, name, tree, is_ind):
         """The force_class build_ddo takes for a ctl= naming a PLAIN custom control - its overlay
@@ -13663,11 +13930,17 @@ class Composer:
             # Default frame elsewhere is then "an empty condition" (NI's ex_InitTabControl.vi:
             # TARGET_TYPE==Windows first, Default second, defaultDiag 01)
             dflt = next((i for i, s in enumerate(sels) if s in ("Default", "")), 0)
-            # activeDiag is the frame that RUNS: LabVIEW does not evaluate the conditions on
-            # load, it takes this index (absent: 0). Measured: Default first and
-            # RUN_TIME_ENGINE==False second ran the Default frame until it was set; NI's Scale
-            # TDMS Data.vi carries activeDiag 01 for its TARGET_TYPE!=RT frame. So the composer
-            # evaluates them for the desktop target it writes for.
+            # activeDiag is the frame that runs WHILE THE SYMBOLS KEEP THE VALUES IN THE FILE:
+            # LabVIEW compares each symbol's saved value (write_symbol_links: V2CC, H2CC) with the
+            # target's and evaluates the conditions again only where one differs. Until 2026-12-24
+            # those records were not written, so it never did - the Windows frame ran on an RT
+            # target (issue #288) - and this comment said it does not evaluate them at all. So the
+            # composer evaluates them for the desktop target and saves that target's values.
+            for s in sels:
+                for name in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:==|!=)", s):
+                    users = self.symbol_links.setdefault(name, [])
+                    if int(node.get("uid")) not in users:
+                        users.append(int(node.get("uid")))
             active = next((i for i, s in enumerate(sels) if i != dflt and self._cond_true(s)), dflt)
             for tag, val in (("defaultDiag", dflt), ("activeDiag", active)):
                 e = node.find(tag)
@@ -16387,6 +16660,10 @@ class Composer:
                                              class_text(wire_class(want))))
         if self.wiring_faults and self.validating:
             raise Unsupported("wiring: " + "; ".join(self.wiring_faults))
+        for name, (taken, count) in sorted(getattr(self.resolver, "ties", {}).items()):
+            self.report.append("WARNING: ambiguous call: %r is the name of %d VIs in the same tree; %s was taken. "
+                               "Call the one you mean by its library name, or keep it beside the caller."
+                               % (name, count, taken))
         for fault in self.wiring_faults:
             self.report.append("WARNING: wiring: %s - LabVIEW will load this VI broken" % fault)
 

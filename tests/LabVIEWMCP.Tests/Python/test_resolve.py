@@ -182,6 +182,54 @@ class Lookup(unittest.TestCase):
         self.assertEqual(got["path_ref"], ("0", ["<vilib>", "Pkg", "Test", "Test.vi"]))
 
 
+class PaletteFirst(unittest.TestCase):
+    """Issue #290: LabVIEW 2020 keeps `Clear Errors.vi` in the CONTAINER error.llb, and a loose
+    namesake of NI's under resource\\ - which clears nothing - was called instead."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="resolve-")
+        self.lv = os.path.join(self.tmp, "LabVIEW 2020")
+        self.internal = os.path.join(self.lv, "resource", "importtools", "Clear Errors.vi")
+        write(self.internal)
+        self.llb = os.path.join(self.lv, "vi.lib", "Utility", "error.llb")
+        write(self.llb, "RSRC ... Clear Errors.vi ...")
+        self.r = resolve.Resolver(self.lv, os.path.join(self.tmp, "LVAddons"))
+        # what opening a container answers, without pylabview: the member's path inside it
+        self.r._in_llbs = lambda target, llbs: [os.path.join(p, target) for p in map(str, llbs or [])
+                                                if os.path.basename(p) in self.holds.get(target, ())]
+        self.holds = {"Clear Errors.vi": ("error.llb",)}
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_the_palettes_container_beats_a_loose_namesake_under_resource(self):
+        got = self.r.resolve("Clear Errors.vi", [])
+        self.assertEqual(got["path_ref"][1], ["<vilib>", "Utility", "error.llb", "Clear Errors.vi"])
+        self.assertTrue(got["llb"])
+        self.assertFalse(got["ambiguous"])      # the palette decides it: no warning
+
+    def test_a_name_only_resource_has_is_still_found(self):
+        self.holds = {}
+        got = self.r.resolve("Clear Errors.vi", [])
+        self.assertEqual(got["path"], self.internal)
+        self.assertNotIn("llb", got)
+
+    def test_a_loose_palette_vi_beats_both(self):
+        loose = os.path.join(self.lv, "vi.lib", "Mine", "Clear Errors.vi")
+        write(loose)
+        got = resolve.Resolver(self.lv, os.path.join(self.tmp, "LVAddons")).resolve("Clear Errors.vi", [])
+        self.assertEqual(got["path"], loose)
+        self.assertFalse(got["ambiguous"])
+
+    def test_two_of_one_tree_are_a_tie_and_kept_for_the_report(self):
+        write(os.path.join(self.lv, "vi.lib", "A", "Twin.vi"))
+        write(os.path.join(self.lv, "vi.lib", "B", "Twin.vi"))
+        r = resolve.Resolver(self.lv, os.path.join(self.tmp, "LVAddons"))
+        got = r.resolve("Twin.vi", [])
+        self.assertTrue(got["ambiguous"])
+        self.assertEqual(r.ties["Twin.vi"], (got["path"], 2))
+
+
 class Configured(unittest.TestCase):
     """--labview-root / --addon-locations, as the server passes them (LabViewContext)."""
 
@@ -278,6 +326,6 @@ if __name__ == "__main__":
     # the classes by name, not unittest.main(): the server's resident worker (worker.py) runs a
     # script through exec, so sys.modules["__main__"] is the WORKER and main() found no tests
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Selection, Lookup, Configured, NetworkShare, RenameWhenFree))
+    suite = unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Selection, Lookup, PaletteFirst, Configured, NetworkShare, RenameWhenFree))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() and result.testsRun else 1)

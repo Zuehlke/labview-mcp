@@ -984,8 +984,14 @@ class TDObjectContainer(TDObject):
             ver = self.vi.getFileVersion()
         else:
             ver = decodeVersion(0x09000000)
-        data_buf = clientTD.nested.prepareRSRCData(avoid_recompute=avoid_recompute)
-        data_buf += clientTD.nested.prepareRSRCDataFinish()
+        if type(clientTD.nested) is TDObject and clientTD.nested.raw_data and len(clientTD.nested.raw_data) > 4:
+            # A type this library has no class for (a map 0x74, a set 0x73): its bytes ARE the
+            # descriptor, label and padding included. Taking the label off and putting the one
+            # that was never parsed back on lost it, and left two zero bytes more every time.
+            data_buf = clientTD.nested.raw_data[4:]
+        else:
+            data_buf = clientTD.nested.prepareRSRCData(avoid_recompute=avoid_recompute)
+            data_buf += clientTD.nested.prepareRSRCDataFinish()
 
         # size of nested TypeDesc is sometimes computed differently than in main TypeDesc
         if isGreaterOrEqVersion(ver, 8,0,0,1):
@@ -2348,6 +2354,7 @@ class TDObjectRef(TDObjectContainer):
         super().__init__(*args)
         self.reftype = int(REFNUM_TYPE.Generic)
         self.ref_obj = None
+        self.ref_unread = b''
         self.items = []
         self.objects = []
 
@@ -2368,7 +2375,27 @@ class TDObjectRef(TDObjectContainer):
                   .format(self.vi.src_fname,self.index,self.otype,self.reftype,type(self.ref_obj).__name__))
             #self.ref_obj.setOwningList(self.topTypeList)
             self.ref_obj.parseRSRCData(bldata)
+            self.parseRSRCRefUnread(bldata)
         self.parseRSRCDataFinish(bldata)
+
+    def parseRSRCRefUnread(self, bldata):
+        """ Keeps the bytes between what the refnum class parsed and the label
+
+        Leaves the position at the label. A type descriptor's size is even, so is everything before the label.
+        """
+        start = bldata.tell()
+        rest = bldata.read()
+        end = len(rest)
+        if (self.oflags & TYPEDESC_FLAGS.HasLabel.value) != 0 and end > 0:
+            end = max(end-2, 0) if rest[-2:] == b'\0\0' else end-1 # an empty label, with and without padding
+            for i in range(max(len(rest)-257,0), len(rest)):
+                if TDObject.validLabelLength(rest, i) > 0:
+                    end = i
+                    break
+        if rest[:end] == b'\0' and end == len(rest): # only the padding, which is written anew
+            end = 0
+        self.ref_unread = rest[:end]
+        bldata.seek(start+end)
 
     def updateData(self, avoid_recompute=False):
         if (self.otype != TD_FULL_TYPE.Refnum or self.ref_obj is None) and self.raw_data:
@@ -2382,11 +2409,12 @@ class TDObjectRef(TDObjectContainer):
         data_buf += int(self.reftype).to_bytes(2, byteorder='big', signed=False)
         if self.ref_obj is not None:
             data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)
+        data_buf += self.ref_unread
         return data_buf
 
     def expectedRSRCSize(self):
         exp_whole_len = 4
-        exp_whole_len += 2
+        exp_whole_len += 2 + len(self.ref_unread)
         if self.ref_obj is not None:
             ref_obj_len = self.ref_obj.expectedRSRCSize()
             if ref_obj_len is None:
@@ -2405,6 +2433,7 @@ class TDObjectRef(TDObjectContainer):
 
             self.initWithXMLInlineStart(conn_elem)
             self.reftype = valFromEnumOrIntString(REFNUM_TYPE, conn_elem.get("RefType"))
+            self.ref_unread = bytes.fromhex(conn_elem.get("Unread", ""))
 
             self.ref_obj = LVdatatyperef.newTDObjectRef(self.vi, self.blockref, self, self.reftype, self.po)
             if self.ref_obj is not None:
@@ -2475,6 +2504,8 @@ class TDObjectRef(TDObjectContainer):
         conn_elem.set("RefType", stringFromValEnumOrInt(REFNUM_TYPE, self.reftype))
         if self.ref_obj is not None:
             self.ref_obj.exportXML(conn_elem, fname_base)
+        if self.ref_unread:
+            conn_elem.set("Unread", self.ref_unread.hex())
 
         self.exportXMLAllClients(conn_elem, fname_base)
 

@@ -37,7 +37,9 @@ internal static class ControlLook
     internal const string StyleParameterDescription = """
         Give every Control and Indicator the look of a control PALETTE, chosen per type and direction
         (error in/out, numerics, Booleans - a control named stop gets the Stop Button -, strings,
-        paths, enums, timestamps; arrays and clusters only from a .ctl of exactly their type).
+        paths, enums, timestamps). "fuse" and "silver" also build a 1D ARRAY and a CLUSTER, nested
+        too, from the palette's own shell with its controls inside; from any other folder those
+        come only from a .ctl of exactly their type.
         "fuse" (alias "nxg"): Fuse Design System, vi.lib\NXG_controls. "silver": vi.lib\silver_ctls.
         ANY OTHER PALETTE: the path of a folder of .ctl files (absolute, or relative to the LabVIEW
         folder or its vi.lib/user.lib) - a vendor's palette or your own; each .ctl is read for its
@@ -210,6 +212,12 @@ internal static class ControlLook
                     if (keepTypedefCtl)
                         return m.Value[..(m.Groups["end"].Index - m.Index)].TrimEnd() + CtlAttribute(file) + m.Groups["end"].Value;
                 }
+                else if (keepTypedefCtl && PaletteShell(style, type) is { } shell)
+                    // an ARRAY or CLUSTER of a named palette (issue #295): built by the composer
+                    // from the shell and the palette's controls. No Replace is listed - LabVIEW's
+                    // takes the shell's own (empty) type, so it is no fallback here
+                    return m.Value[..(m.Groups["end"].Index - m.Index)].TrimEnd() + CtlAttribute(shell) +
+                           PathAttribute(PaletteAttribute, PaletteRoles(style, indicator)) + m.Groups["end"].Value;
                 else
                     skipped.Add(new JsonObject { ["control"] = label, ["type"] = type,
                                                  ["reason"] = $"no {style.Name} control for this type" });
@@ -265,8 +273,10 @@ internal static class ControlLook
     private const string ErrorCluster = "cluster{bool.status,int32.code,string.source}";
 
     /// <summary>A ctl attribute naming <paramref name="path"/> as AIXML spells it (a backslash is \5C).</summary>
-    private static string CtlAttribute(string path) =>
-        $" ctl=\"{path.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\\", "\\5C", StringComparison.Ordinal)}\"";
+    private static string CtlAttribute(string path) => PathAttribute("ctl", path);
+
+    private static string PathAttribute(string name, string path) =>
+        $" {name}=\"{path.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\\", "\\5C", StringComparison.Ordinal)}\"";
 
     private static string Squeezed(string type) => Regex.Replace(type.Trim(), @"\s+", "");
 
@@ -275,7 +285,7 @@ internal static class ControlLook
     /// <summary>
     /// The control of a NAMED palette (Fuse, Silver: the same folders, file names ending in the
     /// palette's suffix) for an AIXML type, as a full path, or null where it has none that keeps the
-    /// type (an array, a cluster, a refnum). An indicator the palette has no file for takes the
+    /// type (a refnum; an array or a cluster, which <see cref="PaletteShell"/> answers for the composer). An indicator the palette has no file for takes the
     /// control's (Silver has no File Path Indicator) - the composer flips it, as a part of the other
     /// direction is flipped. The Fuse choices were measured to keep type, direction, label and pane
     /// slot (2026-11-19).
@@ -296,6 +306,43 @@ internal static class ControlLook
         // NO ARRAYS OR OTHER CLUSTERS: a palette's Array or Cluster holds content of its own (an
         // array{double.Numeric}); on Replace it became the terminal's type (measured 2026-11-19)
         return names.Select(n => Path.Combine(style.Folder, $"{n} {style.Suffix}.ctl")).FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>The attribute that hands the composer the palette's control per role (PALETTE_ATTR there).</summary>
+    internal const string PaletteAttribute = "paletteParts";
+
+    /// <summary>The empty array or cluster shell of a NAMED palette for an AIXML type, or null (issue #295).</summary>
+    internal static string? PaletteShell(ControlStyle style, string type)
+    {
+        var name = IsArrayType(type) ? "Array"
+            : Squeezed(type).StartsWith("cluster{", StringComparison.Ordinal) ? "Cluster" : null;
+        if (name is null || style.Suffix is null) return null;
+        var file = Path.Combine(style.Folder, "ArrayMatrixCluster", $"{name} {style.Suffix}.ctl");
+        return File.Exists(file) ? file : null;
+    }
+
+    /// <summary>
+    /// "role=path|role=path": the palette's control for everything an array or cluster may hold, by
+    /// the roles the composer's _palette_role answers. The scalars are <see cref="RoleCtl"/>'s
+    /// choices, so a field looks as the same control does beside the cluster.
+    /// </summary>
+    internal static string PaletteRoles(ControlStyle style, bool indicator)
+    {
+        string? Shell(string name)
+        {
+            var file = Path.Combine(style.Folder, "ArrayMatrixCluster", $"{name} {style.Suffix}.ctl");
+            return File.Exists(file) ? file : null;
+        }
+        (string Role, string? Ctl)[] roles =
+        [
+            ("cluster", Shell("Cluster")), ("array", Shell("Array")),
+            ("numericArray", Shell("Array - Numeric")), ("stringArray", Shell("Array - String")),
+            ("error", RoleCtl(style, ErrorCluster, indicator, "")), ("numeric", RoleCtl(style, "double", indicator, "")),
+            ("enum", RoleCtl(style, "uint16{a}", indicator, "")), ("bool", RoleCtl(style, "bool", indicator, "")),
+            ("stop", RoleCtl(style, "bool", indicator, "stop")), ("string", RoleCtl(style, "string", indicator, "")),
+            ("path", RoleCtl(style, "path", indicator, "")), ("timestamp", RoleCtl(style, "timestamp", indicator, "")),
+        ];
+        return string.Join("|", roles.Where(r => r.Ctl is not null).Select(r => $"{r.Role}={r.Ctl}"));
     }
 
     /// <summary>
@@ -389,6 +436,9 @@ internal static class ControlLook
     /// </summary>
     internal const string CustomComposedPrefix = "customControl ";
     internal const string CustomNotComposedPrefix = "customControlNotComposed ";
+
+    /// <summary>A field or element of a palette container the palette has no control for: LabVIEW's own look.</summary>
+    internal const string CustomClassicPartPrefix = "customControlClassicPart ";
 
     /// <summary>(label, .ctl or why) of every line of the report starting with <paramref name="prefix"/>.</summary>
     internal static List<(string Label, string Detail)> CustomByComposer(JsonArray? report, string prefix = CustomComposedPrefix) =>

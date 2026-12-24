@@ -5246,3 +5246,32 @@ with `protoc`, and its generated stubs returned live data.
 instead of trusting the checked-in copy.
 
 This section stood in the README until 2026-12-16, when the README stopped describing the gRPC route.
+
+## What issues #287 to #295 changed in the file route (2026-12-24)
+
+- **#287, a refnum type longer than pylabview reads.** A user-defined refnum goes on after its type
+  name with a flattened variant: 19 empty bytes for most, the whole FPGA interface for an FPGA
+  reference. pylabview dropped it on every rebuild, and `lvai_set_vi_icon`, `lvai_layout_diagram` and
+  every other file route left a VI LabVIEW called damaged. The bytes are now kept (`Unread`, hex).
+  37 of NI's files rebuild their type table byte for byte; NI's `Close Session.vi` (FPGA host
+  interface) opens after a rebuild and did not before.
+- **#288, conditional disable symbols.** LabVIEW saves one V2CC (LIvi) and one H2CC (LIbd) per symbol
+  a condition tests, H2CC naming every structure that uses it, both with the symbol's value at save
+  (read from 40 of NI's VIs; an undefined symbol has an EMPTY value). A VI composed without them keeps
+  the frame it was composed with on every target. Measured here by storing another target's value:
+  with the records LabVIEW evaluates again and runs the Windows frame, without them the RT frame
+  stayed. NOT measured: an RT target itself.
+- **#289, a map or set node with no collection.** Its type comes from that one input, and the node was
+  written with none. Refused by name now.
+- **#290, a bare name in the palette and in `resource\`.** LabVIEW 2020 keeps `Clear Errors.vi` in the
+  container `error.llb`, and a loose namesake under `resource\importtools` that clears nothing was
+  found first. The palettes' trees (vi.lib, user.lib, instr.lib, the add-ons) now come first, loose or
+  in a container, and `resource\` and `help\` after them. A tie INSIDE one tree is named at the top of
+  the answer (`ambiguousCalls`); a namesake in another tree is not - 2 983 of 31 938 VI names on this
+  station occur more than once in the palettes' trees. Tested on a synthetic tree, not on LabVIEW 2020.
+- **#293, a typedef that is a map or a set.** The composer died on `ctl=` naming one, because the type
+  sits NESTED inside the TypeDef and only top-level ones were read. Behind it was a second fault: the
+  rebuild lost the nested type's label or added two bytes each time - NI's own `Receive Map.ctl` came
+  back 10 bytes shorter - and LabVIEW then refused the VI with load error code 1 ("Memory is full"),
+  AFTER the generate call had read `executable: true`. Five typedefs (two maps, a map of clusters, a
+  set, a cluster holding a map) now bind in the file, load, run and render.

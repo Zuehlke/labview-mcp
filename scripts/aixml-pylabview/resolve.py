@@ -53,6 +53,8 @@ ANCHORS = (("<vilib>", "vi.lib"), ("<userlib>", "user.lib"), ("<instrlib>", "ins
            ("<resource>", "resource"),
            # the help folder: the 3D Graph's properties dialog calls <helpdir>\_LaunchHelpUrl.vi
            ("<helpdir>", "help"))
+# the anchors whose VIs a user calls by name: the palettes' trees
+PALETTE_ANCHORS = ("<vilib>", "<userlib>", "<instrlib>", "<extravilib>")
 # an XControl is a library too: its members call each other by `X.xctl:Member.vi`, as NI's
 # exporter and the reader write them (the XControl sweep, 2026-10-22)
 OWNER_EXT = (".lvlib", ".lvclass", ".xctl")
@@ -447,6 +449,7 @@ class Resolver:
         self.lv_root = lv_root or _CONFIGURED["lv_root"] or labview_root()
         self.lv_version, self.lv_bits = labview_identity(self.lv_root)
         self.roots = []      # (anchor, directory), installation first
+        self.ties = {}       # bare name -> (the VI taken, how many of its tree carry the name)
         if self.lv_root:
             for anchor, sub in ANCHORS:
                 d = os.path.join(self.lv_root, sub)
@@ -681,6 +684,13 @@ class Resolver:
         return self._in_llbs(name, llbs)
 
     # ---- the one call -----------------------------------------------------------------------
+    def _tie(self, target, taken, equals):
+        """True when several VIs of ONE tree carry the bare name, which decides nothing between
+        them; kept in `ties` for the composer's report (issue #290)."""
+        if len(equals) > 1:
+            self.ties[target] = (taken, len(equals))
+        return len(equals) > 1
+
     def resolve(self, target, caller_dirs, caller_file=None):
         """-> dict(path, qual=[...], path_ref=(tpval, [..]), lib_ref=(tpval, [..]) or None, kind)
         caller_file decides relative links; it defaults to a file in the first caller dir."""
@@ -752,23 +762,34 @@ class Resolver:
                 return {"path": near[0], "qual": [target], "path_ref": link_ref(caller_file, near[0]),
                         "lib_ref": None, "kind": "near the caller", "ambiguous": len(near) > 1}
         self._index()
-        hits = self._files.get(target.lower(), [])
+        loose = self._files.get(target.lower(), [])
+        # THE PALETTE'S FOLDERS BEFORE LabVIEW'S OWN: a loose namesake under resource\ is NI's
+        # internal code, and it won over the palette's VI where that one sits in an .llb CONTAINER -
+        # LabVIEW 2020's `Clear Errors.vi` (error.llb a file) called resource\importtools' own,
+        # which clears nothing (issue #290). LabVIEW 2026 ships error.llb as a folder.
+        anchor = lambda p: (self.symbolic(p) or ("",))[0]
+        hits = [p for p in loose if anchor(p) in PALETTE_ANCHORS]
         for p in hits:   # the installation's own folders first, then the add-ons
             s = self.symbolic(p)
             if s:
                 return {"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
-                        "kind": "bare name", "ambiguous": len(hits) > 1}
-        # last, the .llb CONTAINERS - near the caller first, then the installation's; opened only
+                        "kind": "bare name", "ambiguous": self._tie(target, p, [q for q in hits if anchor(q) == s[0]])}
+        # then the .llb CONTAINERS - near the caller first, then the installation's; opened only
         # now, and only those whose bytes carry the name, because extracting one costs a pylabview run
         for d in (caller_dirs or []):
             near = self._in_llbs(target, self._near_index(d)[2])
             if near:
                 return {"path": near[0], "qual": [target], "path_ref": link_ref(caller_file, near[0]),
                         "lib_ref": None, "kind": "near the caller", "ambiguous": len(near) > 1}
-        hits = self._in_llbs(target, self._llbs)
-        for p in hits:
+        inside = self._in_llbs(target, self._llbs)
+        # the palette's containers, a loose VI elsewhere (resource\, help\), any other container
+        rank = lambda p: 0 if anchor(p) in PALETTE_ANCHORS else 2
+        hits = sorted([(rank(p), True, p) for p in inside] + [(1, False, p) for p in loose], key=lambda h: h[0])
+        for order, llb, p in hits:
             s = self.symbolic(p)
             if s:
-                return {"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
-                        "kind": "bare name", "llb": True, "ambiguous": len(hits) > 1}
+                return dict({"path": p, "qual": [target], "path_ref": ("0", [s[0]] + s[1]), "lib_ref": None,
+                             "kind": "bare name", "ambiguous": self._tie(
+                                 target, p, [q for o, _llb, q in hits if o == order and anchor(q) == s[0]])},
+                            **({"llb": True} if llb else {}))
         return {"error": "%r is neither near the caller nor in the installation%s" % (target, NEAR_SCOPE)}

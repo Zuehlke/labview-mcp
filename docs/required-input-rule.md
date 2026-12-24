@@ -9,6 +9,13 @@ The reason is the user's: a VI nobody has to wire can be dropped on a diagram an
 required input forces it into the data flow, or a constant in front of it where that is the
 logical implementation.
 
+**The rule is the DEFAULT, not a correction (issue #294, 2026-12-24).** A `connection=` the AIXML
+states is written as stated, with a warning; the rule fills in only an `error in` with no
+`connection`. Before, `lvai_generate_vi` turned a stated `recommended` into `required` and refused a
+new VI whose inputs were all `recommended` - for a team that keeps `error in` Recommended, as
+LabVIEW does by default, no generated VI matched the rest of its code. Our agents still write
+`required` unless asked otherwise. The same holds for a build contract (a stated flag is a warning).
+
 An existing VI's flag changes only when the user asks for exactly that (2026-12-01): then in place
 with `pylv_apply` `{"op":"connection"}`, never as part of another edit and never to retrofit this
 rule - `docs/connector-pane-repair.md`, "Required / recommended / optional, changed in place".
@@ -17,7 +24,7 @@ rule - `docs/connector-pane-repair.md`, "Required / recommended / optional, chan
 
 | | new VI | existing VI |
 |---|---|---|
-| `lvai_check_aixml` | `newVi: true` (default): `errorInNotRequired` (warning, repaired by `fix`), `noRequiredInput` (error, never repaired) | `newVi: false`: nothing about `error in`, `fix` touches no flag |
+| `lvai_check_aixml` | `newVi: true` (default): `errorInNotRequired` (warning; `fix` writes `required` only where there is no `connection`), `noRequiredInput` (warning, never repaired) | `newVi: false`: nothing about `error in`, `fix` touches no flag |
 | `lvai_generate_vi` | target file does not exist AND the diagram is measured (a deliverable) | target file exists: no flag touched, output repairs included |
 | `scripts/aixml_lint.py` | `--new-vi`: `conn-error-in-not-required`, `no-required-input` | without the flag |
 | helpers, carriers, class methods | not ruled - the author's flags stand (`PanePolicy.Authored`) | |
@@ -26,6 +33,10 @@ The decision is `BulkTools.PanePolicyFor`: the file's existence, then whether it
 deliverable.
 
 ## Measured
+
+(Until 2026-12-24 a stated flag was repaired and `noRequiredInput` stopped the build; the first and
+third result below are of that time. Since then: a stated `recommended` comes out `recommended`, and
+the VI with no `error in` is written.)
 
 **Probe, `C:\temp\RequiredInputProbe`, four arms over stdio:**
 

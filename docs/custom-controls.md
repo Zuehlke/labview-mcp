@@ -219,6 +219,23 @@ own: it has no File Path Indicator, so `Path Out` is the control flipped and kee
 
 **Not checked:** LabVIEW 2020's own load of such a VI (only 2026 is installed here).
 
+### Arrays and clusters of Fuse and Silver (issue #295, 2026-12-24)
+
+"A cluster or array is taken only from a `.ctl` of exactly its type" left every array and cluster of a
+styled panel classic, because a palette's own are EMPTY shells. For `"fuse"` and `"silver"` the server
+now writes `ctl=<Array or Cluster shell>` and `paletteParts=` - the palette's control per role - and
+the composer fills the shell: each field and element is built from the palette's control, nested
+clusters, arrays in clusters, clusters in arrays and error clusters included.
+
+- A 1D numeric or string array comes from the palette's own `Array - Numeric` / `Array - String`, which
+  hide the index display; other elements go into the plain `Array` shell, which shows it.
+- A field's place on the panel is its bounds plus the cluster's top-left, the inner pane's top-left and
+  the pane's origin, which is stored (h, v) - swapped, the contents sat outside the frame.
+- LabVIEW's look stays, and is listed under `skipped`: a 2D array, and inside a container an extended
+  numeric, a refnum and a variant. A vendor's FOLDER still needs a `.ctl` of exactly the type.
+- Checked on six VIs (Fuse and Silver; plain, nested, odd types): executable, run, values unchanged,
+  and the panels looked at. `lvai_replace_controls` on an EXISTING VI does not build them yet.
+
 ## Existing VIs: the .ctl built into the file (issue #259, 2026-12-18)
 
 **Measured first, with `route: "labview"`** - `{LV.Control} Replace` over the same probe composed

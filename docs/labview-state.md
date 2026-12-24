@@ -150,6 +150,12 @@ The second ATM P/C OO build ran beside the first build's open project and its li
   as "last seen" just before the quit, and the start takes it unless the settings file names one
   (`labviewQuit` in the answer; measured: `chosen: remembered`).
 
+- **LabVIEW 2020 keeps an `LV Debug Deployment` window** (class `LVFrame`, visible flag set, 0 x 0, no
+  owner, itself the owner of the start window), which was taken for a dialog and refused every restart
+  (issue #292, reported on 2020 SP1). Since 2026-12-24 an unexplained window with NO AREA is
+  `hidden-system`: nobody can see or answer it. A minimised window has an area. The quit goes to the
+  `LVFrame` titled `LabVIEW` where there are several. Tested on that window list, not on LabVIEW 2020.
+
 **Not measured:** a 64-bit LabVIEW (none installed here). The quit reads the process by name and
 the frame by window class, neither of which depends on bitness, but that a 64-bit LabVIEW's frame
 is also `LVFrame` is assumed, not measured.

@@ -179,9 +179,18 @@ public sealed class ControlStyleTests
                      Ctl("Numeric Out"));
         Assert.EndsWith("Stop Button NI_Silver.ctl", Ctl("stop"));     // latched is an action, not a look
         Assert.Null(Ctl("Lamp"));                                       // a look= is kept
-        Assert.Null(Ctl("Values"));                                     // no array from a named palette
+        Assert.Null(Ctl("Values"));                                     // this tree has no Array shell
         Assert.Equal(5, composer.Replacements.Count);
         Assert.Equal(["Lamp", "Values"], composer.Skipped.Select(s => s["control"]!.GetValue<string>()));
+
+        // with the palette's shells an array gets ctl= and the controls it is filled from (issue #295)
+        lv.Write(@"vi.lib\silver_ctls\ArrayMatrixCluster\Array NI_Silver.ctl", "");
+        doc = XElement.Parse(ControlLook.Rewrite(Probe, "silver", lv.Root, keepTypedefCtl: true).Aixml);
+        Assert.EndsWith("Array NI_Silver.ctl", Ctl("Values"));
+        var parts = (string?)doc.Elements().Single(e => (string?)e.Attribute("_name") == "Values").Attribute(ControlLook.PaletteAttribute);
+        Assert.Contains("numeric=", parts);
+        Assert.Contains("Numeric Control NI_Silver.ctl", parts);
+        Assert.Null(ControlLook.PaletteShell(ControlLook.ResolveStyle("silver", lv.Root).Style!, "array.2{double}"));
 
         var unchanged = ControlLook.Rewrite(Probe, "silver", lv.Root);
         Assert.Equal(Probe, unchanged.Aixml);

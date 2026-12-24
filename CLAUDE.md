@@ -316,7 +316,8 @@ rule of 2026-09-12):
 - `error out` is ONE output carrying every error path - join forks with `Merge Errors`, carry the
   chain through a loop in a SHIFT REGISTER (a For Loop tunnel indexes);
 - a VI generated NEW has `error in` `required` (without `error in`: its most important input);
-  `error out` and every other output `recommended` (the user's rule of 2026-10-31);
+  `error out` and every other output `recommended` (the user's rule of 2026-10-31) - the DEFAULT:
+  a `connection=` the AIXML states is kept, with a warning (issue #294, `docs/required-input-rule.md`);
 - an EXTENDED or revised VI keeps every flag as it was, and the rule does not retrofit existing
   VIs unasked;
 - a top-level VI with no callers is not an exception.

@@ -508,6 +508,9 @@ Enumerated values observed:
 
 - `connection`: `required` · `recommended` · `optional` · `dynamic` — the fourth one is dynamic dispatch
   and appears only on a class terminal; see below
+- `Node._id` is something else: a UID. The right border node of an In Place Element pair names its
+  LEFT partner's `uid` with it, so whoever renumbers one renumbers the other (`lvai_check_aixml`'s
+  repair of low uids left it behind until 2026-12-24, issue #291).
 - `Tunnel._id`: `In1`…`InN`, `Out1`…`OutN` — numbering is per structure and matters only
   for pairing input to output side
 - `Tunnel.mode`: `index` (auto-indexing on a loop border); absent means plain tunnel
@@ -559,6 +562,10 @@ An easy trap when walking the tree: the two disable structures do **not** use
 selector), an optional `label`, `uid` and `uid_parent`. Code that only recognises
 `CaseFrame` will silently skip everything inside a disable structure.
 
+Each symbol a condition tests gets its link records (V2CC, H2CC) with the value it has on the target
+at save, as LabVIEW writes them. Without them LabVIEW never evaluates the condition again on another
+target (issue #288, `docs/aixml-backends.md`).
+
 ## 5. Type grammar
 
 Types are a compact expression language in the `type` attribute:
@@ -597,7 +604,10 @@ it on the diagram. Sets compose the same way since the same day: a set control, 
 constant, a set in a cluster, set wires, `Insert Into Set` / `Element of Set?`, a subVI whose pane
 carries a set (before, every one of them was refused). VCTP holds both raw (0x74, 0x73); the
 composer writes the descriptor itself - docs/aixml-backends.md, "Maps and sets". Measured:
-t215-t222.
+t215-t222. **The collection input must be wired** (`map in`, `map`, `set in`, `set`, `collection`):
+it alone gives the node its type, and LabVIEW 2020 crashed opening a VI without it, so the composer
+refuses it by name (issue #289). A typedef that IS a map or a set, or a cluster holding one, takes
+`ctl=` and is bound in the file (issue #293).
 
 `ref{UDClassInst}` carries no payload in the type string — the class identity is not encoded,
 so two unrelated class references are indistinguishable by type alone. Frameworks that thread
@@ -3033,7 +3043,11 @@ since 2026-12-18, Replace only for what that route refuses (docs/custom-controls
 LabVIEW 2026: `{LV.Control} Replace` keeps label, data type (an int32 stays I32 against the NXG
 numeric, a DBL), direction, pane slot, enum items, latch and default value, and the NXG colours
 arrive in the saved panel - EXCEPT for arrays, whose element comes from the `.ctl`
-(`array{int32}` became `array{double}`), so a named palette maps no arrays and clusters. The step checks
+(`array{int32}` became `array{double}`). So arrays and clusters of "fuse" and "silver" are BUILT by the
+composer since 2026-12-24 (issue #295): the palette's empty shell, filled with the palette's own
+controls, nested too; the attribute `paletteParts` the server writes beside `ctl=` names them and is
+nothing to author. A 2D array and a field the palette has no control for keep LabVIEW's look and are
+listed under `skipped`. The Replace step checks
 every replaced control's type before and after and refuses a change (`typeKept: false`).
 docs/custom-controls.md.
 

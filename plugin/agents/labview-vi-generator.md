@@ -535,8 +535,8 @@ into the image with the IMAQ Overlay VIs - never a 2D Picture as a stand-in. **A
 `controlStyle` to `lvai_generate_vi` - `"fuse"`, `"silver"`, or the path of the palette's FOLDER of
 `.ctl` files - and every terminal is built from that palette's control by type and direction
 (step `customControlsComposed`; what it could not build is under `leftToReplace` and replaced in
-`controlLook`; arrays and clusters without a `.ctl` of exactly their type keep LabVIEW's look,
-listed under `skipped`) - or put `ctl="<path to .ctl>"` on one Control/Indicator. "system" and
+`controlLook`; with "fuse" and "silver" 1D arrays and clusters are built from the palette too, and
+anything LabVIEW's own look remains on - a 2D array, a variant field - is listed under `skipped`) - or put `ctl="<path to .ctl>"` on one Control/Indicator. "system" and
 "classic" are refused: report that to the user, never substitute another style. Never hand-write
 the replacement and never bind a palette control as a typedef: they are plain custom controls.
 
@@ -585,8 +585,9 @@ If you are building from scratch, read `lvai_aixml_reference` for the element gr
   wire can be dropped on a diagram and forgotten, a required error input forces it into the data
   flow (or a constant in front of it, where that is the logical implementation). With no
   `error in` (a supplied panel without one), mark the MOST IMPORTANT input `required` - you choose
-  which; `lvai_check_aixml` / `lvai_generate_vi` refuse a new VI with inputs and none required
-  (`noRequiredInput`) and repair a non-required `error in` (`errorInNotRequired`). Outputs stay
+  which; `lvai_check_aixml` / `lvai_generate_vi` WARN about a new VI with inputs and none required
+  (`noRequiredInput`) and about a non-required `error in` (`errorInNotRequired`), and keep the flag
+  you wrote - so write another flag only when the user or the contract asks for it. Outputs stay
   `recommended`. **This holds ONLY for a VI generated completely new** - `lvai_generate_vi` decides
   it by whether the target file already exists - and its CALLERS you build must then wire
   `error in`, which validation enforces.

@@ -30,12 +30,21 @@ Where upstream has an outright defect, the fix goes in `patches\patches.json` an
 applies it to the **assembled copy**. `vendor\` stays byte-identical to upstream, so a new release
 can still be taken by copying the package over it.
 
-43 entries; the paragraphs below group them by the defect each fixes.
+49 entries; the paragraphs below group them by the defect each fixes.
 
 `salt-counts-collections` (`LVdatatype.py`, 2026-12-10): the password salt counts the pane's
 number, string and path terminals, and upstream does not descend into a Set or Map, whose element
 types it keeps raw. LabVIEW does; a 2025 file with a set on its pane was then refused as tampered
 with (`docs/aixml-backends.md`, the 2025 load path).
+
+`ref-unread-tail-*` (`LVdatatype.py`, 5 entries, 2026-12-24, issue #287): the bytes of a refnum's type
+descriptor after what its class parses - a flattened variant in a user-defined refnum, NI's whole FPGA
+interface among them - are kept in the XML as `Unread` and written back. Upstream drops them, and
+LabVIEW then calls the VI damaged.
+
+`nested-raw-type-verbatim` (`LVdatatype.py`, 2026-12-24, issue #293): a typedef that is a map or a set
+holds a type upstream has no class for, and the nested writer re-labelled its raw bytes. They are
+written as they were read.
 
 `probe-table-guard`: `LVblock.py` calls `getNumRepeats()` on the probe table
 without checking it is a `RepeatedBlock`, and a VI whose probe table resolves to a `Cluster`,

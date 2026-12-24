@@ -355,6 +355,54 @@
    "replace": "        e_dec = 0\r\n        while d*2 < 1 and abs(e_dec) <= e_largest:\r\n            d *= 2\r\n            e_dec -= 1\r\n",
    "why": "The other half of quad-frexp-large: the loop for a value below 1, written the same way. Measured together with it: identical bytes over 1618 values, denormals included (PylabviewQuadFloatTests).",
    "upstream": "not reported yet. Remove this entry once upstream compares without int()."
+  },
+  {
+   "id": "ref-unread-tail-init",
+   "file": "pylabview/LVdatatype.py",
+   "find": "        self.reftype = int(REFNUM_TYPE.Generic)\r\n        self.ref_obj = None\r\n",
+   "replace": "        self.reftype = int(REFNUM_TYPE.Generic)\r\n        self.ref_obj = None\r\n        self.ref_unread = b''\r\n",
+   "why": "Issue #287 (2026-12-24): a refnum whose body goes on after what its class parses lost those bytes on every rebuild, and LabVIEW could not open the VI any more. RefnumUsrDefined stops after the type name; after it stands a flattened VARIANT (version, its own type list, attributes) - 19 empty bytes for an XML parser or DataFinder refnum, but the whole FPGA interface (registers, FIFOs, bitfile) for `FPGA Interface Dynamic`. Whatever lies between the parsed fields and the label is kept as attribute `Unread` (hex) and written back. The variant carries its own types, so the bytes name nothing of the VI's type list. Swept over NI's LVAddons: 249 FPGA and several hundred other refnums carry such a tail.",
+   "upstream": "not reported yet. Remove these entries once upstream parses the variant of a user-defined refnum."
+  },
+  {
+   "id": "ref-unread-tail-parse",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            self.ref_obj.parseRSRCData(bldata)\r\n        self.parseRSRCDataFinish(bldata)\r\n",
+   "replace": "            self.ref_obj.parseRSRCData(bldata)\r\n            self.parseRSRCRefUnread(bldata)\r\n        self.parseRSRCDataFinish(bldata)\r\n\r\n    def parseRSRCRefUnread(self, bldata):\r\n        \"\"\" Keeps the bytes between what the refnum class parsed and the label\r\n\r\n        Leaves the position at the label. A type descriptor's size is even, so is everything before the label.\r\n        \"\"\"\r\n        start = bldata.tell()\r\n        rest = bldata.read()\r\n        end = len(rest)\r\n        if (self.oflags & TYPEDESC_FLAGS.HasLabel.value) != 0 and end > 0:\r\n            end = max(end-2, 0) if rest[-2:] == b'\\0\\0' else end-1 # an empty label, with and without padding\r\n            for i in range(max(len(rest)-257,0), len(rest)):\r\n                if TDObject.validLabelLength(rest, i) > 0:\r\n                    end = i\r\n                    break\r\n        if rest[:end] == b'\\0' and end == len(rest): # only the padding, which is written anew\r\n            end = 0\r\n        self.ref_unread = rest[:end]\r\n        bldata.seek(start+end)\r\n",
+   "why": "Part of ref-unread-tail-init (issue #287): after the refnum class parsed its fields, everything up to the label is kept. The label is found from the END of the descriptor, because the tail can hold any bytes; a lone padding byte is not kept, it is written anew.",
+   "upstream": "not reported yet. Remove these entries once upstream parses the variant of a user-defined refnum."
+  },
+  {
+   "id": "ref-unread-tail-prepare",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n        return data_buf\r\n\r\n    def expectedRSRCSize(self):\r\n        exp_whole_len = 4\r\n        exp_whole_len += 2\r\n        if self.ref_obj is not None:\r\n",
+   "replace": "            data_buf += self.ref_obj.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n        data_buf += self.ref_unread\r\n        return data_buf\r\n\r\n    def expectedRSRCSize(self):\r\n        exp_whole_len = 4\r\n        exp_whole_len += 2 + len(self.ref_unread)\r\n        if self.ref_obj is not None:\r\n",
+   "why": "Part of ref-unread-tail-init (issue #287): writes the kept bytes back between the parsed fields and the label, and counts them in the expected size. Without it the descriptor came back shorter and LabVIEW called NI's FPGA Close Session.vi damaged.",
+   "upstream": "not reported yet. Remove these entries once upstream parses the variant of a user-defined refnum."
+  },
+  {
+   "id": "ref-unread-tail-xml-in",
+   "file": "pylabview/LVdatatype.py",
+   "find": "            self.reftype = valFromEnumOrIntString(REFNUM_TYPE, conn_elem.get(\"RefType\"))\r\n",
+   "replace": "            self.reftype = valFromEnumOrIntString(REFNUM_TYPE, conn_elem.get(\"RefType\"))\r\n            self.ref_unread = bytes.fromhex(conn_elem.get(\"Unread\", \"\"))\r\n",
+   "why": "Part of ref-unread-tail-init (issue #287): reads the Unread attribute of the extracted XML back into the object, so the bytes survive the way through the XML file and not only a rebuild in one process.",
+   "upstream": "not reported yet. Remove these entries once upstream parses the variant of a user-defined refnum."
+  },
+  {
+   "id": "ref-unread-tail-xml-out",
+   "file": "pylabview/LVdatatype.py",
+   "find": "        if self.ref_obj is not None:\r\n            self.ref_obj.exportXML(conn_elem, fname_base)\r\n\r\n        self.exportXMLAllClients(conn_elem, fname_base)\r\n\r\n        for i, item in enumerate(self.items):\r\n",
+   "replace": "        if self.ref_obj is not None:\r\n            self.ref_obj.exportXML(conn_elem, fname_base)\r\n        if self.ref_unread:\r\n            conn_elem.set(\"Unread\", self.ref_unread.hex())\r\n\r\n        self.exportXMLAllClients(conn_elem, fname_base)\r\n\r\n        for i, item in enumerate(self.items):\r\n",
+   "why": "Part of ref-unread-tail-init (issue #287): writes the Unread attribute, and only where there are such bytes, so the XML of every other refnum stays as it was. 37 of NI's files, FPGA ones included, rebuild their type table byte for byte.",
+   "upstream": "not reported yet. Remove these entries once upstream parses the variant of a user-defined refnum."
+  },
+  {
+   "id": "nested-raw-type-verbatim",
+   "file": "pylabview/LVdatatype.py",
+   "find": "        data_buf = clientTD.nested.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n        data_buf += clientTD.nested.prepareRSRCDataFinish()\r\n",
+   "replace": "        if type(clientTD.nested) is TDObject and clientTD.nested.raw_data and len(clientTD.nested.raw_data) > 4:\r\n            # A type this library has no class for (a map 0x74, a set 0x73): its bytes ARE the\r\n            # descriptor, label and padding included. Taking the label off and putting the one\r\n            # that was never parsed back on lost it, and left two zero bytes more every time.\r\n            data_buf = clientTD.nested.raw_data[4:]\r\n        else:\r\n            data_buf = clientTD.nested.prepareRSRCData(avoid_recompute=avoid_recompute)\r\n            data_buf += clientTD.nested.prepareRSRCDataFinish()\r\n",
+   "why": "Issue #293: a TYPEDEF that is a map or a set stores that type NESTED, and pylabview has no class for 0x74/0x73, so it carries raw bytes. The nested writer strips a label off the bytes and appends the object's own, which was never parsed (b''): NI's Receive Map.ctl and Warning_Map.ctl came back 10 and 14 bytes shorter, and a typedef with an empty label grew by 2 bytes per rebuild until LabVIEW refused the VI with load error code 1. The bytes are now written as they were read.",
+   "upstream": "not reported yet. Remove this entry once upstream parses map and set types."
   }
  ]
 }

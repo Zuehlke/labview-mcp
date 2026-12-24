@@ -377,7 +377,8 @@ class Bundle:
         children, so tree() inlines them like any other container; measured on NI's Set and Map
         Collection examples, whose export writes set{string} and map{string.word,uint64.count}
         where the reader said ?115 and ?116 (2026-11-06)."""
-        for td in self.flat:
+        # NESTED ones too: a typedef that IS a map holds it inline, Nested="True" (issue #293)
+        for td in [e for t in self.flat for e in t.iter("TypeDesc")]:
             kind = {"115": "Set", "116": "Map"}.get(td.get("Type"))
             if kind is None or not td.get("File"):
                 continue
@@ -586,6 +587,8 @@ class TypeTable:
                 raw += b"\0"
             el.set("HasLabel", "1")
         el.set("_raw", raw.hex())
+        if tree.get("Nested") == "True":        # a typedef's wrapped type (issue #293)
+            el.set("Nested", "True")
         return el
 
     def _numbered_refnum_form(self, tree):
@@ -618,18 +621,22 @@ class TypeTable:
         sec = ET.Element("Section", {"Index": "0", "Format": "inline"})
         for i, el in enumerate(self.flat):
             el = copy.deepcopy(el)
-            raw = el.attrib.pop("_raw", None)
-            if raw is not None:
+            for n, e in enumerate(el.iter("TypeDesc")):
+                # the type itself, or the one a TYPEDEF wraps: a typedef that is a map or a set
+                # kept `_raw` and got no File, and the rebuild died on it (issue #293)
+                raw = e.attrib.pop("_raw", None)
+                if raw is None:
+                    continue
                 if out_dir is None:
                     raise RawTypeError("a raw type (a map, a set, a numbered refnum) needs the output folder to write its descriptor")
-                fn = "%s_VCTP_td%04d_%04d.bin" % (base, i, i)
+                fn = "%s_VCTP_td%04d_%04d%s.bin" % (base, i, i, "_n%d" % n if n else "")
                 with open(os.path.join(out_dir, fn), "wb") as f:
                     f.write(bytes.fromhex(raw))
-                el.set("File", fn)
+                e.set("File", fn)
                 # pylabview reads File before HasLabel - keep its own attribute order
-                if el.attrib.pop("HasLabel", None):
-                    el.set("HasLabel", "1")
-            else:
+                if e.attrib.pop("HasLabel", None):
+                    e.set("HasLabel", "1")
+            if el.get("File") is None:
                 # a label or an enum item is authored text: pylabview writes it as MacRoman,
                 # LabVIEW reads it in CP1252 (lv_text) - `Code Größe` was `Code Grš§e`
                 # until 2026-11-19. A raw type carries its label as CP1252 bytes already.

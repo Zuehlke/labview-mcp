@@ -153,14 +153,15 @@ public class BuildContractTests
     }
 
     [Fact]
-    public void ErrorInMustBeRequiredAndOfTheErrorClusterType()
+    public void ErrorInNotRequiredIsAWarning_andItsTypeMustBeTheErrorCluster()
     {
         var vi = "{\"path\": \"A.vi\", " + Pane(
             T("error in", "cluster{bool.status}", 11, "recommended"),
             T("error out", Err, 15, "recommended")) + "}";
         var rules = Plan(vi).Errors.Select(e => e.Rule).ToList();
 
-        Assert.Contains("errorInNotRequired", rules);
+        Assert.DoesNotContain("errorInNotRequired", rules);   // stated flags stand (issue #294)
+        Assert.Contains("errorInNotRequired", Plan(vi).Warnings.Select(w => w.Rule));
         Assert.Contains("errorClusterType", rules);
     }
 

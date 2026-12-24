@@ -15,7 +15,7 @@ internal sealed record MachineProcess(int Id, string Name, DateTime? StartTime, 
 /// <param name="Owner">The owner window's handle (GetWindow GW_OWNER), 0 when it has none.</param>
 /// <param name="Enabled">IsWindowEnabled: a modal dialog disables the windows it blocks.</param>
 internal sealed record MachineWindow(long Handle, int ProcessId, string ClassName, string Title, bool Visible,
-                                     long Owner = 0, bool Enabled = true);
+                                     long Owner = 0, bool Enabled = true, bool NoArea = false);
 
 /// <summary>One child window of a dialog: a button or a static text, when the dialog has any.</summary>
 internal sealed record MachineChild(string ClassName, string Text, long Handle = 0);
@@ -114,7 +114,8 @@ internal sealed class Win32LabViewMachine : ILabViewMachine
             if (owner == (uint)processId)
                 rows.Add(new MachineWindow(window.ToInt64(), processId, ClassOf(window), TextOf(window),
                                            IsWindowVisible(window), GetWindow(window, GwOwner).ToInt64(),
-                                           IsWindowEnabled(window)));
+                                           IsWindowEnabled(window),
+                                           GetWindowRect(window, out var r) && r.Right <= r.Left && r.Bottom <= r.Top));
             return true;
         }, IntPtr.Zero);
         return rows;

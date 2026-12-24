@@ -180,7 +180,7 @@ internal static class LabViewState
             if (IsSystemClass(window.ClassName)) return WindowKinds.HiddenSystem;
         }
 
-        if (title.Length == 0) return WindowKinds.Untitled;
+        if (title.Length == 0) return window.NoArea ? WindowKinds.HiddenSystem : WindowKinds.Untitled;
         if (title == "LabVIEW") return WindowKinds.Frame;
         // Measured 2026-10-14 on a cold start of LabVIEW 2026 Q3: a visible LVDChild titled
         // `_Loading`, owned by the frame, for about the first minute. The listings above were all
@@ -193,6 +193,11 @@ internal static class LabViewState
         if (window.Visible && ToolWindowTitles.Contains(title)) return WindowKinds.ToolWindow;
         if (ProjectTitle.IsMatch(title)) return WindowKinds.Project;
         if (ViTitle.IsMatch(title) || UntitledViTitle.IsMatch(title)) return WindowKinds.Vi;
+
+        // A WINDOW OF 0 x 0 IS NO DIALOG, whatever its visible flag says: nobody can see or answer it.
+        // LabVIEW 2020 keeps an `LV Debug Deployment` LVFrame like that, visible and 0 x 0, and every
+        // restart was refused for it (issue #292). A minimised window has a size (160 x 28 or so).
+        if (window.NoArea) return WindowKinds.HiddenSystem;
 
         // Hidden and unexplained: see the class comment. A VI panel with a custom window title lands
         // in one of these two too, which the kit documents - better a panel looked at by eye than a
@@ -227,7 +232,8 @@ internal static class LabViewState
         // restart still does not count as empty, so nothing proceeds on the strength of it.
         var starting = processUpSeconds < StartupSeconds &&
                        !first.Any(c => c.Kind is WindowKinds.Vi or WindowKinds.Project or WindowKinds.Unsaved);
-        var frames = first.Where(c => c.Kind == WindowKinds.Frame).Select(c => c.Window.Handle).ToHashSet();
+        // an LVFrame is a frame under any title: LabVIEW 2020's `LV Debug Deployment` owns the start window (#292)
+        var frames = first.Where(c => c.Kind == WindowKinds.Frame || c.Window.ClassName == LabViewRestart.FrameClass).Select(c => c.Window.Handle).ToHashSet();
         var disabled = first.Where(c => c.Window.Visible && !c.Window.Enabled &&
                                         c.Kind is WindowKinds.Frame or WindowKinds.Project)
                             .Select(c => $"'{c.Window.Title}'").ToList();

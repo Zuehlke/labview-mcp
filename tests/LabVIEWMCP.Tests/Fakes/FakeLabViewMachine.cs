@@ -31,9 +31,9 @@ internal sealed class FakeLabViewMachine : ILabViewMachine
     }
 
     public MachineWindow AddWindow(int pid, string cls, string title, bool visible, long? handle = null,
-                                   long owner = 0, bool enabled = true)
+                                   long owner = 0, bool enabled = true, bool noArea = false)
     {
-        var w = new MachineWindow(handle ?? 1000 + WindowList.Count, pid, cls, title, visible, owner, enabled);
+        var w = new MachineWindow(handle ?? 1000 + WindowList.Count, pid, cls, title, visible, owner, enabled, noArea);
         WindowList.Add(w);
         return w;
     }

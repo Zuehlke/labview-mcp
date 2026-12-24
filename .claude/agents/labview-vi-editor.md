@@ -728,7 +728,7 @@ The documentation is part of this file, not a later step:
   rule of 2026-10-31: an extended or revised VI stays as it is, or code that calls it stops
   running. Do NOT apply the new-VI rule ("`error in` required") to a VI you edit, and do not
   "tidy" a flag. Run `lvai_check_aixml` with `newVi: false` on edited AIXML - with the default
-  it would repair `error in` to required. `lvai_generate_vi` onto the VI's existing path keeps
+  it would warn about `error in` and set a missing flag to required. `lvai_generate_vi` onto the VI's existing path keeps
   the flags by itself (the file exists, so it is not a new VI); generating to a NEW path and
   copying over the old file would not.
 - **A terminal without `conIdx` is not on the connector pane** — that is a front-panel-only

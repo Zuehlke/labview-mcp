@@ -82,7 +82,7 @@ For every `new` VI:
 |---|---|
 | `noErrorIn`, `noErrorOut`, `errorInLabel` | every VI we create carries `error in` (not NI's `error in (no error)`) and `error out` |
 | `errorClusterType` | `cluster{bool.status,int32.code,string.source}` on both |
-| `errorInNotRequired` | a VI generated new has `error in` required (the user's rule of 2026-10-31) |
+| `errorInNotRequired` | a VI generated new has `error in` required by default (the user's rule of 2026-10-31); another flag the contract STATES is kept and only a warning (issue #294, 2026-12-24) |
 | `outputRequired` | an output that is required, or has no `connection` (which LabVIEW reads as required), breaks every caller that leaves it unwired |
 | `classUnnamed` | a class-object terminal (`ref{UDClassInst}`) of a VI that is no class member names no `class`: no stub can be written for it (section 9f) and its builder does not know the class. A member's own class terminals carry the owner's class. Since 2026-12-08: until then the first sign was a skipped stub, after `plan` was ok (`docs/cold-build-atm-af-cold-2.md` §3.2) |
 | `patternWidened` (warning) | a VI with no `panePattern` whose conIdx exceed the station pattern but fit 4834 is checked against 4834, because the generator widens it by itself |

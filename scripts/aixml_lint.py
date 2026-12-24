@@ -618,8 +618,8 @@ def check_uids(elements: list[_El]) -> list[Finding]:
 
 def check_required_input(elements: list[_El]) -> list[Finding]:
     """A NEW VI with pane inputs, no `error in` and no required input - the twin of the C#
-    `noRequiredInput`. An ERROR because only the author knows which input is the most important,
-    so nothing repairs it; an input with no `connection` counts as required, as LabVIEW reads it."""
+    `noRequiredInput`. Never repaired, because only the author knows which input is the most
+    important; a warning since issue #294 (what the AIXML states is kept); an input with no `connection` counts as required, as LabVIEW reads it."""
     inputs = [e for e in elements if e.tag == "Control" and e.el.get("conIdx") is not None]
     if not inputs or any(e.name == "error in" for e in inputs):
         return []
@@ -628,7 +628,7 @@ def check_required_input(elements: list[_El]) -> list[Finding]:
     names = ", ".join('"%s"' % e.name for e in inputs)
     return [
         Finding(
-            "error",
+            "warning",
             "no-required-input",
             None,
             "VI",
@@ -691,7 +691,7 @@ def check_terminal_flags(elements: list[_El], new_vi: bool = False) -> list[Find
                     e.path,
                     'error in carries connection="%s"; a VI generated completely new makes it '
                     '"required", so no caller can drop the VI on a diagram and forget it. '
-                    "lvai_check_aixml fix: true sets it." % e.el.get("connection"),
+                    "It is kept as written (issue #294): right only where it was asked for." % e.el.get("connection"),
                 )
             )
             continue
