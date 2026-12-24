@@ -3770,6 +3770,10 @@ def _tsv(path):
                 if r and r[0] != "primResID"]
 
 
+# a map or set node's terminals by slot -> which of the collection's types each has (0 the key or
+# element, 1 the value)
+COLLECTION_TERMINALS = {"Look In Map": {"1": 1, "9": 1}, "Remove From Map": {"1": 1},
+                        "Read Map Max & Min Keys": {"1": 0, "3": 0}, "Read Set Max & Min": {"1": 0, "3": 0}}
 # A terminal whose NI name depends on the instance: Get Waveform Attribute's slot 1 is `values`
 # with `name` unwired (every attribute) and `value` with it wired - NI's converter wrote `value`
 # for the Read CSV cold build's Summarize Waveforms.vi, slots 4/5/6/out read off that VI's heap
@@ -6890,6 +6894,19 @@ class Composer:
                         if j not in wired_in and donor[j].get("Type") == "NumInt32":
                             new_types[j] = type_tree("array{int32}")
                             canon[j] = b"array size %d" % j
+        # A MAP or SET node's key, value and element terminals follow the wired collection: Look In
+        # Map's `value` left the node as its donor's variant and Remove From Map's as a double, and
+        # an Unbundle By Name on it was refused (2026-12-24)
+        if name in COLLECTION_TERMINALS:
+            for i, net in list(wired_in.items()):
+                w = typedef_inner(self.net_type[net])
+                if w.get("Type") in ("Map", "Set"):
+                    slots = COLLECTION_TERMINALS[name]
+                    for j in range(len(terms)):
+                        k = slots.get(term_slot(terms[j].find("dco"), prim.get("class")))
+                        if k is not None and k < len(fields(w)) and j not in wired_in:
+                            new_types[j] = unlabel(fields(w)[k])
+                            canon[j] = b"collection terminal %d" % j
         # SPREADSHEET STRING TO ARRAY with `array type (2D Dbl)` UNWIRED returns LabVIEW's default,
         # a 2D double array - the terminal's own name says so. The donor (GPIB with VISA
         # functions.vi) wired a 1D double array, so its `array` came out 1D and a Build Array
