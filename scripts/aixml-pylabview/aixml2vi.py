@@ -6511,6 +6511,7 @@ class Composer:
         for ddo, count, keep_label in self.tidy_consts:
             if keep_label:
                 shown += 1          # labelVisible="true": the label stays as composed, inline left
+                self._show_label(ddo)
             elif self._tidy_label(ddo):
                 hidden += 1
             if count is not None and self._size_array(ddo, count):
@@ -6519,6 +6520,27 @@ class Composer:
         self.report.append("constants tidied: %d of %d labels hidden, %d strings as codes, %d arrays sized"
                            ", %d clusters as icons, %d labels shown (labelVisible)"
                            % (hidden, len(self.tidy_consts), self.tidy_codes, sized, self.tidy_icons, shown))
+
+    @staticmethod
+    def _show_label(ddo):
+        """A part whose donor HIDES its label (a class constant's) shows it for labelVisible="true": the
+        hidden bit goes, and the constant grows to hold it, as LabVIEW's own class constants with a shown
+        label do (their label is the top of the ddo's bounds). It stayed hidden in silence until 2026-12-24."""
+        parts = ddo.find("partsList")
+        label = next((p for p in (parts if parts is not None else [])
+                      if p.get("class") == "label" and p.findtext("partID") == "16"), None)
+        if label is None or not int(label.findtext("objFlags") or 0) & 8:
+            return
+        label.find("objFlags").text = str(int(label.findtext("objFlags")) & ~8)
+        t, l, b, r = lvheap.parse_bounds(label.findtext("bounds"))
+        dy, dx = max(0, -t), max(0, -l)
+        for p in parts:
+            if p.find("bounds") is not None and p.findtext("bounds"):
+                q = lvheap.parse_bounds(p.findtext("bounds"))
+                p.find("bounds").text = lvheap.fmt_bounds((q[0] + dy, q[1] + dx, q[2] + dy, q[3] + dx))
+        q = lvheap.parse_bounds(ddo.findtext("bounds"))
+        ddo.find("bounds").text = lvheap.fmt_bounds((q[0] - dy, q[1] - dx, max(q[2], q[0] - dy + b + dy),
+                                                     max(q[3], q[1] - dx + r + dx)))
 
     @staticmethod
     def _tidy_label(ddo):

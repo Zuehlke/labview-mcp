@@ -5451,6 +5451,12 @@ The reader's own export of an unedited NI example did not compose again, or lost
   two plot names written by one node and read back in the other order by a second.
 - **`Reinit To Default` bound to a plain control** was refused: NI's catalogue calls the method `Reinit To Dflt`,
   its exports `Reinit To Default`. Run in LabVIEW on a string and a numeric.
+## A class constant's label, a picture constant, an Expression Node on an array (fixed 2026-12-24)
+
+The reader's own export of an unedited NI example did not compose again, or lost something, until this was fixed.
+
+- **A class constant's shown label.** `labelVisible="true"` was ignored for a class constant: its part comes with
+  a hidden label. It is shown now, and the constant grows to hold it, as LabVIEW draws one.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
