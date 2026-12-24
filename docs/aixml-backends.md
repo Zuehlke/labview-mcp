@@ -5296,6 +5296,14 @@ A common class wins over a common INTERFACE; an interface counts when it is the 
 share, and with several and no common class the document is refused, because LabVIEW breaks the VI
 (NI's `Basic Interfaces\2. Class and Interface Coercion Rules.vi`, whose three pairs the test repeats).
 
+## Index Array on three and more dimensions (2026-12-24)
+
+- **`Index Array` on an array of three or more dimensions** was refused. The terminals run as on a 2D array; the index
+  flags are `0x200000` for the first dimension, `0x400000` for the last, neither between. Cell, line, column, depth and
+  page of a 3D and two cuts of a 4D array ran right. Two silent errors went with it: `index (col)` written before
+  `index (row)` read the transposed cell, and an index declared other than it is wired ran with another value - LabVIEW
+  enables an index by its WIRE, a group with none wired repeats the group before it. The second is refused by name.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

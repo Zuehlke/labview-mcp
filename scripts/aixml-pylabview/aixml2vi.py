@@ -8360,6 +8360,31 @@ class Composer:
         self._set_term(agg, agg_box(h))
         return h
 
+    @staticmethod
+    def _check_index_wiring(el, n, names, nets):
+        """LabVIEW enables an index by its WIRE, whatever the saved flags say: a group with any index
+        wired indexes exactly those dimensions, one with none repeats the group before it, and a
+        first group with none takes the first element of the first dimension. A document that
+        declares anything else loaded broken where the output's type no longer fitted, and RAN WITH
+        ANOTHER VALUE where it did - `disabled index (row)` beside an unwired `index (col)` answered
+        the first row (2026-12-24). All 92 groups of NI's examples declare what LabVIEW does."""
+        before = [d > 0 for d in range(n)]
+        for g in range(0, len(names), n):
+            declared = [t.startswith("disabled") for t in names[g:g + n]]
+            wired = [bool(net) for net in nets[g:g + n]]
+            for name, off, on in zip(names[g:g + n], declared, wired):
+                if off and on:
+                    raise Unsupported("Index Array %s: %r is wired, and a wired index is enabled in LabVIEW - "
+                                      "name it %r or leave it unwired" % (el.get("uid"), name, name[len("disabled "):]))
+            does = [not w for w in wired] if any(wired) else before
+            if declared != does:
+                name = next(t for t, a, b in zip(names[g:g + n], declared, does) if a != b)
+                raise Unsupported("Index Array %s: %r of output %d is not wired, and LabVIEW indexes only by the "
+                                  "WIRED indices of a group - wire every enabled index (a 0 constant for the "
+                                  "first element), and name a dimension to keep whole `disabled index ...`"
+                                  % (el.get("uid"), name, g // n + 1))
+            before = declared
+
     def _index_array_geometry(self, node, tl, dims, groups):
         """Index Array grows 8 px a dimension and group. The harvested part carries one index,
         and every further index and output was cloned onto it: the three columns of the ATM's
@@ -8582,7 +8607,9 @@ class Composer:
         elif name == "Index Array":
             # Measured on an AIXML-generated VI with four shapes: the terminals run
             # [array, out, its indices..., out, its indices...]; an index DCO carries 0x200000
-            # for the FIRST dimension and 0x400000 for the LAST (both on a 1D array), plus
+            # for the FIRST dimension and 0x400000 for the LAST (both on a 1D array; those between
+            # carry neither - the row of a 3D array in NI's PDE Thermal Distribution_Gen Boundary
+            # Plot.vi, 2026-12-24), plus
             # 0x10000 when disabled - a disabled index turns the output into a subarray; every
             # output after the first is DCO 0x40001, and the node 0x80000 once there are two.
             src_t, out_t, idx_t = terms[0], terms[1], terms[2]
@@ -8600,15 +8627,24 @@ class Composer:
                 wrapped.set("Type", "Array")
                 atype = wrapped
             n = len(wrapped.findall("Dimension")) if wrapped.get("Type") == "Array" else 0
-            if n not in (1, 2):
-                raise Unsupported("Index Array %s: a %s input is not composable yet"
-                                  % (el.get("uid"), "%dD array" % n if n else atype.get("Type")))
+            if not n:
+                raise Unsupported("Index Array %s: a %s input is not composable yet" % (el.get("uid"), atype.get("Type")))
             idx_ins = [(k, net) for (k, net), (t, _) in zip(keyed(ins), ins) if t != "array"]
             raw = [t for t, _ in ins if t != "array"]
             if not idx_ins:
                 idx_ins, raw = [("index", None)], ["index"]
             if len(idx_ins) % n:
                 raise Unsupported("Index Array %s: %d indices for a %dD array" % (el.get("uid"), len(idx_ins), n))
+            # the names say which dimension an index is for, whatever order they are written in;
+            # taken by position, `index (col)` before `index (row)` read the transposed cell
+            axes = {2: ["index (row)", "index (col)"], 3: ["index (page)", "index (row)", "index (col)"]}.get(n)
+            for g in range(0, len(raw), n):
+                plain_names = [t.replace("disabled ", "", 1) for t in raw[g:g + n]]
+                if axes and sorted(plain_names) == sorted(axes):
+                    order = sorted(range(n), key=lambda d: axes.index(plain_names[d]))
+                    raw[g:g + n], idx_ins[g:g + n] = [raw[g + d] for d in order], [idx_ins[g + d] for d in order]
+            if n > 1:
+                self._check_index_wiring(el, n, raw, [net for _, net in idx_ins])
             for c in terms[1:]:
                 tl.remove(c)
             src_t.find("dco/typeDesc").text = "TypeID(%d)" % self.heap_tid(atype)
