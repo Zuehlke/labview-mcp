@@ -5325,6 +5325,13 @@ Composed with each fix below, LabVIEW ran the programs and answered the expected
   further element both halves get an element and an index terminal, 8 px a row. Run in LabVIEW with three elements.
   Several elements of a 2D array are still refused.
 
+## Error-cluster logic, maps and variants refused or mistyped (fixed 2026-12-24)
+
+Each document below was refused, or its wire carried a wrong type; composed with the fix, LabVIEW ran the programs and answered the expected values.
+
+- **`Not`, `And`, `Or` of an error cluster** answer its status, a boolean. The wire kept the cluster's type, so the
+  tunnel or register built behind it was typed as a cluster.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
