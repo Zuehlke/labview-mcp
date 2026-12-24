@@ -5105,6 +5105,14 @@ The reader's own export of an unedited NI example did not compose again until th
   for its one of each. The method itself loaded executable, but LabVIEW took the whole XControl for "not fully defined" and
   broke every VI holding one (Run Dual Mode Thermometer XControl.vi, whose own copy was right all along).
 
+## The default of a control bound to a typedef (2026-12-24)
+
+- **A bound cluster or picture control lost its own default.** LabVIEW marks an instance with the version of the typedef
+  it was last brought up to (`<stamp>`, the type's `Flag1`) and says whether its value is the .ctl's
+  (`kSLHDefaultValueMatchesCtlVI`). The composer wrote no stamp and always "matches", so LabVIEW updated the control on
+  load and took the .ctl's value. The copy read back equal; only the value LabVIEW loads showed it. Constants kept
+  theirs, and so did controls bound to a .ctl of the file route, whose `Flag1` is 0.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
