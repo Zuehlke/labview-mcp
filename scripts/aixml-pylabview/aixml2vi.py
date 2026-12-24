@@ -3780,7 +3780,8 @@ COLLECTION_TERMINALS = {"Look In Map": {"1": 1, "9": 1}, "Remove From Map": {"1"
 # (2026-10-27).
 # Search and Replace String's slot 2 is `case sensitive?` in LabVIEW's own table and IGNORES case when
 # TRUE (run 2026-12-24): the second name says what it does.
-TERM_ALIASES = {("3914", "2"): ("ignore case?",), ("8208", "1"): ("value",)}
+TERM_ALIASES = {("3914", "2"): ("ignore case?",), ("8208", "1"): ("value",), ("8205", "1"): ("value",),
+                ("8205", "2"): ("found", "found?")}
 
 
 def load_names():
@@ -6907,6 +6908,19 @@ class Composer:
                         if k is not None and k < len(fields(w)) and j not in wired_in:
                             new_types[j] = unlabel(fields(w)[k])
                             canon[j] = b"collection terminal %d" % j
+        # GET VARIANT ATTRIBUTE has two forms on one part, told apart by `name`: wired it answers
+        # `value` (the default's type, a variant without one) and `found`; unwired, `values` (an
+        # array of variants) and `names` (an array of strings). The part is the first form with a
+        # PATH default, whose types an unwired default or name left on the wires (2026-12-24)
+        if name == "Get Variant Attribute":
+            at = {term_slot(t.find("dco"), prim.get("class")): i for i, t in enumerate(terms)}
+            named, dflt = at["6"] in wired_in, at["5"] in wired_in
+            if not dflt:
+                for s in ("1", "5"):
+                    new_types[at[s]] = type_tree("variant" if named or s == "5" else "array{variant}")
+                    canon[at[s]] = b"attribute %s" % s.encode()
+            new_types[at["2"]] = type_tree("bool" if named else "array{string}")
+            canon[at["2"]] = b"attribute 2"
         # SPREADSHEET STRING TO ARRAY with `array type (2D Dbl)` UNWIRED returns LabVIEW's default,
         # a 2D double array - the terminal's own name says so. The donor (GPIB with VISA
         # functions.vi) wired a 1D double array, so its `array` came out 1D and a Build Array

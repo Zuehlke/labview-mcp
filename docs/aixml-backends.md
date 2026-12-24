@@ -5336,6 +5336,8 @@ Each document below was refused, or its wire carried a wrong type; composed with
   NI's Map Collection - Comparing Test Results.vi), `key` and `value` where the wire comes from something else.
 - **`Look In Map`, `Remove From Map`, `Read Map Max & Min Keys`, `Read Set Max & Min`**: their value, key and element
   outputs follow the wired collection. `value` was a variant or a double, and `Unbundle By Name` on it was refused.
+- **`Get Variant Attribute`** has two forms on one part: with `name` wired it answers `value` (the default's type, a
+  variant without one) and `found`, without it `values` and `names`. `value` was no known terminal.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
