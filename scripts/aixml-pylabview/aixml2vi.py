@@ -3113,12 +3113,81 @@ def split_items(s):
         i = j + 1
 
 
-def parse_literal(s):
+class Leaf(str):
+    """A literal item at a SCALAR position of its type: still escaped, and never a list."""
+
+
+def _shape(tree):
+    """The nesting a type's literal has: a list of shapes (a cluster), ("arr", shape), or None."""
+    if tree is None:
+        return None
+    tree = typedef_inner(tree)
+    if tree.get("Type") == "Cluster":
+        return [_shape(f) for f in fields(tree)]
+    if tree.get("Type") == "Array":
+        inner = _shape(elem_of(tree))
+        for _ in tree.findall("Dimension"):
+            inner = ("arr", inner)
+        return inner
+    return None
+
+
+def _typed_item(s, i, shape):
+    """(value, end) of the item starting at s[i], or ValueError. A bracket is structure only
+    where the TYPE has a list: in a string, `[x`, `{` and `}` are text - NI's exporter escapes
+    `,` and `]` and leaves those raw (vi2aixml.escape_value)."""
+    k = i
+    while k < len(s) and s[k] == " ":
+        k += 1
+    if shape is not None and k < len(s) and s[k] == "[":
+        items, k = [], k + 1
+        if s.startswith("]", k):
+            k += 1
+        else:
+            while True:
+                if isinstance(shape, list) and len(items) >= len(shape):
+                    raise ValueError
+                item, k = _typed_item(s, k, shape[len(items)] if isinstance(shape, list) else shape[1])
+                items.append(item)
+                if s.startswith(",", k):
+                    k += 1
+                    continue
+                if s.startswith("]", k):
+                    k += 1
+                    break
+                raise ValueError
+        while k < len(s) and s[k] == " ":
+            k += 1
+        return items, k
+    close = _quote_end(s, k, True) if s.startswith('"', k) else None
+    if close is not None:
+        a = close + 1
+        while a < len(s) and s[a] == " ":
+            a += 1
+        return Verbatim(s[k + 1:close]), a
+    j = i
+    while j < len(s) and s[j] not in ",]":
+        j += 1
+    return Leaf(s[i:j]), j
+
+
+def parse_literal(s, tree=None):
     """An AIXML compound value - '[7,true]', '[1,2,3]', '[[1,2],[3,4]]', '[false,0,]' - into
     nested lists of still-escaped scalar strings. Commas inside a string arrive as \\2C, or the
     item is written in double quotes and taken verbatim (`["a,b",c]` is two strings)."""
-    if isinstance(s, Verbatim):
+    if isinstance(s, (Verbatim, Leaf)):
         return s
+    # by the TYPE first: split by brackets alone, `["{","}"]` was ONE string `{,}` and an element
+    # starting with `[` was refused (2026-12-24). A literal the type does not explain - a `]`
+    # written raw inside a string - is split by its brackets as before
+    shape = _shape(tree)
+    if shape is not None and (s or "").strip().startswith("["):
+        try:
+            value, end = _typed_item(s.strip(), 0, shape)
+            if end == len(s.strip()):
+                return value
+        except ValueError:
+            pass
     # a SCALAR keeps its spaces - `[ Close? ,1]` composed "Close?" until 2026-11-29 while the run
     # tool (ComValues.Literal) kept " Close? "; numbers, booleans and enums strip for themselves
     if not (s or "").strip().startswith("["):
@@ -3152,7 +3221,7 @@ def _flat(tree, value):
         raise Unsupported("a %s value with entries is not composable yet - leave it empty and "
                           "fill it on the diagram (Insert Into Map, Insert Into Set)" % t.lower())
     if t == "Cluster":
-        vals = parse_literal(value) if isinstance(value, str) else value
+        vals = parse_literal(value, tree) if isinstance(value, str) else value
         if not isinstance(vals, list):
             if vals.strip() not in ("", "0"):   # `0`: the reader's default for a cluster until 2026-10
                 raise _bad_literal(tree, value, "a cluster is written [field,field,...]")
@@ -3162,7 +3231,7 @@ def _flat(tree, value):
             raise _bad_literal(tree, value, "%d items for %d fields" % (len(vals), len(fs)))
         return "".join(_flat(f, vals[i] if i < len(vals) else "") for i, f in enumerate(fs))
     if t == "Array":
-        vals = parse_literal(value) if isinstance(value, str) else value
+        vals = parse_literal(value, tree) if isinstance(value, str) else value
         if not isinstance(vals, list):
             if vals.strip() not in ("", "0"):   # `0`: as for a cluster, the reader's old default
                 raise _bad_literal(tree, value, "an array is written [item,item,...]")
@@ -5633,7 +5702,7 @@ class Composer:
         self.used_uids.discard(old)
         dco.find("ConstValue").text = const_value(tree, el.get("value"))
         if ddo.get("class") == "stdClust":
-            vals = parse_literal(el.get("value"))
+            vals = parse_literal(el.get("value"), tree)
             self._fit_cluster(ddo, name, tree, vals if isinstance(vals, list) else [])
             if (aixml_type or "").replace(" ", "") == self.ERROR_CLUSTER_TYPE:
                 self._error_constant_look(ddo)
@@ -5650,7 +5719,7 @@ class Composer:
         diag.placed.append((ddo, el))
         count = None
         if ddo.get("class") == "indArr" and (aixml_type or "").replace(" ", "").startswith("array{"):
-            vals = parse_literal(el.get("value") or "[]")
+            vals = parse_literal(el.get("value") or "[]", tree)
             count = len(vals) if isinstance(vals, list) else 0
         self.tidy_consts.append((ddo, count, label_shown(el)))
         for _, net in pairs(el.get("outputs")):

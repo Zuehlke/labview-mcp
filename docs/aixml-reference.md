@@ -791,6 +791,8 @@ delimiter is **silent** — the file parses into one column of zeros with no err
 So a library-qualified call target is written `MyLib.lvlib\3AHelper.vi`, and a nested
 property is `Front Panel Window\3ACloseable`.
 
+Inside a string element of an array or cluster, `[`, `{` and `}` are text: the pylabview composer splits a literal by its TYPE, so only a list the type has opens with a bracket (until 2026-12-24 `[{,}]` composed as one string `{,}`, and an element starting with `[` was refused). Write `]` as `\5D` there.
+
 ### Write AIXML with a file tool, never through a shell
 
 A backslash escape is exactly what every shell and most string literals also want to consume.
