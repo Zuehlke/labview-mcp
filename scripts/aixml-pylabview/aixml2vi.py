@@ -16617,10 +16617,10 @@ class Composer:
         if mode not in (None, "", "index", "concat") or (mode == "concat" and d != "out"):
             raise Unsupported("Tunnel %s: mode=%r is not composable yet" % (el.get("uid"), mode))
         cond_net = el.get("cond")
-        if cond_net and (d != "out" or mode != "index"):
-            # only a collecting OUTPUT tunnel filters - never silently dropped otherwise
-            raise Unsupported("Tunnel %s: cond=%r on a %s%s tunnel is not composable yet"
-                              % (el.get("uid"), cond_net, d, " indexing" if mode else ""))
+        if cond_net and d != "out":
+            # only an OUTPUT tunnel filters - never silently dropped otherwise
+            raise Unsupported("Tunnel %s: cond=%r on an input tunnel - LabVIEW has no such tunnel"
+                              % (el.get("uid"), cond_net))
         if mode == "index" and d == "in":
             src = pairs(el.get("inputs"))[0][1] if pairs(el.get("inputs")) else None
             st = self.net_type.get(src)
@@ -16759,7 +16759,7 @@ class Composer:
         condition is a terminal of its own - an lpTunConditionDCO on the loop border (termList
         [inner, outer], back-reference lpTunDCO, NOT in the tunnelList) with its boolean input
         inside, in the inner sRN. Read off NI's Separate Array Values.vi."""
-        for d_ in (dco, dco.find("innerLpTunDCO")):
+        for d_ in [x for x in (dco, dco.find("innerLpTunDCO")) if x is not None]:   # concat and last value have no inner one
             f = d_.find("objFlags")
             if f is None:
                 f = ET.Element("objFlags")

@@ -5303,6 +5303,10 @@ share, and with several and no common class the document is refused, because Lab
   page of a 3D and two cuts of a 4D array ran right. Two silent errors went with it: `index (col)` written before
   `index (row)` read the transposed cell, and an index declared other than it is wired ran with another value - LabVIEW
   enables an index by its WIRE, a group with none wired repeats the group before it. The second is refused by name.
+## A condition on every loop output tunnel mode (fixed 2026-12-24)
+
+`cond=` on a loop's output tunnel is composed on a concatenating (`mode="concat"`) and a last-value tunnel (no
+`mode`) too, not only on an indexing one. LabVIEW ran the programs composed with it and answered the expected values.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
