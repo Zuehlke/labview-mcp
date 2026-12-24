@@ -5198,6 +5198,12 @@ opened in LabVIEW 2026 (32-bit).
   read off three of NI's examples. Run in LabVIEW with 13 codes, both ends of every range, and a code without
   `status`, which takes `No Error`. A frame for every error (`Error`) beside such frames is refused: write `Default`.
 
+## An error case whose Default comes first (2026-12-24)
+
+- **An error case whose Default is frame 0** read as `selector=""` there: LabVIEW never writes `SelectDefaultCase` 00, and
+  the rule "absent means frame 0" left error clusters out. Single codes without a `No Error` frame are recognised as
+  codes, too. NI's Simple TCP client and server came out broken by it.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

@@ -3788,7 +3788,7 @@ class Reader:
         # INT_MAX somewhere: "No Error" is INT_MIN..INT_MIN, "Error .." INT_MIN..INT_MAX open at
         # both ends, "Error 1..5" a closed range, "Error 6, 10, 20" three single codes with the
         # prefix written ONCE (Case Structure - Selector Data Types.vi)
-        on_code = any(int(r.findtext(k) or 0) in (INT_MIN, INT_MAX) for r in ranges for k in ("start", "end"))
+        on_code = any(int(r.findtext(k) or 0) not in (0, 1) for r in ranges for k in ("start", "end"))
         code_items = {}
         for r in ranges:
             di = int(r.findtext("diagramIdx") or 0)
@@ -3851,6 +3851,10 @@ class Reader:
             # NI's Simple Dual Mode Thermometer Facade.vi has none, NI's export calls its frame 0
             # "Default", and read as "no default" the string case composed without one and broke
             # the VI (2026-10-11)
+            dflt = "00"
+        elif dflt is None and st == "Cluster" and on_code and not items.get(0):
+            # an ERROR case the same way, where frame 0 has no code of its own: `Default`, `Error 62,
+            # 64, 66` in NI's Simple TCP - Client.vi read as an empty selector (2026-12-24)
             dflt = "00"
         if dflt:
             try:
