@@ -6837,7 +6837,9 @@ class Composer:
              # 3D Picture Control's VIs, which hold Pi/2, is EMPTY past the pane (2026-10-22):
              # 06 is Pi/2 (3FF921FB54442D18, part cut from make_axes_grids.vi), 01 Line Feed
              # (0A, part from Read Line Ending.vi). Not accepted by NI's converter.
-             "PI/2": "06", "LF": "01"}
+             "PI/2": "06", "LF": "01",
+             # e, 4005BF0A8B145769 (part from NI's Lookup Value.vi, 2026-12-25)
+             "E": "0A"}
 
     def add_fixed(self, el):
         """<FixedConst _name="PI"/>: a diagram constant whose ddo is a `bDFixed` carrying the

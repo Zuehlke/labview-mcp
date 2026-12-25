@@ -5505,6 +5505,9 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **The XML parser's methods** (`GenClass.XML_Document`, `_Element`, `_Node`: DUXCreateElement, DUXAppendChild,
   DUXCreateTextNode, DUXGetXML, DUXLoadString, DUXLoadFile, DUXSaveFile, DUXElementGetElementsByTagName) are composed. Their
   reference terminal carries the name of what is wired in. Measured: `<Data>Data</Data>` built in memory.
+## Compose the constant e (2026-12-24)
+
+- **The constant e** (`<FixedConst _name="E"/>`, value index 0A) is composed; it read back 2.718281828.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
