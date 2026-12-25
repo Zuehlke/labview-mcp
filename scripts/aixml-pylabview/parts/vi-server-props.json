@@ -1677,6 +1677,10 @@
     "code": 2044,
     "source": "<labview>\\vi.lib\\Utility\\TDMS File Viewer\\Initialize Help Button Visibility.vi"
    },
+   "Save All": {
+    "code": 2389,
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Check for Save All Prompt.vi"
+   },
    "Save.LastModDate": {
     "code": 2478,
     "source": "<labview>\\vi.lib\\AppBuilder\\New_AB\\New_AB_Cache_Save_Moddates.vi"
@@ -22271,6 +22275,14 @@
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"Array\" Format=\"inline\"><Dimension Flags=\"0x00FF\" FixedSize=\"0xFFFFFF\" />\n        <TypeDesc Type=\"Refnum\" RefType=\"LVObjCtl\" CtlFlags=\"0x4001\" HasItem=\"0\" Format=\"inline\" /></TypeDesc>"
    },
+   "InputCnt": {
+    "access": "r",
+    "code": 1460327424,
+    "declaredBy": "LV.BuildArray",
+    "label": "InputCnt",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Scripter - New Request (RT).vi",
+    "type": "<TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" />"
+   },
    "Is Asynchronous": {
     "access": "r",
     "code": 104173575,
@@ -23867,6 +23879,14 @@
     "label": "",
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"TypeDef\" Flag1=\"0x0\" Format=\"inline\"><TypeDesc Type=\"Cluster\" Nested=\"True\" Format=\"inline\" Label=\"Frame Size\"><TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Width\" /><TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" Label=\"Height\" /></TypeDesc><Label Text=\"LVBoundsTypeDef.ctl\" />\n        </TypeDesc>"
+   },
+   "FrameCount": {
+    "access": "r",
+    "code": 104216579,
+    "declaredBy": "LV.CaseStructure",
+    "label": "FrameCount",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Scripter - New Request (RT).vi",
+    "type": "<TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" />"
    },
    "FrameNames": {
     "access": "rw",
@@ -36687,6 +36707,14 @@
     "source": "<labview>\\examples\\Application Control\\VI Scripting\\Structures\\VI Scripting with Structures - Event Structure.vi",
     "type": "<TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" />"
    },
+   "Owner": {
+    "access": "r",
+    "code": 103970822,
+    "declaredBy": "LV.EventStructure",
+    "label": "Owner",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Get Private Event Consuming Loops.vi",
+    "type": "<TypeDesc Type=\"Refnum\" RefType=\"LVObjCtl\" CtlFlags=\"0x0003\" HasItem=\"0\" Format=\"inline\" />"
+   },
    "Owner (Deprecated)": {
     "access": "r",
     "code": 103970817,
@@ -36775,6 +36803,14 @@
     "label": "TimeoutTerminal",
     "source": "<labview>\\examples\\Application Control\\VI Scripting\\Structures\\VI Scripting with Structures - Event Structure.vi",
     "type": "<TypeDesc Type=\"Refnum\" RefType=\"LVObjCtl\" CtlFlags=\"0x402A\" HasItem=\"0\" Format=\"inline\" />"
+   },
+   "Top": {
+    "access": "r",
+    "code": 103983106,
+    "declaredBy": "LV.EventStructure",
+    "label": "Top",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Get Private Event Consuming Loops.vi",
+    "type": "<TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" />"
    },
    "Total Bounds Rect": {
     "access": "r",
@@ -39660,6 +39696,14 @@
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
    },
+   "IsOnBD?": {
+    "access": "r",
+    "code": 103970821,
+    "declaredBy": "LV.GObject",
+    "label": "IsOnBD?",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Check for Exactly One Labeled Object.vi",
+    "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
+   },
    "Locked": {
     "access": "r",
     "code": 103983111,
@@ -39764,6 +39808,14 @@
     "label": "",
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"TypeDef\" Flag1=\"0x0\" Format=\"inline\"><TypeDesc Type=\"Cluster\" Nested=\"True\" Format=\"inline\" Label=\"Bounds Rect\"><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"Left\" /><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"Top\" /><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"Right\" /><TypeDesc Type=\"NumInt16\" Prop1=\"0\" Format=\"inline\" Label=\"Bottom\" /></TypeDesc><Label Text=\"LVRectTypeDef.ctl\" />\n        </TypeDesc>"
+   },
+   "UID": {
+    "access": "r",
+    "code": 103983123,
+    "declaredBy": "LV.GObject",
+    "label": "UID",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Check for Exactly One Labeled Object.vi",
+    "type": "<TypeDesc Type=\"NumInt32\" Prop1=\"0\" Format=\"inline\" />"
    }
   },
   "LV.GPIBReadWrite": {
@@ -57547,6 +57599,14 @@
     "source": "<labview>\\vi.lib\\TargetSupport\\NI_TargetHelper\\Create FPGA Target.vi",
     "type": "<TypeDesc Type=\"String\" Prop1=\"0xFFFFFFFF\" Format=\"inline\" />"
    },
+   "Find Callers": {
+    "access": "r",
+    "code": 901069862,
+    "declaredBy": "LV.ProjectItem",
+    "label": "Find Callers",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\Scripting API\\Get Callers of Request VI in Project.vi",
+    "type": "<TypeDesc Type=\"Array\" Format=\"inline\"><Dimension Flags=\"0x00FF\" FixedSize=\"0xFFFFFF\" />\n        <TypeDesc Type=\"Refnum\" RefType=\"LVObjCtl\" CtlFlags=\"0x004A\" HasItem=\"0\" Format=\"inline\" /></TypeDesc>"
+   },
    "Find Missing Items": {
     "access": "r",
     "code": 901069860,
@@ -67377,6 +67437,14 @@
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
    },
+   "TermVis": {
+    "access": "w",
+    "code": 104195072,
+    "declaredBy": "LV.SubVI",
+    "label": "TermVis",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Scripter - New Request (RT).vi",
+    "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
+   },
    "Terminals Visible?": {
     "access": "r",
     "code": 104195072,
@@ -69210,6 +69278,14 @@
    }
   },
   "LV.Text": {
+   "BGColor": {
+    "access": "w",
+    "code": 103995408,
+    "declaredBy": "LV.Text",
+    "label": "BGColor",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\Create Free Label.vi",
+    "type": "<TypeDesc Type=\"NumUInt32\" Prop1=\"0\" Format=\"inline\" />"
+   },
    "Bounds": {
     "access": "r",
     "code": 103983107,
@@ -77800,6 +77876,14 @@
     "label": "Modified",
     "source": "All_Properties.vi",
     "type": "<TypeDesc Type=\"Boolean\" Format=\"inline\" />"
+   },
+   "Owner": {
+    "access": "r",
+    "code": 103970822,
+    "declaredBy": "LV.Wire",
+    "label": "Owner",
+    "source": "<labview>\\vi.lib\\Delacor\\Delacor QMH\\Libraries\\_Scripting Support\\DQMH_Smart Insert.vi",
+    "type": "<TypeDesc Type=\"Refnum\" RefType=\"LVObjCtl\" CtlFlags=\"0x0003\" HasItem=\"0\" Format=\"inline\" />"
    },
    "Owner (Deprecated)": {
     "access": "r",

@@ -5050,6 +5050,13 @@ selectors above, `Interleave 1D Arrays` of strings, `And` / `Exclusive Or` of a 
 - **A line break in a description doubled**: LabVIEW stores CR LF, and the composer wrote the CR raw into the XML, where
   the next parser turns it into a second LF. It is written as `&#x0D;` now.
 
+## Know the scripting members seven DQMH VIs use (2026-12-24)
+
+- **Scripting members seven DQMH VIs use** were not in the table: the properties `Find Callers` (project item), `UID` and
+  `IsOnBD?` (GObject), `BGColor` (text), `Owner` (wire, Event Structure), `Top` (Event Structure), `FrameCount` (Case
+  Structure), `InputCnt` (Build Array), `TermVis` (subVI), and the application's method `Save All`. Codes and types were
+  harvested from those installed VIs (`harvest_parts.py --props`), none is inferred.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
