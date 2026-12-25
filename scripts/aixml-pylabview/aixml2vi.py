@@ -2692,6 +2692,39 @@ def refuse_waveform(name, types, uid):
                           % (name, uid, "two waveforms" if name in ONE_WAVEFORM else "a waveform"))
 
 
+def refuse_operands(name, a, b, uid, aggregate=False, error=False):
+    """Two operands LabVIEW does not take TOGETHER, refused by name: composed, the VI loaded broken.
+    MEASURED 2026-12-25 on LabVIEW 2026, the execution state of every pair of number, array of
+    numbers, waveform and array of waveforms:
+    - Add ... Divide with Error Terminals: with `error in` or `error out` wired both operands are
+      waveforms or arrays of them; with neither wired it takes what the plain primitive takes;
+    - a comparison: no array of waveforms with a single number (an array of numbers is taken);
+    - a comparison of AGGREGATES: no array with a single value, no array of waveforms with an array of
+      numbers."""
+    def look(t):
+        t = _as_array(typedef_inner(t))
+        many = t.get("Type") == "Array"
+        t = typedef_inner(elem_of(t)) if many else t
+        wave = t.get("Type") == "MeasureData" and t.get("Flavor") in WAVEFORM_Y
+        return many, wave, wave or t.get("Type") in NUM_RANK
+    (many, wave, known), (many2, wave2, known2) = look(a), look(b)
+    if not (known and known2):
+        return
+    if name.endswith(" with Error Terminals"):
+        if error and not (wave and wave2):
+            plain_name = name[:-len(" with Error Terminals")]
+            raise Unsupported("Node %r %s: LabVIEW takes a wired error here only when BOTH operands are waveforms - use %r "
+                              "and pass the error on beside it" % (name, uid, plain_name))
+    elif name in COMPARISONS:
+        if aggregate and (many != many2 or many and wave != wave2):
+            raise Unsupported("Node %r %s: with aggregate=\"true\" LabVIEW compares two values of one shape, not %s - leave "
+                              "aggregate out to compare element by element" % (
+                                  name, uid, "an array with a single value" if many != many2 else "waveforms with numbers"))
+        if not aggregate and (many and wave and not (many2 or wave2) or many2 and wave2 and not (many or wave)):
+            raise Unsupported("Node %r %s: LabVIEW does not compare an array of waveforms with a single number - compare "
+                              "each waveform in a For Loop" % (name, uid))
+
+
 def result_type(name, types, aggregate=False, terminal=None):
     """The type of a primitive's result, or None where it is not one of the above or its inputs do
     not settle it. The donor a primitive was cut from wired other types, and what the adaptation
@@ -7223,6 +7256,12 @@ class Composer:
             # integer it left on a Divide is still to become the double
             in_types = [to] if name in FLOAT_OF_INPUTS and typedef_inner(to).get("Type") in INT_RANGE else []
         tname_of = {id(t): n for n, t in by_name.items() if not n.startswith("?parm")}
+        operands = [self.net_type[net] for i, net in wired_in.items() if tname_of.get(id(terms[i])) in ("x", "y")]
+        if len(operands) == 2:
+            out = {net for t, net in pairs(el.get("outputs")) if net and t == "error out"}
+            error = any(tname_of.get(id(terms[i]), "").startswith("error in") for i in wired_in) or \
+                bool(out) and any(net in out for e in self._elements for _, net in pairs(e.get("inputs")))
+            refuse_operands(name, *operands, el.get("uid"), el.get("aggregate") == "true", error)
         for j, t in enumerate(terms):
             if j not in wired_in and int(t.find("dco").findtext("objFlags") or 0) & 1 \
                     and not canon[j].startswith(b"error terminal"):
