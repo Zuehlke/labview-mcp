@@ -14859,6 +14859,8 @@ class Composer:
         for p, i in order:
             if p.lower() == (name or "").lower():
                 return i
+        if name is None and len(order) == 1:
+            return order[0][1]
         raise Unsupported("Event Structure %s: no user event %r in the registration (it has %s)"
                           % (struct_el.get("uid"), name, ", ".join(p for p, _ in order) or "none"))
 
@@ -15143,6 +15145,8 @@ class Composer:
         for f in frames_el:
             for part in event_items(unescape(f.get("selector") or "")):
                 name, kind = self._event_of(part)
+                if name is None and len(have) == 1:
+                    continue        # ` User Event `: the registration's only event, unlabelled
                 if kind == "User Event" and name not in have and (name or "").lower() not in {k.lower() for k in have if k}:
                     raise Unsupported("Event Structure %s: no user event %r in the registration (it has %s)"
                                       % (el.get("uid"), name, ", ".join(sorted(have)) or "none"))
@@ -15564,6 +15568,10 @@ class Composer:
             _, reg = self._registration_of(self._by_uid.get(frame.get("uid_parent")))
             evs = self._user_events_of(reg) if reg is not None else {}
             u = evs.get(ctl) or next((v for k, v in evs.items() if k and ctl and k.lower() == ctl.lower()), None)
+            if u is None and ctl is None and len(evs) == 1:
+                # ` User Event ` with no name: a registration refnum CONTROL whose only event is unlabelled
+                # (NI's SM Transition display, 2026-12-25)
+                u = next(iter(evs.values()))
             if u is None:
                 raise Unsupported("Event Data Node %s: no registration carries the user event %r (it has %s)"
                                   % (el.get("uid"), ctl, ", ".join(sorted(evs)) or "none"))

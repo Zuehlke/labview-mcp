@@ -5493,6 +5493,9 @@ The reader's own export of an unedited NI example did not compose again, or lost
 
 - **A user event a SubVI hands out** is registered under that terminal's name where the Event Structure names it so
   (`Logging Event`, whose payload is called LogRecord), also when the registration goes straight to the dynamic terminal.
+## Take an unnamed user event as the registration's only one (2026-12-24)
+
+- **An unnamed user event** (` User Event `) is the registration's only one.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
