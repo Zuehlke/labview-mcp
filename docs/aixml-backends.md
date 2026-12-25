@@ -5486,6 +5486,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **Arithmetic on clusters** is typed field by field - with a scalar, another cluster, or an array of clusters - where a
   node with a cluster operand was refused for its result type. Measured in LabVIEW 2026.
 
+## Turn a cluster of numbers into a cluster of strings (2026-12-24)
+
+- **A number-to-string node on a cluster** answers a cluster of strings.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML

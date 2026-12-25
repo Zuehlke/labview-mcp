@@ -2775,10 +2775,12 @@ def result_type(name, types, aggregate=False, terminal=None):
         # one string per number, and an `offset past ...` an int32 per string: neither follows the
         # `default` or the `precision` beside it, whose type the donor's happened to share (2026-12-24)
         leaf = type_tree("string" if name in NUMBER_TO_STRING else "int32")
-        shape = next((a for a in map(lambda t: _as_array(typedef_inner(t)), types) if a.get("Type") == "Array"), None)
+        shape = next((a for a in map(lambda t: _as_array(typedef_inner(t)), types)
+                      if a.get("Type") in ("Array", "Cluster")), None)
         if shape is None:
             return leaf
-        return array_type(leaf, len(shape.findall("Dimension")))
+        # a CLUSTER of numbers is a cluster of strings (NI's Get Table Values.vi, 2026-12-25)
+        return unlabel(map_leaves(shape, lambda _: leaf))
     if name in COMPARISONS:
         return type_tree("bool") if aggregate else comparison_type(types)
     if name in SAME_AS_INPUTS or name in FLOAT_OF_INPUTS or name in Composer.CONVERT_TO:
