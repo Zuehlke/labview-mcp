@@ -5607,6 +5607,10 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
 
 - **Build Array changed its mode in an edit.** The composer marked the first input as `concat="true"` whenever it was an
   array and never when it was an element, so `array, element` came back with the attribute and `element, array` lost it.
+## Take either spelling of the tag methods' IsPersistent (2026-12-24)
+
+- **`IsPersistent` of the tag methods** is `IsPersistant` in VIs of older LabVIEW versions, and the parts were cut from both.
+  The document's spelling is written; the other one, wired, had been connected to the method's return value in silence.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

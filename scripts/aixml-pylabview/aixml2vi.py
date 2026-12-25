@@ -8607,10 +8607,18 @@ class Composer:
         if len(tel) != len(donor_types):
             raise Unsupported("Invoke Node %s: part has %d typeDescs for %d types" % (el.get("uid"), len(tel), len(donor_types)))
         names = {}
-        for e, tree in zip(tel, donor_types):
-            e.text = "TypeID(%d)" % self.heap_tid(tree)
         ins = dict(pairs(el.get("inputs")))
         outs = dict(pairs(el.get("outputs")))
+        # LabVIEW itself has spelled this parameter of the tag methods both ways, and the parts were cut
+        # from VIs of either: the document's spelling is taken. The other one, wired, went to the RETURN value in silence (2026-12-25)
+        for said, cut in (("IsPersistent", "IsPersistant"), ("IsPersistant", "IsPersistent")):
+            if said in ins or said in outs:
+                donor_types = [copy.deepcopy(tree) for tree in donor_types]
+                for tree in donor_types:
+                    if tree.get("Label") == cut:
+                        tree.set("Label", said)
+        for e, tree in zip(tel, donor_types):
+            e.text = "TypeID(%d)" % self.heap_tid(tree)
         for role, t in self._hgrow_terms(node).items():
             names[role] = t
         for t, tree in zip([x for x in node.find("termList")], [None] * len(node.find("termList"))):
