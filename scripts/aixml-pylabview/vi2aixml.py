@@ -2428,6 +2428,18 @@ class Reader:
                             d.find("ddo") is not None and d.find("ddo").get("class") == "bDFixed":
                         code = d.find("ddo").findtext("cnst") or "00"
                         name = FIXED_BY_CODE.get(code.upper(), "?fixed " + code)
+                        if name == "0STR" and label_text(d.find("ddo")):
+                            # a LABELLED empty string constant: FixedConst has no place for the label, which
+                            # names the user event created from it (NI's Pre Launch Init.vi, 2026-12-25)
+                            c = ET.Element("Constant", {"_name": name_attr(label_text(d.find("ddo"))), "type": "string",
+                                                        "uid": d.find("ddo").get("uid"), "uid_parent": parent_uid, "value": ""})
+                            shown = next((p for p in d.find("ddo/partsList") if p.get("class") == "label"
+                                          and p.findtext("partID") == "16"), None)
+                            if shown is not None and not int(shown.findtext("objFlags") or 0) & 8:
+                                c.set("labelVisible", "true")
+                            self.term_owner[term.get("uid")] = (c, "value", False)
+                            container.append(c)
+                            continue
                         c = ET.Element("FixedConst", {"_name": name, "uid": d.find("ddo").get("uid"), "uid_parent": parent_uid})
                         self.term_owner[term.get("uid")] = (c, "value", False)
                         container.append(c)

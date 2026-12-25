@@ -5599,6 +5599,10 @@ The reader's own export of an unedited NI example did not compose again, or lost
 **A constant whose part has no label part keeps its name** (2026-12-25): a set, or an array of refnums, was cut from an
 unlabelled constant, and its `_name` was dropped in silence (NI's Set Collection - Word Counting.vi). It now gets the
 labelled set constant's label part, hidden unless `labelVisible="true"`.
+## Keep the label of an empty string constant (2026-12-24)
+
+- **A labelled empty string constant** is exported as `<Constant type="string" value="">` with its name, which a
+  `<FixedConst>` cannot carry; Create User Event names the event by it and was refused.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
