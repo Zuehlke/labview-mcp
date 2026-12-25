@@ -978,6 +978,23 @@ def read_unit(ddo, tree, constant=False):
     return text
 
 
+def inner_units(ddo, tree):
+    """[(field, unit)] of the numbers INSIDE a cluster, map or array of clusters that show a unit which is
+    not one of the type's base units: unit= has a word for a number of its own only (2026-12-25)."""
+    own, out = _unit_label(ddo)[0], []
+    base = {unit_label_text(u) for u in (tree.iter() if tree is not None else ()) if u.find("PhysUnit") is not None}
+    for rec in ddo.iter() if base else ():
+        parts = {p.findtext("partID"): p for p in (rec.find("partsList") if rec.get("class") == "stdNum" else None) or ()}
+        part = parts.get("65")
+        if part is None or part is own or int(part.findtext("objFlags") or 0) & 8:
+            continue
+        text = lvheap.pylv_to_text((part.findtext("textRec/text") or "").strip('"'))
+        if text.strip() and text not in base:
+            name = parts["16"].findtext("textRec/text") if "16" in parts else None
+            out.append((lvheap.pylv_to_text((name or "").strip('"')).strip("\0"), text))
+    return out
+
+
 COMBO_BOX_STYLES = ("Combo Box", "ComboBox")
 # A control's LOOK, `look=` (issue #186, 2026-12-08): WHICH palette object of its class it is. A
 # Boolean or a ring is one object class whatever the palette showed (stdBool, stdRing), and the

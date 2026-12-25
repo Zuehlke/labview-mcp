@@ -2224,6 +2224,7 @@ class Reader:
             unit = aixml2vi.read_unit(ddo, tree)
             if unit is not None:
                 el.set("unit", escape_description(unit))
+            self._name_inner_units(el, ddo, tree)
             el.set("uid", ddo.get("uid"))
             el.set("uid_parent", "?")
             dd = fpdco.findtext("DefaultData")
@@ -2667,6 +2668,7 @@ class Reader:
         unit = aixml2vi.read_unit(ddo, tree, constant=True)
         if unit is not None:
             el.set("unit", escape_description(unit))
+        self._name_inner_units(el, ddo, tree)
         # a plain ring constant only: a TYPEDEF'd one is written as its number in NI's export (59
         # of 59 over the shipping examples), unlike a typedef'd ring CONTROL
         if ddo.get("class") == "stdRing" and t is not None and "{" not in t:
@@ -4988,6 +4990,12 @@ class Reader:
             return name
         names = by_code.get((klass, code), set())
         return next(iter(names)) if len(names) == 1 else name
+
+    def _name_inner_units(self, el, ddo, tree):
+        for field, unit in dict.fromkeys(aixml2vi.inner_units(ddo, tree)):
+            self.notes.append("unit not carried: %s %r shows a number inside it%s in %s - composed again it is shown "
+                              "in the base units of its type; the values stay the same"
+                              % (el.tag, label_text(ddo) or el.get("uid"), " (%s)" % field if field else "", unit))
 
     def propnode(self, node, parent_uid):
         cls = self._vi_server_class(node) or "?"

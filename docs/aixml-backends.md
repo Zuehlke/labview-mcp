@@ -5636,6 +5636,12 @@ labelled set constant's label part, hidden unless `labelVisible="true"`.
   and `degC` read `K`, and a constant's unit was hidden, in 13 of NI's 16 examples with units, without a word. A new indicator of
   `double{Cdeg}` took the display format `%.2f` of the part it was cut from (5 examples); it gets the default now.
 
+## Name the unit of a number inside a map, cluster or array (2026-12-24)
+
+- **The unit of a number INSIDE a map, cluster or array is named, not carried** (2026-12-25): `unit=` speaks of a number of its
+  own. Two of NI's examples show one (`ug /l`, `degC`) and came back in base units without a word; the export says so now
+  (`unit not carried: ...`). The values are right either way.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
