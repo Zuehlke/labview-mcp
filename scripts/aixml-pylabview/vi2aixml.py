@@ -65,6 +65,12 @@ def ref_class_name(flags):
     return _REF_BY_FLAGS.get((flags or "").upper())
 
 
+def escape_braces(s):
+    """A brace in a NAME inside a type literal: braces are the literal's structure, so a raw one
+    in an enum item or a field label ended the type early (2026-12-25)."""
+    return s.replace("{", "\\7B").replace("}", "\\7D")
+
+
 def _sub(tree):
     """A nested type as NI writes it inside a compound one: the type, then .label if labelled."""
     t = aixml_type(tree)
@@ -77,7 +83,7 @@ def _sub(tree):
         # `uint16{Left,Center,Right}.Horizontal`, which NI's export keeps and the wrapper lost)
         inner = next((c for c in inner if c.tag == "TypeDesc"), None)
         lab = inner.get("Label") if inner is not None else None
-    return t + ("." + lab.replace(",", "\\2C") if lab else "")
+    return t + ("." + escape_braces(lab.replace(",", "\\2C")) if lab else "")
 
 
 def class_names(tree):
@@ -250,7 +256,7 @@ def aixml_type(tree):
             return "%s{%s}" % (base, spelt) if spelt else None
         labels = [e.text or "" for e in tree.findall("EnumLabel")]
         if labels:
-            return "%s{%s}" % (base, ",".join(escape_value(l) for l in labels))
+            return "%s{%s}" % (base, ",".join(escape_braces(escape_value(l)) for l in labels))
         return base
     return TYPE_TO_AIXML.get(k)
 

@@ -1250,6 +1250,25 @@ def split_top(s, sep=","):
     return out
 
 
+def split_type(s):
+    """The fields of a compound type, split at the commas outside its BRACES. A bracket is text
+    here: a name's ']' is written `\\5D` and its '[' raw (NI's spelling), so counting brackets left
+    `double.Speed [m/s\\5D,bool.Y` one field and dropped the second in silence (2026-12-25)."""
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(s):
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            out.append(s[start:i])
+            start = i + 1
+    return out + [s[start:]]
+
+
+def split_names(s):
+    """The items of an enum or a ring: every raw comma separates, one inside a name is `\\2C`.
+    `Volts [V\\5D,Amps [A\\5D` was ONE item until 2026-12-25, and so was `{,|,}`."""
+    return s.split(",")
+
+
 def split_field(s):
     """'array.2{double}.Readings' -> ('array.2{double}', 'Readings'); 'double' -> ('double', None).
     The type is read greedily - a word, an optional .N after `array`, an optional {...} (two of
@@ -1526,7 +1545,7 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         # for a user event (CField0 0x0001, CField2 0x0000, CField4 0x03E8). Other events need
         # their measured codes and stay refused here
         el = ET.Element("TypeDesc", {"Type": "Refnum", "RefType": "EventReg", "Field0": "0x0000", "Format": "inline"})
-        for item in split_top(me.group(1)):
+        for item in split_type(me.group(1)):
             t, lab = split_field(item)
             kid = type_tree(t, lab, _top=False)
             if kid.get("RefType") != "UserEvent":
@@ -1575,7 +1594,7 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
     m = re.match(r"([A-Za-z0-9_]+)(?:\.(\d+))?\{(.*)\}$", aixml_type, re.S)
     if m and m.group(1) == "cluster":
         el = ET.Element("TypeDesc", {"Type": "Cluster", "Format": "inline"})
-        for item in split_top(m.group(3)):
+        for item in split_type(m.group(3)):
             t, lab = split_field(item)
             el.append(type_tree(t, lab, _top=False))
     elif m and m.group(1) == "array":
@@ -1588,7 +1607,7 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         # a MAP or SET: map{<key type>.<label>,<value type>.<label>}, set{<element type>}, as the
         # reader writes them (lvheap.Bundle's collections). VCTP holds them RAW - TypeTable
         # writes the descriptor (issue #140); nested in a cluster or an array they compose too
-        items = split_top(m.group(3))
+        items = split_type(m.group(3))
         kind = "Map" if m.group(1) == "map" else "Set"
         if len(items) != (2 if kind == "Map" else 1):
             raise Unsupported("type %r: a %s takes %s" % (aixml_type, m.group(1),
@@ -1606,7 +1625,7 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         if not body.endswith("}"):
             raise Unsupported("unreadable function type %r" % aixml_type)
         nums = [x.strip() for x in head.split(",")]
-        items = split_top(body[:-1])
+        items = split_type(body[:-1])
         if len(nums) != len(items) + 1:
             raise Unsupported("function type %r: %d flags for %d slots" % (aixml_type, len(nums) - 1, len(items)))
         el = ET.Element("TypeDesc", {"Type": "Function", "FuncFlags": "0x300", "Pattern": "0x%X" % int(nums[0], 16),
@@ -1629,7 +1648,7 @@ def type_tree(aixml_type, label=None, constant=False, _top=True):
         # an enum is the unit-typed integer with one EnumLabel per item (measured: UnitUInt16
         # with Off/On/Auto for uint16{Off,On,Auto})
         el = ET.Element("TypeDesc", {"Type": ENUM_BASE[m.group(1)], "Prop1": "0", "Format": "inline"})
-        for item in split_top(m.group(3)):
+        for item in split_names(m.group(3)):
             ET.SubElement(el, "EnumLabel").text = unescape(item)
     elif m and m.group(1) == "ref" and m.group(2) is None:
         # A CONSTANT of a control class (ref{LV.Cluster} as To More Specific Class' target) is a
@@ -4681,7 +4700,7 @@ class Composer:
         without `values` they are 0..n-1. Until 2026-11-19 the attribute was dropped and the
         donor part's own list stayed, so a ring of CANopen abort codes answered 0, 1, 2 (a user's
         report; NI's converter keeps it)."""
-        labels = [unescape(x) for x in split_top(items)] if items else []
+        labels = [unescape(x) for x in split_names(items)] if items else []
         if any('"' in x for x in labels):
             raise Unsupported("ring item with a quote is not composable yet")
         for part in ddo.iter("SL__arrayElement"):
@@ -4737,7 +4756,7 @@ class Composer:
         baseListboxItemStrings, an n x 1 array - and comboBoxValues empty, which is LabVIEW's
         "values match items" (the donor: two items, no values). Text in the station's code page
         (lv_text), a comma in an item `\\2C` as in a ring."""
-        labels = [unescape(x) for x in split_top(items)] if items else []
+        labels = [unescape(x) for x in split_names(items)] if items else []
         if any('"' in x for x in labels):
             raise Unsupported("combo box item with a quote is not composable yet")
         base = ddo.find(".//baseListboxItemStrings")
