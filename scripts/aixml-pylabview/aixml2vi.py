@@ -38,6 +38,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundle's ._pth leaves it off
 import lvheap  # noqa: E402
+import panel_objects  # noqa: E402
 import resolve  # noqa: E402
 import wire_route  # noqa: E402
 
@@ -1903,9 +1904,9 @@ CONTROL_REF_CLASS = {"Boolean": ("0x0008", True), "String": ("0x001B", False), "
 # whether that reference carries the data type inside. Composed plain, a node bound to one read
 # `Pages` off an LV.Enum or `Fill Color` off an LV.Digital and was refused (palette sweep,
 # 2026-11-19: 16 NI examples)
-# A TAB CONTROL is not among them: its pages are panel objects of their own, holding the controls
-# placed on them, and a harvested part carries its donor's pages - composed from one, a two-page
-# tab answered `Cannot load front panel` (1013) on its own (2026-11-19). It stays its enum.
+# A TAB CONTROL is built from its own trailer (`tab`, panel_objects): its pages hold the controls placed
+# on them. A part with its DONOR's pages answered `Cannot load front panel` (1013) on 2026-11-19, and it
+# came back as its enum until 2026-12-25; the parts tabControl@<look> have one page, empty.
 FPCLASS_REF = {"stdSlide": ("0x0015", True), "stdKnob": ("0x0020", True),
                "treeControl": ("0x0042", False), "htmlControl": ("0x008B", False)}
 FPCLASS_PLAIN_DATA = tuple(FPCLASS_REF)
@@ -1913,6 +1914,8 @@ FPCLASS_PLAIN_DATA = tuple(FPCLASS_REF)
 # a LISTBOX's strictly typed reference holds its int32 (an NI example, an event's CtlRef);
 # without its class here it was a Digital's, and `Item Names` a property of a numeric (2026-12-24)
 LISTBOX_REF = {"listbox": ("0x000C", True), "mcListbox": ("0x002E", True)}  # mcListbox: the int32 is assumed, not measured
+# a tab control's reference: its class, and no data type inside
+TAB_REF = {"tabControl": ("0x0037", False)}
 
 GRAPH_STYLE_CLASS = {"graph21703": "0x0018",    # Waveform Graph
                      "graph21717": "0x0017",    # Waveform Chart
@@ -1932,6 +1935,8 @@ def control_ref_type(ctl_tree, label=None, style=None):
         flags, inner = FPCLASS_REF[style[8:]]
     elif (style or "").startswith("fpclass:") and style[8:] in LISTBOX_REF:
         flags, inner = LISTBOX_REF[style[8:]]
+    elif (style or "").startswith("fpclass:") and style[8:] in TAB_REF:
+        flags, inner = TAB_REF[style[8:]]
     elif style == "Combo Box":
         # a combo box's reference: ComboBox 0x001D, untyped - NI's Pulse Generation (178x Smart
         # Camera).vi writes its Strings [] through exactly this (parts/refnum-classes.tsv agrees)
@@ -5684,6 +5689,15 @@ class Composer:
                 else:
                     self.graph_styles = getattr(self, "graph_styles", {})
                     self.graph_styles[name] = "fpclass:" + force
+        tab = next((a for a in self.panel_given["tab"] if a.get("uid") == el.get("uid")), None)
+        if tab is not None and is_enum(tree) and self.parts.get(panel_objects.TAB_PART % tab.get("look")) is not None:
+            force = "%s@%s" % (panel_objects.TAB_CLASS, tab.get("look"))
+            self.graph_styles = getattr(self, "graph_styles", {})
+            self.graph_styles[name] = "fpclass:" + panel_objects.TAB_CLASS
+        else:
+            if tab is not None:
+                self.report.append("NOTE: %r is no tab control any more: it is no enum, or its look has no part" % name)
+            tab = None
         custom = None
         if force is None and not xctl and look_key is None and el.get("ctl") \
                 and style in (None, "", *MECHANICAL_ACTIONS):
@@ -5748,6 +5762,13 @@ class Composer:
             self.graph_styles = getattr(self, "graph_styles", {})
             self.graph_styles[name] = style if force != "stdRing" else "Ring"
         ddo = fpdco.find("ddo")
+        if tab is not None:
+            value = (el.get("value") or "0").strip()
+            try:
+                panel_objects.shape_tab(self, ddo, tab, [e.text or "" for e in tree.findall("EnumLabel")],
+                                        int(value) if value.isdigit() else 0, text_width)
+            except ValueError as ex:
+                raise Unsupported("tab control %r: %s" % (name, ex))
         if force == "stdRing":
             self._set_ring(ddo, tree, items or "", el.get("values"))
         elif force == "stdComboBox":
@@ -5874,6 +5895,8 @@ class Composer:
         # z-order lists run NEWEST FIRST in LabVIEW's own files (ddoList and termList run
         # oldest first); appending made the first control LabVIEW's insane one ({flags} 0x1000)
         self.pane_z.insert(0, fpdco)
+        self.fp_by_uid = getattr(self, "fp_by_uid", {})
+        self.fp_by_uid[el.get("uid")] = fpdco
         ET.SubElement(self.ddo_list, "SL__arrayElement", {"uid": fpdco.get("uid")})
         # a Local Variable names its control by this position in ddoList
         self.fp_info = getattr(self, "fp_info", {})
@@ -13070,6 +13093,7 @@ class Composer:
         grp.find("bounds").text = lvheap.fmt_bounds((top, left, top + h, left + w))
         self.fp_y[3] += h + 32
         self.pane_z.insert(0, grp)
+        self.subpanel_list = getattr(self, "subpanel_list", []) + [grp]
         self.subpanel_uid = getattr(self, "subpanel_uid", {})
         self.subpanel_uid[name] = sp.get("uid")
         self.report.append("Sub panel %r <- %s" % (name, src))
@@ -18333,6 +18357,13 @@ class Composer:
             self.xcontrol_given[mc.group(1)] = html.unescape(mc.group(2))
         self.subpanels_given = [(html.unescape(m.group(1)), m.group(2)) for m in re.finditer(
             r'<[?]lvmcp\s+subpanel\s+name="([^"]*)"\s+bounds="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else "")]
+        try:
+            self.panel_given = panel_objects.read_trailers(tail[1] if len(tail) == 2 else "")
+        except ValueError as ex:
+            raise Unsupported(str(ex))
+        for uid in self.panel_given.get("left", []):
+            self.report.append("NOTE: the tab control %s is composed as its enum: its pages, their texts and their "
+                               "arrangement are not (panel_objects.tabs_on)" % uid)
         self.listbox_strings, self.fpclass_rsrc = {}, {}
         for mc in re.finditer(r'<[?]lvmcp\s+fpclass\s+uid="([^"]*)"\s+class="([^"]*)"(?:\s+rsrc="([^"]*)")?'
                               r'(?:\s+strings="([^"]*)")?\s*[?]>', tail[1] if len(tail) == 2 else ""):
@@ -18505,6 +18536,11 @@ class Composer:
             row[el.tag] += 1
         for name, bounds in getattr(self, "subpanels_given", []):
             self.add_subpanel(name, bounds)
+        # free texts, lines and boxes, and every control where the original has it (panel_objects)
+        try:
+            panel_objects.arrange(self, self.panel_given, move_obj)
+        except ValueError as ex:
+            raise Unsupported(str(ex))
         for el in [e for e in elements if e.tag in ("Constant", "FixedConst")]:
             _CLASS_CTX["names"] = self.class_names.get(el.get("uid"), [])
             _XCTL_CTX["items"] = self.xctl_items.get(el.get("uid"), [])
@@ -19279,6 +19315,7 @@ class Composer:
         for c in conns:
             self.cons.append(c)
         self.renumber_piccs()
+        panel_objects.to_pages(self)
         self.fit_diagram_view()
         self.count_bound_nodes()
         pane = next((e for e in self.fp.iter() if e.get("class") == "pane"), None)

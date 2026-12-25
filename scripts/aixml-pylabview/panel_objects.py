@@ -12,6 +12,7 @@ control's ddo (class tabControl, a uint32 enum) has a pageList, one `page` per t
 whose objects are placed from the TAB CONTROL's top left. What is drawn from ABSOLUTE panel positions (the ends
 of a scale, a cluster's document) stays absolute there too.
 """
+import os
 import re
 
 import lvheap
@@ -184,3 +185,484 @@ def raw_caption(info):
         return lvheap.value_text(bytes.fromhex(hx))
     except ValueError:
         return ""
+
+
+# ---- the trailers -----------------------------------------------------------------------------------------------
+#
+#   <?lvmcp place [page="49:0"] at="87:16,40 91:60,40,h s0:120,8"?>     where the controls sit, front to back
+#   <?lvmcp paneltext [page=] z="0" bounds="t,l,b,r" text="..." [style="bold size:18"]?>
+#   <?lvmcp panelshape [page=] z="1" bounds="t,l,b,r" image="-303" [colours="fg,bg"]?>
+#   <?lvmcp tab uid="49" size="438,918" look="3332"?>
+#
+# A position is the top left of a control's BODY (body_offset), in the panel or, with page=, in the tab control.
+
+TEXT_REC = "1114119,,17412,,-9"         # objFlags, textRec flags, mode, howGrow, image: the commonest free text
+CLEAR = "01000000"
+TAB_FLAGS = "134283268,70778932"        # the tab control's own and its tab row's objFlags, 46 of 62
+TAB_PART = "fpdco/tabControl@%s/ctl/UnitUInt32"
+TAB_CLASS = "tabControl"
+# TAB CONTROLS ARE COMPOSED ONLY ON REQUEST (AIXML2VI_TABS=1): LabVIEW 2026 ended while it loaded the first copy
+# with one (NI's Programmatically Manipulate a Tab Control.vi, 2026-12-25). A fault was found in the parts and
+# corrected, and no copy has been loaded since. Until one loads, a tab control comes back as its enum, as before,
+# and the export says what goes with it.
+
+
+def tabs_on():
+    return os.environ.get("AIXML2VI_TABS") == "1"     # asked each time: the server's worker keeps this module
+
+
+def attr(text):
+    """A text as a trailer's attribute: a control character as \\XX, as in description=."""
+    import html
+    esc = "".join("\\\\" if c == "\\" else "\\%02X" % ord(c) if ord(c) < 0x20 else c for c in text)
+    return html.escape(esc, quote=True)
+
+
+def numbers(t):
+    return ",".join(str(int(x)) for x in t)
+
+
+def style_of(fonts, lead, run):
+    """`bold size:18 color:001600C8` for a fontRun: its font's row in FTAB, against the application font."""
+    out = []
+    i = lead + int(run.findtext("fontid") or "0") if run is not None else lead
+    f = fonts[i] if i < len(fonts) else None
+    if f is not None:
+        name, size, kind, weight = f.findtext("Name"), f.get("Prop2"), f.get("Prop3"), f.get("Prop4")
+        out += ["bold"] if weight == "1000" else []
+        out += ["size:" + size] if size not in (None, "32768") else []
+        out += ["font:" + re.sub(r"\s", "_", name)] if name not in (None, "0") else []
+        out += ["kind:" + kind] if kind not in (None, "33792") else []
+        out += ["weight:" + weight] if weight not in (None, "32768", "1000") else []
+    color = run.findtext("fontcolor") if run is not None else None
+    return " ".join(out + (["color:" + color] if color else []))
+
+
+def trailers(panel, main, uids, subpanels, looks):
+    """(the lines after </VI>, the items they carry). `uids`: the ddo uids the export has an element for;
+    `subpanels`: the uids of its sub panels in trailer order; `looks`: the tab control looks with a part."""
+    import json
+    lines, carried = [], set()
+    sec = main.find("FTAB/Section") if main is not None else None
+    fonts = [f for f in sec if f.tag == "Font"] if sec is not None else []
+    lead = int(sec.get("Prop3") or 0) if sec is not None else 0
+    tabs = set()
+    for it in panel.items:
+        if it.kind != "tab" or it.page is not None or it.el.get("uid") not in uids:
+            continue
+        row = next((p for p in parts(it.el) if p.get("class") == "tabArray"), None)
+        look = next((p.findtext("rsrcID") for p in parts(it.el) if p.get("class") == "annex"), None)
+        if row is None or look not in looks:
+            continue
+        t, l, b, r = bounds(row)
+        line = '<?lvmcp tab uid="%s" size="%d,%d" look="%s"' % (it.el.get("uid"), b - t, r - l, look)
+        own = "%s,%s" % (it.el.findtext("objFlags"), row.findtext("objFlags"))
+        if own != TAB_FLAGS:
+            line += ' flags="%s"' % own + (' width="%s"' % row.findtext("tabWidth") if row.findtext("tabWidth") else "")
+        top = bounds(part(it.el, "28"))[0]
+        if top != 25:
+            line += ' top="%d"' % top
+        info = list(it.el.find("tabControlPageInfoArray"))
+        buf = next((p.findtext("buf") for p in it.el.iter("SL__arrayElement")
+                    if p.get("class") == "multiLabel" and p.find("buf") is not None), "") or ""
+        captions = [raw_caption(p) for p in info]
+        if lvheap.pylv_to_text(buf) != "(%d)%s" % (len(info), "".join('"%s"' % c for c in captions)):
+            line += ' captions="%s"' % attr(json.dumps(captions, ensure_ascii=False))
+        colours = [",".join([row.findtext("tabArrayFg") or "", row.findtext("tabArrayBg") or ""])] + [
+            ",".join((p.findtext("fg") or "", p.findtext("bg") or "") +
+                     ((p.findtext("itemFlags"),) if p.findtext("itemFlags") not in (None, "00") else ())) for p in info]
+        lines.append(line + ' colours="%s"?>' % ";".join(colours))
+        tabs.add(it.el.get("uid"))
+        carried.add(it)
+    frames = {}
+    for it in panel.items:
+        if it.page is None or it.page[0] in tabs:
+            frames.setdefault(it.page, []).append(it)
+    placed = []
+    for page, items in frames.items():
+        where_ = "" if page is None else ' page="%s:%d"' % page
+        at, z = [], -1
+        for it in items:
+            before, z = len(carried) + len(at), z + 1       # its place among what is carried
+            t, l, b, r = bounds(it.el)
+            box = numbers((it.at[0], it.at[1], it.at[0] + b - t, it.at[1] + r - l))
+            if it.kind == "text" and it.el.find("textRec") is not None:
+                rec = it.el.find("textRec")
+                raw = raw_text(it.el)
+                runs = [x for x in (rec.find("fr") if rec.find("fr") is not None else [])]
+                line = '<?lvmcp paneltext%s z="%d" bounds="%s"' % (where_, z, box)
+                if len(runs) < 2 and (not runs or not runs[0].findtext("fontofst")
+                                      or not int(runs[0].findtext("fontofst"), 16)):
+                    line += ' text="%s"' % attr(raw)
+                    style = style_of(fonts, lead, runs[0] if runs else None)
+                    line += ' style="%s"' % attr(style) if style else ""
+                else:
+                    starts = [int(x.findtext("fontofst") or "0", 16) for x in runs]
+                    segs = [[raw[:starts[0]], ""]] if starts[0] else []
+                    for i, x in enumerate(runs):
+                        segs.append([raw[starts[i]:starts[i + 1] if i + 1 < len(runs) else None],
+                                     style_of(fonts, lead, x)])
+                    line += ' segments="%s"' % attr(json.dumps(segs, ensure_ascii=False))
+                own = ",".join(x or "" for x in (it.el.findtext("objFlags"), rec.findtext("flags"), rec.findtext("mode"),
+                                                 it.el.findtext("howGrow"), it.el.findtext("image/ImageResID")))
+                line += ' record="%s"' % own if own != TEXT_REC else ""
+                fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
+                lines.append(line + (' colours="%s"' % fill if fill != "%s,%s" % (CLEAR, CLEAR) else "") + "?>")
+                carried.add(it)
+            elif it.kind == "shape" and it.el.get("class") == "cosm" \
+                    and int(it.el.findtext("image/ImageResID") or 1) < 0:
+                # LabVIEW's own drawing, by its number; an embedded picture stays a note
+                fill = "%s,%s" % (it.el.findtext("fgColor") or "", it.el.findtext("bgColor") or "")
+                lines.append('<?lvmcp panelshape%s z="%d" bounds="%s" image="%s" flags="%s"%s%s?>' % (
+                    where_, z, box, it.el.findtext("image/ImageResID"), it.el.findtext("objFlags") or "0",
+                    ' grow="%s"' % it.el.findtext("howGrow") if it.el.findtext("howGrow") else "",
+                    ' colours="%s"' % fill if fill != "," else ""))
+                carried.add(it)
+            elif it.kind in ("control", "tab") and it.el.get("uid") in uids:
+                dy, dx = body_offset(it.el)
+                label = part(it.el, "16")
+                at.append("%s:%d,%d%s" % (it.el.get("uid"), it.at[0] + dy, it.at[1] + dx,
+                                          ",h" if label is not None and flags(label) & HIDDEN else ""))
+            elif it.kind == "subpanel":
+                uid = next((p.get("uid") for p in parts(it.el) if p.get("class") == "stdSubPanel"), None)
+                if uid in subpanels:
+                    at.append("s%d:%d,%d" % (subpanels.index(uid), it.at[0], it.at[1]))
+                    carried.add(it)
+            z -= len(carried) + len(at) == before
+        if at:
+            placed.append('<?lvmcp place%s at="%s"?>' % (where_, " ".join(at)))
+    # the places matter where something else on the panel refers to them; without, a document stays as it was
+    if not tabs_on():
+        carried = {it for it in carried if it.page is None and it.kind != "tab"}
+    return (placed + lines, carried) if lines else ([], set())
+
+
+# ---- the composer's side ---------------------------------------------------------------------------------------
+
+def read_trailers(tail):
+    """What the trailers after </VI> say: {"place": [...], "paneltext": [...], ...}, one dict of attributes each."""
+    import html
+    out = {"place": [], "paneltext": [], "panelshape": [], "tab": []}
+    for m in re.finditer(r"<[?]lvmcp\s+(place|paneltext|panelshape|tab)\s+(.*?)\s*[?]>", tail, re.S):
+        body = m.group(2)
+        if re.sub(r'\w+="[^"]*"', "", body).strip():
+            raise ValueError("<?lvmcp %s %s?>: write every setting as key=\"value\"" % (m.group(1), body[:80]))
+        out[m.group(1)].append({k: html.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', body)})
+    if not tabs_on():
+        # an enum in the tab control's stead: it and what lay on its pages take the composer's own places
+        enums = {a.get("uid") for a in out["tab"]}
+        out = {k: [a for a in v if not a.get("page")] for k, v in out.items()}
+        out["tab"], out["left"] = [], sorted(enums)
+        for a in out["place"]:
+            a["at"] = " ".join(x for x in a.get("at", "").split() if x.partition(":")[0] not in enums)
+    return out
+
+
+def ints(text, n, what):
+    try:
+        v = [int(x) for x in (text or "").split(",")]
+    except ValueError:
+        v = []
+    if len(v) != n:
+        raise ValueError("%s=%r is not %d numbers" % (what, text, n))
+    return v
+
+
+def page_of(attrs):
+    if not attrs.get("page"):
+        return None
+    uid, _, i = attrs["page"].partition(":")
+    if not i.isdigit():
+        raise ValueError("page=%r is not \"<uid of the tab control>:<page from 0>\"" % attrs["page"])
+    return uid, int(i)
+
+
+def sub(parent, tag, text=None, **kw):
+    import xml.etree.ElementTree as ET
+    e = ET.SubElement(parent, tag, kw)
+    e.text = text
+    return e
+
+
+def signed_hex(v):
+    """A heap integer in hex: as few bytes as hold it SIGNED (188 is 00BC)."""
+    n = 1
+    while v >= 1 << (8 * n - 1):
+        n += 1
+    return "%0*X" % (2 * n, v)
+
+
+def font_id(c, style):
+    """The fontid of the FTAB row for a style, added where the skeleton has none like it."""
+    import copy
+    want = {"Name": "0", "Prop2": "32768", "Prop3": "33792", "Prop4": "32768"}
+    for tok in style.split():
+        k, _, v = tok.partition(":")
+        if tok == "bold":
+            want["Prop4"] = "1000"
+        elif k in ("size", "kind", "weight") and v.isdigit():
+            want[{"size": "Prop2", "kind": "Prop3", "weight": "Prop4"}[k]] = v
+        elif k == "font" and v:
+            want["Name"] = v.replace("_", " ")
+        elif not (k == "color" and re.fullmatch("[0-9A-Fa-f]{8}", v)):
+            raise ValueError("style %r: %r is none of bold, size:<n>, font:<name>, color:<8 hex digits>" % (style, tok))
+    sec = c.main.find("FTAB/Section")
+    fonts = [f for f in sec if f.tag == "Font"]
+    lead = int(sec.get("Prop3") or 0)
+    for i, f in enumerate(fonts[lead:]):
+        if f.findtext("Name") == want["Name"] and all(f.get(k) == v for k, v in want.items() if k != "Name"):
+            return i
+    new = copy.deepcopy(next(f for f in fonts[lead:] if f.get("Prop4") == "32768"))
+    new.find("Name").text = want["Name"]
+    for k in ("Prop2", "Prop3", "Prop4"):
+        new.set(k, want[k])
+    if want["Prop2"] != "32768":
+        size = int(want["Prop2"])       # its measured heights: LabVIEW measures again on load
+        new.set("Prop6", str(size)), new.set("Prop7", str(size * 16)), new.set("Prop8", str(size * 15))
+    elif want["Prop4"] == "1000":
+        new.set("Prop7", "216"), new.set("Prop8", "207")
+    sec.append(new)
+    return len(fonts) - lead
+
+
+def text_label(c, a):
+    import json
+    import xml.etree.ElementTree as ET
+    given = "segments" in a
+    segs = [(str(t), str(s)) for t, s in json.loads(unesc(a["segments"]))] if given else \
+        [(unesc(a.get("text", "")), a.get("style", ""))]
+    obj, rflags, mode, grow, image = (a.get("record", TEXT_REC).split(",") + [""] * 5)[:5]
+    fg, bg = (a.get("colours", "%s,%s" % (CLEAR, CLEAR)).split(",") + [""])[:2]
+    lab = ET.Element("SL__arrayElement", {"class": "label", "uid": str(c.alloc())})
+    sub(lab, "objFlags", obj or "0")
+    if grow:
+        sub(lab, "howGrow", grow)
+    sub(lab, "bounds", lvheap.fmt_bounds(ints(a.get("bounds"), 4, "bounds")))
+    sub(sub(lab, "image", **{"class": "Image"}), "ImageResID", image or "-9")
+    if fg:
+        sub(lab, "fgColor", fg)
+    if bg:
+        sub(lab, "bgColor", bg)
+    rec = sub(lab, "textRec", **{"class": "textHair"})
+    if rflags:
+        sub(rec, "flags", rflags)
+    if mode:
+        sub(rec, "mode", mode)
+    sub(rec, "text", '"%s"' % lvheap.lv_text("".join(t for t, _ in segs)))
+    sub(rec, "bgColor", CLEAR)
+    if len(segs) > 1 or segs[0][1]:
+        fr, at = sub(rec, "fr", elements=str(len(segs))), 0
+        for t, style in segs:
+            run = sub(fr, "SL__arrayElement", **{"class": "fontRun"})
+            if at:
+                sub(run, "fontofst", signed_hex(at))
+            fid = font_id(c, style)
+            if fid:
+                sub(run, "fontid", str(fid))
+            color = next((x[6:] for x in style.split() if x.startswith("color:")), None)
+            if color:
+                sub(run, "fontcolor", color)
+            at += len(lvheap.value_bytes(t))
+    return lab
+
+
+def unesc(s):
+    return re.sub(r"\\(\\|[0-9A-Fa-f]{2})", lambda m: "\\" if m.group(1) == "\\" else chr(int(m.group(1), 16)), s)
+
+
+def shape(c, a):
+    import xml.etree.ElementTree as ET
+    if not re.fullmatch(r"-\d+", a.get("image", "")):
+        raise ValueError("image=%r is none of LabVIEW's own drawings (a negative number)" % a.get("image"))
+    e = ET.Element("SL__arrayElement", {"class": "cosm", "uid": str(c.alloc())})
+    sub(e, "objFlags", a.get("flags") or "1")
+    if a.get("grow"):
+        sub(e, "howGrow", a["grow"])
+    sub(e, "bounds", lvheap.fmt_bounds(ints(a.get("bounds"), 4, "bounds")))
+    sub(sub(e, "image", **{"class": "Image"}), "ImageResID", a["image"])
+    for tag, v in zip(("fgColor", "bgColor"), a.get("colours", "").split(",")):
+        if v:
+            sub(e, tag, v)
+    return e
+
+
+def shape_tab(c, ddo, a, labels, selected, text_width):
+    """The part's tab control made `labels` pages wide: its size, its row of tabs, one empty page each. The row's
+    geometry is LabVIEW's own over the 62 tab controls of NI's examples: a tab is its text + 24 px wide and
+    starts 4 px inside the one before; the row ends 2 px behind the last."""
+    import copy
+    import json
+    h, w = ints(a.get("size"), 2, "size")
+    top = int(a.get("top", "25"))
+    captions = json.loads(unesc(a["captions"])) if a.get("captions") else labels
+    if len(captions) != len(labels):
+        captions = labels
+    own, rowflags = (a.get("flags", TAB_FLAGS).split(",") + [""])[:2]
+    colours = [x.split(",") for x in a.get("colours", "").split(";")] if a.get("colours") else []
+    selected = selected if 0 <= selected < len(labels) else 0
+    row = next(p for p in parts(ddo) if p.get("class") == "tabArray")
+    widths = [int(round(text_width(x) * 1.04)) + 1 for x in captions]
+    start = sum(x + 20 for x in widths[:selected])
+    front = (start, start + widths[selected] + 24)
+
+    def put(e, t, l, b, r):
+        e.find("bounds").text = lvheap.fmt_bounds((t, l, b, r))
+    ddo.find("objFlags").text = own
+    t0, l0 = bounds(ddo)[:2]
+    put(ddo, t0, l0, t0 + h, l0 + w)
+    put(part(ddo, "28"), top, 0, h, w)
+    put(row, 0, 0, h, w)
+    row.find("objFlags").text = rowflags or row.findtext("objFlags")
+    pt = {p.findtext("partID"): p for p in parts(row)}
+    low = bounds(pt["93"])[2] - 25           # the look's own overlap of tab and page
+    put(pt["92"], top - 25, front[0], top + low, front[1])
+    pt["92"].find("textRec/text").text = '"%s"' % lvheap.lv_text(captions[selected])
+    put(pt["90"], top - 25, front[0], top + low, front[1])
+    put(pt["93"], top - 25, 0, top + low, sum(x + 20 for x in widths) + 2)
+    put(pt["9"], top, 0, h, w)
+    put(pt["2"], top - 23, w - 18, top, w)
+    put(pt["3"], top - 23, w - 36, top, w - 18)
+    put(pt["99"], top, 0, top, 0)
+    fr = row.find("frontRow")
+    fr.text = "".join("%04X" % (v & 0xFFFF) for v in (top - 23, 0, top, w))
+    tw = row.find("tabWidth")
+    if tw is not None:
+        row.remove(tw)
+    if a.get("width"):
+        import xml.etree.ElementTree as ET
+        tw = ET.Element("tabWidth")
+        tw.text = a["width"]
+        row.insert(list(row).index(fr), tw)
+    if colours and len(colours[0]) == 2:
+        for tag, v in zip(("tabArrayFg", "tabArrayBg"), colours[0]):
+            if v:
+                row.find(tag).text = v
+
+    def rows(lst, fill):
+        first = lst[0]
+        for x in list(lst):
+            lst.remove(x)
+        for i in range(len(labels)):
+            x = copy.deepcopy(first)
+            fill(i, x)
+            lst.append(x)
+        lst.set("elements", str(len(labels)))
+
+    def info(i, x):
+        x.find("caption").text = lvheap.value_bytes(captions[i]).hex().upper()
+        if x.find("textWidth") is not None:
+            x.find("textWidth").text = signed_hex(widths[i])
+        if i + 1 < len(colours):
+            # the third is the PAGE's flags; a tab's own are 00 on all 215
+            for tag, v in zip(("fg", "bg", "itemFlags")[:3 if x.find("textWidth") is None else 2], colours[i + 1]):
+                if v:
+                    x.find(tag).text = v
+    rows(pt["99"].find("table"), lambda i, x: None)
+    rows(row.find("tabArrayTabInfoArray"), info)
+    rows(ddo.find("tabControlPageInfoArray"), info)
+    rows(ddo.find("pageList"), lambda i, x: x.set("uid", str(c.alloc())))
+
+
+def absolute(e):
+    b = e.find("ddo") if e.find("ddo") is not None else e
+    return bounds(b)
+
+
+def arrange(c, given, move):
+    """Everything to its place, all still on the panel itself: what belongs on a page goes there in to_pages,
+    once every absolute coordinate inside the objects is final."""
+    fps, subs = getattr(c, "fp_by_uid", {}), getattr(c, "subpanel_list", [])
+    c.on_page = {}
+    if not (given["place"] or given["paneltext"] or given["panelshape"]):
+        return
+    tabs = {a.get("uid"): fps[a.get("uid")] for a in given["tab"]
+            if a.get("uid") in fps and fps[a.get("uid")].find("ddo").get("class") == TAB_CLASS}
+
+    def frame(page, what):
+        """(top, left) of the page's tab control, or None where the document has the page no more."""
+        if page is None:
+            return 0, 0
+        tab = tabs.get(page[0])
+        if tab is None or page[1] >= len(tab.find("ddo/pageList")):
+            c.report.append("NOTE: %s was on page %d of the tab control %s, which is gone" % (what, page[1] + 1, page[0]))
+            return None
+        return bounds(tab.find("ddo"))[:2]
+    order = {}
+    for a in sorted(given["place"], key=lambda a: bool(a.get("page"))):    # the tab controls before their pages
+        page = page_of(a)
+        for item in a.get("at", "").split():
+            m = re.fullmatch(r"(s?)(\d+):(-?\d+),(-?\d+)(,h)?", item)
+            if not m:
+                raise ValueError("place %r is not \"<uid>:<top>,<left>[,h]\"" % item)
+            o = (subs[int(m.group(2))] if int(m.group(2)) < len(subs) else None) if m.group(1) else fps.get(m.group(2))
+            if o is None:
+                continue                # deleted by the edit
+            at = frame(page, "a control")
+            if at is None:
+                continue
+            obj = o.find("ddo") if o.find("ddo") is not None else o
+            label = part(obj, "16")
+            if label is not None and o.find("ddo") is not None:
+                caption = part(obj, "82")
+                if m.group(5):
+                    label.find("objFlags").text = str(flags(label) | HIDDEN)
+                elif caption is None or flags(caption) & HIDDEN:     # a knob's or a tab control's part hides its label
+                    label.find("objFlags").text = str(flags(label) & ~HIDDEN)
+            dy, dx = body_offset(obj) if not m.group(1) else (0, 0)
+            t, l = bounds(obj)[:2]
+            move(obj, at[0] + int(m.group(3)) - dy - t, at[1] + int(m.group(4)) - dx - l)
+            order.setdefault(page, []).append(o)
+    drawn = []
+    for kind, make in (("paneltext", text_label), ("panelshape", shape)):
+        for a in given[kind]:
+            page = page_of(a)
+            at = frame(page, "a text" if kind == "paneltext" else "a line or box")
+            if at is None:
+                continue
+            e = make(c, a)
+            t, l, b, r = bounds(e)
+            e.find("bounds").text = lvheap.fmt_bounds((t + at[0], l + at[1], b + at[0], r + at[1]))
+            order.setdefault(page, [])
+            drawn.append((page, int(a.get("z") or 0), e))
+    for page, z, e in sorted(drawn, key=lambda d: d[1]):
+        order[page].insert(z, e)
+    # controls the edit ADDED go below everything, in the composer's two columns, and in front
+    known = {id(o) for objs in order.values() for o in objs}
+    new = [o for o in c.pane_z if id(o) not in known]
+    low = max([absolute(o)[2] for objs in order.values() for o in objs] or [0])
+    y = {}
+    for o in reversed(new):
+        obj = o.find("ddo") if o.find("ddo") is not None else o
+        t, l, b, r = bounds(obj)
+        move(obj, y.get(l, low + 16) - t, 0)
+        y[l] = y.get(l, low + 16) + max(b - t, 24) + 32
+    for o in list(c.pane_z):
+        c.pane_z.remove(o)
+    for o in new + order.pop(None, []):
+        c.pane_z.append(o)
+    c.on_page = {(tabs[p[0]].get("uid"), p[1]): objs for p, objs in order.items() if p[0] in tabs}
+    for objs in c.on_page.values():
+        c.pane_z.extend(objs)           # until to_pages
+
+
+def to_pages(c):
+    """Each page's objects from the panel into the page, placed from the tab control's top left; what is drawn from
+    absolute positions inside them stays as it is. A page's own bounds are what its objects cover."""
+    holders = {o.get("uid"): o for o in c.pane_z}
+    for (uid, i), objs in getattr(c, "on_page", {}).items():
+        ddo = holders[uid].find("ddo")
+        t, l = bounds(ddo)[:2]
+        page = ddo.find("pageList")[i]
+        z = page.find("zPlaneList")
+        boxes = []
+        for o in objs:
+            c.pane_z.remove(o)
+            z.append(o)
+            obj = o.find("ddo") if o.find("ddo") is not None else o
+            b = bounds(obj)
+            boxes.append((b[0] - t, b[1] - l, b[2] - t, b[3] - l))
+            obj.find("bounds").text = lvheap.fmt_bounds(boxes[-1])
+        z.set("elements", str(len(z)))
+        if boxes:
+            page.find("bounds").text = lvheap.fmt_bounds((min(b[0] for b in boxes), min(b[1] for b in boxes),
+                                                          max(b[2] for b in boxes), max(b[3] for b in boxes)))

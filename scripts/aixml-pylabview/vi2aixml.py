@@ -5542,7 +5542,12 @@ def main(argv):
         text += "\n<!-- vi2aixml: typedef not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
     panel = panel_objects.Panel(reader.b.fp)
     names = {it.el.get("uid"): label_text(it.el) for it in panel.items if it.kind in ("control", "tab")}
-    for line in panel_objects.not_carried(panel, names):
+    lines, carried = panel_objects.trailers(
+        panel, reader.b.main, {e.get("uid") for e in root.iter() if e.tag in ("Control", "Indicator")},
+        list(reader.subpanels()), {k.split("@")[1].split("/")[0] for k in aixml2vi.Parts(lvheap.own_parts()).keys(
+            "fpdco__%s@" % panel_objects.TAB_CLASS)})
+    text += "".join("\n" + line for line in lines)
+    for line in panel_objects.not_carried(panel, names, carried):
         # what the front panel shows beside its controls and AIXML has no element for: until
         # 2026-12-25 an edit lost it without a word
         text += "\n<!-- vi2aixml: panel not carried: %s -->" % html.escape(line, quote=False).replace("--", "- -")
