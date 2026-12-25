@@ -5476,6 +5476,11 @@ The reader's own export of an unedited NI example did not compose again, or lost
 - **Delete From Array of a COLUMN** is composed (it was refused), and without a length the portion is a row or column: it
   was typed as one element.
 
+## Give Format Into File and Scan From File any number of values (2026-12-24)
+
+- **Format Into File and Scan From File** take any number of values, as their string siblings do; three or five were refused
+  or put on a five-value template with two left over.
+
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
 **Nothing in this section describes the server as it is.** From 2026-10-10 to 2026-12-21 the AIXML
