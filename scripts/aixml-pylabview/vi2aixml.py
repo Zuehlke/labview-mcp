@@ -1730,6 +1730,38 @@ class Reader:
                           "(see the typedef notes) - written as the new type's empty value" % what)
         return empty_value(tree)
 
+    def owner_links(self):
+        """{file name: path components} of each class or library FILE this VI links relatively and a search
+        by name would not find first: AIXML names a class only, and the composer looks near the VI and in
+        the installation (2026-12-25, 6 of NI's examples refused though their classes were there)."""
+        import resolve
+        global _RESOLVER
+        found = {}
+        for sec in ("LIvi", "LIfp", "LIbd"):
+            s = self.b.main.find(sec + "/Section")
+            if s is None:
+                continue
+            if s.get("Format") == "bin" and s.get("File"):
+                data = open(os.path.join(self.b.dir, s.get("File")), "rb").read()
+                paths = [path for _, _, _, _, path in binary_link_records(data)]
+            else:
+                paths = [(int(p.get("TpVal") or 0), [x.text or "" for x in p.findall("String")])
+                         for p in s.iter("LinkSavePathRef")]
+            for path in paths:
+                if path and path[0] == 1 and path[1] and path[1][-1].lower().endswith(resolve.OWNER_EXT):
+                    found.setdefault(path[1][-1], path[1])
+        if not found or not self.vi_path:
+            return {}
+        _RESOLVER = _RESOLVER or resolve.Resolver()
+        resolve.Resolver.linked_owners = {}      # a worker's last composed document is not this VI's
+        r, vi, out = _RESOLVER, os.path.abspath(self.vi_path), {}
+        for name, comps in sorted(found.items()):
+            f = r.linked_file("1", comps, [vi])
+            first = next(iter(r._owner_files(name, [os.path.dirname(vi)])), None)
+            if f and (first is None or os.path.normcase(os.path.abspath(first)) != os.path.normcase(f)):
+                out[name] = comps
+        return out
+
     def _call_targets(self):
         """node uid -> {link record tag: qualified name} from the diagram's link records: IUVI
         names the VI a call node runs, PUPV the polymorphic VI it was dropped as. A record whose
@@ -5540,6 +5572,8 @@ def main(argv):
     try:
         reader = Reader(main_xml, vi_path=None if src.lower().endswith(".xml") else os.path.abspath(src))
         root = reader.read()
+        # read here: a link block pylabview leaves binary is a FILE of the folder removed below
+        owner_links = reader.owner_links()
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -5652,6 +5686,8 @@ def main(argv):
         # document: named by the file that holds it and by its content. Without this the copy called
         # the unconfigured template - a logarithmic scaling came back as "linear, times 1" (2026-12-24)
         text += '\n<?lvmcp express uid="%s" id="%s" from="%s"?>' % (uid, digest, html.escape(os.path.abspath(reader.vi_path or ""), quote=True))
+    for name, comps in owner_links.items():
+        text += '\n<?lvmcp ownerlink name="%s" path="%s"?>' % (html.escape(name, quote=True), html.escape("|".join(comps), quote=True))
     if getattr(reader, "xcontrol_fp", None):
         # which XControl each xControl object is: the front panel's XCXI link names its objects
         xctl_of = {}

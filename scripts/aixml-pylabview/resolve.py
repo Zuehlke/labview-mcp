@@ -762,10 +762,14 @@ class Resolver:
             return os.path.normpath(os.path.join(owner, *url.split("/")))
         return None
 
+    linked_owners = {}      # name -> file, from the document being composed (<?lvmcp ownerlink?>)
+
     def _owner_files(self, name, caller_dirs):
-        """Library/class files of that name near ANY search folder first, then the installation's."""
+        """Library/class files of that name: the one the original VI linked, then near ANY search folder,
+        then the installation's."""
         self._index()
-        near = []
+        linked = Resolver.linked_owners.get(name.lower())
+        near = [linked] if linked else []
         for d in (caller_dirs or []):
             near += self._near_index(d)[1].get(name.lower(), [])
         found = near + self._owners.get(name.lower(), [])

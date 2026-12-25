@@ -5527,6 +5527,12 @@ The reader's own export of an unedited NI example did not compose again, or lost
 ## Compose a registration refnum of clusters of user events (2026-12-24)
 
 - **A registration refnum of clusters of user events** is composed on a panel, with the code of a single user event.
+## Find a class again by the link of the original VI (2026-12-25)
+
+- **A class or library the VI links by a relative path is found again** (2026-12-25): AIXML names a class only, and the composer looks
+  near the VI and in the installation. 6 of NI's examples (Coffee Shop, Actors and Interfaces) were refused though the class was in the
+  same project. The reader writes `<?lvmcp ownerlink name= path=?>` after `</VI>` where the search by name would not come to that file
+  first - also where another of the same name lies nearer. A document written by hand still needs `projectPath` or `class=`.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 

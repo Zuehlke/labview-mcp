@@ -18571,6 +18571,15 @@ class Composer:
         self.call_links = {}
         self.express_given = {m.group(1): (m.group(2), html.unescape(m.group(3))) for m in re.finditer(
             r'<[?]lvmcp\s+express\s+uid="([^"]*)"\s+id="([0-9a-f]{16})"\s+from="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else "")}
+        # the class and library FILES the original linked, where a search by name would not find them. For
+        # this document only, so each one starts empty (a worker composes many)
+        resolve.Resolver.linked_owners = {}
+        cands = [getattr(self, "caller_file", None)] + [os.path.join(d, "caller.vi") for d in self.search_dirs]
+        for mc in re.finditer(r'<[?]lvmcp\s+ownerlink\s+name="([^"]*)"\s+path="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
+            self.resolver = self.resolver or resolve.Resolver()
+            f = self.resolver.linked_file("1", html.unescape(mc.group(2)).split("|"), cands)
+            if f:
+                resolve.Resolver.linked_owners[html.unescape(mc.group(1)).lower()] = f
         self.xcontrol_given, self.fpclass_given = {}, {}
         for mc in re.finditer(r'<[?]lvmcp\s+xcontrol\s+uid="([^"]*)"\s+xctl="([^"]*)"\s*[?]>', tail[1] if len(tail) == 2 else ""):
             self.xcontrol_given[mc.group(1)] = html.unescape(mc.group(2))
