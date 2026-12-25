@@ -5409,6 +5409,13 @@ The reader's own export of an unedited NI example did not compose again, or lost
   and in a chart also in its history buffer (`histTD`); a clean part of the same kind is retyped in those places.
   Ten types loaded and ran in LabVIEW, two charts through 2000 updates (the buffer holds 1024). A type the graph
   cannot show (a string array) still comes out plain, as before.
+## Name the installation's typedefs in an export (2026-12-24)
+
+- **`ctl=` for a typedef of the installation** (`<vilib>|...|Message Priority.ctl`): the reader took the anchor for a folder
+  and dropped the binding with no word - 75 of them in 56 of 1431 examples, 18 times the Actor Framework's Message Priority.
+  No round trip shows such a loss, both sides are read alike. An ARRAY that is itself the instance (RealMatrix.ctl) gets no
+  `ctl=`, which would name its element's typedef; the export ends with `<!-- vi2aixml: typedef not carried: ... -->`. A
+  typedef inside an `.llb` is still dropped.
 
 ## History: NI's gRPC service, removed 2026-12-21 (`docs/grpc-removal-plan.md`)
 
